@@ -1,6 +1,6 @@
 # ADR 0065: Battery cells heat a region through PyBaMM, stepped with the temperature of the region
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-24), with the suggestion of every open question
 - **Date:** 2026-12-24
 - **Ticket:** `BATTERY_PYBAMM`
 - **Relates to:** ADR 0050 (third-party tools), ADR 0053 (co-simulation), ADR 0059 (a tool evaluated
@@ -203,6 +203,8 @@ temperature changes little.
 - The parameter sets have their own papers; the manifest cites the set used.
 
 ## Open questions (for the author)
+
+**Decision (Jânio, 2026-12-24):** all the suggestions below are accepted.
 
 1. **CasADi and KLU are LGPL**, while the ticket and ADR 0050 list PyBaMM as class 1 alone. Suggestion:
    accept them as class 2 in an optional extra, not bundled.

@@ -1,6 +1,6 @@
 # ADR 0064: Reaction mechanisms are read once with Cantera and enter the equations in closed form
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-24), with the suggestion of every open question
 - **Date:** 2026-12-24
 - **Ticket:** `CHEMISTRY_CANTERA`
 - **Relates to:** ADR 0050 (third-party tools), ADR 0059 (a tool evaluated once, its result a file),
@@ -28,7 +28,7 @@ defect ADR 0061 removed for traps. Published mechanisms already exist as Cantera
 | conda-forge | 3.2.0 for `linux-64`, `win-64` and others ([package](https://anaconda.org/conda-forge/cantera)); newest build 2026-12-24. The `linux-64` build asks for fmt 12.1 and HDF5 1.14.6, the versions in `conda-lock.yml` |
 
 ADR 0050, rule 7, asks for a release in the last 12 months. **Version 3.2.0 is 13 months old, so the
-rule is not met today** (open question 1).
+rule is not met today**; the author accepted the exception (open question 1).
 
 What its API gives (source of 3.2.0,
 [kinetics.pyx](https://github.com/Cantera/cantera/blob/v3.2.0/interfaces/cython/cantera/kinetics.pyx)):
@@ -187,6 +187,8 @@ region. It needs a role with a variable number of physics in `CouplingInterface`
   The fragment carries the temperature range of the thermodynamic data.
 
 ## Open questions (for the author)
+
+**Decision (Jânio, 2026-12-24):** all the suggestions below are accepted.
 
 1. **The age of Cantera's release** (13 months, rule 7 of ADR 0050 asks for 12). Suggestion: accept
    it for this tool, because the repository is active, it runs only outside the simulation, and
