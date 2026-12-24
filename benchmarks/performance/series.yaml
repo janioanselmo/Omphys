@@ -32,3 +32,21 @@ final:
        size: [0.1, 0.07, 0.05], solver: [direct, iterative]}
     - {physics: [heat, electric, transient], dimension: [3], degree: [2],
        size: [0.035, 0.025], solver: [iterative]}
+
+weak:
+  # Weak scaling: about the same unknowns per process with 1, 2 and 4 processes (2D:
+  # 32 400 to 32 600; 3D: 12 400 to 13 000). Steady heat, P1, CG + GAMG: the work of a direct
+  # solver grows faster than the unknowns, so its time cannot stay constant. The largest
+  # meshes are those of `final`. Own results folder: `plot_series.py` draws it with --weak.
+  processes: [1, 2, 4]
+  repetitions: 5
+  warmup: 1
+  timeout_s: 3600
+  tools: [omphys, fenicsx]
+  cases:
+    - {physics: [heat], dimension: [2], degree: [1], size: [0.006], solver: [iterative], processes: [1]}
+    - {physics: [heat], dimension: [2], degree: [1], size: [0.00424], solver: [iterative], processes: [2]}
+    - {physics: [heat], dimension: [2], degree: [1], size: [0.003], solver: [iterative], processes: [4]}
+    - {physics: [heat], dimension: [3], degree: [1], size: [0.042], solver: [iterative], processes: [1]}
+    - {physics: [heat], dimension: [3], degree: [1], size: [0.0325], solver: [iterative], processes: [2]}
+    - {physics: [heat], dimension: [3], degree: [1], size: [0.025], solver: [iterative], processes: [4]}

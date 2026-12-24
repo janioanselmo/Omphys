@@ -14,6 +14,10 @@ two are measured the same way:
   factorization of a direct solver is inside it);
 - ``other`` is what is left of the run's wall time.
 
+The iterations of the linear solves are counted too, to check that the two tools do the
+same work with the iterative solver; the projections of the derived fields, which only
+Omphys solves, are left out.
+
 Peak memory is the resident set size high-water mark of each process
 (``ru_maxrss``), reported as the maximum over the processes and their sum. Times are
 those of rank 0 after a barrier, the slowest process deciding when a phase ends.
@@ -85,6 +89,8 @@ class PhaseProfiler:
         from petsc4py import PETSc
 
         PETSc.Log.begin()
+        self.iterations: list[int] = []
+        self._phases: list[str] = []  # phase of each open frame
         self.comm = MPI.COMM_WORLD
         self.seconds = dict.fromkeys(PHASES, 0.0)
         self.calls = dict.fromkeys(PHASES, 0)
@@ -92,6 +98,27 @@ class PhaseProfiler:
         self._stack: list[float] = []  # time of nested timed work, per open frame
         self._start = 0.0
         self._ksp_start = 0.0
+
+        self._count_iterations()
+
+    def _count_iterations(self) -> None:
+        """Keep the iterations of each ``KSP.solve`` called from Python, but in ``postprocess``.
+
+        ``PETSc.KSP`` is replaced by a subclass, since its methods cannot be patched. The
+        solves PETSc starts itself (Newton's method in SNES, the multigrid levels) are not
+        seen.
+        """
+        from petsc4py import PETSc
+
+        profiler = self
+
+        class CountingKSP(PETSc.KSP):  # type: ignore[misc]
+            def solve(self, b: Any, x: Any) -> None:
+                super().solve(b, x)
+                if "postprocess" not in profiler._phases:
+                    profiler.iterations.append(self.getIterationNumber())
+
+        PETSc.KSP = CountingKSP
 
     # ----------------------------------------------------------------- wrapping
     def instrument(self, targets: tuple[tuple[str, str, str], ...] = LIBRARY) -> None:
@@ -122,12 +149,14 @@ class PhaseProfiler:
     def _exclusive(self, phase: str) -> Iterator[None]:
         """Time a block, less the nested timed blocks and linear solves, into ``phase``."""
         self._stack.append(0.0)
+        self._phases.append(phase)
         ksp0 = _ksp_seconds()
         t0 = time.perf_counter()
         try:
             yield
         finally:
             elapsed = time.perf_counter() - t0
+            self._phases.pop()
             nested = self._stack.pop() + (_ksp_seconds() - ksp0)
             self.seconds[phase] += max(elapsed - nested, 0.0)
             self.calls[phase] += 1
@@ -167,6 +196,8 @@ class PhaseProfiler:
             "wall_s": self.comm.allreduce(total, op=_max()),
             **{f"{k}_s": round(v, 6) for k, v in seconds.items()},
             **{f"{k}_calls": v for k, v in self.calls.items() if k != "other"},
+            "linear_solves": len(self.iterations),
+            "linear_iterations": sum(self.iterations),
             "skipped_wrappers": self.skipped,
         }
         if self.comm.rank == 0 and peaks is not None:
