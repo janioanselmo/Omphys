@@ -52,9 +52,7 @@ T∞ = (T_plate + m Tw,0)/(1 + m) = 315.80 K
 ```
 
 With P1 elements of 1 mm and steps of 0.5 s (Crank-Nicolson) the plate, at its middle and at
-its face, stays within 0.03 K of the series, and the water within 0.06 K, for a start 70 K
-apart. With `scheme: backward_euler` the differences are 0.4 K and 0.1 K. Most of the water's
-difference comes from the first two steps, which Omphys always solves with backward Euler: the
-flow it gives there is that of the end of the window and not its mean.
+its face, stays within 0.031 K of the series, and the water within 0.020 K, for a start 70 K
+apart. With `scheme: backward_euler` the differences are 0.4 K and 0.1 K.
 `modules/cosim/tests/integration/test_cosim_examples.py` runs both programs and checks them
 against this solution.
