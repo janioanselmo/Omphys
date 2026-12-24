@@ -1451,8 +1451,11 @@ state_variables:
   With `coupling: implicit` the exchange is conserved to the solver's tolerance when the rate
   is linear in the field and the variable has the field's `degree`. Otherwise what the field
   gives is integrated at the quadrature points and what the variable keeps is interpolated
-  at its nodes: they differ by the interpolation's error, which falls with the mesh and does
-  not depend on the step; the run measures it and notes the same warning above 5 %.
+  at its nodes: they differ by the interpolation's error in every step, which adds up over a
+  long run, also at a steady state, and falls with the mesh. The run measures it and notes
+  the same warning above 5 % of the variable, but a flow through the model can be off by some
+  per cent with no warning: in a slab of 99 cells whose traps fill, 2.6 % at 100 s. Compare
+  two meshes.
   Until version 1.0.1 `implicit` did not conserve an exchange: results of such models change
   (table in ADR 0042).
   :::
