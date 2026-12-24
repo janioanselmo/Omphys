@@ -377,7 +377,9 @@ class GeometryView(QWidget):
             what = self.tr("Unnamed faces") if preview.dimension == 3 else self.tr("Unnamed edges")
             top = QTreeWidgetItem(self.names, [f"{what} ({len(unnamed)})"])
             for entity in unnamed:
-                item = QTreeWidgetItem(top, [f"#{entity}"])
+                face = preview.face(entity)
+                sides = ", ".join(face.names) if face is not None else ""
+                item = QTreeWidgetItem(top, [f"#{entity} {sides}".rstrip()])
                 item.setData(0, KIND_ROLE, ("entity", entity))
         if preview.touching:
             what = self.tr("Regions that touch, without an interface")

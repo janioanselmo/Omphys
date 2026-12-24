@@ -179,3 +179,14 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   faces (`sides.py`, addendum of ADR 0046), and took 0.02 to 0.3 s in the five examples with
   shapes. The schema of a shape says which primitives take each field (`x-omphys-primitives`), for
   its form.
+- **2026-12-24, stage 1, interface.** `omphys_gui.model.builder` has the edits (no Qt) and
+  `omphys_gui.qt.builder` the panel above the geometry's form. Choices the text above leaves open:
+  - The first shape is also a region, so that there is something to see. The next ones are an error
+    of the core until a region uses them (`not used by any region`), shown at the shape.
+  - An operation replaces the regions it takes, except those a difference takes away (inclusions).
+    What named a region taken names the result.
+  - Of the sides that hold a face, the one that takes the fewest other faces is written; aligned
+    sides that hold it only together are written together.
+  - Removing a shape removes it from the expressions; a region or boundary left with nothing goes
+    too, and what refers to it is left for the check to mark.
+  - Not done: disabling a shape in the view (point 2 of the decision).

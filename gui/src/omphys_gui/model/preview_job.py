@@ -118,6 +118,16 @@ def preview_data(model: Path) -> dict[str, Any]:
         "region_tags": dict(shown.region_tags),
         "boundary_tags": dict(shown.boundary_tags),
         "interface_tags": dict(shown.interface_tags),
+        "faces": [
+            {
+                "entity": face.entity,
+                "sides": list(face.sides),
+                "partial": list(face.partial),
+                "joint": face.joint,
+                "regions": list(face.regions),
+            }
+            for face in shown.faces
+        ],
     }
     try:
         data["touching"] = touching(document, model.parent, shown.cells)

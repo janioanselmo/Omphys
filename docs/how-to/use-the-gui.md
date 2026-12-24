@@ -54,7 +54,8 @@ when the file is in its folder. A BREP or STL file has no unit: `unit: mm` is wr
 checked. A CAD file that replaces another keeps the names' mapping (`regions`, `boundaries`,
 `interfaces`). *Geometry → Primitive* starts a Gmsh primitive (interval, rectangle, disk,
 annulus, box, cylinder, sphere) with a size to edit in its form; only those that fit the
-model's `space` are accepted.
+model's `space` are accepted. *Geometry → Add shape* starts a geometry of several shapes: see
+[Build the geometry from shapes](#build-the-geometry-from-shapes).
 
 The **3D view** shows the geometry as the solver will name it: Gmsh builds it with
 `omphys mesh --preview` (`api.preview`) in a separate process, 0.8 s after the geometry, the
@@ -88,7 +89,9 @@ condition's form open, proposes a new boundary:
   face. If neither does (a curved face inside another's box), nothing is written and the log
   says what each would take: name the face in the CAD file, or write a selector by hand;
 - for a box, rectangle or interval, its side (`xmin` ... `zmax`) under `sides`;
-- the faces of a Gmsh mesh file and of shapes combined by booleans are named in that source.
+- for shapes combined by booleans, the side of the shape the face lies on (`plate.xmax`): see
+  [Build the geometry from shapes](#build-the-geometry-from-shapes);
+- the faces of a Gmsh mesh file are named in that file.
 
 A dialog asks the boundary's name (`face_<n>` by default); `geometry.boundaries` and the
 selector are written, with the file's comments kept, and the name goes into the field. A face
@@ -114,6 +117,40 @@ counts from the first region to the second. An interface is needed only for a co
 result there, such as a contact resistance: without one a field goes on through the shared
 faces. Regions that do not share their faces (a gap, or solids that only lie against each other
 in a mesh file) are not in the list.
+
+### Build the geometry from shapes
+
+With *Geometry* selected in the tree, a panel above the form lists the **shapes**, **regions**
+and **boundaries** of the geometry ([ADR 0066](../adr/0066-geometry-builder.md)); they are
+nodes of the tree too. All it does is written in `geometry` in the model file, which stays the
+only source: the same can be written by hand, as in
+[Build a geometry from shapes](build-a-geometry-from-shapes.md).
+
+- **Add shape** offers the primitives that fit the model's `space`, with a starting size to edit
+  in the form. Lengths take parameters (`$L`, `$(L/2)`); a size or a position is a line with
+  commas: `4 cm, $w, 1 cm`. The first shape of a model is also its first region. The next ones
+  are marked *not used by any region* until one uses them, and the view waits. A geometry that is
+  one primitive turns into a shape with its region and sides; one that comes from a file, or has
+  layers, is left as it is.
+- **Union, Difference, Intersection:** select two or more shapes or regions (Ctrl or Shift) and
+  give the region a name. The difference takes the others from the *first one selected*. A region
+  that takes part goes into the result, and the materials and physics that used it follow; the
+  regions a difference takes away stay, so a plate minus a pin leaves both. The expression can be
+  edited in the region's form (`{difference: [block, hole]}`).
+- **Naming by click.** With the geometry, a shape or a region selected, a click on an outer face
+  without a boundary asks for a name, or for the boundary to add it to. With a boundary selected,
+  each click adds a face to it or takes it out, and *Select rectangle* adds several. What is
+  written is the side of the shape (`hole.outer`), so the name stays when sizes change. A side
+  brings all the faces that lie on it, and the message says how many. A face between two regions
+  is an interface, not a boundary.
+- **Rename** (F2) changes the name wherever the model uses it: expressions, sides, conditions,
+  materials, probes. It does not reach text that only mentions it, such as a description or an
+  expression, nor a study in another file.
+- **Remove** (Delete) takes a shape out of the regions and boundaries that use it; one that has
+  nothing left goes too, and the log says so. A condition on a removed boundary stays, marked.
+
+Each operation is one *Undo*. An error of the geometry (regions that overlap, a side with no
+face left) shows at its shape, region or boundary, in the list, the tree and the form.
 
 **OpenGL.** The 3D view (VTK) needs OpenGL 3.2 or later. Before it draws for the first
 time, the GUI checks that in a separate process (`python -m omphys_gui.view3d.glprobe`), so
@@ -326,6 +363,9 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   point needs nor what else is running.
 - **Picking:** one name for several faces of a CAD or STL file needs a plane or a box that takes
   only them; otherwise each gets its own.
+- **Building from shapes:** no moving, rotating or repeating of shapes, no polygons, extrusions or
+  fillets yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
+  geometry before it.
 - **Sensitivity studies:** *Undo* is for the model, not for the study's form.
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and

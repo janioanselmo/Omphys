@@ -124,6 +124,10 @@ class Pick:
         boundary or an interface can be.
     region, boundary, interface : str
         Its names; empty when it has none.
+    sides : tuple of str
+        For shapes combined by booleans, the sides that hold the face (``plate.xmax``).
+    between : tuple of str
+        The two regions the face lies between, for the same source; empty for an outer one.
     """
 
     cell: int
@@ -133,6 +137,8 @@ class Pick:
     region: str = ""
     boundary: str = ""
     interface: str = ""
+    sides: tuple[str, ...] = ()
+    between: tuple[str, ...] = ()
 
     def name_for(self, picks: str) -> str:
         """Return the name this pick gives a field that takes ``picks`` (empty if none)."""
@@ -156,7 +162,11 @@ class Pick:
         ):
             if name:
                 parts.append(f"{kind} {name}")
-        if self.facet and not self.boundary and not self.interface:
+        if self.sides:
+            parts.append(f"on {', '.join(self.sides)}")
+        if self.between:
+            parts.append(f"an interface between {' and '.join(self.between)}")
+        elif self.facet and not self.boundary and not self.interface:
             parts.append("no boundary name")
         return ", ".join(parts)
 
@@ -175,6 +185,41 @@ class Touching:
 
     between: tuple[str, str]
     cells: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FaceSides:
+    """The sides of shapes that hold a face (``FaceSides`` of ``omphys.api.preview``).
+
+    Parameters
+    ----------
+    entity : int
+        The face (2D: edge; 1D: point).
+    sides : tuple of str
+        The sides that hold it whole, ``plate.xmax``: any of them names it.
+    partial : tuple of str
+        The sides that hold only part of it.
+    joint : bool
+        Whether the partial ones hold it together (aligned faces a union merged).
+    regions : tuple of str
+        The region it bounds, or the two it lies between.
+    """
+
+    entity: int
+    sides: tuple[str, ...]
+    partial: tuple[str, ...] = ()
+    joint: bool = False
+    regions: tuple[str, ...] = ()
+
+    @property
+    def interface(self) -> bool:
+        """Whether it lies between two regions."""
+        return len(self.regions) > 1
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """The sides that name it: those that hold it whole, else those that do together."""
+        return self.sides or (self.partial if self.joint else ())
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +246,7 @@ class Preview:
     source_kind: str = ""
     primitive: str = ""
     touching: tuple[Touching, ...] = ()
+    faces: tuple[FaceSides, ...] = ()
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Preview:
@@ -235,6 +281,35 @@ class Preview:
                 Touching((str(a), str(b)), tuple(int(c) for c in cells))
                 for (a, b), cells in data.get("touching", ())
             ),
+            faces=tuple(
+                FaceSides(
+                    int(f["entity"]),
+                    tuple(map(str, f["sides"])),
+                    tuple(map(str, f.get("partial", ()))),
+                    bool(f.get("joint", False)),
+                    tuple(map(str, f.get("regions", ()))),
+                )
+                for f in data.get("faces", ())
+            ),
+        )
+
+    def face(self, entity: int) -> FaceSides | None:
+        """Return the sides that hold a face, for shapes combined by booleans."""
+        return next((face for face in self.faces if face.entity == entity), None)
+
+    def sides(self) -> tuple[str, ...]:
+        """Return every side of a shape on the outside of the geometry, sorted."""
+        found = {s for f in self.faces if not f.interface for s in (*f.sides, *f.partial)}
+        return tuple(sorted(found))
+
+    def cells_on(self, sides: Iterable[str]) -> tuple[int, ...]:
+        """Return the cells of the faces that some sides hold, whole or in part."""
+        wanted = set(sides)
+        held = {f.entity for f in self.faces if wanted & {*f.sides, *f.partial}}
+        return tuple(
+            i
+            for i, (e, d) in enumerate(zip(self.entity, self.cell_dimension, strict=True))
+            if d == self.dimension - 1 and e in held
         )
 
     def tags(self, kind: str) -> Mapping[str, int]:
@@ -259,8 +334,10 @@ class Preview:
         """Return the cells that carry ``name`` as their region, boundary or interface.
 
         For regions in 3D these are the faces around the region (the preview has no
-        volume cells); in 2D, the region's triangles.
+        volume cells); in 2D, the region's triangles. For ``sides``, those of its faces.
         """
+        if kind == "sides":
+            return self.cells_on((name,))
         tag = self.tags(kind).get(name)
         if tag is None:
             return ()
@@ -281,8 +358,13 @@ class Preview:
         )
 
     def unnamed_facets(self) -> tuple[int, ...]:
-        """Return the entities of the outer facets that have no boundary name, sorted."""
+        """Return the entities of the outer facets that have no boundary name, sorted.
+
+        A facet between two regions without an interface is among them, except for shapes
+        combined by booleans, where the preview tells it.
+        """
         facet = self.dimension - 1
+        inner = {face.entity for face in self.faces if face.interface}
         return tuple(
             sorted(
                 {
@@ -294,7 +376,7 @@ class Preview:
                         self.interface,
                         strict=True,
                     )
-                    if d == facet and b == NO_TAG and i == NO_TAG
+                    if d == facet and b == NO_TAG and i == NO_TAG and e not in inner
                 }
             )
         )
@@ -309,14 +391,18 @@ class Preview:
         """
         if not 0 <= cell < len(self.cells):
             raise IndexError(f"no cell {cell} in the preview ({len(self.cells)} cells)")
+        facet = self.cell_dimension[cell] == self.dimension - 1
+        face = self.face(self.entity[cell]) if facet else None
         return Pick(
             cell=cell,
             entity=self.entity[cell],
             dimension=self.cell_dimension[cell],
-            facet=self.cell_dimension[cell] == self.dimension - 1,
+            facet=facet,
             region=self.name_of("regions", self.region[cell]),
             boundary=self.name_of("boundaries", self.boundary[cell]),
             interface=self.name_of("interfaces", self.interface[cell]),
+            sides=face.names if face is not None else (),
+            between=face.regions if face is not None and face.interface else (),
         )
 
     def bounds(self, cells: Iterable[int] | None = None) -> tuple[list[float], list[float]]:
@@ -589,18 +675,19 @@ def _block(value: Any) -> Any:
     if isinstance(value, Mapping):
         block = CommentedMap()
         for key, item in value.items():
-            block[key] = _flow(item) if isinstance(item, Mapping | list) else item
+            block[key] = flow(item) if isinstance(item, Mapping | list) else item
         return block
     return value
 
 
-def _flow(value: Any) -> Any:
+def flow(value: Any) -> Any:
+    """Return a value to be written on one line, ``{union: [a, b]}``."""
     if isinstance(value, Mapping):
-        mapping = CommentedMap((key, _flow(item)) for key, item in value.items())
+        mapping = CommentedMap((key, flow(item)) for key, item in value.items())
         mapping.fa.set_flow_style()
         return mapping
     if isinstance(value, list):
-        sequence = CommentedSeq(_flow(item) for item in value)
+        sequence = CommentedSeq(flow(item) for item in value)
         sequence.fa.set_flow_style()
         return sequence
     return value
@@ -769,6 +856,8 @@ def propose(preview: Preview, entities: Sequence[int]) -> Proposal:
         if not preview.inventory:
             return Proposal(None, message="No CAD inventory: the face cannot be selected.")
         return propose_common(preview.inventory, entities, preview.space)
+    if preview.source_kind == "shapes" and preview.faces:
+        return propose_sides(preview, entities)
     if preview.source_kind != "primitive":
         return Proposal(
             None,
@@ -781,6 +870,73 @@ def propose(preview: Preview, entities: Sequence[int]) -> Proposal:
         return wrong or sides[0]
     names = [str(side.selector) for side in sides]
     return Proposal(names, tuple(entities), f"sides {', '.join(names)}", "sides")
+
+
+def propose_sides(preview: Preview, entities: Sequence[int]) -> Proposal:
+    """Propose the sides of shapes (``plate.xmax``) with which one boundary takes these faces.
+
+    Of the sides that hold a face, the one that takes the fewest others is chosen, and none
+    that takes a face of another boundary. A side may hold other faces, which come with it:
+    the message says how many.
+    """
+    chosen: list[str] = []
+    for entity in entities:
+        face = preview.face(entity)
+        if face is None or not face.names:
+            return Proposal(None, message=f"no side of a shape holds face #{entity}")
+        if face.interface:
+            between = " and ".join(face.regions)
+            return Proposal(
+                None,
+                message=f"face #{entity} lies between {between}: an interface, not a boundary "
+                "(Geometry > Name interfaces...)",
+            )
+        options: list[tuple[str, ...]] = [(side,) for side in face.sides] or [face.partial]
+        best = min(options, key=lambda option: _others(preview, entities, option))
+        named = [n for n, e in _taken(preview, best) if n and e not in entities]
+        if named:
+            return Proposal(
+                None,
+                message=f"{', '.join(best)} also holds a face of boundary {named[0]}: "
+                "add to it, or take the side out of it first",
+            )
+        chosen.extend(side for side in best if side not in chosen)
+    takes = tuple(sorted({entity for _, entity in _taken(preview, chosen)}))
+    more = len(set(takes) - set(entities))
+    message = f"{'side' if len(chosen) == 1 else 'sides'} {', '.join(chosen)}" + (
+        f" (takes {more} more {'face' if more == 1 else 'faces'})" if more else ""
+    )
+    return Proposal(chosen[0] if len(chosen) == 1 else chosen, takes, message)
+
+
+def _taken(preview: Preview, sides: Iterable[str]) -> list[tuple[str, int]]:
+    """Return the outer faces some sides hold whole or in part: boundary name and entity."""
+    wanted = set(sides)
+    return [
+        (preview.name_of("boundaries", _tag_of(preview, face.entity)), face.entity)
+        for face in preview.faces
+        if not face.interface and wanted & {*face.sides, *face.partial}
+    ]
+
+
+def _others(preview: Preview, entities: Sequence[int], sides: Iterable[str]) -> tuple[int, int]:
+    """Count the faces of other boundaries, and all the others, that some sides take too."""
+    others = [name for name, entity in _taken(preview, sides) if entity not in entities]
+    return sum(1 for name in others if name), len(others)
+
+
+def _tag_of(preview: Preview, entity: int) -> int:
+    facet = preview.dimension - 1
+    return next(
+        (
+            b
+            for e, d, b in zip(
+                preview.entity, preview.cell_dimension, preview.boundary, strict=True
+            )
+            if e == entity and d == facet
+        ),
+        NO_TAG,
+    )
 
 
 def propose_side(preview: Preview, entity: int) -> Proposal:
@@ -877,11 +1033,11 @@ def add_boundary(document: ModelDocument, name: str, proposal: Proposal) -> None
     if isinstance(current, list):
         document.set_value(("geometry", "boundaries", len(current)), name)
     else:
-        document.set_value(("geometry", "boundaries"), _flow([*names, name]))
+        document.set_value(("geometry", "boundaries"), flow([*names, name]))
     where = ("geometry", "source", proposal.key)
     if not isinstance(document.value(where), Mapping):
         document.set_value(where, CommentedMap())
-    document.set_value((*where, name), _flow(proposal.selector))
+    document.set_value((*where, name), flow(proposal.selector))
 
 
 def add_boundaries(document: ModelDocument, wanted: Sequence[tuple[str, Proposal]]) -> None:
@@ -926,4 +1082,4 @@ def add_interfaces(
     if not isinstance(document.value(("geometry", "interfaces")), Mapping):
         document.set_value(("geometry", "interfaces"), CommentedMap())
     for name, between in interfaces:
-        document.set_value(("geometry", "interfaces", name), _flow({"between": list(between)}))
+        document.set_value(("geometry", "interfaces", name), flow({"between": list(between)}))

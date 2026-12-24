@@ -33,6 +33,7 @@ from omphys_gui.model.forms import (
     FormSpec,
     names_of,
     names_value,
+    split_list,
 )
 from omphys_gui.model.units import (
     convert,
@@ -114,6 +115,20 @@ class TextEditor(FieldEditor):
             self._commit(join_quantity(text, "") if _is_number(text) else text)
         else:
             self._commit(text)
+
+
+class ListEditor(TextEditor):
+    """Values on a line, separated by commas: ``10 cm, $width``."""
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        FieldEditor.set_value(self, value)
+        items = value if isinstance(value, Sequence) and not isinstance(value, str) else [value]
+        self.line.setText("" if value is None else ", ".join(map(str, items)))
+
+    def _finished(self) -> None:
+        items = [item for item in split_list(self.line.text()) if item]
+        values = [join_quantity(item, "") if _is_number(item) else item for item in items]
+        self._commit(values or REMOVE)
 
 
 class NumberEditor(FieldEditor):
@@ -579,6 +594,8 @@ class FormWidget(QWidget):
     def _editor(self, spec: FieldSpec) -> FieldEditor:
         if spec.kind is FieldKind.TEXT:
             return TextEditor(spec, self)
+        if spec.kind is FieldKind.LIST:
+            return ListEditor(spec, self)
         if spec.kind in (FieldKind.NUMBER, FieldKind.INTEGER):
             return NumberEditor(spec, self)
         if spec.kind is FieldKind.BOOLEAN:

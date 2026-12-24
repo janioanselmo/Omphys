@@ -436,3 +436,46 @@ def test_a_rectangle_adds_the_faces_seen_inside(
     main.view.rectangle_button.setChecked(False)
     assert interactor.GetInteractorStyle() is turning
     main.close()
+
+
+@needs_gmsh
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_click_on_a_face_of_shapes_names_its_side(
+    qtbot: QtBot, complete_schema: dict[str, Any]
+) -> None:
+    """ADR 0066: the top of a drilled block, seen from above, has no name until it is clicked."""
+    ok = GraphicsCheck(ok=True, reason="vtk_renders() drew in Qt")
+    main = MainWindow(schema=complete_schema, live_validation=False, graphics=ok)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    main.resize(1200, 800)
+    main.show()
+    main.set_document(
+        ModelDocument(
+            "schema_version: 1\nname: drilled\ngeometry:\n  space: 3d\n  regions: [body]\n"
+            "  boundaries: []\n  source:\n    shapes:\n"
+            "      block: {primitive: box, size: [4 cm, 4 cm, 1 cm]}\n"
+            "      hole: {primitive: cylinder, radius: 5 mm, height: 1 cm,"
+            " origin: [2 cm, 2 cm, 0 cm]}\n"
+            "    regions: {body: {difference: [block, hole]}}\n    boundaries: {}\n"
+        )
+    )
+    preview = _wait_preview(main, qtbot)
+    main.select_path(("geometry",))
+    asked: list[str] = []
+
+    def name_it(default: str, _proposal: Proposal) -> str:
+        asked.append(default)
+        return "top"
+
+    main.ask_boundary_name = name_it  # type: ignore[method-assign]
+    [top] = [f for f in preview.faces if f.sides == ("block.zmax",)]
+    cells = preview.cells_of_entity(top.entity, 2)
+    corners = [preview.points[i] for i in preview.cells[cells[0]]]
+    x, y = main.view.scene.display_point([sum(p[a] for p in corners) / 3 for a in range(3)])
+    pick = main.view.pick_at(x, y)
+    assert pick is not None and pick.sides == ("block.zmax",)
+    assert asked == ["block_zmax"]
+    where = ("geometry", "source", "boundaries", "top")
+    assert main.document.value(where) == "block.zmax"
+    main.close()

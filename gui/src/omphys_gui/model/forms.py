@@ -13,6 +13,8 @@ Kinds, from the schema keywords:
 - ``enum``/``const``: a choice; a ``oneOf`` discriminated by ``type`` makes ``type`` the
   choice of the variant (a condition, a source, a study step);
 - booleans, integers, numbers and texts;
+- a shape's list of lengths (``x-omphys-primitives``): the values on a line, with commas; only
+  the fields its primitive takes are shown (ADR 0066);
 - an object with named keys: a group of fields;
 - anything else (a list of points, a table, a PDE's ``equation``, a section read by code):
   a YAML text, checked like the rest of the model.
@@ -24,13 +26,21 @@ UI hints (ADR 0036 §3), optional: ``x-omphys-group`` (a heading) and ``x-omphys
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from omphys_gui.model.builder import (
+    BOUNDARIES,
+    PRIMITIVES_KEY,
+    REGIONS,
+    SHAPES,
+    change_primitive,
+)
 from omphys_gui.model.document import KeyPath, ModelDocument
+from omphys_gui.model.geometry import primitives_for
 from omphys_gui.model.outline import SECTION_KEYS
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
 
@@ -86,6 +96,7 @@ class FieldKind(StrEnum):
     BOOLEAN = "boolean"
     CHOICE = "choice"
     NAMES = "names"
+    LIST = "list"
     QUANTITY = "quantity"
     GROUP = "group"
     SWEEP = "sweep"
@@ -122,7 +133,7 @@ class FieldSpec:
         What a quantity may vary in (``space``, ``time``, ``field``): it may then be an
         expression or a table.
     picks : str, optional
-        What names a ``NAMES`` field takes (``regions``, ``boundaries``...).
+        What names a ``NAMES`` field takes (``regions``, ``boundaries``...; ``sides`` of shapes).
     allows_number : bool, optional
         Whether a ``TEXT`` field may also hold a number (written as a number then).
     fields : tuple of FieldSpec, optional
@@ -153,7 +164,7 @@ class FieldSpec:
     @property
     def is_variant(self) -> bool:
         """Whether changing this field changes the shape of the form (a ``type``)."""
-        return self.kind is FieldKind.CHOICE and self.key == "type"
+        return self.kind is FieldKind.CHOICE and self.key in ("type", "primitive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +227,8 @@ def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
         The fields of that map. Nodes shown elsewhere are left out: the sections (in the
         tree) from the model's form, a physics' conditions and sources and a study's steps.
     """
+    if path[:-1] in (REGIONS, BOUNDARIES):
+        return _part(path)
     raw, value = index.raw_at(data, path)
     schema = index.resolve(raw, value)
     variants = index.variants(raw)
@@ -224,6 +237,8 @@ def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
     if variants:
         title = str(value.get("type") if isinstance(value, Mapping) else "") or title
     specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
+    if path[:-1] == SHAPES:
+        specs = tuple(_fitting(spec, data) for spec in specs)
     if variants:
         specs = tuple(
             _variant_field(spec, tuple(variants)) if spec.key == "type" else spec for spec in specs
@@ -262,6 +277,18 @@ def names_of(value: Any) -> tuple[str, ...]:
     return ()
 
 
+def split_list(text: str) -> list[str]:
+    """Split a line at its commas, those inside brackets left alone (``$(max(a, b)), 2 cm``)."""
+    items, depth = [""], 0
+    for letter in text:
+        depth += (letter in "([{") - (letter in ")]}")
+        if letter == "," and depth == 0:
+            items.append("")
+        else:
+            items[-1] += letter
+    return [item.strip() for item in items]
+
+
 def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value: Any) -> bool:
     """Write a form's edit into the document.
 
@@ -296,6 +323,9 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
     if value is REMOVE:
         document.remove(path)
         return False
+    if path[:-2] == SHAPES and path[-1] == "primitive":
+        change_primitive(document, index, path[:-1], str(value))
+        return True
     if path and path[-1] == "type" and len(path) >= 2:
         raw, item = index.raw_at(document.data, path[:-1])
         variants = index.variants(raw)
@@ -336,6 +366,27 @@ def _hidden(path: KeyPath) -> frozenset[str]:
     return frozenset()
 
 
+def _part(path: KeyPath) -> FormSpec:
+    """Return the form of a region (its expression) or a boundary (its sides) of shapes."""
+    name = str(path[-1])
+    if path[:-1] == REGIONS:
+        text = "A shape, or a union, difference or intersection of shapes, which may be nested."
+        spec = FieldSpec(name, path, FieldKind.YAML, "Expression", text, required=True)
+    else:
+        text = "The sides of shapes whose outer faces it takes: type them, or click the faces."
+        spec = FieldSpec(name, path, FieldKind.NAMES, "Sides", text, required=True, picks="sides")
+    return FormSpec(path, name, text, (spec,))
+
+
+def _fitting(spec: FieldSpec, data: Any) -> FieldSpec:
+    """Offer only the primitives that fit the model's space, and the one there is."""
+    if spec.key != "primitive":
+        return spec
+    geometry = data.get("geometry") if isinstance(data, Mapping) else None
+    fitting = primitives_for(geometry.get("space") if isinstance(geometry, Mapping) else None)
+    return replace(spec, choices=tuple(c for c in spec.choices if c in fitting))
+
+
 def _fields(
     index: SchemaIndex,
     schema: Schema,
@@ -347,10 +398,16 @@ def _fields(
     properties: Mapping[str, Any] = schema.get("properties", {})
     required = set(schema.get("required", ()))
     present = value if isinstance(value, Mapping) else {}
+
+    def need(key: str, rule: Mapping[str, Any]) -> bool:
+        takes = rule.get(PRIMITIVES_KEY, {})
+        return key in required or takes.get(present.get("primitive")) == "required"
+
     specs = [
-        _field(index, str(key), rule, present.get(key), (*path, str(key)), key in required, kinds)
+        _field(index, str(key), rule, present.get(key), (*path, str(key)), need(key, rule), kinds)
         for key, rule in properties.items()
-        if key not in hidden and (key in present or _needed(rule, kinds))
+        if key not in hidden
+        and (key in present or (_needed(rule, kinds) and _takes(rule, present)))
     ]
     extra = schema.get("additionalProperties")
     for key in present:
@@ -371,6 +428,7 @@ def _field(
     kinds: frozenset[str],
 ) -> FieldSpec:
     schema = index.resolve(rule, value)
+    primitives = schema.get(PRIMITIVES_KEY)
     common: dict[str, Any] = {
         "key": key,
         "path": path,
@@ -395,6 +453,8 @@ def _field(
     if picks:
         return FieldSpec(kind=FieldKind.NAMES, picks=str(next(iter(picks))), **common)
     types = _types(index, schema)
+    if primitives and types == {"array"}:
+        return FieldSpec(kind=FieldKind.LIST, **common)
     choices = _choices(index, schema)
     if choices:
         return FieldSpec(kind=FieldKind.CHOICE, choices=choices, **common)
@@ -433,6 +493,13 @@ def _needed(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
     if not isinstance(needed_by, Mapping) or not kinds:
         return True
     return bool(kinds & set(needed_by))
+
+
+def _takes(rule: Mapping[str, Any], shape: Mapping[str, Any]) -> bool:
+    """Whether a shape's primitive takes a field (all, while it has none)."""
+    primitives = rule.get(PRIMITIVES_KEY)
+    kind = shape.get("primitive")
+    return not isinstance(primitives, Mapping) or not kind or kind in primitives
 
 
 def _types(index: SchemaIndex, schema: Schema) -> set[str]:

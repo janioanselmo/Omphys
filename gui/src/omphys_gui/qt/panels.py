@@ -84,12 +84,21 @@ class SettingsPanel(QWidget):
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll_area.setVisible(False)
         self.form: QWidget | None = None
+        self.builder: QWidget | None = None
         layout = QVBoxLayout(self)
         layout.addWidget(self.title)
         layout.addWidget(self.detail)
         layout.addWidget(self.fragment, 1)
         layout.addWidget(self.scroll_area, 1)
         self.setAccessibleName(self.tr("Settings"))
+
+    def add_builder(self, builder: QWidget) -> None:
+        """Put the panel that builds the geometry above the form, hidden until it is needed."""
+        self.builder = builder
+        builder.setVisible(False)
+        layout = self.layout()
+        assert isinstance(layout, QVBoxLayout)
+        layout.insertWidget(1, builder)
 
     def show_node(
         self,
