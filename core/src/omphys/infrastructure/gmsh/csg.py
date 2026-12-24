@@ -38,7 +38,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -558,6 +558,9 @@ class CsgModel:
         Every declared outer boundary's (shape, side) pairs.
     source : str, optional
         ``csg`` or ``primitive``, for the report.
+    unused : Mapping of str to Shape, optional
+        The shapes that no region uses, by name; not in ``shapes``. They are not built for a
+        run; the preview shows them apart (ADR 0066).
     """
 
     space: Space
@@ -565,6 +568,7 @@ class CsgModel:
     regions: Mapping[str, Expression]
     boundaries: Mapping[str, tuple[tuple[str, str], ...]]
     source: str = "csg"
+    unused: Mapping[str, Shape] = field(default_factory=dict)
 
 
 _SINGULAR = {"regions": "region", "boundaries": "outer boundary"}
@@ -619,7 +623,7 @@ def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -
     SimulationError
         If the source is malformed, a shape does not fit the space, a region
         or boundary is missing or not declared, an expression names an
-        unknown shape, a shape is not used, or a side does not exist.
+        unknown shape, or a side does not exist or is of a shape that no region uses.
     """
     if source is None:
         msg = "geometry.source is required to build the geometry"
@@ -662,21 +666,30 @@ def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -
                 )
                 raise SimulationError(msg, place)
             used.add(leaf)
-    unused = [name for name in shapes if name not in used]
-    if unused:
-        msg = f"geometry.source.shapes: {', '.join(unused)} not used by any region"
-        raise SimulationError(msg, names_location((*SOURCE, "shapes"), (), unused))
     outer = outer_boundary_names(model)
     _match_names("boundaries", outer, list(spec.boundaries))
-    boundaries = {
-        name: tuple(
-            side_reference(text, shapes, in_source(source, "boundaries", name, index))
-            for index, text in enumerate(spec.boundaries[name])
-        )
-        for name in outer
-    }
+    boundaries: dict[str, tuple[tuple[str, str], ...]] = {}
+    for name in outer:
+        references = []
+        for index, text in enumerate(spec.boundaries[name]):
+            where = in_source(source, "boundaries", name, index)
+            shape, side = side_reference(text, shapes, where)
+            if shape not in used:
+                msg = (
+                    f"geometry.source.boundaries.{name}: {text} is a side of a shape that no "
+                    f"region uses; use {shape} in a region or take the side out"
+                )
+                raise SimulationError(msg, where)
+            references.append((shape, side))
+        boundaries[name] = tuple(references)
     regions = {name: expressions[name] for name in declared}
-    return CsgModel(space, shapes, regions, boundaries)
+    return CsgModel(
+        space,
+        {name: shape for name, shape in shapes.items() if name in used},
+        regions,
+        boundaries,
+        unused={name: shape for name, shape in shapes.items() if name not in used},
+    )
 
 
 class GmshCsgMesher:
@@ -735,7 +748,12 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
         return list_sides(gmsh, dim, owner, csg.shapes, sides, _tolerance(gmsh))
 
     # A single primitive built here has made-up shapes, whose names are not in the model file.
-    return GmshPlan(csg.space.dimension, build, faces=faces if csg.source == "csg" else None)
+    return GmshPlan(
+        csg.space.dimension,
+        build,
+        faces=faces if csg.source == "csg" else None,
+        unused={name: shape.add for name, shape in csg.unused.items()},
+    )
 
 
 # --------------------------------------------------------------------------- Gmsh
@@ -994,6 +1012,8 @@ def build_csg(
         f"unselected_outer_{side_name}s": len(outer)
         - sum(len(tags) for tags in found.chosen.values()),
     }
+    if csg.unused:
+        report["unused_shapes"] = list(csg.unused)
     if apart:
         report[f"aligned_{side_name}s_kept_apart"] = True
     return report

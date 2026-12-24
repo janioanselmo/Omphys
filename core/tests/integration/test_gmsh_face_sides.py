@@ -242,3 +242,55 @@ def test_a_primitive_alone_has_no_shape_to_name(tmp_path: Path) -> None:
     )
     report = preview(path, geometry_only=True)
     assert report.preview is not None and report.preview.faces == ()
+
+
+WAITING: dict[str, tuple[dict[str, Any], int]] = {
+    # space: (a shape in no region, crossing the others; its entities)
+    "1d": ({"primitive": "interval", "size": ["9 m"], "origin": ["0.5 m"]}, 1),
+    "2d": (_rectangle(0.5, 0.5, 9, 9), 1),
+    "2d_axisymmetric": ({"primitive": "disk", "radius": "9 m", "center": ["0 m", "1 m"]}, 1),
+    "3d": (_box(0.5, 0.5, 0.5, 9, 9, 9), 6),
+}
+
+
+@pytest.mark.parametrize("space", list(WAITING))
+def test_a_shape_in_no_region_is_shown_apart(tmp_path: Path, space: str) -> None:
+    shapes, regions, _ = {
+        "1d": _bar,
+        "2d": _plate,
+        "2d_axisymmetric": _shell,
+        "3d": _drilled,
+    }[space]()
+    alone = _preview(tmp_path, space, shapes, regions)
+    waiting, count = WAITING[space]
+    shown = _preview(tmp_path, space, {"new": waiting, **shapes}, regions)
+
+    # The regions, their mesh and their faces are the ones of the model without the shape.
+    size = len(alone.cells)
+    assert alone.unused == {}
+    assert shown.cells[:size] == alone.cells
+    assert shown.points[: len(alone.points)] == alone.points
+    assert shown.entity[:size] == alone.entity
+    assert shown.faces == alone.faces
+    assert shown.names("region") == alone.names("region")
+
+    # Its cells come after them, with entities of their own and no name.
+    [(name, entities)] = shown.unused.items()
+    assert name == "new" and len(entities) == count
+    top = min(shown.dimension, 2)
+    assert set(shown.cell_dimension[size:]) == {top}
+    assert set(shown.entity[size:]) == set(entities)
+    assert not {e for e, d in zip(alone.entity, alone.cell_dimension, strict=True) if d == top} & {
+        *entities
+    }
+    assert {*shown.region[size:], *shown.boundary[size:], *shown.interface[size:]} == {NO_TAG}
+    assert max(p[0] for p in shown.points) == pytest.approx(9.0 if "axi" in space else 9.5)
+    assert shown.report["unused_shapes"] == ["new"]
+
+
+def test_two_shapes_in_no_region_have_different_entities(tmp_path: Path) -> None:
+    shapes, regions, _ = _plate()
+    more = {"one": _rectangle(5, 0, 1, 1), "two": _rectangle(5, 0, 1, 1)}
+    shown = _preview(tmp_path, "2d", {**shapes, **more}, regions)
+    assert list(shown.unused) == ["one", "two"]
+    assert len({entity for tags in shown.unused.values() for entity in tags}) == 2

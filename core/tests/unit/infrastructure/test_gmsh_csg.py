@@ -99,6 +99,13 @@ def _replace(**changes: Any) -> dict[str, Any]:
     return {**SHELL, **changes}
 
 
+def test_a_shape_no_region_uses_is_kept_apart(tmp_path: Path) -> None:
+    source = _replace(regions={"shell": "ball"}, boundaries={"outside": "ball.outer"})
+    csg = parse_csg_source(_model(tmp_path, boundaries="outside"), source)
+    assert list(csg.shapes) == ["ball"]
+    assert list(csg.unused) == ["hole"]
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [
@@ -113,7 +120,10 @@ def _replace(**changes: Any) -> dict[str, Any]:
             r"regions.shell.union\[1\].difference\[1\]: an expression",
         ),
         (_replace(regions={"shell": {"union": ["ball", "bal"]}}), "unknown shape 'bal'"),
-        (_replace(regions={"shell": "ball"}), "hole not used by any region"),
+        (
+            _replace(regions={"shell": "ball"}),
+            "boundaries.inside: hole.outer is a side of a shape that no region uses",
+        ),
         (
             _replace(regions={"shell": "ball", "other": "hole"}),
             r"name every declared region .*missing: -; not declared: other",
