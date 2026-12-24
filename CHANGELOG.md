@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-25
+
 ### Added
 
 - `immobile_exchange`, a source of `species_transport` that holds part of a species in traps or sorption sites: capacity, capture and release constants, optional initial concentration and regions, several per species. It adds no global unknown, takes the equilibrium in a stationary step, and reports the mobile, immobile and total amounts per region. The exchange is integrated at the nodes, so that what leaves the species is what the sites gain (ADR 0061) (#410).
@@ -1523,7 +1525,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/janioanselmo/Omphys/compare/v0.1.0...v1.0.0
