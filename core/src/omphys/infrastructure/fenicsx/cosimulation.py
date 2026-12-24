@@ -118,6 +118,15 @@ class TimeWindowParticipant(Protocol):
         """
         ...
 
+    def after_solve(self, now: float, dt: float) -> None:
+        """See a solve of ``dt`` that reached ``now``, before anything else is solved.
+
+        A step may take two: the halves of the Crank-Nicolson start-up, or those of an
+        adaptive step, whose first attempt, with the whole step, is thrown away. The
+        solves of a step are the last ones that add up to it.
+        """
+        ...
+
     def after_step(self, now: float, dt: float) -> WindowOutcome:
         """Exchange data after a step of ``dt`` that reached ``now``.
 
@@ -558,8 +567,11 @@ class _ReadingSteps:
         return getattr(self._stepper, name)
 
     def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
-        """Read the external fields, then solve the step."""
+        """Read the external fields, solve the step and show it to the participant."""
         self._march.read(new_time, dt)
         if self._fixed_step is not None:
-            return self._stepper.advance(new_time, self._fixed_step)
-        return self._stepper.advance(new_time, dt, theta)
+            solved = self._stepper.advance(new_time, self._fixed_step)
+        else:
+            solved = self._stepper.advance(new_time, dt, theta)
+        self._march.participant.after_solve(new_time, dt)
+        return solved

@@ -55,8 +55,6 @@ class BoundaryFlow:
         The boundaries of the interface.
     dofs : Any
         Owned nodes of the field on them.
-    mass : InterfaceMass
-        Mass matrix of the interface.
     """
 
     def __init__(
@@ -65,7 +63,6 @@ class BoundaryFlow:
         residual: Any,
         boundaries: Sequence[Identifier],
         dofs: Any,
-        mass: InterfaceMass,
     ) -> None:
         """Compile the residual without its integrals over the interface."""
         self._dofs = dofs
@@ -79,7 +76,6 @@ class BoundaryFlow:
             if part is not None:
                 form = form - part
         self._form = context.form(form)
-        self._mass = mass
 
     def nodal(self) -> Any:
         """Flow through each node of the interface that this process owns (W for heat in 3D).
@@ -92,10 +88,6 @@ class BoundaryFlow:
         assembled.scatter_reverse(la.InsertMode.add)
         rows = -assembled.array.reshape(-1, self._components)[self._dofs]
         return rows if self._vector else rows[:, 0]
-
-    def density(self) -> Any:
-        """Density of the flow at the same nodes (W/m^2 for heat)."""
-        return self._mass.density(self.nodal())
 
 
 class InterfaceMass:
