@@ -184,8 +184,8 @@ def test_conductivity_in_the_temperature_keeps_the_balance(
     )
     text = text.replace(
         "studies:\n  main: {steps: [{type: stationary}]}",
-        "studies:\n  main:\n    coupling: {tolerance: 1e-11, max_iterations: 60}\n"
-        "    steps: [{type: stationary}]",
+        "studies:\n  main:\n    steps:\n      - type: stationary\n"
+        "        coupling: {tolerance: 1e-11, max_iterations: 60}",
     )
     report, _ = _run("two_way", text, write_model, shared_dir)
     power, heat = _balance(report, "terminal", U)
