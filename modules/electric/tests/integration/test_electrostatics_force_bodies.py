@@ -278,7 +278,9 @@ def test_virtual_work_and_reaction(case: str, write_model: Write, shared_dir: Pa
         text = _model(name, space, source(at), regions, bodies, f"{size} mm")
         return _Solved(write_model(name, text), shared_dir / name)
 
-    step = 0.2  # mm; fourth-order central difference
+    # mm; fourth-order central difference. The ball is half a radius from the other one, where
+    # the energy bends more: with 0.2 mm the difference itself is 2 % off, on any mesh.
+    step = 0.1 if case == "ball" else 0.2
     w = {k: solve(1.0 + k * step, 0.15).energy for k in (-2, -1, 1, 2)}
     slope = (8 * (w[1] - w[-1]) - (w[2] - w[-2])) / (12 * step * 1e-3)
     errors = []
