@@ -5,7 +5,7 @@ Run it with the FEM engine::
     python benchmarks/verification/adaptive_mesh/run_study.py             # every case
     python benchmarks/verification/adaptive_mesh/run_study.py corner-1    # one, P1
 
-It prints one row of the README's table per case, with adaptive (``marking: 0.5``) and
+It prints one row of the ADR's table per case, with adaptive (``marking: 0.5``) and
 uniform (``marking: 1``) meshes.
 """
 
