@@ -145,6 +145,7 @@ from omphys.domain.physics import (
     Translation,
     check_initial_value,
     check_parameters,
+    vector_components,
 )
 from omphys.domain.results import (
     IntegralOperation,
@@ -577,10 +578,14 @@ class _Converter:
         """Fields of the other physics of the model, which expressions may read (ADR 0018).
 
         The first physics that solves a name gives its unit; names of the
-        physics' own fields are left out.
+        physics' own fields are left out. The components of a vector field
+        (``velocity_x``) come after the fields, which keep their name if one is
+        called the same (ADR 0063).
         """
         own = self.interfaces.get(label)
         names = {v.name for v in own.variables} if own else set()
+        if own:
+            names |= {c.name for c in vector_components(own.variables, self.coordinates)}
         found: dict[Identifier, FieldVariable] = {}
         for other, interface in self.interfaces.items():
             if other == label:
@@ -591,6 +596,12 @@ class _Converter:
         for variable in self.state_fields.values():  # every physics may (ADR 0042, 0043)
             if variable.name not in names:
                 found.setdefault(variable.name, variable)
+        for other, interface in self.interfaces.items():
+            if other == label:
+                continue
+            for component in vector_components(interface.variables, self.coordinates):
+                if component.name not in names:
+                    found.setdefault(component.name, component)
         return tuple(found.values())
 
     def scope_of(self, interface: PhysicsInterface | None, label: str) -> Scope:

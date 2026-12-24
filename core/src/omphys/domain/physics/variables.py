@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
-from omphys.domain.expressions import Dependence, Expression
+from omphys.domain.expressions import Dependence, Expression, Variable
 from omphys.domain.shared import (
     Dimension,
     Identifier,
@@ -66,13 +67,19 @@ class FieldVariable:
         Name of the field's first time derivative as an initial value of a
         second-order field (ADR 0028), e.g. ``velocity`` for a displacement;
         ``<name>_rate`` when not given. Only for ``time_order`` 2.
+    divergence_free : bool, optional
+        Whether the equations of a vector field make its divergence zero (the
+        velocity of an incompressible flow). The discrete field is so only weakly,
+        so a physics that is carried by it leaves out terms with its divergence
+        instead of adding the discrete error (ADR 0063).
 
     Raises
     ------
     UnitError
         If ``unit`` is unknown.
     InvariantViolationError
-        If ``time_order`` is not 0, 1 or 2, or a first-order field names a rate.
+        If ``time_order`` is not 0, 1 or 2, a first-order field names a rate, or a
+        scalar field is said to be divergence-free.
     """
 
     name: Identifier
@@ -82,6 +89,7 @@ class FieldVariable:
     initial_varies_in: frozenset[Dependence] = field(default_factory=frozenset)
     time_order: int = 1
     rate_name: Identifier | None = None
+    divergence_free: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -92,6 +100,9 @@ class FieldVariable:
             raise InvariantViolationError(msg)
         if self.rate_name is not None and self.time_order != 2:
             msg = f"field {self.name}: only a second-order field has an initial rate"
+            raise InvariantViolationError(msg)
+        if self.divergence_free and self.rank is not FieldRank.VECTOR:
+            msg = f"field {self.name}: only a vector field can be divergence-free"
             raise InvariantViolationError(msg)
 
     @property
@@ -126,6 +137,64 @@ class FieldVariable:
 COMPONENTS = ("x", "y", "z", "r")
 """Names a component of a vector initial value may carry (``displacement_x``): the coordinate
 names of every space; which apply depends on the model's space."""
+
+
+def vector_components(
+    variables: Iterable[FieldVariable], coordinates: Iterable[str]
+) -> tuple[FieldVariable, ...]:
+    """Return the components of the vector fields, as scalar fields (ADR 0063).
+
+    ``<field>_<coordinate>`` for each vector field and each coordinate of the
+    model's space, in the order of the coordinates (``velocity_x``,
+    ``velocity_y``; ``velocity_r``, ``velocity_z`` on axisymmetric models). They
+    are names under which the expressions of the other physics read the field,
+    not fields that are solved.
+    """
+    names = tuple(coordinates)
+    return tuple(
+        FieldVariable(
+            Identifier(f"{variable.name}_{name}"),
+            variable.unit,
+            description=f"Component of {variable.name} along {name}.",
+        )
+        for variable in variables
+        if variable.rank is FieldRank.VECTOR
+        for name in names
+    )
+
+
+def components_read(
+    values: Mapping[str, object], fields: Iterable[FieldVariable]
+) -> tuple[FieldVariable, tuple[str, ...]] | None:
+    """Return the vector field that values given by coordinate read as it is (ADR 0063).
+
+    Parameters
+    ----------
+    values : mapping of str to object
+        Parameter values by the coordinate they are along, e.g. the components of a
+        velocity.
+    fields : iterable of FieldVariable
+        The fields of the other physics.
+
+    Returns
+    -------
+    tuple of (FieldVariable, tuple of str) or None
+        The first vector field of which a value is exactly the component along its own
+        coordinate (``x: velocity_x``), and the coordinates where that holds; ``None``
+        without one. An expression that does more than name the component does not count.
+    """
+    names = {
+        coordinate: value.root.name
+        for coordinate, value in values.items()
+        if isinstance(value, Expression) and isinstance(value.root, Variable)
+    }
+    for variable in fields:
+        if variable.rank is not FieldRank.VECTOR:
+            continue
+        along = tuple(c for c, name in names.items() if name == f"{variable.name}_{c}")
+        if along:
+            return variable, along
+    return None
 
 
 @dataclass(frozen=True, slots=True)

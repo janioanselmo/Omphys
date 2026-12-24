@@ -90,6 +90,8 @@ from omphys.domain.physics.variables import (
     FieldVariable,
     InitialCondition,
     InitialTarget,
+    components_read,
+    vector_components,
 )
 
 __all__ = [
@@ -148,5 +150,7 @@ __all__ = [
     "affine_in",
     "check_initial_value",
     "check_parameters",
+    "components_read",
     "dependence_listing",
+    "vector_components",
 ]

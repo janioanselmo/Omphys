@@ -1285,15 +1285,24 @@ class FenicsxContext:
         Raises
         ------
         SimulationError
-            If the value depends on a field not in ``fields``, or is a table
-            in space or a field that refuses extrapolation.
+            If the value depends on a field not in ``fields``, is a table
+            in space or a field that refuses extrapolation, or is a vector.
         """
         if isinstance(value, Quantity):
             return self.constant(value)
         merged = self._merged(fields)
         merged.update({name: e.value for name, e in self.external.items()})  # names are unique
         scope = UflScope(self.coordinates, self.time, merged, dict(tests or {}))
-        return to_ufl(value, scope)
+        result = to_ufl(value, scope)
+        if getattr(result, "ufl_shape", ()):  # "velocity" where a component is meant (ADR 0063)
+            vectors = [n for n in value.fields if getattr(merged.get(n), "ufl_shape", ())]
+            named = ", ".join(f"{n}_{c}" for n in vectors for c in self.coordinates)
+            msg = (
+                f"physics {self.setup.label}: the value {value} is a vector, a number is needed; "
+                f"read a component ({named})"
+            )
+            raise SimulationError(msg)
+        return result
 
     def _merged(self, fields: Mapping[str, Any] | None) -> dict[str, Any]:
         """Return the fields a formulation passes, over the other physics' (:attr:`fields`)."""
