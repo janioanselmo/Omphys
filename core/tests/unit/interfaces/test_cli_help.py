@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -33,4 +34,5 @@ def test_no_help_text_loses_a_word_in_brackets() -> None:
 @pytest.mark.parametrize(("command", "extra"), [("fluid", "fluids"), ("uq", "uq")])
 def test_help_names_the_extra_to_install(command: str, extra: str) -> None:
     shown = CliRunner().invoke(app, [command, "--help"]).output
+    shown = re.sub(r"\x1b\[[0-9;]*m", "", shown)  # GitHub's runners get colours
     assert f'pip install "omphys[{extra}]"' in " ".join(shown.replace("│", " ").split())
