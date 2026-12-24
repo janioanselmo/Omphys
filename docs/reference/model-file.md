@@ -1929,6 +1929,10 @@ geometry:
   that lie on any of its sides, wherever the booleans left them: `bar.outer`
   is the bore of `block` above. Faces between two regions are interfaces
   (declare them under `geometry.interfaces`), not boundaries; they are skipped.
+- Aligned sides of a `union` keep their names: `hot: a.ymax` and `cold: b.ymax`
+  split a common top. Every listed side must have a face on the result (or lie
+  between two regions), and an outer face must be covered whole by the sides of
+  one boundary; otherwise the model is refused with the side's name.
 - A face may belong to one boundary only: above, the rod's ends lie on both
   `bar.bottom` and `cube.zmin`, so `faces` leaves out `cube.zmin` and
   `cube.zmax` (the block's ends, with their hole, stay unnamed: insulated).

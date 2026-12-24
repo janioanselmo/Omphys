@@ -126,3 +126,30 @@ able to say "this boundary is the inside of the hole", and to know what each nam
 4. A face on sides of two boundaries is refused (a rod's end flush with a block's face
    lies on `bar.top` and `cube.zmax`): the user leaves one side out. Is a filter by
    region (`{sides: [cube.zmax], region: block}`) or an explicit precedence wanted?
+
+## Addendum (2026-12-24): aligned sides of a union
+
+OpenCASCADE merges the aligned faces (2D: edges) that a union leaves side by side. The merged
+face lies on the side of neither shape, so point 4 gave it to no boundary: the boundary kept
+its other faces and the lost ones got the natural condition without a word (or, if it had no
+other, the error "no part of them is left"). With short sides on one face, the few points of
+the test could also give a face to a side that covered only part of it. From now on:
+
+- Each outer face is compared with each listed side both ways (points of the face on the side,
+  points of the side on the face), so a partial overlap is found.
+- If the sides of **one** boundary cover the merged face together, it takes the face, which
+  stays merged. If not (two boundaries, or only one of the aligned sides listed), the geometry
+  is built again without merging (`Geometry.OCCUnionUnify = 0`), and each piece takes its own
+  name. The report then has `aligned_faces_kept_apart` (edges). Pieces of one region share
+  nodes and are not an interface.
+- A listed side with no face at all is an error that names it, also when the other sides of the
+  boundary have theirs. A side that lies only between two regions is still skipped and counted,
+  as in point 4, if the boundary has an outer face.
+- An outer face that a listed side covers only in part, and that no side of the same boundary
+  covers, is an error that names the side.
+
+Models without such a partial overlap are built once, as before, and get the same mesh.
+
+Limits: a side that covers less than about 1 % of an edge, or a twentieth of the extent of a
+face, may go unnoticed; a side of a shape that another shape cut away still counts if it lies
+along an outer face (it is a test by geometry).

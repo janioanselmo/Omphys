@@ -279,7 +279,9 @@ def boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> A
     """Return the exterior-facet integrals of ``residual`` over the facets of a boundary.
 
     Integrals over the whole boundary (``ds`` without tags) are restricted to
-    the boundary too. ``None`` when there is none. The subdomain id and data
+    the boundary too. ``None`` when there is none. A load that is zero everywhere
+    (``0*x``) is left out: UFL simplifies it to a zero without the test function, which
+    :func:`ufl.action` cannot take. The subdomain id and data
     are the context's (:meth:`FenicsxContext.exterior_subdomain`), so a
     continuity group of a broken field (ADR 0020, J2) gets only its facets.
 
@@ -290,6 +292,7 @@ def boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> A
         attributed.
     """
     import ufl
+    from ufl.algorithms import extract_arguments
 
     tag, data = context.exterior_subdomain(name)
     integrals = []
@@ -301,7 +304,7 @@ def boundary_part(context: FenicsxContext, residual: Any, name: Identifier) -> A
         if "otherwise" in ids:
             msg = "a boundary integral over untagged facets cannot be attributed to a boundary"
             raise SimulationError(msg)
-        if tag in ids or "everywhere" in ids:
+        if (tag in ids or "everywhere" in ids) and extract_arguments(integral.integrand()):
             integrals.append(integral.reconstruct(subdomain_id=tag, subdomain_data=data))
     return ufl.Form(integrals) if integrals else None
 

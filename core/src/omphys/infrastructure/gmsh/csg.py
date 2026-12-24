@@ -26,9 +26,11 @@ spherical shell once revolved), with the side ``axis``.
 
 Regions are fragmented together, so the mesh is conforming across them;
 regions must not overlap. A boundary takes the outer faces (2D: edges; 1D:
-points) of the result lying on the named sides; faces between two regions are
-interfaces (ADR 0020), found from the mesh. The mapping is reported in the run
-manifest. Gmsh, dolfinx and mpi4py are imported inside the functions.
+points) of the result lying on the named sides (:mod:`.sides`); faces between two
+regions are interfaces (ADR 0020), found from the mesh. OpenCASCADE merges the aligned
+faces of a union; where that would join sides with different names, the pieces are kept
+apart. The mapping is reported in the run manifest. Gmsh, dolfinx and mpi4py are
+imported inside the functions.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -63,6 +65,7 @@ from omphys.infrastructure.gmsh.locations import (
     meters,
     names_location,
 )
+from omphys.infrastructure.gmsh.sides import Sides, find_sides
 
 Length = str | float
 """A length with its unit, e.g. ``"2 cm"``."""
@@ -229,6 +232,46 @@ class Shape:
             along = abs(p[1] - self.origin[1])
             return abs(p[0]) <= tol and self.inner_radius - tol <= along <= self.radius + tol
         return False
+
+    def is_flat(self, side: str) -> bool:
+        """Whether a side is a straight line or a plane."""
+        return side not in ("inner", "outer")
+
+    def side_point(self, side: str, u: float, v: float) -> tuple[float, float, float]:
+        """Point (m) of a side at the fractions ``u`` and ``v`` of its extent.
+
+        A side of a 2D shape uses only ``u``; the ends of an interval use neither.
+        """
+        p = list(self.origin) + [0.0] * (3 - len(self.origin))
+        if self.kind in ("interval", "rectangle", "box"):
+            index = "xyz".index(side[0])
+            along = iter((u, v))
+            for axis in range(self.dimension):
+                part = float(side.endswith("max")) if axis == index else next(along)
+                p[axis] += part * self.size[axis]
+            return (p[0], p[1], p[2])
+        if self.half and side == "axis":
+            reach = self.radius - self.inner_radius
+            height = 2 * u * reach  # below the centre, then above it
+            p[1] += height - self.radius if u < 0.5 else self.inner_radius + height - reach
+            return (0.0, p[1], 0.0)
+        radius = self.inner_radius if side == "inner" else self.radius
+        if self.kind == "disk":
+            angle = math.pi * (u - 0.5) if self.half else 2 * math.pi * u
+            return (p[0] + radius * math.cos(angle), p[1] + radius * math.sin(angle), 0.0)
+        angle = 2 * math.pi * u
+        if self.kind == "sphere":
+            across, up = radius * math.sin(math.pi * v), radius * math.cos(math.pi * v)
+            return (p[0] + across * math.cos(angle), p[1] + across * math.sin(angle), p[2] + up)
+        level = v * self.height
+        if side in ("bottom", "top"):
+            radius = self.inner_radius + v * (self.radius - self.inner_radius)
+            level = self.height if side == "top" else 0.0
+        first, second = (axis for axis in range(3) if axis != self.axis)
+        p[self.axis] += level
+        p[first] += radius * math.cos(angle)
+        p[second] += radius * math.sin(angle)
+        return (p[0], p[1], p[2])
 
     def _on_box_side(self, side: str, p: list[float], tol: float) -> bool:
         index = "xyz".index(side[0])
@@ -718,42 +761,19 @@ def _tolerance(gmsh: Any) -> float:
     return 1e-6 * diagonal + 10 * _OCC_PADDING
 
 
-def _samples(gmsh: Any, dim: int, tag: int) -> list[list[float]]:
-    """Return a few points that lie on an entity (inside a trimmed face), in m."""
-    model = gmsh.model
-    if dim == 0:
-        return [list(model.getValue(0, tag, []))]
-    low, high = model.getParametrizationBounds(dim, tag)
-    if dim == 1:
-        return [
-            list(model.getValue(1, tag, [low[0] + f * (high[0] - low[0])]))
-            for f in (0.25, 0.5, 0.75)
-        ]
-    found: list[list[float]] = []
-    fractions = (0.5, 0.3, 0.7, 0.1, 0.9, 0.2, 0.8, 0.4, 0.6, 0.05, 0.95)
-    for fu in fractions:
-        for fv in fractions:
-            uv = [low[0] + fu * (high[0] - low[0]), low[1] + fv * (high[1] - low[1])]
-            if model.isInside(2, tag, uv, parametric=True):
-                found.append(list(model.getValue(2, tag, uv)))
-                if len(found) == 3:
-                    return found
-    return found or [list(model.occ.getCenterOfMass(2, tag))]
+def _has_union(expression: Expression) -> bool:
+    if isinstance(expression, str):
+        return False
+    return expression[0] == "union" or any(_has_union(operand) for operand in expression[1])
 
 
-def build_csg(
-    gmsh: Any,
-    csg: CsgModel,
-    region_tags: Mapping[str, int],
-    boundary_tags: Mapping[str, int],
-) -> dict[str, Any]:
-    """Build the regions, fragment them, create the physical groups and return the report.
+def _build_regions(gmsh: Any, csg: CsgModel) -> dict[int, str]:
+    """Build the regions in the current model and fragment them; return each entity's region.
 
     Raises
     ------
     SimulationError
-        If a region is empty, two regions overlap, or a boundary takes no outer
-        face (2D: edge; 1D: point) or one already in another boundary.
+        If a region is empty or two regions overlap.
     """
     occ = gmsh.model.occ
     dim = csg.space.dimension
@@ -785,6 +805,128 @@ def build_csg(
     if stray:  # pragma: no cover - every entity comes from a region
         occ.remove(stray, recursive=True)
         occ.synchronize()
+    return owner
+
+
+def _measure(gmsh: Any, dim: int, tags: Sequence[int]) -> float:
+    return sum(float(gmsh.model.occ.getMass(dim, t)) for t in tags)
+
+
+def _resolve_sides(gmsh: Any, csg: CsgModel) -> tuple[dict[int, str], Sides, bool]:
+    """Build the regions and find the faces of every boundary.
+
+    The aligned faces of a union come merged. If a listed side covers only part of a face,
+    the geometry is built again with the pieces apart, where each face comes from one side
+    of one shape. The merged one is still used when the same boundary has all the pieces.
+
+    Returns
+    -------
+    tuple
+        The region of each entity, the faces of each boundary, and whether the pieces were
+        kept apart. The current Gmsh model is the one they refer to.
+    """
+    dim = csg.space.dimension
+
+    def attempt() -> tuple[dict[int, str], Sides]:
+        owner = _build_regions(gmsh, csg)
+        tol = _tolerance(gmsh)
+        return owner, find_sides(gmsh, dim, owner, csg.shapes, csg.boundaries, tol)
+
+    owner, found = attempt()
+    if not found.unclear or not any(_has_union(e) for e in csg.regions.values()):
+        return owner, found, False
+    merged = str(gmsh.model.getCurrent())
+    sizes = {name: _measure(gmsh, dim - 1, tags) for name, tags in found.chosen.items()}
+    apart = f"{merged} (pieces)"
+    unify = gmsh.option.getNumber("Geometry.OCCUnionUnify")
+    gmsh.model.add(apart)
+    gmsh.option.setNumber("Geometry.OCCUnionUnify", 0)
+    try:
+        pieces_owner, pieces = attempt()
+    finally:
+        gmsh.option.setNumber("Geometry.OCCUnionUnify", unify)
+    same = found.joint and all(
+        math.isclose(_measure(gmsh, dim - 1, tags), sizes[name], rel_tol=1e-6)
+        for name, tags in pieces.chosen.items()
+    )
+    if same and not pieces.unclear:
+        gmsh.model.remove()
+        gmsh.model.setCurrent(merged)
+        return owner, replace(found, unclear=[]), False
+    gmsh.model.setCurrent(merged)
+    gmsh.model.remove()
+    gmsh.model.setCurrent(apart)
+    return pieces_owner, pieces, True
+
+
+def _refuse_sides(gmsh: Any, csg: CsgModel, found: Sides) -> None:
+    """Raise for the first boundary whose sides do not name whole outer faces.
+
+    Raises
+    ------
+    SimulationError
+        If a boundary takes no outer face, one that is in another boundary, or only part of
+        one, or if one of its sides has no face.
+    """
+    side_name = _ENTITY[csg.space.dimension - 1]
+    for name, references in csg.boundaries.items():
+        where = (*SOURCE, "sides" if csg.source == "primitive" else "boundaries", name)
+        for tag, boundary, (shape, side) in found.unclear:
+            if boundary == name:
+                middle = ", ".join(
+                    f"{v:.6g}"
+                    for v in gmsh.model.occ.getCenterOfMass(csg.space.dimension - 1, tag)
+                )
+                msg = (
+                    f"boundary {name}: {shape}.{side} covers only part of an outer {side_name} "
+                    f"(#{tag}, centred at ({middle}) m), and a boundary takes whole "
+                    f"{side_name}s; name the side that covers it all, or make the region from "
+                    f"shapes that end where {shape}.{side} ends"
+                )
+                raise SimulationError(msg, where)
+        if not found.chosen[name] and not any(name == other for _, _, other in found.shared):
+            listed = ", ".join(f"{s}.{d}" for s, d in references)
+            why = (
+                "they lie only between two regions (declare an interface under "
+                "geometry.interfaces instead)"
+                if found.inner[name]
+                else "no part of them is left on the result"
+            )
+            msg = f"boundary {name}: no outer {side_name} on {listed}; {why}"
+            raise SimulationError(msg, where)
+        for tag, first, second in found.shared:
+            if second == name:
+                msg = (
+                    f"{side_name} #{tag} lies on sides of both boundaries {first} and {name}; "
+                    "a face belongs to one boundary only"
+                )
+                raise SimulationError(msg, where)
+        gone = [f"{s}.{d}" for boundary, (s, d) in found.missing if boundary == name]
+        if gone:
+            msg = (
+                f"boundary {name}: no part of {', '.join(gone)} is left on the result, and the "
+                "boundary lists it; remove it from the list"
+            )
+            raise SimulationError(msg, where)
+
+
+def build_csg(
+    gmsh: Any,
+    csg: CsgModel,
+    region_tags: Mapping[str, int],
+    boundary_tags: Mapping[str, int],
+) -> dict[str, Any]:
+    """Build the regions, fragment them, create the physical groups and return the report.
+
+    Raises
+    ------
+    SimulationError
+        If a region is empty, two regions overlap, or the sides of a boundary do not name
+        whole outer faces (2D: edges; 1D: points) of its own.
+    """
+    occ = gmsh.model.occ
+    dim = csg.space.dimension
+    owner, found, apart = _resolve_sides(gmsh, csg)
     axisymmetric = csg.space is Space.AXISYMMETRIC
     regions_report: dict[str, Any] = {}
     for name, tag in region_tags.items():
@@ -798,53 +940,27 @@ def build_csg(
         if axisymmetric:
             entry["revolved_volume_m3"] = sum(_revolved(occ, dim, t) for t in mine)
         regions_report[name] = entry
-    tol = _tolerance(gmsh)
-    sides = [int(t) for _, t in gmsh.model.getEntities(dim - 1)]
-    outer = {t for t in sides if len(gmsh.model.getAdjacencies(dim - 1, t)[0]) == 1}
-    samples = {t: _samples(gmsh, dim - 1, t) for t in sides}
-    taken: dict[int, str] = {}
+    _refuse_sides(gmsh, csg, found)
     side_name = _ENTITY[dim - 1]
+    outer = [
+        t
+        for _, t in gmsh.model.getEntities(dim - 1)
+        if len(gmsh.model.getAdjacencies(dim - 1, t)[0]) == 1
+    ]
     boundaries_report: dict[str, Any] = {}
     for name, tag in boundary_tags.items():
+        chosen = found.chosen[name]
         references = csg.boundaries[name]
-        where = (*SOURCE, "sides" if csg.source == "primitive" else "boundaries", name)
-        matched = {
-            t
-            for t in sides
-            if any(
-                all(csg.shapes[shape].on_side(side, p, tol) for p in samples[t])
-                for shape, side in references
-            )
-        }
-        chosen = sorted(matched & outer)
-        if not chosen:
-            listed = ", ".join(f"{s}.{d}" for s, d in references)
-            why = (
-                "they lie only between two regions (declare an interface under "
-                "geometry.interfaces instead)"
-                if matched
-                else "no part of them is left on the result"
-            )
-            msg = f"boundary {name}: no outer {side_name} on {listed}; {why}"
-            raise SimulationError(msg, where)
-        for t in chosen:
-            if t in taken:
-                msg = (
-                    f"{side_name} #{t} lies on sides of both boundaries {taken[t]} and {name}; "
-                    "a face belongs to one boundary only"
-                )
-                raise SimulationError(msg, where)
-            taken[t] = name
         gmsh.model.addPhysicalGroup(dim - 1, chosen, tag, name=name)
         entry = {"sides": [f"{s}.{d}" for s, d in references], f"{side_name}s": len(chosen)}
         if dim > 1:
             entry[_SIZE[dim - 1]] = sum(float(occ.getMass(dim - 1, t)) for t in chosen)
         if axisymmetric:
             entry["revolved_area_m2"] = sum(_revolved(occ, dim - 1, t) for t in chosen)
-        if len(chosen) < len(matched):
-            entry[f"inner_{side_name}s_skipped"] = len(matched) - len(chosen)
+        if found.inner[name]:
+            entry[f"inner_{side_name}s_skipped"] = found.inner[name]
         boundaries_report[name] = entry
-    return {
+    report = {
         "source": csg.source,
         "shapes": {
             name: {"primitive": shape.kind + (" (half)" if shape.half else "")}
@@ -852,8 +968,12 @@ def build_csg(
         },
         "regions": regions_report,
         "boundaries": boundaries_report,
-        f"unselected_outer_{side_name}s": len(outer - set(taken)),
+        f"unselected_outer_{side_name}s": len(outer)
+        - sum(len(tags) for tags in found.chosen.values()),
     }
+    if apart:
+        report[f"aligned_{side_name}s_kept_apart"] = True
+    return report
 
 
 def _revolved(occ: Any, dim: int, tag: int) -> float:
