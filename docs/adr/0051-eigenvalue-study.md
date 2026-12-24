@@ -320,9 +320,15 @@ pencil as decision 2 assumes, but SLEPc iterates only on `x = K⁻¹ K_σ y`, an
 `xᵀ K x = fᵀ (K⁻¹)_uu f ≥ 0` because `K_σ` acts on the displacement only. The change of the
 tangent of `incompressible_neo_hookean` also acts on the pressure, the argument fails (the
 solver does stop with an error), and that buckling step is refused with a message. At
-`ν = 0.5` with every normal displacement prescribed the constant pressure is undetermined
-and `K − sM` is singular for every `s`; MUMPS' factorisation still gives the right modes,
-with or without its null-pivot detection (compared on several meshes and units).
+`ν = 0.5` with every normal displacement prescribed, a constant pressure is a null vector of
+`K` and of `M` (or `K_σ`), so `K − sM` is singular for every `s`: the factorisation ends in
+a round-off pivot, and the residuals passed on one machine and failed on another. The core
+now looks for that vector (`K z` against the same rows without cancellation) and, if it is
+there, sets one pressure unknown to zero, as a prescribed value: this chooses the constant,
+which no other unknown sees, and keeps the matrix symmetric, the layout and the eigenvalues.
+Deflating or projecting the vector out was not chosen: the matrix to factorise stays
+singular and needs MUMPS' null-pivot threshold as well. Not covered: a model of several
+separate bodies, some of them enclosed.
 
 ## Alternatives considered
 
