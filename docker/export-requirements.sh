@@ -1,15 +1,36 @@
 #!/bin/sh
-# Exact PyPI dependencies of the released packages (uv.lock, with hashes) for the engine image
-# (docker/Dockerfile) and the Linux installer. Workspace packages are left out (their wheels are
-# installed apart), and so are numpy and Gmsh (a dependency of the GUI), which the conda lock
-# already provides: pip must not replace conda's builds, nor a second Gmsh (GPL) be bundled.
+# Exact PyPI dependencies of the released packages (uv.lock, with hashes) for the Linux installer
+# and, with --no-gui, for the engine image and the WSL distribution (docker/Dockerfile).
+# Workspace packages are left out (their wheels are installed apart), and so are numpy and Gmsh
+# (a dependency of the GUI), which the conda lock already provides: pip must not replace conda's
+# builds, nor a second Gmsh (GPL) be bundled.
+#
+# --no-gui: the engine image has no desktop, so it holds neither omphys-gui nor what only the GUI
+# needs, Qt above all (Jânio, 24/12/2026). PyVista, VTK and matplotlib are in conda-lock.yml.
 #
 # `fluids` is the core's extra with CoolProp (ADR 0059). It comes from PyPI because conda-forge
 # builds it with a newer fmt than dolfinx 0.11 accepts (24/12/2026); its wheel needs numpy only.
 # SALib, the extra `uq`, is in conda-lock.yml.
-#   sh docker/export-requirements.sh <out-file>
+#   sh docker/export-requirements.sh [--no-gui] <out-file>
 set -eu
-out=${1:?usage: export-requirements.sh <out-file>}
-uv export --frozen --no-dev --all-packages --extra fluids --no-emit-workspace \
+usage="usage: export-requirements.sh [--no-gui] <out-file>"
+gui=yes
+if [ "${1:-}" = "--no-gui" ]; then
+  gui=no
+  shift
+fi
+out=${1:?$usage}
+if [ "$gui" = yes ]; then
+  set -- --all-packages
+else
+  # uv cannot prune one member from --all-packages: name the released packages but the GUI.
+  names=$(uv run --no-project python scripts/release.py list | tr -d '\r' | cut -f2)
+  set --
+  for name in $names; do
+    [ "$name" = omphys-gui ] || set -- "$@" --package "$name"
+  done
+  [ $# -gt 0 ] || { echo "no released package found" >&2; exit 1; }
+fi
+uv export --frozen --no-dev "$@" --extra fluids --no-emit-workspace \
   --no-emit-package numpy --no-emit-package gmsh --no-header --output-file "$out" >/dev/null
 echo "requirements: $(grep -c '==' "$out") pinned packages in $out"

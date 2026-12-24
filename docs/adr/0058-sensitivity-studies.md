@@ -150,6 +150,7 @@ would need weights besides the nodes; the study file only new options.
 3. **More distributions** (lognormal, triangular, a table of measured values) and **correlated
    parameters:** left out. Suggestion: add the lognormal when a case needs it; correlation needs other estimators.
 4. **SALib in the engine image and installers:** not added here. Suggestion: add it at the next
-   lock refresh (`conda-forge` has 1.6.0).
+   lock refresh (`conda-forge` has 1.6.0). **Accepted by the author on 2026-12-24:** the engine
+   image and the installers carry SALib, from `conda-lock.yml`.
 5. **`sensitivity` in `omphys.interfaces.api`:** it lives in `omphys.interfaces.uq` for now, not to
    disturb work in progress on `api.py`. Suggestion: export it there afterwards.

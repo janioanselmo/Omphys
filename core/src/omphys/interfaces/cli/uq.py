@@ -53,13 +53,13 @@ def uq_command(
         ),
     ] = None,
 ) -> None:
-    """Rank uncertain parameters by their effect on the results: Sobol or Morris (ADR 0058).
+    r"""Rank uncertain parameters by their effect on the results: Sobol or Morris (ADR 0058).
 
     The study file gives distributions to parameters of a model; every sample is
     solved as a point of omphys sweep (sweep.csv, sweep.json, one folder per
     point) and the sensitivity indices, with confidence intervals, go to uq.csv
     and uq.json. Finished samples are not solved again. Needs SALib: pip install
-    "omphys[uq]".
+    "omphys\[uq]".
     """
     quiet = _mpi_rank() != 0
 

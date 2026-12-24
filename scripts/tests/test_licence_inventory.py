@@ -2,7 +2,10 @@
 
 import importlib.util
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -79,3 +82,37 @@ def test_the_lock_and_the_export_hold_the_optional_tools() -> None:
     assert "--extra fluids" in export
     left_out = set(re.findall(r"--no-emit-package (\S+)", export))
     assert left_out == {"numpy", "gmsh"}
+
+
+def _exported(folder: Path, *options: str) -> set[str]:
+    """The packages that ``docker/export-requirements.sh`` writes, by name."""
+    sh, uv = shutil.which("sh"), shutil.which("uv")
+    if sh is None or uv is None:
+        pytest.skip("needs sh and uv")
+    script = "docker/export-requirements.sh"
+    out = folder / "requirements.txt"
+    # The folders of both first: sh once did not find uv in a full run on Windows (24/12/2026).
+    first = [str(Path(tool).parent) for tool in (uv, sh)]
+    env = {**os.environ, "PATH": os.pathsep.join([*first, os.environ["PATH"]])}
+    subprocess.run([sh, script, *options, out.as_posix()], cwd=_ROOT, env=env, check=True)
+    return set(re.findall(r"^([\w.-]+)==", out.read_text(encoding="utf-8"), re.MULTILINE))
+
+
+def test_the_installer_holds_the_gui_and_the_engine_image_does_not(tmp_path: Path) -> None:
+    """Decided on 24/12/2026: the image (and the WSL distribution made from it) has no desktop."""
+    installer, image = _exported(tmp_path), _exported(tmp_path, "--no-gui")
+    qt = {"pyside6-essentials", "shiboken6", "pyvistaqt", "qtpy", "ruamel-yaml"}
+    assert qt <= installer
+    assert not qt & image
+    assert {"coolprop", "pint", "pydantic", "pyyaml", "typer"} <= image < installer
+    # What only the GUI asks PyPI for, but the engine uses, comes from the conda lock.
+    lock = yaml.safe_load((_ROOT / "conda-lock.yml").read_text(encoding="utf-8"))
+    assert {"pyvista", "vtk-base", "matplotlib-base"} <= {p["name"] for p in lock["package"]}
+
+    dockerfile = (_ROOT / "docker/Dockerfile").read_text(encoding="utf-8")
+    image_workflow = (_ROOT / ".github/workflows/image.yml").read_text(encoding="utf-8")
+    installer_workflow = (_ROOT / ".github/workflows/installer.yml").read_text(encoding="utf-8")
+    call = r"(?m)^[^#\n]*sh docker/export-requirements\.sh (\S+)"
+    assert re.findall(call, dockerfile) == re.findall(call, image_workflow) == ["--no-gui"]
+    assert re.findall(call, installer_workflow) == ["dist/requirements.txt"]
+    assert "rm -f /tmp/wheels/omphys_gui-*.whl" in dockerfile

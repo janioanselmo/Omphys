@@ -37,12 +37,12 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 
 | Artefact | Where | What |
 | --- | --- | --- |
-| `ghcr.io/janioanselmo/omphys:X.Y.Z` and `:latest` | GHCR | `docker/Dockerfile`: Debian 13 slim, the exact `conda-lock.yml` environment in `/opt/omphys`, the released wheels, user `omphys`; `:latest` only for a final `X.Y.Z` |
+| `ghcr.io/janioanselmo/omphys:X.Y.Z` and `:latest` | GHCR | `docker/Dockerfile`: Debian 13 slim, the exact `conda-lock.yml` environment in `/opt/omphys`, the released wheels except the desktop GUI (`omphys-gui`, and Qt with it), user `omphys`; `:latest` only for a final `X.Y.Z` |
 | `Omphys-X.Y.Z.wsl` | release asset | the same tree plus `/etc/wsl.conf`, `/etc/wsl-distribution.conf` and a first-run script; `wsl --install --from-file Omphys-X.Y.Z.wsl` |
 | `Omphys-X.Y.Z-licences.md` | release asset | licence inventory: conda packages, pip packages, Debian packages (ADR 0030, section 5) |
 | `Omphys-X.Y.Z-SHA256SUMS.txt` | release asset | SHA-256 of the two files above |
 | `Install-Omphys.ps1` | release asset | the Windows installer from the tag, unsigned for now; its SHA-256 goes into the release notes |
-| `Omphys-X.Y.Z-Linux-x86_64.sh` | release asset | Linux installer (conda constructor, `installer.yml`): the same lock plus the released wheels, installed offline into a new prefix; writes the engine file ([how-to](install-on-linux.md)) |
+| `Omphys-X.Y.Z-Linux-x86_64.sh` | release asset | Linux installer (conda constructor, `installer.yml`): the same lock plus the released wheels, the GUI included, installed offline into a new prefix; writes the engine file ([how-to](install-on-linux.md)) |
 | `Omphys-X.Y.Z-Linux-x86_64-licences.md` | release asset | licence inventory of the Linux installer (also on its licence page); both files' SHA-256 are added to `Omphys-X.Y.Z-SHA256SUMS.txt` |
 
 Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,

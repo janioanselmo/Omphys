@@ -69,6 +69,7 @@ def test_without_coolprop_the_command_says_what_to_install(
     done = runner.invoke(app, ["fluid", "Water", "-p", "1 atm", "-t", "300 K", "310 K"])
     assert done.exit_code == 1
     assert "omphys[fluids]" in done.output
+    assert "conda" not in done.output  # it finds no solution next to dolfinx 0.11
 
 
 def test_the_command_line_does_not_load_coolprop() -> None:

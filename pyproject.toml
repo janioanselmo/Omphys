@@ -51,6 +51,13 @@ reference-ngsolve = [
 [tool.uv]
 package = false
 default-groups = ["dev"]
+# Security fixes the resolution must not go below: docutils 0.23.1, GHSA-c3cf-rq9c-2hg9 and
+# GHSA-v94f-35v7-v735 (24/12/2026). Sphinx accepts it from 9.2 on, which needs Python 3.13, so
+# the docs are built with 3.13 or later (the packages still support 3.12).
+constraint-dependencies = ["docutils>=0.23.1"]
+
+[tool.uv.dependency-groups]
+docs = { requires-python = ">=3.13" }
 
 [tool.uv.workspace]
 members = [

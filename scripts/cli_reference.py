@@ -43,15 +43,20 @@ def _escape(text: str) -> str:
     return "".join(parts)
 
 
+def _plain(text: str) -> str:
+    r"""Help text as the terminal shows it: ``\[`` is how Rich markup writes a plain ``[``."""
+    return text.replace("\\[", "[")
+
+
 def _paragraphs(text: str) -> str:
     """Join the hard-wrapped lines of each paragraph of a docstring into one line."""
-    blocks = re.split(r"\n\s*\n", text.strip())
+    blocks = re.split(r"\n\s*\n", _plain(text).strip())
     return "\n\n".join(" ".join(line.strip() for line in block.splitlines()) for block in blocks)
 
 
 def _cell(text: str) -> str:
     """Help text for one table cell: one line, Markdown escaped."""
-    return _escape(" ".join(text.split()))
+    return _escape(" ".join(_plain(text).split()))
 
 
 def _default(param: Any) -> str:
