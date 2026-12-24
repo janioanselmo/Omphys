@@ -3,8 +3,9 @@
 Does `mesh.adaptive` (ADR 0062) recover the best rate at a singularity, and how close is
 its estimated error to the true one?
 
-`adaptive_cases.py` has the models and their exact solutions; the integration tests use
-short versions of them. `run_study.py` runs the whole study, by hand:
+`adaptive_cases.py` has the scalar models and their exact solutions, some with the physics on
+part of the regions, and `elastic_cases.py` those of linear elasticity; the integration tests
+use short versions of them. `run_study.py` runs the whole study, by hand:
 
 ```bash
 python benchmarks/verification/adaptive_mesh/run_study.py            # every case
@@ -13,7 +14,7 @@ python benchmarks/verification/adaptive_mesh/run_study.py corner-1   # one
 
 The error is in the energy norm, `error ~ N^-rate` with `N` the unknowns, over the second
 half of the rounds. The best rate is `p/d`, with `p` the degree and `d` the dimension.
-Efficiency is the estimated over the true error. The results of 2026-12-23 are in
+Efficiency is the estimated over the true error. The results of 2026-12-23 and 2026-12-24 are in
 [ADR 0062](../../../docs/adr/0062-adaptive-mesh-refinement.md).
 
 The solution with four quadrants is from R. B. Kellogg, "On the Poisson equation with
