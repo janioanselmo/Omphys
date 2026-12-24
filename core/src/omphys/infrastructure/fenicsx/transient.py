@@ -81,6 +81,7 @@ from omphys.infrastructure.fenicsx.context import (
     NonlinearTerms,
     NonlocalTerm,
 )
+from omphys.infrastructure.fenicsx.free_level import FreeLevel, LevelledSteps
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
@@ -622,6 +623,7 @@ def integrate(
     nearly_null: NearNullspace | None = None,
     solved: Callable[[float, Any, float, float | None], None] | None = None,
     elimination: StateElimination | None = None,
+    level: FreeLevel | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -708,6 +710,9 @@ def integrate(
     elimination : StateElimination, optional
         User state variables solved with the field by the step's scheme (ADR 0042), bound to
         ``unknown`` (required with it). If the forms read them, Newton's method is used.
+    level : FreeLevel, optional
+        The undetermined constants of the auxiliary field of a mixed problem (ADR 0037),
+        settled in every solution.
 
     Returns
     -------
@@ -754,6 +759,8 @@ def integrate(
         observe(times[0], state)
     theta = 1.0 if quasi_static else THETA[step.scheme]
     update = context.update if context.time_dependent_conditions else None
+    if level is not None:
+        update = level.follow(context.update)
     stepper: ThetaStepper | NewtonThetaStepper
     reads = elimination is not None and elimination.reads(forms.L)
     if nonlinear is None and storage is None and not reads:
@@ -797,11 +804,14 @@ def integrate(
     if solved is not None:
         observe = _after(solved, stepper, quasi_static, observe)
     startup = STARTUP_STEPS if theta != 1 else 0
-    marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps | _EliminatedSteps = stepper
+    marcher: Any = stepper
     if states:
         marcher = _CoupledSteps(stepper, state, states)
     if elimination is not None:  # never with ``states``, which a quasi-static physics has
         marcher = _EliminatedSteps(stepper, state, unknown, elimination, theta)
+    if level is not None:  # the residual of Newton's method is written on ``unknown``
+        solutions = (state, unknown) if isinstance(stepper, NewtonThetaStepper) else (state,)
+        marcher = LevelledSteps(marcher, level, solutions)
     with stepper, window or nullcontext():
         if quasi_static:  # the first state solves the problem at the start of the span too
             marcher.advance(times[0], QUASI_STATIC_STEP)

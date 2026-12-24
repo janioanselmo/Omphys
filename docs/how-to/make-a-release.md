@@ -28,6 +28,7 @@ workflow, refuses a tag whose ranges are older.
 | `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
 | `modules/bio` | `omphys-bio` (from 1.0.0) |
+| `modules/flow` | `omphys-flow`, a preview (`Development Status :: 3 - Alpha`); from the release after 1.0.1, see below |
 | `runner` | `omphys-runner` (from 1.0.0) |
 | `gui` | `omphys-gui`, a preview (`Development Status :: 3 - Alpha`) until milestone M2 of ADR 0036; from the release after 1.0.1, see below |
 
@@ -36,12 +37,12 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 
 | Artefact | Where | What |
 | --- | --- | --- |
-| `ghcr.io/janioanselmo/omphys:X.Y.Z` and `:latest` | GHCR | `docker/Dockerfile`: Debian 13 slim, the exact `conda-lock.yml` environment in `/opt/omphys`, the released wheels, user `omphys`; `:latest` only for a final `X.Y.Z` |
+| `ghcr.io/janioanselmo/omphys:X.Y.Z` and `:latest` | GHCR | `docker/Dockerfile`: Debian 13 slim, the exact `conda-lock.yml` environment in `/opt/omphys`, the released wheels except the desktop GUI (`omphys-gui`, and Qt with it), user `omphys`; `:latest` only for a final `X.Y.Z` |
 | `Omphys-X.Y.Z.wsl` | release asset | the same tree plus `/etc/wsl.conf`, `/etc/wsl-distribution.conf` and a first-run script; `wsl --install --from-file Omphys-X.Y.Z.wsl` |
 | `Omphys-X.Y.Z-licences.md` | release asset | licence inventory: conda packages, pip packages, Debian packages (ADR 0030, section 5) |
 | `Omphys-X.Y.Z-SHA256SUMS.txt` | release asset | SHA-256 of the two files above |
 | `Install-Omphys.ps1` | release asset | the Windows installer from the tag, unsigned for now; its SHA-256 goes into the release notes |
-| `Omphys-X.Y.Z-Linux-x86_64.sh` | release asset | Linux installer (conda constructor, `installer.yml`): the same lock plus the released wheels, installed offline into a new prefix; writes the engine file ([how-to](install-on-linux.md)) |
+| `Omphys-X.Y.Z-Linux-x86_64.sh` | release asset | Linux installer (conda constructor, `installer.yml`): the same lock plus the released wheels, the GUI included, installed offline into a new prefix; writes the engine file ([how-to](install-on-linux.md)) |
 | `Omphys-X.Y.Z-Linux-x86_64-licences.md` | release asset | licence inventory of the Linux installer (also on its licence page); both files' SHA-256 are added to `Omphys-X.Y.Z-SHA256SUMS.txt` |
 
 Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,
@@ -80,13 +81,14 @@ the unit tests and in CI, which also builds every package and runs `twine check`
    (one-time setup, step 2) and add a line for it to the matrix of the `pypi` job in
    `.github/workflows/release.yml`; add a conda-forge recipe in `packaging/conda-forge/`.
 
-### `omphys-gui`: first upload at the next tag
+### `omphys-gui` and `omphys-flow`: first upload at the next tag
 
-Added on 2026-12-14. The repository side is done: `PACKAGES`, the line
-`pypi-omphys-gui` in the `pypi` matrix and a conda-forge recipe (to submit after the first
-PyPI upload). **Before the next tag** the author:
+Both are previews. The repository side is done for both: `PACKAGES`, their lines in the `pypi`
+matrix, and conda-forge recipes (to submit after the first PyPI upload). `omphys-gui` also has
+its GitHub environment and its pending publisher (2026-12-14). For `omphys-flow`, **before the
+next tag** the author:
 
-1. creates the GitHub environment `pypi-omphys-gui` (*Settings → Environments → New
+1. creates the GitHub environment `pypi-omphys-flow` (*Settings → Environments → New
    environment*; *Required reviewers*: `janioanselmo`; *Deployment branches and tags*: only
    tags matching `v*.*.*`), as for the others;
 2. registers its PyPI pending trusted publisher (pypi.org → *Your account* → *Publishing* →
@@ -94,22 +96,25 @@ PyPI upload). **Before the next tag** the author:
 
    | Field | Value |
    | --- | --- |
-   | PyPI Project Name | `omphys-gui` |
+   | PyPI Project Name | `omphys-flow` |
    | Owner | `janioanselmo` |
    | Repository name | `Omphys` |
    | Workflow name | `release.yml` |
-   | Environment name | `pypi-omphys-gui` |
+   | Environment name | `pypi-omphys-flow` |
 
-Without them the `Publish omphys-gui to PyPI` job fails (a missing environment is created
+Without them the `Publish omphys-flow to PyPI` job fails (a missing environment is created
 without protection by the first run, so create it first; a missing publisher fails with
 `invalid-publisher`) and the GitHub release, which waits for every PyPI job, is not created.
-A pending publisher does not reserve the name (free on 2026-12-14): tag soon after. Remove
-this section once `omphys-gui` is on PyPI.
+A pending publisher does not reserve the name (`omphys-flow` and `omphys-gui` were free on
+2026-12-24): tag soon after. Remove this section once both are on PyPI.
 
-The GUI's version is the shared one (lockstep): the preview is the GUI of the next tag,
-`X.Y.Z` like the others, and its classifier says it is a preview, not its version number.
-A PEP 440 pre-release of the GUI alone (`1.1.0a1`) would need a tag of its own and a
-release series of its own, which `release.py` does not have (one tag, one `X.Y.Z`).
+Their version is the shared one (lockstep), `X.Y.Z` like the others; the classifier and the
+README say that they are previews, not the version number. A PEP 440 pre-release of one
+package alone (`1.1.0a1`) would need a tag of its own and a release series of its own, which
+`release.py` does not have (one tag, one `X.Y.Z`).
+
+`omphys-cosim` stays out: marked `Private :: Do Not Upload` and not in `PACKAGES`, it is not
+built, bumped or uploaded, and needs no publisher until it joins.
 
 ## One-time setup (before the first release)
 

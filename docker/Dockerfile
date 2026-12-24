@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1
 # Omphys engine image (ADR 0030, Decision 1): the locked FEM stack (conda-lock.yml, linux-64,
-# exact packages) plus the Omphys wheels (not editable) on a minimal Debian, `omphys` and
-# `gmsh` on the PATH, non-root user `omphys`. The same tree, exported, is the WSL
-# distribution (target `wsl`). Build from the repository root:
+# exact packages) plus the Omphys wheels (not editable, without the desktop GUI) on a minimal
+# Debian, `omphys` and `gmsh` on the PATH, non-root user `omphys`. The same tree, exported, is
+# the WSL distribution (target `wsl`). Build from the repository root:
 #
 #   docker build -f docker/Dockerfile -t omphys .
 #   docker run --rm -it -v "$PWD":/work omphys omphys modules
 #
 # By default the wheels are built from this checkout (stage `wheels`). The release workflow
 # replaces that stage with the files it uploaded to PyPI (wheels plus requirements.txt from
-# docker/export-requirements.sh):
+# docker/export-requirements.sh --no-gui):
 #
 #   docker build -f docker/Dockerfile --build-context wheels=dist -t omphys:X.Y.Z .
 #
@@ -23,7 +23,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /src
 COPY . .
 RUN python scripts/release.py build /dist \
- && sh docker/export-requirements.sh /dist/requirements.txt
+ && sh docker/export-requirements.sh --no-gui /dist/requirements.txt
 
 FROM scratch AS wheels
 COPY --from=wheel-build /dist/ /
@@ -49,9 +49,11 @@ RUN micromamba create -y -p /opt/omphys -f /tmp/conda-lock.yml \
  && rm -rf /tmp/licence-dirs /tmp/conda-lock.yml "$MAMBA_ROOT_PREFIX/pkgs" /root/.cache
 COPY --from=wheels /requirements.txt /tmp/requirements.txt
 COPY --from=wheels /*.whl /tmp/wheels/
-# numpy is not in requirements.txt: the conda one stays. --no-deps everywhere: every
-# dependency is either in the lock or pinned with its hash in requirements.txt.
-RUN /opt/omphys/bin/python -m pip install --no-cache-dir --no-deps --require-hashes \
+# numpy and Gmsh are not in requirements.txt: the conda ones stay. --no-deps everywhere: every
+# dependency is either in the lock or pinned with its hash in requirements.txt. The folder of
+# the released wheels holds the GUI's too: it is for the desktop, not for the engine.
+RUN rm -f /tmp/wheels/omphys_gui-*.whl \
+ && /opt/omphys/bin/python -m pip install --no-cache-dir --no-deps --require-hashes \
       -r /tmp/requirements.txt \
  && /opt/omphys/bin/python -m pip install --no-cache-dir --no-deps --no-index /tmp/wheels/*.whl \
  && rm -rf /tmp/requirements.txt /tmp/wheels

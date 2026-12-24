@@ -13,7 +13,7 @@
 version: 1
 metadata:
   content_hash:
-    linux-64: b92cd7400a35e8bbc438663ffef4b5ddbe0b3ad8d305d54ea626b3c72d8b022a
+    linux-64: 0e8bd8c8c461f9769a40d995baa47b33cb719ea677605ca572e04ca3b9c46c89
   channels:
   - url: conda-forge
     used_env_vars: []
@@ -474,6 +474,18 @@ package:
   hash:
     md5: a6eb37b51be1a9a654dc3a8aca039b1a
     sha256: 87a0a42d4ccc527597eff3234509dfb03e0d9bf67d5e2b6fc758e2ef389d8abe
+  category: main
+  optional: false
+- name: dill
+  version: 0.4.1
+  manager: conda
+  platform: linux-64
+  dependencies:
+    python: '>=3.10'
+  url: https://conda.anaconda.org/conda-forge/noarch/dill-0.4.1-pyhcf101f3_0.conda
+  hash:
+    md5: 080a808fce955026bf82107d955d32da
+    sha256: 1ef84c0cc4efd0c2d58c3cb365945edbd9ee42a1c54514d1ccba4b641005f757
   category: main
   optional: false
 - name: docstring_parser
@@ -3019,6 +3031,22 @@ package:
     sha256: f81dc5a7051d9cb67f53fa4becfe3af5d74b90c1a284dd514f6b4bd49d1f0b57
   category: main
   optional: false
+- name: multiprocess
+  version: 0.70.19
+  manager: conda
+  platform: linux-64
+  dependencies:
+    __glibc: '>=2.17,<3.0.a0'
+    dill: '>=0.4.1'
+    libgcc: '>=15'
+    python: ''
+    python_abi: 3.12.*
+  url: https://conda.anaconda.org/conda-forge/linux-64/multiprocess-0.70.19-py312h1b36aeb_2.conda
+  hash:
+    md5: b31498aa3c2f5c4203490c00d036ba4b
+    sha256: 42ffb3b26f417464152487a27b49432cff6d25718b4fcf64216237f4b624bcc3
+  category: main
+  optional: false
 - name: mumps-include
   version: 5.8.2
   manager: conda
@@ -3242,6 +3270,24 @@ package:
     sha256: 168392f26ecbcf0156efa425ac730d19466ccffad55b15cb90b7f19683b18a31
   category: main
   optional: false
+- name: pandas
+  version: 3.1.2
+  manager: conda
+  platform: linux-64
+  dependencies:
+    __glibc: '>=2.17,<3.0.a0'
+    libgcc: '>=15'
+    libstdcxx: '>=15'
+    numpy: '>=1.25,<3,>=2.0.2'
+    python: ''
+    python-dateutil: '>=2.9.0'
+    python_abi: 3.12.*
+  url: https://conda.anaconda.org/conda-forge/linux-64/pandas-3.1.2-np2py312h91ec553_1.conda
+  hash:
+    md5: 60916abfdbf61376bd25af3553adc77f
+    sha256: 25833d100b9f980e3cce136cf452b2cd9e4540a1af232fc070944ce4fc76b231
+  category: main
+  optional: false
 - name: parmetis
   version: 4.0.3
   manager: conda
@@ -3255,6 +3301,22 @@ package:
   hash:
     md5: 478f844d4609d2577453ec17cd642925
     sha256: 3a8ce5c44a0845cdd36645bfbe8f6a90e0a44a3d5212f5d52da378110085de84
+  category: main
+  optional: false
+- name: pathos
+  version: 0.3.5
+  manager: conda
+  platform: linux-64
+  dependencies:
+    dill: '>=0.4.1'
+    multiprocess: '>=0.70.19'
+    pox: '>=0.3.7'
+    ppft: '>=1.7.8'
+    python: '>=3.10'
+  url: https://conda.anaconda.org/conda-forge/noarch/pathos-0.3.5-pyhcf101f3_0.conda
+  hash:
+    md5: 695df55c5f29f186b33fcc32b7723930
+    sha256: 981d6961cfceaa0cec7c4f4b61e482f076bd7726b5a60edf82fe14d0a3297027
   category: main
   optional: false
 - name: pcre2
@@ -3434,6 +3496,30 @@ package:
   hash:
     md5: dd4b6337bf8886855db6905b336db3c8
     sha256: 081e52c4612830bf1fd4a9c78eebaf335d1385d74ddfd328b1b2f26b983848eb
+  category: main
+  optional: false
+- name: pox
+  version: 0.3.7
+  manager: conda
+  platform: linux-64
+  dependencies:
+    python: '>=3.10'
+  url: https://conda.anaconda.org/conda-forge/noarch/pox-0.3.7-pyhcf101f3_0.conda
+  hash:
+    md5: 318742fc0a09220302170733a21206c2
+    sha256: 15e0135a1cc1edf09b143d094b951c4f48e71f98cfe7ae09c0a9d2ff23990ab7
+  category: main
+  optional: false
+- name: ppft
+  version: 1.7.8
+  manager: conda
+  platform: linux-64
+  dependencies:
+    python: '>=3.10'
+  url: https://conda.anaconda.org/conda-forge/noarch/ppft-1.7.8-pyhcf101f3_1.conda
+  hash:
+    md5: 5ac5ee1ebf1061beaec5f5dbb39f5980
+    sha256: b3c908eb1452e0cc314d5b8f10a2f684c6f6c8ab3d6fa7ce7434a6690db8e8f6
   category: main
   optional: false
 - name: proj
@@ -3849,6 +3935,24 @@ package:
     sha256: 0f1c37eaa5502586f013f5700fe7b28c99a3d7ccc9261d0b1c91f0f59bd83010
   category: main
   optional: false
+- name: salib
+  version: 1.6.0
+  manager: conda
+  platform: linux-64
+  dependencies:
+    matplotlib-base: ''
+    multiprocess: ''
+    numpy: '>=2.0'
+    pandas: '>=1.1.2'
+    pathos: '>=0.2.5'
+    python: '>=3.11'
+    scipy: '>=1.7.3'
+  url: https://conda.anaconda.org/conda-forge/noarch/salib-1.6.0-pyhd8ed1ab_0.conda
+  hash:
+    md5: dddb7f2d27bee484ea8300d450fab11b
+    sha256: 266016ff1b25add3d947a8abb83b931a41a387b59a1ebd37088200f93da0a582
+  category: main
+  optional: false
 - name: scalapack
   version: 2.2.0
   manager: conda
@@ -3865,6 +3969,28 @@ package:
   hash:
     md5: 136e0a41cabcfb5777b2b4d84a00610e
     sha256: 82bcc6e489a1fe046507338106e15fdd62421015f2bf86201af4763aabdbc893
+  category: main
+  optional: false
+- name: scipy
+  version: 1.18.1
+  manager: conda
+  platform: linux-64
+  dependencies:
+    __glibc: '>=2.17,<3.0.a0'
+    libblas: '>=3.9.0,<4.0a0'
+    libcblas: '>=3.9.0,<4.0a0'
+    libgcc: '>=15'
+    libgfortran: ''
+    libgfortran5: '>=15.3.0'
+    liblapack: '>=3.9.0,<4.0a0'
+    libstdcxx: '>=15'
+    numpy: <2.8,>=1.25,<3,>=2.0.0
+    python: ''
+    python_abi: 3.12.*
+  url: https://conda.anaconda.org/conda-forge/linux-64/scipy-1.18.1-py312he827f4e_5.conda
+  hash:
+    md5: 7b353f59899ef4a6d4c6c019c4e50110
+    sha256: f00d42a5b3f108cf1a048d2083847adc70ef1497cf7b6cb2abf89eb1ac356b75
   category: main
   optional: false
 - name: scooby

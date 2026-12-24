@@ -12,6 +12,7 @@ preview is built on every process).
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -85,9 +86,15 @@ def _preview_counts(shown: GeometryPreview) -> tuple[Counter[int], Counter[int]]
     return cells, facets
 
 
+def _lacks_a_module(problems: Iterable[object]) -> bool:
+    """Whether the example needs a module that is not installed (the engine image has no cosim)."""
+    unknown = ("unknown physics type", "unknown co-simulation type")
+    return any(text in str(problem) for problem in problems for text in unknown)
+
+
 def _compare(path: Path, tmp_path: Path) -> GeometryPreview:
     report = validate(path)
-    if not report.ok and any("unknown physics type" in str(p) for p in report.problems):
+    if not report.ok and _lacks_a_module(report.problems):
         pytest.skip(f"a module of {path.name} is not installed")
     assert report.ok, [str(p) for p in report.problems]
     assert report.model is not None and report.document is not None
@@ -227,7 +234,7 @@ def test_geometry_only_preview_is_the_full_preview(path: Path, tmp_path: Path) -
     import yaml
 
     full = preview(path)
-    if not full.ok and any("unknown physics type" in str(p) for p in full.problems):
+    if not full.ok and _lacks_a_module(full.problems):
         pytest.skip(f"a module of {path.name} is not installed")
     assert full.ok and full.preview is not None, [str(p) for p in full.problems]
     folder = tmp_path / "example"

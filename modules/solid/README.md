@@ -58,8 +58,9 @@ Nearly incompressible and incompressible materials (ADR 0037): `options: {formul
 mixed}` with `discretization: {degree: 2}` solves the displacement and the pressure on
 Taylor-Hood P2-P1 elements, which do not lock as `ν → 0.5` (`ν = 0.5` allowed), with
 `linear_elastic` or `material_model: incompressible_neo_hookean` (uncoupled, `ψ = μ/2 (Ī₁ − 3)
-+ K/2 (J − 1)²`, large deformations); outputs the derived field `pressure` (Pa) too. Example:
-`examples/solid/rubber_pad`.
++ K/2 (J − 1)²`, large deformations); outputs the derived field `pressure` (Pa) too.
+An incompressible body with its displacement prescribed all around has its pressure given
+with zero mean, with a note in the run. Example: `examples/solid/rubber_pad`.
 
 Not yet: dynamics with the mixed model or with a hyperelastic model in a coupled group,
 thermal expansion and other couplings with the mixed form, buckling of

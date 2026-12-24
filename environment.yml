@@ -20,6 +20,9 @@ dependencies:
   - dolfinx_mpc=0.11   # periodic constraints (ADR 0052); follows the dolfinx minor release
   - python-gmsh
   - pyvista
+  - salib>=1.6     # sensitivity studies, omphys uq (ADR 0058)
+  # CoolProp (omphys fluid, ADR 0059) comes from PyPI, `pip install "omphys[fluids]"`: conda-forge
+  # builds it with fmt 12.2 and dolfinx 0.11 with fmt 12.1 (24/12/2026).
   - threadpoolctl   # limits BLAS/OpenMP threads at run time (MPI gives parallelism)
   - pip
   - pytest

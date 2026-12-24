@@ -1,5 +1,5 @@
 # Engine image (ADR 0030, Decision 1): builds docker/Dockerfile, the locked FEM stack
-# (conda-lock.yml) plus the Omphys wheels, runs the integration tests inside it, exports the
+# (conda-lock.yml) plus the Omphys wheels (all but the desktop GUI), runs the integration tests inside it, exports the
 # same tree as the WSL distribution Omphys-<version>.wsl and writes the licence inventory.
 #
 # The image is built once (job build) and passed to the test jobs as the artifact
@@ -84,7 +84,7 @@ jobs:
         if: env.RELEASE != 'true'
         run: uv run --no-project python scripts/release.py build dist
       - name: Pinned PyPI dependencies (uv.lock)
-        run: sh docker/export-requirements.sh dist/requirements.txt
+        run: sh docker/export-requirements.sh --no-gui dist/requirements.txt
       - name: Build the image
         run: |
           start=$(date +%s)
@@ -108,6 +108,15 @@ jobs:
           docker run --rm omphys:test omphys --version
           docker run --rm omphys:test gmsh --version
           docker run --rm omphys:test omphys modules
+          # The optional tools it carries: CoolProp (ADR 0059) and SALib (ADR 0058).
+          docker run --rm omphys:test python -c 'import CoolProp.CoolProp, SALib, gmsh, scipy'
+          # The desktop GUI and Qt stay out (Jânio, 24/12/2026); what reads and plots results is in.
+          docker run --rm omphys:test python -c 'import matplotlib, omphys_runner, pyvista, vtk'
+          docker run --rm omphys:test python -c 'from importlib.util import find_spec
+          here = [m for m in ("omphys_gui", "PySide6", "shiboken6", "pyvistaqt") if find_spec(m)]
+          assert not here, here'
+          docker run --rm omphys:test bash -c 'cd "$(mktemp -d)" &&
+            omphys fluid Water --pressure "1 atm" --temperature "280 K" "360 K"'
           docker run --rm --entrypoint /bin/bash omphys:test -lc 'command -v omphys gmsh mpirun'
           # Another uid (docker run --user, as on Linux to own the results): HOME falls back.
           mkdir -p "$RUNNER_TEMP/work"
@@ -188,7 +197,7 @@ jobs:
       # Modules of the repository that the image does not hold, because no release has them yet
       # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
       # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
-      NOT_IN_IMAGE: modules/flow modules/cosim
+      NOT_IN_IMAGE: modules/cosim
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

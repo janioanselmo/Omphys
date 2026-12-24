@@ -75,6 +75,7 @@ from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalizati
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
+from omphys.infrastructure.fenicsx.free_level import fix_free_constant
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
 
@@ -97,9 +98,6 @@ RELATIVE_ZERO = 1e-8
 
 SYMMETRY_TOLERANCE = 1e-10
 """A tangent is symmetric when ``||A - A^T||_F <= SYMMETRY_TOLERANCE ||A||_F``."""
-
-NULL_TOLERANCE = 1e-10
-"""A constant auxiliary field is undetermined when :func:`free_constant` is below this."""
 
 NEARER = 1e-8
 """A mode was missed if it is nearer than the last one found by this relative margin."""
@@ -691,64 +689,6 @@ def _tangent(
     terms = formulation.nonlinear(context, setup, at)
     assert terms is not None  # the caller checked
     return ufl.derivative(terms.form, at, trial)
-
-
-def free_constant(matrix: Any, view: FieldView) -> float:
-    """Return how far a constant auxiliary field is from the null space of a mixed ``K``.
-
-    ``K z``, with ``z`` 1 on the auxiliary unknowns and 0 on the primary field, against
-    ``K w`` with values of both signs in place of the ones, by the largest entry in the
-    primary rows. Where ``z`` is a null vector (an incompressible body with its normal
-    displacement prescribed on the whole boundary) the terms of each row cancel to
-    round-off; otherwise the ratio is of order one. It is infinite if the auxiliary block
-    itself acts on ``z`` (compressibility), or if nothing links it to the primary field.
-    """
-    import numpy as np
-    from mpi4py import MPI
-
-    primary = view.owned(matrix.getLocalSize()[0])
-    comm = matrix.getComm().tompi4py()
-
-    def largest(values: Any) -> float:
-        return float(comm.allreduce(float(abs(values).max(initial=0.0)), op=MPI.MAX))
-
-    z, product = matrix.createVecs()
-    start, _ = z.getOwnershipRange()
-    try:
-        z.setArray(np.where(primary, 0.0, 1.0))
-        matrix.mult(z, product)
-        own, cancelled = largest(product.array_r[~primary]), largest(product.array_r[primary])
-        z.setArray(np.where(primary, 0.0, np.cos(start + 1.0 + np.arange(primary.size))))
-        matrix.mult(z, product)
-        scale = largest(product.array_r[primary])
-    finally:
-        z.destroy()
-        product.destroy()
-    return math.inf if own > 0 or scale == 0 else cancelled / scale
-
-
-def fix_free_constant(matrix: Any, view: FieldView) -> bool:
-    """Fix an undetermined constant of the auxiliary field; return whether there was one.
-
-    The mass and the geometric stiffness do not act on the auxiliary field, so a constant
-    in the null space of ``K`` (:func:`free_constant`) is in that of the whole pencil:
-    ``K - s M`` is singular for every shift, and the pivot of its factorisation is
-    round-off. Setting one auxiliary unknown to zero (its row and column, 1 on the
-    diagonal, as a prescribed value) chooses the constant and leaves the primary field
-    and the eigenvalues as they are; the matrix stays symmetric.
-    """
-    import numpy as np
-    from mpi4py import MPI
-
-    if not free_constant(matrix, view) < NULL_TOLERANCE:
-        return False
-    auxiliary = np.flatnonzero(~view.owned(matrix.getLocalSize()[0]))
-    comm = matrix.getComm().tompi4py()
-    holder = comm.allreduce(comm.rank if auxiliary.size else comm.size, op=MPI.MIN)
-    start, _ = matrix.getOwnershipRange()
-    rows = [start + int(auxiliary[0])] if comm.rank == holder else []
-    matrix.zeroRowsColumns(rows, diag=1.0)
-    return True
 
 
 def _require_symmetric(matrix: Any, label: str, kind: str) -> None:

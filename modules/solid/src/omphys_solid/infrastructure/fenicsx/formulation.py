@@ -215,7 +215,11 @@ The forms are on one mixed space (``LinearForms.primary`` 0): the backend writes
 samples and summarises the displacement and reports the reactions of the momentum
 equations (:class:`~omphys.infrastructure.fenicsx.mixed.FieldView`); the pressure is
 the derived field ``pressure`` (Pa), next to the von Mises stress (and the Cauchy
-components of the neo-Hookean). Inertia, eigenstrains (couplings)
+components of the neo-Hookean). At :math:`\nu = 0.5`, with the normal displacement
+prescribed on the whole boundary of a body, a uniform pressure does no work and the
+equations leave it undetermined: the core gives it zero mean there
+(:mod:`~omphys.infrastructure.fenicsx.free_level`), with the words of
+:func:`pressure_note` and :func:`volume_error`. Inertia, eigenstrains (couplings)
 and contact interfaces are refused with the mixed form for now.
 
 Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise (DG0) fields
@@ -244,6 +248,7 @@ from omphys.infrastructure.fenicsx import (
     BoundaryReaction,
     DerivedField,
     FenicsxContext,
+    LevelReport,
     LinearForms,
     NonlinearTerms,
 )
@@ -256,6 +261,8 @@ EIGENSTRAIN_KEY = "solid.eigenstrain"
 """Key, in ``FenicsxContext.store``, of the function that adds an eigenstrain (see above)."""
 FORCE_UNITS = {"m^2": "N", "m": "N/m"}
 """Unit of the boundary force, by the unit of the boundary measure."""
+VOLUME_UNITS = {"m^2": "m^3", "m": "m^2"}
+"""Unit of the volume (area in plane 2D, per depth), by the unit of the boundary measure."""
 MATERIAL_MODEL = "material_model"
 """Option of the setup that picks the constitutive model (ADR 0034)."""
 LINEAR = "linear_elastic"
@@ -857,7 +864,11 @@ class SolidFenicsxFormulation:
                     "solid mechanics formulation"
                 )
                 raise SimulationError(msg)
-        return LinearForms(FIELD, space, a, rhs, bcs, primary=0 if mixed else None)
+        if not mixed:
+            return LinearForms(FIELD, space, a, rhs, bcs)
+        unit = VOLUME_UNITS[context.boundary_measure_unit]
+        level = LevelReport(pressure_note, partial(volume_error, unit))
+        return LinearForms(FIELD, space, a, rhs, bcs, primary=0, level=level)
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build the inertia ``m(u, v) = rho u . v dx`` (ADR 0028), in kg/m^3 times the field.
@@ -1232,6 +1243,32 @@ class SolidFenicsxFormulation:
                     )
                 )
         return derived
+
+
+def pressure_note(regions: tuple[str, ...]) -> str:
+    """Note of a run where the pressure of the mixed form is known up to a constant."""
+    where = f" ({', '.join(regions)})" if regions else ""
+    return (
+        f"the displacement is prescribed around an incompressible body{where}, so its pressure "
+        "is known up to a constant: it is given with zero mean over the body, and the normal "
+        "stresses and reactions follow from that choice (a free or loaded side, or "
+        "poissons_ratio below 0.5, would set the level)"
+    )
+
+
+def volume_error(unit: str, value: float, regions: tuple[str, ...]) -> str:
+    """Error for displacements that change the volume of an enclosed incompressible body.
+
+    ``value`` is minus the change of volume, in ``unit``: the constraint's rows are
+    ``-q (tr eps)`` or ``-q (J - 1)``.
+    """
+    where = f" ({', '.join(regions)})" if regions else ""
+    return (
+        "the displacements prescribed around an incompressible body"
+        f"{where} change the volume by {-value:.6g} {unit}, which it cannot "
+        "follow; make them keep the volume, leave a side free or loaded, or use "
+        "poissons_ratio below 0.5"
+    )
 
 
 def _neo_hookean_stretch(log_area: Any, lam: Any, mu: Any) -> Any:

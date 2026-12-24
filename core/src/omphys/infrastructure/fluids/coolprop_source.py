@@ -14,10 +14,8 @@ from omphys.domain.materials import Reference
 from omphys.domain.shared import Quantity, did_you_mean
 from omphys.infrastructure.fluids.bibliography import reference
 
-INSTALL_HINT = (
-    'real-fluid properties need CoolProp: pip install "omphys[fluids]" '
-    "(or conda install -c conda-forge coolprop)"
-)
+# Not conda: conda-forge builds coolprop with a newer fmt than dolfinx 0.11 accepts (24/12/2026).
+INSTALL_HINT = 'real-fluid properties need CoolProp: pip install "omphys[fluids]"'
 
 COOLPROP_PAPER = (
     "I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, "

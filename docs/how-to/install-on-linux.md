@@ -5,7 +5,9 @@ your own, without administrator rights and without a network connection: the ins
 `Omphys-<version>-Linux-x86_64.sh` attached to each
 [release](https://github.com/janioanselmo/Omphys/releases/latest) (ADR 0030, Decision 4).
 It holds the same locked environment as the engine image and the WSL distribution
-(`conda-lock.yml`) plus the released Omphys packages.
+(`conda-lock.yml`) plus the released Omphys packages, and it alone also holds the
+[desktop GUI](use-the-gui.md) (`<prefix>/bin/omphys-gui`): the image and the distribution are the
+engine without a desktop.
 
 Needs a 64-bit x86 Linux (glibc 2.28 or later, as conda-forge's packages) and about
 3.3 GB of disk (measured 11/12/2026 for 0.1.0 in WSL Ubuntu 26.04: a 730 MB installer,

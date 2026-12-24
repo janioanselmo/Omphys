@@ -88,6 +88,7 @@ from omphys.infrastructure.fenicsx.fields import (
     refuse_several_fields,
     solve_fields,
 )
+from omphys.infrastructure.fenicsx.free_level import free_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
@@ -312,10 +313,13 @@ class FenicsxSolverBackend:
     output, probes, field summary, table checks, initial values and reactions
     see the field's own part (:class:`~omphys.infrastructure.fenicsx.mixed.FieldView`);
     the state kept for the next step, and given to ``derived_fields``, is the
-    whole mixed function. Such a physics is solved on its own, in stationary and
-    quasi-static transient steps (``mixed(setup)`` on the formulation says which
-    setups are mixed; coupled groups, contact interfaces and inertia are refused
-    for now) and in eigenvalue steps (ADR 0051), whose modes hold the field's own part.
+    whole mixed function. Where the auxiliary field is known only up to a constant (an
+    incompressible body with its displacement prescribed on the whole boundary) it is given
+    zero mean, with a note (:mod:`~omphys.infrastructure.fenicsx.free_level`). Such a physics
+    is solved on its own, in stationary and quasi-static transient steps (``mixed(setup)`` on
+    the formulation says which setups are mixed; coupled groups, contact interfaces and
+    inertia are refused for now) and in eigenvalue steps (ADR 0051), whose modes hold the
+    field's own part.
 
     A physics that declares several fields (the velocity and the pressure of a flow,
     ADR 0033) is solved with one block per field, in stationary steps, on its own
@@ -1065,6 +1069,9 @@ class FenicsxSolverBackend:
         if periodic is not None and notes is not None:  # incoherent corner values (ADR 0052)
             notes.extend(note for note in periodic.notes if note not in notes)
         _refuse_time_in_bilinear_form(context, forms)
+        level = free_level(context, forms, terms, unknown)  # of a mixed form's auxiliary field
+        if level is not None and notes is not None:
+            notes.extend(note for note in context.notes if note not in notes)
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
         nearly_null = near_nullspace(
@@ -1142,11 +1149,18 @@ class FenicsxSolverBackend:
         ):
             try:
                 if isinstance(step, Stationary) and terms is None:
+                    if level is not None:
+                        level.balance()
                     uh = _solve_linear(forms, options, prefix, periodic, nearly_null)
+                    if level is not None:
+                        level.settle(uh)
                     residual = ufl.action(forms.a, uh) - forms.L
                 elif isinstance(step, Stationary) and terms is not None:
                     uh = unknown
                     _set_start(uh, context, previous, terms.guess, view)
+                    if level is not None:
+                        level.balance()
+                        level.hold(uh)
                     for bc in forms.bcs:  # start from the prescribed values
                         bc.set(uh.x.array)
                     residual = ufl.action(forms.a, uh) - forms.L + terms.form
@@ -1186,6 +1200,8 @@ class FenicsxSolverBackend:
                             newton.solve()
                     finally:
                         newton.close()  # the exact Jacobian's PETSc objects, on every process
+                    if level is not None:
+                        level.settle(uh)
                     update(uh)  # consistent with the solution, for the boundary flows
                     statistics = newton.statistics
                     if periodic is not None:  # on the formulation's own space (ADR 0052)
@@ -1446,6 +1462,7 @@ class FenicsxSolverBackend:
                             nearly_null=nearly_null,
                             solved=None if history is None else history.measure,
                             elimination=elimination,
+                            level=level,
                         )
                         instant = step.span.end.si_value
                         if window is not None:

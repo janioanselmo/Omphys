@@ -1718,7 +1718,11 @@ physics:
 ```
 
 `formulation: mixed` writes the pressure (Pa, minus the mean normal stress) as the
-derived field `pressure`, next to `von_mises_stress`. Eigenvalue steps take it too
+derived field `pressure`, next to `von_mises_stress`. A body with `poissons_ratio: 0.5` and
+the displacement prescribed on its whole boundary has its pressure given with zero mean,
+with a note; displacements that change its volume are refused (see the
+[theory page](../theory/solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
+Eigenvalue steps take it too
 (ADR 0051): the pressure has no inertia, and the mode files hold the displacement only.
 It is refused, for now, with `dynamics: dynamic`, in couplings (`thermal_expansion`),
 with periodic constraints and with contact interfaces.

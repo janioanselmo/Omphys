@@ -27,6 +27,19 @@ micromamba run -n omphys-tools conda-lock lock -f environment.yml -p linux-64 --
 
 then recreate the local environment (`bash scripts/setup-wsl.sh`).
 
+To **add a package without moving the others**, lock a temporary environment file that pins
+every package of the current lock (`name=version=build`) plus the new one, and put its
+`package:` list into `conda-lock.yml`. The `content_hash` must be the one of the real
+`environment.yml`: take it from a normal lock written to another file, and check with
+`conda-lock lock -f environment.yml -p linux-64 --micromamba --check-input-hash`, which must
+answer *Spec hash already locked*. SALib was added this way on 2026-12-24: 8 new packages, the
+other 303 unchanged.
+
+CoolProp is not in `environment.yml`: conda-forge builds it with a newer `fmt` than dolfinx 0.11
+accepts. The image and the installer take it from PyPI, pinned in `uv.lock`
+(`docker/export-requirements.sh`; with `--no-gui` for the image, which leaves out `omphys-gui`
+and Qt). Try to move it to `environment.yml` with each new dolfinx.
+
 ## When dolfinx releases a new minor version
 
 1. Read its release notes (`python/doc/source/release_notes.md` in the dolfinx

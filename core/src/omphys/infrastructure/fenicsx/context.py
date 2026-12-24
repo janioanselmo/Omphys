@@ -80,6 +80,28 @@ __all__ = [
 ]
 
 
+@dataclass(frozen=True, slots=True)
+class LevelReport:
+    """What a mixed formulation says of an auxiliary field known only up to a constant.
+
+    The core finds the bodies where that happens (a pressure enclosed by prescribed
+    displacements) and gives the field zero mean there
+    (:mod:`omphys.infrastructure.fenicsx.free_level`); the words are the module's.
+
+    Parameters
+    ----------
+    note : callable
+        ``note(regions)``: the note of the run. ``regions`` are the names of the regions
+        concerned, empty when they are all those of the physics.
+    excess : callable
+        ``excess(value, regions)``: the error when the prescribed values admit no solution;
+        ``value`` is the sum of the residual's auxiliary rows over the body, in SI units.
+    """
+
+    note: Callable[[tuple[str, ...]], str]
+    excess: Callable[[float, tuple[str, ...]], str]
+
+
 @dataclass(slots=True)
 class LinearForms:
     """A linear problem ``a(u, v) = L(v)`` with Dirichlet conditions.
@@ -102,6 +124,10 @@ class LinearForms:
         it, which the formulation reports as derived fields. The backend writes,
         samples and summarises the primary part, and reports the reactions of
         its equations (:mod:`omphys.infrastructure.fenicsx.mixed`).
+    level : LevelReport or None, optional
+        For a mixed space whose auxiliary field may be known only up to a constant: the
+        backend then looks for the bodies where it is and settles its level there.
+        ``None``: it does not look.
     """
 
     field_name: str
@@ -110,6 +136,7 @@ class LinearForms:
     L: Any
     bcs: list[Any] = field(default_factory=list)
     primary: int | None = None
+    level: LevelReport | None = None
 
 
 @dataclass(slots=True)
