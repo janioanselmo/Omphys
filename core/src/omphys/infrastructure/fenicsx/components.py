@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from omphys.domain.physics import PhysicsSetup, components_read
+from omphys.domain.physics import FieldVariable, PhysicsSetup, components_read
 
 if TYPE_CHECKING:
     from omphys.infrastructure.fenicsx.context import FenicsxContext
@@ -42,6 +42,23 @@ def with_components(fields: Mapping[str, Any], coordinates: Iterable[str]) -> di
     return found
 
 
+def velocity_read(
+    context: FenicsxContext, setup: PhysicsSetup, values: Mapping[str, object]
+) -> tuple[FieldVariable, tuple[str, ...]] | None:
+    """Return the vector field the values read by component, and along which coordinates.
+
+    :func:`~omphys.domain.physics.components_read`, unless one of the names is something
+    else of the model here: a field of its own (a function, not a component of one), a
+    global variable, a state variable or external data.
+    """
+    read = components_read(values, setup.other_fields)
+    if read is None:
+        return None
+    taken = {*context.global_fields, *context.state_fields, *map(str, context.external)}
+    taken |= {name for name, field in context.fields.items() if hasattr(field, "function_space")}
+    return None if any(f"{read[0].name}_{c}" in taken for c in read[1]) else read
+
+
 def divergence_note(
     context: FenicsxContext,
     setup: PhysicsSetup,
@@ -69,7 +86,7 @@ def divergence_note(
     consequence : str
         What is then only approximate, for the note.
     """
-    read = components_read(values, setup.other_fields)
+    read = velocity_read(context, setup, values)
     if read is None or not read[0].divergence_free:
         return None
     name = str(read[0].name)

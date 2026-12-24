@@ -129,7 +129,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence, Expression, constant_value
-from omphys.domain.physics import PhysicsSetup, Source, StateVariableSpec, components_read
+from omphys.domain.physics import PhysicsSetup, Source, StateVariableSpec
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary
@@ -142,6 +142,7 @@ from omphys.infrastructure.fenicsx import (
     StreamlineTest,
     divergence_note,
     streamline_test,
+    velocity_read,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys.infrastructure.fenicsx.user_state import exchange_measure, reaction_measure
@@ -704,7 +705,7 @@ class SpeciesFenicsxFormulation:
         velocity = ufl.as_vector(components)
         divergence: Any = None
         components_given = {c: v for c, v in zip(names, values, strict=True) if v is not None}
-        read = components_read(components_given, setup.other_fields)
+        read = velocity_read(context, setup, components_given)
         solenoidal = read is not None and read[0].divergence_free and len(read[1]) == len(names)
         if not solenoidal:
             divergence = ufl.div(velocity)

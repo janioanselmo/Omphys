@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from omphys.domain.expressions import Expression
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     FieldRank,
@@ -16,7 +18,8 @@ from omphys.domain.physics import (
 )
 from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.infrastructure.fenicsx.backend import _in_solve_order
-from omphys.infrastructure.fenicsx.components import with_components
+from omphys.infrastructure.fenicsx.components import velocity_read, with_components
+from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.interfaces.api import validate
 from omphys_flow.domain import LAMINAR_FLOW
 
@@ -159,3 +162,21 @@ def test_a_field_called_like_a_component_keeps_its_name() -> None:
     found = with_components({"velocity": Vector(), "velocity_y": "own"}, ("x", "y"))
     assert found["velocity_x"] == "component 0"
     assert found["velocity_y"] == "own"
+
+
+def test_a_global_variable_called_like_a_component_keeps_its_name() -> None:
+    """Whether or not the flow is solved yet."""
+    fields = {"velocity_x": "component", "temperature": "field"}
+    context: Any = SimpleNamespace(
+        fields=fields, state_fields={}, global_fields={"velocity_x": "global"}, external={}
+    )
+    merged = FenicsxContext._merged(context, fields)
+    assert merged == {"velocity_x": "global", "temperature": "field"}
+    velocity = LAMINAR_FLOW.variables[0]
+    setup: Any = SimpleNamespace(other_fields=(velocity,))
+    values = {"x": Expression.parse("velocity_x"), "y": Expression.parse("velocity_y")}
+    assert velocity_read(context, setup, values) is None
+    context.global_fields = {}
+    assert velocity_read(context, setup, values) == (velocity, ("x", "y"))
+    context.fields = {"velocity_x": SimpleNamespace(function_space=None)}  # a field so called
+    assert velocity_read(context, setup, values) is None

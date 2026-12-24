@@ -76,7 +76,8 @@ With v = 1, or with a uniform field:
 
 1. **Components in expressions** (1a). `<field>_<coordinate>` of each vector field of the *other*
    physics may be read wherever a value of a condition, a source or a parameter may read a
-   field. A field that has that name itself keeps it. A whole vector where a number is needed is
+   field. A field, a global variable or a state variable that has that name itself keeps it. A
+   whole vector where a number is needed is
    refused, naming the components. Material properties, state variables, events and region
    integrals do not read components yet.
 2. **One stationary step** solves the flow, then its readers (2a). A transient step with the
@@ -112,7 +113,7 @@ field wait for option 2c.
 1. **Components in expressions instead of the coupling `flow_advection`** accepted in ADR
    0033? *Recommendation:* yes; the coupling can be added on top if the two lines prove a burden.
 2. **P2 species on P2–P1 flow:** keep the exact molar balance and note the error of a uniform
-   state (as implemented), or option 3b? *Recommendation:* keep; the note gives the degrees that
-   have both.
+   state (as implemented; up to 11 % on a coarse entrance flow, in `docs/theory/laminar-flow.md`), or
+   option 3b? *Recommendation:* keep; the note gives the degrees that have both.
 3. **`divergence_free` as an attribute of a field in the core?** *Recommendation:* yes; the
    alternative is a switch the user would have to know about.

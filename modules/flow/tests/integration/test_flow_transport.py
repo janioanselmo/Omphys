@@ -338,9 +338,42 @@ def test_entrance_flow_conserves_and_keeps_a_uniform_state(
     assert "whose divergence is zero only against" not in manifest
 
 
+DIFFUSIVE = "      diffusivity: 1e-7 m^2/s\n      heat_capacity"
+
+
+def _species(boundaries: str, velocity: str, regions: str = "") -> str:
+    """A species fed at 5 mol/m^3 at the inlet and carried by the flow."""
+    return f"""\
+  species:
+    type: species_transport
+    {f"regions: [{regions}]" if regions else ""}
+    initial: {{concentration: 0 mol/m^3}}
+    boundary_conditions:
+      - {{type: concentration, boundaries: inlet, concentration: 5 mol/m^3}}
+      - {{type: outflow, boundaries: {boundaries}}}
+    sources:
+      - {{type: advection, {"regions: [fluid], " if "slab" in regions else ""}{velocity}}}
+studies:"""
+
+
+def test_a_uniform_concentration_in_a_pipe(write_model: Writer, shared_dir: Path) -> None:
+    """Axisymmetric, entrance flow: the divergence has u_r / r too."""
+    text = PIPE_MODEL.replace("MAX_SIZE", "2.5")
+    text = text.replace("      heat_capacity", DIFFUSIVE)
+    text = text.replace('{expression: "1[mm/s]*(1 - (r/1[cm])^2)"}', "0.5 mm/s")
+    velocity = "velocity_r: {expression: velocity_r}, velocity_z: {expression: velocity_z}"
+    text = text.replace("studies:", _species("outlet", velocity))
+    q, fields, _ = _run(write_model("pipe_species", text), shared_dir / "pipe_species")
+    assert fields["concentration"] == pytest.approx((5, 5), rel=1e-10)
+    molar = [v for (n, _), v in q.items() if n == "molar_flow"]
+    assert abs(sum(molar)) < 1e-10 * max(molar)
+
+
 def test_too_high_a_degree_is_noted(write_model: Writer, shared_dir: Path) -> None:
     text = _channel("entrance_high", degree=2, inlet="1 mm/s")
-    q, _, manifest = _run(write_model("entrance_high", text), shared_dir / "entrance_high")
+    q, fields, manifest = _run(write_model("entrance_high", text), shared_dir / "entrance_high")
+    low, high = fields["concentration"]
+    assert 0.01 < max(5 - low, high - 5) / 5 < 0.2  # what the note is about: 11 % when written
     molar = [v for (n, _), v in q.items() if n == "molar_flow"]
     assert abs(sum(molar)) < 1e-10 * max(molar)  # the conservative form, at any degree
     assert 1e-6 * HEAT_FED < abs(_energy(q)) < 1e-2 * HEAT_FED
@@ -420,6 +453,22 @@ def test_flow_on_part_of_the_regions(write_model: Writer, shared_dir: Path) -> N
     assert "largest cell Péclet number" in " ".join(json.loads(manifest)["engine"]["notes"])
 
 
+def test_a_species_with_the_flow_on_part_of_its_regions(
+    write_model: Writer, shared_dir: Path
+) -> None:
+    """The slab holds the species at rest; its end has the ``outflow`` condition too."""
+    text = CONJUGATE.replace("PARABOLA", "1 mm/s").replace("VELOCITY", COMPUTED)
+    text = text.replace("      heat_capacity", DIFFUSIVE)
+    text = text.replace("bottom, top]", "bottom, top, end]", 1)
+    text = text.replace("outlet: duct.xmax", "outlet: duct.xmax, end: plate.xmax")
+    text = text.replace("studies:", _species("[outlet, end]", COMPUTED, "fluid, slab"))
+    q, fields, _ = _run(write_model("conj_species", text), shared_dir / "conj_species")
+    assert fields["concentration"] == pytest.approx((5, 5), rel=1e-9)
+    molar = {b: v for (n, b), v in q.items() if n == "molar_flow"}
+    assert abs(sum(molar.values())) < 1e-9 * molar["outlet"]
+    assert abs(molar["end"]) < 1e-9 * molar["outlet"]
+
+
 # ------------------------------------------------------------------------ refusals
 
 
@@ -431,11 +480,15 @@ def test_flow_on_part_of_the_regions(write_model: Writer, shared_dir: Path) -> N
             "is a vector, a number is needed; read a component (velocity_x, velocity_y)",
         ),
         (
+            {"velocity": 'velocity_x: {expression: "velocity + 1[m/s]"}, velocity_y: 0 m/s'},
+            "uses a vector, a number is needed; read a component (velocity_x, velocity_y)",
+        ),
+        (
             {"steps": "{type: transient, span: {end: 2 s, step: 1 s}}"},
             "a later step may read its fields",
         ),
     ],
-    ids=["whole_vector", "one_transient_step"],
+    ids=["whole_vector", "vector_in_a_sum", "one_transient_step"],
 )
 def test_refusals(
     changes: dict[str, str], message: str, write_model: Writer, shared_dir: Path

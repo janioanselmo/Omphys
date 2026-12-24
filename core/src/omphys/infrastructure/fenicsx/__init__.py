@@ -10,7 +10,7 @@ from omphys.infrastructure.fenicsx.backend import (
     FenicsxSolverBackend,
     load_formulation,
 )
-from omphys.infrastructure.fenicsx.components import divergence_note
+from omphys.infrastructure.fenicsx.components import divergence_note, velocity_read
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryQuantities,
@@ -92,4 +92,5 @@ __all__ = [
     "integrate",
     "load_formulation",
     "streamline_test",
+    "velocity_read",
 ]
