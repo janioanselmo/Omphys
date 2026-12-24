@@ -11,6 +11,9 @@ edges; 1D: points) of the geometry next to one entity of each region.
 A mesh file (``source.mesh``) is already meshed: its outer facets and the
 facets between regions are found from the cells, as the solver finds them.
 
+For shapes combined by booleans the preview also lists the sides that hold each face
+(ADR 0066), those that no boundary names included.
+
 Gmsh is imported inside the functions (infrastructure rule); neither MPI nor
 dolfinx is needed.
 """
@@ -222,4 +225,5 @@ def _preview(
         boundary_tags=boundary_tags,
         interface_tags=interface_tags,
         report=dict(report),
+        faces=plan.faces(gmsh) if plan.faces is not None else (),
     )

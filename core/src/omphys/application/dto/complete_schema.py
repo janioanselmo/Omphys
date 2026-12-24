@@ -31,6 +31,9 @@ domain, never written by hand:
 ``x-omphys-needed-by``
     For a material property: the physics or couplings that read it and how
     (``always``, ``transient``, ``optional``).
+``x-omphys-primitives``
+    For a field of a shape (``geometry.source.shapes``): the primitives that take
+    it, each ``required`` or ``optional`` (from ``infrastructure/gmsh/csg.py``).
 """
 
 from __future__ import annotations

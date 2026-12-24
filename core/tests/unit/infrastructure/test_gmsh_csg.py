@@ -358,3 +358,18 @@ def test_complete_schema_lists_the_csg_source() -> None:
     assert "CsgExpression" in schema["$defs"]
     source = schema["$defs"]["GeometryDoc"]["properties"]["source"]
     assert {"$ref": "#/$defs/CsgSource"} in source["anyOf"]
+
+
+def test_the_schema_says_which_primitives_take_each_field() -> None:
+    fields = ShapeSource.model_json_schema()["properties"]
+    assert fields["height"]["x-omphys-primitives"] == {"cylinder": "required"}
+    assert fields["radius"]["x-omphys-primitives"] == dict.fromkeys(
+        ("disk", "cylinder", "sphere"), "required"
+    )
+    assert fields["inner_radius"]["x-omphys-primitives"] == {
+        "disk": "optional",
+        "annulus": "required",
+        "cylinder": "optional",
+        "sphere": "optional",
+    }
+    assert "x-omphys-primitives" not in fields["primitive"]

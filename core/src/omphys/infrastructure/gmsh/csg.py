@@ -46,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from omphys.application.dto.schema import NameList
 from omphys.application.ports.documents import Location, dotted
+from omphys.application.ports.preview import FaceSides
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
@@ -65,7 +66,7 @@ from omphys.infrastructure.gmsh.locations import (
     meters,
     names_location,
 )
-from omphys.infrastructure.gmsh.sides import Sides, find_sides
+from omphys.infrastructure.gmsh.sides import Sides, find_sides, list_sides
 
 Length = str | float
 """A length with its unit, e.g. ``"2 cm"``."""
@@ -83,11 +84,22 @@ SHAPE_DIMENSION: dict[str, int] = {
 }
 """Dimension of each kind of shape."""
 
+PRIMITIVES_KEY = "x-omphys-primitives"
+"""Schema keyword of a shape's field: ``required`` or ``optional`` for each primitive with it."""
+
 OPERATIONS = ("union", "difference", "intersection")
 """Boolean operations of a region expression."""
 
 _BOX_SIDES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+
+
+def _mark_fields(schema: dict[str, Any]) -> None:
+    """Say in a shape's schema which primitives take each field, for the forms (ADR 0036)."""
+    for kind, (required, optional) in _FIELDS.items():
+        for need, names in (("required", required), ("optional", optional)):
+            for name in sorted(names):
+                schema["properties"][name].setdefault(PRIMITIVES_KEY, {})[kind] = need
 
 
 class ShapeSource(BaseModel):
@@ -103,7 +115,7 @@ class ShapeSource(BaseModel):
       ``inner_radius`` makes it a tube.
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, json_schema_extra=_mark_fields)
 
     primitive: ShapeKind
     size: list[Length] | None = Field(default=None, min_length=1, max_length=3)
@@ -712,7 +724,18 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
         gmsh.model.mesh.generate(generate)
         return report
 
-    return GmshPlan(csg.space.dimension, build)
+    def faces(gmsh: Any) -> tuple[FaceSides, ...]:
+        dim = csg.space.dimension
+        owner = {
+            int(entity): name
+            for name, tag in region_tags.items()
+            for entity in gmsh.model.getEntitiesForPhysicalGroup(dim, tag)
+        }
+        sides = {name: shape.sides for name, shape in csg.shapes.items()}
+        return list_sides(gmsh, dim, owner, csg.shapes, sides, _tolerance(gmsh))
+
+    # A single primitive built here has made-up shapes, whose names are not in the model file.
+    return GmshPlan(csg.space.dimension, build, faces=faces if csg.source == "csg" else None)
 
 
 # --------------------------------------------------------------------------- Gmsh

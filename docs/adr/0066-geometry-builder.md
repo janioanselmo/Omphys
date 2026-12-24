@@ -168,3 +168,14 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   have to draw the shape itself and rebuild at the end.
 - That OpenCASCADE through Gmsh gives reliable fillets on the results of booleans.
 - That the helix of stage 5 meshes well.
+
+## Notes from the implementation
+
+- **2026-12-24, stage 1, core.** `GeometryPreview.faces` lists every outer face (2D: edge; 1D:
+  point) and every face between two regions (`interface`), each with its regions, its size and the
+  sides that hold it. A face that a union made of aligned sides has none of its own: `partial` lists
+  the sides that hold part of it, and `joint` says that together they hold it all. Only
+  `geometry.source.shapes` fills the list. It is found by the test that gives the boundaries their
+  faces (`sides.py`, addendum of ADR 0046), and took 0.02 to 0.3 s in the five examples with
+  shapes. The schema of a shape says which primitives take each field (`x-omphys-primitives`), for
+  its form.
