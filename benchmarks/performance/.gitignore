@@ -1,3 +1,8 @@
-# Field files and scratch of the runs; the CSV, JSON and PNG of a final series are kept.
+# Of a final series, summary.csv, machine.json and the plots are kept in git; the raw
+# records go to Zenodo (ADR 0055) and the field files nowhere.
+results/*/records/
+results/*/series.csv
+results/*/night.log
+results/*/.lock
 results/*/work/
 results/pilot*/

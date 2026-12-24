@@ -13,6 +13,10 @@ Writes into ``<folder>/plots/``:
   process count (strong scaling), with the ideal line;
 - ``solvers.png``: median ``solve`` time, direct against iterative, against the unknowns.
 
+With ``--weak``, for the ``weak`` series, only ``weak-scaling.png``: the time of the assembly
+and the linear solves against the process count, at the same unknowns per process (constant
+if the scaling is perfect). Gmsh meshes on one process, so the wall time cannot be constant.
+
 Needs matplotlib (in the FEM environment).
 """
 
@@ -155,7 +159,7 @@ def plot(folder: Path) -> list[Path]:
         _save(figure, path, axes)
         written.append(path)
 
-    figure, axes = _axes("Linear solve time (KSPSolve), Omphys, 1 process", "s")
+    figure, axes = _axes("Linear solve time (setup included), Omphys, 1 process", "s")
     for (physics, color), solver in [
         (pc, s) for pc in zip(PHYSICS_ORDER, HUES, strict=False) for s in ("direct", "iterative")
     ]:
@@ -174,12 +178,33 @@ def plot(folder: Path) -> list[Path]:
     return written
 
 
+def plot_weak(folder: Path) -> list[Path]:
+    """Write the weak scaling plot of the series in ``folder``; return its path."""
+    rows = read(folder)
+    figure, axes = _axes("Weak scaling, assembly + solve", "s", logy=False)
+    axes.set_xscale("linear")
+    axes.set_xlabel("processes", color=TEXT)
+    groups: dict[tuple[str, str, int], list[tuple[float, float]]] = defaultdict(list)
+    for r in rows:
+        seconds = (r.get("assembly_s_median") or 0) + (r.get("solve_s_median") or 0)
+        groups[r["tool"], r["physics"], int(r["dimension"])].append((r["processes"], seconds))
+    for ((tool, physics, dim), points), color in zip(sorted(groups.items()), HUES, strict=False):
+        _line(axes, points, f"{physics} {dim}D, {tool}", color)
+    axes.set_xticks(sorted({r["processes"] for r in rows}))
+    axes.set_ylim(bottom=0)
+    out = folder / "plots"
+    out.mkdir(exist_ok=True)
+    _save(figure, out / "weak-scaling.png", axes)
+    return [out / "weak-scaling.png"]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Write the plots; print their paths."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("folder", type=Path, help="folder with summary.csv")
+    parser.add_argument("--weak", action="store_true", help="the folder is of the weak series")
     args = parser.parse_args(argv)
-    for path in plot(args.folder):
+    for path in (plot_weak if args.weak else plot)(args.folder):
         print(path)
     return 0
 

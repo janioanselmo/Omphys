@@ -3,8 +3,10 @@
 The script a FEniCSx user would write for the same problem as ``cases.model_yaml``:
 the same Gmsh geometry and mesh settings, the same weak form, the same PETSc options
 and an XDMF file of the field (interpolated to the mesh nodes for P2, as Omphys does).
-The difference in time between the two runs is what Omphys costs on top of FEniCSx
-(YAML, validation, units, modules, manifest, derived fields, lossless output).
+With the iterative solver, elasticity gives GAMG the rigid-body motions as near-null
+space, as Omphys does. The difference in time between the two runs is what Omphys costs
+on top of FEniCSx (YAML, validation, units, modules, manifest, derived fields, lossless
+output).
 
 Transient heat is written the way a FEniCSx user would: the matrix assembled and
 factorized once, the right-hand side assembled at each step. The Joule case has no
@@ -78,6 +80,36 @@ def build_mesh(case: Any, comm: Any) -> Any:
     return data
 
 
+def attach_rigid_body_modes(matrix: Any, space: Any) -> None:
+    """Give GAMG the near-null space of elasticity: the translations and the rotations.
+
+    The way the dolfinx elasticity demo does it, with the modes Omphys attaches
+    (``rigid_body_motions`` of ``omphys-solid``).
+    """
+    import numpy as np
+    from dolfinx import fem, la
+    from petsc4py import PETSc
+
+    dim = space.mesh.geometry.dim
+    planes = [(i, j) for i in range(dim) for j in range(i + 1, dim)]
+    bs = space.dofmap.index_map_bs
+    owned = space.dofmap.index_map.size_local
+    x = space.tabulate_dof_coordinates()[:owned]
+    basis = [fem.Function(space) for _ in range(dim + len(planes))]
+    for axis in range(dim):
+        basis[axis].x.array[axis : owned * bs : bs] = 1.0
+    for mode, (i, j) in zip(basis[dim:], planes, strict=True):
+        mode.x.array[i : owned * bs : bs] = -x[:, j]
+        mode.x.array[j : owned * bs : bs] = x[:, i]
+    la.orthonormalize([mode.x for mode in basis])
+    vectors = []
+    for mode in basis:
+        vector = matrix.createVecLeft()
+        vector.array[:] = np.asarray(mode.x.array[: owned * bs])
+        vectors.append(vector)
+    matrix.setNearNullSpace(PETSc.NullSpace().create(vectors=vectors, comm=matrix.comm))
+
+
 def solve(case: Any, data: Any, folder: Path, profiler: Any) -> dict[str, Any]:
     """Assemble, solve and write the case; return its unknowns and field extremes."""
     import cases as c
@@ -137,6 +169,8 @@ def solve(case: Any, data: Any, folder: Path, profiler: Any) -> dict[str, Any]:
         problem = LinearProblem(
             a, rhs, bcs=bcs, petsc_options=options, petsc_options_prefix="perf_"
         )
+        if vector and case.solver == "iterative":
+            attach_rigid_body_modes(problem.A, space)
         uh = problem.solve()
         uh.name = name
         _write(uh, folder / f"{name}.xdmf", [0.0], case.degree)
