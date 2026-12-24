@@ -22,6 +22,7 @@ from omphys.application.ports.progress import NullProgress, ProgressReporter
 from omphys.application.ports.provenance import ProvenanceSource
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
+    BoundarySeries,
     FieldSummary,
     GeometryMesher,
     ManifestWriter,
@@ -149,6 +150,31 @@ def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
         entry["time"] = quantity.time
     if quantity.sides is not None:
         entry["from"], entry["to"] = quantity.sides
+    return entry
+
+
+def _boundary_series_entry(series: BoundarySeries) -> dict[str, Any]:
+    """Manifest entry of a boundary quantity at every output instant.
+
+    ``times_s`` are the instants the values hold and ``outputs_s`` the output instants;
+    ``intervals_s`` (the steps the flows balance) is left out when there are none.
+    """
+    entry: dict[str, Any] = {
+        "study": series.study,
+        "step": series.step,
+        "physics": series.physics,
+        "name": series.name,
+        "boundary": series.boundary,
+        "unit": series.unit,
+        "file": series.file.name,
+        "times_s": list(series.times),
+        "outputs_s": list(series.outputs),
+        "values": list(series.values),
+    }
+    if any(length is not None for length in series.intervals):
+        entry["intervals_s"] = list(series.intervals)
+    if series.sides is not None:
+        entry["from"], entry["to"] = series.sides
     return entry
 
 
@@ -607,6 +633,11 @@ def _run_model(
         **(
             {"boundary_quantities": [_boundary_entry(q) for q in result.boundary_quantities]}
             if result.boundary_quantities
+            else {}
+        ),
+        **(
+            {"boundary_series": [_boundary_series_entry(s) for s in result.boundary_series]}
+            if result.boundary_series
             else {}
         ),
         **(

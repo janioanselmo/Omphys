@@ -9,7 +9,7 @@ thrown away. It is published through a temporary distribution, as a module would
   adaptive steps, and a quasi-static physics (a stationary problem at each instant).
 - Repeated windows change nothing, bit for bit on one process: the checkpoint is
   complete, for a linear and a nonlinear physics, adaptive steps and state variables; the
-  outputs see only the accepted iterations.
+  outputs, the boundary series included, see only the accepted iterations.
 
 Also run under ``mpirun -n 2``.
 """
@@ -433,6 +433,7 @@ def test_repeated_windows_change_nothing(
         adaptive=", adaptive: {tolerance: 1e-4}" if adaptive else "",
     )
     model, mesh = _model(shared_dir, text)
+    model = replace(model, output=replace(model.output, boundary_series=True))
     shared = _co_simulated(model, reads)
     once = Loopback(_named(reads), window=0.5, end=2.0)
     publish(once)
@@ -448,11 +449,25 @@ def test_repeated_windows_change_nothing(
     entry = repeated.info["co_simulation"]
     assert (entry["windows"], entry["iterations"], entry["iterations_max"]) == (4, 12, 3)
     assert ("newton_iterations_repeated" in entry) == ("newton_iterations" in straight.info)
+    ours, theirs = repeated.result.boundary_series, straight.result.boundary_series
+    assert [(s.name, s.boundary) for s in ours] == [(s.name, s.boundary) for s in theirs]
+    assert len(ours) == 4
+    for one, other in zip(ours, theirs, strict=True):  # evaluated before the window is accepted
+        assert one.outputs == other.outputs == tuple(0.25 * k for k in range(1, 9))
+        if allowed and adaptive:
+            # The length of an adaptive step comes from an error estimate, a difference of
+            # about 1e-4 of the solution: round-off is that much larger in it.
+            assert one.times == pytest.approx(other.times, rel=1e4 * allowed)
+            assert one.intervals == pytest.approx(other.intervals, rel=1e4 * allowed)
+        else:
+            assert (one.times, one.intervals) == (other.times, other.intervals)
+        size = max(map(abs, other.values))
+        assert one.values == pytest.approx(other.values, rel=0, abs=1e3 * allowed * (1 + size))
     if extra:
-        [ours] = [f for f in repeated.result.fields if f.name == "cure"]
-        [theirs] = [f for f in straight.result.fields if f.name == "cure"]
-        assert ours.minimum == pytest.approx(theirs.minimum, rel=allowed, abs=allowed)
-        assert ours.maximum == pytest.approx(theirs.maximum, rel=allowed, abs=allowed)
+        [cured] = [f for f in repeated.result.fields if f.name == "cure"]
+        [expected] = [f for f in straight.result.fields if f.name == "cure"]
+        assert cured.minimum == pytest.approx(expected.minimum, rel=allowed, abs=allowed)
+        assert cured.maximum == pytest.approx(expected.maximum, rel=allowed, abs=allowed)
 
 
 def test_steps_land_on_windows_that_do_not_divide_the_span_step(
@@ -594,7 +609,8 @@ def test_solid_with_inertia(
     between its two ends: the traction is linear in time, so that both agree. A
     prescribed displacement is taken at the end of the step and may vary in any way.
     The displacement, the velocity, the acceleration and the energies of every instant are
-    compared; the windows hold two steps.
+    compared, and the reactions; the windows hold two steps, so that half of the instants
+    are written with the loads already at the next one.
     """
     from mpi4py import MPI
 
@@ -608,6 +624,7 @@ def test_solid_with_inertia(
     condition, reads = MOVES[kind]
     text = BLOCK.format(condition=condition, material=material, options=options)
     model, mesh = _model(shared_dir, text)
+    model = replace(model, output=replace(model.output, boundary_series=True))
     built_in = _solve(model, mesh, shared_dir / "a", monkeypatch)
     shared = _co_simulated(model, reads, "solid")
     runs = []
@@ -624,6 +641,15 @@ def test_solid_with_inertia(
         if "adaptive" not in options:
             assert straight.info.get(key) == built_in.info.get(key), key
     assert _difference(repeated, straight) <= (0.0 if MPI.COMM_WORLD.size == 1 else 1e-9)
+    allowed = 0.0 if MPI.COMM_WORLD.size == 1 else 1e-9
+    for run, limit in ((straight, 1e-7), (repeated, allowed)):
+        others = (built_in if run is straight else straight).result.boundary_series
+        assert len(run.result.boundary_series) == len(others) > 0
+        largest = max(abs(v) for s in others for v in s.values)
+        for one, other in zip(run.result.boundary_series, others, strict=True):
+            assert (one.name, one.boundary) == (other.name, other.boundary)
+            assert len(one.values) == 16
+            assert one.values == pytest.approx(other.values, rel=0, abs=limit * largest)
     [ours], [theirs] = (r.info["dynamics"] for r in (repeated, straight))
     if MPI.COMM_WORLD.size == 1:
         assert ours["energies"] == theirs["energies"]

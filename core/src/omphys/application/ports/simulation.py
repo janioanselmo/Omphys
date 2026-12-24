@@ -212,6 +212,44 @@ class BoundaryQuantity:
 
 
 @dataclass(frozen=True, slots=True)
+class BoundarySeries:
+    """A boundary quantity at every output instant of a transient step.
+
+    Asked for with ``output.boundary_series``.
+
+    Parameters
+    ----------
+    study, step, physics, name, boundary, unit, sides
+        As in :class:`BoundaryQuantity`.
+    file : Path
+        CSV file with the series of the physics in that step.
+    times : tuple of float
+        Instants the values hold, in s: for a flow of the θ scheme the one inside its
+        step (the middle with Crank-Nicolson), as :attr:`BoundaryQuantity.time`.
+    outputs : tuple of float
+        The output instants, in s (the ends of those steps).
+    intervals : tuple of (float or None)
+        Length of the step each flow balances, in s; ``None`` for a value that is not
+        a flow over a step.
+    values : tuple of float
+        The values, in ``unit``.
+    """
+
+    study: str
+    step: int
+    physics: str
+    name: str
+    boundary: str
+    unit: str
+    sides: tuple[str, str] | None
+    file: Path
+    times: tuple[float, ...]
+    outputs: tuple[float, ...]
+    intervals: tuple[float | None, ...]
+    values: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class RegionQuantity:
     """A quantity integrated over a region of a physics, for the run report.
 
@@ -470,6 +508,8 @@ class SolveResult:
         The modes of the eigenvalue steps (ADR 0028).
     region_quantities : tuple of RegionQuantity, optional
         Quantities integrated over regions (e.g. a lesion volume), per region and in total.
+    boundary_series : tuple of BoundarySeries, optional
+        The boundary quantities at every output instant, if the model asks for them.
     mesh : MeshedGeometry or None, optional
         The mesh of the results when it is not the one given: refined by the
         solver (ADR 0062).
@@ -483,6 +523,7 @@ class SolveResult:
     warnings: tuple[RangeWarning, ...] = ()
     modes: tuple[ModeSummary, ...] = ()
     region_quantities: tuple[RegionQuantity, ...] = ()
+    boundary_series: tuple[BoundarySeries, ...] = ()
     mesh: MeshedGeometry | None = None
 
 

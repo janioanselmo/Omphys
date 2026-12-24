@@ -1221,6 +1221,18 @@ def test_output_region_aggregates_problems() -> None:
     assert "output.region_aggregates" in messages(run(data))
 
 
+def test_output_boundary_series() -> None:
+    data = base()
+    assert OutputSettings().boundary_series is False
+    data["output"] = {"boundary_series": True}
+    report = run(data)
+    assert report.ok, messages(report)
+    assert report.model is not None
+    assert report.model.output.boundary_series is True
+    data["output"] = {"boundary_series": ["heat_flow"]}
+    assert "output.boundary_series" in messages(run(data))
+
+
 def test_output_region_integrals() -> None:
     data = base()
     data["output"] = {

@@ -142,6 +142,11 @@ from omphys.domain.study import (
 from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.affine import AffineResidual, keep_affine
 from omphys.infrastructure.fenicsx.blocks import block_norms, contact_interfaces
+from omphys.infrastructure.fenicsx.boundary_series import (
+    BoundaryEntry,
+    BoundarySeries,
+    output_instants,
+)
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -1095,7 +1100,7 @@ def solve_cluster(
         petsc_options,
     )
     from omphys.infrastructure.fenicsx.broken_member import BrokenMember
-    from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
+    from omphys.infrastructure.fenicsx.reaction import Reactions
 
     labels = [label for group in groups for label in group]
     setups = {label: model.physics_setup(label) for label in labels}
@@ -1241,6 +1246,46 @@ def solve_cluster(
     accumulated: dict[str, DerivedOutput] = {}
     series: dict[str, RegionSeries] = {}  # region aggregates and integrals (ADR 0041)
     powers = CouplingSeries(model, couplings)  # what the couplings report per region
+    histories: dict[str, BoundarySeries] = {}  # output.boundary_series
+    reactions: dict[str, Reactions] = {}
+
+    def boundary_values(
+        label: str, residual: Any, flow_at: float | None, at: float | None
+    ) -> list[BoundaryEntry]:
+        """Return a member's boundary quantities; its flows from ``residual``."""
+        member = members[label]
+        assert member.forms is not None
+        if isinstance(member, BrokenMember):
+            try:
+                return member.quantities(at, flow_at)
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+        report = getattr(member.formulation, "boundary_quantities", None)
+        items: list[BoundaryIntegrand | BoundaryReaction] = (
+            [] if report is None else report(member.context, member.setup, member.u)
+        )
+        quantities: list[BoundaryEntry] = []
+        for item in items:
+            if not isinstance(item, BoundaryReaction):
+                values = integrate_over_boundaries(member.context, item.integrand)
+                quantities.extend((item.name, b, item.unit, v, at, None) for b, v in values)
+                continue
+            sign = -1.0 if item.inward else 1.0
+            if label not in reactions:  # compiled once: the residual is one form
+                reactions[label] = Reactions(member.context, residual, member.forms.bcs)
+            try:
+                flows, inner = reactions[label](item.component)
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+            quantities.extend(
+                (item.name, b, item.unit, sign * v + 0.0, flow_at, None) for b, v in flows
+            )
+            quantities.extend(
+                (item.name, b, item.unit, sign * v + 0.0, flow_at, (leaves, enters))
+                for b, leaves, enters, v in inner
+            )
+        return quantities
+
     with ExitStack() as stack:
         for label, member in members.items():
             assert member.forms is not None
@@ -1276,6 +1321,16 @@ def solve_cluster(
                     stems[label],
                 )
             )
+            if model.output.boundary_series and isinstance(step, Transient):
+                histories[label] = stack.enter_context(
+                    BoundarySeries(
+                        output_dir,
+                        stems[label],
+                        output_instants(step),
+                        partial(boundary_values, label),
+                        root=member.u.function_space.mesh.comm.rank == 0,
+                    )
+                )
             located = points.get(label)
             if located is not None:
                 samplers[label] = stack.enter_context(
@@ -1300,6 +1355,8 @@ def solve_cluster(
                 series[label].write(at, member.u, together())
                 if label in tracked:
                     tracked[label].write(at)
+                if label in histories:
+                    histories[label].record(at)
                 if member.inertia is not None:
                     for output, kind in rates[label]:
                         output.write(getattr(member.inertia, kind), at)
@@ -1315,7 +1372,21 @@ def solve_cluster(
                     )
             powers.evaluate(at)
 
+        def measure(at: float) -> None:
+            """Evaluate the boundary series, before the states change the coefficients."""
+            for label, history in histories.items():
+                member = members[label]
+                balanced = not member.quasi_static and member.inertia is None
+                flow_at = flows_at[label]
+                if flow_at is None:  # the start of the span: only a quasi-static one is solved
+                    if not member.quasi_static:
+                        continue
+                    flow_at = at
+                length = 1 / float(rate.value) if balanced else None
+                history.measure(at, member.residual, flow_at, length)
+
         def observe() -> None:
+            measure(float(clock.value))
             for label, member in members.items():
                 monitors[label].observe(member.u)
                 if label in tracked:
@@ -1470,6 +1541,10 @@ def solve_cluster(
                     instants[label] = step.span.end.si_value
                 for label, tracker in tracked.items():
                     accumulated[label] = tracker.keep(step.span.end.si_value)
+            for label, recorder in histories.items():
+                kept = accumulated.setdefault(label, DerivedOutput())
+                kept.files.append(recorder.file)
+                kept.histories.extend((recorder.file, h) for h in recorder.histories)
             for label, found in series.items():
                 if found:
                     kept = accumulated.setdefault(label, DerivedOutput())
@@ -1511,38 +1586,9 @@ def solve_cluster(
             label, member.field_name, member.variable.si_symbol, low, high, instants[label]
         )
         assert member.forms is not None and member.newton is not None
-        report = getattr(member.formulation, "boundary_quantities", None)
-        items: list[BoundaryIntegrand | BoundaryReaction] = []
-        quantities: list[tuple[str, str, str, float, float | None, tuple[str, str] | None]] = []
-        if isinstance(member, BrokenMember):
-            quantities = member.quantities(instants[label], flows_at[label])
-        elif report is not None:
-            items = report(member.context, member.setup, u)
-        for item in items:
-            if isinstance(item, BoundaryReaction):
-                sign = -1.0 if item.inward else 1.0
-                try:
-                    flows = boundary_reactions(
-                        member.context, member.residual, member.forms.bcs, item.component
-                    )
-                    inner = interface_reactions(
-                        member.context, member.residual, member.forms.bcs, item.component
-                    )
-                except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
-                at = flows_at[label] if transient else None
-                quantities.extend(
-                    (item.name, b, item.unit, sign * v + 0.0, at, None) for b, v in flows
-                )
-                quantities.extend(
-                    (item.name, b, item.unit, sign * v + 0.0, at, (leaves, enters))
-                    for b, leaves, enters, v in inner
-                )
-            else:
-                values = integrate_over_boundaries(member.context, item.integrand)
-                quantities.extend(
-                    (item.name, b, item.unit, v, instants[label], None) for b, v in values
-                )
+        quantities = boundary_values(
+            label, member.residual, flows_at[label] if transient else None, instants[label]
+        )
         results.append(
             MemberResult(
                 member.setup,

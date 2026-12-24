@@ -1241,6 +1241,7 @@ output:
   formats: [xdmf, vtk]            # or a single one: formats: vtk; none: formats: []
   acceleration: true              # optional: also the acceleration of dynamic fields
   region_aggregates: [temperature, electric_field_norm]   # optional, or: all
+  boundary_series: true           # optional: flows and forces at every output instant
 ```
 
 | Format | Files, per study step and physics | Read by |
@@ -1260,7 +1261,8 @@ format or an unknown name is reported at `output.formats`.
 
 `formats: []` writes no field files at all (no XDMF, VTX or VTK), for long runs
 whose fields would fill the disk and whose results are read from samples: probes
-(`<stem>_probes.csv`), region series (`<stem>_regions.csv`), region integrals,
+(`<stem>_probes.csv`), region series (`<stem>_regions.csv`), boundary series
+(`<stem>_boundaries.csv`), region integrals,
 region aggregates, events and the rest of `manifest.json` are written as usual,
 at the same instants. An eigenvalue step then records no `file` for its modes.
 
@@ -1325,6 +1327,39 @@ output:
 `time [s],quantity,region,unit,value` (an empty region is the total; values in
 SI). The values of the last instant go to `manifest.json` under
 `region_quantities`, with the physics, unit and time.
+
+`output.boundary_series: true` gives the boundary quantities of transient steps
+(flows, reaction forces, interface quantities; otherwise only their value at the
+end of the step is kept) at every output instant, in `<stem>_boundaries.csv` and
+under `boundary_series` in `manifest.json`. One row per instant, quantity and
+boundary: `time [s],output [s],interval [s],quantity,boundary,from,to,unit,value`,
+values in SI, `from` and `to` only on an interface.
+
+- `output` is the output instant, that of the fields. A flow belongs to a time
+  step, not to an instant: `interval` is the length Δt of the step that ends at
+  `output`, and `time` the instant the value approximates. With `backward_euler`
+  that is `output`; with `crank_nicolson` it is **the middle of the step**, and
+  the value is the mean flow over it. Plot the values against `time`.
+- Value × `interval` is what crossed the boundary in that step, in the balance of
+  the time scheme. With `output_every: 1` and `backward_euler`, their sum over the
+  rows is what crossed it in the whole step of the study. The first two steps of
+  `crank_nicolson` and every adaptive step are solved as two halves, and the row
+  is the second half: integrate the series over `time` there.
+- `interval` is empty, and `time` equals `output`, for a quasi-static physics, a
+  solid with inertia, and quantities integrated from the solution (net radiation,
+  electrostatic forces).
+- The start of the step has no row, since no time step ends there; only a
+  quasi-static physics, solved at that instant too, has one.
+- An event at the instant changes the flow only from the next step on. A state
+  variable with `coupling: explicit` (the default) enters the step as a prediction,
+  corrected once the step is solved. The value at the end of the step in
+  `boundary_quantities` is evaluated after both. With an event at the end of the
+  step, or coefficients that read such a state variable whose rate depends on the
+  solved fields, it therefore differs from the last row, and **the row is the flow
+  that balances the step**; otherwise the two are identical.
+- It costs one evaluation per output instant: measured on a 3D heat model with 747
+  to 72 000 cells, about 0.7 of a linear time step and 2 % to 6 % of a nonlinear
+  one. Hence off by default; `output_every` spaces the instants out.
 
 A physics may also report small *matrices* computed with its forms, each to
 `<stem>_<name>.csv` (first column `row`, the row label; then one column per

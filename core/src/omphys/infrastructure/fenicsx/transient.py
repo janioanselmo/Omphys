@@ -620,6 +620,7 @@ def integrate(
     constraint: Any = None,
     window: WindowMarch | None = None,
     nearly_null: NearNullspace | None = None,
+    solved: Callable[[float, Any, float, float | None], None] | None = None,
     elimination: StateElimination | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
@@ -698,6 +699,12 @@ def integrate(
         The co-simulation of the step (ADR 0053), already started: the steps end at
         its time windows too, a window may be solved again from its start, and
         ``write`` sees only accepted ones.
+    solved : callable, optional
+        Called right before ``observe``, except at the start of the span if nothing was
+        solved there, with the time (s), the UFL residual of the last step at its
+        solution, the instant (s) its flows refer to and the length (s) of that step,
+        ``None`` for a quasi-static physics. With a ``window`` it also sees the steps
+        of a window that is then repeated.
     elimination : StateElimination, optional
         User state variables solved with the field by the step's scheme (ADR 0042), bound to
         ``unknown`` (required with it). If the forms read them, Newton's method is used.
@@ -787,6 +794,8 @@ def integrate(
             nearly_null=nearly_null,
             elimination=elimination,
         )
+    if solved is not None:
+        observe = _after(solved, stepper, quasi_static, observe)
     startup = STARTUP_STEPS if theta != 1 else 0
     marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps | _EliminatedSteps = stepper
     if states:
@@ -845,6 +854,23 @@ def integrate(
     if statistics is not None and isinstance(stepper, NewtonThetaStepper):
         statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+def _after(
+    solved: Callable[[float, Any, float, float | None], None],
+    stepper: ThetaStepper | NewtonThetaStepper,
+    quasi_static: bool,
+    observe: Callable[[float, Any], None] | None,
+) -> Callable[[float, Any], None]:
+    """Return an ``observe`` that first gives ``solved`` the step just taken (see integrate)."""
+
+    def both(at: float, state: Any) -> None:
+        length = None if quasi_static else 1 / float(stepper.rate.value)
+        solved(at, stepper.residual, stepper.instant, length)
+        if observe is not None:
+            observe(at, state)
+
+    return both
 
 
 def _work_counters(

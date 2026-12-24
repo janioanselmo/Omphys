@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from omphys.application.ports import simulation as ports
 from omphys.application.ports.progress import ProgressReporter
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
@@ -48,6 +49,11 @@ from omphys.infrastructure.fenicsx.blocks import (
     contact_flows,
     contact_interfaces,
     split_blocks,
+)
+from omphys.infrastructure.fenicsx.boundary_series import (
+    BoundarySeries,
+    Evaluate,
+    output_instants,
 )
 from omphys.infrastructure.fenicsx.constraints import (
     PeriodicSpace,
@@ -99,7 +105,11 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
 from omphys.infrastructure.fenicsx.options import options_restored
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
-from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
+from omphys.infrastructure.fenicsx.reaction import (
+    Reactions,
+    boundary_reactions,
+    interface_reactions,
+)
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.state import (
     STATE_SEPARATOR,
@@ -381,6 +391,7 @@ class FenicsxSolverBackend:
         subdomains = _Subdomains(model, mesh, points, notes)
         fields: list[FieldSummary] = []
         boundary: list[BoundaryQuantity] = []
+        histories: list[ports.BoundarySeries] = []  # output.boundary_series
         probes: list[ProbeSummary] = []
         unknowns = 0
         time_steps = 0
@@ -701,6 +712,23 @@ class FenicsxSolverBackend:
                         )
                         for name, b, unit, value, at, sides in quantities
                     )
+                    histories.extend(
+                        ports.BoundarySeries(
+                            str(study.name),
+                            number,
+                            summary.physics,
+                            h.name,
+                            h.boundary,
+                            h.unit,
+                            h.sides,
+                            file,
+                            tuple(h.times),
+                            tuple(h.outputs),
+                            tuple(h.intervals),
+                            tuple(h.values),
+                        )
+                        for file, h in derived.histories
+                    )
                     if sampled is not None:
                         files.append(sampled.file)
                         probes.extend(
@@ -816,6 +844,7 @@ class FenicsxSolverBackend:
             tuple(warnings),
             tuple(modes),
             tuple(regions),
+            tuple(histories),
         )
 
     def _solve_modes(
@@ -984,6 +1013,7 @@ class FenicsxSolverBackend:
                 stepping,
                 nonlinear_storage,
                 departures,
+                accumulated,
             )
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
@@ -1059,12 +1089,52 @@ class FenicsxSolverBackend:
         series = RegionSeries(
             model, context, setup, forms.field_name, variable.si_symbol, output_dir, stem
         )  # ADR 0041
+        # a reaction has no meaning where the degrees of freedom were eliminated (ADR 0052)
+        periodic_sides = {str(b) for c in model.constraints_of(label) for b in c.boundaries}
+
+        reactions: list[tuple[Any, Reactions]] = []  # of the last residual, compiled once
+
+        def boundary_values(
+            residual: Any, flow_at: float | None, at: float | None
+        ) -> list[_Integral]:
+            """Return the boundary quantities of the state ``uh``; flows from ``residual``."""
+            report = getattr(formulation, "boundary_quantities", None)
+            items: list[BoundaryIntegrand | BoundaryReaction] = (
+                [] if report is None else report(context, setup, uh)
+            )
+            if residual is not None and (not reactions or reactions[0][0] is not residual):
+                tested, fixed = view.residual(residual), view.conditions(forms.bcs)
+                reactions[:] = [(residual, Reactions(context, tested, fixed))]
+            quantities: list[_Integral] = []
+            for item in items:
+                if not isinstance(item, BoundaryReaction):
+                    found = integrate_over_boundaries(context, item.integrand)
+                    quantities.extend((item.name, b, item.unit, v, at, None) for b, v in found)
+                    continue
+                sign = -1.0 if item.inward else 1.0
+                try:
+                    flows, inner = reactions[0][1](item.component)
+                except SimulationError as error:
+                    raise SimulationError(f"physics {label}: {error}") from error
+                quantities.extend(
+                    (item.name, b, item.unit, sign * v + 0.0, flow_at, None)
+                    for b, v in flows
+                    if b not in periodic_sides
+                )
+                quantities.extend(
+                    (item.name, b, item.unit, sign * v + 0.0, flow_at, (leaves, enters))
+                    for b, leaves, enters, v in inner
+                )
+            return quantities
+
+        history = _boundary_series(model, step, output_dir, stem, boundary_values, comm.rank)
         with (
             FieldOutput(
                 output_dir, stem, view.space, forms.field_name, model.output.formats
             ) as output,
             sampler if sampler is not None else nullcontext(),
             series,
+            history if history is not None else nullcontext(),
         ):
             try:
                 if isinstance(step, Stationary) and terms is None:
@@ -1164,6 +1234,10 @@ class FenicsxSolverBackend:
                         )
                         windows.start(uh, step.span.start.si_value)
 
+                    static = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
+                    if terms is not None:
+                        static = static + terms.form
+
                     with (
                         FieldOutput(
                             output_dir, f"{stem}_velocity", forms.space, "velocity",
@@ -1183,6 +1257,8 @@ class FenicsxSolverBackend:
                             if sampler is not None:
                                 sampler.write(stepper.state, at)
                             series.write(at, stepper.state)
+                            if history is not None:
+                                history.record(at)
                             kinetic, strain = stepper.energies()
                             energies.append(
                                 {
@@ -1193,6 +1269,12 @@ class FenicsxSolverBackend:
                                     "dissipated_J": stepper.dissipated,
                                 }
                             )
+
+                        def observe_dynamic(at: float, state: Any) -> None:
+                            if history is not None and at > step.span.start.si_value:
+                                history.measure(at, static, at, None)  # the loads are of ``at``
+                            if windows is None:
+                                monitor.observe(state)
 
                         stepper = integrate_second_order(
                             context,
@@ -1205,9 +1287,7 @@ class FenicsxSolverBackend:
                             prefix,
                             write_dynamic,
                             rayleigh,
-                            observe=(lambda _, state: monitor.observe(state))
-                            if windows is None
-                            else None,
+                            observe=observe_dynamic,
                             steps=stepping,
                             nonlinear=terms,
                             energy=energy,
@@ -1242,9 +1322,7 @@ class FenicsxSolverBackend:
                                 ],
                             }
                         )
-                    residual = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
-                    if terms is not None:
-                        residual = residual + terms.form
+                    residual = static
                     flow_instant = instant = step.span.end.si_value
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
@@ -1288,6 +1366,8 @@ class FenicsxSolverBackend:
                             sampler.write(shown, at)
                         series.write(at, shown)
                         tracked.write(at)
+                        if history is not None:
+                            history.record(at)
 
                     runner = EventRunner(
                         model, setup, context, global_values or GlobalValues.of(model), points
@@ -1360,6 +1440,7 @@ class FenicsxSolverBackend:
                             constraint,
                             window=window,
                             nearly_null=nearly_null,
+                            solved=None if history is None else history.measure,
                             elimination=elimination,
                         )
                         instant = step.span.end.si_value
@@ -1398,6 +1479,9 @@ class FenicsxSolverBackend:
         if accumulated is not None and series:
             accumulated.files.extend(series.files)
             accumulated.quantities.extend(series.keep(instant))
+        if accumulated is not None and history is not None:
+            accumulated.files.append(history.file)
+            accumulated.histories.extend((history.file, h) for h in history.histories)
         states[label] = uh
         if not (isinstance(step, Transient) and _dynamic(setup)):
             states.pop(label + VELOCITY_KEY, None)  # a static result: the next start is at rest
@@ -1415,34 +1499,7 @@ class FenicsxSolverBackend:
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_symbol, low, high, instant)
-        report = getattr(formulation, "boundary_quantities", None)
-        items: list[BoundaryIntegrand | BoundaryReaction] = (
-            [] if report is None else report(context, setup, uh)
-        )
-        quantities: list[_Integral] = []
-        # a reaction has no meaning where the degrees of freedom were eliminated (ADR 0052)
-        periodic_sides = {str(b) for c in model.constraints_of(label) for b in c.boundaries}
-        for item in items:
-            if isinstance(item, BoundaryReaction):
-                sign = -1.0 if item.inward else 1.0
-                try:
-                    tested, fixed = view.residual(residual), view.conditions(forms.bcs)
-                    flows = boundary_reactions(context, tested, fixed, item.component)
-                    inner = interface_reactions(context, tested, fixed, item.component)
-                except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
-                quantities.extend(
-                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, None)
-                    for b, v in flows
-                    if b not in periodic_sides
-                )
-                quantities.extend(
-                    (item.name, b, item.unit, sign * v + 0.0, flow_instant, (leaves, enters))
-                    for b, leaves, enters, v in inner
-                )
-            else:
-                flows = integrate_over_boundaries(context, item.integrand)
-                quantities.extend((item.name, b, item.unit, v, instant, None) for b, v in flows)
+        quantities = boundary_values(residual, flow_instant, instant)
         return output, summary, dofs, statistics, quantities, sampler
 
     def _solve_broken(
@@ -1459,6 +1516,7 @@ class FenicsxSolverBackend:
         stepping: StepStatistics | None,
         nonlinear_storage: list[str] | None,
         departures: list[TableDeparture] | None,
+        accumulated: DerivedOutput | None = None,
     ) -> tuple[
         BrokenFieldOutput,
         FieldSummary,
@@ -1603,6 +1661,29 @@ class FenicsxSolverBackend:
                 field.interpolate(solution, cells0=own, cells1=parents)
             return field
 
+        def boundary_values(
+            residuals: Any, flow_at: float | None, at: float | None
+        ) -> list[_Integral]:
+            """Return the boundary quantities of ``field``; flows from the groups' residuals."""
+            try:
+                return broken_quantities(
+                    context,
+                    setup,
+                    formulation,
+                    broken,
+                    residuals,
+                    [part.bcs for part in forms],
+                    tests,
+                    field,
+                    at,
+                    flow_at,
+                )
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+
+        history = _boundary_series(
+            model, step, output_dir, stem, boundary_values, context.mesh.comm.rank
+        )
         variable = setup.interface.variable(field_name)
         sampler = (
             None
@@ -1620,7 +1701,11 @@ class FenicsxSolverBackend:
             field_name,
             model.output.formats,
         )
-        with output, sampler if sampler is not None else nullcontext():
+        with (
+            output,
+            sampler if sampler is not None else nullcontext(),
+            history if history is not None else nullcontext(),
+        ):
             try:
                 if not transient and nonlinear is None:
                     solutions = _solve_blocks(
@@ -1679,6 +1764,13 @@ class FenicsxSolverBackend:
                         output.write(state, at)
                         if sampler is not None:
                             sampler.write(gather(state), at)
+                        if history is not None:
+                            history.record(at)
+
+                    def solved(at: float, form: Any, flow_at: float, dt: float | None) -> None:
+                        if history is not None:
+                            gather(solutions)
+                            history.measure(at, form, flow_at, dt)
 
                     def last_step(form: Any, at: float) -> None:
                         nonlocal flow_instant
@@ -1701,6 +1793,7 @@ class FenicsxSolverBackend:
                         stepping,
                         storage,
                         lambda _, state: monitor.observe(gather(state)),
+                        solved=None if history is None else solved,
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:
@@ -1721,22 +1814,25 @@ class FenicsxSolverBackend:
             s.function_space.dofmap.index_map.size_global * s.function_space.dofmap.index_map_bs
             for s in solutions
         )
-        try:
-            quantities = broken_quantities(
-                context,
-                setup,
-                formulation,
-                broken,
-                residuals,
-                [part.bcs for part in forms],
-                tests,
-                field,
-                instant,
-                flow_instant,
-            )
-        except SimulationError as error:
-            raise SimulationError(f"physics {label}: {error}") from error
+        quantities = boundary_values(residuals, flow_instant, instant)
+        if accumulated is not None and history is not None:
+            accumulated.files.append(history.file)
+            accumulated.histories.extend((history.file, h) for h in history.histories)
         return output, summary, dofs, statistics, quantities, sampler
+
+
+def _boundary_series(
+    model: SimulationModel,
+    step: Step,
+    output_dir: Path,
+    stem: str,
+    evaluate: Evaluate,
+    rank: int,
+) -> BoundarySeries | None:
+    """Return the boundary series of a transient step, if the model asks for it."""
+    if not model.output.boundary_series or not isinstance(step, Transient):
+        return None
+    return BoundarySeries(output_dir, stem, output_instants(step), evaluate, root=rank == 0)
 
 
 class _Subdomains:

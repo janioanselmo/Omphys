@@ -148,3 +148,23 @@ two conducting layers in series (1D, P1 and P2), the largest and smallest `|∇V
 of each layer equal to its own uniform field to 1e-9, those over both layers the
 larger and the smaller, the largest coordinate at the vertices and at the centroids;
 serial and `mpirun -n 2`.
+
+## Addendum (2026-12-23): boundary quantities at every output instant
+
+`output.boundary_series: true` gives the boundary quantities (flows, reactions, forces,
+interface quantities) of transient steps at every instant written, to
+`<stem>_boundaries.csv` and `boundary_series` in the manifest; `boundary_quantities`
+keeps, unchanged, the values at the end of the step. Decisions:
+
+- A flow is the residual of one step of the θ scheme, so each row has the output instant,
+  the length of its step and the instant the value holds, `t_n + θ Δt`: with
+  Crank-Nicolson the middle of the step, where it is a second-order value of the flow. It
+  is not extrapolated to the output instant.
+- The value is taken when the step has been solved, before the state variables and the
+  events of the instant change the coefficients, and written when it is accepted: a
+  rejected adaptive step or a repeated time window (ADR 0053) leaves no row.
+- The initial instant has no row, since no step ends there; a quasi-static physics is
+  solved there and has one.
+- Off by default. With the forms compiled once, one evaluation on a 3D heat model (747 to
+  72 000 cells) took about 0.7 of a linear time step and 2 % to 6 % of a nonlinear one;
+  compiling them again each time took 0.3 s to 0.6 s.

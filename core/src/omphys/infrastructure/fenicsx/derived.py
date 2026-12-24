@@ -43,6 +43,7 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Step
+from omphys.infrastructure.fenicsx.boundary_series import BoundaryHistory
 from omphys.infrastructure.fenicsx.context import DerivedField, FenicsxContext
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys.infrastructure.fenicsx.output import FieldOutput
@@ -68,13 +69,16 @@ class DerivedOutput:
     summaries: list[FieldSummary] = field(default_factory=list)
     quantities: list[RegionEntry] = field(default_factory=list)
     probes: list[ProbeEntry] = field(default_factory=list)
+    histories: list[tuple[Path, BoundaryHistory]] = field(default_factory=list)
+    """Boundary quantities at every output instant, each with its file."""
 
     def extend(self, other: DerivedOutput) -> None:
-        """Add the files, summaries, quantities and probes of another output."""
+        """Add everything another output holds."""
         self.files.extend(other.files)
         self.summaries.extend(other.summaries)
         self.quantities.extend(other.quantities)
         self.probes.extend(other.probes)
+        self.histories.extend(other.histories)
 
 
 def write_derived_fields(
