@@ -328,6 +328,26 @@ class MeshRefinementDoc(_Strict):
     transition: QuantityText | None = None
 
 
+class AdaptiveMeshDoc(_Strict):
+    """Refine the mesh where the estimated error of the solution is large (ADR 0062).
+
+    The model is solved, its error estimated, the cells with most of it split,
+    and so on until the estimated error (energy norm, relative) reaches
+    ``target_energy_error``, the next mesh would have more than ``max_cells``, or the
+    mesh was refined ``max_rounds`` times. ``marking`` is the fraction of the
+    squared error held by the cells marked in a round. For example::
+
+        mesh:
+          max_size: 5 mm
+          adaptive: {target_energy_error: 0.02, max_cells: 50000}
+    """
+
+    target_energy_error: float = Field(gt=0, lt=1)
+    max_cells: int = Field(default=200_000, ge=1)
+    max_rounds: int = Field(default=20, ge=1)
+    marking: float = Field(default=0.5, gt=0, le=1)
+
+
 class MeshDoc(_Strict):
     """Meshing settings: the cell size, and smaller cells in some zones (``refinements``)."""
 
@@ -336,6 +356,7 @@ class MeshDoc(_Strict):
     geometric_order: int = 1
     cell_shape: Literal["simplex", "hypercube"] = "simplex"
     refinements: dict[str, MeshRefinementDoc] = Field(default_factory=dict)
+    adaptive: AdaptiveMeshDoc | None = None
 
 
 # --------------------------------------------------------------------------- constraints

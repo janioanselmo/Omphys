@@ -165,6 +165,7 @@ def _arrhenius_complete(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
 
 SPECIES_TRANSPORT = PhysicsInterface(
     name=Identifier("species_transport"),
+    adaptive_mesh=True,
     description="Transport of a diluted species by diffusion, advection and reaction.",
     variables=(
         FieldVariable(

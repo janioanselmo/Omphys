@@ -452,3 +452,11 @@ def test_modal_mass_has_its_own_table_with_the_cumulative_share() -> None:
     (modes,) = section.tables
     assert modes.header == ("study", "step", "physics", "mode", "frequency")
     assert section.lines == ("solid: modal mass (study modes, step 1) not available: turned",)
+
+
+def test_a_target_not_reached_by_the_adaptive_mesh_is_a_warning() -> None:
+    """ADR 0062: the run is valid, and the report says that the target was not reached."""
+    text = "mesh.adaptive did not reach its target: it stopped at max_rounds (3)"
+    engine = {**MANIFEST["engine"], "adaptive": {"target_reached": False, "warning": text}}
+    document = build_report({**MANIFEST, "engine": engine}, FOLDER, _tables())
+    assert _section(document, "Warnings and notes").lines[0] == f"warning: {text}"
