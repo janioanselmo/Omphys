@@ -434,7 +434,13 @@ def test_repeated_windows_change_nothing(
     assert len(ours) == 4
     for one, other in zip(ours, theirs, strict=True):  # evaluated before the window is accepted
         assert one.outputs == other.outputs == tuple(0.25 * k for k in range(1, 9))
-        assert (one.times, one.intervals) == (other.times, other.intervals)
+        if allowed and adaptive:
+            # The length of an adaptive step comes from an error estimate, a difference of
+            # about 1e-4 of the solution: round-off is that much larger in it.
+            assert one.times == pytest.approx(other.times, rel=1e4 * allowed)
+            assert one.intervals == pytest.approx(other.intervals, rel=1e4 * allowed)
+        else:
+            assert (one.times, one.intervals) == (other.times, other.intervals)
         size = max(map(abs, other.values))
         assert one.values == pytest.approx(other.values, rel=0, abs=1e3 * allowed * (1 + size))
     if extra:
