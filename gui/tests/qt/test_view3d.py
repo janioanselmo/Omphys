@@ -13,7 +13,7 @@ from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal, declared
-from omphys_gui.model.graphics import GraphicsCheck
+from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
@@ -484,6 +484,8 @@ def test_a_click_on_a_face_of_shapes_names_its_side(
 @pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
 def test_a_shape_in_no_region_is_drawn_and_picked_apart() -> None:
     """ADR 0066: a click takes the shape in front; a rectangle, the face it covers."""
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
     import pyvista as pv
 
     from omphys_gui.view3d.scene import UNUSED_ACTOR, Scene
