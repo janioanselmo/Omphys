@@ -19,7 +19,10 @@ from omphys.interfaces.api import preview
 
 pytestmark = pytest.mark.integration
 
-pytest.importorskip("gmsh")
+try:
+    import gmsh  # noqa: F401
+except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
+    pytest.skip(f"Gmsh does not load here: {error}", allow_module_level=True)
 
 
 def _preview(
