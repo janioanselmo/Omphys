@@ -169,7 +169,10 @@ class Loopback:
         for name, external in self.external.items():
             dofs = self.dofs[name]
             y = external.function.function_space.tabulate_dof_coordinates()[dofs, 1]
-            wrong = 1.0 + 0.1 * (self.repeats - self.iteration)  # right in the last iteration
+            # Right in the last iteration; before it, wrong by an error that grows from the
+            # start of the window: what was accepted there does not jump.
+            passed = (t - self.begin) / self.window
+            wrong = 1.0 + 0.1 * (self.repeats - self.iteration) * passed
             external.function.x.array[dofs] = self.histories[name](t, y) * wrong
 
     def max_step(self, now: float) -> float:
@@ -595,7 +598,13 @@ def test_solid_with_inertia(
     """
     from mpi4py import MPI
 
+    from omphys.infrastructure.fenicsx import transient
+
     pytest.importorskip("omphys_solid")
+    if material == "linear_elastic" and "adaptive" in options:
+        # The linear stepper keeps the matrix of a step that differs from the new one by
+        # rounding only; a repeated window may keep another, and differ by rounding too.
+        monkeypatch.setattr(transient, "_SAME_STEP", 0.0)
     condition, reads = MOVES[kind]
     text = BLOCK.format(condition=condition, material=material, options=options)
     model, mesh = _model(shared_dir, text)

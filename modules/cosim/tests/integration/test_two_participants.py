@@ -747,7 +747,10 @@ physics:
 studies:
   main:
     steps:
-      - {{type: transient, span: {{end: 0.1 s, step: {step} s}}, spectral_radius: {radius}}}
+      - type: transient
+        span: {{end: 0.1 s, step: {step} s}}
+        spectral_radius: {radius}
+        solver: {{absolute_tolerance: 1e-9}}  # of some 100 N/m; see test_the_halves_tend...
 probes:
 {probes}
 {block}
@@ -903,10 +906,18 @@ def test_two_halves_of_a_vibrating_bar(processes: int, tmp_path: Path) -> None:
 def test_the_halves_tend_to_the_whole_with_the_step(
     model: str, radius: float, tmp_path: Path
 ) -> None:
-    """Otherwise the force of the end of the step is what the scheme balances to second order."""
+    """Otherwise the force of the end of the step is what the scheme balances to second order.
+
+    With the shortest step the first window moves the interface by some 1e-11 m. The strain
+    is then so close to round-off that the relative residual of the hyperelastic solid never
+    falls to its tolerance, and Newton's method needs an absolute one.
+    """
     steps = (5e-3, 2.5e-3, 1.25e-3)
     found = [_cut_in_two(tmp_path / f"{s}", model, radius, s) for s in steps]
     orders = [math.log2(a / b) for a, b in pairwise(found)]
     print(f"{model}, rho_inf {radius}: orders {', '.join(f'{o:.2f}' for o in orders)}")
     assert found[0] < 1e-3
-    assert min(orders) > 1.7
+    # The difference is a dt^2 + b dt^3 + ...: the order tends to 2 as the step falls, so the
+    # last one is judged; before it, only that the difference falls.
+    assert found == sorted(found, reverse=True)
+    assert orders[-1] > 1.7

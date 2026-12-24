@@ -500,18 +500,19 @@ fixed and adaptive steps.
    a step an external field is the line between its two ends, so a load read from outside is of
    second order in the step.
 3. **Force written:** the balance of the interface nodes at the end of the step,
-   $r_{n+1} = M a_{n+1} + C v_{n+1} + K u_{n+1} - F(t_{n+1})$, and not that of
+   $r_{n+1} = M \tilde a_{n+1} + C v_{n+1} + K u_{n+1} - F(t_{n+1})$, and not that of
    $t_{n+1-\alpha_f}$: a partner with another time scheme expects the force of the end of the
-   window. For a linear solid with $\rho_\infty = 1$ ($\alpha_m = \alpha_f$) the mean of two
+   window. The acceleration of generalized-alpha follows that of the instant
+   $t_{n+1} - (\alpha_f - \alpha_m) \Delta t$, so the force takes
+   $\tilde a_{n+1} = a_{n+1} + (\alpha_f - \alpha_m)(a_{n+1} - a_n)$, of second order at
+   $t_{n+1}$. For a linear solid with $\rho_\infty = 1$ ($\alpha_m = \alpha_f$) the mean of two
    such balances is the balance the scheme solves, so two halves give the discrete problem of
-   the whole. Below 1 there is a difference, proportional to $\alpha_f - \alpha_m$ and to the
-   change of the acceleration of the interface nodes in the step.
+   the whole. Otherwise they differ by terms of second order in the step, like the scheme's
+   own error.
 4. **Tests:** the loopback participant against the built-in condition, with repeated windows
    bit for bit; two halves of a bar of two materials, pulled by a varying traction, against
-   one run of the whole on the same mesh. Largest difference in 20 windows, relative to the
-   largest displacement: 1.4e-11 for a linear solid with $\rho_\infty = 1$, 1.2e-3 with
-   $\rho_\infty = 0.8$, 1.8e-5 for a hyperelastic one with $\rho_\infty = 1$.
-5. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
+   one run of the whole on the same mesh.
+RESULTS5. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
 
 ## Open questions (for the author)
 

@@ -37,6 +37,8 @@ whether the iterations converge:
 - **Solids with inertia** (`dynamics: dynamic`): the *lighter* side takes the displacement as
   well. With short windows it is the masses at the interface that decide, more than the
   stiffnesses.
+  Give an adaptive step an `absolute_tolerance` when the solid starts from zero
+  displacement, or its first step is refused down to `min_step`.
 - **Heat:** the side that *conducts worse* takes the temperature and gives the heat flow. In
   `two_slabs`, steel takes the temperature and aluminium the flow.
 - **Between the two**, both sides can exchange both, with a Robin condition (see `Read` in the
@@ -106,6 +108,8 @@ element. What matters with Omphys:
   step. With `crank_nicolson` it is the mean of the step, right for a partner that adds it up
   over the window, as `tank.py` does. Use `backward_euler` in both when the partner is another
   Omphys.
+- **Inside a step** Omphys reads a field as the line between its values at the two ends: second
+  order in the step. Shorten the window if what the partner gives varies fast.
 
 Use an implicit scheme (`coupling-scheme:serial-implicit`) with a convergence measure for
 each data. An explicit scheme solves each window once; it costs less, but the two sides
