@@ -488,7 +488,13 @@ def _kinds_in(data: Any) -> frozenset[str]:
 
 
 def _needed(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
-    """Whether a material property is read by a physics of the model (all, if no physics yet)."""
+    """Whether a field has a use in the model.
+
+    Not a block that must be empty (``bodies`` of a physics that reports nothing per body),
+    nor a material property that no physics of the model reads (all have, if no physics yet).
+    """
+    if rule.get("maxProperties") == 0:
+        return False
     needed_by = rule.get("x-omphys-needed-by")
     if not isinstance(needed_by, Mapping) or not kinds:
         return True
