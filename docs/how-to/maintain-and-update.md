@@ -55,7 +55,8 @@ and Qt). Try to move it to `environment.yml` with each new dolfinx.
 ## When CPython releases a new version
 
 Within three months, once pydantic, pint and the other dependencies publish wheels:
-add it to the `tests` matrix in `.github/workflows/ci.yml` and to the classifiers.
+add it to the `tests` matrix in `.github/workflows/ci.yml` and to the classifiers, and set it as
+`UV_PYTHON` in `.github/workflows/docs.yml`.
 Raise the minimum (ADR 0016, section 1) in `pyproject.toml` files, ruff's
 `target-version` and mypy's `python_version`, then run `uv lock` and
 `uv run ruff check . --fix`.
