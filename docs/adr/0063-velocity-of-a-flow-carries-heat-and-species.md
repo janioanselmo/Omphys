@@ -1,6 +1,6 @@
 # ADR 0063: Heat and species read the velocity of a flow by component, one way
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-24), with the suggestion of every open question
 - **Date:** 2026-12-24
 - **Tickets:** `FLOW_MODULE`, `SPECIES_COUPLINGS`
 - **Relates to:** ADR 0033 (flow module; this ADR changes how its decision 8 is met), ADR 0040
@@ -72,7 +72,7 @@ With v = 1, or with a uniform field:
 - **(c) Grad-div stabilisation of the flow, or a divergence-free element pair**: reduces or
   removes the cause; a change of the flow module, for later.
 
-## Decision (proposed)
+## Decision
 
 1. **Components in expressions** (1a). `<field>_<coordinate>` of each vector field of the *other*
    physics may be read wherever a value of a condition, a source or a parameter may read a
@@ -106,6 +106,8 @@ field wait for option 2c.
   the numbers are in `docs/theory/laminar-flow.md`.
 
 ## Questions for the author
+
+*Answered on 2026-12-24: the three recommendations were accepted.*
 
 1. **Components in expressions instead of the coupling `flow_advection`** accepted in ADR
    0033? *Recommendation:* yes; the coupling can be added on top if the two lines prove a burden.

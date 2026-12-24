@@ -338,3 +338,7 @@ Scheduling (Jânio, 2026-12-11): the module is for v1.1; for v1.0 the thesis ben
 prescribed velocity (Poiseuille profile as an expression) in the heat and species advection.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
+
+Amendment (Jânio, 2026-12-24): heat and species read the velocity by component
+(ADR 0063), instead of the coupling `flow_advection` of decision 8, which may come later as a
+shorter way to write the same thing.
