@@ -1,9 +1,9 @@
 # ADR 0066: Geometry is built in the graphical interface as a list of operations kept in the model file
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-24): stages 1 to 3 now, 4 and 5 decided after using them
 - **Date:** 2026-12-24
 - **Ticket:** `GUI_GEOMETRY_BUILDER`
-- **Amends, if accepted:** ADR 0036 ("Out of scope: drawing CAD, a parametric geometry kernel") and
+- **Amends:** ADR 0036 ("Out of scope: drawing CAD, a parametric geometry kernel") and
   ADR 0009 ("Building our own CAD or GUI is out of scope")
 - **Relates to:** ADR 0046 (shapes and booleans), ADR 0014 (CAD files), ADR 0020 (interfaces),
   ADR 0015 (expressions), ADR 0056 (versions of the schema)
@@ -34,7 +34,7 @@ ADR 0046 names a boundary by the *side of a shape* it lies on (`hole.outer`), te
 geometry, not on the history of the booleans. This is what makes a builder possible without the
 usual problem of names that change when the model changes, and every new shape must keep it.
 
-## Decision (proposed)
+## Decision
 
 1. **The model file stays the only source.** The builder writes `geometry.source.shapes`,
    `regions` and `boundaries`. No project format of the interface, no hidden history: what is
@@ -149,6 +149,9 @@ stage 5, a design note and two or three. The interface is the larger part of 1 a
   may be lost, without a warning, when a union joins aligned ones) and must be closed before stage 1.
 
 ## Open questions (for the author)
+
+**Decision (Jânio, 2026-12-24: "aprovo a ADR 0066 com a sua sugestão"):** the suggestions below are
+accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
 
 1. **How far to go now?** Suggestion: approve stages 1 to 3, and decide 4 and 5 after using them.
 2. **Which comes first, 2D or 3D?** Suggestion: both in stages 1 and 2, since the core treats them
