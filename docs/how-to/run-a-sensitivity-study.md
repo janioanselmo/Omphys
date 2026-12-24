@@ -11,6 +11,8 @@ It needs SALib, an optional dependency:
 pip install "omphys[uq]"
 ```
 
+The engine image and the installers hold it from 1.1.0 on.
+
 ## 1. Write the study file
 
 The model stays as it is. A second file names it and gives a distribution to each

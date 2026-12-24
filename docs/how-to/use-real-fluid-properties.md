@@ -8,8 +8,12 @@ design are in [ADR 0059](../adr/0059-real-fluid-properties-from-coolprop.md).
 Only this command needs CoolProp; reading and running a model with the file does not:
 
 ```bash
-pip install "omphys[fluids]"        # or: conda install -c conda-forge coolprop
+pip install "omphys[fluids]"
 ```
+
+The engine image and the installers hold it from 1.1.0 on. In a conda environment with
+dolfinx 0.11 use `pip` too: conda-forge builds `coolprop` with a newer `fmt` than dolfinx
+accepts, so `conda install coolprop` finds no solution there (checked on 2026-12-24).
 
 ## Write the file and use it
 
