@@ -246,7 +246,11 @@ class GeometryView(QWidget):
         if self.preview is None:
             raise RuntimeError("no preview to pick from")
         pick = self.preview.pick(cell)
-        self.highlight(self.preview.cells_of_entity(pick.entity, pick.dimension))
+        self.highlight(
+            self.preview.cells_unused(pick.shape)
+            if pick.shape
+            else self.preview.cells_of_entity(pick.entity, pick.dimension)
+        )
         self.show_message(self.tr("Picked {0}").format(pick.text))
         self.picked.emit(pick)
         return pick
@@ -284,7 +288,10 @@ class GeometryView(QWidget):
         return picks
 
     def activate(self, kind: str, name: str | int) -> Pick | None:
-        """Pick a name from the list (``kind`` regions, boundaries, interfaces; or an entity)."""
+        """Pick a name from the list.
+
+        ``kind`` is regions, boundaries, interfaces, shapes (in no region) or entity.
+        """
         if self.preview is None:
             return None
         if kind == "entity":
@@ -367,6 +374,8 @@ class GeometryView(QWidget):
             (self.tr("Boundaries"), "boundaries", sorted(preview.boundary_tags)),
             (self.tr("Interfaces"), "interfaces", sorted(preview.interface_tags)),
         ]
+        if preview.unused:
+            groups.append((self.tr("Shapes in no region"), "shapes", list(preview.unused)))
         for title, kind, names in groups:
             top = QTreeWidgetItem(self.names, [f"{title} ({len(names)})"])
             for name in names:

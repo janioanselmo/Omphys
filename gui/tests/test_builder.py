@@ -178,6 +178,44 @@ def test_regions_and_boundaries_are_renamed_in_the_whole_model(index: SchemaInde
         rename(document, index, (*BOUNDARIES, "ends"), "skin")  # an interface
 
 
+BODIES = """\
+geometry:
+  space: 2d
+  regions: [body, pin, ring]
+  source:
+    shapes:
+      block: {primitive: rectangle, size: [4 cm, 2 cm]}
+      hole: {primitive: disk, radius: 5 mm}
+      band: {primitive: annulus, inner_radius: 6 mm, outer_radius: 7 mm}
+    regions: {body: block, pin: hole, ring: band}
+physics:
+  field:
+    type: electrostatics
+    bodies: {particle: [pin], both: [pin, ring], alone: ring}
+"""
+
+
+def _bodies(document: ModelDocument) -> Any:
+    return yaml.safe_load(document.text)["physics"]["field"]["bodies"]
+
+
+def test_the_bodies_of_a_physics_follow_the_regions(index: SchemaIndex) -> None:
+    document = ModelDocument(BODIES)
+    rename(document, index, (*REGIONS, "ring"), "shell")
+    assert _bodies(document) == {"particle": ["pin"], "both": ["pin", "shell"], "alone": "shell"}
+    combine(document, index, "union", [(*REGIONS, "pin"), (*REGIONS, "shell")], "grain")
+    assert document.value(("geometry", "regions")) == ["body", "grain"]
+    bodies = _bodies(document)
+    assert {name: [v] if isinstance(v, str) else v for name, v in bodies.items()} == {
+        "particle": ["grain"],
+        "both": ["grain"],
+        "alone": ["grain"],
+    }
+    # Removing a region leaves what names it, for the check to mark, as in the materials.
+    remove(document, (*REGIONS, "grain"))
+    assert _bodies(document) == bodies
+
+
 def test_the_schema_tells_where_names_are(index: SchemaIndex) -> None:
     data = ModelDocument(PLATE).data
     assert list(references(data, index, "regions")) == [
@@ -368,3 +406,29 @@ def test_joined_sides_go_together_and_an_interface_is_no_boundary() -> None:
     assert "an interface between a and b" in preview.pick(1).text
     clash = propose(preview, (4,))
     assert not clash.ok and "boundary rim" in clash.message
+
+
+def test_a_shape_in_no_region_has_no_face_to_name() -> None:
+    """In 3D its cells are triangles, as those of the faces of the geometry."""
+    preview = Preview.from_json(
+        {
+            "dimension": 3,
+            "points": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [2, 0, 0]],
+            "cells": [[0, 1, 2], [0, 1, 3], [1, 2, 4]],
+            "cell_dimension": [2, 2, 2],
+            "entity": [1, 2, 3],
+            "region": [1, 0, 0],
+            "boundary": [0, 0, 0],
+            "interface": [0, 0, 0],
+            "region_tags": {"a": 1},
+            "faces": [{"entity": 1, "sides": ["block.zmin"], "regions": ["a"]}],
+            "unused": {"pin": [2], "rod": [3]},
+        }
+    )
+    assert preview.unnamed_facets() == (1,)
+    assert preview.cells_named("shapes", "rod") == (2,)
+    assert preview.cells_unused() == (1, 2)
+    pick = preview.pick(1)
+    assert (pick.shape, pick.facet, pick.region) == ("pin", False, "")
+    assert pick.text == "shape pin, in no region"
+    assert preview.pick(0).facet and not preview.pick(0).shape

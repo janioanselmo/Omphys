@@ -198,19 +198,29 @@ def test_the_faces_clicked_go_to_the_boundary_shown(window: MainWindow, qtbot: Q
 
 
 @needs_gmsh
-def test_the_core_s_errors_show_where_they_are(window: MainWindow, qtbot: QtBot) -> None:
+def test_what_the_core_finds_shows_where_it_is(window: MainWindow, qtbot: QtBot) -> None:
     window.set_document(ModelDocument(INCLUSION))
     window.select_path(("geometry",))
     assert window.add_shape("annulus")
-    _preview(window, qtbot, ok=False)
+    preview = _preview(window, qtbot)
     spare = (*SHAPES, "annulus")
     assert [f.path for f in window.findings] == [spare]
     assert "not used by any region" in window.findings[0].message
-    assert window.marks[spare] is Severity.ERROR
+    assert window.marks[spare] is Severity.WARNING
     row = window.builder.item(spare)
-    assert row is not None and "\N{HEAVY MULTIPLICATION X}" in row.text(0)
+    assert row is not None and "\N{HEAVY MULTIPLICATION X}" not in row.text(0)
     assert "not used" in row.toolTip(0)
     assert window.form is not None and "not used" in window.form.banner.text()
+
+    # The view shows it, apart from the regions: there is nothing to name on it.
+    cells = preview.cells_named("shapes", "annulus")
+    assert cells and window.view.highlighted == cells
+    assert len(preview.unnamed_facets()) == 2  # the top and the bottom of the block
+    text = window.document.text
+    window.select_path(("geometry",))
+    assert window.view.pick_cell(cells[0]).shape == "annulus"
+    assert "shape annulus, in no region" in window.log.toPlainText()
+    assert window.document.text == text
 
     assert window.remove_from_geometry([spare])
     window.document.set_value((*REGIONS, "plate"), "block")  # now over the pin

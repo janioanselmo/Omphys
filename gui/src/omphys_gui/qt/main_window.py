@@ -1314,6 +1314,9 @@ class MainWindow(QMainWindow):
 
     def _pick_sides(self, editor: NamesEditor, pick: Pick) -> None:
         """Add the sides that hold a face to the boundary of the form, or take them out."""
+        if pick.shape:
+            self._say(self.tr("{0}: use it in a region first").format(pick.text))
+            return
         boundary = str(editor.spec.path[-1])
         current = names_of(editor.value)
         on = [side for side in current if side in pick.sides]
@@ -1476,6 +1479,8 @@ class MainWindow(QMainWindow):
             return
         if path[:-1] == builder.REGIONS:
             self.view.highlight_names("regions", (str(path[-1]),))
+        elif path[-1] in preview.unused:
+            self.view.highlight_names("shapes", (str(path[-1]),))
         else:
             sides = [s for s in preview.sides() if s.rpartition(".")[0] == path[-1]]
             self.view.highlight(preview.cells_on(sides))

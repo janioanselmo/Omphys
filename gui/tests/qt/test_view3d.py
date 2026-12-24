@@ -479,3 +479,42 @@ def test_a_click_on_a_face_of_shapes_names_its_side(
     where = ("geometry", "source", "boundaries", "top")
     assert main.document.value(where) == "block.zmax"
     main.close()
+
+
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_shape_in_no_region_is_drawn_and_picked_apart() -> None:
+    """ADR 0066: a click takes the shape in front; a rectangle, the face it covers."""
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import UNUSED_ACTOR, Scene
+
+    def square(z: float, low: float) -> list[list[float]]:
+        return [[low, low, z], [4, low, z], [4, 4, z], [low, 4, z]]
+
+    data = {
+        "dimension": 3,
+        "points": [*square(0, 0), *square(2, 0.5)],
+        "cells": [[4, 5, 6], [0, 1, 2], [4, 6, 7], [0, 2, 3]],  # not in any order
+        "cell_dimension": [2] * 4,
+        "entity": [2, 1, 2, 1],
+        "region": [0, 1, 0, 1],
+        "boundary": [0] * 4,
+        "interface": [0] * 4,
+        "region_tags": {"body": 1},
+        "unused": {"lid": [2]},
+    }
+    preview = Preview.from_json(data)
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    scene = Scene(plotter)
+    scene.show(preview)
+    plotter.view_xy()
+    plotter.show(auto_close=False, interactive=False)
+    assert UNUSED_ACTOR in plotter.actors
+    lid, body = scene.display_point((3, 2, 2)), scene.display_point((0.1, 2, 0))
+    assert scene.pick_at(*lid) == 0
+    assert scene.pick_at(*body) == 3
+    corners = scene.display_point((-1, -1, 0)), scene.display_point((5, 5, 0))
+    assert scene.facets_in(*corners[0], *corners[1]) == (1,)
+    scene.show(Preview.from_json({**data, "unused": {}}))
+    assert UNUSED_ACTOR not in plotter.actors
+    plotter.close()

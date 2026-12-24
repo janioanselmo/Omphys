@@ -181,8 +181,9 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   its form.
 - **2026-12-24, stage 1, interface.** `omphys_gui.model.builder` has the edits (no Qt) and
   `omphys_gui.qt.builder` the panel above the geometry's form. Choices the text above leaves open:
-  - The first shape is also a region, so that there is something to see. The next ones are an error
-    of the core until a region uses them (`not used by any region`), shown at the shape.
+  - The first shape is also a region, so that there is something to see. The next ones are a
+    warning until a region uses them (`not used by any region`), shown at the shape; the view draws
+    them translucent and proposes no boundary on them.
   - An operation replaces the regions it takes, except those a difference takes away (inclusions).
     What named a region taken names the result.
   - Of the sides that hold a face, the one that takes the fewest other faces is written; aligned

@@ -128,6 +128,8 @@ class Pick:
         For shapes combined by booleans, the sides that hold the face (``plate.xmax``).
     between : tuple of str
         The two regions the face lies between, for the same source; empty for an outer one.
+    shape : str
+        The shape it is of, when no region uses that shape: it then has no other name.
     """
 
     cell: int
@@ -139,6 +141,7 @@ class Pick:
     interface: str = ""
     sides: tuple[str, ...] = ()
     between: tuple[str, ...] = ()
+    shape: str = ""
 
     def name_for(self, picks: str) -> str:
         """Return the name this pick gives a field that takes ``picks`` (empty if none)."""
@@ -153,6 +156,8 @@ class Pick:
     @property
     def text(self) -> str:
         """A line that says what was picked (status bar, log, accessible text)."""
+        if self.shape:
+            return f"shape {self.shape}, in no region"
         what = "face" if self.facet else "region cell"
         parts = [f"{what} #{self.entity}"]
         for kind, name in (
@@ -247,6 +252,8 @@ class Preview:
     primitive: str = ""
     touching: tuple[Touching, ...] = ()
     faces: tuple[FaceSides, ...] = ()
+    unused: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    """The shapes that no region uses, each with the entities of its cells."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Preview:
@@ -291,7 +298,29 @@ class Preview:
                 )
                 for f in data.get("faces", ())
             ),
+            unused={str(k): tuple(map(int, v)) for k, v in data.get("unused", {}).items()},
         )
+
+    def cells_unused(self, name: str | None = None) -> tuple[int, ...]:
+        """Return the cells of a shape that no region uses (by default, of all of them)."""
+        if not self.unused:
+            return ()
+        if name is None:
+            wanted = {e for entities in self.unused.values() for e in entities}
+        else:
+            wanted = set(self.unused.get(name, ()))
+        top = min(self.dimension, 2)
+        return tuple(
+            i
+            for i, (e, d) in enumerate(zip(self.entity, self.cell_dimension, strict=True))
+            if d == top and e in wanted
+        )
+
+    def _unused_at(self, entity: int, dimension: int) -> str:
+        """Return the shape in no region that an entity is of (empty if none)."""
+        if dimension != min(self.dimension, 2):
+            return ""
+        return next((name for name, found in self.unused.items() if entity in found), "")
 
     def face(self, entity: int) -> FaceSides | None:
         """Return the sides that hold a face, for shapes combined by booleans."""
@@ -334,8 +363,11 @@ class Preview:
         """Return the cells that carry ``name`` as their region, boundary or interface.
 
         For regions in 3D these are the faces around the region (the preview has no
-        volume cells); in 2D, the region's triangles. For ``sides``, those of its faces.
+        volume cells); in 2D, the region's triangles. For ``sides``, those of its faces;
+        for ``shapes``, those of a shape that no region uses.
         """
+        if kind == "shapes":
+            return self.cells_unused(name)
         if kind == "sides":
             return self.cells_on((name,))
         tag = self.tags(kind).get(name)
@@ -361,7 +393,8 @@ class Preview:
         """Return the entities of the outer facets that have no boundary name, sorted.
 
         A facet between two regions without an interface is among them, except for shapes
-        combined by booleans, where the preview tells it.
+        combined by booleans, where the preview tells it. The faces of a shape that no region
+        uses are not: they are not of the geometry.
         """
         facet = self.dimension - 1
         inner = {face.entity for face in self.faces if face.interface}
@@ -376,7 +409,11 @@ class Preview:
                         self.interface,
                         strict=True,
                     )
-                    if d == facet and b == NO_TAG and i == NO_TAG and e not in inner
+                    if d == facet
+                    and b == NO_TAG
+                    and i == NO_TAG
+                    and e not in inner
+                    and not self._unused_at(e, d)
                 }
             )
         )
@@ -391,7 +428,8 @@ class Preview:
         """
         if not 0 <= cell < len(self.cells):
             raise IndexError(f"no cell {cell} in the preview ({len(self.cells)} cells)")
-        facet = self.cell_dimension[cell] == self.dimension - 1
+        shape = self._unused_at(self.entity[cell], self.cell_dimension[cell])
+        facet = self.cell_dimension[cell] == self.dimension - 1 and not shape
         face = self.face(self.entity[cell]) if facet else None
         return Pick(
             cell=cell,
@@ -403,6 +441,7 @@ class Preview:
             interface=self.name_of("interfaces", self.interface[cell]),
             sides=face.names if face is not None else (),
             between=face.regions if face is not None and face.interface else (),
+            shape=shape,
         )
 
     def bounds(self, cells: Iterable[int] | None = None) -> tuple[list[float], list[float]]:

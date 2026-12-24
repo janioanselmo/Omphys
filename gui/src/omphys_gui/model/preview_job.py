@@ -106,6 +106,11 @@ def preview_data(model: Path) -> dict[str, Any]:
     shown = report.preview
     if shown is None:
         return data
+    data["problems"] += [  # with a preview, these show as warnings
+        {"message": w.message, "location": list(w.location), "line": w.line}
+        for w in report.validation.warnings
+        if w.location[:1] == ("geometry",)
+    ]
     data["preview"] = {
         "dimension": shown.dimension,
         "points": [list(p) for p in shown.points],
@@ -128,6 +133,7 @@ def preview_data(model: Path) -> dict[str, Any]:
             }
             for face in shown.faces
         ],
+        "unused": {name: list(entities) for name, entities in shown.unused.items()},
     }
     try:
         data["touching"] = touching(document, model.parent, shown.cells)

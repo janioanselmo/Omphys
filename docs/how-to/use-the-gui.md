@@ -129,7 +129,9 @@ only source: the same can be written by hand, as in
 - **Add shape** offers the primitives that fit the model's `space`, with a starting size to edit
   in the form. Lengths take parameters (`$L`, `$(L/2)`); a size or a position is a line with
   commas: `4 cm, $w, 1 cm`. The first shape of a model is also its first region. The next ones
-  are marked *not used by any region* until one uses them, and the view waits. A geometry that is
+  are marked with a warning, *not used by any region*, until one uses them: the view shows them
+  translucent, in orange, and the list under it as *Shapes in no region*. They have no faces to
+  name, and a run leaves them out. A geometry that is
   one primitive turns into a shape with its region and sides; one that comes from a file, or has
   layers, is left as it is.
 - **Union, Difference, Intersection:** select two or more shapes or regions (Ctrl or Shift) and
