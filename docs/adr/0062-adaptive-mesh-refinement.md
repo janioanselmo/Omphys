@@ -88,7 +88,7 @@ run is still valid, with a warning that gives the error reached and the target.
 
 ### Refused
 
-With a message, when the model is validated where possible: a physics whose estimate has not
+(The note of 2026-12-24 lifts two of these.) With a message, when the model is validated where possible: a physics whose estimate has not
 been verified (below), 1D, curved cells and quadrilaterals or hexahedra, contacts,
 periodic conditions, state variables, more than one physics, fields that are not a single scalar, a physics on part of the regions, anything
 but one stationary step, co-simulation and non-local terms (radiation between surfaces).
@@ -180,11 +180,79 @@ degree, region by region (Zienkiewicz and Zhu 1987):
   first rounds and then stays (see the table).
 - Under MPI the cells stay on the process of their parent, so a refined corner loads one
   process more than the others. The result is right; the speed-up is not the best.
-- Later, one PR each: vector fields, several physics, physics on part of the regions, and
-  transient steps, which need the fields to be carried from mesh to mesh.
+- Later, one PR each: vector fields and physics on part of the regions (done, see the note
+  of 2026-12-24), several physics, and transient steps, which need the fields to be carried from mesh to mesh.
+
+## Note (2026-12-24): part of the regions, and vector fields
+
+Ticket `ADAPTIVE_MESH_EXTRAS`. Two of the refusals above are lifted, for stationary steps.
+
+**A physics on part of the regions** (ADR 0025) is estimated on the sub-mesh of its regions,
+and the share of each cell is given to its parent cell. The mesh that is refined is always
+the whole one. Cells outside the regions are never marked, but some are split so that no node
+hangs. `max_cells` counts every cell, with the physics or without. Measured with
+`heat_transfer` (below), `electric_currents`, `electrostatics`, `species_transport` and `pde`;
+`bioheat` takes it too, from the same code, but was not run on part of the regions.
+
+**A vector field.** The local problem of an edge, face or cell has every component of the
+functions inside it. A roller holds one component and leaves the others free, so the
+formulation now says which components each essential condition holds (`LinearForms.held`). They
+cannot be told from the degrees of freedom of the solution: on a side with a single P1 facet,
+the conditions of the two sides next to it hold both of its nodes. A vector field whose
+conditions are not all declared is refused. The relative error is over the energy norm of the
+displacement itself, not minus its mean: a translation has no strain energy, except along `r`
+in an axisymmetric solid, where it is not arbitrary.
+
+**Which solids.** `solid_mechanics` and `solid_mechanics_plane_stress` with `linear_elastic`
+and the displacement form. The hyperelastic models and `formulation: mixed` are refused
+(`PhysicsOption.not_adaptive`): they were not verified. A Poisson's ratio above 0.45 is
+refused at the solve, except in plane stress. The estimate splits the error into local parts, and as the material
+becomes incompressible that split misses more of it. On `corner`, plane strain:
+
+| Poisson's ratio | Efficiency, P1 | Efficiency, P2 |
+| --- | --- | --- |
+| 0.3 | 0.87 to 0.92 | 0.86 to 0.91 |
+| 0.45 | 0.84 to 0.92 | 0.74 to 0.81 |
+| 0.49 | 0.83 to 1.05 | 0.51 to 0.57 |
+| 0.499 | 0.34 to 1.22 | not measured |
+
+In plane stress it is 0.86 to 0.91 at 0.499 too, since the thickness is free to change. The
+other cases at 0.45 give 1.11 to 1.18 (`smooth`), 0.73 to 1.00 (`corner` in 3D) and 1.19 to
+1.25 (`smooth` in 3D, two meshes).
+
+**Measured** by `run_study.py`, as in the table above. `filled` is `corner` with a region
+without the physics in the notch, and `cut` the same with an insulated notch. The elastic
+cases are in `elastic_cases.py`: `corner` has its re-entrant sides free, where the
+displacement goes with `r^0.544`; `smooth` has rollers, shear tractions and a body force;
+`column` has two materials, one ten times stiffer; `tube` is axisymmetric.
+
+| Case | Best rate, p/d | Rate, adaptive | Rate, uniform | Efficiency |
+| --- | --- | --- | --- | --- |
+| heat, filled, P1 | 0.50 | 0.51 | 0.33 | 0.79 to 1.00 |
+| heat, filled, P2 | 1.00 | 1.06 | 0.34 | 0.75 to 0.96 |
+| heat, cut, P1 | 0.50 | 0.51 | 0.33 | 0.80 to 1.00 |
+| heat, cut, P2 | 1.00 | 1.05 | 0.34 | 0.76 to 0.97 |
+| heat, filled, 3D, P1 | 0.33 | 0.32 | not measured | 0.78 to 0.84 |
+| elastic, corner, P1 | 0.50 | 0.50 | 0.28 | 0.87 to 0.92 |
+| elastic, corner, P2 | 1.00 | 0.94 | 0.29 | 0.86 to 0.91 |
+| elastic, filled, P1 | 0.50 | 0.50 | 0.28 | 0.86 to 0.90 |
+| elastic, smooth, P1 | 0.50 | 0.50 | 0.52 | 1.01 to 1.08 |
+| elastic, smooth, P2 | 1.00 | 0.95 | 1.02 | 0.99 to 1.03 |
+| elastic, column, P1 | 0.50 | 0.51 | 0.52 | 1.06 to 1.11 |
+| elastic, tube, P1 | 0.50 | 0.51 | 0.52 | 1.04 to 1.13 |
+| elastic, tube, P2 | 1.00 | 1.01 | 1.02 | 1.01 to 1.12 |
+| elastic, smooth, 3D, P1 | 0.33 | 0.35 | 0.36 | 0.98 to 1.10 |
+| elastic, corner, 3D, P1 | 0.33 | 0.26 | not measured | 0.81 to 0.88 |
+| elastic, corner, 3D, P2 | 0.54 | 0.38 | not measured | 0.81 to 0.84 |
+
+The 3D runs have three or four meshes, too few for a rate to be final. Cells of one shape
+along an edge limit the rate to the exponent of its singularity, hence 0.54 for P2. The estimate may now
+be above the true error, by up to 13 % at a Poisson's ratio of 0.3 and 25 % at 0.45, as well as below it.
 
 ## References
 
+- J. Alberty, C. Carstensen, S. A. Funken, R. Klose, "Matlab implementation of the finite
+  element method in elasticity", *Computing* 69 (2002) 239-263.
 - M. Ainsworth, J. T. Oden, *A Posteriori Error Estimation in Finite Element Analysis*,
   Wiley, 2000.
 - R. E. Bank, R. K. Smith, "A posteriori error estimates based on hierarchical bases",

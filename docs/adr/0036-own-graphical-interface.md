@@ -168,6 +168,9 @@ support without typing YAML, on Windows with the engine in WSL.
 mesh by hand, a parametric geometry kernel, remote or cluster execution, plugins with
 GUI code, multi-document windows, undo across sessions.
 
+*Amended by ADR 0066 (2026-12-24):* geometry can be built in the interface, as a list of operations
+kept in the model file.
+
 ## Options
 
 ### A. Desktop application in PySide6 (Qt 6) with PyVista and pyvistaqt (recommended)

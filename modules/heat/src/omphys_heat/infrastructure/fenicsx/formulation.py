@@ -161,7 +161,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.materials import TabulatedModel
-from omphys.domain.physics import PhysicsSetup
+from omphys.domain.physics import PhysicsSetup, Source
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary
@@ -176,6 +176,7 @@ from omphys.infrastructure.fenicsx import (
     divergence_note,
     streamline_test,
 )
+from omphys.infrastructure.fenicsx.user_state import reaction_measure
 from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION
 from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
 
@@ -326,12 +327,14 @@ class HeatFenicsxFormulation:
                     "the stationary FEniCSx formulation yet"
                 )
                 raise SimulationError(msg)
+        heat_sources = _heat_sources(setup)
         for source in setup.sources:
             if str(source.type) != "heat_source":
                 continue
             power = source.parameters.value("power_density")
             if not _on_field(power):
-                rhs += context.value(power) * v * context.dx(source.regions)
+                dx_s = reaction_measure(context, source, heat_sources, source.regions)
+                rhs += context.value(power) * v * dx_s
                 shared = _shared(context, advection, source.regions)
                 if test is not None and shared:  # the source in the SUPG residual
                     rhs += test.tested(context, context.value(power), shared)
@@ -484,13 +487,15 @@ class HeatFenicsxFormulation:
                     terms.append(h_ufl * (u - context.value(t_ext, fields)) * v * ds)
         advection = self._advection(context, setup)
         test = self._streamline_test(context, setup, advection, v)
+        heat_sources = _heat_sources(setup)
         for source in setup.sources:
             if str(source.type) != "heat_source":
                 continue
             power = source.parameters.value("power_density")
             if _on_field(power):
                 power_ufl = context.value(power, fields)
-                terms.append(-power_ufl * v * context.dx(source.regions))
+                dx_s = reaction_measure(context, source, heat_sources, source.regions)
+                terms.append(-power_ufl * v * dx_s)
                 shared = _shared(context, advection, source.regions)
                 if test is not None and shared:
                     terms.append(test.tested(context, -power_ufl, shared))
@@ -810,6 +815,11 @@ def _capacity(context: FenicsxContext, setup: PhysicsSetup) -> Any:
             else context.material_field(name)
         )
     return parts[0] * parts[1]
+
+
+def _heat_sources(setup: PhysicsSetup) -> list[Source]:
+    """Return the ``heat_source`` sources: the terms an exchange with a state is written with."""
+    return [s for s in setup.sources if str(s.type) == "heat_source"]
 
 
 def _shared(

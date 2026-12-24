@@ -297,6 +297,8 @@ PATH_POINTS = {
 STRESS_FIELD = "stress_field"
 """Option of the setup that picks the elements of the written stresses."""
 DISCONTINUOUS = "discontinuous"
+ADAPTIVE_POISSON = 0.45
+"""Largest Poisson's ratio of ``mesh.adaptive``, except in plane stress (ADR 0062)."""
 
 
 class SolidFenicsxFormulation:
@@ -804,15 +806,20 @@ class SolidFenicsxFormulation:
                 - compliance * p * q
             ) * dx
         else:
+            if not self.plane_stress:  # lambda* stays finite as nu goes to 0.5
+                _check_adaptive_mesh(context)
             lam, mu = self.lame(context)
             a = ufl.inner(self.stress(context, u, lam, mu), self.strain(context, v)) * dx
         rhs: Any = zero * v[0] * dx
         bcs = []
+        held = []  # boundaries and components of each essential condition (ADR 0062)
         n = ufl.FacetNormal(context.mesh)
         for condition in setup.boundary_conditions:
             kind = str(condition.type)
             p = condition.parameters
             owner = f"boundary condition {kind}"
+            if kind == "fixed":
+                held.append((condition.boundaries, tuple(range(size))))
             if kind == "fixed" and mixed:
                 bcs.append(_fixed_bc(context, displacements, condition.boundaries))
             elif kind == "fixed":
@@ -828,6 +835,7 @@ class SolidFenicsxFormulation:
                         f"give some of {', '.join('displacement_' + a for a in axes)}"
                     )
                     raise SimulationError(msg)
+                held.append((condition.boundaries, tuple(given)))
                 for i in given:
                     value = p.value(f"displacement_{axes[i]}")
                     bcs.append(
@@ -865,7 +873,7 @@ class SolidFenicsxFormulation:
                 )
                 raise SimulationError(msg)
         if not mixed:
-            return LinearForms(FIELD, space, a, rhs, bcs)
+            return LinearForms(FIELD, space, a, rhs, bcs, held=held)
         unit = VOLUME_UNITS[context.boundary_measure_unit]
         level = LevelReport(pressure_note, partial(volume_error, unit))
         return LinearForms(FIELD, space, a, rhs, bcs, primary=0, level=level)
@@ -1399,6 +1407,34 @@ def _check_axes(
             f"components are {', '.join(axes)}"
         )
         raise SimulationError(msg)
+
+
+def _check_adaptive_mesh(context: FenicsxContext) -> None:
+    """Refuse ``mesh.adaptive`` where Poisson's ratio is above what was verified (ADR 0062).
+
+    Towards 0.5 the estimate falls below the true error: half of it at 0.49 with P2.
+    """
+    import numpy as np
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    if context.model.mesh.adaptive is None:
+        return
+    space = fem.functionspace(context.mesh, ("DG", 1))
+    nu = fem.Function(space)
+    nu.interpolate(
+        fem.Expression(
+            context.material_field("poissons_ratio"), space.element.interpolation_points
+        )
+    )
+    largest = context.mesh.comm.allreduce(float(np.max(nu.x.array, initial=-1.0)), op=MPI.MAX)
+    if largest > ADAPTIVE_POISSON * (1 + 1e-12):
+        msg = (
+            f"physics {context.setup.label}: mesh.adaptive takes a poissons_ratio of at most "
+            f"{ADAPTIVE_POISSON:g}, and it is {largest:g} here: towards 0.5 its estimate falls "
+            "below the error; refine with mesh.refinements instead (ADR 0062)"
+        )
+        raise SimulationError(msg, ("mesh", "adaptive"))
 
 
 def _fixed_bc(context: FenicsxContext, space: Any, boundaries: tuple[Identifier, ...]) -> Any:

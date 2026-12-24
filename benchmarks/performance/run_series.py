@@ -10,7 +10,7 @@ the JIT cache and are kept out of the summary. A record already on disk is not r
 again, so an interrupted series resumes where it stopped. At the end:
 
 - ``machine.json``: CPU, cores, memory, power settings, versions, the lock's hash;
-- ``series.csv``: one row per run;
+- ``series.csv``: one row per run recorded so far, those of earlier sessions included;
 - ``summary.csv``: per tool, case and process count, the median, minimum and maximum
   of each time and the median peak memory, plus the Omphys / FEniCSx ratio of the
   median wall times.
@@ -20,17 +20,21 @@ from __future__ import annotations
 
 import argparse
 import csv
+import fnmatch
 import hashlib
 import itertools
 import json
 import os
 import platform
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
 import time
+import tomllib
 from collections.abc import Iterable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,9 +49,18 @@ SCRIPTS = {"omphys": HERE / "run_omphys.py", "fenicsx": HERE / "run_fenicsx.py"}
 COLUMNS = [
     "tool", "case", "physics", "dimension", "degree", "size_m", "solver", "processes",
     "repetition", "warmup", "ok", "error", "cells", "vertices", "dofs", "time_steps",
-    "wall_s", *(f"{p}_s" for p in PHASES), "process_s", "peak_rss_max_mib",
-    "peak_rss_sum_mib", "load_1min", "field_min", "field_max",
+    "linear_solves", "linear_iterations", "wall_s", *(f"{p}_s" for p in PHASES), "process_s",
+    "peak_rss_max_mib", "peak_rss_sum_mib", "load_1min", "field_min", "field_max",
 ]  # fmt: skip
+
+
+POWER_KEY = r"HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes"
+POWER_MODES = {
+    "ded574b5-45a0-4f42-8737-46345c09c238": "best performance",
+    "00000000-0000-0000-0000-000000000000": "balanced",
+    "961cc777-2547-4f9d-8174-7d86181b8a7a": "best power efficiency",
+}
+"""Power modes of Windows 11 (the slider of the settings), by identifier."""
 
 
 def load_series(path: Path, name: str) -> dict[str, Any]:
@@ -72,6 +85,26 @@ def expand(blocks: Iterable[dict[str, list[Any]]]) -> list[Case]:
     return list(seen.values())
 
 
+def points(series: dict[str, Any]) -> list[tuple[Case, int]]:
+    """(case, processes) of the series in order, no repeats.
+
+    A block may have its own ``processes``, instead of those of the series: weak scaling
+    needs one mesh size per process count.
+    """
+    seen: dict[tuple[str, int], tuple[Case, int]] = {}
+    for block in series["cases"]:
+        for case in expand([block]):
+            for processes in block.get("processes", series["processes"]):
+                seen.setdefault((case.key, int(processes)), (case, int(processes)))
+    return list(seen.values())
+
+
+def selected(case: Case, patterns: Iterable[str]) -> bool:
+    """Whether the case's key contains one of ``patterns`` (``*`` allowed); true without any."""
+    wanted = [f"*{pattern}*" for pattern in patterns if pattern]
+    return not wanted or any(fnmatch.fnmatchcase(case.key, pattern) for pattern in wanted)
+
+
 def plan(series: dict[str, Any]) -> Iterator[tuple[str, Case, int, int]]:
     """(tool, case, processes, repetition) of every run, warm-ups first for each point.
 
@@ -79,13 +112,12 @@ def plan(series: dict[str, Any]) -> Iterator[tuple[str, Case, int, int]]:
     another program) touches both the same way.
     """
     total = int(series.get("warmup", 1)) + int(series["repetitions"])
-    for case in expand(series["cases"]):
-        for processes in series["processes"]:
-            for repetition in range(total):
-                for tool in series["tools"]:
-                    if tool == "fenicsx" and not case.has_plain_equivalent:
-                        continue
-                    yield tool, case, int(processes), repetition
+    for case, processes in points(series):
+        for repetition in range(total):
+            for tool in series["tools"]:
+                if tool == "fenicsx" and not case.has_plain_equivalent:
+                    continue
+                yield tool, case, processes, repetition
 
 
 def run_one(
@@ -108,13 +140,11 @@ def run_one(
     env.setdefault("UCX_TLS", "self,sm,tcp")
     load = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
     started = time.perf_counter()
-    try:
-        done = subprocess.run(
-            command, env=env, timeout=timeout, capture_output=True, text=True, check=False
-        )
-        error = "" if done.returncode == 0 else f"exit {done.returncode}: {done.stderr[-500:]}"
-    except subprocess.TimeoutExpired:
+    code, stderr = _run_group(command, env, timeout)
+    if code is None:
         error = f"timeout after {timeout:g} s"
+    else:
+        error = "" if code == 0 else f"exit {code}: {stderr[-500:]}"
     elapsed = time.perf_counter() - started
     result: dict[str, Any] = {}
     if record.exists():
@@ -124,6 +154,34 @@ def run_one(
     result.update({"process_s": round(elapsed, 3), "load_1min": load})
     record.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return result
+
+
+def _run_group(command: list[str], env: dict[str, str], timeout: float) -> tuple[int | None, str]:
+    """Run ``command``; return its exit code (``None`` past ``timeout`` s) and its stderr.
+
+    Past the limit, or if the driver itself is stopped, the whole process group is ended:
+    stopping ``mpirun`` alone could leave its processes running next to the following runs.
+    """
+    child = subprocess.Popen(
+        command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        errors="replace", start_new_session=True,
+    )  # fmt: skip
+    try:
+        _, stderr = child.communicate(timeout=timeout)
+    except BaseException as stop:
+        for number in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(child.pid, number)
+                child.communicate(timeout=10)
+                break
+            except ProcessLookupError:
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if isinstance(stop, subprocess.TimeoutExpired):
+            return None, ""
+        raise
+    return child.returncode, stderr
 
 
 def row(
@@ -166,6 +224,7 @@ def summarize(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for name in ("physics", "dimension", "degree", "size_m", "solver", "cells", "dofs"):
             entry[name] = first[name]
         entry["runs"] = len(runs)
+        entry["linear_iterations"] = first.get("linear_iterations", "")
         for column in ("wall_s", *(f"{p}_s" for p in PHASES), "process_s"):
             values = [float(r[column]) for r in runs if r.get(column) not in ("", None)]
             if values:
@@ -185,7 +244,12 @@ def summarize(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def check_same_problem(rows: list[dict[str, Any]], rtol: float = 1e-6) -> list[str]:
-    """Cases where Omphys and plain FEniCSx disagree on the unknowns or the field maximum."""
+    """Cases where Omphys and plain FEniCSx disagree.
+
+    On the unknowns, on the field maximum (``rtol``) or, with the iterative solver, on the
+    iterations (more than one per linear solve): then one of the two solves another problem,
+    or with another preconditioner.
+    """
     found: dict[tuple[str, int], dict[str, Any]] = {}
     issues: list[str] = []
     for r in rows:
@@ -196,6 +260,11 @@ def check_same_problem(rows: list[dict[str, Any]], rtol: float = 1e-6) -> list[s
             a, b = tools["omphys"], tools["fenicsx"]
             if a["dofs"] != b["dofs"]:
                 issues.append(f"{key} n={processes}: unknowns {a['dofs']} != {b['dofs']}")
+            work_a, work_b = a.get("linear_iterations", ""), b.get("linear_iterations", "")
+            if "iterative" in key and "" not in (work_a, work_b):
+                solves = int(b.get("linear_solves") or 1)
+                if abs(int(work_a) - int(work_b)) > solves:  # one iteration more or less each
+                    issues.append(f"{key} n={processes}: linear iterations {work_a} != {work_b}")
             high_a, high_b = float(a["field_max"]), float(b["field_max"])
             if abs(high_a - high_b) > rtol * max(abs(high_b), 1e-300):
                 issues.append(f"{key} n={processes}: field max {high_a:.9g} != {high_b:.9g}")
@@ -224,6 +293,13 @@ def machine() -> dict[str, Any]:
     governor = _read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").strip()
     info["cpu_governor"] = governor or None
     info["windows_power_plan"] = _command(["powercfg.exe", "/getactivescheme"])
+    # The "power mode" of the Windows settings, on top of the plan; empty: never changed
+    info["windows_power_mode"] = _command(
+        ["powershell.exe", "-NoProfile", "-Command",
+         f"(Get-ItemProperty '{POWER_KEY}').ActiveOverlayAcPowerScheme"]
+    )  # fmt: skip
+    if name := POWER_MODES.get(info["windows_power_mode"] or ""):
+        info["windows_power_mode"] = name
     info["windows_cpu"] = _command(
         ["powershell.exe", "-NoProfile", "-Command",
          "(Get-CimInstance Win32_Processor | Select-Object -First 1 | ForEach-Object "
@@ -237,11 +313,20 @@ def machine() -> dict[str, Any]:
     mpirun = (_command(["mpirun", "--version"]) or "").splitlines()
     info["mpirun"] = [line.strip() for line in mpirun if "ersion" in line][:2]
     info["versions"] = _versions()
+    # `omphys` above is the version of the installed package; with PYTHONPATH the code that
+    # runs is the checkout's
+    project = tomllib.loads(_read(str(ROOT / "core/pyproject.toml"))).get("project", {})
+    info["omphys_checkout_version"] = project.get("version")
+    info["omphys_from_checkout"] = _imports_checkout()
     lock = ROOT / "conda-lock.yml"
     if lock.exists():
         info["conda_lock_sha256"] = hashlib.sha256(lock.read_bytes()).hexdigest()
     info["git_commit"] = _command(["git", "-C", str(ROOT), "rev-parse", "HEAD"]) or _head(ROOT)
-    status = _command(["git", "-C", str(ROOT), "status", "--porcelain=v1", "--branch"])
+    # The results of a series are written inside the checkout: they do not make it dirty
+    status = _command(
+        ["git", "-C", str(ROOT), "status", "--porcelain=v1", "--branch", "--", ".",
+         ":(exclude)benchmarks/performance/results"]
+    )  # fmt: skip
     # None: git could not read the checkout (a Windows worktree seen from WSL)
     info["git_dirty"] = None if status is None else len(status.splitlines()) > 1
     return info
@@ -272,6 +357,15 @@ def _versions() -> dict[str, str]:
     except ImportError:
         pass
     return versions
+
+
+def _imports_checkout() -> bool:
+    """Whether ``import omphys`` takes the package from this checkout."""
+    try:
+        import omphys
+    except ImportError:
+        return False
+    return Path(omphys.__file__).resolve().is_relative_to(ROOT)
 
 
 def _head(root: Path) -> str | None:
@@ -310,7 +404,9 @@ def _command(command: list[str]) -> str | None:
     if shutil.which(command[0]) is None:
         return None
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+        done = subprocess.run(
+            command, capture_output=True, text=True, errors="replace", timeout=30, check=False
+        )
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.strip() or None
@@ -326,13 +422,25 @@ def write_csv(path: Path, rows: list[dict[str, Any]], columns: list[str] | None 
         writer.writerows(rows)
 
 
+def _record(records: Path, tool: str, case: Case, processes: int, rep: int) -> Path:
+    """File of the record of one run."""
+    return records / f"{tool}-{case.key}-n{processes}-r{rep}.json"
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the series; return 1 if a run failed or the two tools disagree."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--series", default="pilot", help="name of the series in the file")
     parser.add_argument("--file", type=Path, default=HERE / "series.yaml")
     parser.add_argument("--out", type=Path, required=True, help="folder of the results")
-    parser.add_argument("--only", default="", help="run only cases whose key contains this")
+    parser.add_argument(
+        "--only", nargs="+", default=[], metavar="PATTERN",
+        help="run only the cases whose key contains one of these ('*' allowed: '2d-p1-*-direct')",
+    )  # fmt: skip
+    parser.add_argument(
+        "--deadline", type=datetime.fromisoformat, metavar="'YYYY-MM-DD HH:MM'",
+        help="start no run after this local time (the one running is left to finish)",
+    )  # fmt: skip
     parser.add_argument("--max-processes", type=int, default=0, help="skip larger counts")
     parser.add_argument("--log-view", action="store_true", help="keep PETSc's -log_view")
     parser.add_argument("--dry-run", action="store_true", help="list the runs and stop")
@@ -340,33 +448,42 @@ def main(argv: list[str] | None = None) -> int:
 
     series = load_series(args.file, args.series)
     if args.max_processes:
-        series["processes"] = [n for n in series["processes"] if n <= args.max_processes]
-    runs = [r for r in plan(series) if args.only in r[1].key]
+        for block in [series, *(b for b in series["cases"] if "processes" in b)]:
+            block["processes"] = [n for n in block["processes"] if n <= args.max_processes]
+    everything = list(plan(series))
+    runs = [r for r in everything if selected(r[1], args.only)]
     warm = int(series.get("warmup", 1))
-    if args.dry_run:
-        for tool, case, processes, rep in runs:
-            print(tool, case.key, processes, rep)
-        print(f"{len(runs)} runs")
-        return 0
     records, workdir = args.out / "records", args.out / "work"
+    if args.dry_run:
+        for run in runs:
+            print(*(getattr(value, "key", value) for value in run))
+        done = sum(_record(records, *run).exists() for run in runs)
+        print(f"{len(runs)} runs, {done} already recorded, {len(runs) - done} to run")
+        return 0
     records.mkdir(parents=True, exist_ok=True)
     (args.out / "machine.json").write_text(json.dumps(machine(), indent=2) + "\n", "utf-8")
-    rows: list[dict[str, Any]] = []
     for number, (tool, case, processes, rep) in enumerate(runs, start=1):
-        record = records / f"{tool}-{case.key}-n{processes}-r{rep}.json"
+        record = _record(records, tool, case, processes, rep)
+        if record.exists():
+            continue
+        if args.deadline is not None and datetime.now() >= args.deadline:
+            print(f"deadline: stopped before run {number} of {len(runs)}", flush=True)
+            break
+        log = records / f"{record.stem}.log_view.txt" if args.log_view else None
+        result = run_one(tool, case, processes, record, workdir, float(series["timeout_s"]), log)
+        status = "ok" if result.get("ok") else f"FAILED ({result.get('error', '')[:80]})"
+        print(
+            f"{time.strftime('%H:%M:%S')} [{number}/{len(runs)}] {record.stem}: "
+            f"{result.get('wall_s', 0):.2f} s {status}",
+            flush=True,
+        )
+    # Every record of the series, so that running it in parts ends with the whole CSV
+    rows: list[dict[str, Any]] = []
+    for tool, case, processes, rep in everything:
+        record = _record(records, tool, case, processes, rep)
         if record.exists():
             result = json.loads(record.read_text(encoding="utf-8"))
-        else:
-            log = records / f"{record.stem}.log_view.txt" if args.log_view else None
-            result = run_one(
-                tool, case, processes, record, workdir, float(series["timeout_s"]), log
-            )
-            status = "ok" if result.get("ok") else f"FAILED ({result.get('error', '')[:80]})"
-            print(
-                f"[{number}/{len(runs)}] {record.stem}: {result.get('wall_s', 0):.2f} s {status}",
-                flush=True,
-            )
-        rows.append(row(result, tool, case, processes, rep, rep < warm))
+            rows.append(row(result, tool, case, processes, rep, rep < warm))
     write_csv(args.out / "series.csv", rows, COLUMNS)
     summary = summarize(rows)
     write_csv(args.out / "summary.csv", summary)
@@ -374,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
     for issue in issues:
         print("DIFFERENT PROBLEM:", issue)
     failed = sum(1 for r in rows if not r["ok"])
-    print(f"{len(rows)} runs, {failed} failed; {args.out / 'summary.csv'}")
+    print(f"{len(rows)} of {len(everything)} runs recorded, {failed} failed; {args.out}")
     return 1 if failed or issues else 0
 
 

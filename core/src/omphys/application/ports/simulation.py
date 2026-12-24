@@ -268,7 +268,8 @@ class RegionQuantity:
     name : str
         Quantity name, chosen by the physics (e.g. ``lesion_volume``).
     region : str or None
-        Name of the region; ``None`` for the total over the regions reported.
+        Name of the region, or of the body (a group of regions named by the model, ADR
+        0049); ``None`` for the total over the regions reported.
     unit : str
         SI unit of ``value``: m^3 for a volume in 3D and axisymmetric models, m^2
         (per metre of depth) on plane 2D models, m in 1D.

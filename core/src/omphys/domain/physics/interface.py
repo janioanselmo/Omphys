@@ -18,6 +18,7 @@ from omphys.domain.expressions import (
     Scope,
 )
 from omphys.domain.geometry import Space
+from omphys.domain.physics.bodies import Body
 from omphys.domain.physics.conditions import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -273,7 +274,13 @@ class PhysicsInterface:
     adaptive_mesh : bool, optional
         Whether the error estimate of ``mesh.adaptive`` (ADR 0062) was verified for
         this physics against an exact solution; without it a model that asks for
-        an adaptive mesh is refused.
+        an adaptive mesh is refused. An option may leave out some of its choices
+        (:attr:`PhysicsOption.not_adaptive
+        <omphys.domain.physics.PhysicsOption.not_adaptive>`).
+    bodies : str, optional
+        What the physics reports for each body, a named group of its regions that a model
+        lists under the physics' ``bodies`` block (ADR 0049), in one line. Empty (the
+        default): the physics reports nothing per body and takes no such block.
 
     Raises
     ------
@@ -300,6 +307,7 @@ class PhysicsInterface:
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
     adaptive_mesh: bool = False
+    bodies: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -614,6 +622,9 @@ class PhysicsSetup:
         :attr:`PhysicsInterface.parameters` (names, units, bounds; expressions
         only where the specification allows them, in this setup's scope). Read
         them with :meth:`parameter`, which falls back on the default.
+    bodies : tuple of Body, optional
+        Groups of regions the physics reports something for (:attr:`PhysicsInterface.bodies`,
+        ADR 0049), with unique names, within ``regions`` when these are given.
 
     Raises
     ------
@@ -623,7 +634,7 @@ class PhysicsSetup:
         If parameters are missing, unknown or out of bounds, conditions
         conflict, the physics does not offer the element degree, or
         ``dynamics`` or ``damping`` is given for a physics without a
-        second-order field.
+        second-order field, or ``bodies`` for one that reports nothing per body.
     UnitError
         If a value has the wrong dimension.
     """
@@ -642,6 +653,7 @@ class PhysicsSetup:
     damping: RayleighDamping | None = None
     options: tuple[tuple[Identifier, str], ...] = ()
     parameters: Parameters = field(default_factory=Parameters)
+    bodies: tuple[Body, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
@@ -661,6 +673,7 @@ class PhysicsSetup:
             "other_fields",
             "equation_regions",
             "options",
+            "bodies",
         ):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if repeated := _repeated(name for name, _ in self.options):
@@ -691,6 +704,7 @@ class PhysicsSetup:
         self._check_boundary_conditions()
         self._check_sources()
         self._check_initial_conditions()
+        self._check_bodies()
         outside = [
             str(r) for r, _ in self.equation_regions if self.regions and r not in self.regions
         ]
@@ -700,6 +714,26 @@ class PhysicsSetup:
                 f"outside the physics regions ({_listing(self.regions)})"
             )
             raise InvariantViolationError(msg)
+
+    def _check_bodies(self) -> None:
+        """Refuse bodies the physics has no use for, repeated or outside its regions."""
+        if self.bodies and not self.interface.bodies:
+            msg = (
+                f"physics {self.label}: {self.interface.name} reports nothing per body and "
+                "takes no 'bodies'"
+            )
+            raise InvariantViolationError(msg)
+        if repeated := _repeated(b.name for b in self.bodies):
+            msg = f"physics {self.label} lists bodies more than once: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        for body in self.bodies:
+            outside = [r for r in body.regions if self.regions and r not in self.regions]
+            if outside:
+                msg = (
+                    f"physics {self.label}, body {body.name}: regions {_listing(outside)} are "
+                    f"outside the physics regions ({_listing(self.regions)})"
+                )
+                raise InvariantViolationError(msg)
 
     @property
     def quasi_static(self) -> bool:
@@ -944,9 +978,10 @@ class PhysicsSetup:
 
     @property
     def referenced_regions(self) -> tuple[Identifier, ...]:
-        """Regions named by the setup, its sources and its equation, sorted, without repeats."""
+        """Regions named by the setup (sources, equation, bodies), sorted, without repeats."""
         named = set(self.regions) | {r for s in self.sources for r in s.regions}
         named |= {r for r, _ in self.equation_regions}
+        named |= {r for body in self.bodies for r in body.regions}
         return tuple(sorted(named))
 
 

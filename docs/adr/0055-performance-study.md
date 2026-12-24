@@ -32,20 +32,24 @@ direct (LU, MUMPS) and the iterative (CG + GAMG) linear solver. A case is a key
 constants are shared with the plain script.
 
 The series are named in `benchmarks/performance/series.yaml`: `pilot` (the scripts'
-check) and `final` (2D down to h = 0.003, about 260 000 triangles; 3D P1 down to
+check), `weak` (weak scaling, added on 2026-12-24: steady heat, P1, CG + GAMG, one 2D and one
+3D case, about 32 500 and 12 700 unknowns per process with 1, 2 and 4 processes) and `final` (2D down to h = 0.003, about 260 000 triangles; 3D P1 down to
 h = 0.025, about 350 000 tetrahedra; 3D P2 direct up to the size that fits the memory),
 each with 1, 2 and 4 processes.
 
 ### 2. The plain FEniCSx equivalent
 
 `run_fenicsx.py` is the script a FEniCSx user would write for the same case: the same
-Gmsh geometry and options, the same weak form, the same PETSc options, one XDMF file of
-the field (P2 interpolated to the mesh nodes, as Omphys does). Transient heat assembles
+Gmsh geometry and options, the same partition (SCOTCH, one thread per process, ghosts across
+shared facets), the same weak form, the same PETSc options, one XDMF file of
+the field (P2 interpolated to the mesh nodes, as Omphys does). With the iterative solver,
+elasticity gives GAMG the same rigid-body near-null space (question 3). Transient heat assembles
 and factorizes the matrix once and the right-hand side at every step, the usual way.
 The Joule case has no plain equivalent (writing the fixed-point loop by hand would be
 measuring a second implementation of Omphys's coupling, not FEniCSx). Each pair is
-checked to solve the same problem: same unknowns and same field maximum (relative
-1e-6), or the series says so and fails.
+checked to solve the same problem: same unknowns, same field maximum (relative
+1e-6) and, with the iterative solver, the same iterations (at most one more or less per
+linear solve), or the series says so and fails.
 
 ### 3. Metrics and how they are measured
 
@@ -53,7 +57,9 @@ Both runs go through the same profiler (`profiling.py`), so they are measured th
 
 - **phases**: `setup` (Omphys: reading, validating, units), `mesh` (Gmsh and
   distribution), `forms` (form compilation, JIT included), `assembly` (matrices and
-  vectors), `solve` (the PETSc `KSPSolve` event: every linear solve, Newton's included,
+  vectors), `solve` (the PETSc `PCSetUp` and
+  `KSPSolve` events, the former since 2026-12-24 because PETSc factorizes, or sets multigrid up,
+  before `KSPSolve` starts: every linear solve, Newton's included,
   the direct factorization inside it), `output` (XDMF/VTX/VTK writes), `postprocess`
   (Omphys's derived fields) and `other` (what remains: function spaces, boundary
   conditions, boundary and region quantities, probes, manifest). Phases a script marks
@@ -63,7 +69,9 @@ Both runs go through the same profiler (`profiling.py`), so they are measured th
   rank 0's after a barrier.
 - **peak memory**: the high-water mark of the resident set of each process
   (`ru_maxrss`), the maximum and the sum over the processes;
-- **unknowns** (global), cells, vertices, time steps;
+- **unknowns** (global), cells, vertices, time steps, linear solves and their iterations
+  (those called from Python; the projections of Omphys's derived fields and the solves inside
+  PETSc's Newton method are not counted);
 - **wall time of the process** (`process_s`, with the Python start-up and the imports),
   measured by the driver;
 - optionally PETSc's `-log_view` per run (`--log-view`), for a deeper look; it is kept
@@ -90,8 +98,8 @@ The final series runs on the author's PC (decision of the author, 2026-12-13): I
 i7-8565U (4 cores, 8 threads, a notebook with turbo), 31.8 GB of RAM, WSL2 with 8 CPUs
 and 15 GB visible, with nothing else running, on mains power and the high-performance
 plan. `run_series.py` writes `machine.json`: CPU, logical CPUs, memory, WSL or not, the
-Linux CPU governor and the Windows power plan and battery state when it can read them,
-`mpirun`, the versions of dolfinx, basix, UFL, FFCx, PETSc, mpi4py, Gmsh, NumPy and
+Linux CPU governor, the Windows power plan, power mode (Windows 11 sets it apart from the
+plan) and battery state when it can read them, `mpirun`, the versions of dolfinx, basix, UFL, FFCx, PETSc, mpi4py, Gmsh, NumPy and
 Omphys, the SHA-256 of `conda-lock.yml` and the git commit (and whether the tree was
 dirty). A notebook's turbo makes the single-process times optimistic against 4
 processes; the report says so rather than hiding it.
@@ -103,7 +111,7 @@ processes; the report says so rather than hiding it.
   phases, the overhead ratio, the memory, the strong scaling and direct against
   iterative from `summary.csv`.
 - The results of the final series go to `benchmarks/performance/results/<date>-<machine>/`
-  in git (CSV, JSON and PNG only; no field files), and a documentation page shows the
+  in git (the summary, the machine and the plots; the raw records go to Zenodo, question 4), and a documentation page shows the
   plots and the machine with the median and the range.
 - **Public numbers compare Omphys with plain FEniCSx only.** A commercial reference code
   may be timed internally (results in `.claude/local/`), never published (rule 9 of
@@ -143,15 +151,23 @@ processes; the report says so rather than hiding it.
 
 1. Should the engine record its own phase times in the manifest (ADR on the manifest),
    so that every run, not only the series, reports them?
+   **Answered (author, 2026-12-24): yes**, in a small change of its own.
 2. Weak scaling (unknowns per process fixed) is not in the series: add it to `final`, or
    leave it for a cluster run?
+   **Answered (author, 2026-12-24): a small series of its own**, `weak`. It uses the iterative
+   solver only: the work of a direct one grows faster than the unknowns, so its time cannot stay
+   constant. Gmsh meshes on one process, so the plot shows the assembly and the linear solves,
+   not the wall time.
 3. Should the elasticity iterative solver get the rigid-body near-null space for GAMG
    (the plain script uses the same options as Omphys, so both miss it today)?
    **Answered (2026-12-23): yes.** A formulation may give its near-null space, and solid mechanics
    gives the translations and rotations; it is attached in stationary and transient steps, linear and
    with Newton's method, and to the members of a coupled group (ticket
    `GAMG_NEAR_NULLSPACE`). Only runs with `linear_solver: iterative` change, in iterations and
-   not in results. The plain script must attach it too before the final series, or that
-   comparison is no longer like for like.
+   not in results. The plain script attaches the same modes since 2026-12-24: the two then take
+   the same iterations. No case of the series couples the solid to another physics (Joule
+   heating has no solid, nor a plain equivalent).
 4. Should the results of the final series live in git (a few hundred kB) or only in the
    Zenodo record of the paper, with the documentation page linking there?
+   **Answered (author, 2026-12-24):** the summary in git (`summary.csv`, `machine.json`, plots),
+   the raw records (`records/`, `series.csv`) in the Zenodo record.

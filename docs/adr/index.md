@@ -71,5 +71,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0063-velocity-of-a-flow-carries-heat-and-species
 0064-reaction-mechanisms-from-cantera
 0065-battery-cells-with-pybamm
+0066-geometry-builder
 template
 ```

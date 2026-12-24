@@ -288,6 +288,9 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
             },
             "parameters": parameters_block,
             "initial": {"properties": initial},
+            "bodies": _described({}, interface.bodies)
+            if interface.bodies
+            else {"maxProperties": 0},
         }
     }
 

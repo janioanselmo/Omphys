@@ -323,7 +323,9 @@ Implemented in the ticket `ELECTROSTATICS_EXTRAS`.
 4. **Tensor permittivity, 3D MMS** (verification 1): a full tensor with every off-diagonal
    entry, P1 and P2, in `test_electric_anisotropic.py`.
 
-### Force on a dielectric body: options (not implemented)
+### Force on a dielectric body: options
+
+*Decided on 2026-12-24, as recommended; what was built is in the next section.*
 
 The formula follows from the same volume form: `γ = 1` on the whole closed body, 0 on the
 conductors and outer boundaries that do not touch it, harmonic in the regions around it, and
@@ -350,3 +352,35 @@ between two plates, which it touches, `½ε₀(ε_r − 1)U²/d` to round-off. W
 **Recommendation:** (c), as an option that takes region names (a small core change, generic),
 with the scalar hook, and the normal component on a touching electrode refused with a
 message. A decision for the author.
+
+### Force on a dielectric body: decision (author, 2026-12-24) and what was built
+
+The author accepted the three recommendations: groups of regions, each one a body; the force
+of each body through a scalar hook, without a total; and only the component across the contact
+refused where a body touches an electrode.
+
+1. **`bodies`, a new key of a physics**, `physics.<label>.bodies: {particle: [core, coat],
+   rod: rod}`, not an entry of `options`: an option is one word among a fixed set, with a
+   default, and is recorded and listed as such; a group of regions has none of that. The names
+   are the user's, so a result has a label of its own. The key is generic: a physics says what
+   it reports per body in `PhysicsInterface.bodies` (empty: the key is refused), and the core
+   checks the names, that the regions exist and lie in the physics' regions, and that a body
+   does not take the name of a region unless it is that region alone. Bodies may share regions.
+   Giving the key asks for the forces; it does not depend on the option `maxwell_force`.
+2. **The scalar hook.** A formulation may define `scalar_quantities(context, setup, u)`, called
+   after the solve with the derived fields, at the final time of a step. The numbers go to
+   `region_quantities`, with the name of the body as the region and no total, so the manifest,
+   the report, the sweeps and the benchmarks read them as they are. The conductors' force stays
+   a boundary quantity: it is already published, and has a value at every output instant.
+3. **The integral** runs over the regions *around* the body only, with the stress just outside
+   its surface: what is inside (free charge, a graded or layered body, a thin layer on its
+   surface) is part of the body. Where the body reaches an uncharged outer boundary, the
+   stress inside it closes the surface. Each body has its own weight function, one P1 solve.
+4. **Contact with an electrode.** The components with a non-zero normal on the contact are left
+   out and a line of the run's notes gives the reason; the others are reported. The run does
+   not stop: a slab sliding between two plates touches both. A body that touches an outer
+   boundary with a surface charge has every component left out, since that charge is pulled
+   along the surface too.
+5. **Two bodies that touch** each get the force from the stress in the other one at the shared
+   surface; the two do not add up to the force on the pair, which is a body of its own.
+6. **Permittivity:** the rules of item 3 of this addendum, in every region of the physics.

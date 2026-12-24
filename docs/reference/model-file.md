@@ -637,19 +637,25 @@ mesh:
 | `marking` | Fraction of the squared error held by the cells split in each round (default 0.5). Less gives more rounds. |
 
 - The error is in the energy norm, a measure of the whole field: for heat conduction,
-  the error of the temperature gradient weighted by the conductivity. It is relative to
-  the solution minus its mean. The error at one point may be larger.
-- It is an estimate, not a bound. The true error is usually larger, by up to 1.7 times in
-  the cases measured, so leave a margin in the target.
+  the error of the temperature gradient weighted by the conductivity; for a solid, that of
+  the strain weighted by the stiffness. It is relative to the solution, minus its mean for a
+  scalar field. The error at one point may be larger.
+- It is an estimate, not a bound. The true error was up to 1.7 times larger in the cases
+  measured, and for solids sometimes smaller, so leave a margin in the target.
 - `manifest.json` lists the cells, unknowns and estimated error of each round under
   `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
   stops the run before the target, the run is valid, with a warning, and the manifest has
   `target_reached: false`.
 - It works with one physics (`heat_transfer`, `bioheat`, `electric_currents`,
-  `electrostatics`, `species_transport` or `pde` with one field), on every region, in one
-  stationary step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under
-  `mpirun`. Curved cells, contacts, periodic conditions, state variables, co-simulation
-  and radiation between surfaces are refused.
+  `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` or
+  `solid_mechanics_plane_stress`), on every region or on part of them, in one stationary
+  step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under `mpirun`. Curved cells,
+  contacts, periodic conditions, state variables, co-simulation and radiation between
+  surfaces are refused.
+- Solids: `linear_elastic` only, without `formulation: mixed`, and with a Poisson's ratio of at
+  most 0.45 except in plane stress. Closer to 0.5 the estimate falls well below the error.
+- With a physics on part of the regions, only cells with the physics are marked, but
+  `max_cells` counts the whole mesh.
 - Regions, boundaries and interfaces keep their names and sizes. A curved boundary keeps
   the polygon of the first mesh, and the estimate does not see that difference, so give it
   a small enough cell size from the start. A note reminds you of it, except with STL
@@ -1448,14 +1454,18 @@ state_variables:
   variable's largest value. Use `coupling: implicit`, on the physics that has the time
   derivative.
 
-  With `coupling: implicit` the exchange is conserved to the solver's tolerance when the rate
-  is linear in the field and the variable has the field's `degree`. Otherwise what the field
-  gives is integrated at the quadrature points and what the variable keeps is interpolated
-  at its nodes: they differ by the interpolation's error in every step, which adds up over a
-  long run, also at a steady state, and falls with the mesh and not with the step. The run
-  measures it and notes the same warning above 5 % of the variable, but a flow through the
-  model can be off by some per cent with no warning (ADR 0061, item 6). For a species held in
-  traps or sorption sites use the source `immobile_exchange`, which has no such error.
+  With `coupling: implicit` the exchange is conserved to the solver's tolerance when it is
+  written in the sources of `heat_transfer` and `species_transport` or in `source` and
+  `absorption` of a `pde`: these terms are integrated at the nodes that keep the variable
+  (ADR 0061, item 6). That needs a variable with the field's `degree` or more, defined in all the
+  regions of the source that reads it, and an exchange written whole: a part of the rate that
+  depends on space or time alone goes in the same source as the rest. It does not hold for degree 2 on tetrahedra nor for a
+  `weak` contribution. There the equation reads the variable between its nodes, and what the
+  field gives and the variable keeps differ by the interpolation's error in every step, which
+  adds up over a long run, also at a steady state, and falls with the mesh and not with the
+  step. The run measures it and notes the same warning above 1 % of the variable. For a species
+  held in traps or sorption sites the source `immobile_exchange` writes the rate once.
+  In version 1.1.0 every exchange with a rate not linear in the field had this error.
   Until version 1.0.1 `implicit` did not conserve an exchange: results of such models change
   (table in ADR 0042).
   :::
@@ -1762,6 +1772,35 @@ or `{"expression": "..."}` for an expression.
 | `bioheat` | `arterial_temperature` | K | required; may vary in space and time |
 
 See the [bioheat theory page](../theory/bioheat.md).
+
+## Bodies
+
+A physics may report a result for a body as a whole, a named group of its regions
+(ADR 0049). The groups are written under the physics' `bodies` block, each with one region or
+a list:
+
+```yaml
+physics:
+  es:
+    type: electrostatics
+    bodies: {particle: [core, coat], rod: rod}
+```
+
+| Physics | Reported for each body |
+| --- | --- |
+| `electrostatics` | `maxwell_force_x`, `_y`, `_z`: the electrostatic force on it (N; N/m on plane 2D models, N/m² in 1D; only `_z` on axisymmetric models), whatever the option `maxwell_force`; see the [theory page](../theory/electrostatics.md#force-on-dielectric-bodies) |
+
+The results are in `region_quantities` of `manifest.json`, at the end of the step, with the
+name of the body as the `region` and no total. Bodies may share regions (a particle, and its
+core alone). A component that is not defined, across the contact with an electrode, is left out
+and a line of the run's notes says why; so is every component of a body that reaches an outer
+boundary with a surface charge.
+
+`omphys validate` reports at `physics.<label>.bodies.<name>` an unknown region, an empty or
+repeated list, and a body with the name of a region that is not that region alone. It also
+refuses regions outside the physics' `regions`, and the block in a physics that reports nothing
+per body. For `electrostatics`, the permittivity follows the rules of `maxwell_force` in
+[Physics options](#physics-options).
 
 ## Geometry source
 

@@ -22,6 +22,7 @@ in modules, never here, and their weak forms live in each module's
 infrastructure (ADR 0008).
 """
 
+from omphys.domain.physics.bodies import Body
 from omphys.domain.physics.conditions import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -103,6 +104,7 @@ __all__ = [
     "RESERVED_FIELD_NAMES",
     "Affine",
     "Aggregate",
+    "Body",
     "BoundaryCondition",
     "BoundaryConditionKind",
     "BoundaryConditionType",

@@ -181,9 +181,11 @@ from omphys.infrastructure.fenicsx.state_elimination import (
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
 from omphys.infrastructure.fenicsx.user_state import (
+    SHARED_KEY,
     implicit_states,
     prepare_user_states,
     settle_steady,
+    user_states,
 )
 
 _TINY = 1e-300
@@ -1155,6 +1157,8 @@ def solve_cluster(
             if other is not member and other.context.mesh is member.context.mesh:
                 for name, value in other.context.state_fields.items():
                     member.context.state_fields.setdefault(name, value)
+                shared = member.context.store.setdefault(SHARED_KEY, [])
+                shared.extend(user_states(other.context))
     placeholders = {m.field_name: m.placeholder for m in members.values()}
     for member in members.values():
         member.context.fields = _others(

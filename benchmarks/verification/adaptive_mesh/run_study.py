@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from adaptive_cases import solve
+from elastic_cases import solve_elastic
 
 CASES = {  # case, physics, degree, largest number of cells
     "corner-1": ("corner", "heat", 1, 12000),
@@ -27,6 +28,22 @@ CASES = {  # case, physics, degree, largest number of cells
     "smooth-2": ("smooth", "heat", 2, 5000),
     "edge-1": ("edge", "heat", 1, 25000),
     "edge-2": ("edge", "heat", 2, 9000),
+    "filled-1": ("filled", "heat", 1, 12000),
+    "filled-2": ("filled", "heat", 2, 3000),
+    "cut-1": ("cut", "heat", 1, 12000),
+    "cut-2": ("cut", "heat", 2, 3000),
+    "filled-edge-1": ("filled-edge", "heat", 1, 20000),
+    "elastic-corner-1": ("corner", "elastic", 1, 6000),
+    "elastic-corner-2": ("corner", "elastic", 2, 1500),
+    "elastic-filled-1": ("filled", "elastic", 1, 6000),
+    "elastic-smooth-1": ("smooth", "elastic", 1, 6000),
+    "elastic-smooth-2": ("smooth", "elastic", 2, 1500),
+    "elastic-column-1": ("column", "elastic", 1, 6000),
+    "elastic-tube-1": ("tube", "elastic", 1, 6000),
+    "elastic-tube-2": ("tube", "elastic", 2, 1500),
+    "elastic-smooth-3d-1": ("smooth-3d", "elastic", 1, 12000),
+    "elastic-corner-3d-1": ("corner-3d", "elastic", 1, 12000),
+    "elastic-corner-3d-2": ("corner-3d", "elastic", 2, 3000),
 }
 
 
@@ -48,9 +65,11 @@ def main(chosen: list[str]) -> None:
                     f"target_energy_error: 1e-4, max_cells: {cells}, max_rounds: 40, "
                     f"marking: {marking}"
                 )
-                rounds, manifest = solve(
-                    write, Path(folder) / "results", case, physics, degree, 0.5, settings
-                )
+                results = Path(folder) / "results"
+                if physics == "elastic":
+                    rounds, manifest = solve_elastic(write, results, case, degree, 0.5, settings)
+                else:
+                    rounds, manifest = solve(write, results, case, physics, degree, 0.5, settings)
             quality = manifest["mesh"]["quality"]
             print(
                 f"| {name} | {marking} | {len(rounds.errors)} | {rounds.unknowns[-1]} "

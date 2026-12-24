@@ -50,7 +50,7 @@ geometry:
     primitive: interval
     layers: {{bar: 1 m}}
     sides: {{start: xmin, end: xmax}}
-mesh: {{max_size: 0.25 m}}
+mesh: {{max_size: {mesh} m}}
 materials: {{}}
 studies:
   main: {{steps: [{{type: transient, span: {{end: 1 s, step: {step} s}}, scheme: {scheme}}}]}}
@@ -101,8 +101,9 @@ def _solve(
     *,
     step: float,
     scheme: str = "backward_euler",
+    mesh: float = 0.25,
 ) -> tuple[Path, list[str]]:
-    text = BAR.format(name=name, step=step, scheme=scheme) + physics
+    text = BAR.format(name=name, step=step, scheme=scheme, mesh=mesh) + physics
     out = folder / f"{name}_{step:g}".replace(".", "p")
     report = run(write_model(name, text), out)
     assert report.ok, [str(p) for p in report.problems]
@@ -197,13 +198,16 @@ def test_mms_in_time_with_a_state_coupled_to_the_field(
     steps: tuple[float, ...],
     order: float,
 ) -> None:
+    """On a fine mesh: the exchange is integrated at the nodes, and its error in space (1.1e-5 on
+    four cells, falling as ``h^4``) must stay below the smallest error in time."""
     exact_u, exact_p = 1.09 * math.cos(1.0), 1.3 * math.cos(1.0)  # at x = 0.3 m, t = 1 s
     found: dict[str, tuple[list[float], list[float]]] = {}
     for coupling in ("explicit", "implicit"):
         us, ps = [], []
         for step in steps:
             out, notes = _solve(write_model, shared_dir, f"mms_{scheme}_{coupling}",
-                                _mms(coupling, k), step=step, scheme=scheme)  # fmt: skip
+                                _mms(coupling, k), step=step, scheme=scheme,
+                                mesh=0.025)  # fmt: skip
             us.append(abs(_last(out, "main_u_probes.csv", "u") - exact_u))
             ps.append(abs(_last(out, "main_u_p_probes.csv", "p") - exact_p))
             print(f"mms {scheme} {coupling} dt {step}: u {us[-1]:.3e} p {ps[-1]:.3e} {notes}")

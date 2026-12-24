@@ -61,7 +61,9 @@ c_l (V_a - V_b)^2 dS`, is the boundary quantity ``layer_energy``.
 
 With ``options: {maxwell_force: conductors}``, the boundary quantities
 ``maxwell_force_x``, ``_y``, ``_z`` give the electrostatic force on each conductor
-(:mod:`~omphys_electric.infrastructure.fenicsx.maxwell_force`).
+(:mod:`~omphys_electric.infrastructure.fenicsx.maxwell_force`), and with ``bodies`` the
+region quantities of the same names give the force on each of these groups of dielectric
+regions.
 
 **Outputs.** The boundary quantity ``charge`` (C; C/m on plane 2D models, per unit
 depth; C/m² in 1D, per unit area), on every named boundary: the consistent
@@ -97,6 +99,7 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     MatrixReport,
     NonlinearTerms,
+    StateQuantity,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys_electric.domain.electrostatics import (
@@ -114,6 +117,7 @@ from omphys_electric.infrastructure.fenicsx.formulation import (
     project,
 )
 from omphys_electric.infrastructure.fenicsx.maxwell_force import (
+    body_forces,
     check_permittivity,
     conductor_forces,
 )
@@ -201,7 +205,7 @@ class ElectrostaticsFenicsxFormulation:
         bcs: list[Any] = []
         fixed: list[BoundaryCondition] = []
         floating: list[BoundaryCondition] = []
-        if reports_forces(setup):
+        if reports_forces(setup) or setup.bodies:
             check_permittivity(context, setup, PERMITTIVITY)
         outer = {str(name) for name in context.outer_faces()}
         for condition in setup.boundary_conditions:
@@ -434,6 +438,18 @@ class ElectrostaticsFenicsxFormulation:
         return [
             RegionIntegrand("electric_energy", ENERGY_UNITS[context.volume_measure_unit], density)
         ]
+
+    def scalar_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[StateQuantity]:
+        """Return ``maxwell_force_x``, ``_y``, ``_z`` on each of the setup's ``bodies``.
+
+        In N (N/m on plane 2D models, N/m^2 in 1D); only ``_z`` on axisymmetric models.
+        """
+        if not setup.bodies:
+            return []
+        eps = ElectricFenicsxFormulation.permittivity(context, {_field(setup): u})
+        return body_forces(context, setup, u, eps)
 
 
 def _layers(context: FenicsxContext, setup: PhysicsSetup) -> dict[Identifier, Any]:
