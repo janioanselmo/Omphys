@@ -41,7 +41,7 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
-  adaptive: {target_energy_error: 0.02}  # optional; refine where the error is, see "Adaptive refinement"
+  # adaptive: {target_energy_error: 0.02}   # stationary only; see "Adaptive refinement"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -637,8 +637,8 @@ mesh:
 - The error is in the energy norm, a measure of the whole field: for heat conduction,
   the error of the temperature gradient weighted by the conductivity. It is relative to
   the solution minus its mean. The error at one point may be larger.
-- It is an estimate, not a bound. The true error is usually a little larger: by a few per
-  cent in 2D on fine meshes, and by up to half in the 3D cases measured.
+- It is an estimate, not a bound. The true error is usually larger, by up to 1.7 times in
+  the cases measured, so leave a margin in the target.
 - `manifest.json` lists the cells, unknowns and estimated error of each round under
   `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
   stops the run before the target, the run is valid, with a warning, and the manifest has

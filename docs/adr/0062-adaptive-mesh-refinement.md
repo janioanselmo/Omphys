@@ -75,23 +75,22 @@ mesh:
   max_size: 5 mm
   adaptive:
     target_energy_error: 0.02     # required; relative, in the energy norm
-    max_cells: 200000      # a finer mesh is not solved
-    max_rounds: 20         # refinements
+    max_cells: 200000             # a finer mesh is not solved
+    max_rounds: 20                # refinements
     marking: 0.5
 ```
 
 Without `adaptive` nothing changes. The run stops at the first of: the target reached,
 the next mesh above `max_cells`, or `max_rounds` refinements. When a limit stops it, the
-run is still valid, with a warning that gives the error reached and the target. `manifest.json` has
-the cells, unknowns and estimated error of each round (`engine.adaptive`), and its `mesh`
-is the last one. The files are those of the last round.
+run is still valid, with a warning that gives the error reached and the target.
+`manifest.json` has the cells, unknowns and estimated error of each round
+(`engine.adaptive`), and its `mesh` is the last one. The files are those of the last round.
 
 ### Refused
 
 With a message, when the model is validated where possible: a physics whose estimate has not
-been verified (below), 1D, curved cells and
-quadrilaterals or hexahedra, contacts, periodic conditions, state variables, more than one
-physics, fields that are not a single scalar, a physics on part of the regions, anything
+been verified (below), 1D, curved cells and quadrilaterals or hexahedra, contacts,
+periodic conditions, state variables, more than one physics, fields that are not a single scalar, a physics on part of the regions, anything
 but one stationary step, co-simulation and non-local terms (radiation between surfaces).
 
 An equation whose linearised form is not positive on some cell is refused too, because it
@@ -129,8 +128,8 @@ On `smooth`, against uniform meshes with as many unknowns, the error is the same
 about a quarter larger for P2: the rate is kept, not the constant. The 3D meshes are small
 (at most 14000 cells), so their rates are not yet the final ones.
 
-**It is an estimate, not a guaranteed bound.** It is usually below the true error: by a few
-per cent in 2D on fine meshes, and by 22 % to 36 % in the 3D cases above. A run that reached
+**It is an estimate, not a guaranteed bound.** It is usually below the true error: in the
+cases above it is 60 % to 101 % of it in 2D, and 64 % to 78 % in 3D. A run that reached
 `target_energy_error: 0.02` in 3D may have an error of 0.03.
 
 `corner` is the L-shaped plate with `r^(2/3)`; `quadrants` has four quadrants of
