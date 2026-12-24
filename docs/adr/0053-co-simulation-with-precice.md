@@ -487,7 +487,7 @@ The package `modules/cosim` gives the type `precice`, and the model file the blo
   second half alone, as at first, left the water of `stirred_tank` 0.056 K from the exact
   solution instead of 0.019 K.
 
-### PR 5, 2026-12-23: solids with inertia (plan)
+### PR 5, 2026-12-23: solids with inertia
 
 `WindowMarch` also drives the generalized-alpha marches (ADR 0028), linear and Newton, with
 fixed and adaptive steps.
@@ -505,7 +505,10 @@ fixed and adaptive steps.
    the whole. Below 1 there is a difference, proportional to $\alpha_f - \alpha_m$ and to the
    change of the acceleration of the interface nodes in the step.
 4. **Tests:** the loopback participant against the built-in condition, with repeated windows
-   bit for bit; two halves of a bar in longitudinal vibration against one run of the whole.
+   bit for bit; two halves of a bar of two materials, pulled by a varying traction, against
+   one run of the whole on the same mesh. Largest difference in 20 windows, relative to the
+   largest displacement: 1.4e-11 for a linear solid with $\rho_\infty = 1$, 1.2e-3 with
+   $\rho_\infty = 0.8$, 1.8e-5 for a hyperelastic one with $\rho_\infty = 1$.
 5. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
 
 ## Open questions (for the author)

@@ -2448,8 +2448,10 @@ physics:
   With several processes, preCICE takes only *read-consistent* and *write-conservative*
   mappings.
 - **Solids with inertia** (`dynamics: dynamic`). `reaction_force` is then the force of the end
-  of the step, inertia and damping included. Start from rest with no load on the interface,
-  or from a state in balance: a prescribed displacement starts with zero acceleration.
+  of the step, inertia and damping included; with another Omphys on the other side,
+  `spectral_radius: 1` in both agrees best with a single model. Start from rest with no
+  load on the interface, or from a state in balance: a prescribed displacement starts with
+  zero acceleration.
 - **Limits.** One physics solved on its own in that step, no contact interfaces, no mixed
   displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no
   sweep.

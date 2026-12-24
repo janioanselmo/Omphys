@@ -806,16 +806,17 @@ def _displacements(results: Path) -> dict[tuple[str, float], tuple[float, float]
 
 
 @pytest.mark.parametrize(
-    ("model", "radius", "limit"),
+    ("model", "radius", "processes", "limit"),
     [
-        ("linear_elastic", 1.0, 1e-9),
-        ("linear_elastic", 0.8, 3e-3),
-        ("saint_venant_kirchhoff", 1.0, 3e-3),
+        ("linear_elastic", 1.0, 1, 1e-9),
+        ("linear_elastic", 1.0, 2, 1e-9),
+        ("linear_elastic", 0.8, 1, 3e-3),
+        ("saint_venant_kirchhoff", 1.0, 1, 1e-4),
     ],
-    ids=["newmark", "alpha", "newton"],
+    ids=["newmark", "newmark-2", "alpha", "newton"],
 )
 def test_two_halves_of_a_vibrating_bar(
-    model: str, radius: float, limit: float, tmp_path: Path
+    model: str, radius: float, processes: int, limit: float, tmp_path: Path
 ) -> None:
     """Solids with inertia: a bar of two materials pulled at one end by a varying traction.
 
@@ -875,6 +876,7 @@ co_simulation:
                 stiff,
             ),
         },
+        processes,
     )
     expected = _displacements(whole["whole"])
     size = max(abs(x) for x, _ in expected.values())
@@ -884,8 +886,8 @@ co_simulation:
     worst = max(abs(a - b) for k in found for a, b in zip(found[k], expected[k], strict=True))
     entry = _entry(_manifest(halves["stiff"]))
     print(
-        f"vibration, {model}, rho_inf {radius}: {worst / size:.1e} of {size * 1e3:.2f} mm, "
-        f"{entry['iterations_mean']} iterations"
+        f"vibration, {model}, rho_inf {radius}, {processes} each: "
+        f"{worst / size:.1e} of {size * 1e3:.2f} mm, {entry['iterations_mean']} iterations"
     )
     assert entry["windows_at_max_iterations"] == 0
     assert entry["windows"] == 20
