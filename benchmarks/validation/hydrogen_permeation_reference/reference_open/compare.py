@@ -51,7 +51,8 @@ def omphys_from_runs() -> dict[str, Any]:
             },
         }
     data["versions"] = {
-        "omphys": "main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange of 2026-12-24"
+        "omphys": "main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange, state_variable "
+        "and state_full_rate of 2026-12-24"
     }
     return data
 

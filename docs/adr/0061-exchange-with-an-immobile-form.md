@@ -95,7 +95,9 @@ the scope below.
    written with coordinates falls on the nodes), where the variable has a lower degree than the
    field, or in a weak contribution; there the run warns above 1 % of the variable, no longer
    5 %. Steady flow through sites that are full, ten cells, exact 0.1 mol/(m² s): before 0.0933
-   (P1) and 0.09984 (P2) out of the far face, now 0.1 to 1e-9 or better.
+   (P1) and 0.09984 (P2) out of the far face, now 0.1 to 1e-9 or better. The price is the
+   rule's own error in space: 1.1e-5 with P2 on four cells in the manufactured solution of ADR
+   0042, falling as `h^4`, so the order of the method stays.
 
 7. **Results.** The field `c_t` at the output instants, and per region at the end of each step the
    amounts `<c>_amount`, `<c_t>_amount` and `<c>_total_amount` (mol; per m² in 1D, per m in plane
