@@ -331,6 +331,37 @@ def test_generalized_alpha_is_refused_for_first_order_fields() -> None:
     )
 
 
+def test_schemes_of_a_physics_with_an_algebraic_field() -> None:
+    """The pressure of a flow (ADR 0033): no initial value, no Crank-Nicolson, and BDF2."""
+    span = TimeSpan(end=q("60 s"), step=q("1 s"))
+    flow = replace(
+        TOY,
+        variables=(
+            FieldVariable(i("temperature"), "K"),
+            FieldVariable(i("multiplier"), "Pa", time_order=0),
+        ),
+    )
+
+    def problems(scheme: TimeScheme, interface: PhysicsInterface) -> str:
+        steps = (Stationary(), Transient(span, scheme=scheme))
+        try:
+            model(physics=(heat(interface=interface),), studies=(Study(i("main"), steps),))
+        except ModelValidationError as error:
+            return " ".join(error.problems)
+        return ""
+
+    alone = (Transient(span),)
+    text = " ".join(
+        problems_of(physics=(heat(interface=flow),), studies=(Study(i("main"), alone),))
+    )
+    assert "initial value for temperature (or" in text
+    assert problems(TimeScheme.BACKWARD_EULER, flow) == ""
+    assert problems(TimeScheme.BDF2, flow) == ""
+    assert "choose backward_euler or bdf2" in problems(TimeScheme.CRANK_NICOLSON, flow)
+    assert problems(TimeScheme.CRANK_NICOLSON, TOY) == ""
+    assert "bdf2 is not available for physics heat yet" in problems(TimeScheme.BDF2, TOY)
+
+
 def test_quasi_static_physics_needs_no_initial_value() -> None:
     span = TimeSpan(end=q("60 s"), step=q("1 s"))
     static = heat(interface=replace(TOY, quasi_static=True))

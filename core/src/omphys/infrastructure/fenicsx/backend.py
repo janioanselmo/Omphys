@@ -550,6 +550,8 @@ class FenicsxSolverBackend:
                     setup = model.physics_setup(labels[0])
                     stem = f"{where}_{setup.label}"
                     if has_several_fields(setup):  # one block per field (ADR 0033)
+                        if exchanging:
+                            refuse_several_fields(setup, "in a co-simulation")
                         with single_threaded():
                             found_fields = solve_fields(
                                 load_formulation(str(setup.interface.name)),
@@ -566,6 +568,7 @@ class FenicsxSolverBackend:
                                 sampled_on,
                                 notes,
                                 global_values,
+                                stepping,
                             )
                             subdomains.solved(setup, sum(f.dofs for f in found_fields))
                             found_fields[0].derived.extend(

@@ -40,18 +40,20 @@ null space and MUMPS is told to expect the null pivot; ``FieldForms.settle`` the
 sets the level of the field. The formulation must return a compatible right-hand
 side (its rows of that field add up to zero at the prescribed values).
 
-Not yet: transient and eigenvalue steps, coupled groups, periodic constraints,
-state variables, contact interfaces and iterative solvers; each is refused with a
-message. dolfinx is imported inside the functions.
+Transient steps are those of :mod:`~omphys.infrastructure.fenicsx.fields_transient`.
+
+Not yet: eigenvalue steps, events, coupled groups, periodic constraints, state variables,
+contact interfaces, co-simulation and iterative solvers; each is refused with a message.
+dolfinx is imported inside the functions.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from omphys.application.ports.simulation import (
     FieldSummary,
@@ -60,8 +62,16 @@ from omphys.application.ports.simulation import (
 )
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.study import LinearSolver, SolverSettings, Stationary, Step
-from omphys.infrastructure.fenicsx.blocks import block_action, block_norms
+from omphys.domain.study import (
+    LinearSolver,
+    SolverSettings,
+    Stationary,
+    Step,
+    StepStatistics,
+    Transient,
+)
+from omphys.infrastructure.fenicsx.blocks import bcs_by_block, block_action, block_norms
+from omphys.infrastructure.fenicsx.boundary_series import BoundarySeries, output_instants
 from omphys.infrastructure.fenicsx.constraints import refuse_constraints
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
@@ -78,9 +88,12 @@ from omphys.infrastructure.fenicsx.nonlinear import (
 )
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
-from omphys.infrastructure.fenicsx.reaction import boundary_reactions, interface_reactions
+from omphys.infrastructure.fenicsx.reaction import Reactions
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
+
+if TYPE_CHECKING:
+    from omphys.infrastructure.fenicsx.fields_transient import FieldStepper
 
 __all__ = [
     "FIELD_KEY",
@@ -100,6 +113,9 @@ physics after its first (whose key is the label itself, as for a physics with on
 
 ROUND_OFF = 1.0e-13
 """Residual of a row, relative to the norm of its terms, taken as round-off."""
+
+MOVED = 1.0e-2
+"""Relative change of the initial fields, made consistent, above which a note says so."""
 
 LOOSE_STEP = 1.0e-6
 """Largest relative step of an evolving field accepted when a line search ends the solve."""
@@ -144,6 +160,12 @@ class FieldForms:
     settle : callable, optional
         ``settle(u)``, called with the solution before anything reads it, e.g. to set
         the level of the field ``constant``.
+    mass : list, optional
+        UFL bilinear form of the mass of each field (``m(du/dt, v)`` in its row), ``None``
+        for an algebraic one; needed by transient steps only.
+    update : callable, optional
+        Called after the time changed and ``FenicsxContext.update``: refreshes the data the
+        formulation computes itself (conditions by component, a balanced right-hand side).
     advice : str, optional
         What to try when a stationary solve does not converge, in the words of the
         physics; it completes "try ...".
@@ -157,6 +179,8 @@ class FieldForms:
     nonlinear: Callable[[list[Any]], list[Any | None]] | None = None
     constant: int | None = None
     settle: Callable[[list[Any]], None] | None = None
+    mass: list[Any | None] | None = None
+    update: Callable[[], None] | None = None
     advice: str = STATIONARY_ADVICE
 
 
@@ -374,7 +398,7 @@ def _solve_linear_part(
         raise SimulationError(msg)
 
 
-def _term_scales(context: FenicsxContext, forms: FieldForms, u: list[Any]) -> list[float]:
+def term_scales(context: FenicsxContext, forms: FieldForms, u: list[Any]) -> list[float]:
     """Norm of the terms of each row at ``u``, added: the size its round-off is relative to."""
     import math
 
@@ -415,7 +439,7 @@ def _solve_newton(
     SimulationError
         If neither Newton's method nor its continuation converges.
     """
-    control = FieldControl(forms, _term_scales(context, forms, u))
+    control = FieldControl(forms, term_scales(context, forms, u))
     newton = NewtonSolver(
         residuals,
         u,
@@ -430,12 +454,27 @@ def _solve_newton(
     newton.advice = forms.advice
     newton.pseudo_steps = max(newton.pseudo_steps, solver.max_iterations)
     newton.solve()
-    snes = newton.problem.solver
+    accept_line_search_stop(newton, forms, control)
+    return newton.statistics
+
+
+def accept_line_search_stop(
+    newton: NewtonSolver, forms: FieldForms, control: FieldControl
+) -> None:
+    """Check a solve that SNES's line search ended, not :class:`FieldControl`'s test.
+
+    The line search could not reduce the residual and the step was small against the
+    whole solution: accept it only if it was small for each evolving field too.
+
+    Raises
+    ------
+    SimulationError
+        If it was not.
+    """
     from petsc4py import PETSc
 
+    snes = newton.problem.solver
     if snes.getConvergedReason() == PETSc.SNES.ConvergedReason.CONVERGED_SNORM_RELATIVE:
-        # Not FieldControl's test: the line search could not reduce the residual and the step
-        # was small against the whole solution. Accept it only if small for each field too.
         step = relative_step(snes, forms.spaces, control.evolving)
         if step > LOOSE_STEP:
             msg = (
@@ -443,7 +482,6 @@ def _solve_newton(
                 f"step of {step:.2g} still to make; try {forms.advice}"
             )
             raise SimulationError(msg)
-    return newton.statistics
 
 
 def solve_forms(
@@ -510,7 +548,7 @@ def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
         names = ", ".join(str(v.name) for v in setup.interface.variables)
         msg = (
             f"physics {setup.label}: a physics with several fields ({names}) is not solved "
-            f"{where} yet; solve it on its own, in a stationary step (ADR 0033)"
+            f"{where} yet; solve it on its own, in a stationary or transient step (ADR 0033)"
         )
         raise SimulationError(msg)
 
@@ -518,8 +556,10 @@ def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
 def _check(model: SimulationModel, setup: PhysicsSetup, step: Step) -> SolverSettings:
     """Refuse what the block path does not solve yet; return the step's solver settings."""
     label = str(setup.label)
-    if not isinstance(step, Stationary):
-        refuse_several_fields(setup, "in a transient step")
+    if not isinstance(step, Stationary | Transient):
+        refuse_several_fields(setup, "in an eigenvalue step")
+    if model.events_of(setup.label):
+        refuse_several_fields(setup, "with events")
     refuse_constraints(model, [label], "a physics with several fields")
     if model.state_variables_of(label):
         refuse_several_fields(setup, "with state variables")
@@ -548,8 +588,9 @@ def solve_fields(
     points: ProbePoints | None = None,
     notes: list[str] | None = None,
     global_values: Any = None,
+    stepping: StepStatistics | None = None,
 ) -> list[FieldResult]:
-    """Solve a physics with several fields in a stationary step and write each field.
+    """Solve a physics with several fields in a stationary or transient step; write each field.
 
     Parameters
     ----------
@@ -576,6 +617,8 @@ def solve_fields(
         Receives the formulation's notes.
     global_values : GlobalValues, optional
         The study's global variables (ADR 0043).
+    stepping : StepStatistics, optional
+        Receives the counts of adaptive time steps.
 
     Returns
     -------
@@ -594,116 +637,284 @@ def solve_fields(
     own = {str(v.name) for v in setup.interface.variables}
     context.fields = {name: f for name, f in fields.items() if name not in own}
     context.output_dir = output_dir
-    context.time.value = now
+    context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
     if global_values is not None:
         context.global_fields = global_values.fields_for(context.mesh)
     forms: FieldForms = formulation.fields(context, setup)
     if notes is not None:
         notes.extend(note for note in context.notes if note not in notes)
+    stems = [stem, *(f"{stem}_{n}" for n in forms.names[1:])]
+
+    def records(u: list[Any]) -> list[_FieldRecord]:
+        context.fields.update(zip(forms.names, u, strict=True))  # for the region integrals
+        return [
+            _FieldRecord(model, context, setup, function, name, output_dir, own_stem, points)
+            for name, function, own_stem in zip(forms.names, u, stems, strict=True)
+        ]
+
+    def boundary_values(u: list[Any], residuals: list[Any]) -> _BoundaryValues:
+        return _BoundaryValues(formulation, context, setup, u, residuals[0], forms)
+
+    instant = None
+    history: BoundarySeries | None = None
     try:
-        u, residuals, statistics = solve_forms(context, forms, solver, options, f"omphys_{stem}_")
+        if isinstance(step, Transient):
+            instant = step.span.end.si_value
+            stepper = _started(context, forms, solver, options, f"omphys_{stem}_", step, states)
+            u, residuals = stepper.u, stepper.residuals
+            written = records(u)
+            values = boundary_values(u, residuals)
+            if model.output.boundary_series:
+                rank = context.mesh.comm.rank
+                history = BoundarySeries(
+                    output_dir, stem, output_instants(step), values, root=rank == 0
+                )
+            _march(stepper, step, written, history, stepping, notes)
+            statistics = stepper.statistics
+        else:
+            u, residuals, statistics = solve_forms(
+                context, forms, solver, options, f"omphys_{stem}_"
+            )
+            written = records(u)
+            values = boundary_values(u, residuals)
+            with _all_open(written):
+                for record in written:
+                    record.observe()
+                    record.write(now, stationary=True)
     except SimulationError as error:
         raise SimulationError(f"physics {label}: {error}") from error
-    context.fields.update(zip(forms.names, u, strict=True))  # for the region integrals
-    results = [
-        _write(model, context, setup, name, function, output_dir, own_stem, now, points)
-        for name, function, own_stem in zip(
-            forms.names, u, [stem, *(f"{stem}_{n}" for n in forms.names[1:])], strict=True
-        )
-    ]
+    results = [record.result(instant) for record in written]
     results[0].statistics = statistics
-    results[0].quantities = _boundary_quantities(
-        formulation, context, setup, u, residuals[0], forms
-    )
+    results[0].quantities = values(None, instant, instant)
+    if history is not None:
+        results[0].derived.files.append(history.file)
+        results[0].derived.histories.extend((history.file, h) for h in history.histories)
     states[label] = u[0]
     for name, function in zip(forms.names[1:], u[1:], strict=True):
         states[field_key(label, name)] = function
     return results
 
 
-def _write(
-    model: SimulationModel,
+@contextmanager
+def _all_open(records: Sequence[_FieldRecord]) -> Iterator[None]:
+    """Open the files of several fields."""
+    with ExitStack() as stack:
+        for record in records:
+            stack.enter_context(record.open())
+        yield
+
+
+def _started(
     context: FenicsxContext,
-    setup: PhysicsSetup,
-    name: str,
-    function: Any,
-    output_dir: Path,
-    stem: str,
-    now: float,
-    points: ProbePoints | None,
-) -> FieldResult:
-    """Write one solved field, sample and summarise it."""
-    from mpi4py import MPI
-
-    variable = setup.interface.variable(name)
-    unit = variable.si_symbol
-    monitor = TableRangeMonitor(context, name, variable.si_unit)
-    monitor.observe(function)
-    sampler = None if points is None else ProbeOutput(output_dir, stem, points, name, unit)
-    first = name == str(setup.interface.variables[0].name)
-    series = RegionSeries(model, context, setup, name, unit, output_dir, stem, integrals=first)
-    with (
-        FieldOutput(
-            output_dir, stem, function.function_space, name, model.output.formats
-        ) as output,
-        sampler if sampler is not None else nullcontext(),
-        series,
-    ):
-        output.write(function)
-        if sampler is not None:
-            sampler.write(function, now)
-        series.write(now, function)
-    derived = DerivedOutput()
-    if series:
-        derived.files.extend(series.files)
-        derived.quantities.extend(series.keep(None))
-    dofmap = function.function_space.dofmap
-    local = function.x.array[: dofmap.index_map.size_local * dofmap.index_map_bs]
-    comm = context.mesh.comm
-    low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
-    high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
-    return FieldResult(
-        output,
-        FieldSummary(str(setup.label), name, unit, low, high, None),
-        dofmap.index_map.size_global * dofmap.index_map_bs,
-        sampler,
-        monitor.departures(),
-        derived,
-    )
-
-
-def _boundary_quantities(
-    formulation: Any,
-    context: FenicsxContext,
-    setup: PhysicsSetup,
-    u: list[Any],
-    residual: Any,
     forms: FieldForms,
-) -> list[Any]:
-    """Evaluate the formulation's boundary quantities (reactions of the first field's rows)."""
-    from omphys.infrastructure.fenicsx.backend import integrate_over_boundaries
-    from omphys.infrastructure.fenicsx.blocks import bcs_by_block
+    solver: SolverSettings,
+    options: Mapping[str, Any],
+    prefix: str,
+    step: Transient,
+    states: Mapping[str, Any],
+) -> FieldStepper:
+    """Return the stepper of a transient step, its fields at the previous step's or initial ones.
 
-    report = getattr(formulation, "boundary_quantities", None)
-    items: list[BoundaryIntegrand | BoundaryReaction] = (
-        [] if report is None else report(context, setup, u)
-    )
-    fixed = bcs_by_block(forms.spaces, forms.bcs)[0]
-    found: list[Any] = []
-    for item in items:
-        if isinstance(item, BoundaryIntegrand):
-            flows = integrate_over_boundaries(context, item.integrand)
-            found.extend((item.name, b, item.unit, v, None, None) for b, v in flows)
-            continue
-        sign = -1.0 if item.inward else 1.0
-        found.extend(
-            (item.name, b, item.unit, sign * v + 0.0, None, None)
-            for b, v in boundary_reactions(context, residual, fixed, item.component, item.density)
+    Raises
+    ------
+    SimulationError
+        If the scheme is not one for several fields.
+    """
+    from omphys.infrastructure.fenicsx.backend import _set_start
+    from omphys.infrastructure.fenicsx.fields_transient import SCHEMES, FieldStepper
+
+    label = str(context.setup.label)
+    if step.scheme not in SCHEMES:
+        offered = ", ".join(s.value for s in SCHEMES)
+        msg = (
+            f"scheme {step.scheme.value} is not available for a physics with several fields; "
+            f"schemes: {offered} (ADR 0033)"
         )
-        found.extend(
-            (item.name, b, item.unit, sign * v + 0.0, None, (leaves, enters))
-            for b, leaves, enters, v in interface_reactions(
-                context, residual, fixed, item.component
+        raise SimulationError(msg)
+    stepper = FieldStepper(context, forms, solver, options, prefix, SCHEMES[step.scheme])
+    for i in stepper.evolving:
+        key = label if i == 0 else field_key(label, forms.names[i])
+        _set_start(stepper.u[i], context, states.get(key), None)
+    return stepper
+
+
+def _march(
+    stepper: FieldStepper,
+    step: Transient,
+    records: Sequence[_FieldRecord],
+    history: BoundarySeries | None,
+    stepping: StepStatistics | None,
+    notes: list[str] | None,
+) -> None:
+    """March a transient step, writing the fields and the boundary series at every output."""
+    from omphys.infrastructure.fenicsx.fields_transient import march
+
+    start = step.span.start.si_value
+
+    def write(at: float) -> None:
+        for record in records:
+            record.write(at)
+        if history is not None and at > start:
+            # Only backward Euler's flows are those a step balances over its length.
+            interval = at - stepper.levels[-2][0] if stepper.order == 1 else None
+            history.measure(at, None, at, interval)
+            history.record(at)
+
+    def observe(_: float) -> None:
+        for record in records:
+            record.observe()
+
+    try:
+        with _all_open(records), history if history is not None else nullcontext():
+            counts = march(stepper, step, write, observe)
+    finally:
+        stepper.close()
+    if stepping is not None and counts is not None:
+        stepping.add(counts)
+    if notes is not None and stepper.moved > MOVED:
+        evolving = " and ".join(stepper.forms.names[i] for i in stepper.evolving)
+        notes.append(
+            f"physics {stepper.context.setup.label}: the initial {evolving} did not satisfy the "
+            "constraint and the conditions at the start; the step starts from the nearest one "
+            f"that does (changed by {100 * stepper.moved:.3g} %)"
+        )
+
+
+class _FieldRecord:
+    """The files, probes, aggregates and table ranges of one field over a step."""
+
+    def __init__(
+        self,
+        model: SimulationModel,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        function: Any,
+        name: str,
+        output_dir: Path,
+        stem: str,
+        points: ProbePoints | None,
+    ) -> None:
+        variable = setup.interface.variable(name)
+        self.label = str(setup.label)
+        self.name = name
+        self.function = function
+        self.unit = variable.si_symbol
+        self.monitor = TableRangeMonitor(context, name, variable.si_unit)
+        self.sampler = (
+            None if points is None else ProbeOutput(output_dir, stem, points, name, self.unit)
+        )
+        first = name == str(setup.interface.variables[0].name)
+        self.series = RegionSeries(
+            model, context, setup, name, self.unit, output_dir, stem, integrals=first
+        )
+        self.output = FieldOutput(
+            output_dir, stem, function.function_space, name, model.output.formats
+        )
+
+    @contextmanager
+    def open(self) -> Iterator[None]:
+        """Keep the files open while the step is solved."""
+        with (
+            self.output,
+            self.sampler if self.sampler is not None else nullcontext(),
+            self.series,
+        ):
+            yield
+
+    def observe(self) -> None:
+        """Check the field against the ranges of the tables that depend on it."""
+        self.monitor.observe(self.function)
+
+    def write(self, at: float, *, stationary: bool = False) -> None:
+        """Write the field at the time ``at`` (s); a stationary one has no time in its files."""
+        if stationary:
+            self.output.write(self.function)
+        else:
+            self.output.write(self.function, at)
+        if self.sampler is not None:
+            self.sampler.write(self.function, at)
+        self.series.write(at, self.function)
+
+    def result(self, instant: float | None) -> FieldResult:
+        """Summarise the field at the end of the step (``instant`` s; ``None``: stationary)."""
+        from mpi4py import MPI
+
+        derived = DerivedOutput()
+        if self.series:
+            derived.files.extend(self.series.files)
+            derived.quantities.extend(self.series.keep(instant))
+        dofmap = self.function.function_space.dofmap
+        local = self.function.x.array[: dofmap.index_map.size_local * dofmap.index_map_bs]
+        comm = self.function.function_space.mesh.comm
+        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
+        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
+        return FieldResult(
+            self.output,
+            FieldSummary(self.label, self.name, self.unit, low, high, instant),
+            dofmap.index_map.size_global * dofmap.index_map_bs,
+            self.sampler,
+            self.monitor.departures(),
+            derived,
+        )
+
+
+class _BoundaryValues:
+    """The formulation's boundary quantities, their forms compiled once.
+
+    A :class:`~omphys.infrastructure.fenicsx.context.BoundaryReaction` is that of the first
+    field's rows. In a transient step every term is taken at its end, inertia included.
+    """
+
+    def __init__(
+        self,
+        formulation: Any,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        u: list[Any],
+        residual: Any,
+        forms: FieldForms,
+    ) -> None:
+        report = getattr(formulation, "boundary_quantities", None)
+        items: list[BoundaryIntegrand | BoundaryReaction] = (
+            [] if report is None else report(context, setup, u)
+        )
+        self.context = context
+        self.reactions = Reactions(context, residual, bcs_by_block(forms.spaces, forms.bcs)[0])
+        self.items: list[tuple[BoundaryIntegrand | BoundaryReaction, list[tuple[str, Any]]]] = [
+            (
+                item,
+                [
+                    (str(name), context.form(item.integrand * context.ds([name])))
+                    for name in context.outer_faces()
+                ]
+                if isinstance(item, BoundaryIntegrand)
+                else [],
             )
-        )
-    return found
+            for item in items
+        ]
+
+    def __call__(
+        self, _: Any, flow_at: float | None, at: float | None
+    ) -> list[tuple[str, str, str, float, float | None, tuple[str, str] | None]]:
+        """Return every quantity now; ``flow_at`` and ``at`` label the flows and the integrals."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        comm = self.context.mesh.comm
+        found: list[tuple[str, str, str, float, float | None, tuple[str, str] | None]] = []
+        for item, compiled in self.items:
+            if isinstance(item, BoundaryIntegrand):
+                for name, form in compiled:
+                    value = comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM)
+                    found.append((item.name, name, item.unit, float(value), at, None))
+                continue
+            sign = -1.0 if item.inward else 1.0
+            boundaries, interfaces = self.reactions(item.component, item.density)
+            found.extend(
+                (item.name, b, item.unit, sign * v + 0.0, flow_at, None) for b, v in boundaries
+            )
+            found.extend(
+                (item.name, b, item.unit, sign * v + 0.0, flow_at, (leaves, enters))
+                for b, leaves, enters, v in interfaces
+            )
+        return found

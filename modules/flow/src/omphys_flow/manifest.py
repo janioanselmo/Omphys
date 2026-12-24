@@ -7,6 +7,6 @@ MANIFEST = ModuleManifest(
     version="1.0.1",
     kind=ModuleKind.PHYSICS,
     core_compatibility=">=1.0,<2",
-    summary="Laminar incompressible flow: Stokes and Navier-Stokes, stationary",
+    summary="Laminar incompressible flow: Stokes and Navier-Stokes",
     physics=("laminar_flow",),
 )

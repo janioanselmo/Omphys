@@ -83,6 +83,10 @@ class TimeScheme(Enum):
         Second order. The first two steps are each taken as two backward Euler
         half-steps (Rannacher start-up), which damps the oscillations that sharp
         initial data would otherwise cause and keeps the second order.
+    BDF2
+        Second order, one solve per step, damps the high frequencies; its first step
+        is backward Euler. For physics that solve several fields together, one of
+        them algebraic (the pressure of a flow, ADR 0033).
     GENERALIZED_ALPHA
         Generalized-alpha (Chung and Hulbert, 1993), second order, with numerical
         dissipation of the high frequencies set by ``Transient.spectral_radius``;
@@ -92,6 +96,7 @@ class TimeScheme(Enum):
 
     BACKWARD_EULER = "backward_euler"
     CRANK_NICOLSON = "crank_nicolson"
+    BDF2 = "bdf2"
     GENERALIZED_ALPHA = "generalized_alpha"
 
 

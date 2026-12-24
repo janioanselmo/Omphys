@@ -1,6 +1,6 @@
 # Laminar incompressible flow
 
-Module `omphys-flow`, physics type `laminar_flow` (ADR 0033): the stationary flow of an
+Module `omphys-flow`, physics type `laminar_flow` (ADR 0033): the flow of an
 incompressible Newtonian fluid, by the Navier-Stokes equations or, without inertia, the
 Stokes equations. This page follows the code:
 
@@ -108,6 +108,56 @@ found, not that the mesh resolves it. If the continuation fails too, refine the 
 lower the Reynolds number: above some value a flow has no stable steady state. The
 continuation takes at most 100 pseudo-time steps, or `solver.max_iterations` if that is more.
 
+## Transient steps
+
+A transient step adds $\int_\Omega \rho \, \partial_t \mathbf{u} \cdot \mathbf{v} \, dx$,
+with `inertia: false` too (unsteady Stokes flow), and needs an `initial` velocity or a
+previous step. The pressure has no time derivative: it is taken, like every other term, at
+the new instant, so `scheme: crank_nicolson`, which averages over the step, is refused.
+
+- `backward_euler` (the default): first order.
+- `bdf2`: second order at the same cost per step. With $\omega$ the ratio of a step to the one
+  before, the derivative at $t_{n+1}$ is
+
+$$
+\frac{1}{\Delta t} \left( \frac{1 + 2 \omega}{1 + \omega} \mathbf{u}^{n+1}
+- (1 + \omega) \mathbf{u}^n + \frac{\omega^2}{1 + \omega} \mathbf{u}^{n-1} \right) .
+$$
+
+  Its first step is backward Euler, which does not lower the order.
+
+```yaml
+physics:
+  flow:
+    type: laminar_flow
+    # ...
+    initial: {velocity: 0 m/s}
+studies:
+  main:
+    steps:
+      - {type: transient, scheme: bdf2, span: {end: 2 s, step: 0.05 s}}
+```
+
+**The start.** An incompressible flow cannot start from any velocity: it must have no
+divergence and agree with the prescribed velocities at the start. The step therefore starts
+from the velocity closest to the given one, in kinetic energy, that does. For a consistent
+initial velocity this corrects its interpolation only. For another (a fluid at rest and a
+sudden inlet) it is the flow just after the jump, and a note of the run gives the change.
+
+**At $t = 0$** the files and probes have that velocity and the pressure that goes with it:
+the pressure is not a datum, it follows from the velocity, the loads and the rate of the
+prescribed velocities, and an `initial` pressure is not used (a note says so). It is that of
+a backward Euler step of 10⁻⁴ of the first step. In a closed domain the level of the
+pressure (zero mean, or `pressure_point`) holds at every instant.
+
+**`adaptive`** steps ([time stepping](../reference/model-file.md#time-stepping)) control the
+velocity with the same settings as other physics. The error of a step is found from its
+distance to the extrapolation of the steps before, without extra solves; only the first
+step is solved three times. `bdf2` steps grow by at most 2 at a time.
+
+Not yet with events, state variables, periodic conditions, co-simulation or other physics
+in the same step.
+
 ## Outputs
 
 Velocity and pressure have separate files (`<study>_step<n>_<label>` and the same name
@@ -117,7 +167,9 @@ with `_pressure`), probes and summaries. On each boundary the manifest gives
   `2d`);
 - `force_x`, `force_y`, ..., the force the fluid exerts on the boundary,
   $-\int \boldsymbol{\sigma} \mathbf{n} \, ds$ (N; N/m in `2d`), from the residual of the
-  discrete equations: drag and lift.
+  discrete equations: drag and lift. In a transient step they are those of its end;
+  [`output.boundary_series: true`](../reference/model-file.md) gives them at every output
+  instant, in `<study>_step<n>_<label>_boundaries.csv`.
 
 At an edge or corner shared by two boundaries with a given velocity (a wall next to an
 `inlet_velocity`) the residual gathers the force on both. It is shared out by the stress
@@ -178,12 +230,41 @@ other, not from the paper. One value is left out: $v = -0.23827$ at $x = 0.9063$
 400, which lies far off its neighbours (the solution here gives $-0.390$) and is taken as
 a misprint.
 
+**Taylor–Green vortex**, decaying in a square of 1 m whose sides have its velocity, compared
+at 0.3 s with a solution of 64 `bdf2` steps on the same mesh. Rates between 8 and 16 steps:
+
+| Scheme | Inertia | Velocity | Pressure |
+| --- | --- | --- | --- |
+| `backward_euler` | yes | 0.98 | 0.98 |
+| `backward_euler` | no | 0.98 | 0.98 |
+| `bdf2` | yes | 2.14 | 2.14 |
+| `bdf2` | no | 2.14 | 2.15 |
+
+The pressure at $t = 0$, which the model does not give, is within 0.15 % of the exact one.
+
+**Start-up of Poiseuille flow** from rest against the series solutions, in a channel and in a
+pipe, 40 steps, `bdf2`: the velocity is off by at most 0.14 % (channel) and 0.08 % (pipe) of
+the final one, the pressure by 0.04 % of its drop, the force on the walls at the end by
+0.02 % and 0.01 %. With `backward_euler`: 0.46 %, 0.18 %, 0.04 %, 0.5 % and 0.4 %.
+
+**Kinetic energy** of a vortex in a closed box without loads: it falls at every step with both
+schemes. **A lid moved suddenly** over a fluid at rest reaches the stationary solution, and
+that solution does not change when a transient step starts from it.
+
+**Vortex shedding behind a cylinder** at Re 100, DFG case 2D-2, `bdf2` with steps of 5 ms and
+3282 curved cells, against FeatFlow's finest level: largest drag coefficient 3.2196 (-0.01 %),
+largest lift coefficient 0.975 (-1.1 %), Strouhal number 0.3004 (-0.5 %). Of the intervals of
+the 1996 benchmark, the Strouhal number and the pressure difference are inside; the drag is
+0.0004 below its interval (3.22 to 3.24) and the lift 1.5 % below (0.99 to 1.01). The model, the sources and the
+comparison are in `benchmarks/validation/cylinder_vortex_shedding`; it takes 45 min and no
+test runs it.
+
 The net volume flow of the cavity's sides is zero to round-off, and the flow through the
 channels and the pipe is conserved to $10^{-8}$ or better.
 
 ## Not yet
 
-Transient flow, coupling with heat or species transport, iterative solvers, periodic
+Coupling with heat or species transport, iterative solvers, periodic
 conditions, eigenvalue studies and state variables: each is refused with a message.
 
 ## References

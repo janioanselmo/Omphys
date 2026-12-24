@@ -15,7 +15,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-electric` | physics | `electric_currents`, `electrostatics` | `electric_potential` (V) | stationary; in transient steps quasi-static or electroquasistatic |
 | `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary, transient (quasi-static or dynamic), eigenfrequency |
 | `omphys-species` | physics | `species_transport` | `concentration` (mol/m³) | stationary, transient |
-| `omphys-flow` | physics | `laminar_flow` | `velocity` (m/s, vector), `pressure` (Pa) | stationary |
+| `omphys-flow` | physics | `laminar_flow` | `velocity` (m/s, vector), `pressure` (Pa) | stationary, transient |
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
@@ -121,7 +121,7 @@ Theory: [Transport of a diluted species](../theory/species-transport.md).
 
 ## Laminar flow (`omphys-flow`)
 
-Stationary incompressible flow of a Newtonian fluid: Navier-Stokes, or Stokes with
+Incompressible flow of a Newtonian fluid: Navier-Stokes, or Stokes with
 `options: {inertia: false}`; example `examples/flow/lid_driven_cavity`. The velocity
 is of degree 2 by default, or 3 (the pressure takes one degree less). Not in 1D.
 

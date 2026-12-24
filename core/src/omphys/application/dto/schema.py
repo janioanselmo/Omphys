@@ -661,7 +661,9 @@ class TransientDoc(_Strict):
     type: Literal["transient"]
     span: SpanDoc
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    scheme: Literal["backward_euler", "crank_nicolson", "generalized_alpha"] = "backward_euler"
+    scheme: Literal["backward_euler", "crank_nicolson", "bdf2", "generalized_alpha"] = (
+        "backward_euler"
+    )
     solver: SolverDoc | None = None
     output_every: int = 1
     adaptive: AdaptiveDoc | None = None
