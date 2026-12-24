@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -187,6 +188,16 @@ def test_a_flag_option_is_taken_with_and_without_quotes(
     schema: dict[str, Any], value: object
 ) -> None:
     assert not _errors(schema, _model(options={"inertia": value}))
+
+
+def test_bodies_only_where_the_physics_reports_them(schema: dict[str, Any]) -> None:
+    groups = {"bodies": {"particle": ["core", "coat"], "rod": "rod"}}
+    assert _errors(schema, _model(**groups))  # glow reports nothing per body
+    out = complete_model_schema([replace(GLOW, bodies="The pull on each body.")], [])
+    assert not _errors(out, _model(**groups))
+    assert _errors(out, _model(bodies={"particle": 3}))
+    then = out["$defs"]["PhysicsDoc"]["allOf"][0]["then"]["properties"]
+    assert then["bodies"] == {"description": "The pull on each body."}
 
 
 def test_physics_types_and_details(schema: dict[str, Any]) -> None:

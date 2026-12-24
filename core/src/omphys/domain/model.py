@@ -930,6 +930,18 @@ class SimulationModel:
                     regions.setdefault(region, (*base, "sources", index, "regions"))
             for region, path in setup.equation_regions:
                 regions.setdefault(region, (*base, *path))
+            for body in setup.bodies:
+                place = (*base, "bodies", str(body.name))
+                for region in body.regions:
+                    regions.setdefault(region, place)
+                if self.geometry.has_region(body.name) and body.regions != (body.name,):
+                    problems.append(
+                        (
+                            f"physics {setup.label}: body {body.name} has the name of a region "
+                            "but is not that region alone; give it another name",
+                            place,
+                        )
+                    )
             boundaries: dict[Identifier, ProblemPath] = {}
             for index, condition in enumerate(setup.boundary_conditions):
                 for boundary in condition.boundaries:

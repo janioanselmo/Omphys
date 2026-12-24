@@ -33,6 +33,9 @@ of its terminals, :math:`C_{ij}` the charge on terminal :math:`i` with terminal
 :math:`j` at 1 V and the others at 0 V (no charges; fixed potentials not named
 as terminals at 0 V, floating conductors not named left floating and uncharged).
 
+Forces (ADR 0049): on the conductors with the option ``maxwell_force``, and on each
+dielectric body, a group of regions that the setup names under ``bodies``.
+
 The physics has no time derivative (``quasi_static``): a transient step solves
 it at each instant with the data of that instant. Floating conductors are solved
 in stationary steps only, and with a permittivity that does not read the
@@ -337,6 +340,10 @@ ELECTROSTATICS = PhysicsInterface(
     degrees=(1, 2, 3),
     quasi_static=True,
     options=(MAXWELL_FORCE,),
+    bodies=(
+        "The electrostatic force on each dielectric body, just outside its surface "
+        "(maxwell_force_x, _y, _z)."
+    ),
     rules=(_floating_needs_a_reference, _layer_without_superposition),
     step_rules=(_floating_in_stationary_steps, _layer_in_stationary_steps),
 )

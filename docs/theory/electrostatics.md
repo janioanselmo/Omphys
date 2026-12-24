@@ -269,9 +269,51 @@ With P3 on 0.1 mm the difference is 0.05 %. Where a conductor meets the interfac
 between two dielectrics at an edge, $\gamma$ falls from 1 to 0 in one cell and convergence
 is slower: refine there.
 
-**What it does not include.** The force on a dielectric body (only conductors are reported);
-a conductor given by several boundaries is the sum of theirs (nodes they share are split
-equally); a conductor cut by a symmetry plane gets the force on the half that is modelled.
+**Reading it.** A conductor given by several boundaries is the sum of theirs (nodes they
+share are split equally); a conductor cut by a symmetry plane gets the force on the half that is modelled.
+
+## Force on dielectric bodies
+
+Name the bodies under the physics, each one a region or a group of regions:
+
+```yaml
+physics:
+  es:
+    type: electrostatics
+    bodies: {particle: [core, coat], rod: rod}
+```
+
+The run reports `maxwell_force_x`, `_y`, `_z` of each body (same units as above; only `_z` on
+axisymmetric models) among the `region_quantities`, with the name of the body as the region, at
+the end of the step. There is no total over the bodies. The force is the flux of the Maxwell
+stress **just outside** the surface of the body, computed as for a conductor, with
+$\gamma = 1$ on the whole body and the integrals over the regions $\Omega_o$ around it:
+
+$$
+F_i = - \int_{\Omega_o} T_{ij} \, \partial_j \gamma \, dx
+      - \int_{\Omega_o} \gamma \, \rho_v E_i \, dx
+      + \int_{\Omega_o} \tfrac12 \gamma \, \mathbf{E} \cdot (\partial_i \varepsilon) \mathbf{E} \, dx
+      - \int_{\Gamma_n} \tfrac12 (\mathbf{E} \cdot \mathbf{D}) \, \gamma \, n_i \, ds .
+$$
+
+It holds everything inside the body: the polarisation, its free charge and a thin layer on its
+surface. A body cut by a symmetry plane gets the force on the part that is modelled, with the
+stress inside it on the cut.
+
+- **In a liquid.** The field also sets up a pressure in the liquid around a body. For an
+  incompressible liquid at rest, the Maxwell stress **includes that pressure**: the force
+  reported is the total one, electric and from the pressure, and the pressure must not be added
+  again (for example from a flow computed with the electric force on the liquid).
+- **A body that touches an electrode.** The force along the contact is well defined. The one
+  across it is not: how the two share it depends on the gap that is left between them. That
+  component is not reported, and a line of the run's notes says so; leave a gap to have it. On
+  a contact that is oblique or curved this holds for every axis it faces.
+- **A body that touches an outer boundary with a surface charge** has no component reported.
+- **Two bodies that touch** each get the stress of the other at the shared surface: name the
+  pair as a third body to have the force on it.
+- The permittivity follows the rules above, in every region.
+- Where a body meets an electrode at an edge, $\gamma$ falls from 1 to 0 in one cell: refine
+  there.
 
 ## Relation to electric currents and electroquasistatics
 
@@ -408,7 +450,7 @@ top plate divided by 1 kV: $\varepsilon_0 \cdot 2.1 \cdot 0.02 / 0.001$ =
 
 ## Not yet
 
-From ADR 0049, for later pull requests: the force on dielectric bodies, a coupling to
+From ADR 0049, for later pull requests: a coupling of the forces to
 the solid module (open question 5), open domains (open question 6), and a thin layer
 together with floating conductors or terminals. An anisotropic `relative_permittivity` (`principal` values with
 an `orientation`, or a `tensor`, ADR 0048) is available: see
