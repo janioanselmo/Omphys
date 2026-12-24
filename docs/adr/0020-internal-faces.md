@@ -2,6 +2,10 @@
 
 - **Status:** Accepted (Jânio, 2026-12-08), with the answers to the questions below
 - **Date:** 2026-12-08
+- **Note (2026-12-24):** the partitioner is SCOTCH with one thread per process
+  (`common.cell_partitioner`), still with `GhostMode.shared_facet`; dolfinx's default,
+  ParMETIS, loses one MPI communicator per mesh. A dolfinx built without SCOTCH keeps its
+  default.
 
 ## Context
 

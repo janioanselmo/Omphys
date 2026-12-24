@@ -2,6 +2,9 @@
 
 - **Status:** Accepted (Jânio, 2026-12-09)
 - **Date:** 2026-12-09
+- **Note (2026-12-24):** the engine image and the WSL distribution no longer hold the desktop
+  GUI (`omphys-gui`) and Qt (Jânio, 2026-12-24; #408); the Linux installer does, so the three
+  do not hold the same packages any more.
 
 ## Context
 

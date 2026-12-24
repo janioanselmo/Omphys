@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-pde"
-version = "1.0.1"
+version = "1.1.0"
 description = "Omphys physics module: a PDE written in the model file, in coefficient or general form."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -32,7 +32,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["omphys>=1.0,<2"]
+dependencies = ["omphys>=1.1,<2"]
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]
