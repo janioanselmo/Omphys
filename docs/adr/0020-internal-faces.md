@@ -615,7 +615,11 @@ physics:
   default, an assumption: it changes the temperatures only when a thermal resistance is
   on the same interface; a parameter for another partition was left out until a model
   needs it. Refused with a message: a monolithic group with a broken member, other
-  couplings on one, vector fields, state variables. **Left:** a quasi-static contact in a
+  couplings on one, vector fields, state variables. **Measured**
+  (`test_joule_contact.py`): 1D bar-contact-bar, temperatures of both sides exact with and
+  without a thermal resistance on the interface, heat out = electric power to 1e-10;
+  insulated transient, heat stored = `U I t` to 1e-9; MMS 2D with both fields broken, last
+  L2 rates of the temperature 1.95 (P1) and 3.40 (P2). **Left:** a quasi-static contact in a
   transient step solved alone (`_solve_broken`), and mechanical contact (above).
 
 ## Verification plan

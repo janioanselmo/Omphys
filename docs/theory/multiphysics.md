@@ -316,6 +316,9 @@ in `modules/multiphysics/tests/integration/`.
 | Coupled MMS in space (2D, σ(T) and Joule, sources as expressions), both strategies | P1 rate 1.99, P2 rate 3.11 (pointwise); 5 sweeps or 4 Newton iterations per solve |
 | Coupled MMS in time (1D, P2, quasi-static electric in each heat step), both strategies | backward Euler 0.98, Crank-Nicolson 2.08; 4 to 5 sweeps or 2 Newton iterations per step |
 | Energy balance at every time step (1D, P1, σ(T), convection at both ends, no fixed temperature): ρc_p ∫∂T/∂t = Joule input − losses, each term integrated from the nodal fields | closes to 3e-13 of the Joule power at every step, backward Euler and Crank-Nicolson, both strategies |
+| Bar, contact, bar (1D, P2), R_c = 1e-5 Ω·m², R_th = 2e-3 m²·K/W or none on the same interface: temperatures of the two sides from each side's heat balance (rises 0.0721 K and 0.2434 K; 0.0911 K without R_th) | exact (probes 1 nm from the joint to 1e-4 K, inside a bar to 1e-9 K); heat that leaves = U I to 1e-10 |
+| The same bars, insulated, transient: heat stored = U I t | to 1e-9, backward Euler and Crank-Nicolson |
+| MMS, 2D, both fields with a jump, the contact's heat on the interface (h = 0.2 to 0.05 m), L2 | T: P1 rates 1.48, 1.95; P2 3.65, 3.40. V: P1 1.87, 1.96; P2 2.89, 2.84 |
 | σ(T) without coupling, one step and two steps (field held) | series conductance closed form to 1e-6 |
 
 Example: [`examples/multiphysics/joule_wire`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/joule_wire)
