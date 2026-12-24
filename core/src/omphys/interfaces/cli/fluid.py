@@ -48,13 +48,13 @@ def fluid_command(
         bool, typer.Option("--force", help="Replace a file that has other content.")
     ] = False,
 ) -> None:
-    """Write a material file with a real fluid's properties, tabulated in temperature (ADR 0059).
+    r"""Write a material file with a real fluid's properties, tabulated in temperature (ADR 0059).
 
     Density, heat capacity, thermal conductivity and viscosity at one pressure
     come from CoolProp; the table points follow from the tolerance, and the
     file records the source, the equations' references and the error measured.
     A range that boils or crosses the critical region is refused. Needs
-    CoolProp: pip install "omphys[fluids]"; running a model does not.
+    CoolProp: pip install "omphys\[fluids]"; running a model does not.
     """
     try:
         written = fluid_material(
