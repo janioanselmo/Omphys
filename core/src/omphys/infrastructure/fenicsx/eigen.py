@@ -75,6 +75,7 @@ from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalizati
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
+from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
 
 TOLERANCE = DEFAULT_EIGEN_TOLERANCE
@@ -96,6 +97,9 @@ RELATIVE_ZERO = 1e-8
 
 SYMMETRY_TOLERANCE = 1e-10
 """A tangent is symmetric when ``||A - A^T||_F <= SYMMETRY_TOLERANCE ||A||_F``."""
+
+NULL_TOLERANCE = 1e-10
+"""A constant auxiliary field is undetermined when :func:`free_constant` is below this."""
 
 NEARER = 1e-8
 """A mode was missed if it is nearer than the last one found by this relative margin."""
@@ -428,10 +432,26 @@ def solve_modes(
             f"property); {kind} steps need it constant (ADR 0028, section 5)"
         )
         raise SimulationError(msg)
+    if buckling and nonlinear and forms.primary is not None:
+        # K of a mixed element is indefinite; its product is still positive on what the
+        # solver iterates on, K^-1 K_sigma x, as long as K_sigma acts on the primary field
+        # only. The change of a tangent also acts on the auxiliary unknowns.
+        msg = (
+            f"physics {label}: a buckling step of a nonlinear model in a mixed formulation is "
+            "not possible yet (ADR 0051); use a linear material model, or raise the load until "
+            "an eigenfrequency step with prestress: previous reaches zero"
+        )
+        raise SimulationError(msg)
     stiffness = forms.a  # K
     geometric: Any = None  # K_sigma
     if about_state:
-        reference = _reference(state, forms.space, label, _with_prestress(kind, prestressed))
+        reference = _reference(
+            state,
+            forms.space,
+            label,
+            _with_prestress(kind, prestressed),
+            mixed=forms.primary is not None,
+        )
         if nonlinear:
             trial = ufl.TrialFunction(forms.space)
             at_state = _tangent(formulation, context, setup, reference, trial)
@@ -474,6 +494,9 @@ def solve_modes(
     if nonlinear:  # the tangents: K_sigma and K of a buckling step, K otherwise
         for matrix in (a, b) if buckling else (a,):
             _require_symmetric(matrix, label, kind)
+    view = FieldView(forms.space, forms.primary, forms.field_name)
+    if view.mixed:  # K and M (or K_sigma) may share a null vector: no shift would help
+        fix_free_constant(b if buckling else a, view)
     result = ModeResult()
     if periodic is not None:
         result.constraint = periodic.entry
@@ -530,6 +553,7 @@ def solve_modes(
             threshold = max(RELATIVE_ZERO * largest, ZERO_FRACTION * ratio)
         variable = setup.interface.variable(forms.field_name)
         mode = fem.Function(forms.space, name=forms.field_name)
+        rows = view.space.dofmap.index_map.size_local * view.space.dofmap.index_map_bs
         modal = None
         missing = ""  # why a displacement's natural modes have no modal mass
         if isinstance(step, Eigenfrequency) and has_modal_mass(variable):
@@ -537,7 +561,7 @@ def solve_modes(
                 isinstance(c.transform, Translation) and not c.antiperiodic
                 for c in model.constraints_of(label)
             ):
-                modal = ModalMasses(context, forms.space, m, b)
+                modal = ModalMasses(context, view, m, b)
             else:
                 missing = (
                     "no participation factors nor effective masses with a "
@@ -546,11 +570,10 @@ def solve_modes(
                 )
                 result.notes.append(f"physics {label}: {missing}")
         with FieldOutput(
-            output_dir, stem, forms.space, forms.field_name, model.output.formats
+            output_dir, stem, view.space, forms.field_name, model.output.formats
         ) as output:
             for number, (value, vector, residual) in enumerate(found, start=1):
                 if periodic is None:
-                    normalise_mode(vector, b, step.normalization)
                     vector.copy(mode.x.petsc_vec)
                 else:
                     whole = fem.Function(periodic.space)
@@ -559,9 +582,11 @@ def solve_modes(
                     whole.x.scatter_forward()
                     periodic.complete(whole, offset=False)  # the targets, from the source
                     mode.x.array[:owned] = whole.x.array[:owned]
-                    normalise_mode(vector, b, step.normalization, mode.x.array[:owned])
                 mode.x.scatter_forward()
-                output.write(mode, float(number))
+                shown = view.of(mode)
+                normalise_mode(vector, b, step.normalization, shown.x.array[:rows])
+                shown.x.scatter_forward()
+                output.write(shown, float(number))
                 result.modes.append(
                     ModeSummary(
                         where[0],
@@ -627,7 +652,7 @@ def _with_prestress(kind: str, prestressed: bool) -> str:
     return f"{kind} with prestress: previous" if prestressed else kind
 
 
-def _reference(state: Any, space: Any, label: str, what: str) -> Any:
+def _reference(state: Any, space: Any, label: str, what: str, *, mixed: bool) -> Any:
     """Return the previous step's solution on the step's space (ADR 0051, section 2).
 
     Raises
@@ -644,7 +669,12 @@ def _reference(state: Any, space: Any, label: str, what: str) -> Any:
         )
         raise SimulationError(msg)
     reference = fem.Function(space, name="reference")
-    reference.interpolate(state)
+    if mixed:  # dolfinx interpolates a mixed function part by part
+        for part in range(space.num_sub_spaces):
+            reference.sub(part).interpolate(state.sub(part))
+        reference.x.scatter_forward()
+    else:
+        reference.interpolate(state)
     return reference
 
 
@@ -661,6 +691,64 @@ def _tangent(
     terms = formulation.nonlinear(context, setup, at)
     assert terms is not None  # the caller checked
     return ufl.derivative(terms.form, at, trial)
+
+
+def free_constant(matrix: Any, view: FieldView) -> float:
+    """Return how far a constant auxiliary field is from the null space of a mixed ``K``.
+
+    ``K z``, with ``z`` 1 on the auxiliary unknowns and 0 on the primary field, against
+    ``K w`` with values of both signs in place of the ones, by the largest entry in the
+    primary rows. Where ``z`` is a null vector (an incompressible body with its normal
+    displacement prescribed on the whole boundary) the terms of each row cancel to
+    round-off; otherwise the ratio is of order one. It is infinite if the auxiliary block
+    itself acts on ``z`` (compressibility), or if nothing links it to the primary field.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    primary = view.owned(matrix.getLocalSize()[0])
+    comm = matrix.getComm().tompi4py()
+
+    def largest(values: Any) -> float:
+        return float(comm.allreduce(float(abs(values).max(initial=0.0)), op=MPI.MAX))
+
+    z, product = matrix.createVecs()
+    start, _ = z.getOwnershipRange()
+    try:
+        z.setArray(np.where(primary, 0.0, 1.0))
+        matrix.mult(z, product)
+        own, cancelled = largest(product.array_r[~primary]), largest(product.array_r[primary])
+        z.setArray(np.where(primary, 0.0, np.cos(start + 1.0 + np.arange(primary.size))))
+        matrix.mult(z, product)
+        scale = largest(product.array_r[primary])
+    finally:
+        z.destroy()
+        product.destroy()
+    return math.inf if own > 0 or scale == 0 else cancelled / scale
+
+
+def fix_free_constant(matrix: Any, view: FieldView) -> bool:
+    """Fix an undetermined constant of the auxiliary field; return whether there was one.
+
+    The mass and the geometric stiffness do not act on the auxiliary field, so a constant
+    in the null space of ``K`` (:func:`free_constant`) is in that of the whole pencil:
+    ``K - s M`` is singular for every shift, and the pivot of its factorisation is
+    round-off. Setting one auxiliary unknown to zero (its row and column, 1 on the
+    diagonal, as a prescribed value) chooses the constant and leaves the primary field
+    and the eigenvalues as they are; the matrix stays symmetric.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    if not free_constant(matrix, view) < NULL_TOLERANCE:
+        return False
+    auxiliary = np.flatnonzero(~view.owned(matrix.getLocalSize()[0]))
+    comm = matrix.getComm().tompi4py()
+    holder = comm.allreduce(comm.rank if auxiliary.size else comm.size, op=MPI.MIN)
+    start, _ = matrix.getOwnershipRange()
+    rows = [start + int(auxiliary[0])] if comm.rank == holder else []
+    matrix.zeroRowsColumns(rows, diag=1.0)
+    return True
 
 
 def _require_symmetric(matrix: Any, label: str, kind: str) -> None:
@@ -712,21 +800,23 @@ def _load_factors(pairs: EigenPairs, modes: int) -> list[tuple[float, Any, float
 
 
 def normalise_mode(
-    vector: Any, matrix: Any, normalization: Normalization, whole: Any = None
+    vector: Any, matrix: Any, normalization: Normalization, shown: Any = None
 ) -> None:
     """Scale a mode: ``phi^T B phi = 1`` or largest value 1; largest value positive.
 
     ``matrix`` is ``B`` of the problem: the mass ``M`` (``normalization`` mass)
     or the stiffness ``K`` of a buckling step (``normalization`` stiffness).
-    With periodic constraints ``whole`` is the array of the mode with its target values
-    (zero in ``vector``), whose largest value counts; it is scaled alike.
+    ``shown`` is the array of the owned values of the mode as it is written, whose
+    largest value counts; it is scaled alike. By default the values of ``vector``;
+    they differ with periodic constraints (the target values are zero in ``vector``)
+    and for a mixed element (``vector`` holds the auxiliary unknowns too, in another unit).
     """
     from mpi4py import MPI
 
     def scale(factor: float) -> None:
         vector.scale(factor)
-        if whole is not None:
-            whole[:] *= factor
+        if shown is not None:
+            shown[:] *= factor
 
     comm = vector.getComm().tompi4py()
     if normalization in (Normalization.MASS, Normalization.STIFFNESS):
@@ -735,13 +825,13 @@ def normalise_mode(
         size = math.sqrt(max(float(vector.dot(product)), 0.0))
         product.destroy()
     else:
-        values = vector.array_r if whole is None else whole
+        values = vector.array_r if shown is None else shown
         size = comm.allreduce(float(abs(values).max(initial=0.0)), op=MPI.MAX)
     if size > 0:
         scale(1 / size)
-    local = vector.array_r if whole is None else whole
-    high = comm.allreduce(float(local.max(initial=-math.inf)), op=MPI.MAX)
-    low = comm.allreduce(float(local.min(initial=math.inf)), op=MPI.MIN)
+    values = vector.array_r if shown is None else shown
+    high = comm.allreduce(float(values.max(initial=-math.inf)), op=MPI.MAX)
+    low = comm.allreduce(float(values.min(initial=math.inf)), op=MPI.MIN)
     if -low > high:
         scale(-1.0)
 
@@ -780,8 +870,8 @@ class ModalMasses:
     ----------
     context : FenicsxContext
         The physics' context.
-    space : Any
-        The displacement's function space (a vector).
+    view : FieldView
+        The displacement (a vector) in the space of the unknowns.
     form : Any
         The mass form ``m(u, v)`` in UFL.
     matrix : Any
@@ -789,7 +879,7 @@ class ModalMasses:
         constrained degrees of freedom.
     """
 
-    def __init__(self, context: FenicsxContext, space: Any, form: Any, matrix: Any) -> None:
+    def __init__(self, context: FenicsxContext, view: FieldView, form: Any, matrix: Any) -> None:
         """Build ``M r_d``, the free mass of each direction and the total mass."""
         import ufl
         from dolfinx import fem
@@ -801,7 +891,8 @@ class ModalMasses:
         self.directions: list[str] = []
         self.products: list[Any] = []
         self.free: list[float] = []
-        rigid = fem.Function(space, name="rigid")
+        rigid = fem.Function(view.parent, name="rigid")
+        field = fem.Function(view.space, name="translation")
         # not rigid.x.petsc_vec: the form below keeps rigid until Python's cyclic collector
         # runs, at a different moment on each process, and PETSc objects must go together
         translation = matrix.createVecRight()
@@ -816,8 +907,9 @@ class ModalMasses:
                 values[component] = 1.0
                 return values
 
-            rigid.interpolate(unit)
-            rigid.x.scatter_forward()
+            field.interpolate(unit)
+            field.x.scatter_forward()
+            view.put(field, rigid)
             translation.array[:] = rigid.x.array[: translation.getLocalSize()]
             product = matrix.createVecLeft()
             matrix.mult(translation, product)
@@ -828,7 +920,7 @@ class ModalMasses:
         # rigid holds the last translation; a scalar density gives the same mass along any
         mass = context.form(ufl.action(ufl.action(form, rigid), rigid))
         local = fem.assemble_scalar(mass)
-        self.total = float(space.mesh.comm.allreduce(local, op=MPI.SUM))
+        self.total = float(view.space.mesh.comm.allreduce(local, op=MPI.SUM))
 
     def of(self, vector: Any) -> ModalMass:
         """Return the modal mass of a mode, whatever its scale (the sign is kept)."""
