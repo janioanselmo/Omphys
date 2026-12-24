@@ -238,8 +238,8 @@ def test_insulated_bars_store_the_electric_energy(
     report, _ = _run("stored", text, write_model, shared_dir)
     j = U / (L_1 / S_1 + R_C + L_2 / S_2)
     entries = report.manifest["region_quantities"]
-    stored = sum(e["value"] for e in entries if e["name"] == "stored" and e["region"] != "total")
-    assert stored == pytest.approx(U * j * 10.0, rel=1e-9)
+    totals = {e["time"]: e["value"] for e in entries if e["name"] == "stored" and not e["region"]}
+    assert totals[max(totals)] == pytest.approx(U * j * 10.0, rel=1e-9)
 
 
 # ----------------------------------------------------------------------------- 2D
@@ -341,7 +341,7 @@ output:
 _S = "sin(pi*Y)"
 _TERMS = {
     "EXACT_V": "if(X < 1, VA, VB)*1[V]",
-    "EXACT_T": f"300[K] + {_S}^2*if(X < 1, 10*X, 7 - 20*(X - 1))*1[K]",
+    "EXACT_T": f"(300[K] + {_S}^2*if(X < 1, 10*X, 7 - 20*(X - 1))*1[K])",
     "GRAD_A": f"(100*{_S}^2 + (10*pi*X*cos(pi*Y))^2)",
     "GRAD_B": f"((10/3*{_S})^2 + (pi*cos(pi*Y)*(15 + 10/3*(X - 1)))^2)",
     "CURVE": "(2*pi^2*cos(2*pi*Y))",  # second derivative of sin^2(pi y)
@@ -368,8 +368,8 @@ def test_mms_with_both_fields_broken(
         report, _ = _run(name, text, write_model, shared_dir)
         entries = report.manifest["region_quantities"]
         for key, found in errors.items():
-            parts = [e["value"] for e in entries if e["name"] == key and e["region"] != "total"]
-            found.append(math.sqrt(sum(parts)))
+            [total] = [e["value"] for e in entries if e["name"] == key and e["region"] is None]
+            found.append(math.sqrt(total))
     for key, found in errors.items():
         rates = [math.log2(a / b) for a, b in pairwise(found)]
         print(f"P{degree} {key}: {found} rates {rates}")
