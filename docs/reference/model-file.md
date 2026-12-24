@@ -2361,8 +2361,7 @@ share a boundary with a `prescribed_displacement` (a loaded roller): the load ac
 on the free components, and its part along the fixed ones goes to the reaction.
 
 For laminar flow (`laminar_flow`), the velocities, the pressures and the sources may
-vary in space; the coordinates of `pressure_point` are constants. The time is accepted by
-the format but only stationary steps are solved yet. Other physics read its velocity by
+vary in space and time; the coordinates and the pressure of `pressure_point` are constants. Other physics read its velocity by
 component (`velocity_x`, or `velocity_r` and `velocity_z` in axisymmetric models), one way. See the
 [theory page](../theory/laminar-flow.md).
 
