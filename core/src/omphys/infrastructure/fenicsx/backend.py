@@ -1257,8 +1257,7 @@ class FenicsxSolverBackend:
                             if sampler is not None:
                                 sampler.write(stepper.state, at)
                             series.write(at, stepper.state)
-                            if history is not None and at > step.span.start.si_value:
-                                history.measure(at, static, at, None)
+                            if history is not None:
                                 history.record(at)
                             kinetic, strain = stepper.energies()
                             energies.append(
@@ -1271,6 +1270,12 @@ class FenicsxSolverBackend:
                                 }
                             )
 
+                        def observe_dynamic(at: float, state: Any) -> None:
+                            if history is not None and at > step.span.start.si_value:
+                                history.measure(at, static, at, None)  # the loads are of ``at``
+                            if windows is None:
+                                monitor.observe(state)
+
                         stepper = integrate_second_order(
                             context,
                             forms,
@@ -1282,9 +1287,7 @@ class FenicsxSolverBackend:
                             prefix,
                             write_dynamic,
                             rayleigh,
-                            observe=(lambda _, state: monitor.observe(state))
-                            if windows is None
-                            else None,
+                            observe=observe_dynamic,
                             steps=stepping,
                             nonlinear=terms,
                             energy=energy,

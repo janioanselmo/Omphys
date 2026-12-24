@@ -609,7 +609,8 @@ def test_solid_with_inertia(
     between its two ends: the traction is linear in time, so that both agree. A
     prescribed displacement is taken at the end of the step and may vary in any way.
     The displacement, the velocity, the acceleration and the energies of every instant are
-    compared; the windows hold two steps.
+    compared, and the reactions; the windows hold two steps, so that half of the instants
+    are written with the loads already at the next one.
     """
     from mpi4py import MPI
 
@@ -623,6 +624,7 @@ def test_solid_with_inertia(
     condition, reads = MOVES[kind]
     text = BLOCK.format(condition=condition, material=material, options=options)
     model, mesh = _model(shared_dir, text)
+    model = replace(model, output=replace(model.output, boundary_series=True))
     built_in = _solve(model, mesh, shared_dir / "a", monkeypatch)
     shared = _co_simulated(model, reads, "solid")
     runs = []
@@ -639,6 +641,15 @@ def test_solid_with_inertia(
         if "adaptive" not in options:
             assert straight.info.get(key) == built_in.info.get(key), key
     assert _difference(repeated, straight) <= (0.0 if MPI.COMM_WORLD.size == 1 else 1e-9)
+    allowed = 0.0 if MPI.COMM_WORLD.size == 1 else 1e-9
+    for run, limit in ((straight, 1e-7), (repeated, allowed)):
+        others = (built_in if run is straight else straight).result.boundary_series
+        assert len(run.result.boundary_series) == len(others) > 0
+        largest = max(abs(v) for s in others for v in s.values)
+        for one, other in zip(run.result.boundary_series, others, strict=True):
+            assert (one.name, one.boundary) == (other.name, other.boundary)
+            assert len(one.values) == 16
+            assert one.values == pytest.approx(other.values, rel=0, abs=limit * largest)
     [ours], [theirs] = (r.info["dynamics"] for r in (repeated, straight))
     if MPI.COMM_WORLD.size == 1:
         assert ours["energies"] == theirs["energies"]
