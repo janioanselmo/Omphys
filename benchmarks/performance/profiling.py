@@ -10,8 +10,10 @@ two are measured the same way:
   wrapping the library functions that do them (:meth:`PhaseProfiler.instrument`), with
   the time of nested wrapped calls and of nested linear solves left out (exclusive
   times), so that no second is counted twice;
-- ``solve`` is the PETSc ``KSPSolve`` event (the linear solves, Newton's included; the
-  factorization of a direct solver is inside it);
+- ``solve`` is the PETSc ``PCSetUp`` and ``KSPSolve`` events: the factorization of a direct
+  solver or the setup of multigrid, and the linear solves, Newton's included. PETSc sets the
+  preconditioner up before ``KSPSolve`` starts, so that event alone would leave the
+  factorization, most of a direct solve, in ``other``;
 - ``other`` is what is left of the run's wall time.
 
 The iterations of the linear solves are counted too, to check that the two tools do the
@@ -68,11 +70,11 @@ OMPHYS: tuple[tuple[str, str, str], ...] = (
 
 
 def _ksp_seconds() -> float:
-    """Cumulated time of the PETSc ``KSPSolve`` event on this process, in s."""
+    """Cumulated time of the PETSc ``PCSetUp`` and ``KSPSolve`` events on this process, in s."""
     from petsc4py import PETSc
 
-    info = PETSc.Log.Event("KSPSolve").getPerfInfo()
-    return float(info["time"])
+    events = (PETSc.Log.Event(name).getPerfInfo() for name in ("PCSetUp", "KSPSolve"))
+    return float(sum(info["time"] for info in events))
 
 
 def _ksp_count() -> int:

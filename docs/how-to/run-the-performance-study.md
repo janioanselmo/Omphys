@@ -125,7 +125,8 @@ Keep `machine.json`, `summary.csv` and the plots in git under
 
 ## Read the numbers with care
 
-- `solve` is PETSc's `KSPSolve`: the factorization of a direct solver is inside it.
+- `solve` is PETSc's `PCSetUp` and `KSPSolve`: the factorization of a direct solver and the setup
+  of multigrid are inside it.
 - `other` collects what no phase names (function spaces, boundary conditions, boundary
   quantities, probes, the manifest); if a record lists `skipped_wrappers`, a renamed
   library function left its time in `other`.

@@ -57,7 +57,9 @@ Both runs go through the same profiler (`profiling.py`), so they are measured th
 
 - **phases**: `setup` (Omphys: reading, validating, units), `mesh` (Gmsh and
   distribution), `forms` (form compilation, JIT included), `assembly` (matrices and
-  vectors), `solve` (the PETSc `KSPSolve` event: every linear solve, Newton's included,
+  vectors), `solve` (the PETSc `PCSetUp` and
+  `KSPSolve` events, the former since 2026-12-24 because PETSc factorizes, or sets multigrid up,
+  before `KSPSolve` starts: every linear solve, Newton's included,
   the direct factorization inside it), `output` (XDMF/VTX/VTK writes), `postprocess`
   (Omphys's derived fields) and `other` (what remains: function spaces, boundary
   conditions, boundary and region quantities, probes, manifest). Phases a script marks

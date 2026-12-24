@@ -159,7 +159,7 @@ def plot(folder: Path) -> list[Path]:
         _save(figure, path, axes)
         written.append(path)
 
-    figure, axes = _axes("Linear solve time (KSPSolve), Omphys, 1 process", "s")
+    figure, axes = _axes("Linear solve time (setup included), Omphys, 1 process", "s")
     for (physics, color), solver in [
         (pc, s) for pc in zip(PHYSICS_ORDER, HUES, strict=False) for s in ("direct", "iterative")
     ]:
