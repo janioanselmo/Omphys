@@ -1401,11 +1401,6 @@ class FenicsxSolverBackend:
                         if runner:
                             runner.apply(at, shown, span.step.si_value, user_states(context))
 
-                    def measure(at: float, form: Any, flow_at: float, dt: float | None) -> None:
-                        assert history is not None
-                        with nullcontext() if elimination is None else elimination.ended():
-                            history.measure(at, form, flow_at, dt)
-
                     def last_step(form: Any, at: float) -> None:
                         nonlocal residual, flow_instant
                         residual, flow_instant = form, at
@@ -1448,7 +1443,7 @@ class FenicsxSolverBackend:
                             constraint,
                             window=window,
                             nearly_null=nearly_null,
-                            solved=None if history is None else measure,
+                            solved=None if history is None else history.measure,
                             elimination=elimination,
                         )
                         instant = step.span.end.si_value
