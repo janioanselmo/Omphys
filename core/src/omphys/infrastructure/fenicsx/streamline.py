@@ -39,19 +39,12 @@ The strong residual stays in the modules; ufl is imported inside the functions.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
-from omphys.infrastructure.fenicsx.quadrature import (
-    estimated_degree,
-    quotient_margin,
-    scaling_degree,
-    stand_ins,
-    with_quadrature,
-)
 
 SMALL_PECLET = 1e-2
 """Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
@@ -95,7 +88,7 @@ class StreamlineTest:
             Regions of the integral.
         """
         form = residual * self.expression * context.dx(regions)
-        return form if self.degree is None else with_quadrature(form, self.degree)
+        return form if self.degree is None else _with_quadrature(form, self.degree)
 
     def shared(self, context: FenicsxContext, form: Any) -> Any:
         """Give the shared degree to the volume terms of a form that have none yet.
@@ -114,12 +107,12 @@ class StreamlineTest:
 
         if self.degree is None:
             return form
-        known, scaling = stand_ins(context), scaling_degree(context)
+        stand_ins, scaling = _stand_ins(context), _scaling_degree(context)
         integrals = []
         for integral in form.integrals():
             metadata = integral.metadata()
             if integral.integral_type() == "cell" and "quadrature_degree" not in metadata:
-                own = estimated_degree(Form([integral]), known) + scaling
+                own = _estimated_degree(Form([integral]), stand_ins) + scaling
                 metadata = {**metadata, "quadrature_degree": max(own, self.degree)}
                 integral = integral.reconstruct(metadata=metadata)
             integrals.append(integral)
@@ -172,18 +165,85 @@ def streamline_test(
     along = ufl.dot(velocity, ufl.grad(v))
     if context.quadrature:
         return StreamlineTest(tau, along, None)
-    known = stand_ins(context)
+    stand_ins = _stand_ins(context)
     dx = context.dx()
-    smooth = max(estimated_degree(value, known) for value in data)
+    smooth = max(_estimated_degree(value, stand_ins) for value in data)
     rest = max(
-        estimated_degree(part * test * dx, known) + quotient_margin(part, v.ufl_function_space())
-        for part in residual
-        for test in (v, along)
+        _estimated_degree(part * test * dx, stand_ins) for part in residual for test in (v, along)
     )
-    degree = rest + (smooth + 2 if smooth else 0) + scaling_degree(context)
+    degree = rest + (smooth + 2 if smooth else 0) + _scaling_degree(context)
     return StreamlineTest(tau, along, degree)
 
 
 def _degree_of(v: Any) -> int:
     """Polynomial degree of the space of the test function ``v``."""
     return int(v.ufl_function_space().ufl_element().embedded_superdegree)
+
+
+def _stand_ins(context: FenicsxContext) -> dict[Any, Any]:
+    """Map the other physics' fields of too low a degree to coefficients of the model's.
+
+    Those are the P1 placeholders of a coupled group; a function already solved
+    has the degree of its own space and stays as it is.
+    """
+    import ufl
+    from basix.ufl import element
+    from ufl.algorithms import extract_coefficients
+
+    degrees = {
+        str(variable.name): setup.discretization.degree
+        for setup in context.model.physics
+        for variable in setup.interface.variables
+    }
+    stand_ins: dict[Any, Any] = {}
+    for name, field in context.fields.items():
+        degree = degrees.get(name, 0)
+        for coefficient in extract_coefficients(field):
+            space = coefficient.ufl_function_space()
+            if space.ufl_element().embedded_superdegree >= degree:
+                continue
+            domain = space.ufl_domain()
+            higher = element(
+                "Lagrange", domain.ufl_cell().cellname, degree, shape=coefficient.ufl_shape
+            )
+            stand_ins[coefficient] = ufl.Coefficient(ufl.FunctionSpace(domain, higher))
+    return stand_ins
+
+
+def _estimated_degree(expression: Any, stand_ins: Mapping[Any, Any]) -> int:
+    """UFL's estimate of the polynomial degree of an expression, or of a form's integrands."""
+    import ufl
+    from ufl.algorithms import expand_derivatives
+    from ufl.algorithms.estimate_degrees import estimate_total_polynomial_degree
+    from ufl.form import Form
+
+    if stand_ins:
+        expression = ufl.replace(expression, dict(stand_ins))
+    expanded = expand_derivatives(expression)
+    if isinstance(expanded, Form) and not expanded.integrals():
+        return 0  # a term that vanishes, e.g. a source of zero
+    return int(estimate_total_polynomial_degree(expanded))
+
+
+def _scaling_degree(context: FenicsxContext) -> int:
+    """Degree of the Jacobian determinant of the cells (0: straight simplices).
+
+    UFL adds it to its own estimates, not to a degree given in the measure.
+    """
+    import ufl
+    from ufl.algorithms.apply_geometry_lowering import apply_geometry_lowering
+
+    determinant = ufl.JacobianDeterminant(context.mesh.ufl_domain())
+    return _estimated_degree(apply_geometry_lowering(determinant), {})
+
+
+def _with_quadrature(form: Any, degree: int) -> Any:
+    """Return the form with a fixed quadrature degree on each of its integrals."""
+    from ufl.form import Form
+
+    return Form(
+        [
+            integral.reconstruct(metadata={**integral.metadata(), "quadrature_degree": degree})
+            for integral in form.integrals()
+        ]
+    )

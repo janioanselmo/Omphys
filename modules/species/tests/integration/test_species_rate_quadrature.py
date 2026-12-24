@@ -1,13 +1,13 @@
-"""Quadrature of a rate divided by the concentration, without SUPG (CLAUDE.md, rule 6).
+"""Quadrature of a stiff rate, without SUPG (CLAUDE.md, rule 6).
 
-UFL counts ``c / (K + c)`` as ``c^2`` and gives a quotient no margin. The core adds
-that of ``exp``, 2 degrees, to the terms divided by the unknown and to no other.
+UFL counts ``c / (K + c)`` as ``c^2`` (degree 6 with P2), too little for a stiff
+Michaelis-Menten rate on its own, but gives all the volume terms of a residual the
+largest degree among them. The source that balances the rate then raises it. This
+guards that: a degree fixed on some terms only would take the others out of the
+group, with an error 3.5 times larger here.
 
-- **Degrees** of the nonlinear terms, for a Michaelis-Menten rate and for one that
-  is polynomial.
-- **Accuracy** of a whole run: a stiff Michaelis-Menten rate, balanced by the
-  production of c = 5 sin(pi x) sin(pi y), has the error of a degree 20 rule. With
-  UFL's own degree the error is 2 to 3 times larger with P2.
+- **Accuracy** of a whole run: a stiff rate balanced by the production of
+  c = 5 sin(pi x) sin(pi y) has the error of a degree 20 rule.
 """
 
 from __future__ import annotations
@@ -18,11 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from omphys.infrastructure.fenicsx import FenicsxContext
-from omphys.infrastructure.fenicsx.quadrature import nonlinear_terms
-from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
-from omphys.interfaces.api import run, validate
-from omphys_species.infrastructure.fenicsx import SpeciesFenicsxFormulation
+from omphys.interfaces.api import run
 
 pytestmark = pytest.mark.integration
 
@@ -30,7 +26,6 @@ WriteModel = Callable[[str, str], Path]
 MICHAELIS = (
     "{type: michaelis_menten, maximum_rate: 1e4 mol/(m^3*s), michaelis_constant: 0.1 mol/m^3}"
 )
-SQUARE = "{type: power_law_reaction, rate_constant: 1 1/s, order: 2}"
 
 MODEL = """\
 schema_version: 1
@@ -61,40 +56,16 @@ probes: {PROBES}
 """
 
 
-def _model(rate: str, degree: str, n: int, production: str = "1[mol/m^3/s]") -> str:
+def _model(degree: str, n: int, production: str) -> str:
     grid = "center: {point: [0.5 m, 0.5 m]}"
     for i, j in ((i, j) for i in range(8) for j in range(8)):
         grid += f", p{i}{j}: {{point: [{(i + 0.5) / 8} m, {(j + 0.5) / 8} m]}}"
-    values = {"SIZE": str(1 / n), "DEGREE": degree, "RATE": rate}
+    values = {"SIZE": str(1 / n), "DEGREE": degree, "RATE": MICHAELIS}
     values |= {"PRODUCTION": production, "PROBES": grid}
     text = MODEL
     for key, value in values.items():
         text = text.replace(key, value)
     return text
-
-
-@pytest.mark.parametrize(
-    ("rate", "degree", "expected"),
-    [(MICHAELIS, 1, 3 + 2), (MICHAELIS, 2, 6 + 2), (SQUARE, 2, None)],
-)
-def test_only_a_quotient_by_the_field_raises_the_degree(
-    rate: str, degree: int, expected: int | None, write_model: WriteModel
-) -> None:
-    from dolfinx import fem
-
-    path = write_model("degrees", _model(rate, str(degree), 2))
-    report = validate(path)
-    assert report.model is not None and report.document is not None, report.problems
-    model = report.model
-    mesh = GmshPrimitiveMesher().mesh(model, report.document.geometry.source, path.parent)
-    setup = model.physics[0]
-    context = FenicsxContext(model, mesh, setup, model.studies[0].steps[0])
-    formulation = SpeciesFenicsxFormulation()
-    u = fem.Function(formulation.stationary(context, setup).space)
-    terms = nonlinear_terms(formulation, context, setup, u)
-    assert terms is not None
-    found = {i.metadata().get("quadrature_degree") for i in terms.form.integrals()}
-    assert found == {expected}
 
 
 def test_a_stiff_rate_has_the_error_of_a_fine_quadrature(
@@ -104,7 +75,7 @@ def test_a_stiff_rate_has_the_error_of_a_fine_quadrature(
     production = f"0.02[1/s]*pi^2*{shape} + 1e4[mol/m^3/s]*{shape}/(0.1[mol/m^3] + {shape})"
     errors = {}
     for name, degree in (("rule", "2"), ("fine", "2, quadrature_degree: 20")):
-        path = write_model(f"stiff_{name}", _model(MICHAELIS, degree, 12, production))
+        path = write_model(f"stiff_{name}", _model(degree, 12, production))
         report = run(path, path.parent / path.stem)
         assert report.ok and report.result is not None, [str(p) for p in report.problems]
         rows = probe_rows(path.parent / path.stem / "main_species_probes.csv")

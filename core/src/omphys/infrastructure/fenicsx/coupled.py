@@ -164,7 +164,6 @@ from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatisti
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
-from omphys.infrastructure.fenicsx.quadrature import nonlinear_terms
 from omphys.infrastructure.fenicsx.region_series import CouplingSeries, RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
@@ -341,7 +340,7 @@ class _Member:
         self.u = fem.Function(forms.space, name=forms.field_name)
         self.previous = fem.Function(forms.space)
         self.iterate = fem.Function(forms.space)
-        self.terms = nonlinear_terms(self.formulation, self.context, self.setup, self.u)
+        self.terms = self.formulation.nonlinear(self.context, self.setup, self.u)
         refuse_nonlocal(
             self.formulation, self.context, self.setup, self.u, "in a coupled group (ADR 0018)"
         )
