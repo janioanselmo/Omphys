@@ -26,7 +26,7 @@ FESTIM = HERE / "results_festim.json"
 OMPHYS = HERE / "results_omphys.json"
 OUTPUT = HERE / "comparison_open.md"
 MESHES = ("coarse", "middle", "fine")
-EXTRA = ("short_steps", "full_rate", "state_variable")
+EXTRA = ("short_steps", "full_rate", "state_variable", "state_full_rate")
 DIFFUSIVITY, SURFACE = 1.865510154659476e-08, 8.807247169203865e-3  # m^2/s, mol/m^3 (model.yaml)
 TRAPS, TRAPPING, DETRAPPING = 105.24828645653717, 1551318.9707168275, 91247312.54240178
 LENGTH = 1e-3  # m
@@ -93,7 +93,7 @@ def comparison(festim: dict[str, Any], omphys: dict[str, Any]) -> str:
             f"Omphys minus FESTIM on the same mesh and step, over the steady flow:\n\n"
             f"{tools.table(['Mesh', *header], codes)}"
         )
-    short, full, state = (omphys["runs"][name]["molar_flow"] for name in EXTRA)
+    short, full, state, state_full = (omphys["runs"][name]["molar_flow"] for name in EXTRA)
     saturation = tools.table(
         ["Rate", *(f"{t} s" for t in short)],
         [
@@ -105,7 +105,7 @@ def comparison(festim: dict[str, Any], omphys: dict[str, Any]) -> str:
             ],
         ],
     )
-    two = omphys["runs"]["trap_coarse"]["molar_flow"]
+    two, theirs = (d["runs"]["trap_coarse"]["molar_flow"] for d in (omphys, festim))
     variable = tools.table(
         ["Trapped hydrogen", *(f"{t} s" for t in two)],
         [
@@ -114,6 +114,11 @@ def comparison(festim: dict[str, Any], omphys: dict[str, Any]) -> str:
             [
                 "Difference over the steady flow",
                 *(f"{(state[t] - two[t]) / STEADY:+.1e}" for t in two),
+            ],
+            ["State variable, full rate (mol/(m² s))", *(f"{state_full[t]:.6e}" for t in two)],
+            [
+                "Full rate minus FESTIM (coarse) over the steady flow",
+                *(f"{(state_full[t] - theirs[t]) / STEADY:+.1e}" for t in two),
             ],
         ],
     )
@@ -138,7 +143,8 @@ Omphys, 99 cells, steps of 0.02 s (`short_steps` and `full_rate`):
 ## Trapped hydrogen as a state variable
 
 `state_variable`, 99 cells, steps of 0.5 s, against the two-species model on the same mesh and
-step (`trap_coarse`). See the README, "What this case found".
+step (`trap_coarse`), and `state_full_rate` with the rate FESTIM uses, k c_m (n - c_t) - p c_t.
+See the README, "What this case found".
 
 {variable}
 """
