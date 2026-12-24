@@ -120,23 +120,27 @@ state_variables:
     rate: "A*exp(-Ea/(R_gas*temperature))*(1 - cure)"
     initial: 0
     coupling: implicit          # solve the field and the state together in each step
-    coupling_tolerance: 1e-8    # optional: relative change at which a step stops
 ```
 
-Each step is then solved again, with the state the field's own solution gives (relaxed by
-Aitken's factor), until the state at the end of the step changes by less than
-`coupling_tolerance` times its size. The field and the state are then solved together at the
-end of the step, each by its own scheme: backward Euler order 1, Crank-Nicolson and
-quasi-static carriers order 2, with no lag. This does not make a fast *exchange* safe: when
-the field's equation gives what the state takes (binding, trapping), the two amounts differ
-and with backward Euler and a rate constant times step above about 1 the field stops
-changing. The run warns when the difference passes 5 % (see the
-warning in the [model file reference](../reference/model-file.md)). It costs 2 to 8 solves of the field per step instead of
-one (measured: 3 to 4 per step in the tests, up to 8 with a strong coupling at a large
-step); the run's `manifest.json` reports the count under `engine.notes`. Keep the default
-(`explicit`) when the state varies little over a step: there it is as accurate and
-cheaper. A looser `coupling_tolerance` (1e-6) saves solves when the tolerance of the rest
-of the model is no tighter.
+What it does depends on the physics that carries the variable:
+
+- **With a time derivative** (heat, a species, a transient `pde`): the variable takes the
+  time scheme of the step and is solved inside the field's equations, in one solve per step.
+  Use it for every fast *exchange*, where the field's equation gives what the state takes
+  (binding, trapping, a phase that stores): nothing is lost, however large the rate constant
+  times the step. With the default `explicit` the two amounts differ, and above about 1 the
+  field stops changing; the run warns when the difference passes 5 %. The variable's own
+  `scheme` is not used, so with backward Euler it is first order: where nothing is exchanged
+  and the state varies little over a step, `explicit` is more accurate.
+- **Quasi-static** (no time derivative): each step is solved again, with the state the
+  field's own solution gives, until the state at the end of the step changes by less than
+  `coupling_tolerance` (1e-8 by default) times its size. Second order; 3 to 4 solves per step
+  in the tests, up to 8 with a strong coupling at a large step (the count is in the
+  `engine.notes` of `manifest.json`). A looser tolerance (1e-6) saves solves when the
+  tolerance of the rest of the model is no tighter.
+
+Keep the default (`explicit`) when the state varies little over a step and exchanges nothing
+with the field: there it is as accurate and cheaper.
 
 ## What the run writes
 

@@ -1,0 +1,485 @@
+r"""User state variables solved with their carrier, eliminated at every point (ADR 0042).
+
+With ``coupling: implicit`` on a physics with a time derivative, a state variable
+:math:`y` is integrated by the carrier's own θ rule,
+
+.. math::
+
+    y^{n+1} = y^n + \Delta t\,[(1 - \theta) f^n + \theta f(u^{n+1}, y^{n+1})],
+
+so what a field's equation takes out through :math:`f` is what the variable gains, for
+any rate constant times step. The rule is solved for :math:`y^{n+1}` *inside* the forms:
+they read
+
+.. math::
+
+    y^*(t) = y^n + (t - t_n)\, s(u), \qquad s = \hat s + G^{-1} r, \qquad
+    r = (1 - \theta) f^n + \theta f(u, \hat y) - \hat s, \qquad
+    G = I - \Delta t\, \theta\, \partial f / \partial y,
+
+with :math:`\hat y = y^n + \Delta t\, \hat s` a frozen estimate and :math:`u` the unknown
+of Newton's method, all at the quadrature point. This is one Newton iteration of the
+rule from :math:`\hat y`:
+
+- a rate affine in the state variables is solved exactly from :math:`\hat y = y^n`, and
+  the forms need nothing else;
+- for any other, :math:`\hat y` is solved at the variable's degrees of freedom before every
+  residual evaluation (:meth:`StateElimination.settle`), so at the quadrature points the
+  error is the square of the interpolation's.
+
+Either way the derivative of :math:`y^*` with :math:`\hat y` frozen is that of the implicit
+function, so Newton's method has its exact tangent and no iteration between field
+and variable is left. Variables that read each other are one small system, whose
+matrix :math:`G` is factorised symbolically.
+
+**Stored values.** :math:`y^{n+1}` is kept at the degrees of freedom of the variable, by
+interpolation of the same expression. If :math:`f` is linear in the field and the variable
+has the field's degree, that is the function the forms read and the exchange is conserved
+to the solver's tolerance; otherwise to the interpolation's error, whose integral is
+followed and warned about like the explicit coupling's
+(:meth:`UserStateVariable.finish`).
+
+**Levels.** The march calls :meth:`StateElimination.begin` before and
+:meth:`StateElimination.finish` after each solve, half-steps and rejected attempts
+included; the solve starts from the recorded values, or from those of the last
+solve if it starts where that one ended. :meth:`UserStateVariable.advance` only takes
+the values of the accepted one. The forms keep the level of the last solve until the
+next, so its residual, and the flows taken from it, stay those of the step.
+
+ufl, dolfinx and numpy are imported inside the functions.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
+from omphys.infrastructure.fenicsx.user_state import (
+    NEWTON_ITERATIONS,
+    NEWTON_TOLERANCE,
+    UserStateVariable,
+    user_states,
+)
+
+
+class _PointSystem:
+    """The eliminated variables of one mesh, solved together at every point."""
+
+    def __init__(
+        self,
+        carriers: Sequence[tuple[FenicsxContext, Sequence[UserStateVariable]]],
+        neighbours: Sequence[FenicsxContext],
+        fields: Mapping[str, Any],
+    ) -> None:
+        """Write the end values as UFL expressions of ``fields`` (stand-ins of the solved ones)."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+        from ufl.algorithms import expand_derivatives, extract_coefficients
+        from ufl.constantvalue import Zero
+
+        self.variables = [v for _, variables in carriers for v in variables]
+        self.mesh = self.variables[0].context.mesh
+
+        def constant(value: float) -> Any:
+            return fem.Constant(self.mesh, default_scalar_type(value))
+
+        start = float(self.variables[0].context.time.value)
+        self.last = constant(start)
+        """Time of the start of the solve, :math:`t_n`, in s."""
+        for variable in self.variables:
+            variable.anchor = self.last
+        self.clock = constant(start)
+        """Time the rates are evaluated at, in s."""
+        self.step = constant(1.0)
+        """Length of the solve, in s."""
+        self.weight = constant(1.0)
+        """Weight θ of its end."""
+        spaces = [v.function.function_space for v in self.variables]
+        self.old = [fem.Function(space) for space in spaces]
+        """Rates at the start of the solve (read when θ < 1)."""
+        self.guess = [fem.Function(space) for space in spaces]
+        r"""The frozen estimates :math:`\hat y`."""
+        guesses = [ufl.variable(g) for g in self.guess]
+        values = {v.name: g for v, g in zip(self.variables, guesses, strict=True)}
+        self.rates: list[Any] = []
+        for context, variables in carriers:
+            seen = {**context.global_fields, **context.fields, **fields}
+            for neighbour in neighbours:  # those the forms read by a predictor
+                for other in user_states(neighbour):
+                    if not other.eliminated:
+                        seen[other.name] = other.predicted(self.clock)
+            seen.update(values)
+            scope = UflScope(context.coordinates, self.clock, seen)
+            for variable in variables:
+                try:
+                    rate = ufl.as_ufl(to_ufl(variable.spec.rate, scope))
+                except SimulationError as error:
+                    msg = f"state variable {variable.name}: rate: {error}"
+                    raise SimulationError(msg) from error
+                self.rates.append(_inside(variable, rate))
+        # G and the residual of the rule, both divided by the step
+        size = len(self.variables)
+        derivatives = [
+            [expand_derivatives(ufl.diff(rate, y)) for y in guesses] for rate in self.rates
+        ]
+        self.affine = not any(
+            g in extract_coefficients(d) for row in derivatives for d in row for g in self.guess
+        )
+        """Whether every rate is affine in the variables (then the estimates stay at the start)."""
+        matrix: list[list[Any]] = [
+            [
+                (1.0 if i == j else None)
+                if isinstance(d, Zero)
+                else (1.0 if i == j else 0.0) - self.step * self.weight * d
+                for j, d in enumerate(row)
+            ]
+            for i, row in enumerate(derivatives)
+        ]
+        slopes = [
+            0.0 if self.affine else (g - v.base) / self.step
+            for g, v in zip(self.guess, self.variables, strict=True)
+        ]
+        rows = [
+            (1.0 - self.weight) * old + self.weight * rate - slope
+            for old, rate, slope in zip(self.old, self.rates, slopes, strict=True)
+        ]
+        solution = _solve_symbolic(matrix, rows)
+        self.slopes = [slopes[i] + solution[i] for i in range(size)]
+        self.kept = [fem.Function(space) for space in spaces]
+        """The values stored at the end of a solve, to be compared with what the forms read."""
+        self._rates: list[Any] = []
+        self._ends: list[Any] = []
+        self._defects: list[Any] = []
+
+    def value(self, index: int, time: Any) -> Any:
+        """UFL of variable ``index`` at the forms' time ``time`` (see the module)."""
+        return self.variables[index].base + (time - self.last) * self.slopes[index]
+
+    def compile(self, replace: Any) -> None:
+        """Compile the rates and end values, for the solved fields' own functions."""
+        import ufl
+        from dolfinx import default_scalar_type, fem
+        from ufl.algorithms import expand_derivatives
+
+        # A value folded to a constant has no mesh: adding 0*x gives it one.
+        zero = fem.Constant(self.mesh, default_scalar_type(0.0))
+        nothing = zero * ufl.SpatialCoordinate(self.mesh)[0]
+
+        def compiled(value: Any, variable: UserStateVariable) -> Any:
+            points = variable.function.function_space.element.interpolation_points
+            return fem.Expression(expand_derivatives(replace(value) + nothing), points)
+
+        pairs = list(zip(self.variables, self.rates, self.slopes, strict=True))
+        self._rates = [compiled(rate, v) for v, rate, _ in pairs]
+        self._ends = [compiled(v.base + self.step * slope, v) for v, _, slope in pairs]
+        self._defects = []
+        for (v, _, slope), kept in zip(pairs, self.kept, strict=True):
+            if not v.exchanges:
+                self._defects.append(None)
+                continue
+            dx = v.context.dx(v.regions)
+            read = replace(v.base + self.step * slope)
+            self._defects.append((v.context.form((kept - read) * dx), v.context.form(kept * dx)))
+
+    def _evaluate(self, pieces: Sequence[Any]) -> list[Any]:
+        return [v.sample(piece) for v, piece in zip(self.variables, pieces, strict=True)]
+
+    def begin(self, new: float, dt: float, theta: float) -> None:
+        """Set the level a solve to ``new`` (s) starts from, the fields holding its values."""
+        old = new - dt
+        for variable, guess in zip(self.variables, self.guess, strict=True):
+            variable.rebase(old, dt)
+            guess.x.array[:] = variable.base.x.array
+        self.last.value = old
+        if theta != 1.0:  # the rates at the start, as the forms' old level reads them
+            self.clock.value = old
+            for variable, function, values in zip(
+                self.variables, self.old, self._evaluate(self._rates), strict=True
+            ):
+                function.x.array[variable.dofs] = values
+        self.clock.value = new
+        self.step.value = new - old
+        self.weight.value = theta
+
+    def settle(self) -> bool:
+        """Solve the rule at the degrees of freedom for the fields' present values (collective).
+
+        Return whether it converged on every process; the estimates are then its solution.
+        """
+        import numpy as np
+        from mpi4py import MPI
+
+        for fresh in (False, True):  # again from the start of the step if the last one is lost
+            for variable, guess in zip(self.variables, self.guess, strict=True):
+                if fresh:
+                    guess.x.array[:] = variable.base.x.array
+            for _ in range(1 if self.affine else NEWTON_ITERATIONS):
+                found = self._evaluate(self._ends)
+                done = True
+                for variable, guess, values in zip(self.variables, self.guess, found, strict=True):
+                    before = guess.x.array[variable.dofs]
+                    size = np.maximum(np.abs(values), np.abs(variable.base.x.array[variable.dofs]))
+                    floor = 1e-2 * float(np.max(size, initial=0.0))
+                    limit = NEWTON_TOLERANCE * np.maximum(size, floor)
+                    done = done and bool(np.all(np.abs(values - before) <= limit))
+                    guess.x.array[variable.dofs] = values
+                if self.mesh.comm.allreduce(done or self.affine, op=MPI.LAND):
+                    return True
+        return False
+
+    def finish(self, new: float) -> None:
+        """Keep the values at the end of a solve, ``new`` (s), at the degrees of freedom."""
+        if self.affine:
+            values = self._evaluate(self._ends)
+        else:
+            if not self.settle():
+                names = ", ".join(v.name for v in self.variables)
+                msg = (
+                    f"state variables {names}: the implicit coupling did not converge at a "
+                    f"point in {NEWTON_ITERATIONS} Newton iterations at t = {new:g} s; try a "
+                    "smaller time step"
+                )
+                raise SimulationError(msg)
+            values = [
+                g.x.array[v.dofs].copy() for v, g in zip(self.variables, self.guess, strict=True)
+            ]
+        for index, (variable, array) in enumerate(zip(self.variables, values, strict=True)):
+            defect, size = self._defect(index, array)
+            variable.ended = (new, array, variable.base_defect + defect)
+            variable.largest = max(variable.largest, size)
+
+    def _defect(self, index: int, values: Any) -> tuple[float, float]:
+        """Integrals of what is stored minus what the forms read in a solve, and of the first."""
+        import numpy as np
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        if self._defects[index] is None:
+            return 0.0, 0.0
+        self.kept[index].x.array[self.variables[index].dofs] = values
+        local = np.array([fem.assemble_scalar(form) for form in self._defects[index]])
+        found = np.empty_like(local)
+        self.mesh.comm.Allreduce(local, found, op=MPI.SUM)
+        return float(found[0]), abs(float(found[1]))
+
+
+class StateElimination:
+    """The state variables of one solve that are eliminated inside its forms (see the module).
+
+    Built by :func:`eliminate_states` on stand-ins of the solved fields, before the
+    forms; :meth:`bind` gives it the fields once they exist.
+
+    Parameters
+    ----------
+    carriers : sequence of (FenicsxContext, sequence of UserStateVariable)
+        Each carrier's context with its eliminated variables.
+    stand_ins : mapping of str to Any
+        By name, a function that stands for each field solved here.
+    contexts : sequence of FenicsxContext
+        Every physics solved here: the rates also read their other state variables.
+    """
+
+    def __init__(
+        self,
+        carriers: Sequence[tuple[FenicsxContext, Sequence[UserStateVariable]]],
+        stand_ins: Mapping[str, Any],
+        contexts: Sequence[FenicsxContext] = (),
+    ) -> None:
+        """Write the variables' values into the contexts' :attr:`FenicsxContext.state_fields`."""
+        self.carriers = list(carriers)
+        self.contexts = list(contexts) or [c for c, _ in self.carriers]
+        self.stand_ins = dict(stand_ins)
+        self.mapping: dict[Any, Any] = {}
+        """Each stand-in's field, filled by :meth:`bind`."""
+        self.systems: list[_PointSystem] = []
+        meshes: list[Any] = []
+        for context, _ in self.carriers:
+            if not any(context.mesh is mesh for mesh in meshes):
+                meshes.append(context.mesh)
+        for mesh in meshes:
+            here = [(c, v) for c, v in self.carriers if c.mesh is mesh]
+            self.systems.append(
+                _PointSystem(here, [c for c in contexts if c.mesh is mesh], self.stand_ins)
+            )
+        self.values: dict[str, Any] = {}
+        """UFL of each variable at the forms' time, on the stand-ins."""
+        for system in self.systems:
+            for index, variable in enumerate(system.variables):
+                self.values[variable.name] = system.value(index, variable.context.time)
+        self.show(on_stand_ins=True)
+
+    @property
+    def affine(self) -> bool:
+        """Whether the forms need no estimate of the variables (:meth:`settle` does nothing)."""
+        return all(system.affine for system in self.systems)
+
+    def show(self, *, on_stand_ins: bool) -> None:
+        """Let the contexts read the variables as functions of the stand-ins, or of the fields.
+
+        The storage form needs the stand-ins until its old level is written: a capacity that
+        reads the variable takes its new value at both levels.
+        """
+        for context, variables in self.carriers:
+            for v in variables:
+                value = self.values[v.name]
+                context.state_fields[v.name] = value if on_stand_ins else self.replace(value)
+
+    def show_stored(self) -> None:
+        """Let every context read the stored values from now on: the forms are written.
+
+        What is evaluated after a step (region integrals, fluxes) then reads the values of the
+        instant, also when a time window's steps are written later (ADR 0053).
+        """
+        for context in self.contexts:
+            for system in self.systems:
+                for variable in system.variables:
+                    if variable.name in context.state_fields:
+                        context.state_fields[variable.name] = variable.function
+
+    def bind(self, fields: Mapping[str, Any]) -> None:
+        """Give the solved fields by name: what each stand-in stands for."""
+        self.mapping = {self.stand_ins[name]: field for name, field in fields.items()}
+        for system in self.systems:
+            system.compile(self.replace)
+        self.show(on_stand_ins=False)
+
+    def replace(self, form: Any) -> Any:
+        """Return a form or expression with the fields in place of their stand-ins."""
+        import ufl
+
+        return ufl.replace(form, self.mapping) if self.reads(form) else form
+
+    def reads(self, form: Any) -> bool:
+        """Whether a form or expression reads a stand-in or, bound, the end of a variable."""
+        from ufl.algorithms import extract_coefficients
+
+        if form is None or isinstance(form, (int, float)):
+            return False
+        found = extract_coefficients(form)
+        bases = [v.base for system in self.systems for v in system.variables]
+        return any(c in found for c in (*self.stand_ins.values(), *bases))
+
+    def begin(self, new: float, dt: float, theta: float) -> None:
+        """Start a solve to ``new`` (s) of length ``dt`` (s), the fields holding its start."""
+        for system in self.systems:
+            system.begin(new, dt, theta)
+
+    def settle(self, _: Any = None) -> None:
+        """Update the estimates for the fields' present values, before a residual evaluation.
+
+        A point that does not converge at an iterate of Newton's method is left to the
+        next one; :meth:`finish` raises if it stays so.
+        """
+        for system in self.systems:
+            if not system.affine:
+                system.settle()
+
+    def finish(self, new: float) -> None:
+        """Keep the variables' values at the end of a solve, ``new`` (s).
+
+        Raises
+        ------
+        SimulationError
+            If the rule is not solved at some point.
+        """
+        for system in self.systems:
+            system.finish(new)
+
+    def notes(self, span: tuple[float, float]) -> list[str]:
+        """Lines for the run manifest: the variables, and those whose ``scheme`` is not used."""
+        variables = [v for system in self.systems for v in system.variables]
+        names = ", ".join(sorted(v.name for v in variables))
+        found = [
+            f"implicit coupling of the state variables {names} from {span[0]:g} s to "
+            f"{span[1]:g} s: solved with the field at every point by the time scheme of the "
+            "step (ADR 0042)"
+        ]
+        found.extend(
+            f"state variable {v.name}: scheme: {v.spec.scheme.value} is not used; with "
+            "coupling: implicit on a physics with a time derivative the variable takes the "
+            "time scheme of the step (ADR 0042)"
+            for v in variables
+            if v.spec.scheme is not None
+        )
+        return found
+
+
+def eliminate_states(
+    contexts: Sequence[FenicsxContext], fields: Callable[[], Mapping[str, Any]]
+) -> StateElimination | None:
+    """Eliminate the variables of some contexts that ask for it; ``None`` if none does.
+
+    Called after :func:`~omphys.infrastructure.fenicsx.user_state.prepare_user_states` and
+    once the contexts know the other fields they read, before the forms.
+
+    Parameters
+    ----------
+    contexts : sequence of FenicsxContext
+        The contexts of the physics solved together.
+    fields : callable
+        Returns a stand-in for the field of every one of them, by name (see
+        :func:`stand_in`): not a function used elsewhere in the forms. Called if needed.
+    """
+    carriers = [(c, [v for v in user_states(c) if v.eliminated]) for c in contexts]
+    carriers = [(c, variables) for c, variables in carriers if variables]
+    return StateElimination(carriers, fields(), contexts) if carriers else None
+
+
+def stand_in(mesh: Any, vector: bool) -> Any:
+    """Return a function standing for a solved field until its space exists.
+
+    Continuous P1, not a cell-wise constant: UFL simplifies the gradient of a cell-wise
+    constant to zero when the form is written, so an expression reading the gradient would
+    lose it before the stand-in is replaced (ADR 0026, PR 7).
+    """
+    from dolfinx import fem
+
+    if vector:
+        return fem.Function(fem.functionspace(mesh, ("Lagrange", 1, (mesh.geometry.dim,))))
+    return fem.Function(fem.functionspace(mesh, ("Lagrange", 1)))
+
+
+def _inside(variable: UserStateVariable, rate: Any) -> Any:
+    """Return ``rate`` on the variable's regions and zero elsewhere."""
+    import ufl
+    from dolfinx import fem
+
+    context = variable.context
+    if set(map(str, variable.regions)) >= set(map(str, context.regions())):
+        return rate
+    indicator = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
+    indicator.x.array[variable.cells] = 1.0
+    indicator.x.scatter_forward()
+    return ufl.conditional(ufl.gt(indicator, 0.5), rate, 0.0)
+
+
+def _solve_symbolic(matrix: Sequence[Sequence[Any]], rows: Sequence[Any]) -> list[Any]:
+    """Solve a small system of UFL scalars by elimination; ``None`` is a structural zero.
+
+    Without pivoting: the matrix is the identity minus the step times the rates' derivatives,
+    so a pivot vanishes only for a growth rate of the order of the inverse of the step, which
+    the step does not resolve.
+    """
+    size = len(rows)
+    a = [list(row) for row in matrix]
+    b = list(rows)
+    for k in range(size):
+        for i in range(k + 1, size):
+            if a[i][k] is None:
+                continue
+            factor = a[i][k] / a[k][k]
+            for j in range(k + 1, size):
+                if a[k][j] is not None:
+                    a[i][j] = (0.0 if a[i][j] is None else a[i][j]) - factor * a[k][j]
+            b[i] = b[i] - factor * b[k]
+    x: list[Any] = [None] * size
+    for i in reversed(range(size)):
+        value = b[i]
+        for j in range(i + 1, size):
+            if a[i][j] is not None:
+                value = value - a[i][j] * x[j]
+        x[i] = value / a[i][i]
+    return x

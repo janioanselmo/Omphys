@@ -91,6 +91,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     restore,
     snapshot,
 )
+from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 from omphys.infrastructure.fenicsx.user_state import ImplicitStates
 
 if TYPE_CHECKING:
@@ -391,6 +392,9 @@ class NewtonThetaStepper:
         The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace`
         (ADR 0052): ``unknown`` then lives on its space, the forms' test functions
         on the formulation's, and Newton's method solves the constrained system.
+    elimination : StateElimination, optional
+        The state variables eliminated inside the forms (ADR 0042). A stored quantity
+        that reads one takes its new value at both time levels.
     """
 
     def __init__(
@@ -410,6 +414,7 @@ class NewtonThetaStepper:
         entity_maps: Sequence[Any] = (),
         constraint: Any = None,
         nearly_null: NearNullspace | None = None,
+        elimination: StateElimination | None = None,
     ) -> None:
         """Build the residual of one step and the Newton solver."""
         import ufl
@@ -488,7 +493,7 @@ class NewtonThetaStepper:
                         at_old = {**old, u: old_u, **dict(self.coefficients)}
                         old_part = old_part + ufl.replace(terms[i], at_old)
                 row = change + weight * new_part + (1 - weight) * old_part
-            residual.append(row)
+            residual.append(row if elimination is None else elimination.replace(row))
         self.residual = system.unwrap(residual)
         """UFL residual of the last step at its solution (see :class:`ThetaStepper`)."""
         self._update_nonlocal = combined_update(self.nonlocal_terms)
@@ -512,6 +517,7 @@ class NewtonThetaStepper:
             jacobians=[scaled(j, theta_now) for j in jacobians] if exact else (),
             preconditioner=nearly_null,
             constraint=constraint,
+            pointwise=None if elimination is None or elimination.affine else elimination.settle,
         )
         self._bcs = system.bcs_by_block()
         self.guess: Any = None
@@ -614,6 +620,7 @@ def integrate(
     constraint: Any = None,
     window: WindowMarch | None = None,
     nearly_null: NearNullspace | None = None,
+    elimination: StateElimination | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -691,6 +698,9 @@ def integrate(
         The co-simulation of the step (ADR 0053), already started: the steps end at
         its time windows too, a window may be solved again from its start, and
         ``write`` sees only accepted ones.
+    elimination : StateElimination, optional
+        User state variables solved with the field by the step's scheme (ADR 0042), bound to
+        ``unknown`` (required with it). If the forms read them, Newton's method is used.
 
     Returns
     -------
@@ -738,7 +748,8 @@ def integrate(
     theta = 1.0 if quasi_static else THETA[step.scheme]
     update = context.update if context.time_dependent_conditions else None
     stepper: ThetaStepper | NewtonThetaStepper
-    if nonlinear is None and storage is None:
+    reads = elimination is not None and elimination.reads(forms.L)
+    if nonlinear is None and storage is None and not reads:
         keep = 1 if step.adaptive is None else 2
         stepper = ThetaStepper(
             forms,
@@ -774,11 +785,14 @@ def integrate(
             context.entity_maps,
             constraint,
             nearly_null=nearly_null,
+            elimination=elimination,
         )
     startup = STARTUP_STEPS if theta != 1 else 0
-    marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps = stepper
+    marcher: ThetaStepper | NewtonThetaStepper | _CoupledSteps | _EliminatedSteps = stepper
     if states:
         marcher = _CoupledSteps(stepper, state, states)
+    if elimination is not None:  # never with ``states``, which a quasi-static physics has
+        marcher = _EliminatedSteps(stepper, state, unknown, elimination, theta)
     with stepper, window or nullcontext():
         if quasi_static:  # the first state solves the problem at the start of the span too
             marcher.advance(times[0], QUASI_STATIC_STEP)
@@ -891,6 +905,43 @@ class _CoupledSteps:
         return self.state
 
 
+class _EliminatedSteps:
+    """A stepper whose forms solve the eliminated user state variables with the field.
+
+    :meth:`advance` gives them the level the solve starts from and keeps what it ends with
+    (:class:`~omphys.infrastructure.fenicsx.state_elimination.StateElimination`). Everything
+    else is the wrapped stepper's.
+    """
+
+    def __init__(
+        self,
+        stepper: ThetaStepper | NewtonThetaStepper,
+        state: Any,
+        unknown: Any,
+        elimination: StateElimination,
+        theta: float,
+    ) -> None:
+        """Wrap ``stepper``; the variables read the field from ``unknown``."""
+        self.stepper = stepper
+        self.state = state
+        self.unknown = unknown
+        self.elimination = elimination
+        self.default = theta
+
+    def __getattr__(self, name: str) -> Any:
+        """Read the wrapped stepper's attributes (``newton``, ``residual``, ...)."""
+        return getattr(self.stepper, name)
+
+    def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
+        """Solve the step to ``new_time`` (s) together with the variables (see the class)."""
+        copy_field(self.unknown, self.state)
+        self.elimination.begin(new_time, dt, self.default if theta is None else theta)
+        self.stepper.advance(new_time, dt, theta)
+        copy_field(self.unknown, self.state)
+        self.elimination.finish(new_time)
+        return self.state
+
+
 def last_rate(
     stepper: ThetaStepper | NewtonThetaStepper | _CoupledSteps, state: Any, rate: Any
 ) -> None:
@@ -917,7 +968,7 @@ def _zero_mass(space: Any) -> Any:
 
 
 def _march_adaptive(
-    stepper: ThetaStepper | NewtonThetaStepper | _CoupledSteps,
+    stepper: ThetaStepper | NewtonThetaStepper | _CoupledSteps | _EliminatedSteps,
     step: Transient,
     state: Any,
     theta: float,

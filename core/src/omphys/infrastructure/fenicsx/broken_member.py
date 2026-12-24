@@ -35,12 +35,13 @@ from omphys.infrastructure.fenicsx.blocks import (
     split_blocks,
 )
 from omphys.infrastructure.fenicsx.context import LinearForms
-from omphys.infrastructure.fenicsx.coupled import _Member
+from omphys.infrastructure.fenicsx.coupled import _Member, _pointwise
 from omphys.infrastructure.fenicsx.coupling import RolePart
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput
 from omphys.infrastructure.fenicsx.state import state_variables_of
+from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 
 
 class BrokenMember(_Member):
@@ -187,8 +188,13 @@ class BrokenMember(_Member):
         old_time: Any,
         theta: Any,
         options: Mapping[str, Any],
+        elimination: StateElimination | None = None,
     ) -> None:
-        """Build the residual of every group (as :meth:`_Member.compile`) and the block solver."""
+        """Build the residual of every group (as :meth:`_Member.compile`) and the block solver.
+
+        The member carries no state variable, but its forms may read one that is eliminated
+        in another physics of the cluster (``elimination``, ADR 0042).
+        """
         import ufl
 
         before = dict(zip(self.solutions, self.old_solutions, strict=True))
@@ -211,6 +217,8 @@ class BrokenMember(_Member):
                 rows.append(change + spatial)
             else:
                 rows.append(change + theta * spatial + (1 - theta) * ufl.replace(spatial, levels))
+        if elimination is not None:
+            rows = [elimination.replace(row) for row in rows]
         self.residual = rows
         assert self.forms is not None
         self.newton = NewtonSolver(
@@ -222,6 +230,7 @@ class BrokenMember(_Member):
             self.context.entity_maps,
             [group.dx() for group in self.broken.contexts],
             self.context.mesh,
+            pointwise=_pointwise(elimination),
         )
         self._diff = None
         self._size = None

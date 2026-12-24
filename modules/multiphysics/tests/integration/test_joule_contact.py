@@ -13,6 +13,7 @@ half of it on each side.
 - Transient, insulated: the stored heat is the electric energy, ``U J t``.
 - Conductors under an insulation without current (the electric physics on part of the
   regions): the balance holds, in 2D.
+- A state variable solved with the temperature (ADR 0042) that the broken potential reads.
 - Refused with a message: the monolithic strategy.
 
 Each check holds under ``mpirun -n 2``.
@@ -241,6 +242,58 @@ def test_insulated_bars_store_the_electric_energy(
     entries = report.manifest["region_quantities"]
     totals = {e["time"]: e["value"] for e in entries if e["name"] == "stored" and not e["region"]}
     assert totals[max(totals)] == pytest.approx(U * j * 10.0, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("rate", "allowed"),
+    [("5[1/s]*(RISE - y1)", 1e-9), ("5[1/s]*(RISE - y1 - y1^2)", 1e-4)],
+    ids=["affine", "quadratic"],
+)
+def test_the_broken_potential_reads_an_implicit_state_variable(
+    rate: str, allowed: float, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """One stiff step: heat and variable together store ``U J dt``, with J at the new y.
+
+    The variable takes heat (500 kJ/m^3 per unit) and raises the conductivity of the first
+    bar; it is eliminated in the heat equation and read by the potential's sub-meshes. The
+    affine balance holds to the tolerance of the group (1e-11), the other to the
+    interpolation's error.
+    """
+    rate = rate.replace("RISE", "(temperature - 300[K])/1[K]")
+    text = _bars(thermal="").replace(
+        "      - {type: temperature, boundaries: [terminal, earth], temperature: 300 K}\n",
+        "      []\n",
+    )
+    text = text.replace(
+        "couplings:\n",
+        "    sources:\n      - type: heat_source\n        regions: [first, second]\n"
+        f'        power_density: {{expression: "-500000[J/m^3]*({rate})"}}\n'
+        "    initial: {temperature: 300 K}\n"
+        "state_variables:\n"
+        f'  y1: {{physics: heat, rate: "{rate}", initial: 0, coupling: implicit}}\n'
+        "couplings:\n",
+    )
+    text = text.replace(
+        "electrical_conductivity: 5000 S/m",
+        'electrical_conductivity: {expression: "5000[S/m]*(1 + 20*y1)"}',
+    )
+    text = text.replace(
+        "{type: stationary}",
+        "{type: transient, scheme: backward_euler, span: {end: 10 s, step: 10 s}, "
+        "coupling: {tolerance: 1e-11, max_iterations: 60}}",
+    )
+    text += (
+        "output:\n  region_integrals:\n    stored:\n"
+        '      expression: "500000[J/m^3]*((temperature - 300[K])/1[K] + y1)"\n'
+    )
+    report, _ = _run("reads_state", text, write_model, shared_dir)
+    entries = report.manifest["region_quantities"]
+    totals = {e["time"]: e["value"] for e in entries if e["name"] == "stored" and not e["region"]}
+    power = -U * _outer(report, "current")["terminal"]
+    cold = U * U / (L_1 / S_1 + R_C + L_2 / S_2)
+    print(f"broken reads y: power {power} (at y = 0 {cold}), stored {totals[max(totals)] / 10}")
+    assert power > 1.02 * cold  # the new y counts
+    assert totals[max(totals)] == pytest.approx(power * 10.0, rel=allowed)
 
 
 # ----------------------------------------------------------------------------- 2D
