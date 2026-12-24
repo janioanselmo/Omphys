@@ -70,8 +70,15 @@ def test_a_reaction_and_a_velocity(
 
 def test_every_physics_that_takes_it_has_a_case_here() -> None:
     """Refused unless verified: the flag and the cases go together."""
+    from omphys.domain.physics import ConfigurablePhysics
     from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
 
     catalog = EntryPointPhysicsCatalog()
-    flagged = {name for name in catalog.names() if catalog.get(name).adaptive_mesh}
-    assert flagged <= {of.type for of in PHYSICS.values()}
+    found = {name: catalog.get(name) for name in catalog.names()}
+    # a physics configured by the model has no flag before its configuration: it needs a case
+    flagged = {
+        name
+        for name, physics in found.items()
+        if isinstance(physics, ConfigurablePhysics) or physics.adaptive_mesh
+    }
+    assert flagged == {of.type for of in PHYSICS.values()}
