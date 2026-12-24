@@ -27,7 +27,8 @@
   their own ``J_y = sigma_i U / H`` up to the interface (the jump of the tangential
   current, which a continuous field would smear); in the MMS, L2 rates p (P1 1, P2 2).
 - Refused with a message, for now: a transient step with a contact (quasi-static
-  physics) and a ``joule_heating`` coupling with a contact.
+  physics). The contact's heat in ``joule_heating`` is in ``test_joule_contact.py``
+  (multiphysics).
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -562,25 +563,3 @@ def test_busbar_joint_example_matches_resistances_in_series(shared_dir: Path) ->
         },
         rel=1e-9,
     )
-
-
-def test_joule_heating_with_a_contact_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path
-) -> None:
-    text = WALL.format(name="econtact_joule", between="first, second", degree=1, contact=CONTACT)
-    text = text.replace(
-        "electrical_conductivity: 5000 S/m",
-        "electrical_conductivity: 5000 S/m, thermal_conductivity: 10 W/(m*K)",
-    ).replace(
-        "electrical_conductivity: 1000 S/m",
-        "electrical_conductivity: 1000 S/m, thermal_conductivity: 10 W/(m*K)",
-    )
-    heat = (
-        "  heat:\n    type: heat_transfer\n    boundary_conditions:\n"
-        "      - {type: temperature, boundaries: [terminal, earth], temperature: 300 K}\n"
-        "couplings:\n  joule: {type: joule_heating, physics: {electric: electric, heat: heat}}\n"
-    )
-    text = text.replace("studies:", heat + "studies:")
-    report = run(write_model("econtact_joule", text), shared_dir / "joule_out")
-    assert not report.ok
-    assert "cannot be coupled to other physics yet" in " ".join(str(p) for p in report.problems)

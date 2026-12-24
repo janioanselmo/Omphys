@@ -184,10 +184,10 @@ is reported as `contact_power` (W in 3D and axisymmetric models, W/m in plane 2D
 W/m² in 1D).
 
 **Not yet.** A contact in a transient step (the quasi-static solve at each instant
-does not take the block system yet) and in a coupled group: with `joule_heating`
-the contact's $P_c$ would be a surface heat source of the heat physics on the same
-interface (ADR 0018), which needs the coupled path to take a broken field. Both
-are refused with a message.
+does not take the block system yet), unless the physics is coupled to others, and in
+a monolithic group. Both are refused with a message. With `joule_heating`, $P_c$ is a
+heat source of the heat physics on the same interface
+([Joule heating](multiphysics.md#joule-heating)).
 
 ## Time: quasi-static
 

@@ -1,0 +1,340 @@
+r"""A physics with contact interfaces inside a coupled group (ADR 0018, ADR 0020).
+
+A condition of kind ``CONTACT`` (a thermal or electrical contact resistance) breaks
+the field of its physics: one function per continuity group, on sub-meshes, solved as
+one block system (:mod:`~omphys.infrastructure.fenicsx.blocks`). In a cluster
+(:mod:`~omphys.infrastructure.fenicsx.coupled`) the member's field :attr:`u` is that
+broken field on the whole mesh, in discontinuous Lagrange elements: what the other
+physics and the coupling terms read (cell by cell, or as ``u('+')`` and ``u('-')`` on
+an interface) and what relaxation, acceleration and the adaptive steps combine. It is
+the state of the member; the groups' functions, the unknowns of its Newton's method,
+are its restrictions, taken before each solve and gathered after it. Both transfers are
+exact: on the cells of a group the broken field is continuous, of the same degree.
+
+A coupling that writes into the member is asked for its terms once per group, with the
+:class:`~omphys.infrastructure.fenicsx.blocks.GroupContext` of that group (whose
+``dx`` covers the group only) and its test function; each term goes to that group's row.
+Such a physics is solved segregated from the others, not in a monolithic block.
+dolfinx and ufl are imported inside the methods.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.study import Transient
+from omphys.infrastructure.fenicsx.blocks import (
+    BrokenField,
+    add_forms,
+    bcs_by_block,
+    block_action,
+    contact_interfaces,
+    split_blocks,
+)
+from omphys.infrastructure.fenicsx.context import LinearForms
+from omphys.infrastructure.fenicsx.coupled import _Member
+from omphys.infrastructure.fenicsx.coupling import RolePart
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
+from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
+from omphys.infrastructure.fenicsx.output import BrokenFieldOutput
+from omphys.infrastructure.fenicsx.state import state_variables_of
+
+
+class BrokenMember(_Member):
+    """One physics of a cluster whose field jumps across contact interfaces.
+
+    The rows of its residual are its continuity groups' (:attr:`broken`); see the
+    module docstring.
+    """
+
+    def build(self) -> None:
+        """Build the forms of every group and of the contact, on the others' placeholders.
+
+        Raises
+        ------
+        SimulationError
+            For a formulation without ``contact``, a vector field, inertia, state
+            variables, or a contact interface that separates nothing.
+        """
+        import numpy as np
+        import ufl
+        from dolfinx import fem
+
+        contact = getattr(self.formulation, "contact", None)
+        if contact is None:
+            msg = (
+                "its FEniCSx formulation does not support conditions that break the field "
+                "on an interface"
+            )
+            raise SimulationError(msg)
+        if self.context.model.state_variables_of(self.label):
+            msg = (
+                "state variables (ADR 0042) are not available on a field broken on contact "
+                "interfaces yet"
+            )
+            raise SimulationError(msg)
+        context = self.context
+        self.broken = BrokenField(context, contact_interfaces(self.setup))
+        groups = self.broken.contexts
+        self._share_fields()
+        parts = [self.formulation.stationary(group, self.setup) for group in groups]
+        name = parts[0].field_name
+        if self.dynamic or parts[0].space.dofmap.index_map_bs != 1:
+            msg = (
+                "a vector field with a condition that breaks it on an interface is not "
+                "solved yet (ADR 0020)"
+            )
+            raise SimulationError(msg)
+        self.spaces = [part.space for part in parts]
+        self.solutions = [fem.Function(space, name=name) for space in self.spaces]
+        self.old_solutions = [fem.Function(space) for space in self.spaces]
+        self.tests = [ufl.TestFunction(space) for space in self.spaces]
+        self.loads = [part.L for part in parts]
+        self.bcs = bcs_by_block(self.spaces, [bc for part in parts for bc in part.bcs])
+        self.row_terms: list[Any] = []
+        for group, u in zip(groups, self.solutions, strict=True):
+            terms = self.formulation.nonlinear(group, self.setup, u)
+            self.row_terms.append(None if terms is None else terms.form)
+            if terms is not None:
+                self.guess = max(self.guess, terms.guess)
+            refuse_nonlocal(self.formulation, group, self.setup, u, "with a contact interface")
+            if isinstance(self.step, Transient) and state_variables_of(
+                self.formulation, group, self.setup, u
+            ):
+                msg = "state variables are not available with a field broken on an interface"
+                raise SimulationError(msg)
+        by_region = {
+            region: space
+            for group, space in zip(groups, self.spaces, strict=True)
+            for region in group.regions()
+        }
+        coupling = contact(context, self.setup, by_region)
+        trials = [ufl.TrialFunction(space) for space in self.spaces]
+        coupled = split_blocks(coupling, trials, self.tests)
+        size = range(len(parts))
+        self.matrix = [
+            [add_forms(parts[i].a if i == j else None, coupled[i][j]) for j in size] for i in size
+        ]
+        self.row_storage: list[Any] = [None for _ in size]
+        self.row_mass: list[Any] = [None for _ in size]
+        if not self.quasi_static:
+            storage_of = getattr(self.formulation, "storage", None)
+            for i, (group, u) in enumerate(zip(groups, self.solutions, strict=True)):
+                if storage_of is not None:
+                    self.row_storage[i] = storage_of(group, self.setup, u)
+                if self.row_storage[i] is None:
+                    self.row_mass[i] = self.formulation.mass(group, self.setup, self.spaces[i])
+            self.storage = next((s for s in self.row_storage if s is not None), None)
+        self.row_couplings: list[list[Any]] = [[] for _ in size]
+        self.cells = [
+            (np.arange(len(parents), dtype=np.int32), parents)
+            for parents in self.broken.parent_cells
+        ]
+        degree = self.spaces[0].ufl_element().embedded_superdegree
+        whole = fem.functionspace(context.mesh, ("DG", degree))
+        self.u = fem.Function(whole, name=name)
+        self.previous = fem.Function(whole)
+        self.iterate = fem.Function(whole)
+        # The cluster reads the space and the conditions here; the forms are the groups'.
+        self.forms = LinearForms(name, whole, None, None, [bc for row in self.bcs for bc in row])
+
+    guess: float = 0.0
+    """Newton's starting value: the largest of the groups' nonlinear terms."""
+
+    def _share_fields(self) -> None:
+        """Give every group's context what the member's context knows of the other physics."""
+        for group in self.broken.contexts:
+            group.fields = self.context.fields
+            group.state_fields = self.context.state_fields
+            group.global_fields = self.context.global_fields
+            group.notes = self.context.notes
+
+    def replace(self, mapping: Mapping[Any, Any]) -> None:
+        """Replace the placeholders by the members' functions in every group's forms."""
+        import ufl
+
+        known = dict(mapping)
+
+        def replaced(form: Any) -> Any:
+            return None if form is None else ufl.replace(form, known)
+
+        self.matrix = [[replaced(block) for block in row] for row in self.matrix]
+        self.loads = [replaced(form) for form in self.loads]
+        self.row_terms = [replaced(form) for form in self.row_terms]
+        self.row_storage = [replaced(form) for form in self.row_storage]
+        self.row_mass = [replaced(form) for form in self.row_mass]
+
+    def written_parts(self) -> list[tuple[int | None, RolePart]]:
+        """One part per group, with the group's context, unknown and test function."""
+        self._share_fields()
+        return [
+            (i, RolePart(self.label, group, self.solutions[i], self.tests[i], self.spaces[i]))
+            for i, group in enumerate(self.broken.contexts)
+        ]
+
+    def add_coupling(self, form: Any, row: int | None) -> None:
+        """Add a coupling term to the residual of a group."""
+        assert row is not None
+        self.row_couplings[row].append(form)
+
+    def compile(
+        self,
+        old: Mapping[Any, Any],
+        rate: Any,
+        old_time: Any,
+        theta: Any,
+        options: Mapping[str, Any],
+    ) -> None:
+        """Build the residual of every group (as :meth:`_Member.compile`) and the block solver."""
+        import ufl
+
+        before = dict(zip(self.solutions, self.old_solutions, strict=True))
+        levels = {**old, **before, self.context.time: old_time}
+        rows = []
+        for i, action in enumerate(block_action(self.matrix, self.solutions)):
+            spatial = add_forms(action, -self.loads[i], self.row_terms[i], *self.row_couplings[i])
+            if self.quasi_static:
+                rows.append(spatial)
+                continue
+            if self.row_storage[i] is not None:
+                stored = self.row_storage[i]
+                change = rate * (stored - ufl.replace(stored, {**old, **before}))
+            else:
+                mass = self.row_mass[i]
+                change = rate * (
+                    ufl.action(mass, self.solutions[i]) - ufl.action(mass, self.old_solutions[i])
+                )
+            if theta is None:
+                rows.append(change + spatial)
+            else:
+                rows.append(change + theta * spatial + (1 - theta) * ufl.replace(spatial, levels))
+        self.residual = rows
+        assert self.forms is not None
+        self.newton = NewtonSolver(
+            rows,
+            self.solutions,
+            self.forms.bcs,
+            options,
+            f"omphys_{self.stem}_",
+            self.context.entity_maps,
+            [group.dx() for group in self.broken.contexts],
+            self.context.mesh,
+        )
+        self._diff = None
+        self._size = None
+
+    def _restrict(self) -> None:
+        """Take the groups' functions, at both time levels, from the broken fields."""
+        for targets, source in (
+            (self.solutions, self.u),
+            (self.old_solutions, self.previous),
+        ):
+            for target, (own, parents) in zip(targets, self.cells, strict=True):
+                target.interpolate(source, cells0=parents, cells1=own)
+                target.x.scatter_forward()
+
+    def _gather(self) -> None:
+        """Put the groups' functions into the broken field."""
+        for solution, (own, parents) in zip(self.solutions, self.cells, strict=True):
+            self.u.interpolate(solution, cells0=own, cells1=parents)
+        self.u.x.scatter_forward()
+
+    def start(self, previous: Any, previous_velocity: Any = None) -> None:
+        """Fill the field with the start of the step (see :meth:`_Member.start`)."""
+        from omphys.infrastructure.fenicsx.backend import _start_broken
+
+        del previous_velocity  # no inertia
+        guess = self.guess if self.quasi_static else None
+        _start_broken(self.solutions, self.broken, previous, guess)
+        for solution in self.solutions:
+            solution.x.scatter_forward()
+        self._gather()
+        if self.quasi_static:
+            self.fix()
+
+    def fix(self) -> None:
+        """Put the Dirichlet values (at the current time) into the field."""
+        self._restrict()
+        for solution, bcs in zip(self.solutions, self.bcs, strict=True):
+            for bc in bcs:
+                bc.set(solution.x.array)
+            solution.x.scatter_forward()
+        self._gather()
+
+    def solve(self, relaxation: float) -> None:
+        """Solve the block system from the current field, the others frozen; relax the result."""
+        assert self.newton is not None
+        self.iterate.x.array[:] = self.u.x.array
+        self._restrict()
+        self.newton.solve()
+        self._gather()
+        if relaxation != 1.0:
+            self.u.x.array[:] = relaxation * self.u.x.array + (1 - relaxation) * (
+                self.iterate.x.array
+            )
+
+    def residual_norm(self, at_zero: bool = False) -> float:
+        """Norm of the residual of every group at the current fields, or at zero."""
+        from dolfinx.fem.petsc import assign
+
+        assert self.newton is not None
+        self._restrict()
+        problem = self.newton.problem
+        x = problem.x
+        residual = x.duplicate()
+        try:
+            assign(self.solutions, x)
+            if at_zero:
+                x.set(0.0)
+            problem.solver.computeFunction(x, residual)
+            return float(residual.norm())
+        finally:
+            residual.destroy()
+            self._restrict()  # the evaluation may leave its state in the functions
+
+    @property
+    def dofs(self) -> int:
+        """Unknowns of every group, over the processes."""
+        return sum(space.dofmap.index_map.size_global for space in self.spaces)
+
+    def output(self, directory: Path) -> BrokenFieldOutput:
+        """Files of the broken field: one per group (XDMF) or on the whole mesh (VTK)."""
+        return BrokenFieldOutput(
+            directory,
+            self.stem,
+            self.spaces,
+            tuple(str(group[0]) for group in self.broken.groups),
+            self.cells,
+            self.context.mesh,
+            self.field_name,
+            self.context.model.output.formats,
+        )
+
+    @property
+    def written(self) -> Any:
+        """What :meth:`output` writes: the groups' functions at the current field."""
+        self._restrict()
+        return self.solutions
+
+    def quantities(
+        self, instant: float | None, flow_instant: float | None
+    ) -> list[tuple[str, str, str, float, float | None, tuple[str, str] | None]]:
+        """Boundary and interface quantities, as a field solved on its own reports them."""
+        from omphys.infrastructure.fenicsx.backend import broken_quantities
+
+        self._restrict()
+        return broken_quantities(
+            self.context,
+            self.setup,
+            self.formulation,
+            self.broken,
+            self.residual,
+            self.bcs,
+            self.tests,
+            self.u,
+            instant,
+            flow_instant,
+        )
