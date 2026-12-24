@@ -204,6 +204,7 @@ def _layer_in_stationary_steps(setup: PhysicsSetup, step: Step) -> Iterator[Find
 
 ELECTROSTATICS = PhysicsInterface(
     name=Identifier("electrostatics"),
+    adaptive_mesh=True,
     description=(
         "Electrostatics in perfect dielectrics: potential from fixed charges and electrodes, "
         "floating conductors, charge, field, displacement and energy."

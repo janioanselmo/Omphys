@@ -141,7 +141,7 @@ def test_a_small_block_lists_its_keys_without_a_close_one() -> None:
     text = _edit(SLAB, "max_size: 5 mm", "zzqx: 5 mm")
     [problem] = validate_text(text).problems
     assert "did you mean" not in problem.message
-    keys = "max_size, min_size, geometric_order, cell_shape, refinements"
+    keys = "max_size, min_size, geometric_order, cell_shape, refinements, adaptive"
     assert problem.message == f"Extra inputs are not permitted; valid keys: {keys}"
 
 
