@@ -190,7 +190,9 @@ Ticket `ADAPTIVE_MESH_EXTRAS`. Two of the refusals above are lifted, for station
 **A physics on part of the regions** (ADR 0025) is estimated on the sub-mesh of its regions,
 and the share of each cell is given to its parent cell. The mesh that is refined is always
 the whole one. Cells outside the regions are never marked, but some are split so that no node
-hangs. `max_cells` counts every cell, with the physics or without.
+hangs. `max_cells` counts every cell, with the physics or without. Measured with
+`heat_transfer` (below), `electric_currents`, `electrostatics`, `species_transport` and `pde`;
+`bioheat` takes it too, from the same code, but was not run on part of the regions.
 
 **A vector field.** The local problem of an edge, face or cell has every component of the
 functions inside it. A roller holds one component and leaves the others free, so the
