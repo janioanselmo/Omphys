@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - `immobile_exchange`, a source of `species_transport` that holds part of a species in traps or sorption sites: capacity, capture and release constants, optional initial concentration and regions, several per species. It adds no global unknown, takes the equilibrium in a stationary step, and reports the mobile, immobile and total amounts per region. The exchange is integrated at the nodes, so that what leaves the species is what the sites gain (ADR 0061) (#410).
 - `electrostatics`: `maxwell_force: conductors` accepts a permittivity that varies inside a region: an expression of the coordinates or the time, or a table or expression in the field of another physics, also as a tensor (ADR 0049) (#416).
+- `mesh.adaptive` takes linear elasticity (`solid_mechanics` and `solid_mechanics_plane_stress`) and a physics on part of the regions (ADR 0062, note of 2026-12-24). At the corner of an L-shaped elastic body the error falls at the best rate, 0.50 for P1 and 0.94 for P2, against 0.28 and 0.29 with uniform meshes. Hyperelastic models, `formulation: mixed` and, except in plane stress, a Poisson's ratio above 0.45 are refused (#419).
 
 ### Fixed
 

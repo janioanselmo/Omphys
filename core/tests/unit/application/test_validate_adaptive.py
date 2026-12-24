@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from omphys.domain.geometry import AdaptiveRefinement
+from omphys.domain.physics import FieldRank, FieldVariable, PhysicsOption
+from omphys.domain.shared import Identifier
 
+from . import test_validate_model as toys
 from .test_validate_model import base, messages, run
 
 
@@ -51,12 +55,39 @@ def test_refuses_several_physics() -> None:
     assert "several physics" in _refused(data)
 
 
-def test_refuses_part_of_the_regions() -> None:
+def test_takes_a_physics_on_part_of_the_regions() -> None:
     data = adaptive()
     data["geometry"]["regions"] = ["slab", "rest"]
     data["physics"]["heat"]["regions"] = ["slab"]
     data["physics"]["heat"]["sources"] = []
-    assert "part of the regions" in _refused(data)
+    report = run(data)
+    assert report.ok, messages(report)
+
+
+def test_takes_a_vector_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    toy = replace(toys.TOY, variables=(replace(toys.TOY.variables[0], rank=FieldRank.VECTOR),))
+    monkeypatch.setattr(toys, "TOY", toy)
+    report = run(adaptive())
+    assert report.ok, messages(report)
+
+
+def test_refuses_several_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    second = FieldVariable(Identifier("pressure"), "Pa")
+    toy = replace(toys.TOY, variables=(*toys.TOY.variables, second))
+    monkeypatch.setattr(toys, "TOY", toy)
+    assert "a physics that solves several fields" in _refused(adaptive())
+
+
+def test_refuses_the_choices_of_an_option_that_were_not_verified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    law = PhysicsOption(Identifier("law"), ("plain", "odd"), "plain", not_adaptive=("odd",))
+    monkeypatch.setattr(toys, "TOY", replace(toys.TOY, options=(law,)))
+    data = adaptive()
+    report = run(data)
+    assert report.ok, messages(report)
+    data["physics"]["heat"]["options"] = {"law": "odd"}
+    assert "law odd, whose error estimate was not verified," in _refused(data)
 
 
 def test_refuses_a_transient_step() -> None:
@@ -101,9 +132,5 @@ def test_refuses_curved_cells(order: int) -> None:
 def test_refuses_a_physics_whose_estimate_was_not_verified(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from dataclasses import replace
-
-    from . import test_validate_model as toys
-
     monkeypatch.setattr(toys, "TOY", replace(toys.TOY, adaptive_mesh=False))
     assert "toy_heat, whose error estimate was not verified," in _refused(adaptive())
