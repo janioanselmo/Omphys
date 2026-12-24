@@ -140,6 +140,7 @@ class Loopback:
     """Never say that the last window is over."""
     label: str = "heat"
     steps: list[tuple[float, float]] = field(default_factory=list)
+    solves: list[tuple[float, float]] = field(default_factory=list)
     closed: int = 0
 
     def start(self, contexts: Mapping[str, Any], states: Mapping[str, Any], t0: float) -> float:
@@ -173,9 +174,19 @@ class Loopback:
     def before_step(self, now: float, dt: float) -> None:
         self._fill(now + dt)
 
+    def after_solve(self, now: float, dt: float) -> None:
+        self.solves.append((now, dt))
+
     def after_step(self, now: float, dt: float) -> Any:
         from omphys.infrastructure.fenicsx import WindowOutcome
 
+        end = now  # the last solves, one after the other, make the step
+        while end > now - dt + 1e-9:
+            at, length = self.solves.pop()
+            assert at == pytest.approx(end)
+            end -= length
+        assert end == pytest.approx(now - dt)
+        self.solves.clear()
         self.steps.append((now, dt))
         if now < self.begin + self.window - 1e-9:
             return WindowOutcome.ACCEPT
@@ -434,7 +445,13 @@ def test_repeated_windows_change_nothing(
     assert len(ours) == 4
     for one, other in zip(ours, theirs, strict=True):  # evaluated before the window is accepted
         assert one.outputs == other.outputs == tuple(0.25 * k for k in range(1, 9))
-        assert (one.times, one.intervals) == (other.times, other.intervals)
+        if allowed and adaptive:
+            # The length of an adaptive step comes from an error estimate, a difference of
+            # about 1e-4 of the solution: round-off is that much larger in it.
+            assert one.times == pytest.approx(other.times, rel=1e4 * allowed)
+            assert one.intervals == pytest.approx(other.intervals, rel=1e4 * allowed)
+        else:
+            assert (one.times, one.intervals) == (other.times, other.intervals)
         size = max(map(abs, other.values))
         assert one.values == pytest.approx(other.values, rel=0, abs=1e3 * allowed * (1 + size))
     if extra:

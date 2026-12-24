@@ -36,7 +36,7 @@ $$
 
 | Key | Symbol | Unit | Shape | May depend on |
 | --- | --- | --- | --- | --- |
-| `mass` | e_a | [f]·s²/[u] | scalar | space (see below) |
+| `mass` | e_a | [f]·s²/[u] | scalar | space (see [Studies](#studies)) |
 | `damping` | d_a | [f]·s/[u] | scalar | space |
 | `diffusion` | c | [f]·m²/[u] | scalar, list (diagonal) or list of lists (matrix) | space, time, fields |
 | `conservative_convection` | α | [f]·m/[u] | vector | space, time, fields |
@@ -77,7 +77,7 @@ $$
 
 | Key | Symbol | Unit | Shape | May depend on |
 | --- | --- | --- | --- | --- |
-| `mass` | e_a | [f]·s²/[u] | scalar | space (refused in transient steps, as above) |
+| `mass` | e_a | [f]·s²/[u] | scalar | space (see [Studies](#studies)) |
 | `damping` | d_a | [f]·s/[u] | scalar | space |
 | `flux` | Γ | [f]·m | vector | space, time, fields, `diff` of the field; must read the field |
 | `source` | F | [f] | scalar | space, time, fields, `diff` of the field |
@@ -248,10 +248,18 @@ metre of depth on plane 2D models, [f]·m in 1D).
 - An `eigenvalue` step uses `damping` as the mass of `K φ = λ M φ`: with
   `damping: 1 s/m^2` and `diffusion: 1` its decay rates are the eigenvalues of
   `−∇²` (ADR 0051; see "Eigenvalue steps" in the model file reference).
-- `mass` (second-order time) is refused by transient steps until Omphys has a
-  second-order scheme (ADR 0026): `omphys validate` reports it at the `mass`
-  key, naming the study and step; stationary steps get a note that it is
-  ignored.
+- An `eigenfrequency` step uses `mass` (a wave equation, a membrane): with
+  `mass: 1 s^2/m^2` and `diffusion: 1` its angular frequencies are the square roots of
+  the eigenvalues of `−∇²`. A `mass` that is not zero makes the field second order in time,
+  so an `eigenvalue` step is refused for it, and `damping` or `storage` next to it is
+  refused in an `eigenfrequency` step (damped modes are not solved).
+- Both need a symmetric operator: `convection` and `conservative_convection` are refused
+  in them, unless they cancel. Terms that read the field need a stationary step before and
+  `prestress: previous` (small oscillations about that solution); the flux of the general
+  form always reads it.
+- `mass` is refused by transient steps for now (ADR 0026): `omphys validate`
+  reports it at the `mass` key, naming the study and step; stationary steps get a
+  note that it is ignored.
 - With `convection` or `conservative_convection` and a `diffusion` that do not
   depend on a field (the own or another physics'), `omphys run` measures the
   largest cell Péclet number |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
@@ -282,10 +290,10 @@ unit and `term`, `N` or `L`) and `weak_conditions`:
 | --- | --- |
 | `a` | multiplies the field; assembled once |
 | `L` | right-hand side |
-| `m` | the mass form of `damping` (transient steps) |
+| `m` | the mass form: `mass` when given and not zero (eigenfrequency steps), else `damping` |
 | `N` | Newton's residual: the coefficient reads the field (or, multiplying it, time) |
 | `storage` | the general form's `storage`, and `damping` with it: differenced in time (ADR 0024) |
-| `none` | `mass`, not solved |
+| `none` | not solved: a zero `mass`, or `damping` and `storage` next to `mass` |
 
 ```json
 "convection": {"symbol": "beta", "value": ["1 m/s"], "unit": "m/s", "term": "a"}

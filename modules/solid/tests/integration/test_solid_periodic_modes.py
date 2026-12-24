@@ -167,9 +167,13 @@ def test_every_wave_with_its_multiplicity(
     if antiperiodic:
         assert all(m.modal_mass is None for m in modes)
         assert "no participation factors" in notes
+        for entry in report.manifest["modes"]:  # not available, never zero
+            assert "rotated or antiperiodic" in entry["modal_mass_note"]
+            assert not any(key.startswith("effective_mass") for key in entry)
         return
     mass = RHO * LENGTH * HEIGHT  # kg/m
     assert "no participation factors" not in notes
+    assert "modal_mass_note" not in report.manifest["modes"][0]
     assert modes[0].zero
     assert modes[0].modal_mass.effective[0] == pytest.approx(mass, rel=1e-9)
     assert modes[0].modal_mass.free[0] == pytest.approx(mass, rel=1e-9)

@@ -299,6 +299,10 @@ spectra with **observed convergence rates** (eigenvalue error `O(h^{2p})` for sm
 4. *Outputs.* Flat keys in each entry of the manifest's `modes` (`omphys bench` can check
    them), the same names as columns after `flag` in the CSV, with `mass_unit` and
    `participation_unit`; a table with the cumulative share in `omphys report`.
+5. *Where they show (later the same day).* The run summary (shares of the total mass, one
+   line per direction), the sweep's table (`mode.<physics>.<n>.effective_mass_<d>`) and a
+   table of the GUI. Where a rotated or antiperiodic constraint leaves no masses, each mode
+   has the reason in `modal_mass_note`, and all of them say "not available", never zero.
 
 **2026-12-23, repeated eigenvalues.** Krylov–Schur starts from one vector and finds further
 copies of a repeated eigenvalue only through rounding, so it could return one mode of a pair and
@@ -307,6 +311,31 @@ then the next eigenvalue, with no warning (four modes asked of a 120° sector: 5
 latter). The adapter now deflates the pairs found and looks again for one more, with the same
 factorisation, until the next is not nearer than the last kept: one short extra search per
 step when nothing was missed.
+
+**2026-12-23, PR 6 (mixed solid).** `formulation: mixed` is solved in `eigenfrequency` steps
+(also with `prestress: previous`, linear and `incompressible_neo_hookean`) and in `buckling`
+steps with `linear_elastic`; modes are written, scaled and given their modal mass by the
+displacement alone. `K` is indefinite in the mixed form, so `K_σ φ = μ K φ` is not a definite
+pencil as decision 2 assumes, but SLEPc iterates only on `x = K⁻¹ K_σ y`, and there
+`xᵀ K x = fᵀ (K⁻¹)_uu f ≥ 0` because `K_σ` acts on the displacement only. The change of the
+tangent of `incompressible_neo_hookean` also acts on the pressure, the argument fails (the
+solver does stop with an error), and that buckling step is refused with a message. At
+`ν = 0.5` with every normal displacement prescribed, a constant pressure is a null vector of
+`K` and of `M` (or `K_σ`), so `K − sM` is singular for every `s`: the factorisation ends in
+a round-off pivot, and the residuals passed on one machine and failed on another. The core
+now looks for that vector (`K z` against the same rows without cancellation) and, if it is
+there, sets one pressure unknown to zero, as a prescribed value: this chooses the constant,
+which no other unknown sees, and keeps the matrix symmetric, the layout and the eigenvalues.
+Deflating or projecting the vector out was not chosen: the matrix to factorise stays
+singular and needs MUMPS' null-pivot threshold as well. Not covered: a model of several
+separate bodies, some of them enclosed.
+
+**2026-12-23, PR 2 (second-order `pde`).** As decided in section 4, for `eigenfrequency`
+steps. The transient side (generalized-α, with `d_a` as its damping form) is left for a
+later PR and stays refused by `omphys validate`. Every eigenvalue step now checks the
+symmetry of its matrix, not only those that take a tangent: a linear operator with
+convection was given to the symmetric solver, which returned wrong rates (10 % off on a 1D
+case with a cell Péclet number of 0.025) with large residuals and no warning.
 
 ## Alternatives considered
 

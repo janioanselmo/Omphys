@@ -6,6 +6,8 @@ import pytest
 
 from omphys.infrastructure.fenicsx.options import options_restored
 
+pytest.importorskip("petsc4py")
+
 pytestmark = pytest.mark.integration
 
 

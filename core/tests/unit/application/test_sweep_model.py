@@ -10,9 +10,11 @@ from typing import Any
 
 import pytest
 
+from omphys.application.ports.eigen import ModalMass
 from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
+    ModeSummary,
     ProbeSummary,
     SimulationError,
     SolveResult,
@@ -257,6 +259,110 @@ def test_every_result_without_patterns(tmp_path: Path) -> None:
     ]
 
 
+class MasslessSolver(LengthSolver):
+    """One natural mode, with no effective masses on the longer bars."""
+
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        where = ("main", 1, "bar", "displacement", "eigenfrequency")
+        mass = ModalMass(("x",), (3.0,), (9.0,), (9.5,), 10.0, "kg")
+        if self.length > 1.5:
+            mode = ModeSummary(*where, 1, 4.0, 1e-12, modal_mass_note="turned")
+        else:
+            mode = ModeSummary(*where, 1, 4.0, 1e-12, modal_mass=mass)
+        return SolveResult((), (), {}, modes=(mode,))
+
+
+def test_masses_not_available_are_empty_and_noted(tmp_path: Path) -> None:
+    path = tmp_path / "bar.yaml"
+    path.write_text(MODEL.format(results='"mode.*.effective_mass_*"'), encoding="utf-8")
+    report, _ = _sweep(path, tmp_path / "out", MasslessSolver())
+    assert report.ok, report.problems
+    assert report.summary["columns"] == {"mode.bar.1.effective_mass_x": "kg"}
+    assert report.summary["notes"] == [
+        "effective masses of bar not available at point(s) 1, 3: turned"
+    ]
+    with (tmp_path / "out" / SUMMARY_CSV).open(encoding="utf-8") as stream:
+        rows = list(csv.reader(stream))
+    assert [row[-1] for row in rows[1:]] == ["9.0", "", "9.0", ""]
+    # nobody asked for the masses: nothing to say
+    path.write_text(MODEL.format(results='"mode.*.frequency"'), encoding="utf-8")
+    report, _ = _sweep(path, tmp_path / "other", MasslessSolver())
+    assert "notes" not in report.summary
+
+
+def test_results_of_several_steps_say_which_step() -> None:
+    def mode(step: int, **values: Any) -> dict[str, Any]:
+        return {"study": "s", "step": step, "physics": "bar", "mode": 1, **values}
+
+    def ranges(step: int, name: str, low: float) -> dict[str, Any]:
+        place = {"study": "s", "step": step, "physics": "bar"}
+        return {**place, "name": name, "unit": "m", "min": low, "max": 9.0}
+
+    free = mode(2, frequency=40.0, effective_mass_x=3.0, mass_unit="kg")
+    # one step gives modes: the name as before, whatever the other steps are
+    assert scalar_results({"fields": [ranges(1, "u", 0.0)], "modes": [free]}) == {
+        "field.bar.u.min": (0.0, "m"),
+        "field.bar.u.max": (9.0, "m"),
+        "mode.bar.1.frequency": (40.0, "Hz"),
+        "mode.bar.1.effective_mass_x": (3.0, "kg"),
+    }
+    loaded = mode(3, frequency=30.0, effective_mass_x=2.0, mass_unit="kg")
+    fields = [ranges(1, "u", 0.0), ranges(4, "u", 1.0), ranges(4, "v", 2.0)]
+    modes = [free, loaded, mode(4, load_factor=5.0)]
+    assert scalar_results({"fields": fields, "modes": modes}) == {
+        "field.bar.u.min@s.1": (0.0, "m"),
+        "field.bar.u.max@s.1": (9.0, "m"),
+        "field.bar.u.min@s.4": (1.0, "m"),
+        "field.bar.u.max@s.4": (9.0, "m"),
+        "field.bar.v.min": (2.0, "m"),
+        "field.bar.v.max": (9.0, "m"),
+        "mode.bar.1.frequency@s.2": (40.0, "Hz"),
+        "mode.bar.1.effective_mass_x@s.2": (3.0, "kg"),
+        "mode.bar.1.frequency@s.3": (30.0, "Hz"),
+        "mode.bar.1.effective_mass_x@s.3": (2.0, "kg"),
+        "mode.bar.1.load_factor@s.4": (5.0, ""),
+    }
+
+
+class TwoStepSolver(LengthSolver):
+    """A natural mode, without masses, and a load factor that only the shorter bars have."""
+
+    def solve(self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path) -> SolveResult:
+        place = ("bar", "displacement")
+        natural = ModeSummary(
+            "main", 1, *place, "eigenfrequency", 1, 4.0, 1e-12, modal_mass_note="turned"
+        )
+        buckling = ModeSummary("main", 2, *place, "buckling", 1, 5.0, 1e-12)
+        return SolveResult((), (), {}, modes=(natural, buckling)[: 1 if self.length > 1.5 else 2])
+
+
+def test_a_pattern_without_the_step_names_the_results_it_leaves_out(tmp_path: Path) -> None:
+    path = tmp_path / "bar.yaml"
+    path.write_text(
+        MODEL.format(results='"mode.*.load_factor", "mode.*.effective_mass_x"'), encoding="utf-8"
+    )
+    report, _ = _sweep(path, tmp_path / "out", TwoStepSolver())
+    assert report.unmatched == ("mode.*.load_factor", "mode.*.effective_mass_x")
+    assert report.summary["notes"] == [
+        "results pattern 'mode.*.load_factor' leaves out results that several steps give: name "
+        "the step, or end it with '@*' for all of them (mode.bar.1.load_factor@main.2)",
+        "effective masses of bar@main.1 not available at point(s) 0, 1, 2, 3: turned",
+    ]
+
+
+def test_the_names_are_the_same_at_every_point(tmp_path: Path) -> None:
+    path = tmp_path / "bar.yaml"
+    path.write_text(MODEL.format(results='"mode.*"'), encoding="utf-8")
+    report, _ = _sweep(path, tmp_path / "out", TwoStepSolver())
+    # the longer bars have modes in one step only, and still name it
+    assert list(report.summary["columns"]) == [
+        "mode.bar.1.frequency@main.1",
+        "mode.bar.1.load_factor@main.2",
+    ]
+    counts = [len(p["results"]) for p in report.summary["points"]]
+    assert counts == [2, 1, 2, 1]
+
+
 def test_a_model_without_sweep_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "bar.yaml"
     text = MODEL.split("sweep:")[0] + "geometry:" + MODEL.split("geometry:")[1]
@@ -316,7 +422,15 @@ def test_scalar_results_names() -> None:
             }
         ],
         "modes": [
-            {"physics": "solid", "mode": 1, "frequency": 40.8},
+            {
+                "physics": "solid",
+                "mode": 1,
+                "frequency": 40.8,
+                "effective_mass_x": 0.0,
+                "effective_mass_y": 9.5,
+                "mass_unit": "kg/m",
+            },
+            {"physics": "solid", "mode": 2, "frequency": 50.0, "modal_mass_note": "turned"},
             {"physics": "heat", "mode": 1, "decay_rate": 0.5},
         ],
         "mesh": {"cells": 8, "vertices": 9},
@@ -328,6 +442,9 @@ def test_scalar_results_names() -> None:
         "probe.across.heat.temperature.max@s.2": (400.0, "K"),
         "boundary.heat.heat_flow.top@s.2": (5.0, "W"),
         "mode.solid.1.frequency": (40.8, "Hz"),
+        "mode.solid.1.effective_mass_x": (0.0, "kg/m"),
+        "mode.solid.1.effective_mass_y": (9.5, "kg/m"),
+        "mode.solid.2.frequency": (50.0, "Hz"),
         "mode.heat.1.decay_rate": (0.5, "1/s"),
         "mesh.cells": (8.0, ""),
         "mesh.vertices": (9.0, ""),
