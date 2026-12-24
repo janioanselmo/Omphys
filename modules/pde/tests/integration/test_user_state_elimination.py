@@ -382,50 +382,70 @@ def test_a_quasi_static_carrier_in_the_same_group(solve: Solve) -> None:
     assert found[0] == pytest.approx(found[1], rel=1e-6)
 
 
-CAPACITY = """\
+CAPACITOR = """\
 schema_version: 1
-name: capacity
+name: {name}
 geometry:
   space: 1d
   regions: [bar]
   boundaries: [start, end]
-  source: {primitive: interval, layers: {bar: 1 m}, sides: {start: xmin, end: xmax}}
-mesh: {max_size: 0.5 m}
+  source: {{primitive: interval, layers: {{bar: 1 m}}, sides: {{start: xmin, end: xmax}}}}
+mesh: {{max_size: 0.5 m}}
 materials:
   m:
     regions: bar
     properties:
-      thermal_conductivity: 1 W/(m*K)
-      density: 1 kg/m^3
-      heat_capacity: {expression: "1[J/(kg*K)]*(1 + y1)"}
+      electrical_conductivity: 0.5 S/m
+      relative_permittivity: {{expression: "{relative!r}*(1 + y1)"}}
 physics:
-  heat:
-    type: heat_transfer
-    sources: [{type: heat_source, regions: bar, power_density: 1 W/m^3}]
-    initial: {temperature: 300 K}
+  electric:
+    type: electric_currents
+    options: {{formulation: electroquasistatic}}
+    boundary_conditions:
+      - {{type: ground, boundaries: start}}
+      - {{type: normal_current_density, boundaries: end, current_density: 2 A/m^2}}
+    initial: {{electric_potential: 0 V}}
 state_variables:
-  y1: {physics: heat, rate: "1[1/s]", initial: 0, coupling: implicit}
+  y1: {{physics: electric, rate: "{rate}", initial: 0, coupling: implicit}}
 studies:
   main:
-    steps: [{type: transient, span: {end: 4 s, step: 1 s}, scheme: backward_euler}]
-probes: {at: {point: [0.3 m]}}
-output: {formats: []}
+    steps: [{{type: transient, span: {{end: 4 s, step: 1 s}}, scheme: backward_euler}}]
+probes: {{at: {{point: [1 m]}}}}
+output: {{formats: []}}
 """
 
 
+@pytest.mark.parametrize("name", ["time", "field"])
 def test_a_capacity_that_reads_the_variable(
-    write_model: Callable[[str, str], Path], shared_dir: Path
+    write_model: Callable[[str, str], Path], shared_dir: Path, name: str
 ) -> None:
-    """``(1 + y) T' = 1`` with ``y' = 1`` and no exchange: the new ``y`` weighs the whole change.
+    """``(1 + y) V' + V/2 = 2`` (1 m, 1 F/m at the start): the new ``y`` weighs the change.
 
-    Backward Euler, ``T_{n+1} = T_n + dt/(1 + y_{n+1})``: the sum of ``1/(1 + n dt)``.
+    ``y' = 1``, and ``y' = 2 V/(1 V) - y``, which Newton's method must see in the capacity.
+    Nothing but the time derivative reads the variable.
     """
-    out = shared_dir / "capacity"
-    report = run(write_model("capacity", CAPACITY), out)
+    out = shared_dir / f"capacity_{name}"
+    # at the probe, x = 1 m; the potential is linear in x and so is the variable it feeds
+    rate = {"time": "1[1/s]", "field": "2[1/(s*V)]*diff(electric_potential, x)*1[m] - 1[1/s]*y1"}
+    text = CAPACITOR.format(name=out.name, rate=rate[name], relative=1 / 8.8541878128e-12)
+    report = run(write_model(out.name, text), out)
     assert report.ok, [str(p) for p in report.problems]
-    assert _last(out / "main_heat_y1_probes.csv", "y1 [") == pytest.approx(4.0, abs=1e-10)
-    rise = _last(out / "main_heat_probes.csv", "temperature [") - 300
-    assert rise == pytest.approx(sum(1 / (1 + n) for n in (1, 2, 3, 4)), abs=1e-8)
+
+    v = y = 0.0
+    for _ in range(4):
+
+        def after(new: float, before: float = y) -> float:
+            return before + 1 if name == "time" else (before + 2 * new) / 2
+
+        def balance(new: float, old: float = v) -> float:
+            return (1 + after(new)) * (new - old) + new / 2 - 2
+
+        v = _root(balance, 0.0, 10.0)
+        y = after(v)
+    found = _last(out / "main_electric_probes.csv", "electric_potential [")
+    print(f"capacity {name}: V {found} against {v}")
+    assert found == pytest.approx(v, rel=1e-8)
+    assert _last(out / "main_electric_y1_probes.csv", "y1 [") == pytest.approx(y, rel=1e-8)
 
 
 def test_a_rate_that_reads_the_gradient(solve: Solve) -> None:

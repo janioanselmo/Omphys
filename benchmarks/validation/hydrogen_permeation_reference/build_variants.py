@@ -5,7 +5,8 @@ without the trap, whose downstream flow has an exact series. ``full_rate`` and `
 differ only in the trapping rate, k c_m (n - c_t) or k c_m n: they measure what the
 simplification of ``model.yaml`` costs, up to 30 s, at a step short enough for the full rate to
 converge. ``state_variable`` holds the trapped hydrogen in a state variable (ADR 0042) with
-``coupling: implicit``, solved inside the species' equation.
+``coupling: implicit``, solved inside the species' equation; ``state_full_rate`` is the same
+with the full rate, which the two-species model does not solve at this step.
 """
 
 from __future__ import annotations
@@ -32,6 +33,23 @@ def variant(base: dict[str, Any], name: str, cells: int, step: float) -> dict[st
     return model
 
 
+def with_state_variable(base: dict[str, Any], name: str, rate: str) -> dict[str, Any]:
+    """Return the coarse case with the trapped hydrogen in a state variable of this rate."""
+    model = variant(base, name, 99, 0.5)
+    del model["physics"]["tr"], model["studies"]["main"]["coupling_strategy"]
+    model["physics"]["m"]["sources"][0]["production_rate"] = {"expression": f"-({rate})"}
+    model["state_variables"] = {
+        "c_t": {
+            "physics": "m",
+            "unit": "mol/m^3",
+            "initial": "0 mol/m^3",
+            "rate": rate,
+            "coupling": "implicit",
+        }
+    }
+    return model
+
+
 def main() -> None:
     """Write every variant."""
     base = yaml.safe_load((HERE / "model.yaml").read_text(encoding="utf-8"))
@@ -53,18 +71,11 @@ def main() -> None:
                     if source["type"] == "species_source":
                         source["production_rate"] = rate
         models.append(model)
-    model = variant(base, "state_variable", 99, 0.5)
-    del model["physics"]["tr"], model["studies"]["main"]["coupling_strategy"]
-    model["state_variables"] = {
-        "c_t": {
-            "physics": "m",
-            "unit": "mol/m^3",
-            "initial": "0 mol/m^3",
-            "rate": "k*c_m*n - p*c_t",
-            "coupling": "implicit",
-        }
-    }
-    models.append(model)
+    for name, rate in (
+        ("state_variable", "k*c_m*n - p*c_t"),
+        ("state_full_rate", "k*c_m*(n - c_t) - p*c_t"),
+    ):
+        models.append(with_state_variable(base, name, rate))
     runs = HERE / "runs"
     runs.mkdir(exist_ok=True)
     for model in models:

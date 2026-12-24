@@ -691,7 +691,7 @@ def test_a_repeated_window_does_not_count_in_the_balance_of_an_exchange(
         publish(Loopback(_named(reads), 0.5, 2.0, repeats=repeats, implicit=repeats > 0))
         run = _solve(shared, mesh, shared_dir / folder, monkeypatch)
         warned.append([n for n in run.info.get("notes", ()) if "not conserved" in n])
-    assert len(warned[0]) == (0 if eliminated else 1)
+    assert len(warned[0]) == 1
     assert warned[1] == warned[0]
     assert all(worst > 1e-6 * largest for _, worst, largest, _ in balances)
     (gained, *straight), (gained_again, *repeated) = balances

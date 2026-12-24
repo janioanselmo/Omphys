@@ -214,10 +214,11 @@ def test_mms_in_time_with_a_state_coupled_to_the_field(
     }
     print(f"mms {scheme}: orders {rates}")
     assert all(r == pytest.approx(order, abs=0.06) for r in rates["implicit"])
-    assert rates["explicit"][0] < rates["implicit"][0] - 0.1  # pre-asymptotic
-    if order == 2.0:
+    if order == 1.0:
+        assert rates["explicit"][0] < rates["implicit"][0] - 0.1  # pre-asymptotic
+    else:  # the variable and the field take the same rule
         assert all(
-            e > 2 * i for e, i in zip(found["explicit"][1], found["implicit"][1], strict=True)
+            e > 100 * i for e, i in zip(found["explicit"][1], found["implicit"][1], strict=True)
         )
 
 
