@@ -51,8 +51,10 @@ Maxwell capacitance matrix of the terminals named on the conditions (`terminal:
 <name>`; `<stem>_capacitance_matrix.csv` and `engine.matrices` in the manifest).
 With `options: {maxwell_force: conductors}`, also the electrostatic force on each conductor
 (`maxwell_force_x`, `_y`, `_z`, N), from a volume integral of the Maxwell stress; the
-permittivity may vary in space (not with the potential). Not yet: the
-force on dielectric bodies, open domains. Theory: `docs/theory/electrostatics.md`.
+permittivity may vary in space (not with the potential). With `bodies: {particle: [core,
+coat]}`, the force on each of these groups of dielectric regions, as region quantities; in an
+incompressible liquid it includes the pressure the field sets up around the body. Not yet:
+open domains. Theory: `docs/theory/electrostatics.md`.
 
 ## Layout (ADR 0008)
 

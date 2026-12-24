@@ -528,6 +528,10 @@ class PhysicsDoc(_Strict):
     0027 section 2), by name, e.g. ``{arterial_temperature: 37 degC}``; each
     is a constant with a unit or, where the physics allows it, an expression
     or a table, checked at its own key.
+
+    ``bodies`` names groups of the physics' regions, ``{particle: [core, coating]}``,
+    for a physics that reports a result for a body as a whole (ADR 0049), such as the
+    electrostatic force on it.
     """
 
     type: str
@@ -542,6 +546,7 @@ class PhysicsDoc(_Strict):
     damping: DampingDoc | None = None
     options: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
     parameters: dict[str, ParameterValueDoc] = Field(default_factory=dict)
+    bodies: dict[str, NameList] = Field(default_factory=dict, json_schema_extra=picks("regions"))
 
 
 # --------------------------------------------------------------------------- couplings

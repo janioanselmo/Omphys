@@ -710,6 +710,8 @@ def _physics_entry(setup: PhysicsSetup) -> dict[str, Any]:
             else {"expression": str(value)}
             for name, value in parameters.items()
         }
+    if setup.bodies:  # ADR 0049
+        entry["bodies"] = {str(b.name): [str(r) for r in b.regions] for b in setup.bodies}
     if isinstance(setup.specification, RecordedSpecification):
         entry["equation"] = setup.specification.record(setup)
     return entry
