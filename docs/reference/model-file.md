@@ -1773,6 +1773,35 @@ or `{"expression": "..."}` for an expression.
 
 See the [bioheat theory page](../theory/bioheat.md).
 
+## Bodies
+
+A physics may report a result for a body as a whole, a named group of its regions
+(ADR 0049). The groups are written under the physics' `bodies` block, each with one region or
+a list:
+
+```yaml
+physics:
+  es:
+    type: electrostatics
+    bodies: {particle: [core, coat], rod: rod}
+```
+
+| Physics | Reported for each body |
+| --- | --- |
+| `electrostatics` | `maxwell_force_x`, `_y`, `_z`: the electrostatic force on it (N; N/m on plane 2D models, N/m² in 1D; only `_z` on axisymmetric models), whatever the option `maxwell_force`; see the [theory page](../theory/electrostatics.md#force-on-dielectric-bodies) |
+
+The results are in `region_quantities` of `manifest.json`, at the end of the step, with the
+name of the body as the `region` and no total. Bodies may share regions (a particle, and its
+core alone). A component that is not defined, across the contact with an electrode, is left out
+and a line of the run's notes says why; so is every component of a body that reaches an outer
+boundary with a surface charge.
+
+`omphys validate` reports at `physics.<label>.bodies.<name>` an unknown region, an empty or
+repeated list, and a body with the name of a region that is not that region alone. It also
+refuses regions outside the physics' `regions`, and the block in a physics that reports nothing
+per body. For `electrostatics`, the permittivity follows the rules of `maxwell_force` in
+[Physics options](#physics-options).
+
 ## Geometry source
 
 `geometry.source` tells `omphys run` how to build the geometry; `omphys

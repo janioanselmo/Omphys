@@ -345,6 +345,7 @@ def test_a_body_with_a_charged_outer_boundary(write_model: Write, shared_dir: Pa
     solved = _Solved(write_model("body_charged", text), shared_dir / "body_charged")
     assert not solved.bodies
     assert "maxwell_force_x on body slab is not reported: it touches end" in solved.notes
+    assert "the charge there is pulled by the field too" in solved.notes
 
 
 def test_a_permittivity_that_reads_the_field_is_refused(

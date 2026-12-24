@@ -405,12 +405,17 @@ def _note_refused(
 ) -> None:
     """Say in the run's notes which components of a body's force are not reported, and why."""
     axes = force_axes(context)
+    charged = {str(n) for c in _of_kinds(setup, {CHARGED}) for n in c.boundaries}
     for i, names in sorted(refused.items()):
         listing = ", ".join(dict.fromkeys(names))
+        why = (
+            "the charge there is pulled by the field too"
+            if charged.issuperset(names)
+            else "the force across that contact is not defined by the field"
+        )
         context.notes.append(
             f"physics {setup.label}: maxwell_force_{axes[i]} on body {body.name} is not reported: "
-            f"it touches {listing}, and the force across that contact is not defined by the "
-            "field; leave a gap between them (ADR 0049)"
+            f"it touches {listing}, and {why}; leave a gap between them (ADR 0049)"
         )
 
 
