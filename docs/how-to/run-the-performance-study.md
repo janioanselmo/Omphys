@@ -80,6 +80,10 @@ bash run_night.sh --out results/2026-12-XX-i7-8565U --deadline 08:00
 - `--blocks "2d-p1-direct weak"` chooses the blocks and their order. The same command, another
   night, goes on where it stopped; the clone must then be at the same commit, since the records
   of two versions do not mix (the check refuses).
+- Compiled forms go to a cache of the study's own (`<out>/work/cache`), so that no other program
+  shares it. By hand, a run stopped while it compiled can make the later ones fail with
+  `TimeoutError`: delete the `.c` files without a `.c.cached` in `~/.cache/fenics`, and the
+  failed records.
 - On WSL keep the terminal open: Windows may stop the distribution when its last window closes.
 - The progress is in `<out>/night.log`, which ends with what remains.
 

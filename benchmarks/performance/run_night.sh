@@ -102,6 +102,13 @@ exec 9>"$OUT/.lock"
 flock -n 9 || { echo "another night is running in $OUT" >&2; exit 1; }
 exec > >(tee -a "$OUT/night.log") 2>&1
 
+# Compiled forms in a cache of the study's own. A run stopped while it compiled leaves a form
+# half done there, on which every later run would wait and fail: those are removed.
+export XDG_CACHE_HOME="$(cd "$OUT" && pwd)/work/cache"
+for form in "$XDG_CACHE_HOME"/fenics/*.c; do
+  if [[ -e "$form" && ! -e "$form.cached" ]]; then rm -f "$form" "${form%.c}.o"; fi
+done
+
 echo "== $(date '+%F %T') start; no new run after $UNTIL"
 check --wait "$WAIT" || { echo "== not started: see the failed check above"; exit 1; }
 for name in $WANTED; do
