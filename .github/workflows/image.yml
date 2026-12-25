@@ -188,12 +188,14 @@ jobs:
             folders: modules/solid/tests modules/bio/tests
           - part: multiphysics, electric
             folders: modules/multiphysics/tests modules/electric/tests
+          - part: flow, pde, species
+            folders: modules/flow/tests modules/pde/tests modules/species/tests
           - part: rest
             folders: ""
     env:
       FOLDERS: ${{ matrix.folders }}
       # The folders of the parts above: what `rest` leaves out.
-      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests
+      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests
       # Modules of the repository that the image does not hold, because no release has them yet
       # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
       # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
