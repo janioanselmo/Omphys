@@ -147,6 +147,9 @@ was at the highest x, now at the top. `hole.outer` of a repeated shape is that s
 copy; `hole[2].outer` is that of the second. Inside a `[...]` list YAML needs it in quotes
 (`["hole[2].outer"]`); alone or in a `- ` list it does not. A region is made of all the copies.
 
+In the [graphical interface](use-the-gui.md#build-the-geometry-from-shapes) these are the last fields
+of a shape's form, and a click on a copy gives its side.
+
 In 2d_axisymmetric every copy must end at r >= 0. A disk centred on the axis is its half: it can
 only move along the axis or be mirrored across a line normal to it.
 

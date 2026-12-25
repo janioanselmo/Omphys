@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -73,6 +74,49 @@ _AXES = ("x", "y", "z")
 
 _OCC_PADDING = 1e-7
 """OpenCASCADE widens every bounding box by about this much, in m (as the CAD mesher)."""
+
+
+# ---------------------------------------------------------------------- sides of shapes
+def shape_of(side: str) -> str:
+    """Return the shape a side is of, for one copy of a repeated shape too.
+
+    Examples
+    --------
+    >>> shape_of("plate.xmax"), shape_of("hole[2].outer")
+    ('plate', 'hole')
+    """
+    return side.rpartition(".")[0].partition("[")[0]
+
+
+def every_copy(side: str) -> str:
+    """Return the name that takes a side of every copy of a repeated shape.
+
+    Examples
+    --------
+    >>> every_copy("hole[2].outer"), every_copy("plate.xmax")
+    ('hole.outer', 'plate.xmax')
+    """
+    return f"{shape_of(side)}.{side.rpartition('.')[2]}"
+
+
+def of_shape(side: str, name: str) -> str:
+    """Return a side with its shape's name changed, the number of the copy kept.
+
+    Examples
+    --------
+    >>> of_shape("hole[2].outer", "bore")
+    'bore[2].outer'
+    """
+    return name + side[len(shape_of(side)) :]
+
+
+def _by_number(side: str) -> list[tuple[int, str]]:
+    """Order sides with copy 2 before copy 10, and the name of every copy first."""
+    return [
+        (int(part), "") if part.isdecimal() else (-1, part)
+        for part in re.split(r"([0-9]+)", side.replace(".", "\0"))
+        if part
+    ]
 
 
 # ---------------------------------------------------------------------- the preview
@@ -329,12 +373,55 @@ class Preview:
     def sides(self) -> tuple[str, ...]:
         """Return every side of a shape on the outside of the geometry, sorted."""
         found = {s for f in self.faces if not f.interface for s in (*f.sides, *f.partial)}
-        return tuple(sorted(found))
+        return tuple(sorted(found, key=_by_number))
+
+    def side_choices(self) -> tuple[str, ...]:
+        """Return the sides a boundary may take: :meth:`sides`, and that of every copy."""
+        sides = self.sides()
+        return tuple(sorted({*sides, *map(every_copy, sides)}, key=_by_number))
 
     def cells_on(self, sides: Iterable[str]) -> tuple[int, ...]:
-        """Return the cells of the faces that some sides hold, whole or in part."""
+        """Return the cells of the faces that some sides hold, whole or in part.
+
+        ``hole.outer`` is that side of every copy of a repeated shape.
+        """
         wanted = set(sides)
-        held = {f.entity for f in self.faces if wanted & {*f.sides, *f.partial}}
+        held = {
+            f.entity
+            for f in self.faces
+            if any(s in wanted or every_copy(s) in wanted for s in (*f.sides, *f.partial))
+        }
+        return self._facets_of(held)
+
+    def cells_only_of(self, shapes: Iterable[str]) -> tuple[int, ...]:
+        """Return the cells that some shapes alone make: what the view hides with them.
+
+        They are the faces that lie on sides of these shapes and of no other (a side that
+        holds only part of a face another holds whole does not count), the shapes no region
+        uses and, in 1D and 2D, the regions with no other face.
+        """
+        wanted = set(shapes)
+        if not wanted:
+            return ()
+        held: set[int] = set()
+        whole: dict[str, bool] = {}
+        for face in self.faces:
+            makers = {shape_of(side) for side in face.sides or face.partial}
+            only = bool(makers) and makers <= wanted
+            if only:
+                held.add(face.entity)
+            for region in face.regions:
+                whole[region] = whole.get(region, True) and only
+        cells = {*self._facets_of(held)}
+        if self.dimension < 3:
+            for region, only in whole.items():
+                if only:
+                    cells.update(self.cells_named("regions", region))
+        for name in wanted & set(self.unused):
+            cells.update(self.cells_unused(name))
+        return tuple(sorted(cells))
+
+    def _facets_of(self, held: set[int]) -> tuple[int, ...]:
         return tuple(
             i
             for i, (e, d) in enumerate(zip(self.entity, self.cell_dimension, strict=True))
@@ -942,10 +1029,26 @@ def propose_sides(preview: Preview, entities: Sequence[int]) -> Proposal:
         chosen.extend(side for side in best if side not in chosen)
     takes = tuple(sorted({entity for _, entity in _taken(preview, chosen)}))
     more = len(set(takes) - set(entities))
+    chosen = _copies_together(preview, chosen)
     message = f"{'side' if len(chosen) == 1 else 'sides'} {', '.join(chosen)}" + (
         f" (takes {more} more {'face' if more == 1 else 'faces'})" if more else ""
     )
+    if len(chosen) == 1 and (every := every_copy(chosen[0])) != chosen[0]:
+        message += f"; {every} takes every copy"
     return Proposal(chosen[0] if len(chosen) == 1 else chosen, takes, message)
+
+
+def _copies_together(preview: Preview, sides: Sequence[str]) -> list[str]:
+    """Write the sides of all the copies of a shape, two or more, as that of the shape."""
+    copies: dict[str, set[str]] = {}
+    for side in preview.sides():
+        copies.setdefault(every_copy(side), set()).add(side)
+    written = []
+    for side in sides:
+        every = every_copy(side)
+        together = len(copies.get(every, ())) > 1 and copies[every] <= set(sides)
+        written.append(every if together else side)
+    return list(dict.fromkeys(written))
 
 
 def _taken(preview: Preview, sides: Iterable[str]) -> list[tuple[str, int]]:

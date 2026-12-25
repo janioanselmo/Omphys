@@ -13,7 +13,7 @@ What it does and what it does not do yet:
 | open and save `model.yaml`, keeping its comments and order; undo | a probe at a point typed after the run; video export |
 | forms generated from the installed modules, with units | a signed Windows installer (`.exe`) |
 | live validation, problems on the tree, the form and a panel | |
-| geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, shapes combined by union, difference and intersection, 3D view, picking by click, rectangle or name, naming faces and interfaces | |
+| geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, shapes rotated, mirrored, moved, repeated and combined by union, difference and intersection, 3D view, picking by click, rectangle or name, naming faces and interfaces | |
 | runs in the engine (native, WSL or Docker), progress, abort | |
 | results: fields by step or mode, clip, slice, deformed shape, arrows, colour bar with the unit | |
 | plots over a line and of the probes, tables of flows, reactions and modes, CSV export, animation of the steps and of the modes | |

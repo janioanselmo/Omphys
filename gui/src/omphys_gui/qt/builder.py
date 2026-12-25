@@ -52,6 +52,8 @@ class BuilderPanel(QWidget):
         Remove entries: their key paths.
     entry_selected(object)
         An entry became the only one selected: its key path.
+    hidden_changed(object)
+        Other shapes are hidden in the view: the names of all that are.
     """
 
     add_requested = Signal(str)
@@ -59,12 +61,14 @@ class BuilderPanel(QWidget):
     rename_requested = Signal(object)
     remove_requested = Signal(object)
     entry_selected = Signal(object)
+    hidden_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setAccessibleName(self.tr("Build the geometry from shapes"))
         self._order: list[KeyPath] = []
         self._shown: object = None
+        self._hidden: tuple[str, ...] = ()
         self.add_button = QToolButton(self)
         self.add_button.setText(self.tr("&Add shape"))
         self.add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -114,6 +118,7 @@ class BuilderPanel(QWidget):
         self.list.setHeaderLabels([self.tr("Name"), self.tr("Made of")])
         self.list.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.list.itemSelectionChanged.connect(self._selection_changed)
+        self.list.itemChanged.connect(self._marked)
         remove = QAction(self.tr("Remove"), self.list)
         remove.setShortcut(Qt.Key.Key_Delete)
         remove.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
@@ -138,6 +143,23 @@ class BuilderPanel(QWidget):
         """The key paths of the entries selected, in the order they were."""
         return tuple(self._order)
 
+    @property
+    def hidden(self) -> tuple[str, ...]:
+        """The shapes hidden in the view, which the model file does not say."""
+        return self._hidden
+
+    def hide_shapes(self, names: Sequence[str]) -> None:
+        """Hide these shapes in the view and show the others."""
+        if tuple(names) == self._hidden:
+            return
+        self._hidden = tuple(names)
+        with QSignalBlocker(self.list):
+            for item in self._items():
+                path = _path(item)
+                if path[:-1] == SHAPES:
+                    self._mark(item, str(path[-1]))
+        self.hidden_changed.emit(self._hidden)
+
     def show_primitives(self, primitives: Sequence[str]) -> None:
         """Offer the shapes that fit the model's space."""
         if [action.text() for action in self.add_menu.actions()] == list(primitives):
@@ -155,6 +177,9 @@ class BuilderPanel(QWidget):
             return
         self._shown = shown
         kept = self.selection
+        shapes = [str(n.path[-1]) for g in groups if g.path == SHAPES for n in g.children]
+        if gone := [name for name in self._hidden if name not in shapes]:
+            self.hide_shapes([name for name in self._hidden if name not in gone])
         with QSignalBlocker(self.list):
             self.list.clear()
             for group in groups:
@@ -205,6 +230,23 @@ class BuilderPanel(QWidget):
         tip = "\n".join(f"{f.severity}: {f.message}" for f in here) or node.detail
         for column in (0, 1):
             item.setToolTip(column, tip)
+        if node.path[:-1] == SHAPES:
+            self._mark(item, str(node.path[-1]))
+            item.setToolTip(0, f"{tip}\n{self.tr('Unticked, the view hides it')}".strip())
+
+    def _mark(self, item: QTreeWidgetItem, shape: str) -> None:
+        hidden = shape in self._hidden
+        item.setCheckState(0, Qt.CheckState.Unchecked if hidden else Qt.CheckState.Checked)
+
+    def _marked(self, item: QTreeWidgetItem, _column: int) -> None:
+        """Take a tick of the list: the rows stay as they are."""
+        if item.data(0, PATH_ROLE) is None or (path := _path(item))[:-1] != SHAPES:
+            return
+        name, on = str(path[-1]), item.checkState(0) == Qt.CheckState.Checked
+        if on == (name in self._hidden):
+            others = [n for n in self._hidden if n != name]
+            self._hidden = tuple(others if on else [*others, name])
+            self.hidden_changed.emit(self._hidden)
 
     def _items(self) -> list[QTreeWidgetItem]:
         tops = [self.list.topLevelItem(i) for i in range(self.list.topLevelItemCount())]

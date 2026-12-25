@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -53,11 +54,13 @@ from omphys_gui.model.geometry import (
     add_boundary,
     add_interfaces,
     declared,
+    every_copy,
     import_source,
     primitive_source,
     primitives_for,
     propose,
     set_source,
+    shape_of,
     source_kind,
     unused_name,
 )
@@ -219,6 +222,7 @@ class MainWindow(QMainWindow):
         self.builder.rename_requested.connect(self.rename_in_geometry)
         self.builder.remove_requested.connect(self.remove_from_geometry)
         self.builder.entry_selected.connect(self.select_path)
+        self.builder.hidden_changed.connect(self._hide_shapes)
         self.settings.add_builder(self.builder)
         self.yaml_editor = QPlainTextEdit(self)
         self.yaml_editor.setFont(monospace())
@@ -506,6 +510,7 @@ class MainWindow(QMainWindow):
         self._show_study_tab(on=False)
         self._selected = ()
         self._preview_key = None
+        self.builder.hide_shapes(())
         self._show_document()
 
     # ------------------------------------------------------------------ dialogs
@@ -687,7 +692,16 @@ class MainWindow(QMainWindow):
         if picks != "sides":
             return known_names(self._document.data, picks)
         preview = self._last_preview.preview if self._last_preview is not None else None
-        return preview.sides() if preview is not None else ()
+        return preview.side_choices() if preview is not None else ()
+
+    def _hide_shapes(self, names: Sequence[str]) -> None:
+        """Hide shapes in the view (nothing of it goes to the model file)."""
+        self.view.hide_shapes(names)
+        self.statusBar().showMessage(
+            self.tr("Hidden in the view: {0}").format(", ".join(names))
+            if names
+            else self.tr("The view shows every shape")
+        )
 
     def _show_builder(self) -> None:
         """Show the shapes of the geometry above its form, where it is made of them."""
@@ -725,7 +739,16 @@ class MainWindow(QMainWindow):
         self._show_builder()
         self._highlight_form_names()
         if reshaped:
-            QTimer.singleShot(0, lambda: self._show_selected(force=True))
+            QTimer.singleShot(0, lambda: self._reshape(path))
+
+    def _reshape(self, path: KeyPath) -> None:
+        """Build the form again and go back to the field that changed it."""
+        self._show_selected(force=True)
+        form = self.form
+        if form is None or (widget := form.widget_of(path)) is None:
+            return
+        # The new form has its size once Qt has laid it out.
+        QTimer.singleShot(0, widget, lambda: self.settings.keep_in_sight(widget))
 
     # ------------------------------------------------------------------ YAML tab
     def _yaml_edited(self) -> None:
@@ -1039,6 +1062,9 @@ class MainWindow(QMainWindow):
 
         def rename() -> KeyPath:
             builder.rename(self._document, index, path, name)
+            hidden = self.builder.hidden
+            if path[:-1] == builder.SHAPES and path[-1] in hidden:  # it stays hidden
+                self.builder.hide_shapes([name if n == path[-1] else n for n in hidden])
             return (*path[:-1], name)
 
         return self._build(rename, self.tr("Renamed {0} to {1}").format(path[-1], name))
@@ -1252,6 +1278,11 @@ class MainWindow(QMainWindow):
                 if outcome.geometry_only
                 else ""
             )
+            + (
+                self.tr("; hidden: {0}").format(", ".join(self.view.hidden_shapes))
+                if self.view.hidden_shapes
+                else ""
+            )
         )
         for problem in outcome.problems:
             self.log.write(self.tr("Preview: {0}").format(problem.message))
@@ -1319,12 +1350,12 @@ class MainWindow(QMainWindow):
             return
         boundary = str(editor.spec.path[-1])
         current = names_of(editor.value)
-        on = [side for side in current if side in pick.sides]
-        if on:
-            left = [side for side in current if side not in on]
+        if any(side in pick.sides or side in map(every_copy, pick.sides) for side in current):
+            preview = self._last_preview.preview if self._last_preview is not None else None
+            known = preview.sides() if preview is not None else ()
+            left = builder.take_out(current, pick.sides, known)
             if left:
-                for side in on:
-                    editor.toggle(side, on=False)
+                editor.replace(left)
                 return
             self._say(
                 self.tr("{0} has no other side: remove the boundary instead").format(boundary)
@@ -1446,7 +1477,8 @@ class MainWindow(QMainWindow):
         shapes = bool(pick.sides)
         base = proposal.selector if proposal.key == "sides" else f"face_{pick.entity}"
         if shapes:
-            base = builder.side_names(proposal.selector)[0].replace(".", "_")
+            side = builder.side_names(proposal.selector)[0]
+            base = re.sub(r"[^\w-]+", "_", side)  # hole[2].outer: hole_2_outer
         default = unused_name(declared(self._document, "boundaries"), str(base))
         name = self.ask_boundary_name(default, proposal)
         if not name:
@@ -1482,7 +1514,7 @@ class MainWindow(QMainWindow):
         elif path[-1] in preview.unused:
             self.view.highlight_names("shapes", (str(path[-1]),))
         else:
-            sides = [s for s in preview.sides() if s.rpartition(".")[0] == path[-1]]
+            sides = [s for s in preview.sides() if shape_of(s) == path[-1]]
             self.view.highlight(preview.cells_on(sides))
 
     # ------------------------------------------------------------------ runs

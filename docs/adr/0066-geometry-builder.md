@@ -250,6 +250,31 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   symmetry and will mirror their points instead. A model with no transformation goes through the
   code of before.
 
+- **2026-12-25, stage 2, interface.** The core did not change. `omphys_gui.model.transforms` has
+  the starting values and the edits of `repeat` (no Qt). Choices made here, to be confirmed by the
+  author:
+  1. *Rotate, mirror and repeat are groups with a box to turn them on*, at the end of the shape's
+     form, in the order they are applied; *move* is a line. Off means that the key is not in the
+     file. A rotation starts at 0 deg, a mirror at the origin across x (2d_axisymmetric: y, the
+     axis) and a repeat with two copies 10 cm apart.
+  2. *Repeat has two lists that are no key of the file:* how the copies are placed (along a line,
+     around an axis) and the number of directions (up to one per dimension of the space), which writes one map or a list. From a line to
+     a ring, the angle starts at a full turn divided by the count.
+  3. *A click gives the side of the copy,* `hole[2].outer`. Faces taken together that are all the
+     copies with a face on the outside are written `hole.outer`, which is also in the menu of sides.
+     A click on a copy of a boundary that holds `hole.outer` takes it out and names the others.
+  4. *Hiding a shape hides the faces that are its own*: those that lie on its sides and on no side of
+     a shape shown (a side that holds only part of a face another holds whole does not count), its
+     cells when no region uses it and, in 2D, a region with no other face around it. The geometry is not built again
+     without it: hiding a hole takes its wall away and does not fill it. Hidden faces are not picked,
+     by click or rectangle, and hide nothing. The state is the view's: not saved, not undone, kept
+     when the shape is renamed.
+  5. *A change of the number of directions, or a repeat taken out, leaves the names of copies already
+     written*, for the check to mark, as when a region is removed.
+
+  Measured (Windows 11, 4 cores, other work running): 1.7 to 3.2 s to build the view of a plate with a
+  2 x 2 grid of holes, after the 0.8 s the interface waits for the next key.
+
 ### Answers of the author on stage 1 (2026-12-24)
 
 Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":

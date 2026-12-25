@@ -131,6 +131,42 @@ class ListEditor(TextEditor):
         self._commit(values or REMOVE)
 
 
+class DirectionEditor(FieldEditor):
+    """An axis by its name, chosen or typed, or a vector: ``1, 1, 0``."""
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.box = CompactBox(self)
+        self.box.setEditable(True)
+        self.box.setInsertPolicy(CompactBox.InsertPolicy.NoInsert)
+        self.box.setAccessibleName(spec.title)
+        for axis in spec.choices:
+            self.box.addItem(str(axis))
+        self.box.setCurrentIndex(-1)
+        self.line = QLineEdit(self.box)
+        self.box.setLineEdit(self.line)
+        self.line.setAccessibleName(spec.title)
+        if spec.default is not None:
+            self.line.setPlaceholderText(str(spec.default))
+        self.line.editingFinished.connect(self._finished)
+        self.box.activated.connect(lambda _index: self._finished())
+        _single(self, self.box)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        items = value if isinstance(value, Sequence) and not isinstance(value, str) else [value]
+        self.line.setText("" if value is None else ", ".join(map(str, items)))
+
+    def _finished(self) -> None:
+        text = self.line.text().strip().strip("[]")
+        items = [item for item in split_list(text) if item]
+        if len(items) == 1 and not _is_number(items[0]):
+            self._commit(items[0])
+            return
+        values = [join_quantity(item, "") if _is_number(item) else item for item in items]
+        self._commit(values or REMOVE)
+
+
 class NumberEditor(FieldEditor):
     """An integer or a real number."""
 
@@ -265,9 +301,12 @@ class NamesEditor(FieldEditor):
     def add(self, names: Sequence[str]) -> None:
         """Add several names, those already there kept as they are."""
         before = names_of(self.line.text())
-        after = tuple(dict.fromkeys((*before, *names)))
-        if after != tuple(before):
-            self.line.setText(", ".join(after))
+        self.replace(tuple(dict.fromkeys((*before, *names))))
+
+    def replace(self, names: Sequence[str]) -> None:
+        """Hold these names instead of those there."""
+        if tuple(names) != names_of(self.line.text()):
+            self.line.setText(", ".join(names))
             self._finished()
 
     def _fill_menu(self) -> None:
@@ -286,6 +325,8 @@ class NamesEditor(FieldEditor):
 
     def _finished(self) -> None:
         names = names_of(self.line.text())
+        if names == names_of(self._value):
+            return  # a list of one name stays a list
         self._commit(names_value(names) if names else REMOVE)
 
 
@@ -303,6 +344,7 @@ class QuantityEditor(FieldEditor):
             self.mode.addItem(self.tr("expression"), self.EXPRESSION)
         self.mode.addItem(self.tr("YAML"), self.YAML_TEXT)
         self.mode.activated.connect(self._mode_changed)
+        self.mode.setHidden(spec.plain)
         self.number = QLineEdit(self)
         self.number.setAccessibleName(spec.title)
         if spec.default is not None:
@@ -479,6 +521,8 @@ class FormWidget(QWidget):
         super().__init__(parent)
         self.spec = spec
         self.editors: dict[KeyPath, FieldEditor] = {}
+        self.switches: dict[KeyPath, QGroupBox] = {}
+        """The groups that can be turned on and off, by their key path."""
         self._labels: dict[KeyPath, QLabel] = {}
         self._values = values
         self._names = names
@@ -502,6 +546,13 @@ class FormWidget(QWidget):
     def label(self, path: KeyPath) -> QLabel | None:
         """Return the label of the field at ``path``."""
         return self._labels.get(path)
+
+    def widget_of(self, path: KeyPath) -> QWidget | None:
+        """Return what takes the keyboard for the field or the group at ``path``."""
+        editor = self.editors.get(path)
+        if editor is None:
+            return self.switches.get(path)
+        return editor.combo if isinstance(editor, ChoiceEditor) else editor
 
     @property
     def marked(self) -> dict[KeyPath, tuple[Finding, ...]]:
@@ -574,10 +625,12 @@ class FormWidget(QWidget):
                 box.setAccessibleName(spec.title)
                 inner = QVBoxLayout(box)
                 self._build(spec.fields, inner)
+                if spec.start is not None:
+                    self._make_switch(box, spec)
                 form.addRow(box)
                 continue
             editor = self._editor(spec)
-            editor.set_value(self._values(spec.path))
+            editor.set_value(self._values(spec.path) if spec.shown is None else spec.shown)
             editor.committed.connect(lambda value, path=spec.path: self.edited.emit(path, value))
             label = QLabel(spec.title + (" *" if spec.required else ""), self)
             label.setToolTip(spec.description)
@@ -591,11 +644,23 @@ class FormWidget(QWidget):
                 form.addRow(label, editor)
         return form
 
+    def _make_switch(self, box: QGroupBox, spec: FieldSpec) -> None:
+        """Let a group be turned on, with its starting value, and off, taking its key out."""
+        box.setCheckable(True)
+        box.setChecked(spec.on)
+        box.setAccessibleDescription(spec.description)
+        box.toggled.connect(
+            lambda on, spec=spec: self.edited.emit(spec.path, spec.start if on else REMOVE)
+        )
+        self.switches[spec.path] = box
+
     def _editor(self, spec: FieldSpec) -> FieldEditor:
         if spec.kind is FieldKind.TEXT:
             return TextEditor(spec, self)
         if spec.kind is FieldKind.LIST:
             return ListEditor(spec, self)
+        if spec.kind is FieldKind.DIRECTION:
+            return DirectionEditor(spec, self)
         if spec.kind in (FieldKind.NUMBER, FieldKind.INTEGER):
             return NumberEditor(spec, self)
         if spec.kind is FieldKind.BOOLEAN:
