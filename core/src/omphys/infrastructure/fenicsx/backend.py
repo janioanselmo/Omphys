@@ -837,6 +837,7 @@ class FenicsxSolverBackend:
         if periodic:
             info["constraints"] = periodic
         if co_simulated:
+            files.extend(co_simulated[0].pop("files", ()))  # written by the participant
             info["co_simulation"] = co_simulated[0]
         if subdomains.entries:
             info["subdomains"] = subdomains.entries

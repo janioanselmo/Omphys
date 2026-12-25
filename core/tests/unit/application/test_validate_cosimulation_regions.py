@@ -94,6 +94,35 @@ def test_a_source_reads_the_heat_of_a_region_on_an_axisymmetric_model(tmp_path: 
     assert [(str(f.name), f.unit) for f in interface.reads] == [("q_cell", "W/m^3")]
 
 
+def test_the_short_form_of_read_is_the_long_one(tmp_path: Path) -> None:
+    long = "      read:\n        heat: {name: q_cell, unit: W/m^3}\n"
+    short = _validate(tmp_path, (long, "      read: {q_cell: W/m^3}\n"))
+    assert not short.problems
+    [interface] = short.model.co_simulation.interfaces
+    assert interface == _validate(tmp_path).model.co_simulation.interfaces[0]
+
+
+def test_the_short_form_of_read_is_refused_on_boundaries(tmp_path: Path) -> None:
+    found = _found(
+        _validate(
+            tmp_path,
+            (
+                "      regions: jelly_roll\n      physics",
+                "      boundaries: surface\n      physics",
+            ),
+            ("        heat: {name: q_cell, unit: W/m^3}\n", "        q_cell: W/m^3\n"),
+        )
+    )
+    where = ("co_simulation", "interfaces", "cell", "read", "q_cell")
+    assert "write {name: ..., unit: ...}" in found[where]
+
+
+def test_a_wrong_entry_of_read_is_reported_once_at_its_key(tmp_path: Path) -> None:
+    report = _validate(tmp_path, ("{name: q_cell, unit: W/m^3}", "{name: q_cell}"))
+    [problem] = report.problems
+    assert problem.location == ("co_simulation", "interfaces", "cell", "read", "heat", "unit")
+
+
 def test_boundaries_are_the_name_of_the_interface_only_without_regions(tmp_path: Path) -> None:
     report = _validate(
         tmp_path,

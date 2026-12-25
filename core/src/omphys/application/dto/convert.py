@@ -27,6 +27,7 @@ from omphys.application.dto.schema import (
     EigenvalueDoc,
     EventDoc,
     ExpressionDoc,
+    ExternalFieldDoc,
     GeometryDoc,
     GeometryOnlyDoc,
     GlobalVariableDoc,
@@ -1572,7 +1573,16 @@ def _co_simulation_interface(
 ) -> CoSimulationInterface:
     """Read what the core knows of an interface of a co-simulation (ADR 0053)."""
     reads: list[ExternalField] = []
-    for field in doc.read.values():
+    for key, given in doc.read.items():
+        field = given
+        if isinstance(field, str):  # name and unit alone (ADR 0065)
+            if not doc.regions:
+                msg = (
+                    f"{key}: on boundaries write {{name: ..., unit: ...}}; the short form "
+                    f"'{key}: {field}' is for interfaces of regions"
+                )
+                raise SettingsError(msg, ("read", key))
+            field = ExternalFieldDoc(name=key, unit=field)
         if field.vector and doc.regions:
             msg = f"{field.name}: an interface of regions reads scalars, not vectors"
             raise InvariantViolationError(msg)

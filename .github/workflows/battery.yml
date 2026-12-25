@@ -1,0 +1,71 @@
+# Battery cells solved by PyBaMM in a thermal model (ADR 0065). PyBaMM is optional: it is not in
+# conda-lock.yml, and the other jobs skip these tests. It comes from PyPI on top of the locked
+# environment, and the job fails if that moves a locked package.
+#   - On PRs that touch the module or the exchange: the range the module declares.
+#   - Weekly and by hand: also the newest release, since they are frequent. A failure there says that
+#     the range cannot be widened yet, not that the module is broken.
+# It is not a required check.
+name: Battery
+
+on:
+  schedule:
+    - cron: "11 6 * * 1" # Mondays, 06:11 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "modules/battery/**"
+      - "core/src/omphys/domain/cosimulation/**"
+      - "core/src/omphys/infrastructure/fenicsx/cosimulation.py"
+      - "core/src/omphys/infrastructure/fenicsx/transient.py"
+      - "conda-lock.yml"
+      - ".github/workflows/battery.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UCX_TLS: self,sm,tcp # see ci.yml (MPICH and the runners' RDMA card)
+  PYBAMM_DISABLE_TELEMETRY: "true"
+
+jobs:
+  pybamm:
+    name: PyBaMM, ${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(github.event_name == 'pull_request' && '["declared"]' || '["declared", "newest"]') }}
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Omphys engine (locked environment)
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: conda-lock.yml
+          environment-name: omphys
+          cache-environment: true
+      - name: Omphys and PyBaMM, without moving a locked package
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          pip list --format=freeze | sort > before.txt
+          pip install -e ./core -e ./modules/heat -e "./modules/battery[pybamm]"
+          if [ "$VERSION" = newest ]; then pip install --upgrade pybamm; fi
+          pip list --format=freeze | sort > after.txt
+          moved=$(comm -23 before.txt after.txt)
+          if [ -n "$moved" ]; then echo "::error::locked packages moved: $moved"; exit 1; fi
+          pip list | grep -i -E "pybamm|casadi|numpy|scipy"
+      - run: timeout 1200 python -m pytest -m "battery or integration" -q -s modules/battery/tests
+      - name: The same with MPI (2 processes)
+        run: |
+          timeout --kill-after=30 1200 mpirun -n 2 python -m pytest -m "battery or integration" -q \
+            -p no:cacheprovider -o faulthandler_timeout=300 modules/battery/tests

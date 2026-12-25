@@ -1,0 +1,55 @@
+# omphys-battery
+
+Application module (`ModuleKind.APPLICATION`, ADR 0065): a lithium-ion cell heats a region of a
+heat transfer model. The cell takes the mean temperature of its region and gives its heat, at
+every time step; conduction, heat capacity and cooling are those of the thermal model.
+
+The electrochemistry is solved by [PyBaMM](https://pybamm.org) (BSD-3-Clause), which this
+package does not install by itself. It brings CasADi and SuiteSparse's KLU, which are LGPL:
+
+```bash
+pip install "omphys-battery[pybamm]"
+```
+
+The package is not on PyPI yet; from a checkout, `pip install -e "modules/battery[pybamm]"`.
+`omphys validate` works without PyBaMM; `omphys run` says what to install. PyBaMM can send usage
+data to its developers: this module turns that off before importing it.
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    sources:
+      - {type: heat_source, regions: jelly_roll, power_density: {expression: q_cell}}
+co_simulation:
+  type: battery_cell
+  study: discharge
+  interfaces:
+    cell:
+      regions: jelly_roll
+      physics: heat
+      read: {q_cell: W/m^3}       # the name the source reads
+      model: SPMe                 # SPM, SPMe or DFN
+      parameters: ORegan2022      # a published parameter set, by name
+      current: 5 A                # constant, positive on discharge
+      initial_soc: 1.0            # optional; 1 is full
+```
+
+A time window is a step of the study. One cell, a constant current, `2d_axisymmetric` or `3d`
+with the whole cell in the model, and `scheme: backward_euler` (the default). Every key and
+result: `docs/reference/model-file.md`.
+
+## Layout (ADR 0008)
+
+| Item | Where |
+| --- | --- |
+| Manifest | `src/omphys_battery/manifest.py` |
+| Settings and checks (domain) | `src/omphys_battery/domain/` |
+| The cell solved by PyBaMM | `src/omphys_battery/infrastructure/electrochemistry.py` |
+| Time-window participant (FEniCSx) | `src/omphys_battery/infrastructure/fenicsx/` |
+| Tests | `tests/` (unit), `tests/integration/` (marker `battery`: with PyBaMM) |
+| Entry points | `pyproject.toml`: `omphys.modules`, `omphys.cosimulation`, `omphys.fenicsx.cosimulation` |
+
+There is no weak form here: the equation is that of `omphys-heat`, and the exchange with a
+region is the core's. The manufactured solution of that exchange is in
+`core/tests/integration/test_cosimulation_regions.py`.

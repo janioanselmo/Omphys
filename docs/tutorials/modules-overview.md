@@ -20,6 +20,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
 | `omphys-chemistry` | coupling | none yet: a command that writes sources of `species_transport` and `heat_transfer` | none of its own | as the physics it writes for |
+| `omphys-battery` | application | none: the type `battery_cell` of `co_simulation`, which heats a region of `heat_transfer` | none of its own | transient |
 
 Common to the physics modules:
 
@@ -188,3 +189,15 @@ python -m omphys_chemistry mechanism.yaml --species A --species B --heat -o frag
 ```
 
 Reasons and limits: [ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md).
+
+## Battery cells (`omphys-battery`)
+
+Not on PyPI yet. A lithium-ion cell heats a region of a `heat_transfer` model and follows its mean
+temperature, step by step: the electrochemistry (single particle models or Doyle-Fuller-Newman, with
+published parameter sets) is solved by [PyBaMM](https://pybamm.org), an optional extra, and the
+conduction and the cooling by Omphys, in the real geometry. The run gives the voltage, the state of
+charge, the heat and the mean temperature in a CSV file and in the manifest. One cell with a constant
+current for now, in `2d_axisymmetric` and `3d`.
+
+Every key: [Battery cell](../reference/model-file.md#battery-cell). Reasons and limits:
+[ADR 0065](../adr/0065-battery-cells-with-pybamm.md).
