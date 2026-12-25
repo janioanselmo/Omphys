@@ -1,0 +1,99 @@
+# Discharges of an LG M50 cell against measurements
+
+- **Reference:** C.-H. Chen, F. Brosa Planella, K. O'Regan, D. Gastol, W. D. Widanage, E. Kendrick,
+  *Experimental data for "Development of Experimental Techniques for Parameterization of Multi-scale
+  Lithium-ion Battery Models"*, Zenodo, 2020,
+  [doi:10.5281/zenodo.4032561](https://doi.org/10.5281/zenodo.4032561), licence
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), read on 2026-12-25. The test is described
+  in Chen et al., *J. Electrochem. Soc.* 167, 080534 (2020),
+  [doi:10.1149/1945-7111/ab9050](https://doi.org/10.1149/1945-7111/ab9050).
+- **Question:** with a published parameter set and nothing adjusted to a discharge, how close are the
+  temperature and the voltage of a cell (ADR 0065, verification 5)?
+
+`measured.csv` is an extract of that data set, with the values unchanged and fewer rows: the
+discharges at C/2, 1C and 1.5C of the three cells and the first half hour of rest after 1C.
+`make_measured.py` writes it from the three files of the record.
+
+```bash
+python compare.py                                  # DFN, ORegan2022, the three rates: a few minutes
+python compare.py --model SPMe --parameters Chen2020
+```
+
+## Problem
+
+The cells were charged to 4.2 V, rested for two hours and were discharged to 2.5 V in a chamber, whose
+sensor read 26.5 to 28.3 °C. One thermocouple per cell; the record says neither where it was
+nor how the air moved. The model is that of
+[the example](../../../../examples/multiphysics/battery_discharge/README.md), whose README says where
+each property comes from; the thermocouple is taken to be on the side, at mid-height. Steps
+of 150 A·s (30 s at 1C), explicit exchange, elements of degree 2.
+
+**The coefficient of the surface** is not known from the test, so it is read from the cooling after the
+discharge at 1C, between 300 s and 900 s of rest, when there is almost no heat: the distance to the
+chamber falls as an exponential of 994 s, 831 s and 1029 s in the three cells, which with the heat
+capacity of the model means 10.8, 12.9 and 10.5 W/(m²·K). The mean, 11.4, is used at every rate and for
+every cell. The rate at which the cells warm in a discharge has no part in it. Only the ratio of the
+coefficient to the heat capacity is measured, so an error in the heat capacity enters both.
+
+## Result
+
+Measured on 2026-12-25 with PyBaMM 26.12.1. Rise of the surface since the start of each discharge, in K;
+the measured columns are the lowest and the highest of the three cells.
+
+`DFN` with `ORegan2022`, the set measured on this type of cell with its thermal properties
+and entropy:
+
+| Rate | At 1/4, 1/2 and 3/4 of the model's discharge | Measured then | At the end of each | Measured |
+| --- | --- | --- | --- | --- |
+| C/2 | 3.0, 4.0, 5.1 | 2.4 to 3.0, 2.9 to 3.9, 3.4 to 4.6 | 9.5 | 6.8 to 8.8 |
+| 1C | 7.7, 11.3, 13.8 | 6.3 to 7.5, 9.5 to 11.6, 11.4 to 14.2 | 20.7 | 15.5 to 19.2 |
+| 1.5C | 12.0, 18.6, 23.1 | 10.4 to 12.1, 16.7 to 20.1, 20.8 to 25.3 | 31.9 | 25.9 to 31.7 |
+
+| Rate | End (s) | Measured (s) | Heat (kJ) | Measured, about (kJ) | Voltage, mean and rms (mV) |
+| --- | --- | --- | --- | --- | --- |
+| C/2 | 6834 | 7090 to 7096 | 2.07 | 1.52 to 1.77 | +5, 44 |
+| 1C | 3371 | 3549 to 3553 | 3.23 | 2.76 to 3.05 | +37, 66 |
+| 1.5C | 2228 | 2363 to 2367 | 4.07 | 3.79 to 4.17 | +71, 94 |
+
+The voltage is model minus measured, over the time both have. The heat measured is estimated from
+the surface alone: what the cell stored plus what it lost at its own time constant.
+
+What this says:
+
+- **Over the first three quarters** of the discharge the model is within the three cells at 1C and
+  1.5C, or up to 0.2 K above the warmest, and up to 0.5 K above it at C/2. The cells
+  differ among themselves by up to 4.5 K.
+- **At the end it is too warm at every rate**, by 9, 8 and 1 % of the rise of the warmest cell and 23,
+  21 and 12 % of the mean one, in the order of the table.
+- **It ends 4 to 6 % too soon.** From 4.186 V this set gives 4.6 to 4.7 Ah until the
+  cut-off, and the cells gave 4.92 to 4.93 Ah. The voltage falls early, and in that last part
+  the heat is at its largest.
+
+`SPMe` instead of `DFN` lowers the rise at the end by less than 0.5 K. With `Chen2020`, whose set
+has no entropy term, the cell lasts as long as the measured ones (7246, 3574 and 2350 s) and the voltage
+is as close (rms 82, 74 and 75 mV), but in the middle of the discharge the rise is 5.3, 15.7 and 26.5 K:
+35, 30 and 28 % above the warmest cell.
+
+What was varied at 1C, with `SPMe` (rise at the end 20.4 K):
+
+| Change | Rise at the end |
+| --- | --- |
+| Steps half as long (15 s) | 20.4 K |
+| Heat capacity 15 % higher, and the coefficient with it | 18.3 K |
+
+The second is about the heat capacity PyBaMM's lumped model takes from the same set, which fills the
+volume of the cell with layers (60.6 J/K at 25 °C, against 52.8 J/K here). It would put the end at 1C
+within the measured cells. It was not adopted: the mass it means, 75 g, is not that of the cell.
+
+**Not settled:** how much of the difference comes from the parameters of the electrochemistry, from the
+heat capacity, which was not measured on these cells, and from the place of the thermocouple. The
+accepted tolerance is therefore none: this is a comparison to read, and no test decides on it.
+
+## What was looked for
+
+- The curves of O'Regan et al., *Electrochimica Acta* 425, 140700 (2022), which gives the set, were
+  not found with a licence that lets them be copied here.
+- Zeng, Guo, Ireland and Marco, [doi:10.17632/k86rymk5kn.2](https://doi.org/10.17632/k86rymk5kn.2)
+  (CC BY 4.0): the temperature along the surface of the same type of cell, by optical fibre, in files
+  of 0.6 to 0.9 GB. Not used: the files were not opened. It could tell whether the
+  difference along the cell is right.

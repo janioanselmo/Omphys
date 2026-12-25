@@ -159,6 +159,57 @@ def test_an_insulated_cell_follows_the_closed_form(
     assert len(stand_in.made) == (1 if MPI.COMM_WORLD.rank == 0 else 0)
 
 
+@pytest.mark.parametrize("cooling", ["10 W/(m^2*K)", "1000 W/(m^2*K)"])
+def test_the_largest_difference_inside_a_cell(
+    cooling: str,
+    cell_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+) -> None:
+    """A cylinder cooled at its side comes to rest with q R^2 / (4 k) from the axis to the side.
+
+    Elements of degree 2 hold that parabola. Below 1 K, with the higher conductivity, there
+    is no note.
+    """
+    stand_in.beta = 0.0
+    conductivity = 1.0 if cooling.startswith("1000") else 10.0
+    text = cell_model(
+        ("thermal_conductivity: 1 W", f"thermal_conductivity: {conductivity} W"),
+        ("end: 100 s, step: 20 s", "end: 4e5 s, step: 2e4 s"),
+        (
+            "    sources:\n",
+            "    discretization: {degree: 2}\n"
+            "    boundary_conditions:\n"
+            "      - type: convection\n"
+            "        boundaries: side\n"
+            f"        heat_transfer_coefficient: {cooling}\n"
+            "        external_temperature: 298.15 K\n"
+            "    sources:\n",
+        ),
+    )
+    result = run_cell(text)
+    expected = Q0 / AXIS * 0.01**2 / (4 * conductivity)
+    found = result.cell["largest_temperature_difference"]
+    print(f"k = {conductivity}: {found} K, {expected} K at rest")
+    assert found["value_K"] == pytest.approx(expected, rel=1e-6)
+    assert 0 < found["time_s"] <= 4e5
+    notes = [n for n in result.report.manifest["engine"]["notes"] if "differed by up to" in n]
+    assert len(notes) == (1 if expected >= 1 else 0)
+    if notes:
+        assert "battery cell cell: the temperature" in notes[0]
+        assert "up to 5.68 K" in notes[0]
+
+
+def test_the_difference_is_that_of_the_regions_of_the_cell(
+    pair_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
+) -> None:
+    """Two insulated cells apart are each at one temperature, though not at the same."""
+    result = run_cell(pair_model(100, "ab"))
+    for name, entry in result.exchange["cells"].items():
+        assert entry["largest_temperature_difference"]["value_K"] < 1e-6, name
+    assert not any("differed by" in n for n in result.report.manifest["engine"]["notes"])
+
+
 def test_adaptive_steps_solve_the_cell_once_per_window(
     cell_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
 ) -> None:

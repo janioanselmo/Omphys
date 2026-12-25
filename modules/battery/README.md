@@ -39,7 +39,9 @@ co_simulation:
 
 A time window is a step of the study. The cells have no electrical connection. `2d_axisymmetric`
 or `3d` with the whole cell in the model, and `scheme: backward_euler` (the default). Every key and
-result: `docs/reference/model-file.md`.
+result: `docs/reference/model-file.md`. How-to: `docs/how-to/heat-a-model-with-a-battery-cell.md`;
+equations and verification: `docs/theory/battery-cells.md`; example:
+`examples/multiphysics/battery_discharge`.
 
 ## Layout (ADR 0008)
 
@@ -50,6 +52,7 @@ result: `docs/reference/model-file.md`.
 | The cell solved by PyBaMM | `src/omphys_battery/infrastructure/electrochemistry.py` |
 | Time-window participant (FEniCSx) | `src/omphys_battery/infrastructure/fenicsx/` |
 | Tests | `tests/` (unit), `tests/integration/` (marker `battery`: with PyBaMM) |
+| Comparison with measured discharges | `benchmarks/lgm50_discharge/` (data CC BY 4.0) |
 | Entry points | `pyproject.toml`: `omphys.modules`, `omphys.cosimulation`, `omphys.fenicsx.cosimulation` |
 
 There is no weak form here: the equation is that of `omphys-heat`, and the exchange with a

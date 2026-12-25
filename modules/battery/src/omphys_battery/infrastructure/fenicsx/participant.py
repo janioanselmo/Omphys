@@ -15,8 +15,12 @@ Both are of first order in the window, as backward Euler is.
 
 A cell that reaches a limit inside a window ends the run as an error or, with ``at_limit: stop``,
 as a finished one: that window is cut at the limit, for every cell and for the heat equation.
- The cells see each other only
-through the temperature. They live on process 0 and their answers go to the others.
+The cells see each other only through the temperature. They live on process 0 and their
+answers go to the others.
+
+A cell sees the mean only, so the run keeps the largest difference of temperature inside its
+regions at the ends of the windows: it says how far the coldest and the hottest parts are from
+the one temperature of its heat.
 """
 
 from __future__ import annotations
@@ -50,6 +54,9 @@ COLUMNS = (
 SHORTEST = 1e-6
 """Fraction of a window below which a limit is reached at its start: too short a step to solve."""
 
+WIDE = 1.0
+"""Difference of temperature inside a cell, in K, from which the notes of the run give it."""
+
 
 class _Member:
     """A cell of the model, its regions and its table."""
@@ -61,17 +68,43 @@ class _Member:
         self.temperature = 0.0  # that the cell is solved at, in K
         self.last = CellState(0.0, 0.0, 0.0)
         self.given = 0.0  # J
+        self.widest = (0.0, 0.0)  # largest difference inside the regions, in K, and its time, in s
         self.entry: dict[str, Any] = {}
         self.file: Path | None = None
         self._stream: Any = None
 
-    def bind(self, context: FenicsxContext, state: Any) -> None:
+    def bind(self, context: FenicsxContext, state: Any, time: float) -> None:
         """Find the regions and the scalar of the cell, and the temperature it starts at."""
+        import numpy as np
+
         scalar = context.external[str(self.interface.reads[0].name)]
         assert isinstance(scalar, ExternalScalar)
         self.scalar = scalar
         self.exchange = RegionExchange(context, self.interface.regions)
         self.temperature = self.exchange.mean(state)
+        tags = [context.region_tag(region) for region in self.interface.regions]
+        cells = context.cell_tags.indices[np.isin(context.cell_tags.values, tags)]
+        self._nodes = np.unique(state.function_space.dofmap.list[cells])
+        self._comm = context.mesh.comm
+        self.widest = (self._difference(state), time)
+
+    def _difference(self, state: Any) -> float:
+        """Return the hottest node of the regions minus the coldest, over all processes (K).
+
+        The ghost values are those of the last mean, taken just before.
+        """
+        from mpi4py import MPI
+
+        values = state.x.array[self._nodes]
+        hottest = self._comm.allreduce(float(values.max(initial=-math.inf)), op=MPI.MAX)
+        coldest = self._comm.allreduce(float(values.min(initial=math.inf)), op=MPI.MIN)
+        return float(hottest - coldest)
+
+    def watch(self, state: Any, time: float) -> None:
+        """Keep the difference inside the regions at ``time`` (s) if it is the largest so far."""
+        difference = self._difference(state)
+        if difference > self.widest[0]:
+            self.widest = (difference, time)
 
     def describe(
         self, capacity: float, volume: float | None, solver: str, notes: list[str]
@@ -133,6 +166,10 @@ class _Member:
         return {
             **self.entry,
             "heat_given_J": self.given,
+            "largest_temperature_difference": {
+                "value_K": self.widest[0],
+                "time_s": self.widest[1],
+            },
             "final": {
                 "voltage_V": self.last.voltage,
                 "state_of_charge": self.last.state_of_charge,
@@ -200,7 +237,7 @@ class CellParticipant:
         self._times = context.step.span.times
         self._notes = context.notes
         for member in self._members:
-            member.bind(context, self._state)
+            member.bind(context, self._state, t0)
 
         def begin(member: _Member) -> tuple[CellState | CellEnd, float, float | None, str]:
             member.cell = cell = self._create(member.settings)
@@ -269,13 +306,14 @@ class CellParticipant:
         for member, mean in zip(self._members, means, strict=True):
             member.temperature = mean
             member.given += member.last.heat * (now - begin)
+            member.watch(self._state, now)
             member.record(now, member.settings.current.pieces(begin, end)[-1].last)
         self._window += 1
         self._solved, self._passes, self._held = False, 0, False
         if self.stop is not None:
             self._note_stop()
-            return WindowOutcome.FINISHED
-        if self._window == len(self._times) - 1:
+        if self.stop is not None or self._window == len(self._times) - 1:
+            self._note_differences()
             return WindowOutcome.FINISHED
         return WindowOutcome.ACCEPT
 
@@ -371,6 +409,7 @@ class CellParticipant:
             self.stop = self._end = begin  # the heat stays that of the last step solved
             self._solved = True
             self._note_stop()
+            self._note_differences()
             return
         for member, temperature in zip(self._members, self._first, strict=True):
             member.temperature = temperature
@@ -413,6 +452,17 @@ class CellParticipant:
             f"t = {self.stop:g} s: the step ends there and not at {self._times[-1]:g} s "
             "(at_limit: stop)"
         )
+
+    def _note_differences(self) -> None:
+        """Say in the notes of the run which cells are far from one temperature."""
+        for member in self._members:
+            difference, time = member.widest
+            if difference >= WIDE:
+                self._notes.append(
+                    f"battery cell {member.settings.name}: the temperature inside its regions "
+                    f"differed by up to {difference:.3g} K (at t = {time:g} s), and its heat was "
+                    "solved at their mean"
+                )
 
     def _limit(self, member: _Member, found: CellEnd, begin: float) -> SimulationError:
         """Return the error of a limit reached after ``begin`` (s), which ends the run."""

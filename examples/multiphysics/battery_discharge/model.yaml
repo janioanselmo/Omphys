@@ -1,0 +1,80 @@
+# A cylindrical lithium-ion cell (21700) discharged at 1C in a chamber, from full to its lower
+# voltage limit. The electrochemistry gives the heat, this model the temperature, and each
+# reads the other at every step. Needs the module omphys-battery and PyBaMM.
+# Run it with:  omphys run examples/multiphysics/battery_discharge/model.yaml
+# What to expect, and where each number comes from, is in README.md.
+schema_version: 1
+name: battery_discharge
+description: LG M50 cell discharged at 5 A with convection, coupled to its electrochemistry.
+
+parameters:
+  I: 5 A                      # 1C; positive on discharge
+  T_start: 26.5 degC          # of the cell, uniform
+  T_air: 27.2 degC            # mean of the chamber in the discharge
+  h: 11.4 W/(m^2*K)           # from the cooling after the discharge, not from the discharge
+  R: 10.5 mm                  # radius
+  H: 70 mm                    # height
+
+geometry:
+  space: 2d_axisymmetric      # x is r, y is z; the whole cell, whose heat is in W
+  regions: [cell]
+  boundaries: [side, bottom, top]
+  source:
+    primitive: rectangle
+    size: [$R, $H]
+    sides: {side: xmax, bottom: ymin, top: ymax}
+
+mesh: {max_size: 2.5 mm}
+
+materials:
+  wound_cell:                 # the roll and its can as one material
+    regions: cell
+    properties:
+      density: 2820 kg/m^3                       # 68.38 g in the volume above
+      heat_capacity:                             # layers of the roll by mass, and the can
+        table:
+          temperature: [15 degC, 25 degC, 35 degC, 45 degC, 55 degC, 65 degC]
+          value: [734 J/(kg*K), 773 J/(kg*K), 812 J/(kg*K), 849 J/(kg*K), 885 J/(kg*K), 918 J/(kg*K)]
+      # Across the layers in r, along the foils in z: 20 times better.
+      thermal_conductivity: {principal: [1.24 W/(m*K), 25.1 W/(m*K)]}
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    initial: {temperature: $T_start}
+    boundary_conditions:
+      - type: convection
+        boundaries: [side, bottom, top]
+        heat_transfer_coefficient: $h
+        external_temperature: $T_air
+    sources:
+      # q_cell comes from the block co_simulation: the heat of the cell over its volume.
+      - {type: heat_source, regions: cell, power_density: {expression: q_cell}}
+
+studies:
+  discharge:
+    steps:
+      - type: transient
+        scheme: backward_euler                   # the one the exchange accepts (the default)
+        span: {end: 75 min, step: 30 s}          # longer than the discharge: see at_limit
+
+co_simulation:
+  type: battery_cell
+  study: discharge
+  at_limit: stop                                 # the run ends at 2.5 V, not in an error
+  interfaces:
+    lg_m50:
+      regions: cell
+      physics: heat
+      read: {q_cell: W/m^3}
+      model: DFN
+      parameters: ORegan2022
+      current: $I
+      initial_soc: 0.977      # 4.186 V at rest; 1 would be the 4.4 V limit of this set
+
+probes:
+  surface: {point: [$R, 35 mm]}                  # where a thermocouple is glued
+  centre: {point: [0 mm, 35 mm]}
+
+output: {boundary_series: true}                  # the heat lost, step by step
