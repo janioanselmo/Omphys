@@ -431,3 +431,10 @@ relative 1e-6, on one and two processes; two insulated cells at different temper
 
 "aceito as oito escolhas da geometria e as sete das baterias": the choices of the two notes of PR 3
 above stay as made, `at_limit: stop` as an option among them.
+
+## Answers on PR 4 (Jânio, 2026-12-25)
+
+"aceito as quatro escolhas do PR 4 das baterias": the four choices of the note of PR 4 above stay as
+made: the warning from 1 K with the difference always in the manifest, the data of Chen et al. (2020)
+in place of O'Regan et al., the extract of the data (CC BY 4.0) in the repository, and the comparison
+published as it came out.
