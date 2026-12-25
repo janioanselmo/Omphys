@@ -315,11 +315,16 @@ def test_the_form_of_a_shape_has_the_fields_of_its_primitive(index: SchemaIndex)
         "primitive": FieldKind.CHOICE,
         "size": FieldKind.LIST,
         "origin": FieldKind.LIST,
+        "rotate": FieldKind.GROUP,
+        "mirror": FieldKind.GROUP,
+        "move": FieldKind.LIST,
+        "repeat": FieldKind.YAML,
     }
     assert [f.key for f in form.fields if f.required] == ["primitive", "size"]
     assert form.fields[0].choices == ("rectangle", "disk", "annulus")  # those of a 2d model
     form = form_at(index, data, (*SHAPES, "hole"))
-    assert [f.key for f in form.fields] == ["primitive", "center", "radius", "inner_radius"]
+    own = ["primitive", "center", "radius", "inner_radius"]
+    assert [f.key for f in form.fields] == [*own, "rotate", "mirror", "move", "repeat"]
     assert form_at(index, data, (*REGIONS, "body")).fields[0].kind is FieldKind.YAML
     assert form_at(index, data, (*BOUNDARIES, "rim")).fields[0].picks == "sides"
 

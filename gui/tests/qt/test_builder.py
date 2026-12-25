@@ -307,7 +307,8 @@ def test_another_primitive_changes_the_form(window: MainWindow, qtbot: QtBot) ->
     choice.choose("rectangle")
     qtbot.waitUntil(lambda: window.form is not form)
     assert window.form is not None
-    assert {path[-1] for path in window.form.editors} == {"primitive", "size", "origin"}
+    own = {path[len(shape)] for path in window.form.editors}
+    assert own - {"rotate", "mirror", "move", "repeat"} == {"primitive", "size", "origin"}
     window.undo()
     assert window.document.text == INCLUSION
 
