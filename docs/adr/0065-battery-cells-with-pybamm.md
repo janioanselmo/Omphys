@@ -327,3 +327,7 @@ Not done here: the note of the largest temperature difference inside the region.
 - The battery module refuses plane 2D models: the heat of a cell is in W, and theirs is per metre
   of depth.
 - It requires backward Euler: Crank-Nicolson would mix the heat of two windows.
+
+## Answers on PR 2 (Jânio, 2026-12-25)
+
+"aceito as oito escolhas das baterias": the eight choices of the note of PR 2 above stay as made.
