@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_bio-${{ version }}.tar.gz
-  sha256: 36419a68d7646f4ba69d68124b0b53797b2a891d232e2b517cba9fad24832fac
+  sha256: 88d05742624f5bf38f618f763afc3c35fbac275b4a22a35f7dfebcc2a237d6b6
 
 build:
   noarch: python

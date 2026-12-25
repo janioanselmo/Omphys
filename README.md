@@ -256,7 +256,8 @@ at [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); 0.1.0 at
 [10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); 1.0.0 at
 [10.5281/zenodo.25162688](https://doi.org/10.5281/zenodo.25162688); 1.0.1 at
 [10.5281/zenodo.25163993](https://doi.org/10.5281/zenodo.25163993); 1.1.0 at
-[10.5281/zenodo.25605316](https://doi.org/10.5281/zenodo.25605316).
+[10.5281/zenodo.25605316](https://doi.org/10.5281/zenodo.25605316); 1.2.0 at
+[10.5281/zenodo.25628430](https://doi.org/10.5281/zenodo.25628430).
 
 ## License
 
