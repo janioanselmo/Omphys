@@ -275,6 +275,71 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   Measured (Windows 11, 4 cores, other work running): 1.7 to 3.2 s to build the view of a plate with a
   2 x 2 grid of holes, after the 0.8 s the interface waits for the next key.
 
+- **2026-12-25, stage 3, core.** Four kinds of shape, made from an outline. The keys, chosen here
+  and to be confirmed by the author:
+
+  ```yaml
+  ell: {primitive: polygon, points: [[0 cm, 0 cm], [4 cm, 0 cm], [0 cm, 3 cm]]}
+  eye:
+    primitive: profile
+    start: [0 cm, 0 cm]
+    segments:
+      - {to: [4 cm, 0 cm], name: base}
+      - {to: [0 cm, 0 cm], through: [2 cm, 1 cm]}
+  beam: {primitive: extrude, points: [...], height: 2 m}        # or start and segments
+  vase: {primitive: revolve, points: [...], angle: 90 deg}      # angle: a full turn if absent
+  ```
+
+  1. *An arc is given by a point it passes through* (`through`), which leaves no doubt of the
+     centre, the direction or which of two arcs it is. No centre, radius or bulge.
+  2. *A polygon closes by itself; a profile has to come back to `start`,* and is refused if it does
+     not, so that a forgotten segment is not made up.
+  3. *The sides are the segments:* the `name` given, or `side1`, `side2`... by place. `start` and
+     `end` are the flat sides of a solid and cannot name a segment; nor can `side3` name the
+     second one.
+  4. *`extrude` and `revolve` have the outline in their own keys,* not the name of a 2D shape: every
+     shape of a 3D model is then 3D, and stands alone.
+  5. *`extrude` takes the xy plane along +z; `revolve` takes (r, z) about z,* the same numbers as the
+     2d_axisymmetric section of the body. Other places are `rotate` and `move`; there is no `axis`.
+  6. *A segment on the axis of a `revolve` is no side,* since it makes no face; naming it is an error
+     that says so. In 2d_axisymmetric it is an edge, so there it is a side.
+  7. *An outline that touches the axis of a `revolve` at one point only is refused:* the solid would
+     meet itself there.
+  8. *Only in `shapes`:* `geometry.source.primitive` does not take the four kinds.
+
+  How it is made: the outline is checked without Gmsh (`omphys.domain.geometry.contour`): crossing,
+  touching and overlapping segments, lines and arcs, each error at the point or segment. Two points
+  closer than 1e-7 m, the fixed precision of OpenCASCADE, are one. A mirrored copy is made from the
+  mirrored points and then turned and moved: areas and volumes stay exact to rounding (1e-12
+  relative for a mirrored L, 1e-9 for a mirrored quarter of a cone), and the cells are not inverted.
+  The face of a revolved line almost square to the axis may come out a plane or a cone, so
+  `SideShape.is_flat` may now say that it does not know.
+
+  Measured (Windows 11, 4 cores, other work running): the preview of an outline of 50 points took
+  2 s, of 100 points 5 s in 2D and 14 s extruded; nearly all of it goes to comparing each face with
+  its neighbours' sides. A cone with Gmsh's default mesh size fails with overlapping facets at its
+  tip, the kernel's own cone too; with a size of a third of its radius it does not.
+
+- **2026-12-25, stage 3, interface.** A shape made from an outline has one table in its form, for
+  `points` and for `start` with `segments`: a row is a corner and the segment that leaves it. A
+  drawing under it follows the typing, read by the same code as a run
+  (`omphys.interfaces.outlines`), without Gmsh. Choices for the author to confirm:
+
+  1. **The boundaries follow the sides.** `side1`, `side2`... count from the first corner, so a
+     corner added or removed would leave a boundary on another face. Each edit of the table changes
+     the boundaries with it: a side split in two is both in its boundary, two sides that become one
+     are that one, and a side given a name is changed there. A hand edit of the file does not do
+     this.
+  2. **An arc or a name turns a `polygon` into a `profile`**, in the same step to undo. The
+     comments inside `points` do not survive that change; all others do.
+  3. **A new corner is in the middle of the side**, written in the unit of the corner before it, as
+     a number even when that corner uses a parameter. An arc is split into two arcs of the same
+     circle.
+  4. **These shapes are only in *Add shape***, not in *Geometry → Primitive*, as in the file.
+
+  Measured on a notebook with other work running: 0.2 s for the first drawing, then 0.04 s, 0.14 s
+  and 0.3 s per key typed with 10, 50 and 100 corners, most of it reading the units.
+
 ### Answers of the author on stage 1 (2026-12-24)
 
 Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":

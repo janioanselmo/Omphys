@@ -153,6 +153,86 @@ of a shape's form, and a click on a copy gives its side.
 In 2d_axisymmetric every copy must end at r >= 0. A disk centred on the axis is its half: it can
 only move along the axis or be mirrored across a line normal to it.
 
+## Draw an outline of lines and arcs
+
+A section that no primitive gives is written by its points (ADR 0066). `polygon` joins them by
+lines, the last one to the first. `profile` has a `start` and `segments`, each a line to its
+next point or an arc `through` a point on the way, and comes back to `start`:
+
+```yaml
+geometry:
+  space: 2d
+  regions: [bracket, door]
+  boundaries: [arch, floor, foot]
+  source:
+    shapes:
+      ell:                                    # an L
+        primitive: polygon
+        points: [[0 cm, 0 cm], [6 cm, 0 cm], [6 cm, 1 cm], [1 cm, 1 cm], [1 cm, 5 cm], [0 cm, 5 cm]]
+      arched:
+        primitive: profile
+        start: [10 cm, 0 cm]
+        segments:
+          - {to: [14 cm, 0 cm], name: sill}
+          - {to: [14 cm, 3 cm]}
+          - {to: [10 cm, 3 cm], through: [12 cm, 5 cm], name: arch}
+          - {to: [10 cm, 0 cm]}
+    regions: {bracket: ell, door: arched}
+    boundaries:
+      arch: arched.arch
+      floor: arched.sill
+      foot: ell.side1                         # from the first point to the second
+```
+
+Each segment is a side. It has the `name` you give it or, without one, `side1`, `side2`... by its
+place in the list. Name the segments that boundaries use: a point added before a segment changes
+its number, not its name. The points may go round either way. Lengths take
+[parameters](run-a-parameter-sweep.md), so an outline can be swept: `{to: [$w, 0 cm]}`.
+
+A circle is two arcs. In 2d_axisymmetric the points are (r, z), all at r >= 0.
+
+### Solids: extrude and revolve
+
+In 3D the same outline, by `points` or by `start` and `segments`, makes a solid:
+
+```yaml
+geometry:
+  space: 3d
+  regions: [beam, cup]
+  boundaries: [wall_end, inside]
+  source:
+    shapes:
+      ell:
+        primitive: extrude                    # the outline is in the xy plane, from z = 0
+        points: [[0 cm, 0 cm], [6 cm, 0 cm], [6 cm, 1 cm], [1 cm, 1 cm], [1 cm, 5 cm], [0 cm, 5 cm]]
+        height: 20 cm
+      bowl:
+        primitive: revolve                    # the outline is (r, z), turned about the z axis
+        start: [0 cm, 0 cm]
+        segments:
+          - {to: [3 cm, 0 cm], name: base}
+          - {to: [3 cm, 6 cm], name: outer}
+          - {to: [2.5 cm, 6 cm], name: lip}
+          - {to: [2.5 cm, 1 cm], name: inner}
+          - {to: [0 cm, 1 cm], name: bottom}
+          - {to: [0 cm, 0 cm]}                # along the axis: no face
+        move: [20 cm, 0 cm, 0 cm]
+    regions: {beam: ell, cup: bowl}
+    boundaries:
+      wall_end: ell.start
+      inside: [bowl.inner, bowl.bottom]
+```
+
+- `extrude` adds the sides `start` (z = 0) and `end` (z = `height`).
+- `revolve` goes a full turn, or by `angle` (`angle: 90 deg`), from the side of positive x towards
+  positive y; then it also has `start` and `end`, the two cuts. The points are those of the
+  2d_axisymmetric section of the same body. A segment on the axis makes no face, so it is no side.
+- `rotate` and `move` put the solid anywhere else: `rotate: {angle: 90 deg, axis: y}` lays the axis
+  along x.
+
+A sharp tip (a cone) needs a mesh finer than Gmsh's default size there: if the mesh fails with
+*overlapping facets*, set `mesh.max_size`.
+
 ## Common errors
 
 Common errors and their fix (in 2D the messages say *edge* where 3D says *face*):
@@ -175,6 +255,14 @@ Common errors and their fix (in 2D the messages say *edge* where 3D says *face*)
   mirror or a copy takes the section across the axis; change its centre or add a `move`.
 - *geometry.source.boundaries.x: s.outer is a side of a shape that no region uses*: use the shape in a
   region, or take the side out of the boundary.
+
+- *it crosses or touches another segment at (1, 1) m; the other is side1*: the outline meets itself
+  there; check the order of the points. An arc that should be tangent to a line crosses it when
+  its points are rounded too much: give them more digits, or compute them from parameters.
+- *the outline does not close*: the last segment of a `profile` ends where `start` is; add the one
+  that comes back.
+- *the outline touches the axis of the revolve at one point*: the solid would meet itself there;
+  leave a gap, or run a segment along the axis.
 
 A shape that no region uses is a warning, not an error: `omphys validate` says *not used by
 any region* at the shape, and the run goes on without it. The preview shows it apart, without

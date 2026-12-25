@@ -18,14 +18,17 @@ from ruamel.yaml.scalarstring import ScalarString
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import (
-    PRIMITIVES,
+    OUTLINE_KEYS,
+    OUTLINED,
+    SHAPE_KINDS,
     declared,
     every_copy,
     flow,
     of_shape,
-    primitives_for,
     shape_of,
+    shapes_for,
     source_kind,
+    stacked,
     unused_name,
 )
 from omphys_gui.model.schema import SchemaIndex
@@ -91,6 +94,18 @@ def side_names(value: Any) -> tuple[str, ...]:
     return tuple(map(str, value)) if isinstance(value, Sequence) else ()
 
 
+def split_list(text: str) -> list[str]:
+    """Split a line at its commas, those inside brackets left alone (``$(max(a, b)), 2 cm``)."""
+    items, depth = [""], 0
+    for letter in text:
+        depth += (letter in "([{") - (letter in ")]}")
+        if letter == "," and depth == 0:
+            items.append("")
+        else:
+            items[-1] += letter
+    return [item.strip() for item in items]
+
+
 # ---------------------------------------------------------------------- shapes
 def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
     """Add a shape with a starting size; return its name.
@@ -106,15 +121,15 @@ def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
         comes from a file or has layers.
     """
     space = document.value(("geometry", "space"))
-    if primitive not in primitives_for(space):
-        fits = ", ".join(PRIMITIVES[primitive][0]) if primitive in PRIMITIVES else "no model"
+    if primitive not in shapes_for(space):
+        fits = ", ".join(SHAPE_KINDS[primitive][0]) if primitive in SHAPE_KINDS else "no model"
         raise DocumentError(f"a {primitive} does not fit a {space} model; it fits {fits}")
     name = name or unused_name(names(document, SHAPES), primitive)
     _check_shape_name(document, name)
     _start(document)
     if not space:
-        document.set_value(("geometry", "space"), PRIMITIVES[primitive][0][0])
-    document.set_value((*SHAPES, name), flow({"primitive": primitive, **PRIMITIVES[primitive][1]}))
+        document.set_value(("geometry", "space"), SHAPE_KINDS[primitive][0][0])
+    document.set_value((*SHAPES, name), _starting(primitive))
     if not names(document, REGIONS):
         free = declared(document, "regions")
         if not free:
@@ -123,23 +138,40 @@ def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
     return name
 
 
+def _starting(primitive: str) -> Any:
+    """Return a new shape: on a line, or with a line for each point of an outline."""
+    fields = {"primitive": primitive, **SHAPE_KINDS[primitive][1]}
+    if primitive not in OUTLINED:
+        return flow(fields)
+    return CommentedMap((key, _starting_field(key, value)) for key, value in fields.items())
+
+
+def _starting_field(key: str, value: Any) -> Any:
+    return stacked(value) if key in ("points", "segments") else flow(value)
+
+
 def change_primitive(
     document: ModelDocument, index: SchemaIndex, path: KeyPath, primitive: str
 ) -> None:
     """Make a shape another primitive: the fields both have stay, new ones get a starting size."""
     known = index.at(document.data, path).get("properties", {})
-    start = PRIMITIVES[primitive][1] if primitive in PRIMITIVES else {}
+    start = SHAPE_KINDS[primitive][1] if primitive in SHAPE_KINDS else {}
     shape = document.value(path)
     for key in [key for key in shape if key != "primitive"]:
         takes = known.get(key, {}).get(PRIMITIVES_KEY, {})
         size = start.get(key)
-        wrong = isinstance(size, list) and len(size) != len(side_names(shape[key]))
+        wrong = (
+            isinstance(size, list)
+            and key not in OUTLINE_KEYS
+            and len(size) != len(side_names(shape[key]))
+        )
         if primitive not in takes or wrong:
             document.remove((*path, str(key)))
     document.set_value((*path, "primitive"), primitive)
+    drawn = any(document.value((*path, key)) is not None for key in OUTLINE_KEYS)
     for key, value in start.items():
-        if document.value((*path, key)) is None:
-            document.set_value((*path, key), flow(value))
+        if document.value((*path, key)) is None and not (drawn and key in OUTLINE_KEYS):
+            document.set_value((*path, key), _starting_field(key, value))
 
 
 def _start(document: ModelDocument) -> None:
@@ -416,6 +448,40 @@ def _replace(document: ModelDocument, path: KeyPath, change: Callable[[str], str
 def _written_as(old: str, new: str) -> str:
     """Write a name with the quotes of the one it replaces."""
     return type(old)(new) if isinstance(old, ScalarString) else new
+
+
+def rename_sides(document: ModelDocument, shape: str, sides: Mapping[str, Sequence[str]]) -> None:
+    """Change the sides of a shape in the boundaries that use them, those of its copies too.
+
+    Parameters
+    ----------
+    document : ModelDocument
+        The model.
+    shape : str
+        The shape.
+    sides : Mapping
+        What each side that changes is now: one side, or the several it was split into.
+    """
+    for boundary in names(document, BOUNDARIES):
+        path = (*BOUNDARIES, boundary)
+        value = document.value(path)
+        before = side_names(value)
+        after: list[str] = []
+        for side in before:
+            owner, _, own = side.rpartition(".")
+            new = sides.get(own, (own,)) if shape_of(side) == shape else (own,)
+            after.extend(f"{owner}.{item}" if owner else item for item in new)
+        after = list(dict.fromkeys(after))
+        if after == list(before):
+            continue
+        if len(after) != len(before):
+            document.set_value(path, _names_value(after))
+        elif isinstance(value, str):
+            document.set_value(path, _written_as(value, after[0]))
+        else:
+            for place, (a, b) in enumerate(zip(before, after, strict=True)):
+                if a != b:
+                    document.set_value((*path, place), _written_as(value[place], b))
 
 
 # ---------------------------------------------------------------------- removing

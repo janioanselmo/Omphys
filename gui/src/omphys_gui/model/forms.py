@@ -15,7 +15,8 @@ Kinds, from the schema keywords:
 - booleans, integers, numbers and texts;
 - a shape's list of lengths (``x-omphys-primitives``): the values on a line, with commas; only
   the fields its primitive takes are shown (ADR 0066). Its transformations are groups turned on
-  and off, with an axis by name or as a vector;
+  and off, with an axis by name or as a vector. An outline (``points``, or ``start`` and
+  ``segments``) is a table of corners (:mod:`omphys_gui.model.outline_edit`);
 - an object with named keys: a group of fields;
 - anything else (a list of points, a table, a PDE's ``equation``, a section read by code):
   a YAML text, checked like the rest of the model.
@@ -38,11 +39,12 @@ from omphys_gui.model.builder import (
     PRIMITIVES_KEY,
     REGIONS,
     SHAPES,
-    change_primitive,
+    split_list,
 )
 from omphys_gui.model.document import KeyPath, ModelDocument
-from omphys_gui.model.geometry import primitives_for
+from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for
 from omphys_gui.model.outline import SECTION_KEYS
+from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
 from omphys_gui.model.transforms import (
     AROUND,
@@ -97,9 +99,12 @@ class DocumentEdit:
     ----------
     run : callable
         Makes the edit; the editor shows its outcome itself.
+    reshapes : bool, optional
+        Whether other fields of the form change with it, so that it has to be built again.
     """
 
     run: Callable[[ModelDocument], None]
+    reshapes: bool = False
 
 
 class FieldKind(StrEnum):
@@ -116,6 +121,7 @@ class FieldKind(StrEnum):
     QUANTITY = "quantity"
     GROUP = "group"
     SWEEP = "sweep"
+    OUTLINE = "outline"
     YAML = "yaml"
 
 
@@ -166,6 +172,8 @@ class FieldSpec:
         Whether a ``QUANTITY`` is a value with its unit and nothing else.
     shown : Any, optional
         The value of a field that is no key of the model, but says how one is written.
+    holds : tuple of KeyPath, optional
+        The keys of the model that such a field edits: their problems are shown at it.
     """
 
     key: str
@@ -188,6 +196,7 @@ class FieldSpec:
     on: bool = True
     plain: bool = False
     shown: Any = None
+    holds: tuple[KeyPath, ...] = ()
 
     @property
     def is_variant(self) -> bool:
@@ -230,9 +239,8 @@ class FormSpec:
         """Return the field whose path is the longest start of ``path`` (where a problem shows)."""
         best: FieldSpec | None = None
         for spec in self.walk():
-            if path[: len(spec.path)] == spec.path and (
-                best is None or len(spec.path) > len(best.path)
-            ):
+            here = any(path[: len(place)] == place for place in (spec.path, *spec.holds))
+            if here and (best is None or len(spec.path) > len(best.path)):
                 best = spec
         return best
 
@@ -272,6 +280,8 @@ def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
             for spec in specs
             if spec.key != "rotate" or dimension(_space(data)) > 1 or "rotate" in (value or {})
         )
+        if read_table(value, data.get("parameters")) is not None:
+            specs = _with_table(specs, path, turned=value.get("primitive") == "revolve")
     if variants:
         specs = tuple(
             _variant_field(spec, tuple(variants)) if spec.key == "type" else spec for spec in specs
@@ -310,18 +320,6 @@ def names_of(value: Any) -> tuple[str, ...]:
     return ()
 
 
-def split_list(text: str) -> list[str]:
-    """Split a line at its commas, those inside brackets left alone (``$(max(a, b)), 2 cm``)."""
-    items, depth = [""], 0
-    for letter in text:
-        depth += (letter in "([{") - (letter in ")]}")
-        if letter == "," and depth == 0:
-            items.append("")
-        else:
-            items[-1] += letter
-    return [item.strip() for item in items]
-
-
 def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value: Any) -> bool:
     """Write a form's edit into the document.
 
@@ -352,7 +350,7 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
     """
     if isinstance(value, DocumentEdit):
         value.run(document)
-        return False
+        return value.reshapes
     switched = path[:-2] == SHAPES and path[-1] in SWITCHED
     if value is REMOVE:
         if switched and document.value(path) is not None:
@@ -431,8 +429,27 @@ def _fitting(spec: FieldSpec, data: Any) -> FieldSpec:
     """Offer only the primitives that fit the model's space, and the one there is."""
     if spec.key != "primitive":
         return spec
-    fitting = primitives_for(_space(data))
+    fitting = shapes_for(_space(data))
     return replace(spec, choices=tuple(c for c in spec.choices if c in fitting))
+
+
+def _with_table(
+    specs: tuple[FieldSpec, ...], path: KeyPath, *, turned: bool
+) -> tuple[FieldSpec, ...]:
+    """Put the table of corners in the place of the fields that hold an outline."""
+    text = (
+        "The corners in order, and the line or arc from each to the next; the last goes back to "
+        "the first."
+    )
+    if turned:
+        text += " It is given as (r, z), and turns about the z axis."
+    held = tuple((*path, key) for key in OUTLINE_KEYS)
+    table = FieldSpec(
+        OUTLINE, (*path, OUTLINE), FieldKind.OUTLINE, "Outline", text, required=True, holds=held
+    )
+    place = next(i for i, spec in enumerate(specs) if spec.key in OUTLINE_KEYS)
+    others = (spec for spec in specs[place:] if spec.key not in OUTLINE_KEYS)
+    return (*specs[:place], table, *others)
 
 
 _TRANSFORMATION_HELP: Mapping[str, str] = {
@@ -607,6 +624,8 @@ def _field(
         return FieldSpec(kind=FieldKind.NAMES, picks=str(next(iter(picks))), **common)
     types = _types(index, schema)
     if primitives and types == {"array"}:
+        if key in ("points", "segments"):  # lists of lists, which a line cannot hold
+            return FieldSpec(kind=FieldKind.YAML, **common)
         return FieldSpec(kind=FieldKind.LIST, **common)
     choices = _choices(index, schema)
     if choices:

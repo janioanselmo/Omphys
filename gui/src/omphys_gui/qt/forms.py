@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
+from omphys_gui.model.builder import split_list
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.forms import (
     REMOVE,
@@ -33,7 +34,6 @@ from omphys_gui.model.forms import (
     FormSpec,
     names_of,
     names_value,
-    split_list,
 )
 from omphys_gui.model.units import (
     convert,
@@ -566,7 +566,7 @@ class FormWidget(QWidget):
         accessible description says what is wrong (never colour alone, ADR 0036 §8).
         """
         here = [item for item in findings if item.path[: len(self.spec.path)] == self.spec.path]
-        by_field = field_findings(here, self._labels)
+        by_field = self._by_field(here)
         placed = {id(item) for group in by_field.values() for item in group}
         for path, label in self._labels.items():
             spec = self.editors[path].spec
@@ -585,6 +585,16 @@ class FormWidget(QWidget):
                 "\n".join(f"{SEVERITY_MARKS[i.severity]} {i.severity}: {i.message}" for i in rest)
             )
         self.banner.setVisible(bool(rest))
+
+    def _by_field(self, findings: Sequence[Finding]) -> dict[KeyPath, tuple[Finding, ...]]:
+        """Group findings by field, those of the keys a field holds under other names too."""
+        owner = {path: path for path in self._labels}
+        for path in self._labels:
+            owner.update(dict.fromkeys(self.editors[path].spec.holds, path))
+        grouped: dict[KeyPath, tuple[Finding, ...]] = {}
+        for path, items in field_findings(findings, owner).items():
+            grouped[owner[path]] = (*grouped.get(owner[path], ()), *items)
+        return grouped
 
     def _build(self, fields: tuple[FieldSpec, ...], layout: QVBoxLayout) -> None:
         plain = [f for f in fields if not f.advanced and not f.group]
@@ -637,7 +647,10 @@ class FormWidget(QWidget):
             label.setBuddy(editor)
             self.editors[spec.path] = editor
             self._labels[spec.path] = label
-            if spec.kind is FieldKind.SWEEP:  # a table: it takes the whole width
+            if spec.kind in (
+                FieldKind.SWEEP,
+                FieldKind.OUTLINE,
+            ):  # a table: it takes the whole width
                 form.addRow(label)
                 form.addRow(editor)
             else:
@@ -675,6 +688,10 @@ class FormWidget(QWidget):
             from omphys_gui.qt.sweep_form import SweepEditor  # built on this module's editors
 
             return SweepEditor(spec, self._values, self)
+        if spec.kind is FieldKind.OUTLINE:
+            from omphys_gui.qt.outline_form import OutlineEditor
+
+            return OutlineEditor(spec, self._values, self)
         return YamlEditor(spec, self)
 
 

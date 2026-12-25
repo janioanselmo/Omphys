@@ -5,6 +5,7 @@ file or FreeCAD): that is the job of the ``GeometrySource`` port (ADR 0009).
 """
 
 from omphys.domain.geometry.continuity import check_contact_separates, continuity_groups
+from omphys.domain.geometry.contour import Contour, ContourError, Segment
 from omphys.domain.geometry.entities import Boundary, BoundaryTag, Region, RegionTag
 from omphys.domain.geometry.geometry import Geometry
 from omphys.domain.geometry.mesh_spec import (
@@ -25,6 +26,8 @@ __all__ = [
     "Boundary",
     "BoundaryTag",
     "CellShape",
+    "Contour",
+    "ContourError",
     "Geometry",
     "MeshBox",
     "MeshRefinement",
@@ -32,6 +35,7 @@ __all__ = [
     "MeshSpec",
     "Region",
     "RegionTag",
+    "Segment",
     "Space",
     "UnknownEntityError",
     "check_contact_separates",
