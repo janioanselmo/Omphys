@@ -2656,11 +2656,12 @@ physics:
         heat: {name: q_cell, unit: W/m^3}
   ```
 
-  What it reads is the same in all its regions, and only the sources of its physics there may
+  Only there, an entry of `read` may be short, the name for the sources and its unit:
+  `read: {q_cell: W/m^3}`. What it reads is the same in all its regions, and only the sources of its physics there may
   read it (`power_density: {expression: q_cell}`). A total is divided by the volume of the
   regions in the mesh; on a plane 2D model it is per metre of depth. A region belongs to one
   interface only, `vector: true` is refused, and `2d_axisymmetric` models are accepted. The
-  type `precice` refuses `regions`, and no type that uses them is released yet.
+  type `precice` refuses `regions`; [`battery_cell`](#battery-cell) uses them.
 - **Data per node.** `nodal: true` in an entry of `read` takes a force in N (or a flow in W)
   per node, from a *conservative* mapping, and gives it to the condition as a density;
   `unit` is that of the density.
@@ -2694,6 +2695,68 @@ physics:
   sweep.
 - The manifest records the version of preCICE, the SHA-256 of its configuration, the
   meshes, the data and the number of windows and iterations.
+
+### Battery cell
+
+The type `battery_cell` of `co_simulation` heats regions of a `heat_transfer` physics with a
+lithium-ion cell whose electrochemistry is solved with the temperature of those regions
+(ADR 0065). It comes from the package `omphys-battery`, not on PyPI yet, and `omphys run` needs
+[PyBaMM](https://pybamm.org), which its extra installs:
+`pip install -e "modules/battery[pybamm]"` in a checkout. `omphys validate` works without it.
+
+```yaml
+physics:
+  heat:
+    type: heat_transfer
+    sources:
+      - {type: heat_source, regions: jelly_roll, power_density: {expression: q_cell}}
+co_simulation:
+  type: battery_cell
+  study: discharge
+  step: 1                       # optional; which step of the study, from 1
+  interfaces:
+    cell:                       # any name; one cell
+      regions: jelly_roll       # one or more regions, all with the source above
+      physics: heat
+      read: {q_cell: W/m^3}     # the name the source reads
+      model: SPMe               # SPM, SPMe or DFN
+      parameters: ORegan2022    # a published parameter set, by its name in PyBaMM
+      current: 5 A              # constant, positive on discharge
+      initial_soc: 1.0          # optional, from 0 (empty) to 1 (full, the default)
+```
+
+- **The exchange.** A window is a step of the study's span. At its start the cell takes the mean
+  temperature of its regions, and is solved to its end at that temperature; the heat equation
+  then takes the cell's mean heat over the window, in W, divided by the volume of the regions in
+  the mesh. The energy is conserved, and the error is of first order in the step: halve it to
+  see its effect. With `adaptive`, the shorter steps inside a window read the same heat.
+- **What is whose.** Conductivity, heat capacity, contacts and cooling are those of the thermal
+  model; the thermal parameters of the set are not used. The heat is that of a whole cell, so
+  the whole cell must be in the model: with a symmetric half it would be twice too dense. A note of
+  the run gives the volume of the regions and that of the cell of the parameter set.
+- **State of charge.** 1 and 0 are the states whose open-circuit voltages are the limits of the
+  parameter set, at the initial mean temperature.
+- **Models.** `SPM` (single particle), `SPMe` (with the electrolyte) and `DFN`
+  (Doyle-Fuller-Newman, the most complete and the slowest). The heat has the ohmic, irreversible,
+  reversible and mixing terms.
+- **Parameter sets.** With PyBaMM 26.12.1 these run with `SPMe` and `DFN`: `Ai2020`, `Chen2020`,
+  `Ecker2015`, `Marquis2019`, `Mohtat2020`, `NCA_Kim2011`, `OKane2022`, `ORegan2022` and
+  `Ramadass2004`. Its other sets are for half-cells, composite electrodes or other kinds of
+  model, or lack a parameter, and the run refuses them. Each has a paper of its own to cite.
+- **The end of a cell.** A voltage limit of the parameter set reached before the end of the step
+  ends the run with an error that gives the time and the voltage. The fields and the table until
+  the last whole window stay in the output folder; there is no `manifest.json`, as in any
+  run that fails.
+- **Results.** `<study>_<cell>.csv`, one row at the start and one per window:
+  `time [s],current [A],voltage [V],state_of_charge,heat [W],mean_temperature [K]`. The heat is the
+  mean of the window that ends at `time`, and the instantaneous value in the first row. The
+  manifest has, under `co_simulation`, the settings, the version of the solver, the capacity, the
+  volumes, the heat given in J (`heat_given_J`) and the last state (`final`).
+- **Usage data.** PyBaMM can send usage data to its developers; Omphys turns that off before
+  loading it, whatever the user chose elsewhere.
+- **Limits.** One cell; a constant current; `2d_axisymmetric` or `3d`; `scheme: backward_euler` (the
+  default), since `crank_nicolson` would mix the heat of two windows; and those of any
+  co-simulation, above.
 
 ## Parameters and sweeps
 

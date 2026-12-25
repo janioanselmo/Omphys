@@ -12,7 +12,12 @@ from pydantic import ValidationError
 from omphys.application.dto.convert import Problem, to_geometry_model, to_model, to_verification
 from omphys.application.dto.keys import described_errors, is_label
 from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
-from omphys.application.dto.schema import GEOMETRY_ONLY_KEYS, GeometryOnlyDoc, ModelDoc
+from omphys.application.dto.schema import (
+    GEOMETRY_ONLY_KEYS,
+    ExternalFieldDoc,
+    GeometryOnlyDoc,
+    ModelDoc,
+)
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
     MaterialRepository,
@@ -128,7 +133,8 @@ def schema_problems(error: ValidationError, document: SourceDocument) -> tuple[P
     problems = []
     for raw, message in described_errors(error.errors()):
         # Pydantic adds the union member name (e.g. 'transient') to the location; drop it.
-        location = tuple(p for p in raw if p not in {"stationary", "transient"})
+        members = {"stationary", "transient", ExternalFieldDoc.__name__}
+        location = tuple(p for p in raw if p not in members)
         # A validator's label (``function-after[_check(), PropertyDoc]``) is not a key either.
         location = tuple(p for p in location if not is_label(p))
         problems.append(Problem(message, location, document.line_of(location), document.origin))
