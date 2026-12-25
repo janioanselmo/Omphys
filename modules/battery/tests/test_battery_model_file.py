@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from omphys.interfaces.api import validate
-from omphys_battery.domain import CellSettings
+from omphys_battery.domain import BatterySettings, CellSettings, Current, Exchange
 
 Build = Callable[..., str]
 CELL = ("co_simulation", "interfaces", "cell")
@@ -25,7 +25,10 @@ def test_the_settings_of_a_cell(cell_model: Build, tmp_path: Path) -> None:
     report = _validate(tmp_path, cell_model())
     assert not report.problems
     settings = report.model.co_simulation.settings
-    assert settings == CellSettings("cell", "SPMe", "Chen2020", 5.0, 0.9)
+    assert settings == BatterySettings(
+        (CellSettings("cell", "SPMe", "Chen2020", Current.constant(5.0), 0.9),), Exchange()
+    )
+    assert not settings.exchange.implicit
 
 
 def test_defaults_units_and_the_long_form_of_read(cell_model: Build, tmp_path: Path) -> None:
@@ -39,9 +42,88 @@ def test_defaults_units_and_the_long_form_of_read(cell_model: Build, tmp_path: P
         ),
     )
     assert not report.problems
-    assert report.model.co_simulation.settings == CellSettings(
-        "cell", "DFN", "Chen2020", pytest.approx(-0.25), 1.0
+    [cell] = report.model.co_simulation.settings.cells
+    assert (cell.model, cell.initial_soc) == ("DFN", 1.0)
+    assert cell.current.value == pytest.approx(-0.25)
+
+
+TABLE = "current: {table: {time: [0 s, 1 min, 100 s], value: [5 A, 0 A, 2500 mA]}%s}"
+
+
+def test_a_current_in_a_table(cell_model: Build, tmp_path: Path) -> None:
+    text = cell_model(("current: 5 A", TABLE % ", interpolation: previous"))
+    report = _validate(tmp_path, text)
+    assert not report.problems
+    assert not report.notes
+    [cell] = report.model.co_simulation.settings.cells
+    assert cell.current.times == (0.0, 60.0, 100.0)
+    assert cell.current.values == (5.0, 0.0, 2.5)
+    assert cell.current.stepwise
+
+
+def test_a_table_shorter_than_the_step(cell_model: Build, tmp_path: Path) -> None:
+    longer = ("end: 100 s", "end: 200 s")
+    report = _validate(tmp_path, cell_model(longer, ("current: 5 A", TABLE % "")))
+    assert not report.problems
+    assert any("the end values are held" in n.message for n in report.notes), report.notes
+    refused = TABLE % ", extrapolation: error"
+    report = _validate(tmp_path, cell_model(longer, ("current: 5 A", refused)))
+    found = {tuple(p.location): p.message for p in report.problems}
+    assert "covers 0 s to 100 s" in found[(*CELL, "current")]
+
+
+def test_what_a_limit_does(cell_model: Build, tmp_path: Path) -> None:
+    block = "  type: battery_cell\n"
+    for value, stops in (("stop", True), ("error", False)):
+        text = cell_model((block, f"{block}  at_limit: {value}\n"))
+        report = _validate(tmp_path, text)
+        assert not report.problems
+        assert report.model.co_simulation.settings.stop_at_limit is stops
+    report = _validate(tmp_path, cell_model((block, f"{block}  at_limit: warn\n")))
+    found = {tuple(p.location): p.message for p in report.problems}
+    assert "expected error or stop" in found["co_simulation", "at_limit"]
+
+
+def test_only_the_last_step_of_a_study_may_end_early(cell_model: Build, tmp_path: Path) -> None:
+    step = "{type: transient, span: {end: 100 s, step: 20 s}}"
+    first, second = (step.replace("{", f"{{physics: [{n}], ", 1) for n in ("heat", "air"))
+    text = cell_model(
+        ("  type: battery_cell\n", "  type: battery_cell\n  at_limit: stop\n"),
+        ("studies:\n", "  air: {type: heat_transfer, initial: {temperature: 300 K}}\nstudies:\n"),
+        (step, f"{first}, {second}"),
     )
+    found = {tuple(p.location): p.message for p in _validate(tmp_path, text).problems}
+    assert "needs the last step of the study" in found["co_simulation", "at_limit"]
+
+
+def test_an_implicit_exchange(cell_model: Build, tmp_path: Path) -> None:
+    block = "  type: battery_cell\n"
+    text = cell_model((block, block + "  exchange: implicit\n"))
+    settings = _validate(tmp_path, text).model.co_simulation.settings
+    assert settings.exchange == Exchange(implicit=True)
+    full = "  exchange: {scheme: implicit, tolerance: 0.01 mK, max_iterations: 7}\n"
+    settings = _validate(tmp_path, cell_model((block, block + full))).model.co_simulation.settings
+    assert settings.exchange == Exchange(True, pytest.approx(1e-5), 7)
+
+
+@pytest.mark.parametrize(
+    ("exchange", "key", "message"),
+    [
+        ("later", (), "explicit or implicit"),
+        ("{tolerance: 1 K}", (), "explicit or implicit"),
+        ("{scheme: explicit, tolerance: 1 K}", ("tolerance",), "of an explicit exchange: scheme"),
+        ("{scheme: implicit, tolerance: 1 W}", ("tolerance",), "tolerance"),
+        ("{scheme: implicit, tolerance: 0 K}", ("tolerance",), "above zero"),
+        ("{scheme: implicit, max_iterations: 1}", ("max_iterations",), "from 2"),
+    ],
+)
+def test_what_is_wrong_in_the_exchange(
+    exchange: str, key: tuple[str, ...], message: str, cell_model: Build, tmp_path: Path
+) -> None:
+    block = "  type: battery_cell\n"
+    report = _validate(tmp_path, cell_model((block, f"{block}  exchange: {exchange}\n")))
+    found = {tuple(p.location): p.message for p in report.problems}
+    assert message in found[("co_simulation", "exchange", *key)], found
 
 
 @pytest.mark.parametrize(
@@ -52,7 +134,16 @@ def test_defaults_units_and_the_long_form_of_read(cell_model: Build, tmp_path: P
         (("      parameters: Chen2020\n", ""), CELL, "needs 'parameters'"),
         (("      current: 5 A\n", ""), CELL, "needs 'current'"),
         (("current: 5 A", "current: 5 V"), (*CELL, "current"), "current"),
-        (("current: 5 A", "current: {expression: t}"), (*CELL, "current"), "only a constant"),
+        (("current: 5 A", "current: {expression: t}"), (*CELL, "current"), "or a table in time"),
+        (("current: 5 A", "current: {table: {temperature: [0 K, 1 K], value: [1 A, 2 A]}}"),
+         (*CELL, "current"), "or a table in time"),
+        (("current: 5 A", "current: {table: {time: [0 s, 1 s], value: [1 A, 2 V]}}"),
+         (*CELL, "current"), "current, value"),
+        (("current: 5 A", "current: {table: {time: [1 s, 0 s], value: [1 A, 2 A]}}"),
+         (*CELL, "current"), "strictly increasing"),
+        (("current: 5 A",
+          "current: {table: {time: [0 s, 1 s], value: [1 A, 2 A]}, interpolation: cubic}"),
+         (*CELL, "current"), "linear or previous"),
         (("initial_soc: 0.9", "initial_soc: 90"), (*CELL, "initial_soc"), "from 0 (empty)"),
         (("initial_soc: 0.9", "initial_soc: full"), (*CELL, "initial_soc"), "from 0 (empty)"),
         (("initial_soc: 0.9", "soc: 0.9"), (*CELL, "soc"), "unknown key 'soc'"),
@@ -86,11 +177,72 @@ def test_what_is_wrong_is_reported_where_it_is_written(
     assert message in found[where]
 
 
-def test_several_cells_are_refused(cell_model: Build, tmp_path: Path) -> None:
-    second = "    other: {regions: jelly_roll, physics: heat}\n"
-    report = _validate(tmp_path, cell_model() + second)
-    found = {tuple(p.location): p.message for p in report.problems}
-    assert "several cells are not available yet" in found["co_simulation", "interfaces"]
+TWO = (
+    ("regions: [jelly_roll]\n", "regions: [jelly_roll, other]\n"),
+    (
+        "    regions: jelly_roll\n    properties",
+        "    regions: [jelly_roll, other]\n    properties",
+    ),
+)
+SECOND = """\
+    second:
+      regions: other
+      physics: heat
+      read: {q_other: W/m^3}
+      model: DFN
+      parameters: Marquis2019
+      current: 1 A
+"""
+
+
+def _source(regions: str, value: str) -> str:
+    """Another source of the physics, to add to the one of the file."""
+    where = f"regions: {regions}, " if regions else ""
+    return f"      - {{type: heat_source, {where}power_density: {{expression: '{value}'}}}}\n"
+
+
+def _with(*sources: str) -> tuple[str, str]:
+    return ("    initial: {temperature", "".join(sources) + "    initial: {temperature")
+
+
+def test_several_cells(cell_model: Build, tmp_path: Path) -> None:
+    text = cell_model(*TWO, _with(_source("other", "q_other"))) + SECOND
+    report = _validate(tmp_path, text)
+    assert not report.problems
+    cells = report.model.co_simulation.settings.cells
+    assert [(c.name, c.model, c.current.value) for c in cells] == [
+        ("cell", "SPMe", 5.0),
+        ("second", "DFN", 1.0),
+    ]
+
+
+def test_each_cell_is_checked_at_its_own_key(cell_model: Build, tmp_path: Path) -> None:
+    text = cell_model(*TWO) + SECOND
+    found = {tuple(p.location): p.message for p in _validate(tmp_path, text).problems}
+    where = ("co_simulation", "interfaces", "second")
+    assert "no source reads q_other in other" in found[(*where, "read")]
+    wrong = SECOND.replace("DFN", "ECM")
+    text = cell_model(*TWO, _with(_source("other", "q_other"))) + wrong
+    found = {tuple(p.location): p.message for p in _validate(tmp_path, text).problems}
+    assert "unknown model 'ECM'" in found[(*where, "model")]
+
+
+@pytest.mark.parametrize("value", ["q_cell", "0.5*q_cell"])
+def test_the_heat_of_a_cell_enters_a_region_once(
+    value: str, cell_model: Build, tmp_path: Path
+) -> None:
+    text = cell_model(_with(_source("jelly_roll", value)))
+    found = {tuple(p.location): p.message for p in _validate(tmp_path, text).problems}
+    assert "sources 1, 2 of physics heat all read q_cell in jelly_roll" in found[(*CELL, "read")]
+
+
+def test_sources_of_one_cell_in_different_regions(cell_model: Build, tmp_path: Path) -> None:
+    both = ("      regions: jelly_roll\n", "      regions: [jelly_roll, other]\n")
+    text = cell_model(*TWO, both, _with(_source("other", "q_cell"), _source("other", "1[W/m^3]")))
+    assert not _validate(tmp_path, text).problems
+    everywhere = cell_model(*TWO, both, _with(_source("", "q_cell")))
+    found = {tuple(p.location): p.message for p in _validate(tmp_path, everywhere).problems}
+    assert "read q_cell in jelly_roll, so" in found[(*CELL, "read")]
 
 
 def test_only_heat_transfer_is_heated(cell_model: Build, tmp_path: Path) -> None:

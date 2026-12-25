@@ -295,6 +295,78 @@ tries to connect; without the two lines that turn the data off, the same script 
 
 Not done here: the note of the largest temperature difference inside the region.
 
+### PR 3: implicit exchange, current in a table, several cells (2026-12-25)
+
+Choices, each **for the author to confirm**:
+
+- **`exchange` is a key of the block**, `explicit` (still the default) or `implicit`, since the
+  windows are common to all the cells. The implicit one passes the temperature the window ended with
+  to the cells and solves it again, with no relaxation, until the two differ by `tolerance` (1 mK by
+  default) in every cell. Over the window a cell is at the temperature of its end, the same choice as
+  backward Euler.
+- **A window that does not settle in `max_iterations` (20) ends the run as an error**, and is not
+  accepted with a warning: the passes diverge only when a change in the temperature of the cells
+  causes a larger one at the end of the window, and then a shorter step is the cure.
+- **The implicit exchange is not more accurate by itself**, nor does it allow longer steps: a
+  repetition without relaxation needs the same short windows. Against the lumped cell its error in
+  temperature was larger than the explicit one (table below). It gives the solution of the model
+  whose equations hold the heat of the cell, and a state that agrees at the end of each window.
+- **The cell keeps its state apart.** `advance` always starts from the last state kept and `keep`
+  moves it, once per accepted window, so a repetition leaves nothing in the cell.
+- **The current is constant or a table in time**, with the keys and defaults of every other table.
+  The cell takes one step of PyBaMM per piece between two points of the table, with the line as
+  inputs, so its solver starts again at every jump or bend. A table shorter than the step holds its
+  end values, with a note of `validate`, or is an error with `extrapolation: error`. An
+  expression is not accepted.
+- **One interface per cell**, each with its table `<study>_<cell>.csv`. In the manifest the cells are
+  under `cells`, by name, also when there is one: PR 2 had the entries of its cell one level above.
+  All cells heat the same physics.
+- **Two sources that read the heat of a cell in the same region are an error** of `validate`, not a
+  warning. The heat would enter twice and the energy given would not be that of the cell, after a
+  long run. Nothing legitimate is lost: what two sources share (`0.5*q_cell` each) one can say. A
+  factor inside one expression (`2*q_cell`) is not detected.
+- **In an implicit window a limit counts only in the settled pass**; until then the mean heat to the
+  limit stands for that of the window.
+
+Verification (`modules/battery/tests/integration`, on one and two processes):
+
+| Item | Result |
+| --- | --- |
+| 1, implicit | with a tolerance of 1e-9 K, equal to the run with the law written as an expression to 3e-11 K in 12.4 K (axisymmetric) and 4e-10 K in 22.1 K (3D); one row, one step and one kept state per window after 48 and 54 passes in 5 windows |
+| 1, order in the window | stand-in cell, windows of 20, 10 and 5 s: explicit 0.96, 0.98; implicit 1.04, 1.02, from the other side |
+| 3, energy | two cells in regions that touch: the heat given by both is the heat stored to 1e-9, with each exchange; that of each cell is the sum of its table |
+| 4, lumped cell, implicit | `Chen2020`, `SPMe`, 5 A for 1200 s: order 0.98 to 0.99 in temperature and 0.98 to 0.99 in voltage; at 30 s, 0.14 K in 15.7 K (explicit 0.10 K) and 0.25 mV (explicit 0.84 mV) |
+| Repetition | a window of `SPMe` solved after three others, at other temperatures and to another end, has every digit of the one solved once |
+| Current in a table | 7 points in 4 windows of 100 s, linear and stepwise, discharge, rest and charge, against PyBaMM with the same profile: 1.2e-8 V and 8e-6 J in 240 J |
+| Two cells | in bodies apart, equal to two separate runs: stand-in cells to 1e-10, `SPMe` with `Chen2020` and `SPM` with `Marquis2019` to 1e-9 |
+
+### PR 3, second part: a limit may end the run normally (2026-12-25)
+
+PR 2 kept a limit of a cell as an error because a normal end touches what reads the end of the
+span. That turned out to be few places, all of them in a co-simulated step: the loops of the march, the
+last output, the boundary series, the time in the summaries and the number of steps in the manifest.
+
+- **`at_limit: stop`**, a key of the block; `error` stays the default. **For the author to confirm.**
+- **In the core**, a participant may have `may_stop` and `stop`, the instant at which it ends the step
+  (`StoppingParticipant`): the window is cut there, or the step ends with what was accepted when it
+  is the start of a window. One without them, such as `precice`, is held to the end of the span as
+  before.
+- **The window is cut at the limit** for the heat equation and for every cell: the others are solved
+  again to that instant. With the implicit exchange the instant is found again in each pass, so it
+  settles with the temperature. If the cell could be solved at the temperature the window starts with
+  and is beyond its limit at once at the one it ends with, no temperature settles, and that last
+  window is solved once, as in the explicit exchange.
+- **The end is a normal one:** the last fields, series and rows are of that instant whatever
+  `output_every`, and the manifest has the cell, the limit, the time and the voltage (`stopped`), with a
+  note.
+- **Only in the last step of a study**, or `validate` refuses it: a later step has its own start in the
+  file, which would not be the end of this one.
+
+Verification, on one and two processes: the stand-in cell stopped inside a window follows the recursion
+with the shorter last step to 1e-9, explicit and implicit, with fixed and adaptive steps; with a
+cooled side the heat given is that stored plus that lost to 1e-8, the cut window included; `SPMe` with
+`Chen2020` from a charge of 0.1 stops at the instant PyBaMM alone finds (258.908 s), to 1e-6 s.
+
 ## Open questions (for the author)
 
 **Decision (Jânio, 2026-12-24):** all the suggestions below are accepted.

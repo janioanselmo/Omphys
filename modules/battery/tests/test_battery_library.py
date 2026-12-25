@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 
 from omphys.application.ports.simulation import SimulationError
-from omphys_battery.domain import CellSettings
+from omphys_battery.domain import CellSettings, Current
 from omphys_battery.infrastructure import electrochemistry
 
-SETTINGS = CellSettings("cell", "SPMe", "Chen2020", 5.0)
+SETTINGS = CellSettings("cell", "SPMe", "Chen2020", Current.constant(5.0))
 
 STAND_IN = """\
 import os

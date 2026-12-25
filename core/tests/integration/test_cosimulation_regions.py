@@ -411,6 +411,79 @@ def test_the_implicit_exchange_takes_the_law_at_the_end_of_the_window(
     assert info["time_steps"] == 8  # the repeated windows leave no trace
 
 
+@dataclass
+class StoppingCell(StandInCell):
+    """A cell that ends the step at ``last`` s: inside a window, or at the start of one."""
+
+    last: float = 0.0
+    may_stop: bool = True
+    stop: float | None = None
+
+    def max_step(self, now: float) -> float:
+        end = min(self.begin + self.length, self.last)
+        self.stop = self.last if self.last < self.begin + self.length else None
+        return end - now
+
+    @property
+    def length(self) -> float:
+        """Length of a whole window; ``window`` is that of the one being solved."""
+        return self.whole
+
+    whole: float = 20.0
+
+    def after_step(self, now: float, dt: float) -> Any:
+        from omphys.infrastructure.fenicsx import WindowOutcome
+
+        self.window = min(self.whole, self.last - self.begin)
+        outcome = super().after_step(now, dt)
+        ended = outcome is WindowOutcome.ACCEPT and self.stop is not None and now >= self.stop
+        return WindowOutcome.FINISHED if ended else outcome
+
+
+@pytest.mark.parametrize("implicit", [False, True], ids=["explicit", "implicit"])
+@pytest.mark.parametrize(
+    ("last", "lengths"), [(47.0, (20.0, 20.0, 7.0)), (40.0, (20.0, 20.0))], ids=["cut", "between"]
+)
+def test_the_other_program_may_end_the_step_early(
+    last: float,
+    lengths: tuple[float, ...],
+    implicit: bool,
+    shared_dir: Path,
+    publish: Callable[[StandInCell], None],
+) -> None:
+    """The run ends as if the span did: the last fields, time and counts are of that instant."""
+    space, source, volume, _ = SHAPES["axisymmetric"]
+    cell = StoppingCell(20.0, 100.0, implicit=implicit, last=last)
+    publish(cell)
+    (low, high), info = _run(
+        shared_dir, BODY.format(space=space, source=source, end=100.0, step=20.0), cell
+    )
+    theta = 0.0
+    for length in lengths:
+        a = BETA * Q0 * length / (RHO_CP * volume)
+        theta = (theta + a / BETA) / (1 - a) if implicit else theta * (1 + a) + a / BETA
+    print(f"stopped at {last} s: rise {theta:.6f} K, found {low - T0:.6f} K")
+    assert low - T0 == pytest.approx(theta, rel=1e-9)
+    assert high - T0 == pytest.approx(theta, rel=1e-9)
+    assert cell.given == pytest.approx(RHO_CP * volume * theta, rel=1e-9)
+    assert info["co_simulation"]["stopped_at_s"] == last
+    assert info["co_simulation"]["windows"] == len(lengths)
+    assert info["time_steps"] == len(lengths)
+
+
+def test_only_a_participant_that_says_so_may_end_early(
+    shared_dir: Path, publish: Callable[[StandInCell], None]
+) -> None:
+    from omphys.application.ports.simulation import SimulationError
+
+    space, source, _, _ = SHAPES["axisymmetric"]
+    cell = StoppingCell(20.0, 100.0, last=47.0, may_stop=False)
+    publish(cell)
+    text = BODY.format(space=space, source=source, end=100.0, step=20.0)
+    with pytest.raises(SimulationError, match="ended at t = 47 s, but the span"):
+        _run(shared_dir, text, cell)
+
+
 def test_the_heat_of_a_core_is_stored_in_core_and_shell(
     shared_dir: Path, publish: Callable[[StandInCell], None]
 ) -> None:
