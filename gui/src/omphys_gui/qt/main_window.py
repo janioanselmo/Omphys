@@ -46,6 +46,7 @@ from omphys_gui.model.geometry import (
     IMPORT_FILTER,
     PICK_KINDS,
     PRIMITIVES,
+    SHAPE_KINDS,
     Pick,
     Preview,
     PreviewOutcome,
@@ -61,6 +62,7 @@ from omphys_gui.model.geometry import (
     propose,
     set_source,
     shape_of,
+    shapes_for,
     source_kind,
     unused_name,
 )
@@ -82,6 +84,7 @@ from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
+from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
     LogPanel,
@@ -714,7 +717,7 @@ class MainWindow(QMainWindow):
         self.builder.setVisible(on)
         if not on:
             return
-        self.builder.show_primitives(primitives_for(self._document.value(("geometry", "space"))))
+        self.builder.show_primitives(shapes_for(self._document.value(("geometry", "space"))))
         geometry = find(self._nodes, ("geometry",))
         self.builder.show_geometry(
             geometry.children if geometry is not None else (), self._findings
@@ -743,8 +746,17 @@ class MainWindow(QMainWindow):
 
     def _reshape(self, path: KeyPath) -> None:
         """Build the form again and go back to the field that changed it."""
+        before = self.form.editor(path) if self.form is not None else None
+        place = (
+            (before.row, before.table.currentColumn())
+            if isinstance(before, OutlineEditor)
+            else None
+        )
         self._show_selected(force=True)
         form = self.form
+        after = form.editor(path) if form is not None else None
+        if place is not None and isinstance(after, OutlineEditor):
+            after.choose(*place)
         if form is None or (widget := form.widget_of(path)) is None:
             return
         # The new form has its size once Qt has laid it out.
@@ -876,7 +888,7 @@ class MainWindow(QMainWindow):
             action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
             primitive_menu.addAction(action)
         shape_menu = geometry_menu.addMenu(self.tr("&Add shape"))
-        for name, (spaces, _) in PRIMITIVES.items():
+        for name, (spaces, _) in SHAPE_KINDS.items():
             action = QAction(f"{name} ({', '.join(spaces)})", self)
             action.triggered.connect(lambda _checked=False, name=name: self.add_shape(name))
             shape_menu.addAction(action)

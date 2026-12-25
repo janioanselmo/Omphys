@@ -67,6 +67,43 @@ PRIMITIVES: Mapping[str, tuple[tuple[str, ...], Mapping[str, Any]]] = {
 }
 """Each Gmsh primitive: the spaces it fits and the fields of a new one (a starting size)."""
 
+OUTLINED: Mapping[str, tuple[tuple[str, ...], Mapping[str, Any]]] = {
+    "polygon": (
+        ("2d", "2d_axisymmetric"),
+        {"points": [["0 cm", "0 cm"], ["10 cm", "0 cm"], ["0 cm", "5 cm"]]},
+    ),
+    "profile": (
+        ("2d", "2d_axisymmetric"),
+        {
+            "start": ["0 cm", "0 cm"],
+            "segments": [
+                {"to": ["10 cm", "0 cm"]},
+                {"to": ["10 cm", "4 cm"], "through": ["12 cm", "2 cm"]},
+                {"to": ["0 cm", "4 cm"]},
+                {"to": ["0 cm", "0 cm"]},
+            ],
+        },
+    ),
+    "extrude": (
+        ("3d",),
+        {
+            "points": [["0 cm", "0 cm"], ["10 cm", "0 cm"], ["0 cm", "5 cm"]],
+            "height": "2 cm",
+        },
+    ),
+    "revolve": (
+        ("3d",),
+        {"points": [["2 cm", "0 cm"], ["5 cm", "0 cm"], ["3 cm", "5 cm"], ["2 cm", "5 cm"]]},
+    ),
+}
+"""The shapes made from an outline (ADR 0066, stage 3): only shapes, never a source alone."""
+
+SHAPE_KINDS: Mapping[str, tuple[tuple[str, ...], Mapping[str, Any]]] = {**PRIMITIVES, **OUTLINED}
+"""Every kind of shape, as :data:`PRIMITIVES`."""
+
+OUTLINE_KEYS = ("points", "start", "segments")
+"""The fields of a shape that hold its outline."""
+
 SIDED_PRIMITIVES = ("interval", "rectangle", "box")
 """Primitives with sides ``xmin``, ``xmax``... (the round ones: ``outer``, ``inner``...)."""
 
@@ -752,6 +789,13 @@ def primitives_for(space: Any) -> tuple[str, ...]:
     )
 
 
+def shapes_for(space: Any) -> tuple[str, ...]:
+    """Return the kinds of shape that fit a model's ``geometry.space`` (all of them when unset)."""
+    return tuple(
+        name for name, (spaces, _) in SHAPE_KINDS.items() if not space or str(space) in spaces
+    )
+
+
 def primitive_source(name: str) -> dict[str, Any]:
     """Return a new ``geometry.source`` for a Gmsh primitive, with a starting size.
 
@@ -817,6 +861,11 @@ def flow(value: Any) -> Any:
         sequence.fa.set_flow_style()
         return sequence
     return value
+
+
+def stacked(items: Sequence[Any]) -> CommentedSeq:
+    """Return a list to be written with an item on each line, ``- [0 cm, 1 cm]``."""
+    return CommentedSeq(flow(item) for item in items)
 
 
 # ---------------------------------------------------------------------- selectors

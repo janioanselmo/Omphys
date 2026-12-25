@@ -22,9 +22,10 @@ from omphys_gui.model.builder import (
     references,
     remove,
     rename,
+    split_list,
 )
 from omphys_gui.model.document import DocumentError, ModelDocument
-from omphys_gui.model.forms import FieldKind, apply_edit, form_at, split_list
+from omphys_gui.model.forms import FieldKind, apply_edit, form_at
 from omphys_gui.model.geometry import Preview, propose
 from omphys_gui.model.outline import outline
 from omphys_gui.model.schema import SchemaIndex
@@ -321,7 +322,13 @@ def test_the_form_of_a_shape_has_the_fields_of_its_primitive(index: SchemaIndex)
         "repeat": FieldKind.GROUP,
     }
     assert [f.key for f in form.fields if f.required] == ["primitive", "size"]
-    assert form.fields[0].choices == ("rectangle", "disk", "annulus")  # those of a 2d model
+    assert form.fields[0].choices == (
+        "rectangle",
+        "disk",
+        "annulus",
+        "polygon",
+        "profile",
+    )  # those of a 2d model
     form = form_at(index, data, (*SHAPES, "hole"))
     own = ["primitive", "center", "radius", "inner_radius"]
     assert [f.key for f in form.fields] == [*own, "rotate", "mirror", "move", "repeat"]
