@@ -60,6 +60,10 @@ class SideShape(Protocol):
         """Whether a side is a straight line or a plane."""
         ...
 
+    def side_box(self, side: str) -> tuple[list[float], list[float]]:
+        """Lowest and highest corner of a box that contains a side."""
+        ...
+
 
 def _fractions(count: int) -> list[float]:
     """Return ``count`` fractions of [0, 1], evenly spread but on no round value."""
@@ -83,11 +87,7 @@ class _Side:
                 if dim == 2:
                     cluster.append(shape.side_point(side, u, v + STEP))
                 self.clusters.append(cluster)
-        # A side is a rectangle or part of a circle, cylinder or sphere: its extremes are here.
-        quarters = (0.0, 0.25, 0.5, 0.75, 1.0)
-        extremes = [shape.side_point(side, u, v) for u in quarters for v in quarters]
-        self.low = [min(x) for x in zip(*extremes, strict=True)]
-        self.high = [max(x) for x in zip(*extremes, strict=True)]
+        self.low, self.high = shape.side_box(side)
 
     def on(self, point: Point, tol: float) -> bool:
         """Whether a point lies on the side."""
