@@ -15,6 +15,7 @@ from typing import Any
 
 from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES, describe, side_names
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.transforms import repeats
 
 
 class NodeKind(StrEnum):
@@ -177,7 +178,13 @@ def _shapes(geometry: Any) -> tuple[OutlineNode, ...]:
 def _made_of(block: KeyPath, value: Any) -> str:
     """Say what a shape, region or boundary is: its primitive, expression or sides."""
     if block == SHAPES:
-        return str(value.get("primitive", "")) if isinstance(value, Mapping) else ""
+        if not isinstance(value, Mapping):
+            return ""
+        copies = "".join(
+            f" \N{MULTIPLICATION SIGN}{item.get('count', '?')}"
+            for item in repeats(value.get("repeat")) or ()
+        )
+        return f"{value.get('primitive', '')}{copies}"
     return describe(value) if block == REGIONS else ", ".join(side_names(value))
 
 

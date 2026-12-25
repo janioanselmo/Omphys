@@ -93,6 +93,7 @@ class GeometryView(QWidget):
         self.preview: Preview | None = None
         self.scene: Any = None
         self.highlighted: tuple[int, ...] = ()
+        self.hidden_shapes: tuple[str, ...] = ()
         self._press: tuple[int, int] | None = None
 
         self.update_button = QPushButton(self.tr("&Update preview"), self)
@@ -218,8 +219,15 @@ class GeometryView(QWidget):
         if self.scene is None:
             self._make_scene()
         if self.scene is not None:
-            self.scene.show(preview, self.color_by)
+            hidden = preview.cells_only_of(self.hidden_shapes)
+            self.scene.show(preview, self.color_by, hidden)
         self.highlight(())
+
+    def hide_shapes(self, names: Sequence[str]) -> None:
+        """Draw the geometry without what these shapes alone make, now and in later previews."""
+        self.hidden_shapes = tuple(names)
+        if self.scene is not None and self.preview is not None:
+            self.scene.hide(self.preview.cells_only_of(self.hidden_shapes))
 
     def clear(self) -> None:
         """Show no preview (the model has no geometry source)."""

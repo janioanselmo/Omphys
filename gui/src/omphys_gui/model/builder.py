@@ -14,13 +14,17 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
 from ruamel.yaml.comments import CommentedMap
+from ruamel.yaml.scalarstring import ScalarString
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import (
     PRIMITIVES,
     declared,
+    every_copy,
     flow,
+    of_shape,
     primitives_for,
+    shape_of,
     source_kind,
     unused_name,
 )
@@ -286,13 +290,39 @@ def add_sides(document: ModelDocument, boundary: str, sides: Sequence[str]) -> N
     if boundary in declared(document, "interfaces"):
         raise DocumentError(f"{boundary} is an interface: a boundary needs another name")
     known = names(document, SHAPES)
-    gone = next((side for side in sides if side.rpartition(".")[0] not in known), None)
+    gone = next((side for side in sides if shape_of(side) not in known), None)
     if gone is not None:
         raise DocumentError(f"no shape has the side {gone}: update the preview (F6)")
     if boundary not in declared(document, "boundaries"):
         _declare(document, "boundaries", boundary)
     old = side_names(document.value((*BOUNDARIES, boundary)))
     document.set_value((*BOUNDARIES, boundary), _names_value(list(dict.fromkeys((*old, *sides)))))
+
+
+def take_out(current: Sequence[str], sides: Sequence[str], known: Sequence[str]) -> list[str]:
+    """Return the sides of a boundary without some of them.
+
+    Where one copy of a repeated shape is taken out of ``hole.outer``, the other copies stay,
+    each by its name.
+
+    Parameters
+    ----------
+    current : sequence of str
+        The sides of the boundary.
+    sides : sequence of str
+        Those to take out, ``hole[2].outer`` for a copy.
+    known : sequence of str
+        The sides on the outside of the geometry (:meth:`Preview.sides`).
+    """
+    left: list[str] = []
+    for side in current:
+        if side in sides:
+            continue
+        if any(every_copy(gone) == side for gone in sides):
+            left.extend(copy for copy in known if every_copy(copy) == side and copy not in sides)
+        else:
+            left.append(side)
+    return list(dict.fromkeys(left))
 
 
 # ---------------------------------------------------------------------- names
@@ -331,8 +361,7 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
 
 
 def _side_of(side: str, old: str, new: str) -> str:
-    shape, _, end = side.rpartition(".")
-    return f"{new}.{end}" if shape == old else side
+    return of_shape(side, new) if shape_of(side) == old else side
 
 
 def references(data: Any, index: SchemaIndex, kind: str) -> Iterator[KeyPath]:
@@ -372,7 +401,7 @@ def _replace(document: ModelDocument, path: KeyPath, change: Callable[[str], str
     value = document.value(path)
     if isinstance(value, str):
         if change(value) != value:
-            document.set_value(path, change(value))
+            document.set_value(path, _written_as(value, change(value)))
         return
     before = side_names(value)
     after = [change(item) for item in before]
@@ -381,7 +410,12 @@ def _replace(document: ModelDocument, path: KeyPath, change: Callable[[str], str
         return
     for place, (a, b) in enumerate(zip(before, after, strict=True)):
         if a != b:
-            document.set_value((*path, place), b)
+            document.set_value((*path, place), _written_as(value[place], b))
+
+
+def _written_as(old: str, new: str) -> str:
+    """Write a name with the quotes of the one it replaces."""
+    return type(old)(new) if isinstance(old, ScalarString) else new
 
 
 # ---------------------------------------------------------------------- removing
@@ -409,8 +443,9 @@ def remove(document: ModelDocument, path: KeyPath) -> tuple[str, ...]:
             document.set_value(where, flow(new))
     for boundary in names(document, BOUNDARIES):
         where = (*BOUNDARIES, boundary)
-        sides = side_names(document.value(where))
-        kept = [side for side in sides if side.rpartition(".")[0] != name]
+        value = document.value(where)
+        sides = [value] if isinstance(value, str) else list(value or ())
+        kept = [side for side in sides if shape_of(str(side)) != name]
         if not kept and sides:
             _drop(document, "boundaries", boundary)
             gone.append(f"boundary {boundary}")

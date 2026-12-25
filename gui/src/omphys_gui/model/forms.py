@@ -14,7 +14,8 @@ Kinds, from the schema keywords:
   choice of the variant (a condition, a source, a study step);
 - booleans, integers, numbers and texts;
 - a shape's list of lengths (``x-omphys-primitives``): the values on a line, with commas; only
-  the fields its primitive takes are shown (ADR 0066);
+  the fields its primitive takes are shown (ADR 0066). Its transformations are groups turned on
+  and off, with an axis by name or as a vector;
 - an object with named keys: a group of fields;
 - anything else (a list of points, a table, a PDE's ``equation``, a section read by code):
   a YAML text, checked like the rest of the model.
@@ -43,6 +44,20 @@ from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.geometry import primitives_for
 from omphys_gui.model.outline import SECTION_KEYS
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
+from omphys_gui.model.transforms import (
+    AROUND,
+    DIRECTIONS,
+    SWITCHED,
+    WAY,
+    WAYS,
+    applies,
+    change_directions,
+    change_way,
+    dimension,
+    repeats,
+    starting,
+    way_of,
+)
 
 PICK_SOURCES: Mapping[str, KeyPath] = {
     "regions": ("geometry", "regions"),
@@ -97,6 +112,7 @@ class FieldKind(StrEnum):
     CHOICE = "choice"
     NAMES = "names"
     LIST = "list"
+    DIRECTION = "direction"
     QUANTITY = "quantity"
     GROUP = "group"
     SWEEP = "sweep"
@@ -142,6 +158,14 @@ class FieldSpec:
         Heading the field goes under (UI hint).
     advanced : bool, optional
         Whether the field is folded away (UI hint).
+    start : Any, optional
+        For a ``GROUP`` that can be turned on and off, the value it starts with.
+    on : bool, optional
+        Whether such a group is on (its key is in the model).
+    plain : bool, optional
+        Whether a ``QUANTITY`` is a value with its unit and nothing else.
+    shown : Any, optional
+        The value of a field that is no key of the model, but says how one is written.
     """
 
     key: str
@@ -160,6 +184,10 @@ class FieldSpec:
     fields: tuple[FieldSpec, ...] = ()
     group: str = ""
     advanced: bool = False
+    start: Any = None
+    on: bool = True
+    plain: bool = False
+    shown: Any = None
 
     @property
     def is_variant(self) -> bool:
@@ -238,7 +266,12 @@ def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
         title = str(value.get("type") if isinstance(value, Mapping) else "") or title
     specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
     if path[:-1] == SHAPES:
-        specs = tuple(_fitting(spec, data) for spec in specs)
+        kinds = _kinds_in(data)
+        specs = tuple(
+            _transformation(index, _fitting(spec, data), schema, value, data, kinds)
+            for spec in specs
+            if spec.key != "rotate" or dimension(_space(data)) > 1 or "rotate" in (value or {})
+        )
     if variants:
         specs = tuple(
             _variant_field(spec, tuple(variants)) if spec.key == "type" else spec for spec in specs
@@ -271,7 +304,7 @@ def names_value(names: Sequence[str]) -> str | list[str]:
 def names_of(value: Any) -> tuple[str, ...]:
     """Read the names of a ``NAMES`` field (a name or a list of names)."""
     if isinstance(value, str):
-        return tuple(name.strip() for name in value.split(",") if name.strip())
+        return tuple(name for name in split_list(value) if name)  # hole[1,2].outer is one
     if isinstance(value, Sequence):
         return tuple(str(name) for name in value)
     return ()
@@ -320,12 +353,23 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
     if isinstance(value, DocumentEdit):
         value.run(document)
         return False
+    switched = path[:-2] == SHAPES and path[-1] in SWITCHED
     if value is REMOVE:
-        document.remove(path)
-        return False
+        if switched and document.value(path) is not None:
+            document.cut(path)  # maybe a block, with comments after it
+        else:
+            document.remove(path)
+        return switched
     if path[:-2] == SHAPES and path[-1] == "primitive":
         change_primitive(document, index, path[:-1], str(value))
         return True
+    if path[: len(SHAPES)] == SHAPES and path[len(SHAPES) + 1 :][:1] == ("repeat",):
+        if path[-1] == DIRECTIONS:
+            change_directions(document, path[:-1], int(value))
+            return True
+        if path[-1] == WAY:
+            change_way(document, path[:-1], str(value))
+            return True
     if path and path[-1] == "type" and len(path) >= 2:
         raw, item = index.raw_at(document.data, path[:-1])
         variants = index.variants(raw)
@@ -336,7 +380,7 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
         document.set_value(path, value)
         return True
     document.set_value(path, yaml_value(value))
-    return False
+    return switched
 
 
 def yaml_value(value: Any) -> Any:
@@ -378,13 +422,122 @@ def _part(path: KeyPath) -> FormSpec:
     return FormSpec(path, name, text, (spec,))
 
 
+def _space(data: Any) -> Any:
+    geometry = data.get("geometry") if isinstance(data, Mapping) else None
+    return geometry.get("space") if isinstance(geometry, Mapping) else None
+
+
 def _fitting(spec: FieldSpec, data: Any) -> FieldSpec:
     """Offer only the primitives that fit the model's space, and the one there is."""
     if spec.key != "primitive":
         return spec
-    geometry = data.get("geometry") if isinstance(data, Mapping) else None
-    fitting = primitives_for(geometry.get("space") if isinstance(geometry, Mapping) else None)
+    fitting = primitives_for(_space(data))
     return replace(spec, choices=tuple(c for c in spec.choices if c in fitting))
+
+
+_TRANSFORMATION_HELP: Mapping[str, str] = {
+    "angle": "The angle with its unit. In 2D a positive one is counter-clockwise; in 3D it "
+    "follows the right-hand rule about the axis. For copies, from one to the next.",
+    "axis": "The axis it turns about: x, y, z, or a vector such as 1, 1, 0.",
+    "normal": "The direction across the mirror: an axis, or a vector such as 1, 1, 0.",
+    "center": "The point it turns about, one length per axis.",
+    "point": "A point of the mirror, one length per axis.",
+    "step": "From one copy to the next, one length per axis.",
+    "count": "How many there are in all, the shape itself being the first.",
+}
+
+
+def _transformation(
+    index: SchemaIndex,
+    spec: FieldSpec,
+    shape: Schema,
+    value: Any,
+    data: Any,
+    kinds: frozenset[str],
+) -> FieldSpec:
+    """Make the field of a transformation a group turned on and off; leave the others."""
+    if spec.key not in SWITCHED:
+        return spec
+    space = _space(data)
+    written = value.get(spec.key) if isinstance(value, Mapping) else None
+    spec = replace(spec, start=starting(spec.key, space), kind=FieldKind.GROUP)
+    if written is None:
+        return replace(spec, on=False, fields=())
+    if spec.key != "repeat":
+        if not isinstance(written, Mapping):
+            return replace(spec, start=None, kind=FieldKind.YAML, fields=())
+        fields = (_motion_field(f, space) for f in spec.fields)
+        kept = (f for f in fields if f.key in written or applies(f.key, AROUND, space))
+        return replace(spec, fields=tuple(kept))
+    items = repeats(written)
+    if items is None:
+        return replace(spec, start=None, kind=FieldKind.YAML, fields=())
+    choice = FieldSpec(
+        DIRECTIONS,
+        (*spec.path, DIRECTIONS),
+        FieldKind.CHOICE,
+        "Directions",
+        "One makes a line or a ring; two make a grid, whose copies have two numbers: hole[1,2].",
+        required=True,
+        choices=tuple(range(1, max(dimension(space), len(items)) + 1)),
+        shown=len(items),
+    )
+    options = (index.deref(a) for a in shape["properties"]["repeat"].get("anyOf", ()))
+    schema = next((option for option in options if is_object(option)), {})
+    if isinstance(written, Mapping):
+        fields_here = _copies(index, schema, written, spec.path, space, kinds)
+        return replace(spec, fields=(choice, *fields_here))
+    groups = tuple(
+        FieldSpec(
+            str(place + 1),
+            (*spec.path, place),
+            FieldKind.GROUP,
+            f"Direction {place + 1}",
+            fields=_copies(index, schema, item, (*spec.path, place), space, kinds),
+        )
+        for place, item in enumerate(items)
+    )
+    return replace(spec, fields=(choice, *groups))
+
+
+def _copies(
+    index: SchemaIndex,
+    schema: Schema,
+    repeat: Mapping[str, Any],
+    path: KeyPath,
+    space: Any,
+    kinds: frozenset[str],
+) -> tuple[FieldSpec, ...]:
+    """Return the fields of one direction of a ``repeat``."""
+    way = way_of(repeat)
+    text = "Whether each copy is moved from the one before, or turned about a centre."
+    choice = FieldSpec(
+        WAY, (*path, WAY), FieldKind.CHOICE, "Copies", text, True, choices=WAYS, shown=way
+    )
+    fields = (
+        _motion_field(f, space) for f in _fields(index, schema, repeat, path, frozenset(), kinds)
+    )
+    kept = tuple(f for f in fields if f.key in repeat or applies(f.key, way, space))
+    return kept if dimension(space) == 1 and way != AROUND else (choice, *kept)
+
+
+def _motion_field(spec: FieldSpec, space: Any) -> FieldSpec:
+    """Say how a field of a transformation is edited: the schema tells only its types."""
+    text = spec.description or _TRANSFORMATION_HELP.get(spec.key, "")
+    spec = replace(spec, description=text)
+    if spec.key == "angle":
+        return replace(spec, kind=FieldKind.QUANTITY, unit="deg", plain=True, required=True)
+    if spec.key in ("axis", "normal"):
+        axes = ("x", "y", "z")[: dimension(space)]
+        default = "z" if spec.key == "axis" else None
+        return replace(spec, kind=FieldKind.DIRECTION, choices=axes, default=default)
+    if spec.key in ("center", "point", "step"):
+        needed = spec.key == "step"
+        default = None if needed else ", ".join(["0 m"] * dimension(space))
+        return replace(spec, kind=FieldKind.LIST, default=default, required=needed)
+    if spec.key == "count":  # a text, so that it takes a parameter
+        return replace(spec, kind=FieldKind.TEXT, allows_number=True)
+    return spec
 
 
 def _fields(

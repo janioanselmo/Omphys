@@ -100,6 +100,11 @@ class SettingsPanel(QWidget):
         assert isinstance(layout, QVBoxLayout)
         layout.insertWidget(1, builder)
 
+    def keep_in_sight(self, widget: QWidget) -> None:
+        """Give a field of a form just built the keyboard, scrolling to it."""
+        widget.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.scroll_area.ensureWidgetVisible(widget)
+
     def show_node(
         self,
         node: OutlineNode | None,

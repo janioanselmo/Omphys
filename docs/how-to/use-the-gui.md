@@ -139,6 +139,23 @@ only source: the same can be written by hand, as in
   that takes part goes into the result, and the materials and physics that used it follow; the
   regions a difference takes away stay, so a plate minus a pin leaves both. The expression can be
   edited in the region's form (`{difference: [block, hole]}`).
+- **Rotate, Mirror, Move, Repeat** are at the end of a shape's form, in the order they are applied,
+  which is always this one. Tick one to turn it on, with a starting value to edit; untick it to take
+  it out of the model. An angle has its unit box; an axis is `x`, `y`, `z` or a vector (`1, 1, 0`);
+  *Mirror* replaces the shape by its image. *Repeat* makes copies *along a line* or *around an
+  axis*, the count including the shape itself, and two *Directions* make a grid. There is no scaling:
+  change the sizes. What each field means is in
+  [Turn, mirror, move and repeat a shape](build-a-geometry-from-shapes.md#turn-mirror-move-and-repeat-a-shape).
+- **Copies** are seen in the view and counted in the list (`cylinder ×4`). A click on one gives its own side,
+  `hole[2].outer`; `hole.outer`, that side of every copy, is in the *…* menu of a boundary's sides,
+  and is what a rectangle around all of them writes. A click on a copy of a boundary that has
+  `hole.outer` takes that copy out and leaves the others by name. Changing the number of *Directions*
+  changes the numbers of the copies (`hole[2]` becomes `hole[2,1]`): the names already written
+  stay, and the check marks them.
+- **Hiding a shape.** Untick a shape in the list and the view stops drawing the faces that are of
+  that shape alone, so what is behind can be seen and picked. A face that also lies on a shape
+  shown stays; in 2D the inside of a region goes when all the shapes around it are hidden. It is only of the view: the
+  model, the file and the run do not change, and another model opens with everything shown.
 - **Naming by click.** With the geometry, a shape or a region selected, a click on an outer face
   without a boundary asks for a name, or for the boundary to add it to. With a boundary selected,
   each click adds a face to it or takes it out, and *Select rectangle* adds several. What is
@@ -146,9 +163,9 @@ only source: the same can be written by hand, as in
   brings all the faces that lie on it, and the message says how many. A face between two regions
   is an interface, not a boundary.
 - **Rename** (F2) changes the name wherever the model uses it: expressions, sides, conditions,
-  materials, probes. It does not reach text that only mentions it, such as a description or an
+  materials, probes, and the copies of a shape (`hole[2].outer`). It does not reach text that only mentions it, such as a description or an
   expression, nor a study in another file.
-- **Remove** (Delete) takes a shape out of the regions and boundaries that use it; one that has
+- **Remove** (Delete) takes a shape, and its copies, out of the regions and boundaries that use it; one that has
   nothing left goes too, and the log says so. A condition on a removed boundary stays, marked.
 
 Each operation is one *Undo*. An error of the geometry (regions that overlap, a side with no
@@ -303,6 +320,8 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | --- | --- |
 | a value with a unit | the number and a unit box; changing the unit converts the number (25 degC → 298.15 K) |
 | a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *YAML* (a table) |
+| an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
+| a transformation of a shape | a group with a box to turn it on and off |
 | names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares |
 | a choice (`options`, degree, scheme) | a list; *default (x)* leaves the key out |
 | `type` of a condition, source or study step | changing it changes the form; keys the new type does not know go away, the others (`boundaries`) stay |
@@ -365,7 +384,7 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   point needs nor what else is running.
 - **Picking:** one name for several faces of a CAD or STL file needs a plane or a box that takes
   only them; otherwise each gets its own.
-- **Building from shapes:** no moving, rotating or repeating of shapes, no polygons, extrusions or
+- **Building from shapes:** no polygons, extrusions or
   fillets yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
   geometry before it.
 - **Sensitivity studies:** *Undo* is for the model, not for the study's form.
@@ -439,9 +458,14 @@ problem to report.
 13. **Sensitivity study** (the engine needs SALib): open `examples/thermal/wall_sweep/model.yaml`,
     *Run → New sensitivity study*, *Add* `k` and `h`: 30 runs. Press *Run study*: the samples turn
     to *done*, then the bars show `h` above `k` for the temperature.
-14. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
+14. **Copies of a shape:** *File → New*, select *Geometry*, *Add shape → box*, then *cylinder*; in its
+    form set the radius to 5 mm, the height to 1 cm and the origin to `2 cm, 2 cm, 0 cm`, tick *Repeat*
+    and set the count to 4 and the step to `2 cm, 0 cm, 0 cm`. Select the box and the cylinder (Ctrl)
+    and press *Difference*: four holes. Click the wall of the second: the name offered is
+    `cylinder_2_outer`. Untick *box* in the list: only the walls of the holes stay. Tick it again.
+15. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
     sideways (say which resolution and scaling you use).
-15. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+16. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 

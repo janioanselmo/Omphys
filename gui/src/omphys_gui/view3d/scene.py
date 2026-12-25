@@ -5,7 +5,8 @@ with the cell data ``region``, ``boundary``, ``interface``, ``entity`` and ``dim
 :class:`Scene` shows it in a plotter (an off-screen ``pyvista.Plotter`` or the GUI's
 ``pyvistaqt.QtInteractor``) coloured by region, boundary or interface, highlights cells and
 finds the cell under a point of the window (``vtkCellPicker``). A shape that no region uses is
-an actor of its own, translucent, so what is behind it still shows.
+an actor of its own, translucent, so what is behind it still shows. Hidden cells are not
+drawn nor picked, and hide nothing.
 """
 
 from __future__ import annotations
@@ -81,11 +82,15 @@ class Scene:
         self._unused: Any = None  # the actor of the shapes in no region
         self._cells: tuple[int, ...] = ()  # the preview's cell of each cell of _actor
         self._unused_cells: tuple[int, ...] = ()
+        self._hidden: frozenset[int] = frozenset()
 
-    def show(self, preview: Preview, color_by: str | None = None) -> None:
+    def show(
+        self, preview: Preview, color_by: str | None = None, hidden: Sequence[int] = ()
+    ) -> None:
         """Draw a preview (replacing the one shown), coloured by ``color_by``."""
         first = self.preview is None
         self.preview = preview
+        self._hidden = frozenset(hidden)
         self.mesh = grid(preview)
         if color_by is not None:
             self.color_by = color_by
@@ -104,17 +109,46 @@ class Scene:
             self._draw()
             self.highlight(self.highlighted)
 
+    def hide(self, cells: Sequence[int]) -> None:
+        """Leave these cells out of the drawing, and draw again those left out before."""
+        self._hidden = frozenset(cells)
+        if self.preview is not None:
+            self._draw()
+            self.highlight(self.highlighted)
+
     def _draw(self) -> None:
         assert self.preview is not None
         values = colours(self.preview, self.color_by)
         mesh = self.mesh.copy(deep=False)
         mesh.cell_data["colour"] = values
         named = len(self.preview.tags(self.color_by))
-        self._unused_cells = self.preview.cells_unused()
-        apart = set(self._unused_cells)
+        unused = set(self.preview.cells_unused())
+        self._unused_cells = tuple(sorted(unused - self._hidden))
+        apart = unused | self._hidden
         self._cells = tuple(i for i in range(len(self.preview.cells)) if i not in apart)
-        self._actor = self.plotter.add_mesh(
-            mesh.extract_cells(list(self._cells)) if apart else mesh,
+        self._actor = self._unused = None
+        self.plotter.remove_actor(MESH_ACTOR, render=False)
+        self.plotter.remove_actor(UNUSED_ACTOR, render=False)
+        if self._cells:  # PyVista takes no empty mesh
+            self._actor = self._draw_named(mesh, named, whole=not apart)
+        if self._unused_cells:
+            self._unused = self.plotter.add_mesh(
+                mesh.extract_cells(list(self._unused_cells)),
+                color=UNUSED_COLOR,
+                opacity=UNUSED_OPACITY,
+                show_edges=self.preview.dimension == 3,
+                edge_color=UNUSED_COLOR,
+                line_width=4,
+                name=UNUSED_ACTOR,
+                reset_camera=False,
+            )
+        self.mesh = mesh
+
+    def _draw_named(self, mesh: Any, named: int, *, whole: bool) -> Any:
+        """Draw the cells of the regions and their faces."""
+        assert self.preview is not None
+        return self.plotter.add_mesh(
+            mesh if whole else mesh.extract_cells(list(self._cells)),
             scalars="colour",
             cmap="tab10" if named <= 10 else "tab20",
             clim=(0, max(named - 1, 1)),
@@ -128,20 +162,6 @@ class Scene:
             name=MESH_ACTOR,
             reset_camera=False,
         )
-        self.plotter.remove_actor(UNUSED_ACTOR, render=False)
-        self._unused = None
-        if apart:
-            self._unused = self.plotter.add_mesh(
-                mesh.extract_cells(list(self._unused_cells)),
-                color=UNUSED_COLOR,
-                opacity=UNUSED_OPACITY,
-                show_edges=self.preview.dimension == 3,
-                edge_color=UNUSED_COLOR,
-                line_width=4,
-                name=UNUSED_ACTOR,
-                reset_camera=False,
-            )
-        self.mesh = mesh
 
     def highlight(self, cells: Sequence[int]) -> None:
         """Outline some cells (a picked face, the cells of a name); none to clear."""
@@ -163,20 +183,22 @@ class Scene:
 
     def pick_at(self, x: float, y: float) -> int | None:
         """Return the preview cell under a point of the window (VTK display coordinates)."""
-        if self._actor is None:
+        if self._actor is None and self._unused is None:
             return None
         import vtk  # type: ignore[import-untyped]
 
         picker = vtk.vtkCellPicker()
         picker.SetTolerance(0.005)
         picker.PickFromListOn()
-        picker.AddPickList(self._actor)
+        if self._actor is not None:
+            picker.AddPickList(self._actor)
         if self._unused is not None:
             picker.AddPickList(self._unused)
         if not picker.Pick(x, y, 0, self.plotter.renderer):
             return None
         cell = int(picker.GetCellId())
-        cells = self._unused_cells if picker.GetActor() is self._unused else self._cells
+        spare = self._unused is not None and picker.GetActor() is self._unused
+        cells = self._unused_cells if spare else self._cells
         return cells[cell] if 0 <= cell < len(cells) else None
 
     def facets_in(self, x0: float, y0: float, x1: float, y1: float) -> tuple[int, ...]:
@@ -184,8 +206,8 @@ class Scene:
 
         A face counts when all its points are in the rectangle and some of it is not hidden
         behind another, as a click picks only what is seen. The corners are display
-        coordinates; the answer is the entities, sorted. Shapes that no region uses are left
-        out and hide nothing.
+        coordinates; the answer is the entities, sorted. Shapes that no region uses and hidden
+        cells are left out and hide nothing.
         """
         import numpy as np
 
@@ -208,9 +230,9 @@ class Scene:
         y = bottom + (clip[:, 1] / clip[:, 3] + 1) / 2 * height
         inside = (x >= min(x0, x1)) & (x <= max(x0, x1)) & (y >= min(y0, y1)) & (y <= max(y0, y1))
         facets: dict[int, list[int]] = {}
-        apart = set(self._unused_cells)
+        drawn = set(self._cells)
         for i, dimension in enumerate(preview.cell_dimension):
-            if dimension == preview.dimension - 1 and i not in apart:
+            if dimension == preview.dimension - 1 and i in drawn:
                 facets.setdefault(preview.entity[i], []).append(i)
         whole = {
             entity: cells

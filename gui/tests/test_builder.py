@@ -318,7 +318,7 @@ def test_the_form_of_a_shape_has_the_fields_of_its_primitive(index: SchemaIndex)
         "rotate": FieldKind.GROUP,
         "mirror": FieldKind.GROUP,
         "move": FieldKind.LIST,
-        "repeat": FieldKind.YAML,
+        "repeat": FieldKind.GROUP,
     }
     assert [f.key for f in form.fields if f.required] == ["primitive", "size"]
     assert form.fields[0].choices == ("rectangle", "disk", "annulus")  # those of a 2d model

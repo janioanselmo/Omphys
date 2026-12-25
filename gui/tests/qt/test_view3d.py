@@ -12,7 +12,14 @@ import pytest
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal, declared
+from omphys_gui.model.geometry import (
+    Pick,
+    Preview,
+    PreviewOutcome,
+    Proposal,
+    declared,
+    run_preview,
+)
 from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
@@ -519,4 +526,100 @@ def test_a_shape_in_no_region_is_drawn_and_picked_apart() -> None:
     assert scene.facets_in(*corners[0], *corners[1]) == (1,)
     scene.show(Preview.from_json({**data, "unused": {}}))
     assert UNUSED_ACTOR not in plotter.actors
+    plotter.close()
+
+
+@needs_gmsh
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_click_tells_the_copies_apart(tmp_path: Path) -> None:
+    """Four pins standing on a plate, seen from above: each click gives the pin under it."""
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import Scene
+
+    text = (
+        "schema_version: 1\nname: pins\ngeometry:\n  space: 3d\n  regions: [plate]\n"
+        "  boundaries: []\n  source:\n    shapes:\n"
+        "      block: {primitive: box, size: [8 cm, 2 cm, 1 cm]}\n"
+        "      pin: {primitive: cylinder, radius: 3 mm, height: 3 cm,"
+        " origin: [1 cm, 1 cm, 0 cm], repeat: {count: 4, step: [2 cm, 0 cm, 0 cm]}}\n"
+        "    regions: {plate: {union: [block, pin]}}\n    boundaries: {}\n"
+    )
+    outcome = run_preview(text, None, tmp_path, saved=False)
+    preview = outcome.preview
+    assert preview is not None, outcome.problems
+    plotter = pv.Plotter(off_screen=True, window_size=(800, 400))
+    scene = Scene(plotter)
+    scene.show(preview)
+    plotter.view_xy()
+    plotter.show(auto_close=False, interactive=False)
+
+    def click(x: float, y: float, z: float) -> tuple[str, ...]:
+        cell = scene.pick_at(*scene.display_point((x, y, z)))
+        assert cell is not None
+        return preview.pick(cell).sides
+
+    centres = (0.01, 0.03, 0.05, 0.07)
+    tops = [click(x, 0.01, 0.03) for x in centres]
+    assert tops == [(f"pin[{copy}].top",) for copy in (1, 2, 3, 4)]
+    scene.hide(preview.cells_only_of(["block"]))
+    assert [click(x, 0.01, 0.03) for x in centres] == tops
+    assert scene.pick_at(*scene.display_point((0.02, 0.01, 0.01))) is None  # between two pins
+    scene.hide(preview.cells_only_of(["pin"]))
+    assert click(0.02, 0.01, 0.01) == ("block.zmax",)
+    plotter.close()
+
+
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_hidden_cells_are_not_drawn_nor_picked() -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import MESH_ACTOR, UNUSED_ACTOR, Scene
+
+    def square(z: float) -> list[list[float]]:
+        return [[0, 0, z], [4, 0, z], [4, 4, z], [0, 4, z]]
+
+    preview = Preview.from_json(
+        {
+            "dimension": 3,
+            "points": [*square(0), *square(1), *square(2)],
+            "cells": [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7], [8, 9, 10], [8, 10, 11]],
+            "cell_dimension": [2] * 6,
+            "entity": [1, 1, 2, 2, 3, 3],
+            "region": [1, 1, 1, 1, 0, 0],
+            "boundary": [0] * 6,
+            "interface": [0] * 6,
+            "region_tags": {"body": 1},
+            "faces": [
+                {"entity": 1, "sides": ["low.zmin"], "regions": ["body"]},
+                {"entity": 2, "sides": ["high.zmax"], "regions": ["body"]},
+            ],
+            "unused": {"lid": [3]},
+        }
+    )
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    scene = Scene(plotter)
+    scene.show(preview)
+    plotter.view_xy()
+    plotter.show(auto_close=False, interactive=False)
+    place = scene.display_point((3, 1, 0))
+    corners = (*scene.display_point((-1, -1, 0)), *scene.display_point((5, 5, 0)))
+    assert (scene.pick_at(*place), scene.facets_in(*corners)) == (4, (2,))
+    scene.hide(preview.cells_only_of(["lid"]))
+    assert UNUSED_ACTOR not in plotter.actors
+    assert scene.pick_at(*place) == 2
+    scene.hide(preview.cells_only_of(["lid", "high"]))
+    assert (scene.pick_at(*place), scene.facets_in(*corners)) == (0, (1,))
+    scene.hide(preview.cells_only_of(["low", "high"]))
+    assert MESH_ACTOR not in plotter.actors
+    assert (scene.pick_at(*place), scene.facets_in(*corners)) == (4, ())
+    scene.hide(range(6))
+    assert scene.pick_at(*place) is None
+    scene.recolor("boundaries")
+    scene.hide(())
+    assert scene.pick_at(*place) == 4
     plotter.close()
