@@ -914,7 +914,8 @@ class CoSimulationInterfaceDoc(BaseModel):
 
     With ``regions`` in place of ``boundaries`` (ADR 0065) the exchange is of one number
     per quantity, for a program without space: what is read is the same in all the
-    regions, and the sources there read it.
+    regions, and the sources there read it. Only there an entry of ``read`` may be
+    short, ``{q_cell: W/m^3}``: the name for the sources and its unit.
     """
 
     model_config = ConfigDict(extra="allow", frozen=True)
@@ -922,7 +923,7 @@ class CoSimulationInterfaceDoc(BaseModel):
     physics: str = Field(json_schema_extra=picks("physics"))
     boundaries: NameList = Field(default_factory=list, json_schema_extra=picks("boundaries"))
     regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
-    read: dict[str, ExternalFieldDoc] = Field(default_factory=dict)
+    read: dict[str, ExternalFieldDoc | str] = Field(default_factory=dict)
     write: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 

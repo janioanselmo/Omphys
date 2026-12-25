@@ -146,7 +146,11 @@ class TimeWindowParticipant(Protocol):
         ...
 
     def report(self) -> Mapping[str, Any]:
-        """Return the participant's entries of the run manifest (after :meth:`close`)."""
+        """Return the participant's entries of the run manifest (after :meth:`close`).
+
+        Under ``files``, if there, the paths of the files it wrote: they are listed with
+        those of the run.
+        """
         ...
 
 

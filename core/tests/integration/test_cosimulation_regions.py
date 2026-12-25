@@ -15,7 +15,8 @@ distribution, as a module would, and the model is read from a file.
 - **Implicit exchange.** Windows repeated until the heat settles give
   :math:`\theta_{n+1} = (\theta_n + a / \beta) / (1 - a)`, the law taken at the end of the window.
 - **Energy.** A heated core inside a shell that conducts: the heat given by the cell is the
-  heat stored in both, and the mean returned is that of the core alone.
+  heat stored in both, and the mean returned is that of the core alone. With the shell
+  cooled at its surface, it is the heat stored plus the heat lost there.
 - **Manufactured solution** (verification 2), on an axisymmetric model, with a source that
   holds the law: with the implicit exchange the L2 error falls with the mesh at the rate of
   the elements (P1 2, P2 3); with the explicit one, at first order in the window.
@@ -297,8 +298,13 @@ def _model(folder: Path, text: str) -> tuple[SimulationModel, Any]:
     return report.model, GmshPrimitiveMesher().mesh(report.model, source, folder)
 
 
-def _run(folder: Path, text: str, cell: StandInCell) -> tuple[tuple[float, float], Any]:
-    """Solve; return the lowest and highest final temperature (K) and the engine's info."""
+def _run(
+    folder: Path, text: str, cell: StandInCell, series: list[Any] | None = None
+) -> tuple[tuple[float, float], Any]:
+    """Solve; return the lowest and highest final temperature (K) and the engine's info.
+
+    ``series`` receives the boundary series of the run.
+    """
     import numpy as np
     from mpi4py import MPI
 
@@ -316,6 +322,8 @@ def _run(folder: Path, text: str, cell: StandInCell) -> tuple[tuple[float, float
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(backend.FieldOutput, "write", write)
         result = FenicsxSolverBackend().solve(model, mesh, folder / "out")
+    if series is not None:
+        series.extend(result.boundary_series)
     comm = MPI.COMM_WORLD
     low = comm.allreduce(float(np.min(last[0])), op=MPI.MIN)
     high = comm.allreduce(float(np.max(last[0])), op=MPI.MAX)
@@ -420,6 +428,31 @@ def test_the_heat_of_a_core_is_stored_in_core_and_shell(
     assert cell.given == pytest.approx(RHO_CP * (core + shell), rel=1e-9)
     assert cell.means[-1] - T0 == pytest.approx(core / volume, rel=1e-12)
     assert low < T0 + shell / (4 / 3 * math.pi * 0.015**3 - volume) < cell.means[-1] < high
+
+
+def test_the_heat_given_is_stored_or_lost_through_a_cooled_boundary(
+    shared_dir: Path, publish: Callable[[StandInCell], None]
+) -> None:
+    cell = StandInCell(5.0, 40.0, others=("core", "shell"))
+    publish(cell)
+    cooled = """\
+    type: heat_transfer
+    boundary_conditions:
+      - type: convection
+        boundaries: surface
+        heat_transfer_coefficient: 500 W/(m^2*K)
+        external_temperature: 299 K
+"""
+    text = LAYERED.replace("    type: heat_transfer\n", cooled)
+    series: list[Any] = []
+    _run(shared_dir, text + "output: {boundary_series: true}\n", cell, series)
+    [flow] = [s for s in series if s.name == "heat_flow" and s.boundary == "surface"]
+    out = [v * dt for v, dt in zip(flow.values, flow.intervals, strict=True) if dt is not None]
+    stored, lost = RHO_CP * sum(cell.stored), sum(out)
+    print(f"given {cell.given:.6f} J, stored {stored:.6f} J, lost {lost:.6f} J")
+    assert len(out) == 8
+    assert abs(lost) > 0.1 * cell.given
+    assert cell.given == pytest.approx(stored + lost, rel=1e-9)
 
 
 # --------------------------------------------------------------- manufactured solution
