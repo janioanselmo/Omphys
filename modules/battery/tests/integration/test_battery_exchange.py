@@ -6,12 +6,17 @@ per window its rise follows :math:`\theta_{n+1} = \theta_n + Q_0 (1 + \beta \the
 / C` to round-off, with :math:`C = \rho c_p V`: the closed form of the whole path, from the
 model file to the table and the manifest.
 
+With the implicit exchange the heat is that of the end of the window, :math:`\theta_{n+1} =
+(\theta_n + Q_0 \Delta t_n / C) / (1 - \beta Q_0 \Delta t_n / C)`, which is what backward Euler
+gives for a source that is the law itself, written as an expression: both are compared.
+
 The equation is that of ``omphys-heat``, so the manufactured solutions are there and, for the
 exchange with a region, in ``core/tests/integration/test_cosimulation_regions.py``.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable
 from typing import Any
@@ -23,41 +28,49 @@ from omphys_battery.infrastructure.fenicsx import participant
 
 pytestmark = pytest.mark.integration
 
-T0, Q0, BETA = 298.15, 5.0, 0.03  # K, W, 1/K
+T0, Q0, BETA = 298.15, 5.0, 0.03  # K, W at 5 A, 1/K
 RHO_CP = 2000.0 * 1000.0  # J/(m^3*K)
 CAPACITY = 5.0  # A*h
 
 
 class StandIn:
-    """A cell whose heat follows its temperature; it ends at ``limit`` s."""
+    """A cell whose heat follows its temperature and its current; it ends at ``limit`` s."""
 
     capacity = CAPACITY
     volume = 2.0e-5
     solver = "stand-in"
     limit = math.inf
+    beta = BETA
     made: tuple[Any, ...] = ()
 
     def __init__(self, settings: CellSettings) -> None:
-        self.settings, self.now = settings, 0.0
+        self.settings, self.kept, self.solved = settings, 0.0, 0.0
         self.windows: list[float] = []
+        self.solves = 0
         type(self).made = (*type(self).made, self)
 
-    def _state(self, temperature: float) -> CellState:
-        used = self.settings.current * self.now / 3600 / CAPACITY
-        heat = Q0 * (1 + BETA * (temperature - T0))
-        return CellState(4.0 - self.now / 1000, self.settings.initial_soc - used, heat)
+    def _state(self, now: float, temperature: float) -> CellState:
+        used = self.settings.current.value * now / 3600 / CAPACITY
+        heat = Q0 * self.settings.current.value / 5 * (1 + self.beta * (temperature - T0))
+        return CellState(4.0 - now / 1000, self.settings.initial_soc - used, heat)
 
-    def start(self, temperature: float) -> CellState | CellEnd:
-        if self.limit <= 0:
+    def start(self, time: float, temperature: float) -> CellState | CellEnd:
+        self.kept = time
+        if self.limit <= time:
             return CellEnd("minimum voltage", 0.0)
-        return self._state(temperature)
+        return self._state(time, temperature)
 
-    def advance(self, duration: float, temperature: float) -> CellState | CellEnd:
-        if self.now + duration > self.limit:
-            return CellEnd("minimum voltage", self.limit - self.now, 2.5)
-        self.now += duration
-        self.windows.append(duration)
-        return self._state(temperature)
+    def advance(self, end: float, temperature: float) -> CellState | CellEnd:
+        self.solves += 1
+        self.solved = min(end, self.limit)
+        state = self._state(self.solved, temperature)
+        if end > self.limit:
+            return CellEnd("minimum voltage", self.limit - self.kept, state)
+        return state
+
+    def keep(self) -> None:
+        self.windows.append(self.solved - self.kept)
+        self.kept = self.solved
 
 
 @pytest.fixture
@@ -75,6 +88,22 @@ BOX = (
         "primitive: box, size: [10 mm, 20 mm, 70 mm]",
     ),
 )
+
+
+AXIS = math.pi * 0.01**2 * 0.07  # m^3, the volume of the model file
+IMPLICIT = (
+    "  type: battery_cell\n",
+    "  type: battery_cell\n  exchange: {scheme: implicit, tolerance: 1e-9 K}\n",
+)
+
+
+def _implicit_rises(steps: list[float], volume: float) -> list[float]:
+    """Rise of the temperature (K) with the heat of the end of each window."""
+    rises = [0.0]
+    for dt in steps:
+        a = Q0 * dt / (RHO_CP * volume)
+        rises.append((rises[-1] + a) / (1 - BETA * a))
+    return rises
 
 
 def _rises(steps: list[float], volume: float) -> list[float]:
@@ -113,7 +142,7 @@ def test_an_insulated_cell_follows_the_closed_form(
     entry = result.cell
     assert entry["heat_given_J"] == pytest.approx(RHO_CP * volume * rises[-1], rel=1e-9)
     assert entry["volume_m3"] == pytest.approx(volume, rel=1e-12)
-    assert entry["windows"] == 5
+    assert result.exchange["windows"] == 5
     assert entry["final"]["voltage_V"] == pytest.approx(3.91)
     assert (entry["model"], entry["parameters"], entry["solver"]) == (
         "SPMe",
@@ -121,7 +150,8 @@ def test_an_insulated_cell_follows_the_closed_form(
         "stand-in",
     )
     assert str(result.folder / "discharge_cell.csv") in result.report.manifest["files"]
-    assert "files" not in entry
+    assert "files" not in result.exchange
+    assert result.exchange["heat_given_J"] == entry["heat_given_J"]
     assert any(
         "times the cell of Chen2020" in n for n in result.report.manifest["engine"]["notes"]
     )
@@ -156,7 +186,7 @@ def test_a_limit_ends_the_run_and_keeps_the_results(
     stand_in.limit = 53.0
     result = run_cell(cell_model(), ok=False)
     [problem] = result.report.problems
-    assert "battery cell cell reached its minimum voltage at t = 53 s, with 2.5 V" in str(
+    assert "battery cell cell reached its minimum voltage at t = 53 s, with 3.947 V" in str(
         problem.message
     )
     assert "results until t = 40 s are kept" in problem.message
@@ -179,9 +209,202 @@ def test_a_failure_of_the_cell_reaches_every_process(
     stand_in: type[StandIn],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fails(self: StandIn, duration: float, temperature: float) -> CellState:
+    def fails(self: StandIn, end: float, temperature: float) -> CellState:
         raise ValueError("no convergence")
 
     monkeypatch.setattr(stand_in, "advance", fails)
     result = run_cell(cell_model(), ok=False)
     assert "no convergence" in result.report.problems[0].message
+
+
+@pytest.mark.parametrize("shape", ["axisymmetric", "box"])
+def test_the_implicit_exchange_is_the_law_written_as_an_expression(
+    shape: str,
+    cell_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+) -> None:
+    """The windows repeated leave no trace: one row, one step and one advance of the cell each."""
+    from mpi4py import MPI
+
+    volume = AXIS if shape == "axisymmetric" else 0.01 * 0.02 * 0.07
+    changes = (() if shape == "axisymmetric" else BOX, ("end: 100 s", "end: 90 s"))
+    changes = (*changes[0], changes[1])
+    result = run_cell(cell_model(*changes, IMPLICIT), "cell")
+    text = cell_model(*changes)
+    law = f"{Q0 / volume!r}[W/m^3]*(1 + {BETA}[1/K]*(temperature - {T0}[K]))"
+    text = text[: text.index("co_simulation:")].replace(
+        "expression: q_cell", f'expression: "{law}"'
+    )
+    written = run_cell(text, "law")
+    [last], [expected] = (r.report.result.fields for r in (result, written))
+    steps = [20.0, 20.0, 20.0, 20.0, 10.0]
+    rises = _implicit_rises(steps, volume)
+    found = result.table["mean_temperature [K]"]
+    print(
+        f"{shape}: rise {rises[-1]!r} K; cell {last.maximum - T0!r}, law "
+        f"{expected.maximum - T0!r}; {result.exchange['iterations']} iterations"
+    )
+    assert last.maximum - T0 == pytest.approx(expected.maximum - T0, rel=1e-9)
+    assert last.minimum - T0 == pytest.approx(expected.minimum - T0, rel=1e-9)
+    assert [t - T0 for t in found] == pytest.approx(rises, rel=1e-9, abs=1e-9)
+    assert result.table["time [s]"] == [0.0, 20.0, 40.0, 60.0, 80.0, 90.0]
+    heats = [Q0, *(Q0 * (1 + BETA * r) for r in rises[1:])]
+    assert result.table["heat [W]"] == pytest.approx(heats, rel=1e-9)
+    assert result.table["state_of_charge"][-1] == pytest.approx(0.9 - 90 / 3600, rel=1e-12)
+    assert result.cell["heat_given_J"] == pytest.approx(RHO_CP * volume * rises[-1], rel=1e-9)
+    assert result.exchange["implicit"] is True
+    assert result.exchange["windows"] == 5
+    assert result.exchange["iterations"] > 10  # at least three passes of a window
+    assert result.exchange["tolerance_K"] == pytest.approx(1e-9)
+    assert result.report.manifest["engine"]["time_steps"] == 5
+    fields = (result.folder / "discharge_heat.xdmf").read_text(encoding="utf-8")
+    assert fields.count("<Time Value=") == 6
+    if MPI.COMM_WORLD.rank == 0:
+        [cell] = stand_in.made
+        assert cell.windows == pytest.approx(steps)
+        assert cell.solves == result.exchange["iterations"]
+
+
+def test_both_exchanges_are_of_first_order_in_the_window(
+    cell_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
+) -> None:
+    rate = BETA * Q0 / (RHO_CP * AXIS)
+    exact = (math.exp(rate * 160.0) - 1) / BETA
+    for name, changes in (("explicit", ()), ("implicit", (IMPLICIT,))):
+        errors = []
+        for step in (20, 10, 5):
+            span = ("end: 100 s, step: 20 s", f"end: 160 s, step: {step} s")
+            table = run_cell(cell_model(span, *changes), f"{name}{step}").table
+            errors.append(table["mean_temperature [K]"][-1] - T0 - exact)
+        rates = [math.log2(a / b) for a, b in itertools.pairwise(errors)]
+        print(f"{name}: exact rise {exact:.4f} K, errors {errors}, rates {rates}")
+        assert (errors[-1] > 0) is (name == "implicit")  # the two bracket the solution
+        assert rates[-1] == pytest.approx(1.0, abs=0.06)
+
+
+def test_an_implicit_window_with_adaptive_steps(
+    cell_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
+) -> None:
+    adaptive = (
+        "span: {end: 100 s, step: 20 s}",
+        "span: {end: 100 s, step: 20 s}, adaptive: {initial_step: 1 s}",
+    )
+    result = run_cell(cell_model(adaptive, IMPLICIT))
+    rises = _implicit_rises([20.0] * 5, AXIS)
+    found = [t - T0 for t in result.table["mean_temperature [K]"]]
+    assert found == pytest.approx(rises, rel=1e-9, abs=1e-9)
+    assert result.exchange["windows"] == 5
+
+
+def test_an_implicit_window_that_does_not_settle_ends_the_run(
+    cell_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
+) -> None:
+    stand_in.beta = 1.0  # the change of a window is multiplied by 2.3 at each pass
+    result = run_cell(cell_model(IMPLICIT), ok=False)
+    [problem] = result.report.problems
+    assert "did not settle in 20 iterations of the window from t = 0 s" in problem.message
+    assert "Shorten the step of the span" in problem.message
+    assert result.table["time [s]"] == [0.0]
+
+
+def test_a_limit_counts_only_in_the_settled_pass(
+    cell_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At the temperature of the start the cell ends in the window; at that of its end, not."""
+    text = cell_model(("end: 100 s, step: 20 s", "end: 40 s, step: 20 s"), IMPLICIT)
+    plain = run_cell(text, "plain")
+    advance = stand_in.advance
+
+    def cold(self: StandIn, end: float, temperature: float) -> CellState | CellEnd:
+        self.limit = 33.0 if end > 20 and temperature < T0 + 3.0 else math.inf
+        return advance(self, end, temperature)
+
+    monkeypatch.setattr(stand_in, "advance", cold)
+    result = run_cell(text, "cold")
+    assert plain.table["mean_temperature [K]"][1] < T0 + 3.0
+    assert result.exchange["iterations"] >= plain.exchange["iterations"]
+    for column, values in plain.table.items():
+        assert result.table[column] == pytest.approx(values, rel=1e-10), column
+
+
+def test_a_limit_of_an_implicit_window_ends_the_run(
+    cell_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
+) -> None:
+    stand_in.limit = 53.0
+    result = run_cell(cell_model(IMPLICIT), ok=False)
+    assert "reached its minimum voltage at t = 53 s" in result.report.problems[0].message
+    assert result.table["time [s]"] == [0.0, 20.0, 40.0]
+
+
+@pytest.mark.parametrize("changes", [(), (IMPLICIT,)], ids=["explicit", "implicit"])
+def test_two_cells_apart_are_two_runs(
+    changes: tuple[tuple[str, str], ...],
+    pair_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+) -> None:
+    both = run_cell(pair_model(100, "ab", *changes), "both")
+    alone = {
+        "cell": run_cell(pair_model(100, "a", *changes), "a"),
+        "second": run_cell(pair_model(100, "b", *changes), "b"),
+    }
+    assert set(both.tables) == set(both.exchange["cells"]) == {"cell", "second"}
+    for name, run in alone.items():
+        assert set(run.tables) == {name}
+        for column, values in run.tables[name].items():
+            assert both.tables[name][column] == pytest.approx(values, rel=1e-10), (name, column)
+        given = run.exchange["heat_given_J"]
+        assert both.exchange["cells"][name]["heat_given_J"] == pytest.approx(given, rel=1e-10)
+        assert str(both.folder / f"discharge_{name}.csv") in both.report.manifest["files"]
+    rises = {k: t["mean_temperature [K]"][-1] - T0 for k, t in both.tables.items()}
+    print(f"rises {rises} K")
+    assert abs(rises["cell"] - rises["second"]) > 0.05
+
+
+@pytest.mark.parametrize("changes", [(), (IMPLICIT,)], ids=["explicit", "implicit"])
+def test_two_cells_in_contact_keep_the_energy(
+    changes: tuple[tuple[str, str], ...],
+    pair_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+) -> None:
+    """The heat of each cell is its own; that of both is stored in the two regions."""
+    better = ("thermal_conductivity: 1 W/(m*K)", "thermal_conductivity: 100 W/(m*K)")
+    result = run_cell(pair_model(70, "ab", better, *changes))
+    apart = run_cell(pair_model(100, "ab", better, *changes), "apart")
+    volumes = {"cell": AXIS, "second": AXIS * 3 / 7}
+    stored = 0.0
+    for name, volume in volumes.items():
+        table, entry = result.tables[name], result.exchange["cells"][name]
+        given = sum(q * 20.0 for q in table["heat [W]"][1:])
+        assert entry["heat_given_J"] == pytest.approx(given, rel=1e-12)
+        stored += RHO_CP * volume * (table["mean_temperature [K]"][-1] - T0)
+        moved = table["mean_temperature [K]"][-1] - apart.tables[name]["mean_temperature [K]"][-1]
+        print(f"{name}: given {given:.6f} J, {moved:+.4f} K for the other")
+        assert abs(moved) > 0.01
+    total = result.exchange["heat_given_J"]
+    print(f"given {total:.9f} J, stored {stored:.9f} J")
+    assert total == pytest.approx(stored, rel=1e-9)
+
+
+def test_the_first_cell_to_end_is_the_one_reported(
+    pair_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = stand_in.start
+
+    def begin(self: StandIn, time: float, temperature: float) -> CellState | CellEnd:
+        self.limit = {"cell": 55.0, "second": 47.0}[self.settings.name]
+        return start(self, time, temperature)
+
+    monkeypatch.setattr(stand_in, "start", begin)
+    result = run_cell(pair_model(100, "ab"), ok=False)
+    message = result.report.problems[0].message
+    assert "battery cell second reached its minimum voltage at t = 47 s" in message
+    assert {len(t["time [s]"]) for t in result.tables.values()} == {3}

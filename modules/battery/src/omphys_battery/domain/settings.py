@@ -1,4 +1,4 @@
-"""Settings of a battery cell: its model, parameters, current and initial charge."""
+"""Settings of the battery cells of a model and of their exchange with it."""
 
 from __future__ import annotations
 
@@ -6,8 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from omphys.domain.expressions import Interpolation, Table
+from omphys.domain.materials import Extrapolation
 from omphys.domain.physics.discretization import SettingsError
 from omphys.domain.shared import DomainError, Quantity
+from omphys_battery.domain.current import Current
 
 MODELS = ("SPM", "SPMe", "DFN")
 """Electrochemical models: single particle, the same with electrolyte, Doyle-Fuller-Newman."""
@@ -27,8 +30,8 @@ class CellSettings:
         One of :data:`MODELS`.
     parameters : str
         Name of a published parameter set.
-    current : float
-        Constant current in A, positive on discharge.
+    current : Current
+        Its current, positive on discharge.
     initial_soc : float, optional
         State of charge at the start, from 0 to 1.
     """
@@ -36,19 +39,121 @@ class CellSettings:
     name: str
     model: str
     parameters: str
-    current: float
+    current: Current
     initial_soc: float = 1.0
 
 
-def _current(value: object, path: tuple[str, ...]) -> float:
-    """Read a constant current in A."""
-    if isinstance(value, Mapping):
-        msg = "current: only a constant, such as '5 A', is available yet"
-        raise SettingsError(msg, path)
+@dataclass(frozen=True, slots=True)
+class Exchange:
+    """How the cells and the heat equation agree in each time window.
+
+    Parameters
+    ----------
+    implicit : bool, optional
+        Repeat each window until the cells were solved at the temperatures of its end.
+        Otherwise they are solved once, at those of its start.
+    tolerance : float, optional
+        Largest difference (K) between the two temperatures of a cell in an implicit window.
+    max_iterations : int, optional
+        Solutions of an implicit window after which the run gives up.
+    """
+
+    implicit: bool = False
+    tolerance: float = 1e-3
+    max_iterations: int = 20
+
+
+@dataclass(frozen=True, slots=True)
+class BatterySettings:
+    """The cells of a model, in the order of the interfaces, and their exchange.
+
+    Parameters
+    ----------
+    cells : tuple of CellSettings
+        One per interface.
+    exchange : Exchange, optional
+        Explicit by default.
+    """
+
+    cells: tuple[CellSettings, ...]
+    exchange: Exchange = Exchange()
+
+
+def _quantity(value: object, unit: str, name: str, *, difference: bool = False) -> Quantity:
+    text = str(value)
+    return Quantity.parse(text, difference=difference).require_dimension(unit, name=name)
+
+
+def _current(value: object, path: tuple[str, ...]) -> Current:
+    """Read a current: a constant or a table in time."""
     try:
-        return Quantity.parse(str(value)).require_dimension("A", name="current").si_value
+        if not isinstance(value, Mapping):
+            return Current.constant(_quantity(value, "A", "current").si_value)
+        return Current(_table(value))
     except DomainError as error:
         raise SettingsError(str(error), path) from error
+
+
+def _table(value: Mapping[str, Any]) -> Table:
+    """Read ``{table: {time: [...], value: [...]}}``, as the tables of the parameters are."""
+    options = {
+        "interpolation": [i.value for i in Interpolation],
+        "extrapolation": [e.value for e in Extrapolation],
+    }
+    given = value.get("table")
+    if (
+        not isinstance(given, Mapping)
+        or set(given) != {"time", "value"}
+        or not all(isinstance(column, list) for column in given.values())
+    ):
+        msg = (
+            "current: expected a constant, such as '5 A', or a table in time, "
+            "{table: {time: [0 s, 60 s], value: [5 A, 0 A]}}"
+        )
+        raise DomainError(msg)
+    for key, item in value.items():
+        if key != "table" and item not in options.get(key, ()):
+            known = "; ".join(f"{k}: {' or '.join(v)}" for k, v in options.items())
+            msg = f"current: unknown {key}: {item}; a table takes {known}"
+            raise DomainError(msg)
+    return Table(
+        "time",
+        tuple(_quantity(t, "s", "current, time") for t in given["time"]),
+        tuple(_quantity(i, "A", "current, value") for i in given["value"]),
+        Interpolation(value.get("interpolation", Interpolation.LINEAR.value)),
+        Extrapolation(value.get("extrapolation", Extrapolation.CONSTANT.value)),
+    )
+
+
+def _exchange(value: object) -> Exchange:
+    """Read ``exchange``: a scheme, or a mapping with it and its settings."""
+    path = ("exchange",)
+    block = value if isinstance(value, Mapping) else {"scheme": value}
+    scheme = block.get("scheme")
+    if scheme not in ("explicit", "implicit"):
+        msg = f"exchange: expected the scheme explicit or implicit, got {scheme!r}"
+        raise SettingsError(msg, path)
+    known = {"scheme", "tolerance", "max_iterations"} if scheme == "implicit" else {"scheme"}
+    for key in block:
+        if key not in known:
+            msg = f"unknown key {key!r}; keys of an {scheme} exchange: {', '.join(sorted(known))}"
+            raise SettingsError(msg, (*path, str(key)))
+    found = Exchange(scheme == "implicit")
+    tolerance, most = found.tolerance, block.get("max_iterations", found.max_iterations)
+    if "tolerance" in block:
+        where = (*path, "tolerance")
+        try:
+            given = _quantity(block["tolerance"], "K", "tolerance", difference=True)
+        except DomainError as error:
+            raise SettingsError(str(error), where) from error
+        tolerance = given.si_value
+        if not tolerance > 0:
+            msg = "tolerance: expected a temperature difference above zero"
+            raise SettingsError(msg, where)
+    if isinstance(most, bool) or not isinstance(most, int) or most < 2:
+        msg = f"max_iterations: expected a whole number from 2, got {most!r}"
+        raise SettingsError(msg, (*path, "max_iterations"))
+    return Exchange(found.implicit, tolerance, most)
 
 
 def _charge(value: object, path: tuple[str, ...]) -> float:
@@ -85,7 +190,7 @@ def _one_heat(block: Mapping[str, Any], path: tuple[str, ...]) -> None:
         raise SettingsError(msg, (*path, "read", key))
 
 
-def read_settings(raw: object) -> CellSettings:
+def read_settings(raw: object) -> BatterySettings:
     """Read the ``co_simulation`` block of type ``battery_cell``.
 
     Raises
@@ -95,13 +200,18 @@ def read_settings(raw: object) -> CellSettings:
     """
     assert isinstance(raw, Mapping)  # the core has read the block
     for key in raw:
-        if key != "interfaces":
-            msg = f"unknown key {key!r}; a {KIND} is described in its interface"
+        if key not in ("interfaces", "exchange"):
+            msg = (
+                f"unknown key {key!r}; a {KIND} takes 'exchange', and each cell is described in "
+                "its interface"
+            )
             raise SettingsError(msg, (str(key),))
-    if len(raw["interfaces"]) != 1:
-        msg = f"a {KIND} has one interface: several cells are not available yet"
-        raise SettingsError(msg, ("interfaces",))
-    [(name, block)] = raw["interfaces"].items()
+    cells = tuple(_cell(name, block) for name, block in raw["interfaces"].items())
+    return BatterySettings(cells, _exchange(raw.get("exchange", "explicit")))
+
+
+def _cell(name: str, block: Mapping[str, Any]) -> CellSettings:
+    """Read the interface of a cell."""
     path = ("interfaces", name)
     known = ("regions", "physics", "read", "model", "parameters", "current", "initial_soc")
     for key, value in block.items():
@@ -125,7 +235,7 @@ def read_settings(raw: object) -> CellSettings:
         raise SettingsError(msg, (*path, "model"))
     parameters = _name(block, "parameters", "the name of a parameter set", path)
     if block.get("current") is None:
-        msg = f"a {KIND} needs 'current': a constant, positive on discharge"
+        msg = f"a {KIND} needs 'current': a constant or a table in time, positive on discharge"
         raise SettingsError(msg, path)
     return CellSettings(
         name,

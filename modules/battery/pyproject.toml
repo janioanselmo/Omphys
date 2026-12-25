@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "omphys-battery"
 version = "1.2.0"
-description = "Omphys application module: lithium-ion cells that heat a region of a thermal model."
+description = "Omphys application module: lithium-ion cells that heat regions of a thermal model."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"

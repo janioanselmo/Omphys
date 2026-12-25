@@ -36,17 +36,22 @@ class CellEnd:
         What was reached, for the message (``minimum voltage``).
     elapsed : float
         Time from the start of the window, in s.
-    voltage : float or None
-        Terminal voltage then, in V; ``None`` if unknown.
+    state : CellState or None
+        The cell then, with its mean heat until then; ``None`` if the limit was already
+        passed when the window started.
     """
 
     limit: str
     elapsed: float
-    voltage: float | None = None
+    state: CellState | None = None
 
 
 class Cell(Protocol):
-    """A cell with a given current, stepped with a given temperature."""
+    """A cell with a given current, stepped with a given temperature.
+
+    A window may be solved many times: each :meth:`advance` starts from the last state
+    kept, and only :meth:`keep` moves it.
+    """
 
     capacity: float
     """Charge between empty and full, in A*h."""
@@ -55,10 +60,14 @@ class Cell(Protocol):
     solver: str
     """Program that solves it and its version, for the manifest."""
 
-    def start(self, temperature: float) -> CellState | CellEnd:
-        """Set the initial state at a uniform ``temperature`` (K) and return it."""
+    def start(self, time: float, temperature: float) -> CellState | CellEnd:
+        """Set the state at ``time`` (s) and a uniform ``temperature`` (K) and return it."""
         ...
 
-    def advance(self, duration: float, temperature: float) -> CellState | CellEnd:
-        """Go on for ``duration`` s with the cell at ``temperature`` (K)."""
+    def advance(self, end: float, temperature: float) -> CellState | CellEnd:
+        """Solve from the last state kept to ``end`` (s) with the cell at ``temperature`` (K)."""
+        ...
+
+    def keep(self) -> None:
+        """Take the last :meth:`advance` as the state the next one starts from."""
         ...

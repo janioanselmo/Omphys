@@ -2698,8 +2698,8 @@ physics:
 
 ### Battery cell
 
-The type `battery_cell` of `co_simulation` heats regions of a `heat_transfer` physics with a
-lithium-ion cell whose electrochemistry is solved with the temperature of those regions
+The type `battery_cell` of `co_simulation` heats regions of a `heat_transfer` physics with
+lithium-ion cells whose electrochemistry is solved with the temperature of those regions
 (ADR 0065). It comes from the package `omphys-battery`, not on PyPI yet, and `omphys run` needs
 [PyBaMM](https://pybamm.org), which its extra installs:
 `pip install -e "modules/battery[pybamm]"` in a checkout. `omphys validate` works without it.
@@ -2714,22 +2714,45 @@ co_simulation:
   type: battery_cell
   study: discharge
   step: 1                       # optional; which step of the study, from 1
-  interfaces:
-    cell:                       # any name; one cell
+  exchange: implicit            # optional; explicit (the default) or implicit
+  interfaces:                   # one or more cells
+    cell:                       # any name
       regions: jelly_roll       # one or more regions, all with the source above
       physics: heat
       read: {q_cell: W/m^3}     # the name the source reads
       model: SPMe               # SPM, SPMe or DFN
       parameters: ORegan2022    # a published parameter set, by its name in PyBaMM
-      current: 5 A              # constant, positive on discharge
+      current: 5 A              # positive on discharge; a constant or a table in time
       initial_soc: 1.0          # optional, from 0 (empty) to 1 (full, the default)
 ```
 
-- **The exchange.** A window is a step of the study's span. At its start the cell takes the mean
-  temperature of its regions, and is solved to its end at that temperature; the heat equation
-  then takes the cell's mean heat over the window, in W, divided by the volume of the regions in
-  the mesh. The energy is conserved, and the error is of first order in the step: halve it to
-  see its effect. With `adaptive`, the shorter steps inside a window read the same heat.
+- **The exchange.** A window is a step of the study's span. The cell is solved over it at the
+  mean temperature of its regions, and the heat equation takes the cell's mean heat over the
+  window, in W, divided by the volume of the regions in the mesh. The energy is conserved
+  whatever the exchange. With `adaptive`, the shorter steps inside a window read the same heat.
+  - `explicit`: the temperature is that of the start of the window. One solution of the cell
+    per window.
+  - `implicit`: that of its end. The window is solved again until the temperature the cells were
+    solved at and the one it ends with differ by less than a tolerance; only the last solution
+    is written. It takes two to four solutions of the cell per window, and is stable where the
+    heat depends strongly on the temperature. The long form sets when to stop:
+    `exchange: {scheme: implicit, tolerance: 1 mK, max_iterations: 20}` (these are the defaults).
+    A window that does not settle ends the run with an error: shorten the step.
+
+  Both are of first order in the step, with errors of opposite sign when the heat grows with the
+  temperature: halve the step to see its effect.
+- **The current.** A constant, or a table in time as [any other](#tables), with the same
+  `interpolation` and `extrapolation`:
+  `current: {table: {time: [0 s, 10 min, 20 min], value: [5 A, 0 A, -2 A]}, interpolation: previous}`.
+  The time is that of the study. The cell is solved from point to point of the table, so no jump
+  or bend is lost inside a window. When the table does not cover the step its end values are
+  held, with a note, unless `extrapolation: error`.
+- **Several cells.** One interface each, with its own regions, name of the heat, model, parameters,
+  current and state of charge. They have no electrical connection: they see each other
+  only through the temperature, and all heat the same physics.
+- **One source per region.** Every region of a cell must have a source that reads its heat, and
+  only one: `omphys validate` refuses a region where no source reads it, whose heat would be lost,
+  and one where two do, whose heat would enter twice.
 - **What is whose.** Conductivity, heat capacity, contacts and cooling are those of the thermal
   model; the thermal parameters of the set are not used. The heat is that of a whole cell, so
   the whole cell must be in the model: with a symmetric half it would be twice too dense. A note of
@@ -2747,14 +2770,16 @@ co_simulation:
   ends the run with an error that gives the time and the voltage. The fields and the table until
   the last whole window stay in the output folder; there is no `manifest.json`, as in any
   run that fails.
-- **Results.** `<study>_<cell>.csv`, one row at the start and one per window:
+- **Results.** `<study>_<cell>.csv` for each cell, one row at the start and one per window:
   `time [s],current [A],voltage [V],state_of_charge,heat [W],mean_temperature [K]`. The heat is the
-  mean of the window that ends at `time`, and the instantaneous value in the first row. The
-  manifest has, under `co_simulation`, the settings, the version of the solver, the capacity, the
-  volumes, the heat given in J (`heat_given_J`) and the last state (`final`).
+  mean of the window that ends at `time`, and the instantaneous value in the first row; the current
+  is that just before `time`. The manifest has, under `co_simulation`, the exchange, with its
+  windows and iterations, the heat given in J by all the cells (`heat_given_J`) and, under `cells`,
+  by name, the settings, the version of the solver, the capacity, the volumes, the heat given and
+  the last state (`final`) of each one.
 - **Usage data.** PyBaMM can send usage data to its developers; Omphys turns that off before
   loading it, whatever the user chose elsewhere.
-- **Limits.** One cell; a constant current; `2d_axisymmetric` or `3d`; `scheme: backward_euler` (the
+- **Limits.** No circuit between the cells; `2d_axisymmetric` or `3d`; `scheme: backward_euler` (the
   default), since `crank_nicolson` would mix the heat of two windows; and those of any
   co-simulation, above.
 
