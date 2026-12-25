@@ -56,8 +56,8 @@ class SideShape(Protocol):
         """Point of a side at the fractions ``u`` and ``v`` of its extent."""
         ...
 
-    def is_flat(self, side: str) -> bool:
-        """Whether a side is a straight line or a plane."""
+    def is_flat(self, side: str) -> bool | None:
+        """Whether a side is a straight line or a plane; ``None`` when Gmsh may take it for one."""
         ...
 
     def side_box(self, side: str) -> tuple[list[float], list[float]]:
@@ -95,7 +95,7 @@ class _Side:
 
     def meets(self, entity: _Entity, tol: float) -> bool:
         """Whether the kinds of surface can coincide and the boxes share enough extent."""
-        if entity.kind in (_CURVED if self.flat else _FLAT):
+        if self.flat is not None and entity.kind in (_CURVED if self.flat else _FLAT):
             return False
         boxes = zip(self.low, self.high, entity.low, entity.high, strict=True)
         shared = [min(b, d) - max(a, c) for a, b, c, d in boxes]

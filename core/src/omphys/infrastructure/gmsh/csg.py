@@ -19,7 +19,9 @@ the outer faces of the result by the side of the shape they lie on::
           outside: [ball.outer]
 
 Shapes: ``interval`` (1d), ``rectangle``, ``disk``, ``annulus`` (2d and
-2d_axisymmetric), ``box``, ``cylinder`` and ``sphere`` (3d). In
+2d_axisymmetric), ``box``, ``cylinder`` and ``sphere`` (3d); and those made from an
+outline of lines and arcs (:mod:`.profiles`, ADR 0066): ``polygon`` and ``profile``
+(2d and 2d_axisymmetric), ``extrude`` and ``revolve`` (3d). In
 2d_axisymmetric, x is the radius r and y the axial coordinate z; a disk or an
 annulus centred on the axis (r = 0) is its half at r >= 0 (a sphere or a
 spherical shell once revolved), with the side ``axis``.
@@ -53,7 +55,7 @@ from omphys.application.dto.schema import NameList
 from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.preview import FaceSides
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
-from omphys.domain.geometry import Space
+from omphys.domain.geometry import Contour, Space
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.common import (
     GmshPlan,
@@ -71,10 +73,21 @@ from omphys.infrastructure.gmsh.locations import (
     meters,
     names_location,
 )
+from omphys.infrastructure.gmsh.profiles import (
+    ENDS,
+    OUTLINE,
+    PROFILE_DIMENSION,
+    PlanePoint,
+    ProfileShape,
+    SegmentSource,
+    read_angle,
+    read_outline,
+)
 from omphys.infrastructure.gmsh.sides import Sides, SideShape, find_sides, list_sides
 from omphys.infrastructure.gmsh.transforms import (
     MAX_REPEATS,
     TRANSFORMS,
+    Angle,
     MirrorSource,
     Motion,
     RepeatSource,
@@ -86,7 +99,19 @@ from omphys.infrastructure.gmsh.transforms import (
 Length = str | float
 """A length with its unit, e.g. ``"2 cm"``."""
 
-ShapeKind = Literal["interval", "rectangle", "box", "disk", "annulus", "cylinder", "sphere"]
+ShapeKind = Literal[
+    "interval",
+    "rectangle",
+    "box",
+    "disk",
+    "annulus",
+    "cylinder",
+    "sphere",
+    "polygon",
+    "profile",
+    "extrude",
+    "revolve",
+]
 
 SHAPE_DIMENSION: dict[str, int] = {
     "interval": 1,
@@ -96,6 +121,7 @@ SHAPE_DIMENSION: dict[str, int] = {
     "box": 3,
     "cylinder": 3,
     "sphere": 3,
+    **PROFILE_DIMENSION,
 }
 """Dimension of each kind of shape."""
 
@@ -130,6 +156,12 @@ class ShapeSource(BaseModel):
     - ``cylinder``: ``radius``, ``height``, ``axis`` (``x``, ``y`` or ``z``,
       default ``z``) and ``origin`` (centre of the bottom face);
       ``inner_radius`` makes it a tube.
+    - ``polygon``: ``points``, joined by lines, the last to the first.
+    - ``profile``: ``start`` and ``segments``, lines and arcs that come back to it.
+    - ``extrude``: an outline in the xy plane (``points``, or ``start`` and ``segments``)
+      and ``height``, along z.
+    - ``revolve``: an outline in (r, z), turned about the z axis by ``angle`` (default: a
+      full turn).
 
     Every shape also takes ``rotate``, ``mirror``, ``move`` and ``repeat``, applied in this
     order to the shape made by the fields above (ADR 0066).
@@ -146,6 +178,22 @@ class ShapeSource(BaseModel):
     outer_radius: Length | None = None
     height: Length | None = None
     axis: Literal["x", "y", "z"] | None = None
+    points: list[PlanePoint] | None = Field(
+        default=None,
+        min_length=3,
+        description="Corners of the outline, joined by lines; it closes by itself.",
+    )
+    start: PlanePoint | None = Field(
+        default=None, description="Where the first segment of the outline starts."
+    )
+    segments: list[SegmentSource] | None = Field(
+        default=None,
+        min_length=2,
+        description="Lines and arcs of the outline, in order; the last ends at start.",
+    )
+    angle: Angle | None = Field(
+        default=None, description="Turn of a revolve about z; a full turn when not given."
+    )
     rotate: RotateSource | None = Field(
         default=None, description="Turn the shape: angle, center and, in 3d, axis."
     )
@@ -447,19 +495,23 @@ class Shape:
         return [(int(d), int(t)) for d, t in result]
 
 
+type AnyShape = Shape | ProfileShape
+"""A checked shape: a primitive, or one made from an outline."""
+
+
 @dataclass(frozen=True, slots=True)
 class PlacedShape:
     """One copy of a shape, where its motion puts it; the sides are those of the shape.
 
     Parameters
     ----------
-    shape : Shape
+    shape : Shape or ProfileShape
         The shape, as its own fields make it.
     motion : Motion
         Where this copy goes.
     """
 
-    shape: Shape
+    shape: AnyShape
     motion: Motion
 
     @property
@@ -471,8 +523,8 @@ class PlacedShape:
         """Whether ``point`` (x, y, z in m) lies on ``side`` of this copy, within ``tol``."""
         return self.shape.on_side(side, self.motion.inverse(point), tol)
 
-    def is_flat(self, side: str) -> bool:
-        """Whether a side is a straight line or a plane."""
+    def is_flat(self, side: str) -> bool | None:
+        """Whether a side is a straight line or a plane; ``None`` when it may be."""
         return self.shape.is_flat(side)
 
     def side_point(self, side: str, u: float, v: float) -> tuple[float, float, float]:
@@ -497,7 +549,7 @@ class PlacedShape:
         )
 
 
-def placed(shapes: Mapping[str, Shape]) -> dict[str, SideShape]:
+def placed(shapes: Mapping[str, AnyShape]) -> dict[str, SideShape]:
     """Return every copy of every shape where it is, by the name the boundaries give it.
 
     A shape with no transformation is itself; a transformed one keeps its name; the copies
@@ -514,7 +566,7 @@ def placed(shapes: Mapping[str, Shape]) -> dict[str, SideShape]:
     return copies
 
 
-def copy_names(shapes: Mapping[str, Shape], written: str) -> list[str]:
+def copy_names(shapes: Mapping[str, AnyShape], written: str) -> list[str]:
     """Return the copies that a shape written in a boundary stands for (see :func:`placed`)."""
     shape = shapes.get(written)
     if shape is None or not shape.repeats:
@@ -548,7 +600,16 @@ _FIELDS: dict[str, tuple[set[str], set[str]]] = {
     "annulus": ({"inner_radius", "outer_radius"}, {"center"}),
     "cylinder": ({"radius", "height"}, {"origin", "axis", "inner_radius"}),
     "sphere": ({"radius"}, {"center", "inner_radius"}),
+    "polygon": ({"points"}, set()),
+    "profile": ({"start", "segments"}, set()),
+    "extrude": ({"height"}, set(OUTLINE)),
+    "revolve": (set(), {*OUTLINE, "angle"}),
 }
+
+
+def a_kind(kind: str) -> str:
+    """Return a kind of shape with its article: ``a box``, ``an annulus``."""
+    return f"{'an' if kind[0] in 'aeiou' else 'a'} {kind}"
 
 
 def check_fields(
@@ -567,6 +628,15 @@ def check_fields(
         if getattr(spec, name) is not None and name != "primitive" and name not in TRANSFORMS
     } - ignore
     required, optional = _FIELDS[kind]
+    if kind in ("extrude", "revolve"):
+        # One of the two ways to give an outline: complete the one that is started.
+        outline = {"start", "segments"} if given & {"start", "segments"} else {"points"}
+        if not given & set(OUTLINE):
+            msg = (
+                f"{dotted(where)}: {a_kind(kind)} takes an outline: points, or start and segments"
+            )
+            raise SimulationError(msg, where)
+        required, optional = required | outline, optional - set(OUTLINE)
     missing = sorted(required - given - ignore)
     extra = sorted(given - required - optional)
     if missing or extra:
@@ -577,11 +647,11 @@ def check_fields(
             problems.append(f"missing {', '.join(missing)}")
         if extra:
             problems.append(f"{', '.join(extra)} does not apply")
-        msg = f"{dotted(where)}: a {kind} takes {takes}{also}; {'; '.join(problems)}"
+        msg = f"{dotted(where)}: {a_kind(kind)} takes {takes}{also}; {'; '.join(problems)}"
         raise SimulationError(msg, names_location(where, missing, extra))
 
 
-def build_shape(spec: ShapeSource, space: Space, where: Location) -> Shape:
+def build_shape(spec: ShapeSource, space: Space, where: Location) -> AnyShape:
     """Check a shape against the model's space and return it in metres.
 
     Raises
@@ -589,7 +659,8 @@ def build_shape(spec: ShapeSource, space: Space, where: Location) -> Shape:
     SimulationError
         If the shape does not fit the space, misses a field or has one that
         does not apply, a length is not positive or has no length unit, the
-        inner radius is not below the outer one, a 2d_axisymmetric shape
+        inner radius is not below the outer one, an outline does not close or
+        meets itself, the outline of a ``revolve`` or a 2d_axisymmetric shape
         crosses the axis, as made or after its transformations, or one of these
         is not valid (:func:`~omphys.infrastructure.gmsh.transforms.read_motions`).
     """
@@ -608,7 +679,7 @@ def build_shape(spec: ShapeSource, space: Space, where: Location) -> Shape:
 
 
 def _keep_axis(
-    spec: ShapeSource, shape: Shape, motions: Sequence[Motion], where: Location
+    spec: ShapeSource, shape: AnyShape, motions: Sequence[Motion], where: Location
 ) -> None:
     """Raise if a copy of a 2d_axisymmetric shape leaves r >= 0, or a half disk the axis.
 
@@ -619,7 +690,10 @@ def _keep_axis(
     """
     text = dotted(where)
     given = [name for name in TRANSFORMS[:3] if getattr(spec, name) is not None]
-    tol = 1e-9 * (shape.radius or max(shape.size))
+    if isinstance(shape, ProfileShape):
+        tol = _slack(shape.contour)
+    else:
+        tol = 1e-9 * (shape.radius or max(shape.size))
     first = _off_axis(shape, motions[0], tol)[0]
     for index, motion in enumerate(motions):
         key = given[-1] if given and (first or not index) else "repeat"
@@ -641,8 +715,17 @@ def _keep_axis(
         raise SimulationError(msg, (*where, key))
 
 
-def _off_axis(shape: Shape, motion: Motion, tol: float) -> tuple[bool, float]:
+def _slack(contour: Contour) -> float:
+    """Return how far across the axis an outline may be by rounding, in m."""
+    low, high = contour.box()
+    return 1e-9 * math.dist(low, high)
+
+
+def _off_axis(shape: AnyShape, motion: Motion, tol: float) -> tuple[bool, float]:
     """Whether a moved 2d_axisymmetric shape is no longer valid, and its lowest r (m)."""
+    if isinstance(shape, ProfileShape):
+        lowest = _lowest_radius(shape.contour, motion)
+        return lowest < -tol, lowest
     if shape.half:
         a = motion.matrix
         kept = abs(a[0] - 1) <= 1e-9 and abs(a[1]) <= 1e-9 and abs(motion.offset[0]) <= tol
@@ -657,14 +740,62 @@ def _off_axis(shape: Shape, motion: Motion, tol: float) -> tuple[bool, float]:
     return lowest < -tol, lowest
 
 
-def _base_shape(spec: ShapeSource, space: Space, where: Location) -> Shape:
+def _lowest_radius(contour: Contour, motion: Motion) -> float:
+    """Return the lowest x (m) that an outline reaches once moved in its plane."""
+    lowest = math.inf
+    for segment in contour.segments:
+        if segment.center is not None:
+            # The point of the circle that the motion takes to the lowest x, if it is on the arc.
+            a, b = motion.matrix[0], motion.matrix[1]
+            (x, y), r = segment.center, segment.radius
+            leftmost = (x - r * a, y - r * b)
+            if segment.distance(leftmost) <= 1e-9 * r:
+                lowest = min(lowest, motion.apply(leftmost)[0])
+        lowest = min(lowest, motion.apply(segment.start)[0])
+    return lowest
+
+
+def _profile_shape(spec: ShapeSource, space: Space, where: Location) -> ProfileShape:
+    """Read a shape made from an outline.
+
+    Raises
+    ------
+    SimulationError
+        At the point, segment or field at fault.
+    """
+    kind = spec.primitive
+    contour, names = read_outline(
+        spec.points, spec.start, spec.segments, where, axis=kind == "revolve"
+    )
+    if space is Space.AXISYMMETRIC:
+        for index, segment in enumerate(contour.segments):
+            lowest = segment.box()[0][0]
+            if lowest < -_slack(contour):
+                place = (*where, "points" if spec.points is not None else "segments", index)
+                msg = (
+                    f"{dotted(place)} ({names[index]}): a 2d_axisymmetric {kind} must lie at "
+                    f"r >= 0 (x is the radius); this segment reaches r = {lowest:g} m"
+                )
+                raise SimulationError(msg, place)
+    height = angle = 0.0
+    if kind == "extrude":
+        assert spec.height is not None  # checked by check_fields
+        height = _positive(spec.height, (*where, "height"))
+    elif kind == "revolve":
+        angle = read_angle(spec.angle, (*where, "angle"))
+    return ProfileShape(kind, contour, names, height, angle)
+
+
+def _base_shape(spec: ShapeSource, space: Space, where: Location) -> AnyShape:
     kind = spec.primitive
     text = dotted(where)
     dim = SHAPE_DIMENSION[kind]
     if dim != space.dimension:
-        msg = f"{text}: a {kind} is {dim}d and does not fit space {space.value}"
+        msg = f"{text}: {a_kind(kind)} is {dim}d and does not fit space {space.value}"
         raise SimulationError(msg, (*where, "primitive"))
     check_fields(spec, kind, where)
+    if kind in PROFILE_DIMENSION:
+        return _profile_shape(spec, space, where)
     if kind in ("interval", "rectangle", "box"):
         size = _point(spec.size, dim, (*where, "size"))
         if any(length <= 0 for length in size):
@@ -791,11 +922,11 @@ class CsgModel:
     """
 
     space: Space
-    shapes: Mapping[str, Shape]
+    shapes: Mapping[str, AnyShape]
     regions: Mapping[str, Expression]
     boundaries: Mapping[str, tuple[tuple[str, str], ...]]
     source: str = "csg"
-    unused: Mapping[str, Shape] = field(default_factory=dict)
+    unused: Mapping[str, AnyShape] = field(default_factory=dict)
 
 
 _SINGULAR = {"regions": "region", "boundaries": "outer boundary"}
@@ -812,7 +943,7 @@ def _match_names(what: str, declared: list[str], given: list[str]) -> None:
         raise SimulationError(msg, names_location((*SOURCE, what), absent, unknown))
 
 
-def side_reference(text: str, shapes: Mapping[str, Shape], where: Location) -> tuple[str, str]:
+def side_reference(text: str, shapes: Mapping[str, AnyShape], where: Location) -> tuple[str, str]:
     """Read ``shape.side`` and check that the shape has that side.
 
     ``where`` is the location of the text in the model file; the messages name
@@ -837,10 +968,16 @@ def side_reference(text: str, shapes: Mapping[str, Shape], where: Location) -> t
     shape = shapes[shape_name]
     if bracket:
         shape_name += _copy_index(index, shape, f"{name}: {text!r}", where)
+    if isinstance(shape, ProfileShape) and side in shape.on_axis:
+        msg = (
+            f"{name}: {text} is on the axis of the revolve, where the solid has no face; "
+            f"sides of {shape_name}: {', '.join(shape.sides)}"
+        )
+        raise SimulationError(msg, where)
     if side not in shape.sides:
         msg = (
-            f"{name}: a {shape.kind} has no side {side!r}"
-            f"{' here' if side in ('axis', 'inner') else ''}; "
+            f"{name}: {a_kind(shape.kind)} has no side {side!r}"
+            f"{' here' if side in ('axis', 'inner', *ENDS) else ''}; "
             f"sides of {shape_name}: {', '.join(shape.sides)}"
         )
         raise SimulationError(msg, where)
@@ -850,7 +987,7 @@ def side_reference(text: str, shapes: Mapping[str, Shape], where: Location) -> t
 _INDEX = re.compile(r"^\s*[0-9]+\s*(,\s*[0-9]+\s*)*\]$")
 
 
-def _copy_index(index: str, shape: Shape, text: str, where: Location) -> str:
+def _copy_index(index: str, shape: AnyShape, text: str, where: Location) -> str:
     """Check the ``2]`` of ``hole[2].outer`` and return it as ``[2]``.
 
     Raises
@@ -901,7 +1038,7 @@ def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -
     except ValidationError as error:
         raise malformed(error, source) from error
     space = model.geometry.space
-    shapes: dict[str, Shape] = {}
+    shapes: dict[str, AnyShape] = {}
     for name, shape_spec in spec.shapes.items():
         where = (*SOURCE, "shapes", name)
         if not _NAME.match(name):
@@ -1022,7 +1159,7 @@ _ENTITY = {3: "volume", 2: "face", 1: "edge", 0: "point"}
 _SIZE = {3: "volume_m3", 2: "area_m2", 1: "length_m"}
 
 
-def _evaluate(gmsh: Any, expression: Expression, shapes: Mapping[str, Shape]) -> list[Any]:
+def _evaluate(gmsh: Any, expression: Expression, shapes: Mapping[str, AnyShape]) -> list[Any]:
     """Build an expression with OpenCASCADE booleans; return its top-dimension entities."""
     if isinstance(expression, str):
         return shapes[expression].add(gmsh)

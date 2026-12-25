@@ -444,7 +444,7 @@ def test_the_schema_describes_the_transformations() -> None:
     for key in ("rotate", "mirror", "move", "repeat"):
         assert shape[key]["description"]
         assert set(shape[key]["x-omphys-primitives"].values()) == {"optional"}
-        assert len(shape[key]["x-omphys-primitives"]) == 7
+        assert len(shape[key]["x-omphys-primitives"]) == 11
     assert definitions["RotateSource"]["required"] == ["angle"]
     assert definitions["MirrorSource"]["required"] == ["normal"]
     assert definitions["RepeatSource"]["required"] == ["count"]

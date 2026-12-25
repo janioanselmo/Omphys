@@ -479,6 +479,7 @@ def round_geometry(
             inner = meters(spec.inner_radius, (*SOURCE, "inner_radius"))
         fields["radius"] = f"{inner + sum(thicknesses)!r} m"
     base = build_shape(ShapeSource.model_validate(fields), model.geometry.space, SOURCE)
+    assert isinstance(base, Shape)  # a round primitive has no outline
     regions = [str(name) for name in model.geometry.region_names]
     used: dict[str, str] = {}
     for name, sides in spec.sides.items():
