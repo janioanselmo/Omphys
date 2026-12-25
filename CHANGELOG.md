@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - Co-simulation through regions (ADR 0065, PR 1): an interface of `co_simulation` may name `regions` instead of `boundaries`, for a program without space that exchanges one number per quantity. What it reads is the same in all its regions, and the sources of its physics there read it by name. Allowed on `2d_axisymmetric` models, which are still refused for interfaces of boundaries. For module authors: `ExternalScalar` and `RegionExchange` (volume of the regions in the mesh, mean of a field, uniform density of a total, a call on process 0). The type `precice` refuses `regions`.
 - New module `omphys-battery` (ADR 0065, PR 2; not on PyPI yet): a lithium-ion cell heats regions of a transient `heat_transfer` model and follows their mean temperature (`co_simulation` of type `battery_cell`). Models `SPM`, `SPMe` and `DFN` with a published parameter set and a constant current, on `2d_axisymmetric` and `3d` models with backward Euler. Voltage, state of charge, heat and mean temperature go to a CSV file and the manifest; a voltage limit ends the run and keeps the results so far. The cell is solved by PyBaMM (extra `omphys-battery[pybamm]`), with its usage data turned off; `omphys validate` does not need it (#437).
 - An interface of regions of `co_simulation` accepts the short `read: {q_cell: W/m^3}`, and the files a co-simulation writes are listed in the manifest (ADR 0065, #437).
+- `omphys-chemistry`, reacting models verified in simulations (ADR 0064, PR 2; not on PyPI yet): a closed box against Cantera's reactor, a manufactured solution with two species and the temperature, a reversible reaction with diffusion in a slab, the balances of elements and heat, and Robertson's problem against its published reference. Example `examples/multiphysics/exothermic_slab`, the guide "Use a reaction mechanism" and the theory page "Reaction kinetics", with the cost by number of species (#438).
 
 ### Changed
 
@@ -26,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `omphys-chemistry`: a transient model with the temperature as a field could fail as its reactions came to rest. The rates now take a temperature field below 100 K as 100 K; at 100 K or more they are the same. Write the fragment again to get it (#438).
 - GUI: a list with a single name (`boundaries: [a]`) is no longer rewritten as `a` when its field only loses the focus (#436).
 - A parameter that is an angle is written into the model with its unit (`rad`); it lost it, so a key that asks for an angle with its unit could not take a parameter.
 - A state variable with `unit: ""` broke the validation with a traceback; it is now dimensionless, like `unit: "1"`.
