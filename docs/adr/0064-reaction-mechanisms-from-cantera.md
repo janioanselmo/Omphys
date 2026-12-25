@@ -227,7 +227,9 @@ complete. No change was needed in the core. What was open above:
 - **Practical number of species.** In that problem, about 10 species that react with each other are
   comfortable and 20 are workable with `monolithic`: 0.8 GB with the direct solver, 0.5 GB and a
   second run of 51 s with `fieldsplit`. A sparse mechanism costs far less (a chain of 20 species:
-  33 s and 8.9 s). Compiling, not the direct solve, is what limits first.
+  33 s and 8.9 s). With 30 species (148 reactions) the `monolithic` first run was stopped after
+  50 minutes, still compiling; `segregated` took 149 s and then 91 s. So the "few tens of species"
+  assumed above holds for `segregated`, and for `monolithic` compiling is what limits first.
 - **Newton's method on a stiff radical mechanism** converged at every step in the case tried: the 23
   elementary reactions of `h2o2.yaml` at 1500 K, 10 species, both time schemes.
 - **Robertson's reference solution** was read at the source, in the report and in the Fortran file of

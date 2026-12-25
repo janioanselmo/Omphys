@@ -111,9 +111,11 @@ once. The first run has an empty cache of compiled forms, the second a full one.
 | Network | 10, 18 | `segregated` | 27 | 30 s | 17 s | 0.2 GB |
 | Network | 20, 89 | `monolithic` | 391 | 460 s | 75 s | 0.8 GB |
 | Network | 20, 89 | `segregated` | 47 | 123 s | 112 s | 0.3 GB |
+| Network | 30, 148 | `monolithic` | over 740 | stopped after 50 min, still compiling | not reached | not measured |
+| Network | 30, 148 | `segregated` | 67 | 149 s | 91 s | 0.3 GB |
 
-With `linear_solver: fieldsplit` the second run of the last `monolithic` case took 51 s and 0.5 GB.
-The first run costs about 1 s for each compiled object, most of it the start of the C compiler, and
+With `linear_solver: fieldsplit` the second run of 20 species with `monolithic` took 51 s and 0.5 GB.
+Up to 20 species the first run costs about 1 s for each compiled object, and about 4 s with 30; and
 a monolithic group of $n$ species that all react with each other has up to $n^2$ of them.
 
 ## Validity
