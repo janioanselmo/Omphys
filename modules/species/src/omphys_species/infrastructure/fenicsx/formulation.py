@@ -149,6 +149,7 @@ from omphys.infrastructure.fenicsx.user_state import exchange_measure, reaction_
 from omphys_species.domain.species_transport import (
     ARRHENIUS,
     DEFAULT_STREAMLINE_STABILIZATION,
+    HIGH_DEGREE,
     NONLINEAR_REACTIONS,
 )
 
@@ -273,9 +274,8 @@ class SpeciesFenicsxFormulation:
             if test is not None and shared is not None:
                 rhs += test.tested(context, production, shared)
         if advection is not None:
-            kept = "a uniform concentration is kept only to the discretisation error"
             degree = self.element_degree(context)
-            if note := divergence_note(context, setup, advection.given, degree, kept):
+            if note := divergence_note(context, setup, advection.given, degree, HIGH_DEGREE):
                 context.notes.append(note)
         if test is not None:
             a, rhs = test.shared(context, a), test.shared(context, rhs)

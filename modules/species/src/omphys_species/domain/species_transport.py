@@ -82,6 +82,7 @@ from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
+    CarryingVelocity,
     FieldVariable,
     Finding,
     ParameterSpec,
@@ -117,6 +118,9 @@ NONLINEAR_REACTIONS = ("power_law_reaction", "michaelis_menten")
 SPACE_FIELD = frozenset({Dependence.SPACE, Dependence.FIELD})
 VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
 """Names of the velocity components a model may give (those of its space's coordinates)."""
+
+HIGH_DEGREE = "a uniform concentration is kept only to the discretisation error"
+"""What a degree too high for the flow that carries the field costs (ADR 0063)."""
 
 
 def _velocity(name: str) -> ParameterSpec:
@@ -312,6 +316,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "Transport by a given velocity u (at most one per physics), stabilised by "
                 "SUPG by default."
             ),
+            carrier=CarryingVelocity("velocity", HIGH_DEGREE),
         ),
         SourceType(
             Identifier("reaction"),

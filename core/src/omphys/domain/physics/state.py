@@ -160,7 +160,8 @@ class StateVariableSpec:
         Label of the carrier: the physics whose transient steps integrate it,
         on whose mesh it lives and whose fields its rate sees.
     unit : str
-        Unit of the variable, e.g. ``"1/m^2"``; ``"1"`` for a dimensionless one.
+        Unit of the variable, e.g. ``"1/m^2"``; ``"1"`` for a dimensionless one (an
+        empty unit is kept as ``"1"``).
     rate : Expression
         ``f``, in the unit of the variable per second; may read the variable,
         the fields the carrier sees and their gradients (``norm(grad(V))``),
@@ -220,6 +221,7 @@ class StateVariableSpec:
         """Validate what does not need the rest of the model."""
         object.__setattr__(self, "regions", tuple(self.regions))
         object.__setattr__(self, "origin", tuple(self.origin))
+        object.__setattr__(self, "unit", self.unit.strip() or "1")  # "()/s" is not a unit
         dimension = self.dimension
         if isinstance(self.initial, Quantity) and self.initial.dimension != dimension:
             msg = (

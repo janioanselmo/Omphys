@@ -194,6 +194,8 @@ sources:
 
 The coupling is one way. In a stationary step the flow is solved first and the others read
 it; a later step, stationary or transient, reads the velocity at the end of the flow's step.
+A transient step with the flow and its readers, and a flow that depends on what it carries,
+are refused by `omphys validate`.
 The flow may be solved on part of the regions and the temperature on all of them (conjugate
 heat transfer): then the advection names the fluid regions. Give every component: one left
 out is zero, and `omphys validate` warns about it.
@@ -210,8 +212,8 @@ in different ways:
 
 So **a temperature or concentration of degree up to $k - 1$ keeps both** at round-off
 ($\rho c_p$ uniform in the fluid): the defaults do, P1 on P2-P1, and so does P2 on P3-P2.
-With a higher degree one of the two holds only to the discretisation error, and the run
-says so in a note. Measured in the entrance of a channel with a uniform inlet velocity,
+With a higher degree one of the two holds only to the discretisation error:
+`omphys validate` warns about it, and the run says so in a note. Measured in the entrance of a channel with a uniform inlet velocity,
 whose corners are singular, 4 cells across:
 
 | Field on flow | Energy imbalance / heat fed | Largest error of a uniform concentration |

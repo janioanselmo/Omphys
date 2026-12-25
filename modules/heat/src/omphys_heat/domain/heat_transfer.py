@@ -49,6 +49,7 @@ from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
+    CarryingVelocity,
     DiscretizationSection,
     FieldVariable,
     Finding,
@@ -87,6 +88,9 @@ Off (0) instead in a transient step whose velocity depends on time.
 """
 VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
 """Names of the velocity components a model may give (those of its space's coordinates)."""
+
+HIGH_DEGREE = "the energy balance closes only to the discretisation error"
+"""What a degree too high for the flow that carries the field costs (ADR 0063)."""
 
 
 def _velocity(name: str) -> ParameterSpec:
@@ -343,6 +347,7 @@ HEAT_TRANSFER = PhysicsInterface(
                 "Heat carried by a given velocity u, rho c_p u . grad T (at most one per "
                 "physics), stabilised by SUPG by default (ADR 0040)."
             ),
+            carrier=CarryingVelocity("velocity", HIGH_DEGREE),
         ),
     ),
     material_properties=(
