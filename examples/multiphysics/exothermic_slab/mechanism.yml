@@ -1,0 +1,12 @@
+# E <=> P, one mole for one mole, with invented constants of a plausible size. The format is
+# Cantera's (https://cantera.org/stable/yaml/index.html); 'ideal-gas' is the kind of phase whose
+# rates are written with concentrations. The activation energy is 60 kJ/mol, the enthalpy of
+# reaction -60 kJ/mol at every temperature (both heat capacities are equal).
+units: {length: m, quantity: mol, activation-energy: J/mol}
+phases:
+- {name: pores, thermo: ideal-gas, species: [E, P], kinetics: gas, reactions: all}
+species:
+- {name: E, composition: {C: 2, H: 4}, thermo: {model: constant-cp, h0: 0, s0: 220, cp0: 60}}
+- {name: P, composition: {C: 2, H: 4}, thermo: {model: constant-cp, h0: -6.0e+4, s0: 110, cp0: 60}}
+reactions:
+- {equation: E <=> P, rate-constant: {A: 2.0e+6, b: 0, Ea: 6.0e+4}}
