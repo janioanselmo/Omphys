@@ -664,7 +664,8 @@ class WindowMarch:
                 f"which does not fit in the span of the step (it ends at {self._times[-1]:g} s)"
             )
             raise SimulationError(msg)
-        if not self._adaptive and self._interval > (end - now) + self._tolerance:
+        shorter = self._interval > (end - now) + self._tolerance
+        if shorter and not self._adaptive and stop is None:  # a window cut by a stop is no choice
             note = (
                 f"co-simulation: the step of the span ({self._interval:g} s) is longer than the "
                 "time window; steps are cut at the ends of the windows"

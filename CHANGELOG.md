@@ -20,6 +20,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys-chemistry`, reacting models verified in simulations (ADR 0064, PR 2; not on PyPI yet): a closed box against Cantera's reactor, a manufactured solution with two species and the temperature, a reversible reaction with diffusion in a slab, the balances of elements and heat, and Robertson's problem against its published reference. Example `examples/multiphysics/exothermic_slab`, the guide "Use a reaction mechanism" and the theory page "Reaction kinetics", with the cost by number of species (#438).
 - `omphys-battery` (ADR 0065): `exchange: implicit` repeats each time window until the cells were solved at the temperature it ends with; `current` may be a table in time; a model may have several independent cells, each with its regions, current and table of results. `omphys validate` refuses a region where the heat of a cell would enter twice (#443).
 - `omphys-battery`: `at_limit: stop` ends a run normally when a cell reaches a voltage limit, with the manifest and the instant of the cut; an error stays the default. A co-simulated participant may now end its step before the span (#444).
+- `omphys-battery`: the manifest has the largest difference of temperature inside each cell, and the notes of the run give it from 1 K on. Example `examples/multiphysics/battery_discharge` (an LG M50 cell discharged at 1C to its voltage limit), a comparison with the open measurements of Chen et al. (2020) at C/2, 1C and 1.5C, a how-to and a theory page (ADR 0065, PR 4, #448).
 - Shapes from an outline (ADR 0066, stage 3): `polygon` and `profile` (lines and arcs, with named sides) in 2D and axisymmetric, `extrude` and `revolve` in 3D. An outline that is open, crosses or touches itself, or crosses the axis of a `revolve`, is refused at the point or segment (#442).
 - GUI: the outline of a shape is edited in a table, with a drawing that follows the typing; the boundaries follow the sides when a corner is added or removed, or a side is named (#445).
 - `omphys.interfaces.outlines.outline` reads an outline for a drawing, without Gmsh (#445).
@@ -36,6 +37,7 @@ All notable changes to this project are documented here. The format follows
 - GUI: a list with a single name (`boundaries: [a]`) is no longer rewritten as `a` when its field only loses the focus (#436).
 - A parameter that is an angle is written into the model with its unit (`rad`); it lost it, so a key that asks for an angle with its unit could not take a parameter.
 - A state variable with `unit: ""` broke the validation with a traceback; it is now dimensionless, like `unit: "1"`.
+- A run ended by `at_limit: stop` no longer notes that the step of the span is longer than the time window: that window was cut by the limit.
 
 ## [1.2.0] - 2026-12-25
 

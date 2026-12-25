@@ -502,6 +502,8 @@ def test_a_limit_may_end_the_step_as_a_finished_run(
     assert entry["windows"] == 3
     assert entry["heat_given_J"] == pytest.approx(RHO_CP * AXIS * rises[-1], rel=1e-9)
     assert any("the step ends there and not at 100 s" in note for note in engine["notes"])
+    # The short window is the doing of the limit, not of the settings.
+    assert not any("longer than the time window" in note for note in engine["notes"])
     [field] = result.report.result.fields
     assert field.time == 53.0
     assert field.maximum - T0 == pytest.approx(rises[-1], rel=1e-9)

@@ -196,8 +196,10 @@ Not on PyPI yet. A lithium-ion cell heats a region of a `heat_transfer` model an
 temperature, step by step: the electrochemistry (single particle models or Doyle-Fuller-Newman, with
 published parameter sets) is solved by [PyBaMM](https://pybamm.org), an optional extra, and the
 conduction and the cooling by Omphys, in the real geometry. The run gives the voltage, the state of
-charge, the heat and the mean temperature in a CSV file and in the manifest. One cell with a constant
-current for now, in `2d_axisymmetric` and `3d`.
+charge, the heat and the mean temperature in a CSV file and in the manifest. One cell or several, with
+a constant current or one in a table of time, in `2d_axisymmetric` and `3d`.
 
-Every key: [Battery cell](../reference/model-file.md#battery-cell). Reasons and limits:
+Example: `examples/multiphysics/battery_discharge`. How-to:
+[Heat a model with a battery cell](../how-to/heat-a-model-with-a-battery-cell.md). Every key:
+[Battery cell](../reference/model-file.md#battery-cell). Reasons and limits:
 [ADR 0065](../adr/0065-battery-cells-with-pybamm.md).
