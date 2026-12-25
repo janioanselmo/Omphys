@@ -40,6 +40,7 @@ from omphys.infrastructure.fenicsx.cosimulation import (
     ExternalFunction,
     ExternalScalar,
     RegionExchange,
+    StoppingParticipant,
     TimeWindowParticipant,
     WindowOutcome,
 )
@@ -86,6 +87,7 @@ __all__ = [
     "StateQuantity",
     "StateVariable",
     "StateVariables",
+    "StoppingParticipant",
     "Storage",
     "StoredEnergy",
     "StreamlineTest",

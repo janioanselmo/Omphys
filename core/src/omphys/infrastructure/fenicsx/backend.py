@@ -794,7 +794,12 @@ class FenicsxSolverBackend:
                     )
                     unknowns += dofs
                     if isinstance(step, Transient) and step.adaptive is None:
-                        time_steps += step.span.number_of_steps
+                        early = co_simulated[-1].get("stopped_at_s") if exchanging else None
+                        time_steps += (
+                            step.span.number_of_steps
+                            if early is None
+                            else sum(t < early for t in step.span.times)
+                        )
                 if isinstance(step, Transient):
                     now = step.span.end.si_value
                 events.update(physics=None)
@@ -1425,6 +1430,11 @@ class FenicsxSolverBackend:
                         nonlocal residual, flow_instant
                         residual, flow_instant = form, at
 
+                    def measure(at: float, form: Any, flows: float, dt: float | None) -> None:
+                        assert history is not None
+                        last = window is not None and window.may_end_at(at)
+                        history.measure(at, form, flows, dt, always=last)
+
                     rate = None if quasi_static else fem.Function(forms.space)  # ADR 0044
 
                     coupled_states = implicit_states([(context, partial(view.of, uh))])
@@ -1463,17 +1473,17 @@ class FenicsxSolverBackend:
                             constraint,
                             window=window,
                             nearly_null=nearly_null,
-                            solved=None if history is None else history.measure,
+                            solved=None if history is None else measure,
                             elimination=elimination,
                             level=level,
                         )
-                        instant = step.span.end.si_value
+                        instant = step.span.end.si_value if window is None else window.end
                         if window is not None:
                             _report_windows(window, context, model, label, notes, co_simulated)
                         if coupled_states and notes is not None:
-                            notes.append(coupled_states.note((span.times[0], span.times[-1])))
+                            notes.append(coupled_states.note((span.times[0], instant)))
                         if elimination is not None and notes is not None:
-                            notes.extend(elimination.notes((span.times[0], span.times[-1])))
+                            notes.extend(elimination.notes((span.times[0], instant)))
                         if rate is not None:
                             states[label + RATE_KEY] = rate
                         kept = tracked.keep(instant)

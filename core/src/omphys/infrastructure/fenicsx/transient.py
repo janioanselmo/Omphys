@@ -1076,7 +1076,10 @@ def _march_adaptive(
         window.follow(controller)
     for target in _with_instants(times, instants)[1:] if window is None else [times[-1]]:
         while now < target:
-            new = controller.propose(now, target if window is None else window.bound(now))
+            limit = target if window is None else window.bound(now)
+            if limit is None:  # the co-simulation ends before the span
+                break
+            new = controller.propose(now, limit)
             dt = new - now
             weight = 1.0 if controller.statistics.accepted < startup else theta
             order = 1 if weight == 1 else 2
@@ -1118,6 +1121,8 @@ def _march_adaptive(
             if controller.judge(dt, error_estimate, order):
                 if window is not None:
                     now = window.accept(new, dt)
+                    if window.finished:
+                        break
                     continue
                 now = new
                 progress.time_step(controller.statistics.accepted, None, now, dt, times[-1])
@@ -2174,7 +2179,10 @@ def _march_second_order(
     now = times[0]
     for number, target in enumerate(times[1:] if window is None else times[-1:], start=1):
         while now < target:
-            new = controller.propose(now, target if window is None else window.bound(now))
+            limit = target if window is None else window.bound(now)
+            if limit is None:  # the co-simulation ends before the span
+                break
+            new = controller.propose(now, limit)
             dt = new - now
             start = [f.x.array.copy() for f in functions]
             totals = _totals(stepper)
@@ -2209,6 +2217,8 @@ def _march_second_order(
             if controller.judge(dt, estimate, 2):
                 if window is not None:
                     now = window.accept(new, dt)
+                    if window.finished:
+                        break
                     continue
                 now = new
                 progress.time_step(controller.statistics.accepted, None, now, dt, times[-1])

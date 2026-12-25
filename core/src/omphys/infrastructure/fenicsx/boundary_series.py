@@ -147,7 +147,12 @@ class BoundarySeries:
             self._stream.close()
 
     def measure(
-        self, output: float, residual: Any, instant: float, interval: float | None
+        self,
+        output: float,
+        residual: Any,
+        instant: float,
+        interval: float | None,
+        always: bool = False,
     ) -> None:
         """Evaluate every quantity for the step just solved, if its end is an output instant.
 
@@ -164,8 +169,11 @@ class BoundarySeries:
             Instant the flows refer to, in s.
         interval : float or None
             Length of the step, in s, if the flows balance it.
+        always : bool, optional
+            Evaluate at any instant: one that may turn out to be the last (a co-simulation
+            that ends early).
         """
-        if output not in self._due:
+        if not always and output not in self._due:
             return
         self._held[output] = (interval, self._evaluate(residual, instant, None))
 

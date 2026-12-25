@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 
 from cases import PHYSICS, Case, model_yaml  # noqa: E402
+from plot_series import lines_of  # noqa: E402
 from preflight import check_lock, other_simulations, sleeps_after  # noqa: E402
 from run_series import (  # noqa: E402
     check_same_problem,
@@ -161,3 +162,25 @@ def test_sleep_setting_is_read_whatever_the_language() -> None:
     assert sleeps_after(text + "Alternada: 0x00000000\nContinua: 0x00000384\n") == 0
     assert sleeps_after(text + "Alternada: 0x00000708\nContinua: 0x00000384\n") == 1800
     assert sleeps_after("") is None
+
+
+def test_a_line_of_a_plot_joins_only_cases_that_differ_in_the_mesh() -> None:
+    base = {"tool": "omphys", "processes": 1, "physics": "heat", "solver": "direct"}
+    rows = [
+        {**base, "dimension": 2, "degree": 1, "dofs": 100, "wall": 1.0},
+        {**base, "dimension": 2, "degree": 1, "dofs": 400, "wall": 2.0},
+        {**base, "dimension": 2, "degree": 2, "dofs": 200, "wall": 3.0},
+        {**base, "dimension": 3, "degree": 1, "dofs": 300, "wall": 4.0},
+        {**base, "dimension": 2, "degree": 1, "dofs": 100, "wall": 5.0, "solver": "iterative"},
+        {**base, "dimension": 2, "degree": 1, "dofs": 100, "wall": 6.0, "processes": 2},
+        {**base, "dimension": 2, "degree": 1, "dofs": 100, "wall": 7.0, "tool": "fenicsx"},
+        {**base, "dimension": 3, "degree": 2, "dofs": 100, "wall": None},
+    ]
+    assert lines_of(rows, "wall") == {
+        (2, 1): {
+            ("heat", "direct"): [(100, 1.0), (400, 2.0)],
+            ("heat", "iterative"): [(100, 5.0)],
+        },
+        (2, 2): {("heat", "direct"): [(200, 3.0)]},
+        (3, 1): {("heat", "direct"): [(300, 4.0)]},
+    }

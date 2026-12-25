@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys_battery.domain import CellEnd, CellSettings, CellState
+from omphys_battery.domain import CellEnd, CellSettings, CellState, Piece
 
 INSTALL = 'pip install "omphys-battery[pybamm]"'
 
@@ -24,6 +24,10 @@ TEMPERATURE = "Ambient temperature [K]"
 HEAT = "Total heating [W]"
 GIVEN = "Heat given by the cell [J]"
 """Integral of the heat: one more equation, so the solver controls its error."""
+
+CURRENT = "Current function [A]"
+LINE = ("Current at the start [A]", "Current slope [A.s-1]", "Start of the line [s]")
+"""The current of a table between two of its points, as inputs of each step."""
 
 TOLERANCE = 1e-8
 """Relative and absolute tolerance of the solver of the cell."""
@@ -58,7 +62,7 @@ def load_pybamm() -> Any:
 
 
 class ElectrochemicalCell:
-    """A lithium-ion cell with a constant current (see :class:`~omphys_battery.domain.Cell`).
+    """A lithium-ion cell with a given current (see :class:`~omphys_battery.domain.Cell`).
 
     Parameters
     ----------
@@ -90,11 +94,13 @@ class ElectrochemicalCell:
         self.volume: float | None = None if volume is None else float(volume)
         self.capacity = 0.0
         self._simulation: Any = None
-        self._solution: Any = pybamm.EmptySolution()
-        self._given = 0.0
+        # The last state kept, the instant it is of and the heat given until then; and what the
+        # last window solved would put in their place.
+        self._kept: tuple[Any, float, float] = (pybamm.EmptySolution(), 0.0, 0.0)
+        self._next = self._kept
 
-    def start(self, temperature: float) -> CellState | CellEnd:
-        """Build the model with its initial state at ``temperature`` (K); see the protocol.
+    def start(self, time: float, temperature: float) -> CellState | CellEnd:
+        """Build the model with its state at ``time`` and ``temperature``; see the protocol.
 
         The state of charge is that between the voltage limits of the parameter set, at
         this temperature.
@@ -113,7 +119,7 @@ class ElectrochemicalCell:
             model.initial_conditions[given] = pybamm.Scalar(0)
             model.variables[GIVEN] = given
             values = self._values
-            values["Current function [A]"] = settings.current
+            values[CURRENT] = self._imposed()
             values["Initial temperature [K]"] = temperature
             values[TEMPERATURE] = temperature
             limits = pybamm.lithium_ion.ElectrodeSOHSolver(
@@ -138,20 +144,45 @@ class ElectrochemicalCell:
             )
             raise SimulationError(msg) from error
         # The first instant of a short step that is then thrown away.
-        found = self._step(1e-3, temperature)
-        if isinstance(found, CellEnd):
-            return found
+        self._kept = self._next = (self._library.EmptySolution(), time, 0.0)
+        piece = settings.current.pieces(time, time + 1e-3)[0]
+        first = self._kept[0]
+        found, limit = self._step(first, piece, temperature)
+        if limit is not None and found is first:
+            return CellEnd(limit, 0.0)
         return self._state(found, 0, float(found[HEAT].entries[0]))
 
-    def advance(self, duration: float, temperature: float) -> CellState | CellEnd:
-        """Solve a window from the end of the last one; see the protocol."""
-        found = self._step(duration, temperature)
-        if isinstance(found, CellEnd):
-            return found
-        given = float(found[GIVEN].entries[-1])
-        heat = (given - self._given) / duration
-        self._solution, self._given = found, given
-        return self._state(found, -1, heat)
+    def _imposed(self) -> Any:
+        """Return the current for PyBaMM: a number, or a line whose ends are inputs."""
+        current = self._settings.current
+        if not current.times:
+            return current.value
+        first, slope, begin = (self._library.InputParameter(name) for name in LINE)
+        return lambda t: first + slope * (t - begin)
+
+    def advance(self, end: float, temperature: float) -> CellState | CellEnd:
+        """Solve a window from the last state kept; see the protocol.
+
+        One step of PyBaMM for each piece of the current, so its solver starts again where
+        the current jumps or bends and never steps over it.
+        """
+        first, begin, before = self._kept
+        solution, limit = first, None
+        for piece in self._settings.current.pieces(begin, end):
+            solution, limit = self._step(solution, piece, temperature)
+            if limit is not None:
+                break
+        if limit is not None and solution is first:
+            return CellEnd(limit, 0.0)
+        elapsed = end - begin if limit is None else _last(solution) - _last(first)
+        given = float(solution[GIVEN].entries[-1])
+        self._next = solution, end, given
+        state = self._state(solution, -1, (given - before) / elapsed)
+        return state if limit is None else CellEnd(limit, elapsed, state)
+
+    def keep(self) -> None:
+        """Start the next window where the last one ended; see the protocol."""
+        self._kept = self._next
 
     def _state(self, solution: Any, index: int, heat: float) -> CellState:
         """Read an instant of a solution."""
@@ -159,28 +190,34 @@ class ElectrochemicalCell:
         voltage = float(solution["Voltage [V]"].entries[index])
         return CellState(voltage, self._settings.initial_soc - used, heat)
 
-    def _step(self, duration: float, temperature: float) -> Any:
-        """Solve ``duration`` s from the last window, which is left as it was."""
+    def _step(self, start: Any, piece: Piece, temperature: float) -> tuple[Any, str | None]:
+        """Solve a piece from the solution ``start``, which is left as it was.
+
+        Return the solution and the limit it ended at, if any. If ``start`` already is beyond
+        the limit with the current of the piece, the solution returned is ``start`` itself.
+        """
+        duration = piece.end - piece.begin
+        inputs = {TEMPERATURE: temperature}
+        if self._settings.current.times:
+            slope = (piece.last - piece.first) / duration
+            inputs |= dict(zip(LINE, (piece.first, slope, _last(start)), strict=True))
         try:
             found = self._simulation.step(
-                duration,
-                starting_solution=self._solution,
-                save=False,
-                inputs={TEMPERATURE: temperature},
+                duration, starting_solution=start, save=False, inputs=inputs
             )
         except self._library.SolverError as error:
             if passed := re.search(r"Events \['([^']+)'.*" + AT_START, str(error)):
-                return CellEnd(_limit(passed[1]), 0.0)
+                return start, _limit(passed[1])
             msg = f"the model {self._settings.model} of the cell could not be solved: {error}"
             raise SimulationError(msg) from error
         if found.termination == "final time":
-            return found
-        begin = float(self._solution.t[-1])
-        return CellEnd(
-            _limit(found.termination.removeprefix("event: ")),
-            float(found.t[-1]) - begin,
-            float(found["Voltage [V]"].entries[-1]),
-        )
+            return found, None
+        return found, _limit(found.termination.removeprefix("event: "))
+
+
+def _last(solution: Any) -> float:
+    """Last instant of a solution (s), in the time of the cell, which starts at 0."""
+    return float(solution.t[-1])
 
 
 def _limit(event: str) -> str:

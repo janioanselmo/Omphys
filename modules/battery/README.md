@@ -1,7 +1,7 @@
 # omphys-battery
 
-Application module (`ModuleKind.APPLICATION`, ADR 0065): a lithium-ion cell heats a region of a
-heat transfer model. The cell takes the mean temperature of its region and gives its heat, at
+Application module (`ModuleKind.APPLICATION`, ADR 0065): lithium-ion cells heat regions of a
+heat transfer model. Each cell takes the mean temperature of its regions and gives its heat, at
 every time step; conduction, heat capacity and cooling are those of the thermal model.
 
 The electrochemistry is solved by [PyBaMM](https://pybamm.org) (BSD-3-Clause), which this
@@ -24,19 +24,21 @@ physics:
 co_simulation:
   type: battery_cell
   study: discharge
-  interfaces:
+  exchange: implicit            # optional; explicit is the default
+  at_limit: stop                # optional: a voltage limit ends the run normally, not in error
+  interfaces:                   # one or more cells
     cell:
       regions: jelly_roll
       physics: heat
       read: {q_cell: W/m^3}       # the name the source reads
       model: SPMe                 # SPM, SPMe or DFN
       parameters: ORegan2022      # a published parameter set, by name
-      current: 5 A                # constant, positive on discharge
+      current: 5 A                # positive on discharge; or a table in time
       initial_soc: 1.0            # optional; 1 is full
 ```
 
-A time window is a step of the study. One cell, a constant current, `2d_axisymmetric` or `3d`
-with the whole cell in the model, and `scheme: backward_euler` (the default). Every key and
+A time window is a step of the study. The cells have no electrical connection. `2d_axisymmetric`
+or `3d` with the whole cell in the model, and `scheme: backward_euler` (the default). Every key and
 result: `docs/reference/model-file.md`.
 
 ## Layout (ADR 0008)
