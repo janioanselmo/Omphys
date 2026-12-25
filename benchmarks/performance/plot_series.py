@@ -6,12 +6,15 @@ Writes into ``<folder>/plots/``:
 
 - ``phases-<physics>-<dim>d-p<degree>-<solver>.png``: median wall time of each phase of
   the Omphys run against the unknowns, one process (log-log);
-- ``overhead.png``: Omphys / plain FEniCSx median wall time against the unknowns, one
-  line per physics, one process;
+- ``overhead.png``: Omphys / plain FEniCSx median wall time against the unknowns, one process;
 - ``memory.png``: median peak memory (sum over the processes) against the unknowns;
 - ``scaling-<tool>.png``: speed-up of the largest case of each physics against the
   process count (strong scaling), with the ideal line;
 - ``solvers.png``: median ``solve`` time, direct against iterative, against the unknowns.
+
+``overhead``, ``memory`` and ``solvers`` have one panel per dimension and degree, one colour per
+physics, and a solid line for the direct solver and a dotted one for the iterative: a line joins
+only cases that differ in the mesh.
 
 With ``--weak``, for the ``weak`` series, only ``weak-scaling.png``: the time of the assembly
 and the linear solves against the process count, at the same unknowns per process (constant
@@ -90,6 +93,74 @@ def _line(axes: Any, points: list[tuple[float, float]], label: str, color: str) 
         axes.plot(xs, ys, marker="o", markersize=4, linewidth=2, color=color, label=label)
 
 
+def lines_of(
+    rows: list[dict[str, Any]], column: str
+) -> dict[tuple[int, int], dict[tuple[str, str], list[tuple[float, float]]]]:
+    """Points (unknowns, ``column``) of the Omphys runs on one process.
+
+    By panel (dimension, degree) and, in it, by line (physics, solver).
+    """
+    panels: dict[tuple[int, int], dict[tuple[str, str], list[tuple[float, float]]]] = {}
+    for r in rows:
+        if r["tool"] == "omphys" and r["processes"] == 1 and r["dofs"] and r.get(column):
+            panel = panels.setdefault((int(r["dimension"]), int(r["degree"])), {})
+            panel.setdefault((r["physics"], r["solver"]), []).append((r["dofs"], r[column]))
+    return dict(sorted(panels.items()))
+
+
+def _panels(
+    rows: list[dict[str, Any]], column: str, title: str, ylabel: str, path: Path, *, ratio: bool
+) -> Path:
+    """Draw ``column`` against the unknowns, one panel per dimension and degree."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    panels = lines_of(rows, column)
+    count = max(len(panels), 1)
+    down = (count + 1) // 2
+    figure, grid = plt.subplots(
+        down, 2, figsize=(8, 3 * down + 0.9), dpi=150, sharey=True, squeeze=False
+    )
+    seen: set[str] = set()
+    for axes, ((dimension, degree), lines) in zip(grid.flat, panels.items(), strict=False):
+        axes.set_xscale("log")
+        if ratio:
+            axes.axhline(1.0, color="#666666", linewidth=1)
+        else:
+            axes.set_yscale("log")
+        for (physics, solver), points in sorted(lines.items()):
+            seen.add(physics)
+            _line(axes, points, physics, HUES[PHYSICS_ORDER.index(physics)])
+            axes.lines[-1].set_linestyle("-" if solver == "direct" else ":")
+        axes.set_title(f"{dimension}D, P{degree}", color=TEXT, fontsize=10, loc="left")
+        axes.set_xlabel("unknowns (degrees of freedom)", color=TEXT)
+        axes.grid(True, which="major", color=GRID, linewidth=0.8)
+        for side in ("top", "right"):
+            axes.spines[side].set_visible(False)
+    for axes in list(grid.flat)[len(panels) :]:
+        axes.set_visible(False)
+    for row in grid:
+        row[0].set_ylabel(ylabel, color=TEXT)
+    keys = [
+        Line2D([], [], color=color, linewidth=2, label=physics)
+        for physics, color in zip(PHYSICS_ORDER, HUES, strict=False)
+        if physics in seen
+    ]
+    keys += [
+        Line2D([], [], color="#666666", linewidth=2, linestyle=style, label=solver)
+        for solver, style in (("direct", "-"), ("iterative", ":"))
+    ]
+    figure.suptitle(title, color=TEXT, fontsize=11, x=0.02, ha="left")
+    figure.legend(handles=keys, loc="lower center", ncol=len(keys), frameon=False, fontsize=8)
+    figure.tight_layout(rect=(0, 0.06, 1, 1))
+    figure.savefig(path)
+    plt.close(figure)
+    return path
+
+
 def plot(folder: Path) -> list[Path]:
     """Write the plots of the series in ``folder``; return their paths."""
     rows = read(folder)
@@ -111,26 +182,12 @@ def plot(folder: Path) -> list[Path]:
         _save(figure, path, axes)
         written.append(path)
 
-    figure, axes = _axes("Omphys / plain FEniCSx, wall time, 1 process", "ratio", logy=False)
-    for physics, color in zip(PHYSICS_ORDER, HUES, strict=False):
-        points = [(r["dofs"], r.get("overhead_ratio")) for r in one if r["physics"] == physics]
-        _line(axes, points, physics, color)
-    axes.axhline(1.0, color="#666666", linewidth=1)
+    title = "Omphys / plain FEniCSx, wall time, 1 process"
     path = out / "overhead.png"
-    _save(figure, path, axes)
-    written.append(path)
-
-    figure, axes = _axes("Peak memory (sum over processes), Omphys, 1 process", "MiB")
-    for physics, color in zip(PHYSICS_ORDER, HUES, strict=False):
-        points = [
-            (r["dofs"], r.get("peak_rss_sum_mib_median"))
-            for r in one
-            if r["physics"] == physics and r["tool"] == "omphys"
-        ]
-        _line(axes, points, physics, color)
+    written.append(_panels(rows, "overhead_ratio", title, "ratio", path, ratio=True))
+    title = "Peak memory (sum over processes), Omphys, 1 process"
     path = out / "memory.png"
-    _save(figure, path, axes)
-    written.append(path)
+    written.append(_panels(rows, "peak_rss_sum_mib_median", title, "MiB", path, ratio=False))
 
     for tool in ("omphys", "fenicsx"):
         figure, axes = _axes(f"Strong scaling, largest case, {tool}", "speed-up", logy=False)
@@ -159,22 +216,9 @@ def plot(folder: Path) -> list[Path]:
         _save(figure, path, axes)
         written.append(path)
 
-    figure, axes = _axes("Linear solve time (setup included), Omphys, 1 process", "s")
-    for (physics, color), solver in [
-        (pc, s) for pc in zip(PHYSICS_ORDER, HUES, strict=False) for s in ("direct", "iterative")
-    ]:
-        points = [
-            (r["dofs"], r.get("solve_s_median"))
-            for r in one
-            if r["physics"] == physics and r["solver"] == solver and r["tool"] == "omphys"
-        ]
-        if points:
-            style = "-" if solver == "direct" else ":"
-            _line(axes, points, f"{physics}, {solver}", color)
-            axes.lines[-1].set_linestyle(style)
+    title = "Linear solve time (setup included), Omphys, 1 process"
     path = out / "solvers.png"
-    _save(figure, path, axes)
-    written.append(path)
+    written.append(_panels(rows, "solve_s_median", title, "s", path, ratio=False))
     return written
 
 
