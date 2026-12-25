@@ -1942,6 +1942,19 @@ geometry:
 - A shape may be used by several regions. One that no region uses is a warning: the run
   leaves it out (`unused_shapes` in the report), and the preview shows it without a region. A
   boundary that lists one of its sides is an error.
+- Four kinds of shape are made from an outline (ADR 0066), only in `shapes`:
+
+  | `primitive` | Space | Fields | Sides |
+  | --- | --- | --- | --- |
+  | `polygon` | 2d, 2d_axisymmetric | `points`: three or more, joined by lines; it closes by itself | one per segment |
+  | `profile` | 2d, 2d_axisymmetric | `start` and `segments`; the last segment ends at `start` | one per segment |
+  | `extrude` | 3d | an outline in the xy plane (`points`, or `start` and `segments`) and `height`, along +z | one per segment, `start`, `end` |
+  | `revolve` | 3d | an outline in (r, z), r >= 0, and `angle` about z (default: a full turn) | one per segment off the axis; `start` and `end` unless it is a full turn |
+
+  A segment is `{to: [x, y]}`, a line, or `{to: [x, y], through: [x, y]}`, an arc through that
+  point; `name` names its side. Without a name the sides are `side1`, `side2`... by place. An
+  outline that does not close, crosses or touches itself, or crosses the axis of a `revolve`, is
+  refused at the point or segment.
 - A shape also takes `rotate`, `mirror`, `move` and `repeat` (ADR 0066), applied in this
   order, whatever the order they are written in, to the shape made by its other fields:
 
