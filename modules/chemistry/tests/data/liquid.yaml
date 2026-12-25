@@ -1,0 +1,13 @@
+# Invented mechanism for the closed-box test (ADR 0064, verification 2): two reversible reactions,
+# one that is not, and a number of moles that changes.
+units: {length: m, quantity: mol, activation-energy: J/mol}
+phases:
+- {name: solution, thermo: ideal-gas, species: [E, P, Q], kinetics: gas, reactions: all}
+species:
+- {name: E, composition: {C: 1}, thermo: {model: constant-cp, h0: 0, s0: 100, cp0: 75}}
+- {name: P, composition: {C: 1}, thermo: {model: constant-cp, h0: -3.0e+4, s0: 20, cp0: 80}}
+- {name: Q, composition: {C: 2}, thermo: {model: constant-cp, h0: -8.0e+4, s0: 0, cp0: 110}}
+reactions:
+- {equation: E <=> P, rate-constant: {A: 1.0e+8, b: 0, Ea: 6.0e+4}}
+- {equation: E + P <=> Q, rate-constant: {A: 1.0e-4, b: 1.2, Ea: 1.5e+4}}
+- {equation: 2 P => Q, rate-constant: {A: 3.0e-4, b: 0, Ea: -2.0e+3}}

@@ -12,6 +12,7 @@ electric-currents
 electrostatics
 solid-mechanics
 species-transport
+reaction-kinetics
 laminar-flow
 pde
 multiphysics

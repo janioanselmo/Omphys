@@ -18,6 +18,10 @@ default); `--temperature "350 K"` replaces the field `temperature` by a constant
 phase of the file. The fragment says where it came from: the reactions, the file's SHA-256 and
 Cantera's version. It leaves to you the diffusivities, boundary conditions and initial values.
 
+Step by step: [Use a reaction mechanism](../../docs/how-to/use-a-reaction-mechanism.md). Equations,
+verification and cost: [Reaction kinetics](../../docs/theory/reaction-kinetics.md). A whole model:
+[`examples/multiphysics/exothermic_slab`](../../examples/multiphysics/exothermic_slab/README.md).
+
 ## What it accepts
 
 - Irreversible and reversible reactions that follow the law of mass action, with a modified
@@ -36,8 +40,9 @@ or left out with `--drop-others`; the fragment lists those left out.
 ## Limits
 
 The species are diluted: one diffusivity each, and the density and heat capacity are the
-material's. This is not a model of combustion. A mechanism says nothing about where it holds: one
-for gases at 1500 K used in water at 300 K runs without a warning.
+material's. This is not a model of combustion. Below 100 K a temperature field counts as 100 K. A
+mechanism says nothing about where it holds: one for gases at 1500 K used in water at 300 K runs
+without a warning.
 
 ## Layout (ADR 0008)
 
@@ -47,4 +52,6 @@ for gases at 1500 K used in water at 300 K runs without a warning.
 | Mechanism, and its rates in closed form (domain) | `src/omphys_chemistry/domain/` |
 | Cantera reader and model fragment | `src/omphys_chemistry/infrastructure/` |
 | Command | `src/omphys_chemistry/interfaces/cli.py` |
-| Tests | `tests/`; those against Cantera are in `test_cantera_reader.py` |
+| Tests | `tests/`; the rates against Cantera, point by point, are in `test_cantera_reader.py` |
+| Simulations (need the FEM engine) | `tests/integration/` |
+| Cost by number of species | `benchmarks/cost_by_species.py` |

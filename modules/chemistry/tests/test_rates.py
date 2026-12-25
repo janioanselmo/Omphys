@@ -105,6 +105,18 @@ def test_the_derivative_at_zero_is_that_of_a_positive_concentration(evaluate: Ev
     assert at_zero > 0
 
 
+def test_rates_are_finite_where_every_field_is_zero(evaluate: Evaluate) -> None:
+    """The solver takes the scale of each equation from there; without one no run comes to rest."""
+    zero = dict.fromkeys(STATE, 0.0)
+    for expression in (
+        *production_rates(MECHANISM, VARIABLES).values(),
+        heat_source(MECHANISM, VARIABLES),
+    ):
+        assert evaluate(expression, zero) == 0.0
+        cold, colder = ({**STATE, "temperature": t} for t in (100.0, 20.0))
+        assert evaluate(expression, colder) == evaluate(expression, cold)
+
+
 def test_a_constant_temperature_gives_the_same_values(evaluate: Evaluate) -> None:
     constant = replace(VARIABLES, temperature=STATE["temperature"])
     for species, rate in production_rates(MECHANISM, constant).items():

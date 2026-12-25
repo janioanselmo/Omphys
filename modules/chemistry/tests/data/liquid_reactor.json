@@ -1,0 +1,15 @@
+{
+  "source": "Cantera 3.2.0, IdealGasReactor(energy='off'), rtol 1e-13",
+  "temperature_K": 350.0,
+  "time_s": 10.0,
+  "initial_mol_m3": {
+    "E": 40.0,
+    "P": 5.0,
+    "Q": 0.0
+  },
+  "final_mol_m3": {
+    "E": 17.275484067774205,
+    "P": 19.811268084175634,
+    "Q": 3.956623924025125
+  }
+}

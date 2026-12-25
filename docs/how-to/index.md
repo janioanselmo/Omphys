@@ -15,6 +15,7 @@ use-real-fluid-properties
 compute-a-capacitance-matrix
 add-an-ode-at-every-point
 hold-a-species-in-traps-or-sorption-sites
+use-a-reaction-mechanism
 set-a-value-with-events
 write-your-own-equation
 verify-your-own-equation
