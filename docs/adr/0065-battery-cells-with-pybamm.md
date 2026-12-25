@@ -244,6 +244,51 @@ something open the smallest consistent option was taken; each is **for the autho
   first order in the window (explicit); item 3, the heat given equal to the heat stored, with a
   heated core inside a conducting shell. **Missing:** the loss through a cooled boundary in item 3.
 
+### PR 2: the module and one cell (2026-12-25)
+
+**PETSc, MPI and PyBaMM work in one process**, so the separate process is not needed. Checked with
+PyBaMM 26.12.1.0 on top of `conda-lock.yml` (pip adds it and 13 more packages and moves
+none: NumPy stays 2.5.5 and SciPy 1.18.1): 60 steps of the heat equation
+(MUMPS) alternated with 60 of SPMe and of DFN, with either imported first, on one process and on
+two with the cell on process 0. On one process the import order changes no digit; two processes
+differ from one by less than 1e-12. Both copies of OpenBLAS, KLU and OpenMP are loaded, each under its own name. A step of
+10 s took 60 to 120 ms with SPMe and 0.28 to 0.55 s with DFN, against 7 to 19 ms for the heat on a mesh
+of 21 thousand cells, on a shared 4-core laptop.
+
+Choices, each **for the author to confirm**:
+
+- **The heat of a window** is integrated by PyBaMM's own solver, as one more equation, and not
+  sampled: at a tolerance of 1e-8 the mean over a window is right to about 1e-7 (1e-6 at worst),
+  while 11 equal samples per window gave 1e-2 in the first one, where the current starts, and the
+  solver's own steps up to 5e-4.
+- **A window is a step of the span**, with no key of its own. With `adaptive` the cell is solved once
+  per step of the span.
+- **A limit of the cell ends the run as an error**, with the time and the voltage. The fields and the
+  table until the last whole window are kept, but there is no manifest, as in any failed run. A
+  normal end before the span would touch every output that reads the end of the span.
+- **Keys.** `model`, `parameters` and `current` are required; `initial_soc` is 1 when left out. The
+  state of charge is between the voltage limits of the set, at the initial mean temperature.
+- **The heat of mixing** is on, the default of the tested version, set by name so that it stays.
+- **A source must read the heat in every region of the interface**, or `validate` refuses the model.
+- **The range of versions** is the one tested, `>=26.12.1,<26.13`. The job `battery.yml` runs it on
+  pull requests that touch the module, and each week also the newest release.
+- **PyBaMM is not in the development group**: a unit run does not install it, and its tests are in
+  that job. The exchange is tested everywhere with a stand-in.
+
+Verification (`modules/battery/tests/integration`, on one and two processes):
+
+| Item | Result |
+| --- | --- |
+| 1, module path | a stand-in cell in an insulated body follows the closed recursion to 1e-9, axisymmetric and 3D |
+| 2, MMS | that of PR 1, `core/tests/integration/test_cosimulation_regions.py`: the module adds no weak form |
+| 3, energy | heat given = stored + lost through a cooled side to 1e-8 (68 % lost, axisymmetric; 48 %, 3D); the same without PyBaMM in the core, to 1e-9 |
+| 4, lumped cell | Chen2020 at 5 A for 1200 s, windows of 120, 60 and 30 s: order 0.96 to 0.99 in temperature and 1.02 to 1.05 in voltage; at 30 s, 0.10 K in a rise of 15.7 K and under 0.9 mV, SPMe and DFN |
+
+Usage data: a test runs a cell in a process with a stored consent and the network cut, and nothing
+tries to connect; without the two lines that turn the data off, the same script does.
+
+Not done here: the note of the largest temperature difference inside the region.
+
 ## Open questions (for the author)
 
 **Decision (Jânio, 2026-12-24):** all the suggestions below are accepted.
