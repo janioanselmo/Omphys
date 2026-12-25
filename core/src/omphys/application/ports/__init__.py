@@ -21,7 +21,12 @@ from omphys.application.ports.eigen import (
     ModalMass,
 )
 from omphys.application.ports.module_source import DiscoveredModule, ModuleSource
-from omphys.application.ports.preview import GeometryPreview, GeometryPreviewer, PreviewWriter
+from omphys.application.ports.preview import (
+    FaceSides,
+    GeometryPreview,
+    GeometryPreviewer,
+    PreviewWriter,
+)
 from omphys.application.ports.simulation import (
     BoundaryQuantity,
     FieldSummary,
@@ -48,6 +53,7 @@ __all__ = [
     "EigenProblem",
     "EigenRequest",
     "EigenSolver",
+    "FaceSides",
     "FieldSummary",
     "GeometryMesher",
     "GeometryPreview",

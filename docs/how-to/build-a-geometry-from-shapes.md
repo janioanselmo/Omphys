@@ -116,7 +116,11 @@ Common errors and their fix (in 2D the messages say *edge* where 3D says *face*)
 - *boundary x: s.ymax covers only part of an outer face*: a boundary takes whole
   faces. Name the side that covers the whole face, or make the region from shapes that
   end where the condition ends.
-- *geometry.source.shapes: s not used by any region*: every named shape must take
-  part in some region.
+- *geometry.source.boundaries.x: s.outer is a side of a shape that no region uses*: use the shape in a
+  region, or take the side out of the boundary.
+
+A shape that no region uses is a warning, not an error: `omphys validate` says *not used by
+any region* at the shape, and the run goes on without it. The preview shows it apart, without
+a region, so it can be placed before it is combined with the others.
 
 Example: `examples/thermal/hollow_sphere`.

@@ -183,10 +183,11 @@ RING = DISKS + "regions:\n  a: {difference: [big, hole]}\n"
             "an expression is a shape name",
         ),
         (
-            DISKS.rstrip("\n") + "  # <-\nregions: {a: big}\nboundaries: {hot: big.outer}",
+            DISKS
+            + "regions: {a: big}\nboundaries:\n  hot:\n    - big.outer\n    - hole.outer  # <-",
             {},
-            "shapes.hole",
-            "hole not used by any region",
+            "boundaries.hot[1]",
+            "a side of a shape that no region uses; use hole in a region",
         ),
         # CAD files
         ("cad: gone.step  # <-", {}, "cad", "file not found"),
@@ -329,3 +330,26 @@ def test_every_process_gets_the_location() -> None:
     assert raised.value.location == ("geometry", "source")
     copied = pickle.loads(pickle.dumps(raised.value))
     assert (str(copied), copied.location) == ("bad side", ("geometry", "source"))
+
+
+@pytest.mark.parametrize("geometry_only", [False, True])
+def test_a_shape_no_region_uses_is_a_warning(tmp_path: Path, geometry_only: bool) -> None:
+    source = DISKS.rstrip("\n") + "  # <-\nregions: {a: big}\nboundaries: {hot: big.outer}"
+    path, line = _write(tmp_path, source)
+    if geometry_only:
+        report = api.preview(path, geometry_only=True).validation
+    else:
+        report = api.validate(path)
+    assert report.ok
+    [warning] = report.warnings
+    assert (warning.field, warning.line) == ("geometry.source.shapes.hole", line)
+    assert warning.message.startswith("hole is not used by any region")
+
+
+def test_shapes_used_deep_in_an_expression_give_no_warning(tmp_path: Path) -> None:
+    source = (
+        DISKS + "  pin: {primitive: disk, radius: 1 mm}\n"
+        "regions:\n  a: {difference: [big, {union: [hole, pin]}]}\nboundaries: {hot: big.outer}"
+    )
+    path, _ = _write(tmp_path, source)
+    assert api.validate(path).warnings == ()

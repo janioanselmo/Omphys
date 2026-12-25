@@ -38,7 +38,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -46,6 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from omphys.application.dto.schema import NameList
 from omphys.application.ports.documents import Location, dotted
+from omphys.application.ports.preview import FaceSides
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
@@ -65,7 +66,7 @@ from omphys.infrastructure.gmsh.locations import (
     meters,
     names_location,
 )
-from omphys.infrastructure.gmsh.sides import Sides, find_sides
+from omphys.infrastructure.gmsh.sides import Sides, find_sides, list_sides
 
 Length = str | float
 """A length with its unit, e.g. ``"2 cm"``."""
@@ -83,11 +84,22 @@ SHAPE_DIMENSION: dict[str, int] = {
 }
 """Dimension of each kind of shape."""
 
+PRIMITIVES_KEY = "x-omphys-primitives"
+"""Schema keyword of a shape's field: ``required`` or ``optional`` for each primitive with it."""
+
 OPERATIONS = ("union", "difference", "intersection")
 """Boolean operations of a region expression."""
 
 _BOX_SIDES = ("xmin", "xmax", "ymin", "ymax", "zmin", "zmax")
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+
+
+def _mark_fields(schema: dict[str, Any]) -> None:
+    """Say in a shape's schema which primitives take each field, for the forms (ADR 0036)."""
+    for kind, (required, optional) in _FIELDS.items():
+        for need, names in (("required", required), ("optional", optional)):
+            for name in sorted(names):
+                schema["properties"][name].setdefault(PRIMITIVES_KEY, {})[kind] = need
 
 
 class ShapeSource(BaseModel):
@@ -103,7 +115,7 @@ class ShapeSource(BaseModel):
       ``inner_radius`` makes it a tube.
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, json_schema_extra=_mark_fields)
 
     primitive: ShapeKind
     size: list[Length] | None = Field(default=None, min_length=1, max_length=3)
@@ -546,6 +558,9 @@ class CsgModel:
         Every declared outer boundary's (shape, side) pairs.
     source : str, optional
         ``csg`` or ``primitive``, for the report.
+    unused : Mapping of str to Shape, optional
+        The shapes that no region uses, by name; not in ``shapes``. They are not built for a
+        run; the preview shows them apart (ADR 0066).
     """
 
     space: Space
@@ -553,6 +568,7 @@ class CsgModel:
     regions: Mapping[str, Expression]
     boundaries: Mapping[str, tuple[tuple[str, str], ...]]
     source: str = "csg"
+    unused: Mapping[str, Shape] = field(default_factory=dict)
 
 
 _SINGULAR = {"regions": "region", "boundaries": "outer boundary"}
@@ -607,7 +623,7 @@ def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -
     SimulationError
         If the source is malformed, a shape does not fit the space, a region
         or boundary is missing or not declared, an expression names an
-        unknown shape, a shape is not used, or a side does not exist.
+        unknown shape, or a side does not exist or is of a shape that no region uses.
     """
     if source is None:
         msg = "geometry.source is required to build the geometry"
@@ -650,21 +666,30 @@ def parse_csg_source(model: SimulationModel, source: Mapping[str, Any] | None) -
                 )
                 raise SimulationError(msg, place)
             used.add(leaf)
-    unused = [name for name in shapes if name not in used]
-    if unused:
-        msg = f"geometry.source.shapes: {', '.join(unused)} not used by any region"
-        raise SimulationError(msg, names_location((*SOURCE, "shapes"), (), unused))
     outer = outer_boundary_names(model)
     _match_names("boundaries", outer, list(spec.boundaries))
-    boundaries = {
-        name: tuple(
-            side_reference(text, shapes, in_source(source, "boundaries", name, index))
-            for index, text in enumerate(spec.boundaries[name])
-        )
-        for name in outer
-    }
+    boundaries: dict[str, tuple[tuple[str, str], ...]] = {}
+    for name in outer:
+        references = []
+        for index, text in enumerate(spec.boundaries[name]):
+            where = in_source(source, "boundaries", name, index)
+            shape, side = side_reference(text, shapes, where)
+            if shape not in used:
+                msg = (
+                    f"geometry.source.boundaries.{name}: {text} is a side of a shape that no "
+                    f"region uses; use {shape} in a region or take the side out"
+                )
+                raise SimulationError(msg, where)
+            references.append((shape, side))
+        boundaries[name] = tuple(references)
     regions = {name: expressions[name] for name in declared}
-    return CsgModel(space, shapes, regions, boundaries)
+    return CsgModel(
+        space,
+        {name: shape for name, shape in shapes.items() if name in used},
+        regions,
+        boundaries,
+        unused={name: shape for name, shape in shapes.items() if name not in used},
+    )
 
 
 class GmshCsgMesher:
@@ -712,7 +737,23 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
         gmsh.model.mesh.generate(generate)
         return report
 
-    return GmshPlan(csg.space.dimension, build)
+    def faces(gmsh: Any) -> tuple[FaceSides, ...]:
+        dim = csg.space.dimension
+        owner = {
+            int(entity): name
+            for name, tag in region_tags.items()
+            for entity in gmsh.model.getEntitiesForPhysicalGroup(dim, tag)
+        }
+        sides = {name: shape.sides for name, shape in csg.shapes.items()}
+        return list_sides(gmsh, dim, owner, csg.shapes, sides, _tolerance(gmsh))
+
+    # A single primitive built here has made-up shapes, whose names are not in the model file.
+    return GmshPlan(
+        csg.space.dimension,
+        build,
+        faces=faces if csg.source == "csg" else None,
+        unused={name: shape.add for name, shape in csg.unused.items()},
+    )
 
 
 # --------------------------------------------------------------------------- Gmsh
@@ -971,6 +1012,8 @@ def build_csg(
         f"unselected_outer_{side_name}s": len(outer)
         - sum(len(tags) for tags in found.chosen.values()),
     }
+    if csg.unused:
+        report["unused_shapes"] = list(csg.unused)
     if apart:
         report[f"aligned_{side_name}s_kept_apart"] = True
     return report

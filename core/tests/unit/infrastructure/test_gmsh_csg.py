@@ -99,6 +99,13 @@ def _replace(**changes: Any) -> dict[str, Any]:
     return {**SHELL, **changes}
 
 
+def test_a_shape_no_region_uses_is_kept_apart(tmp_path: Path) -> None:
+    source = _replace(regions={"shell": "ball"}, boundaries={"outside": "ball.outer"})
+    csg = parse_csg_source(_model(tmp_path, boundaries="outside"), source)
+    assert list(csg.shapes) == ["ball"]
+    assert list(csg.unused) == ["hole"]
+
+
 @pytest.mark.parametrize(
     ("source", "message"),
     [
@@ -113,7 +120,10 @@ def _replace(**changes: Any) -> dict[str, Any]:
             r"regions.shell.union\[1\].difference\[1\]: an expression",
         ),
         (_replace(regions={"shell": {"union": ["ball", "bal"]}}), "unknown shape 'bal'"),
-        (_replace(regions={"shell": "ball"}), "hole not used by any region"),
+        (
+            _replace(regions={"shell": "ball"}),
+            "boundaries.inside: hole.outer is a side of a shape that no region uses",
+        ),
         (
             _replace(regions={"shell": "ball", "other": "hole"}),
             r"name every declared region .*missing: -; not declared: other",
@@ -358,3 +368,18 @@ def test_complete_schema_lists_the_csg_source() -> None:
     assert "CsgExpression" in schema["$defs"]
     source = schema["$defs"]["GeometryDoc"]["properties"]["source"]
     assert {"$ref": "#/$defs/CsgSource"} in source["anyOf"]
+
+
+def test_the_schema_says_which_primitives_take_each_field() -> None:
+    fields = ShapeSource.model_json_schema()["properties"]
+    assert fields["height"]["x-omphys-primitives"] == {"cylinder": "required"}
+    assert fields["radius"]["x-omphys-primitives"] == dict.fromkeys(
+        ("disk", "cylinder", "sphere"), "required"
+    )
+    assert fields["inner_radius"]["x-omphys-primitives"] == {
+        "disk": "optional",
+        "annulus": "required",
+        "cylinder": "optional",
+        "sphere": "optional",
+    }
+    assert "x-omphys-primitives" not in fields["primitive"]
