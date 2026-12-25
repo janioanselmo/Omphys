@@ -208,3 +208,38 @@ region. It needs a role with a variable number of physics in `CouplingInterface`
 - The compile time and memory of forms with tens of species, and the convergence of Newton's method
   on stiff radical mechanisms.
 - The digits of the Robertson reference solution: to be read from the test set in PR 2.
+
+## Note: what PR 2 measured (2026-12-25)
+
+PR 2 has tests 2 to 5 of "Verification", the example `examples/multiphysics/exothermic_slab`, the
+[how-to guide](../how-to/use-a-reaction-mechanism.md) and the
+[theory page](../theory/reaction-kinetics.md), which holds the results in full. The first slice is
+complete. No change was needed in the core. What was open above:
+
+- **Cantera next to the FEM stack: confirmed.** In an environment created from `conda-lock.yml`,
+  `micromamba install cantera=3.2 --freeze-installed` (conda-forge, `linux-64`) adds 13 packages and
+  changes none; Cantera 3.2.0 and dolfinx 0.11.0 load in the same process.
+- **First compilation.** About 1 s for each compiled object, most of it the start of the C compiler.
+  The number of objects is what grows: up to one per pair of species with `monolithic`, two per
+  species with `segregated`. For the Arrhenius reactions of GRI-Mech 3.0 among 10 species (18
+  reactions) the first run took 85 s and the second 8.7 s; among 20 species (89 reactions), 460 s and
+  75 s (2D, P1, 1934 vertices, three steps, `monolithic`, 4-core notebook).
+- **Practical number of species.** In that problem, about 10 species that react with each other are
+  comfortable and 20 are workable with `monolithic`: 0.8 GB with the direct solver, 0.5 GB and a
+  second run of 51 s with `fieldsplit`. A sparse mechanism costs far less (a chain of 20 species:
+  33 s and 8.9 s). Compiling, not the direct solve, is what limits first.
+- **Newton's method on a stiff radical mechanism** converged at every step in the case tried: the 23
+  elementary reactions of `h2o2.yaml` at 1500 K, 10 species, both time schemes.
+- **Robertson's reference solution** was read at the source, in the report and in the Fortran file of
+  the test set, with the same digits: y₁ = 0.2083340149701255e-7, y₂ = 0.8333360770334713e-13,
+  y₃ = 0.9999999791665050 at 10¹¹ s.
+
+One thing changed in the expressions of PR 1. A temperature that is a field now enters as
+`if(T >= 100[K], T, 100[K])`. The solver measures the residual of each equation against its value for
+fields that are zero everywhere; there the exponentials gave none, the scale became the residual at
+the start of each step, and a transient run failed as its reactions came to rest (monolithic,
+default settings). Rates at 100 K or more are the same.
+
+The closed-box test with hydrogen needs Cantera beside the engine, which the integration job of the
+CI does not have, and is skipped there. The liquid mechanism runs in the CI against stored values of
+Cantera's reactor, which the unit job, with Cantera, computes again.
