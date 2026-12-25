@@ -107,9 +107,8 @@ def test_a_body_that_conducts_well_is_the_lumped_cell(
         errors_v.append(
             [abs(table["voltage [V]"][i] - v) for i, v in zip(rows, voltage, strict=True)]
         )
-    print(
-        f"{model}, {exchange}: lumped rise {[t - T_AIR for t in temperature]} K, voltage {voltage} V"
-    )
+    rise = [float(t - T_AIR) for t in temperature]
+    print(f"{model}, {exchange}: lumped rise {rise} K, voltage {voltage} V")
     for name, errors in (("temperature [K]", errors_t), ("voltage [V]", errors_v)):
         rates = [[math.log2(a / b) for a, b in zip(*pair, strict=True)]
                  for pair in itertools.pairwise(errors)]  # fmt: skip

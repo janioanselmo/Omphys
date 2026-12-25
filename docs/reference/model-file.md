@@ -2734,13 +2734,15 @@ co_simulation:
     per window.
   - `implicit`: that of its end. The window is solved again until the temperature the cells were
     solved at and the one it ends with differ by less than a tolerance; only the last solution
-    is written. It takes two to four solutions of the cell per window, and is stable where the
-    heat depends strongly on the temperature. The long form sets when to stop:
+    is written. The result is that of a model whose equations hold the heat of the cell, solved
+    with backward Euler. The long form sets when to stop:
     `exchange: {scheme: implicit, tolerance: 1 mK, max_iterations: 20}` (these are the defaults).
     A window that does not settle ends the run with an error: shorten the step.
 
-  Both are of first order in the step, with errors of opposite sign when the heat grows with the
-  temperature: halve the step to see its effect.
+  Both are of first order in the step: halve it to see its effect. The implicit exchange solves
+  the cells a few times per window and is not the more accurate one by itself: against a lumped
+  cell (`Chen2020`, 5 A, windows of 30 s) it was 0.14 K off and the explicit one 0.10 K, in a rise of
+  16 K.
 - **The current.** A constant, or a table in time as [any other](#tables), with the same
   `interpolation` and `extrapolation`:
   `current: {table: {time: [0 s, 10 min, 20 min], value: [5 A, 0 A, -2 A]}, interpolation: previous}`.
