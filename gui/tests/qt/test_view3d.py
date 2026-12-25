@@ -13,7 +13,7 @@ from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.geometry import Pick, Preview, PreviewOutcome, Proposal, declared
-from omphys_gui.model.graphics import GraphicsCheck
+from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
@@ -436,3 +436,87 @@ def test_a_rectangle_adds_the_faces_seen_inside(
     main.view.rectangle_button.setChecked(False)
     assert interactor.GetInteractorStyle() is turning
     main.close()
+
+
+@needs_gmsh
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_click_on_a_face_of_shapes_names_its_side(
+    qtbot: QtBot, complete_schema: dict[str, Any]
+) -> None:
+    """ADR 0066: the top of a drilled block, seen from above, has no name until it is clicked."""
+    ok = GraphicsCheck(ok=True, reason="vtk_renders() drew in Qt")
+    main = MainWindow(schema=complete_schema, live_validation=False, graphics=ok)
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    main.resize(1200, 800)
+    main.show()
+    main.set_document(
+        ModelDocument(
+            "schema_version: 1\nname: drilled\ngeometry:\n  space: 3d\n  regions: [body]\n"
+            "  boundaries: []\n  source:\n    shapes:\n"
+            "      block: {primitive: box, size: [4 cm, 4 cm, 1 cm]}\n"
+            "      hole: {primitive: cylinder, radius: 5 mm, height: 1 cm,"
+            " origin: [2 cm, 2 cm, 0 cm]}\n"
+            "    regions: {body: {difference: [block, hole]}}\n    boundaries: {}\n"
+        )
+    )
+    preview = _wait_preview(main, qtbot)
+    main.select_path(("geometry",))
+    asked: list[str] = []
+
+    def name_it(default: str, _proposal: Proposal) -> str:
+        asked.append(default)
+        return "top"
+
+    main.ask_boundary_name = name_it  # type: ignore[method-assign]
+    [top] = [f for f in preview.faces if f.sides == ("block.zmax",)]
+    cells = preview.cells_of_entity(top.entity, 2)
+    corners = [preview.points[i] for i in preview.cells[cells[0]]]
+    x, y = main.view.scene.display_point([sum(p[a] for p in corners) / 3 for a in range(3)])
+    pick = main.view.pick_at(x, y)
+    assert pick is not None and pick.sides == ("block.zmax",)
+    assert asked == ["block_zmax"]
+    where = ("geometry", "source", "boundaries", "top")
+    assert main.document.value(where) == "block.zmax"
+    main.close()
+
+
+@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
+def test_a_shape_in_no_region_is_drawn_and_picked_apart() -> None:
+    """ADR 0066: a click takes the shape in front; a rectangle, the face it covers."""
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import UNUSED_ACTOR, Scene
+
+    def square(z: float, low: float) -> list[list[float]]:
+        return [[low, low, z], [4, low, z], [4, 4, z], [low, 4, z]]
+
+    data = {
+        "dimension": 3,
+        "points": [*square(0, 0), *square(2, 0.5)],
+        "cells": [[4, 5, 6], [0, 1, 2], [4, 6, 7], [0, 2, 3]],  # not in any order
+        "cell_dimension": [2] * 4,
+        "entity": [2, 1, 2, 1],
+        "region": [0, 1, 0, 1],
+        "boundary": [0] * 4,
+        "interface": [0] * 4,
+        "region_tags": {"body": 1},
+        "unused": {"lid": [2]},
+    }
+    preview = Preview.from_json(data)
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    scene = Scene(plotter)
+    scene.show(preview)
+    plotter.view_xy()
+    plotter.show(auto_close=False, interactive=False)
+    assert UNUSED_ACTOR in plotter.actors
+    lid, body = scene.display_point((3, 2, 2)), scene.display_point((0.1, 2, 0))
+    assert scene.pick_at(*lid) == 0
+    assert scene.pick_at(*body) == 3
+    corners = scene.display_point((-1, -1, 0)), scene.display_point((5, 5, 0))
+    assert scene.facets_in(*corners[0], *corners[1]) == (1,)
+    scene.show(Preview.from_json({**data, "unused": {}}))
+    assert UNUSED_ACTOR not in plotter.actors
+    plotter.close()

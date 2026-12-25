@@ -4,7 +4,8 @@
 with the cell data ``region``, ``boundary``, ``interface``, ``entity`` and ``dimension``;
 :class:`Scene` shows it in a plotter (an off-screen ``pyvista.Plotter`` or the GUI's
 ``pyvistaqt.QtInteractor``) coloured by region, boundary or interface, highlights cells and
-finds the cell under a point of the window (``vtkCellPicker``).
+finds the cell under a point of the window (``vtkCellPicker``). A shape that no region uses is
+an actor of its own, translucent, so what is behind it still shows.
 """
 
 from __future__ import annotations
@@ -19,7 +20,10 @@ COLOR_BY = ("regions", "boundaries", "interfaces")
 
 UNNAMED_COLOR = "lightgray"
 HIGHLIGHT_COLOR = "magenta"
+UNUSED_COLOR = "orange"
+UNUSED_OPACITY = 0.35
 MESH_ACTOR = "omphys-preview"
+UNUSED_ACTOR = "omphys-unused-shapes"
 HIGHLIGHT_ACTOR = "omphys-highlight"
 
 _VTK_CELL = {1: 1, 2: 3, 3: 5}  # points of a cell -> VTK_VERTEX, VTK_LINE, VTK_TRIANGLE
@@ -74,6 +78,9 @@ class Scene:
         self.color_by = "regions"
         self.highlighted: tuple[int, ...] = ()
         self._actor: Any = None
+        self._unused: Any = None  # the actor of the shapes in no region
+        self._cells: tuple[int, ...] = ()  # the preview's cell of each cell of _actor
+        self._unused_cells: tuple[int, ...] = ()
 
     def show(self, preview: Preview, color_by: str | None = None) -> None:
         """Draw a preview (replacing the one shown), coloured by ``color_by``."""
@@ -103,8 +110,11 @@ class Scene:
         mesh = self.mesh.copy(deep=False)
         mesh.cell_data["colour"] = values
         named = len(self.preview.tags(self.color_by))
+        self._unused_cells = self.preview.cells_unused()
+        apart = set(self._unused_cells)
+        self._cells = tuple(i for i in range(len(self.preview.cells)) if i not in apart)
         self._actor = self.plotter.add_mesh(
-            mesh,
+            mesh.extract_cells(list(self._cells)) if apart else mesh,
             scalars="colour",
             cmap="tab10" if named <= 10 else "tab20",
             clim=(0, max(named - 1, 1)),
@@ -118,6 +128,19 @@ class Scene:
             name=MESH_ACTOR,
             reset_camera=False,
         )
+        self.plotter.remove_actor(UNUSED_ACTOR, render=False)
+        self._unused = None
+        if apart:
+            self._unused = self.plotter.add_mesh(
+                mesh.extract_cells(list(self._unused_cells)),
+                color=UNUSED_COLOR,
+                opacity=UNUSED_OPACITY,
+                show_edges=self.preview.dimension == 3,
+                edge_color=UNUSED_COLOR,
+                line_width=4,
+                name=UNUSED_ACTOR,
+                reset_camera=False,
+            )
         self.mesh = mesh
 
     def highlight(self, cells: Sequence[int]) -> None:
@@ -148,17 +171,21 @@ class Scene:
         picker.SetTolerance(0.005)
         picker.PickFromListOn()
         picker.AddPickList(self._actor)
+        if self._unused is not None:
+            picker.AddPickList(self._unused)
         if not picker.Pick(x, y, 0, self.plotter.renderer):
             return None
         cell = int(picker.GetCellId())
-        return cell if cell >= 0 else None
+        cells = self._unused_cells if picker.GetActor() is self._unused else self._cells
+        return cells[cell] if 0 <= cell < len(cells) else None
 
     def facets_in(self, x0: float, y0: float, x1: float, y1: float) -> tuple[int, ...]:
         """Return the faces (2D: edges) seen wholly inside a rectangle of the window.
 
         A face counts when all its points are in the rectangle and some of it is not hidden
         behind another, as a click picks only what is seen. The corners are display
-        coordinates; the answer is the entities, sorted.
+        coordinates; the answer is the entities, sorted. Shapes that no region uses are left
+        out and hide nothing.
         """
         import numpy as np
 
@@ -181,8 +208,9 @@ class Scene:
         y = bottom + (clip[:, 1] / clip[:, 3] + 1) / 2 * height
         inside = (x >= min(x0, x1)) & (x <= max(x0, x1)) & (y >= min(y0, y1)) & (y <= max(y0, y1))
         facets: dict[int, list[int]] = {}
+        apart = set(self._unused_cells)
         for i, dimension in enumerate(preview.cell_dimension):
-            if dimension == preview.dimension - 1:
+            if dimension == preview.dimension - 1 and i not in apart:
                 facets.setdefault(preview.entity[i], []).append(i)
         whole = {
             entity: cells
@@ -209,13 +237,20 @@ class Scene:
             min(int(max(x0, x1)), width - 1),
             min(int(max(y0, y1)), height - 1),
         )
-        selection = selector.Select()
+        if self._unused is not None:
+            self._unused.VisibilityOff()  # else it hides what is behind it
+        try:
+            selection = selector.Select()
+        finally:
+            if self._unused is not None:
+                self._unused.VisibilityOn()
         cells: set[int] = set()
         for i in range(selection.GetNumberOfNodes()):
             node = selection.GetNode(i)
             if node.GetProperties().Get(vtk.vtkSelectionNode.PROP()) is self._actor:
                 ids = node.GetSelectionList()
-                cells.update(int(ids.GetValue(j)) for j in range(ids.GetNumberOfTuples()))
+                found = (int(ids.GetValue(j)) for j in range(ids.GetNumberOfTuples()))
+                cells.update(self._cells[i] for i in found)
         return cells
 
     def display_point(self, point: Sequence[float]) -> tuple[float, float]:

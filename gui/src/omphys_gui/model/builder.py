@@ -1,0 +1,471 @@
+"""The geometry as a list of shapes, regions and boundaries, built by operations (ADR 0066).
+
+Each operation edits ``geometry.source.shapes``, ``regions`` and ``boundaries`` of the model
+file (ADR 0046), and the names under ``geometry``: add a shape, combine the selection into a
+region, give another name (with its references) and remove. Nothing else is kept: what is built
+is what the file says. The sides of the shapes come from the geometry preview
+(:func:`omphys_gui.model.geometry.propose_sides`).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from typing import Any
+
+from ruamel.yaml.comments import CommentedMap
+
+from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
+from omphys_gui.model.geometry import (
+    PRIMITIVES,
+    declared,
+    flow,
+    primitives_for,
+    source_kind,
+    unused_name,
+)
+from omphys_gui.model.schema import SchemaIndex
+
+SOURCE: KeyPath = ("geometry", "source")
+SHAPES: KeyPath = (*SOURCE, "shapes")
+REGIONS: KeyPath = (*SOURCE, "regions")
+BOUNDARIES: KeyPath = (*SOURCE, "boundaries")
+
+OPERATIONS = ("union", "difference", "intersection")
+"""The boolean operations of a region."""
+
+PRIMITIVES_KEY = "x-omphys-primitives"
+"""Schema keyword of a shape's field: the primitives that take it, ``required`` or not."""
+
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_SIGNS = {
+    "union": " + ",
+    "difference": " \N{MINUS SIGN} ",
+    "intersection": " \N{INTERSECTION} ",
+}
+
+
+# ---------------------------------------------------------------------- reading
+def builds(document: ModelDocument) -> bool:
+    """Whether the geometry is built from shapes, or can start to be (it has no source)."""
+    source = document.value(SOURCE)
+    return not source or source_kind(source) == "shapes"
+
+
+def names(document: ModelDocument, block: KeyPath) -> tuple[str, ...]:
+    """Return the names in a block of the source (:data:`SHAPES`, :data:`REGIONS`...)."""
+    value = document.value(block)
+    return tuple(str(name) for name in value) if isinstance(value, Mapping) else ()
+
+
+def describe(expression: Any) -> str:
+    """Write a region's expression on a line, with the signs of the operations."""
+    if isinstance(expression, Mapping) and len(expression) == 1:
+        [(operation, operands)] = expression.items()
+        if operation in _SIGNS and isinstance(operands, Sequence):
+            return _SIGNS[operation].join(
+                f"({describe(o)})" if isinstance(o, Mapping) else str(o) for o in operands
+            )
+    return str(expression)
+
+
+def leaves(expression: Any, path: KeyPath = ()) -> Iterator[tuple[KeyPath, str]]:
+    """Give each shape an expression names, with its place in it."""
+    if isinstance(expression, str):
+        yield path, expression
+    elif isinstance(expression, Mapping):
+        for operation, operands in expression.items():
+            if isinstance(operands, Sequence) and not isinstance(operands, str):
+                for place, operand in enumerate(operands):
+                    yield from leaves(operand, (*path, str(operation), place))
+
+
+def side_names(value: Any) -> tuple[str, ...]:
+    """Read the sides of a boundary: one, or a list."""
+    if isinstance(value, str):
+        return (value,)
+    return tuple(map(str, value)) if isinstance(value, Sequence) else ()
+
+
+# ---------------------------------------------------------------------- shapes
+def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
+    """Add a shape with a starting size; return its name.
+
+    A model without a source starts one. A source that is one primitive becomes a shape, with
+    its region and its sides. The first shape of a model fills its first region, so that there
+    is something to see; the next ones wait for a region that uses them.
+
+    Raises
+    ------
+    DocumentError
+        If the shape does not fit the model's space, the name cannot be used, or the geometry
+        comes from a file or has layers.
+    """
+    space = document.value(("geometry", "space"))
+    if primitive not in primitives_for(space):
+        fits = ", ".join(PRIMITIVES[primitive][0]) if primitive in PRIMITIVES else "no model"
+        raise DocumentError(f"a {primitive} does not fit a {space} model; it fits {fits}")
+    name = name or unused_name(names(document, SHAPES), primitive)
+    _check_shape_name(document, name)
+    _start(document)
+    if not space:
+        document.set_value(("geometry", "space"), PRIMITIVES[primitive][0][0])
+    document.set_value((*SHAPES, name), flow({"primitive": primitive, **PRIMITIVES[primitive][1]}))
+    if not names(document, REGIONS):
+        free = declared(document, "regions")
+        if not free:
+            _declare(document, "regions", name)
+        document.set_value((*REGIONS, free[0] if free else name), name)
+    return name
+
+
+def change_primitive(
+    document: ModelDocument, index: SchemaIndex, path: KeyPath, primitive: str
+) -> None:
+    """Make a shape another primitive: the fields both have stay, new ones get a starting size."""
+    known = index.at(document.data, path).get("properties", {})
+    start = PRIMITIVES[primitive][1] if primitive in PRIMITIVES else {}
+    shape = document.value(path)
+    for key in [key for key in shape if key != "primitive"]:
+        takes = known.get(key, {}).get(PRIMITIVES_KEY, {})
+        size = start.get(key)
+        wrong = isinstance(size, list) and len(size) != len(side_names(shape[key]))
+        if primitive not in takes or wrong:
+            document.remove((*path, str(key)))
+    document.set_value((*path, "primitive"), primitive)
+    for key, value in start.items():
+        if document.value((*path, key)) is None:
+            document.set_value((*path, key), flow(value))
+
+
+def _start(document: ModelDocument) -> None:
+    """Make sure that the source is one of shapes."""
+    source = document.value(SOURCE)
+    kind = source_kind(source)
+    if kind == "shapes":
+        for block in (SHAPES, REGIONS):
+            if not isinstance(document.value(block), Mapping):
+                document.set_value(block, CommentedMap())
+        return
+    if not source:
+        document.set_value(SOURCE, CommentedMap())
+        for block in (SHAPES, REGIONS, BOUNDARIES):
+            document.set_value(block, CommentedMap())
+        return
+    if kind != "primitive" or "layers" in source:
+        what = "a primitive with layers" if kind == "primitive" else "a file"
+        raise DocumentError(
+            f"the geometry comes from {what}: shapes are combined in a geometry of their own "
+            "(remove geometry.source to start one)"
+        )
+    shape = {str(k): _plain(v) for k, v in source.items() if k != "sides"}
+    name = str(source["primitive"])
+    regions = declared(document, "regions")
+    if not regions:
+        _declare(document, "regions", name)
+    sides = source.get("sides")
+    new = CommentedMap()
+    new["shapes"] = CommentedMap({name: flow(shape)})
+    new["regions"] = CommentedMap({region: name for region in regions[:1] or (name,)})
+    new["boundaries"] = CommentedMap(
+        {
+            str(boundary): _names_value([f"{name}.{side}" for side in side_names(value)])
+            for boundary, value in (sides.items() if isinstance(sides, Mapping) else ())
+        }
+    )
+    document.set_value(SOURCE, new)
+
+
+def _check_shape_name(document: ModelDocument, name: str) -> None:
+    if not _NAME.fullmatch(name):
+        raise DocumentError(
+            f"a shape's name has letters, digits, _ and -, and starts with a letter: {name!r}"
+        )
+    if name in names(document, SHAPES):
+        raise DocumentError(f"there is a shape {name} already")
+
+
+# ---------------------------------------------------------------------- regions
+def default_region(document: ModelDocument, operation: str, selection: Sequence[KeyPath]) -> str:
+    """Return the region an operation on the selection changes, or a name for a new one."""
+    changed = _consumed(document, operation, selection)
+    return changed[0] if changed else unused_name(declared(document, "regions"), "body")
+
+
+def combine(
+    document: ModelDocument,
+    index: SchemaIndex,
+    operation: str,
+    selection: Sequence[KeyPath],
+    name: str,
+) -> None:
+    """Combine shapes and regions into a region by a boolean operation.
+
+    A region that takes part goes into the result: a union or an intersection takes them all,
+    a difference only its first, since what is subtracted (an inclusion) can stay a region of
+    its own. A shape that is a region alone counts as that region. The materials, physics and
+    interfaces that used a region taken go on with the result.
+
+    Parameters
+    ----------
+    document : ModelDocument
+        The model.
+    index : SchemaIndex
+        Its schema, which tells where regions are named.
+    operation : str
+        One of :data:`OPERATIONS`.
+    selection : sequence of KeyPath
+        The shapes and regions, in order: a difference takes the others from the first.
+    name : str
+        The region of the result: one of those taken, or a new name.
+
+    Raises
+    ------
+    DocumentError
+        With fewer than two operands, or a name used by another region.
+    """
+    name = name.strip()
+    if operation not in OPERATIONS:
+        raise DocumentError(f"no operation {operation!r}")
+    if len(selection) < 2 or any(p[:-1] not in (SHAPES, REGIONS) for p in selection):
+        raise DocumentError(f"select two or more shapes or regions for the {operation}")
+    if not name:
+        raise DocumentError("a region needs a name")
+    taken = _consumed(document, operation, selection)
+    if name in {*declared(document, "regions"), *names(document, REGIONS)} - set(taken):
+        raise DocumentError(
+            f"there is a region {name} already: select it too to change it, or use another name"
+        )
+    operands: list[Any] = []
+    for place, path in enumerate(selection):
+        part = str(path[-1]) if path[:-1] == SHAPES else _plain(document.value(path))
+        nested = part.get(operation) if isinstance(part, dict) else None
+        if nested and (operation != "difference" or place == 0):
+            operands.extend(nested)  # (a - b) - c is a - b - c
+        else:
+            operands.append(part)
+    expression = flow({operation: operands})
+    if not taken:
+        if name not in declared(document, "regions"):
+            _declare(document, "regions", name)
+        document.set_value((*REGIONS, name), expression)
+        return
+    document.set_value((*REGIONS, taken[0]), expression)
+    for other in taken[1:]:
+        _drop(document, "regions", other)
+        _refer(document, index, "regions", other, taken[0])
+    if name != taken[0]:
+        rename(document, index, (*REGIONS, taken[0]), name)
+
+
+def _consumed(document: ModelDocument, operation: str, selection: Sequence[KeyPath]) -> list[str]:
+    """Return the regions that go into the result of an operation."""
+    alone = {
+        str(document.value((*REGIONS, region))): region for region in names(document, REGIONS)
+    }
+    found = []
+    for path in selection[:1] if operation == "difference" else selection:
+        region = str(path[-1]) if path[:-1] == REGIONS else alone.get(str(path[-1]))
+        if region is not None and region not in found:
+            found.append(region)
+    return found
+
+
+# ---------------------------------------------------------------------- boundaries
+def add_sides(document: ModelDocument, boundary: str, sides: Sequence[str]) -> None:
+    """Add sides of shapes to a boundary, a new one or one that exists.
+
+    Raises
+    ------
+    DocumentError
+        If the name is empty or an interface's, or a side is of a shape no longer there.
+    """
+    boundary = boundary.strip()
+    if not boundary:
+        raise DocumentError("a boundary needs a name")
+    if boundary in declared(document, "interfaces"):
+        raise DocumentError(f"{boundary} is an interface: a boundary needs another name")
+    known = names(document, SHAPES)
+    gone = next((side for side in sides if side.rpartition(".")[0] not in known), None)
+    if gone is not None:
+        raise DocumentError(f"no shape has the side {gone}: update the preview (F6)")
+    if boundary not in declared(document, "boundaries"):
+        _declare(document, "boundaries", boundary)
+    old = side_names(document.value((*BOUNDARIES, boundary)))
+    document.set_value((*BOUNDARIES, boundary), _names_value(list(dict.fromkeys((*old, *sides)))))
+
+
+# ---------------------------------------------------------------------- names
+def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str) -> None:
+    """Rename a shape, a region or a boundary, and everything in the model that names it.
+
+    Raises
+    ------
+    DocumentError
+        If the name is empty, taken or cannot be a shape's.
+    """
+    block, old, name = path[:-1], str(path[-1]), name.strip()
+    if name == old:
+        return
+    if block == SHAPES:
+        _check_shape_name(document, name)
+        document.rename(path, name)
+        for region in names(document, REGIONS):
+            where = (*REGIONS, region)
+            for place, shape in list(leaves(document.value(where))):
+                if shape == old:
+                    document.set_value((*where, *place), name)
+        for boundary in names(document, BOUNDARIES):
+            _replace(document, (*BOUNDARIES, boundary), lambda side: _side_of(side, old, name))
+        return
+    kind = str(block[-1])
+    what = "region" if kind == "regions" else "boundary"
+    if not name:
+        raise DocumentError(f"a {what} needs a name")
+    others = ("regions",) if kind == "regions" else ("boundaries", "interfaces")
+    if any(name in declared(document, other) for other in others):
+        raise DocumentError(f"the name {name} is taken")
+    document.rename(path, name)
+    _declared_as(document, kind, old, name)
+    _refer(document, index, kind, old, name)
+
+
+def _side_of(side: str, old: str, new: str) -> str:
+    shape, _, end = side.rpartition(".")
+    return f"{new}.{end}" if shape == old else side
+
+
+def references(data: Any, index: SchemaIndex, kind: str) -> Iterator[KeyPath]:
+    """Give the places of a model that hold names of ``regions`` or ``boundaries``.
+
+    The schema tells them (``x-omphys-picks``), those of the installed modules included; the
+    declarations under ``geometry`` and the source are not among them.
+    """
+    yield from _places(index, index.root, data, (), kind)
+
+
+def _places(
+    index: SchemaIndex, schema: Mapping[str, Any], value: Any, path: KeyPath, kind: str
+) -> Iterator[KeyPath]:
+    if path == SOURCE:
+        return
+    schema = index.resolve(schema, value)
+    if kind in schema.get("x-omphys-picks", ()):
+        yield path
+        return
+    items: list[tuple[str | int, Any]] = []
+    if isinstance(value, Mapping):
+        items = [(str(key), item) for key, item in value.items()]
+    elif isinstance(value, Sequence) and not isinstance(value, str):
+        items = list(enumerate(value))
+    for key, item in items:
+        yield from _places(index, index.child(dict(schema), value, key), item, (*path, key), kind)
+
+
+def _refer(document: ModelDocument, index: SchemaIndex, kind: str, old: str, new: str) -> None:
+    for path in list(references(document.data, index, kind)):
+        _replace(document, path, lambda name: new if name == old else name)
+
+
+def _replace(document: ModelDocument, path: KeyPath, change: Callable[[str], str]) -> None:
+    """Change the names at a place, one or a list, and write only those that change."""
+    value = document.value(path)
+    if isinstance(value, str):
+        if change(value) != value:
+            document.set_value(path, change(value))
+        return
+    before = side_names(value)
+    after = [change(item) for item in before]
+    if len(set(after)) < len(set(before)):  # two became one
+        document.set_value(path, _names_value(list(dict.fromkeys(after))))
+        return
+    for place, (a, b) in enumerate(zip(before, after, strict=True)):
+        if a != b:
+            document.set_value((*path, place), b)
+
+
+# ---------------------------------------------------------------------- removing
+def remove(document: ModelDocument, path: KeyPath) -> tuple[str, ...]:
+    """Remove a shape, a region or a boundary; say what went with it.
+
+    A shape leaves the regions and boundaries that use it. A region that is nothing without
+    it, or a boundary with no other side, goes too. What names a removed region or boundary
+    in the physics or materials stays: the check says where.
+    """
+    block, name = path[:-1], str(path[-1])
+    if block != SHAPES:
+        _drop(document, str(block[-1]), name)
+        return ()
+    document.cut(path)
+    gone = []
+    for region in names(document, REGIONS):
+        where = (*REGIONS, region)
+        old = _plain(document.value(where))
+        new = _without(old, name)
+        if new is None:
+            _drop(document, "regions", region)
+            gone.append(f"region {region}")
+        elif new != old:
+            document.set_value(where, flow(new))
+    for boundary in names(document, BOUNDARIES):
+        where = (*BOUNDARIES, boundary)
+        sides = side_names(document.value(where))
+        kept = [side for side in sides if side.rpartition(".")[0] != name]
+        if not kept and sides:
+            _drop(document, "boundaries", boundary)
+            gone.append(f"boundary {boundary}")
+        elif len(kept) < len(sides):
+            document.set_value(where, _names_value(kept))
+    return tuple(gone)
+
+
+def _without(expression: Any, shape: str) -> Any:
+    """Return an expression without a shape; ``None`` when nothing is left of it."""
+    if not isinstance(expression, dict):
+        return None if expression == shape else expression
+    [(operation, operands)] = expression.items()
+    left = [_without(operand, shape) for operand in operands]
+    if operation == "difference" and left[0] is None:
+        return None
+    kept = [operand for operand in left if operand is not None]
+    if len(kept) < 2:
+        return kept[0] if kept else None
+    return {operation: kept}
+
+
+def _drop(document: ModelDocument, kind: str, name: str) -> None:
+    """Take a region or a boundary out of the source and of the names declared."""
+    if document.value((*SOURCE, kind, name)) is not None:
+        document.cut((*SOURCE, kind, name))
+    value = document.value(("geometry", kind))
+    if isinstance(value, str):
+        if value == name:
+            document.set_value(("geometry", kind), flow([]))
+    elif name in (known := declared(document, kind)):
+        document.cut(("geometry", kind, known.index(name)))
+
+
+def _declare(document: ModelDocument, kind: str, name: str) -> None:
+    current = document.value(("geometry", kind))
+    if isinstance(current, list):
+        document.set_value(("geometry", kind, len(current)), name)
+    else:
+        document.set_value(("geometry", kind), flow([*declared(document, kind), name]))
+
+
+def _declared_as(document: ModelDocument, kind: str, old: str, new: str) -> None:
+    _replace(document, ("geometry", kind), lambda name: new if name == old else name)
+
+
+# ---------------------------------------------------------------------- values
+def _names_value(values: Sequence[str]) -> Any:
+    return values[0] if len(values) == 1 else flow(list(values))
+
+
+def _plain(value: Any) -> Any:
+    """Return a copy of a value without the comments and style of its text."""
+    if isinstance(value, Mapping):
+        return {str(key): _plain(item) for key, item in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, str):
+        return [_plain(item) for item in value]
+    return value
