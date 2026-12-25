@@ -245,3 +245,9 @@ default settings). Rates at 100 K or more are the same.
 The closed-box test with hydrogen needs Cantera beside the engine, which the integration job of the
 CI does not have, and is skipped there. The liquid mechanism runs in the CI against stored values of
 Cantera's reactor, which the unit job, with Cantera, computes again.
+
+**Answers on PR 2 (Jânio, 2026-12-25: *"aceito as escolhas da química"*).** The rates stay at their
+value of 100 K below it; the example has invented constants, which its README says, in a file named
+`.yml`, since the tests take every `.yaml` of `examples/` for a model; the guide recommends
+`monolithic` up to about 10 species that react with each other and `segregated` with 30; Cantera
+enters the integration job only after its part `rest`, close to its time limit, is divided.
