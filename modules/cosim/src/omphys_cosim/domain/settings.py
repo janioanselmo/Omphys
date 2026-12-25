@@ -173,7 +173,13 @@ def read_settings(raw: object) -> PreciceSettings:
     meshes: dict[str, str] = {}
     for name, block in raw["interfaces"].items():
         path: Path = ("interfaces", name)
-        _only(block, ("mesh", "physics", "boundaries", "read", "write"), path)
+        _only(block, ("mesh", "physics", "boundaries", "regions", "read", "write"), path)
+        if block.get("regions"):  # ADR 0065: one number per region, for programs without space
+            msg = (
+                "a co_simulation of type precice exchanges fields on boundaries, not on "
+                "regions; name boundaries"
+            )
+            raise SettingsError(msg, (*path, "regions"))
         mesh = _text(block, "mesh", "the name of a mesh in the preCICE configuration", path)
         if mesh in meshes:
             msg = f"mesh {mesh} is already used by interface {meshes[mesh]}; list both boundaries"

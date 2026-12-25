@@ -54,7 +54,7 @@ from omphys.infrastructure.fenicsx.expressions import (
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 
 if TYPE_CHECKING:
-    from omphys.infrastructure.fenicsx.cosimulation import ExternalFunction
+    from omphys.infrastructure.fenicsx.cosimulation import ExternalFunction, ExternalScalar
 
 __all__ = [
     "BoundaryIntegrand",
@@ -956,7 +956,7 @@ class FenicsxContext:
 
         Set by the backend; events change their values during a transient step.
         """
-        self.external: dict[str, ExternalFunction] = {}
+        self.external: dict[str, ExternalFunction | ExternalScalar] = {}
         """The external fields of a co-simulated step (ADR 0053), by name.
 
         Set by the backend before the forms are built; only an ``ExternalDatum`` of an

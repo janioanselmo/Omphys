@@ -273,3 +273,11 @@ def test_refuses_another_major_version(monkeypatch: pytest.MonkeyPatch) -> None:
     assert library_version(old) == "2.5.0"
     with pytest.raises(SimulationError, match=r"needs preCICE 3, but 2\.5\.0"):
         load_precice()
+
+
+def test_an_interface_of_regions_is_refused_where_it_is_written(tmp_path: Path) -> None:
+    """ADR 0065: one number per region is for programs without space, not for preCICE."""
+    physics = "      physics: heat\n"
+    report = _validate(tmp_path, (physics, physics + "      regions: a\n"))
+    found = {p.location: p.message for p in report.problems}
+    assert "not on regions" in found[("co_simulation", "interfaces", "joint", "regions")]

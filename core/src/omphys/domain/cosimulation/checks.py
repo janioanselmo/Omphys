@@ -19,11 +19,15 @@ from omphys.domain.study import Transient
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
+    from omphys.domain.physics import PhysicsSetup
 
 Located = tuple[str, tuple[str | int, ...]]
 """A message and where the problem is in the model file."""
 
 BLOCK = "co_simulation"
+
+CONDITION = ("boundary_conditions", "boundary condition")
+"""Where an external field of an interface of boundaries is read, and how that is called."""
 
 
 def _listing(names: Iterable[object]) -> str:
@@ -54,8 +58,16 @@ def _step_problems(model: SimulationModel) -> list[Located]:
         return []
     problems: list[Located] = []
     if model.geometry.space is Space.AXISYMMETRIC:
-        msg = "co-simulation is not available on 2d_axisymmetric models; model the part in 3d"
-        problems.append((msg, (BLOCK,)))
+        # The reasons hold for surface meshes only (ADR 0065, decision 4).
+        problems.extend(
+            (
+                f"co-simulation interface {interface.name}: an interface of boundaries is not "
+                "available on 2d_axisymmetric models; model the part in 3d",
+                (BLOCK, "interfaces", str(interface.name)),
+            )
+            for interface in setup.interfaces
+            if not interface.on_regions
+        )
     study = next((s for s in model.studies if s.name == setup.study), None)
     if study is None:
         listed = _listing(s.name for s in model.studies)
@@ -87,7 +99,7 @@ def _step_problems(model: SimulationModel) -> list[Located]:
 
 
 def _interface_problems(model: SimulationModel, taken: set[str]) -> list[Located]:
-    """Check that each interface is on outer boundaries of a known physics, with free names."""
+    """Check each interface: outer boundaries or regions, a known physics, free names."""
     setup = model.co_simulation
     if setup is None:
         return []
@@ -97,6 +109,7 @@ def _interface_problems(model: SimulationModel, taken: set[str]) -> list[Located
         if count > 1:
             problems.append((f"co-simulation interface {name} is declared twice", (BLOCK,)))
     seen: set[Identifier] = set()
+    owner: dict[Identifier, Identifier] = {}  # the interface of each region
     for interface in setup.interfaces:
         where = f"co-simulation interface {interface.name}"
         path = (BLOCK, "interfaces", str(interface.name))
@@ -111,6 +124,19 @@ def _interface_problems(model: SimulationModel, taken: set[str]) -> list[Located
             elif model.geometry.boundary(boundary).is_interface:
                 msg = f"{where}: {boundary} is an internal interface; use outer boundaries"
                 problems.append((msg, path))
+        for region in interface.regions:
+            if region not in model.geometry.region_names:
+                listed = _listing(model.geometry.region_names)
+                msg = f"{where}: unknown region {region}; regions: {listed}"
+                problems.append((msg, (*path, "regions")))
+            elif interface.physics in labels and region not in _solved_in(
+                model, labels[interface.physics]
+            ):
+                msg = f"{where}: physics {interface.physics} is not solved in region {region}"
+                problems.append((msg, (*path, "regions")))
+            if owner.setdefault(region, interface.name) != interface.name:
+                msg = f"{where}: region {region} already is in interface {owner[region]}"
+                problems.append((msg, (*path, "regions")))
         for external in interface.reads:
             read = (*path, "read")
             if external.name in seen:
@@ -123,8 +149,13 @@ def _interface_problems(model: SimulationModel, taken: set[str]) -> list[Located
     return problems
 
 
+def _solved_in(model: SimulationModel, physics: PhysicsSetup) -> tuple[Identifier, ...]:
+    """Regions where a physics is solved: its own, or all of the model."""
+    return physics.regions or model.geometry.region_names
+
+
 def _reading_problems(model: SimulationModel) -> list[Located]:
-    """Check that only conditions on an interface read its data, and only in its step."""
+    """Check that only conditions, or sources, on an interface read its data, in its step."""
     setup = model.co_simulation
     declared = (
         {} if setup is None else {str(f.name): (i, f) for i in setup.interfaces for f in i.reads}
@@ -149,16 +180,22 @@ def _reading_problems(model: SimulationModel) -> list[Located]:
                         f"in {external.unit}"
                     )
                     problems.append((msg, path))
-                if item.path[0] != "boundary_conditions" or not isinstance(item.path[1], int):
-                    msg = f"{where} reads {datum.name}; only a boundary condition may"
+                kind, named = ("sources", "source") if interface.on_regions else CONDITION
+                if item.path[0] != kind or not isinstance(item.path[1], int):
+                    msg = f"{where} reads {datum.name}; only a {named} may"
                     problems.append((msg, path))
                     continue
-                condition = physics.boundary_conditions[item.path[1]]
-                outside = [b for b in condition.boundaries if b not in interface.boundaries]
+                if interface.on_regions:
+                    used = physics.sources[item.path[1]].regions or _solved_in(model, physics)
+                    given = interface.regions
+                else:
+                    used = physics.boundary_conditions[item.path[1]].boundaries
+                    given = interface.boundaries
+                outside = [name for name in used if name not in given]
                 if physics.label != interface.physics or outside:
                     msg = (
                         f"{where} reads {datum.name}, which is given only on "
-                        f"{_listing(interface.boundaries)} of physics {interface.physics}"
+                        f"{_listing(given)} of physics {interface.physics}"
                     )
                     problems.append((msg, path))
     if setup is None:

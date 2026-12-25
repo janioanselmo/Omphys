@@ -202,6 +202,48 @@ temperature changes little.
   average. The run can note the largest difference inside the region.
 - The parameter sets have their own papers; the manifest cites the set used.
 
+## Implementation notes
+
+### PR 1: interfaces of regions in the core (2026-12-24)
+
+What decision 4 asked, with a stand-in cell in the tests and no PyBaMM. Where the decision left
+something open the smallest consistent option was taken; each is **for the author to confirm**.
+
+- **In the domain.** `CoSimulationInterface` has `regions` besides `boundaries`: one of the two, never
+  both. Checked with the model, each at its own key: the regions exist, the physics is solved in
+  them, a region is in one interface only, and what the interface reads is read by **sources** of that
+  physics whose regions are all in the interface (a source without regions takes all those of the
+  physics). A boundary condition may not read it, nor a source the field of an interface of
+  boundaries. A `vector` entry is refused on regions.
+- **Axisymmetric models** are refused per interface of boundaries, no longer for the whole block.
+- **In the solver.** What is read is an `ExternalScalar`: a constant of the forms, so nothing is owned
+  by a process. `RegionExchange` gives the volume of the regions in the mesh, the mean of a field
+  over them, the uniform density of a total, and `from_root`, which runs a function on process 0
+  and hands its result to all (decision 6). Volume and mean use the measure of the forms, with the
+  weight `2 pi r`: the integral of the density is the total given, exactly on straight cells and to
+  the error of the quadrature on curved ones (geometric order 2).
+- **Choice: `read` keeps the form of ADR 0053**, `read: {<name in the other program>: {name: q_cell,
+  unit: W/m^3}}`, and not the short `read: {q_cell: W/m^3}` of decision 5, whose keys PR 2 settles.
+- **Choice: the unit of a total follows the model.** In W on 3D and axisymmetric models; on a plane 2D
+  model the measure is an area, so a total is per metre of depth (W/m), as every total there.
+  PR 2 may refuse plane models for a cell, whose heat is in W.
+- **Choice: in time the scalar is read as the fields of ADR 0053 are**, linear between the two levels
+  of a step. With backward Euler only the new level counts, and the mean heat of a window is what
+  the equations receive. With Crank-Nicolson the old level, the heat of the window before, enters
+  the first step of a window: PR 2 gives the participant the way to set both levels, or keeps
+  backward Euler.
+- **Choice: the type `precice` refuses `regions`**, at that key: it exchanges fields on surfaces.
+- **Still refused, as before:** interfaces of several physics, coupled groups, steps that are not
+  transient.
+- **Verification done** (`core/tests/integration/test_cosimulation_regions.py`, on one and two
+  processes): of item 1, the insulated body with the explicit exchange, equal to its recursion to
+  round-off on axisymmetric, 3D and plane models, first order against the exponential, and the
+  implicit exchange equal to the recursion with the law at the end of the window (in place of the
+  run with the law as an expression); item 2, a manufactured temperature on an axisymmetric model
+  whose source holds the law, with the rates of the elements in space (implicit exchange) and
+  first order in the window (explicit); item 3, the heat given equal to the heat stored, with a
+  heated core inside a conducting shell. **Missing:** the loss through a cooled boundary in item 3.
+
 ## Open questions (for the author)
 
 **Decision (Jânio, 2026-12-24):** all the suggestions below are accepted.
@@ -227,3 +269,10 @@ temperature changes little.
 - The time of a PyBaMM step against that of a heat step: not measured.
 - Whether a heat averaged over the window is better taken from PyBaMM's own integration or from
   sampled values: PR 2 decides.
+
+## Answers for PR 2 (Jânio, 2026-12-24)
+
+- The short `read: {q_cell: W/m^3}` is accepted too, for interfaces of regions only.
+- The battery module refuses plane 2D models: the heat of a cell is in W, and theirs is per metre
+  of depth.
+- It requires backward Euler: Crank-Nicolson would mix the heat of two windows.
