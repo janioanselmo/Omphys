@@ -284,6 +284,12 @@ Verification (`modules/battery/tests/integration`, on one and two processes):
 | 3, energy | heat given = stored + lost through a cooled side to 1e-8 (68 % lost, axisymmetric; 48 %, 3D); the same without PyBaMM in the core, to 1e-9 |
 | 4, lumped cell | Chen2020 at 5 A for 1200 s, windows of 120, 60 and 30 s: order 0.96 to 0.99 in temperature and 1.02 to 1.05 in voltage; at 30 s, 0.10 K in a rise of 15.7 K and under 0.9 mV, SPMe and DFN |
 
+Of the 19 parameter sets of this version, 9 run with SPMe and DFN; they are listed in the model file
+reference. As a check of the size of the heat, its irreversible, ohmic and mixing terms after 300 s at
+C/2 (SPMe) were compared with the current times the distance of the voltage from the open circuit of
+the mean state: 0 to 6 % below it in eight sets and 18 % below in `Ecker2015`. Gradients that still
+grow would leave it below, but that was not measured apart.
+
 Usage data: a test runs a cell in a process with a stored consent and the network cut, and nothing
 tries to connect; without the two lines that turn the data off, the same script does.
 

@@ -2739,6 +2739,10 @@ co_simulation:
 - **Models.** `SPM` (single particle), `SPMe` (with the electrolyte) and `DFN`
   (Doyle-Fuller-Newman, the most complete and the slowest). The heat has the ohmic, irreversible,
   reversible and mixing terms.
+- **Parameter sets.** With PyBaMM 26.12.1 these run with `SPMe` and `DFN`: `Ai2020`, `Chen2020`,
+  `Ecker2015`, `Marquis2019`, `Mohtat2020`, `NCA_Kim2011`, `OKane2022`, `ORegan2022` and
+  `Ramadass2004`. Its other sets are for half-cells, composite electrodes or other kinds of
+  model, or lack a parameter, and the run refuses them. Each has a paper of its own to cite.
 - **The end of a cell.** A voltage limit of the parameter set reached before the end of the step
   ends the run with an error that gives the time and the voltage. The fields and the table until
   the last whole window stay in the output folder; there is no `manifest.json`, as in any
