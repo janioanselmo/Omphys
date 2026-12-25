@@ -249,3 +249,9 @@ Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":
 5. The rest stays as made: the panel does not work on CAD sources, and of the sides that hold a face
    it writes the one that takes the fewest other faces.
 6. Disabling a shape in the view comes with stage 2.
+
+### Answers of the author on stage 2 (2026-12-24)
+
+Jânio, 2026-12-24: "aceito as três escolhas das transformações de formas": the order is always
+rotate, mirror, move, repeat; `mirror` replaces the shape, without a copy; there is no scaling.
+The other choices listed above under stage 2 were not put to the author one by one.
