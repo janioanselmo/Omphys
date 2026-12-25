@@ -362,3 +362,8 @@ The other choices listed above under stage 2 were not put to the author one by o
 
 Jânio, 2026-12-25: "aceito as cinco escolhas da etapa 2 da GUI": the five choices of the note of
 2026-12-25 above stay as made.
+
+### Answers of the author on stage 3 (2026-12-25)
+
+Jânio, 2026-12-25: "aceito as oito escolhas da geometria e as sete das baterias": the choices of the
+two notes of stage 3 above, core and interface, stay as made.

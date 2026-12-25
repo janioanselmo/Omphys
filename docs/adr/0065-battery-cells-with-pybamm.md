@@ -403,3 +403,8 @@ cooled side the heat given is that stored plus that lost to 1e-8, the cut window
 ## Answers on PR 2 (Jânio, 2026-12-25)
 
 "aceito as oito escolhas das baterias": the eight choices of the note of PR 2 above stay as made.
+
+## Answers on PR 3 (Jânio, 2026-12-25)
+
+"aceito as oito escolhas da geometria e as sete das baterias": the choices of the two notes of PR 3
+above stay as made, `at_limit: stop` as an option among them.
