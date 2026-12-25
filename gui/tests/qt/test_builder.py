@@ -105,7 +105,7 @@ def test_a_drilled_plate_from_nothing_and_back(window: MainWindow, qtbot: QtBot)
     window.select_path(("geometry",))
     assert window.builder.isVisible()
     start = window.document.text
-    [box, cylinder, _sphere] = window.builder.add_menu.actions()
+    [box, cylinder, _sphere, _extrude, _revolve] = window.builder.add_menu.actions()
     box.trigger()
     assert window.selected_path == (*SHAPES, "box")
     assert window.form is not None
@@ -303,7 +303,7 @@ def test_another_primitive_changes_the_form(window: MainWindow, qtbot: QtBot) ->
     assert form is not None
     choice = form.editor((*shape, "primitive"))
     assert isinstance(choice, ChoiceEditor)
-    assert choice.items == ("rectangle", "disk", "annulus")
+    assert choice.items == ("rectangle", "disk", "annulus", "polygon", "profile")
     choice.choose("rectangle")
     qtbot.waitUntil(lambda: window.form is not form)
     assert window.form is not None

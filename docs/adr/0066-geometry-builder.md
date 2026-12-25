@@ -320,6 +320,26 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   its neighbours' sides. A cone with Gmsh's default mesh size fails with overlapping facets at its
   tip, the kernel's own cone too; with a size of a third of its radius it does not.
 
+- **2026-12-25, stage 3, interface.** A shape made from an outline has one table in its form, for
+  `points` and for `start` with `segments`: a row is a corner and the segment that leaves it. A
+  drawing under it follows the typing, read by the same code as a run
+  (`omphys.interfaces.outlines`), without Gmsh. Choices for the author to confirm:
+
+  1. **The boundaries follow the sides.** `side1`, `side2`... count from the first corner, so a
+     corner added or removed would leave a boundary on another face. Each edit of the table changes
+     the boundaries with it: a side split in two is both in its boundary, two sides that become one
+     are that one, and a side given a name is changed there. A hand edit of the file does not do
+     this.
+  2. **An arc or a name turns a `polygon` into a `profile`**, in the same step to undo. The
+     comments inside `points` do not survive that change; all others do.
+  3. **A new corner is in the middle of the side**, written in the unit of the corner before it, as
+     a number even when that corner uses a parameter. An arc is split into two arcs of the same
+     circle.
+  4. **These shapes are only in *Add shape***, not in *Geometry → Primitive*, as in the file.
+
+  Measured on a notebook with other work running: 0.2 s for the first drawing, then 0.04 s, 0.14 s
+  and 0.3 s per key typed with 10, 50 and 100 corners, most of it reading the units.
+
 ### Answers of the author on stage 1 (2026-12-24)
 
 Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":

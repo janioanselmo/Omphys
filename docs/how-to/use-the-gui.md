@@ -134,6 +134,16 @@ only source: the same can be written by hand, as in
   name, and a run leaves them out. A geometry that is
   one primitive turns into a shape with its region and sides; one that comes from a file, or has
   layers, is left as it is.
+- **Shapes from an outline** (`polygon`, `profile`, `extrude`, `revolve`) have a table in their
+  form, with a drawing under it. Each row is a corner and the side that leaves it to the next one;
+  the last side goes back to the first corner. Write a point in *Arc through* (`5 cm, 1 cm`) and the
+  side is an arc; write a *Side name* to use it instead of `side1`, `side2`... The drawing follows
+  the typing, before anything is written in the model: it shows the area, or what is wrong, with the
+  side at fault dashed in red. *Add corner* splits the side that leaves the chosen corner in two;
+  *Remove* takes the corner out. The boundaries follow: a side that was split is two sides in its
+  boundary, a new name is changed there too, and no boundary comes to mean another face. An arc or a
+  name in a `polygon` makes it a `profile`. What the kinds are is in
+  [Draw an outline of lines and arcs](build-a-geometry-from-shapes.md#draw-an-outline-of-lines-and-arcs).
 - **Union, Difference, Intersection:** select two or more shapes or regions (Ctrl or Shift) and
   give the region a name. The difference takes the others from the *first one selected*. A region
   that takes part goes into the result, and the materials and physics that used it follow; the
@@ -463,9 +473,14 @@ problem to report.
     and set the count to 4 and the step to `2 cm, 0 cm, 0 cm`. Select the box and the cylinder (Ctrl)
     and press *Difference*: four holes. Click the wall of the second: the name offered is
     `cylinder_2_outer`. Untick *box* in the list: only the walls of the holes stay. Tick it again.
-15. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
+15. **Outline:** *File → New*, select *Geometry*, *Add shape → extrude*. In the table write
+    `12 cm, 3 cm` in *Arc through* of row 2: the drawing shows the arc at once, and the 3D view a few
+    seconds later. Write `top` in *Side name* of the same row and click that face in the view: the
+    name offered comes from `top`. Write `0 cm` in the *y* of row 3, on top of the first
+    corner: the line under the drawing says what is wrong. Ctrl+Z takes back one change at a time.
+16. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
     sideways (say which resolution and scaling you use).
-16. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+17. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 
