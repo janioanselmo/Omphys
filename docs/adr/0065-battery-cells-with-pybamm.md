@@ -367,6 +367,29 @@ with the shorter last step to 1e-9, explicit and implicit, with fixed and adapti
 cooled side the heat given is that stored plus that lost to 1e-8, the cut window included; `SPMe` with
 `Chen2020` from a charge of 0.1 stops at the instant PyBaMM alone finds (258.908 s), to 1e-6 s.
 
+### PR 4: difference inside a cell, example, published case and pages (2026-12-25)
+
+- **The largest difference of temperature inside a cell** is in the manifest, for each cell
+  (`largest_temperature_difference`, with its instant): hottest node minus coldest of its regions, at the
+  ends of the windows. **Choice, for the author to confirm:** the notes of the run give it from 1 K on.
+- **The published case is not the one proposed.** The curves of O'Regan et al. were not found with a
+  licence that allows a copy. The measurements of Chen et al. (2020), on the same type of cell, are open
+  ([doi:10.5281/zenodo.4032561](https://doi.org/10.5281/zenodo.4032561), CC BY 4.0): three cells at C/2, 1C
+  and 1.5C, with the temperature of the surface and of the chamber and two hours of rest. An
+  extract is in `modules/battery/benchmarks/lgm50_discharge`, with the comparison.
+- **No parameter is fitted to a discharge.** The coefficient of the surface comes from the cooling after
+  the one at 1C (11.4 W/(m²·K), mean of three cells). The heat capacity is that of the layers of
+  `ORegan2022` by mass, which gives 56.4 g for a roll weighed at 57 g, plus the can, taken as steel.
+- **Result**, `DFN` with `ORegan2022`: over three quarters of the discharge the rise of the surface is
+  within the three cells, or above the warmest by up to 0.2 K at 1C and 0.5 K at C/2. At the end it is 9.5,
+  20.7 and 31.9 K (C/2, 1C, 1.5C) against 6.8 to 8.8, 15.5 to 19.2 and 25.9 to 31.7 K, and the end comes
+  4 to 6 % too soon. **It is a comparison and not a test that passes**; the cause was not isolated. A
+  heat capacity 15 % higher gives 18.3 K at 1C instead of 20.4 K (`SPMe`).
+- **The example** is the discharge at 1C of that case, with `at_limit: stop`.
+
+Verification: the difference inside a cooled cylinder with a stand-in cell is `q R^2 / (4 k)` = 5.684 K to a
+relative 1e-6, on one and two processes; two insulated cells at different temperatures have none.
+
 ## Open questions (for the author)
 
 **Decision (Jânio, 2026-12-24):** all the suggestions below are accepted.

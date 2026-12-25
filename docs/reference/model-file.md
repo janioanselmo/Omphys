@@ -2716,6 +2716,8 @@ lithium-ion cells whose electrochemistry is solved with the temperature of those
 (ADR 0065). It comes from the package `omphys-battery`, not on PyPI yet, and `omphys run` needs
 [PyBaMM](https://pybamm.org), which its extra installs:
 `pip install -e "modules/battery[pybamm]"` in a checkout. `omphys validate` works without it.
+How-to: [Heat a model with a battery cell](../how-to/heat-a-model-with-a-battery-cell.md); theory:
+[Battery cells](../theory/battery-cells.md).
 
 ```yaml
 physics:
@@ -2798,6 +2800,10 @@ co_simulation:
   windows and iterations, the heat given in J by all the cells (`heat_given_J`) and, under `cells`,
   by name, the settings, the version of the solver, the capacity, the volumes, the heat given and
   the last state (`final`) of each one.
+- **One temperature per cell.** `largest_temperature_difference`, for each cell in the manifest, is the
+  hottest node of its regions minus the coldest, the largest over the ends of the windows, with
+  its instant (`value_K`, `time_s`). From 1 K on the notes of the run give it too: the heat was
+  solved at the mean.
 - **Usage data.** PyBaMM can send usage data to its developers; Omphys turns that off before
   loading it, whatever the user chose elsewhere.
 - **Limits.** No circuit between the cells; `2d_axisymmetric` or `3d`; `scheme: backward_euler` (the
