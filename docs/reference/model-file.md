@@ -2715,6 +2715,7 @@ co_simulation:
   study: discharge
   step: 1                       # optional; which step of the study, from 1
   exchange: implicit            # optional; explicit (the default) or implicit
+  at_limit: stop                # optional; error (the default) or stop
   interfaces:                   # one or more cells
     cell:                       # any name
       regions: jelly_roll       # one or more regions, all with the source above
@@ -2768,10 +2769,15 @@ co_simulation:
   `Ecker2015`, `Marquis2019`, `Mohtat2020`, `NCA_Kim2011`, `OKane2022`, `ORegan2022` and
   `Ramadass2004`. Its other sets are for half-cells, composite electrodes or other kinds of
   model, or lack a parameter, and the run refuses them. Each has a paper of its own to cite.
-- **The end of a cell.** A voltage limit of the parameter set reached before the end of the step
-  ends the run with an error that gives the time and the voltage. The fields and the table until
-  the last whole window stay in the output folder; there is no `manifest.json`, as in any
-  run that fails.
+- **The end of a cell.** A voltage limit of the parameter set may be reached before the end of the
+  step. With `at_limit: error` (the default) that ends the run with an error that gives the time
+  and the voltage. The fields and the tables until the last whole window stay in the output folder;
+  there is no `manifest.json`, as in any run that fails.
+  With `at_limit: stop` the step ends at the limit and the run finishes as any other: a discharge
+  to the cut-off. The window is cut there for every cell and for the heat equation, the last
+  fields, series and rows are of that instant, and the manifest gives the cell, the limit, the
+  time and the voltage under `stopped`, with a note. It must be the last step of its study. A
+  cell beyond its limit at the start of the step is an error in both.
 - **Results.** `<study>_<cell>.csv` for each cell, one row at the start and one per window:
   `time [s],current [A],voltage [V],state_of_charge,heat [W],mean_temperature [K]`. The heat is the
   mean of the window that ends at `time`, and the instantaneous value in the first row; the current

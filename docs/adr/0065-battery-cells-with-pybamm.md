@@ -340,6 +340,33 @@ Verification (`modules/battery/tests/integration`, on one and two processes):
 | Current in a table | 7 points in 4 windows of 100 s, linear and stepwise, discharge, rest and charge, against PyBaMM with the same profile: 1.2e-8 V and 8e-6 J in 240 J |
 | Two cells | in bodies apart, equal to two separate runs: stand-in cells to 1e-10, `SPMe` with `Chen2020` and `SPM` with `Marquis2019` to 1e-9 |
 
+### PR 3, second part: a limit may end the run normally (2026-12-25)
+
+PR 2 kept a limit of a cell as an error because a normal end touches what reads the end of the
+span. That turned out to be few places, all of them in a co-simulated step: the loops of the march, the
+last output, the boundary series, the time in the summaries and the number of steps in the manifest.
+
+- **`at_limit: stop`**, a key of the block; `error` stays the default. **For the author to confirm.**
+- **In the core**, a participant may have `may_stop` and `stop`, the instant at which it ends the step
+  (`StoppingParticipant`): the window is cut there, or the step ends with what was accepted when it
+  is the start of a window. One without them, such as `precice`, is held to the end of the span as
+  before.
+- **The window is cut at the limit** for the heat equation and for every cell: the others are solved
+  again to that instant. With the implicit exchange the instant is found again in each pass, so it
+  settles with the temperature. If the cell could be solved at the temperature the window starts with
+  and is beyond its limit at once at the one it ends with, no temperature settles, and that last
+  window is solved once, as in the explicit exchange.
+- **The end is a normal one:** the last fields, series and rows are of that instant whatever
+  `output_every`, and the manifest has the cell, the limit, the time and the voltage (`stopped`), with a
+  note.
+- **Only in the last step of a study**, or `validate` refuses it: a later step has its own start in the
+  file, which would not be the end of this one.
+
+Verification, on one and two processes: the stand-in cell stopped inside a window follows the recursion
+with the shorter last step to 1e-9, explicit and implicit, with fixed and adaptive steps; with a
+cooled side the heat given is that stored plus that lost to 1e-8, the cut window included; `SPMe` with
+`Chen2020` from a charge of 0.1 stops at the instant PyBaMM alone finds, to 0.01 s.
+
 ## Open questions (for the author)
 
 **Decision (Jânio, 2026-12-24):** all the suggestions below are accepted.

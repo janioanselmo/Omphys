@@ -1,6 +1,6 @@
 r"""Battery cells stepped with the heat equation (ADR 0065).
 
-It implements :class:`~omphys.infrastructure.fenicsx.TimeWindowParticipant`. A window is a step
+It implements :class:`~omphys.infrastructure.fenicsx.StoppingParticipant`. A window is a step
 of the study's span. Each cell takes the volume mean of the temperature over its regions and
 is solved from the start of the window to its end; the heat equation then takes the mean heat of
 the window, in W, divided by the volume of the regions in the mesh. So the heat a cell gives is
@@ -11,7 +11,11 @@ the heat the equations receive, whatever the exchange:
   that of its end, to a tolerance. Every repetition starts from the state of the cells at the
   start of the window, as the march restores the fields.
 
-Both are of first order in the window, as backward Euler is. The cells see each other only
+Both are of first order in the window, as backward Euler is.
+
+A cell that reaches a limit inside a window ends the run as an error or, with ``at_limit: stop``,
+as a finished one: that window is cut at the limit, for every cell and for the heat equation.
+ The cells see each other only
 through the temperature. They live on process 0 and their answers go to the others.
 """
 
@@ -41,6 +45,10 @@ COLUMNS = (
     "mean_temperature [K]",
 )
 """Columns of a table: the values at ``time``, but the heat, the mean of the window before."""
+
+
+SHORTEST = 1e-6
+"""Fraction of a window below which a limit is reached at its start: too short a step to solve."""
 
 
 class _Member:
@@ -164,9 +172,14 @@ class CellParticipant:
             for interface, cell in zip(model.co_simulation.interfaces, settings.cells, strict=True)
         ]
         self._create = create or ElectrochemicalCell
+        self.may_stop = settings.stop_at_limit
+        self.stop: float | None = None
         self._window = 0
+        self._end = 0.0  # of the window, in s
         self._solved = False  # whether the cells were solved for the next pass of the window
         self._passes = 0  # of the window
+        self._held = False  # whether this pass counts, settled or not
+        self._first: list[float] = []  # temperatures of the first pass
         self._reached: tuple[_Member, CellEnd] | None = None  # the limit met in this pass
 
     # ------------------------------------------------------------ protocol
@@ -185,6 +198,7 @@ class CellParticipant:
         [self._state] = states.values()
         assert isinstance(context.step, Transient)
         self._times = context.step.span.times
+        self._notes = context.notes
         for member in self._members:
             member.bind(context, self._state)
 
@@ -209,19 +223,23 @@ class CellParticipant:
         except BaseException:
             self.close()  # the march closes only what has started
             raise
-        return self._times[1] - self._times[0]
+        return self._end - t0
 
     def bind(self, residuals: Mapping[str, Any], fixed: Mapping[str, Sequence[Any]]) -> None:
         """Do nothing: a cell takes no flow."""
 
     def max_step(self, now: float) -> float:
-        """Return what is left of the window, in s."""
-        return self._times[self._window + 1] - now
+        """Return what is left of the window, in s.
 
-    def before_step(self, now: float, dt: float) -> None:
-        """Solve the cells once per pass, when the results of the window before are written."""
+        At the start of a pass the cells are solved first, since a limit may shorten it. The
+        results of the window before are already written.
+        """
         if not self._solved:
             self._solve()
+        return self._end - now
+
+    def before_step(self, now: float, dt: float) -> None:
+        """Do nothing: the heat is that of the window."""
 
     def after_solve(self, now: float, dt: float) -> None:
         """Do nothing: only the end of a window counts."""
@@ -234,25 +252,29 @@ class CellParticipant:
         SimulationError
             If an implicit window does not settle, or a cell ends inside the one that did.
         """
-        begin, end = self._times[self._window : self._window + 2]
-        if now < end and not math.isclose(now, end, rel_tol=0.0, abs_tol=1e-9 * (end - begin)):
+        begin, end = self._times[self._window], self._end
+        slack = 1e-9 * (self._times[self._window + 1] - begin)  # as the march's
+        if now < end - slack:
             return WindowOutcome.ACCEPT
         means = [member.exchange.mean(self._state) for member in self._members]
         self._passes += 1
-        if self.implicit and not self._settled(means, begin):
+        if self.implicit and not self._held and not self._settled(means, begin):
             for member, mean in zip(self._members, means, strict=True):
                 member.temperature = mean
             self._solved = False
             return WindowOutcome.REPEAT_WINDOW
-        if self._reached is not None:
+        if self._reached is not None and self.stop is None:
             raise self._limit(*self._reached, begin)
         self._each(lambda member: member.cell.keep() if member.cell else None)
         for member, mean in zip(self._members, means, strict=True):
             member.temperature = mean
-            member.given += member.last.heat * (end - begin)
-            member.record(end, member.settings.current.pieces(begin, end)[-1].last)
+            member.given += member.last.heat * (now - begin)
+            member.record(now, member.settings.current.pieces(begin, end)[-1].last)
         self._window += 1
-        self._solved, self._passes = False, 0
+        self._solved, self._passes, self._held = False, 0, False
+        if self.stop is not None:
+            self._note_stop()
+            return WindowOutcome.FINISHED
         if self._window == len(self._times) - 1:
             return WindowOutcome.FINISHED
         return WindowOutcome.ACCEPT
@@ -271,6 +293,7 @@ class CellParticipant:
                 if scheme.implicit
                 else {}
             ),
+            **({} if self.stop is None else {"stopped": self._stopped()}),
             "heat_given_J": math.fsum(member.given for member in self._members),
             "cells": {member.settings.name: member.report() for member in self._members},
             "files": [member.file for member in self._members if member.file is not None],
@@ -278,11 +301,12 @@ class CellParticipant:
 
     # ------------------------------------------------------------ the cells
 
-    def _each(self, compute: Callable[[_Member], Any]) -> list[Any]:
-        """Call ``compute`` for every cell on process 0; return the results everywhere."""
-        return list(
-            self._members[0].exchange.from_root(lambda: [compute(m) for m in self._members])
-        )
+    def _each(
+        self, compute: Callable[[_Member], Any], members: Sequence[_Member] | None = None
+    ) -> list[Any]:
+        """Call ``compute`` for the cells, all by default, on process 0; return the results."""
+        chosen = self._members if members is None else members
+        return list(self._members[0].exchange.from_root(lambda: [compute(m) for m in chosen]))
 
     def _solve(self) -> None:
         """Solve the cells over the window and give their mean heat to the equations.
@@ -291,25 +315,67 @@ class CellParticipant:
         until the limit stands for that of the window, and what the settled pass finds counts.
         """
         begin, end = self._times[self._window : self._window + 2]
+        if self._passes == 0:
+            self._first = [member.temperature for member in self._members]
+        self.stop = None
+        found = self._advance(end, self._members)
+        ended = [
+            (m, f) for m, f in zip(self._members, found, strict=True) if isinstance(f, CellEnd)
+        ]
+        self._reached = min(ended, key=lambda pair: pair[1].elapsed, default=None)
+        if self._reached is not None and self.may_stop:
+            member, limit = self._reached
+            if limit.state is None or limit.elapsed <= SHORTEST * (end - begin):
+                self._stop_at_start(begin)
+                return
+            self.stop = end = begin + limit.elapsed
+            others = [m for m in self._members if m is not member]
+            shorter = dict(zip(others, self._advance(end, others), strict=True))
+            found = [shorter.get(m, limit) for m in self._members]
+        elif self._reached is not None and (not self.implicit or self._reached[1].state is None):
+            raise self._limit(*self._reached, begin)
+        self._end = end
+        for member, state in zip(self._members, found, strict=True):
+            last = state.state if isinstance(state, CellEnd) else state
+            assert last is not None
+            member.last = last
+        for member in self._members:
+            member.scalar.set(member.exchange.density(member.last.heat))
+        self._solved = True
+
+    def _advance(self, end: float, members: Sequence[_Member]) -> list[CellState | CellEnd]:
+        """Solve cells from the start of the window to ``end`` (s), at their temperatures."""
 
         def advance(member: _Member) -> CellState | CellEnd:
             assert member.cell is not None
             return member.cell.advance(end, member.temperature)
 
-        self._reached = None
-        for member, found in zip(self._members, self._each(advance), strict=True):
-            if isinstance(found, CellState):
-                member.last = found
-                continue
-            if self._reached is None or found.elapsed < self._reached[1].elapsed:
-                self._reached = member, found
-            if found.state is not None:
-                member.last = found.state
-        if self._reached is not None and (not self.implicit or self._reached[1].state is None):
+        return self._each(advance, members)
+
+    def _stop_at_start(self, begin: float) -> None:
+        """End the step at the start of the window, or keep its first pass if it had one.
+
+        At the temperature of its start the window could be solved; at the one it ends with a
+        cell is beyond its limit from the beginning. No temperature settles then, and the
+        cells are solved once, as in the explicit exchange.
+
+        Raises
+        ------
+        SimulationError
+            At the start of the step: there is nothing to finish.
+        """
+        assert self._reached is not None
+        if self._passes == 0 and self._window == 0:
             raise self._limit(*self._reached, begin)
-        for member in self._members:
-            member.scalar.set(member.exchange.density(member.last.heat))
-        self._solved = True
+        if self._passes == 0:
+            self.stop = self._end = begin  # the heat stays that of the last step solved
+            self._solved = True
+            self._note_stop()
+            return
+        for member, temperature in zip(self._members, self._first, strict=True):
+            member.temperature = temperature
+        self._held, self._passes = True, 0
+        self._solve()
 
     def _settled(self, means: Sequence[float], begin: float) -> bool:
         """Whether the cells were solved at the temperatures the window ended with."""
@@ -327,14 +393,36 @@ class CellParticipant:
         )
         raise SimulationError(msg)
 
+    def _stopped(self) -> dict[str, Any]:
+        """Return which cell ended the step, and how."""
+        assert self._reached is not None
+        member, found = self._reached
+        return {
+            "cell": member.settings.name,
+            "limit": found.limit,
+            "time_s": self.stop,
+            "voltage_V": member.last.voltage,
+        }
+
+    def _note_stop(self) -> None:
+        """Say in the notes of the run that it ended early."""
+        assert self._reached is not None
+        member, found = self._reached
+        self._notes.append(
+            f"battery cell {member.settings.name} reached its {found.limit} at "
+            f"t = {self.stop:g} s: the step ends there and not at {self._times[-1]:g} s "
+            "(at_limit: stop)"
+        )
+
     def _limit(self, member: _Member, found: CellEnd, begin: float) -> SimulationError:
         """Return the error of a limit reached after ``begin`` (s), which ends the run."""
         voltage = "" if found.state is None else f", with {found.state.voltage:.4g} V"
         kept = "" if member.file is None else f"; the results until t = {begin:g} s are kept"
         table = "" if member.file is None else f" (the cell's in {member.file.name})"
+        hint = "" if self.may_stop else "; or set at_limit: stop to end the run there normally"
         return SimulationError(
             f"battery cell {member.interface.name} reached its {found.limit} at "
             f"t = {begin + found.elapsed:g} s{voltage}, before the end of the step "
             f"({self._times[-1]:g} s): the run stops there{kept}{table}. End the step earlier, or "
-            "change the current or initial_soc"
+            f"change the current or initial_soc{hint}"
         )

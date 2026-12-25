@@ -408,3 +408,164 @@ def test_the_first_cell_to_end_is_the_one_reported(
     message = result.report.problems[0].message
     assert "battery cell second reached its minimum voltage at t = 47 s" in message
     assert {len(t["time [s]"]) for t in result.tables.values()} == {3}
+
+
+STOP = ("  type: battery_cell\n", "  type: battery_cell\n  at_limit: stop\n")
+STOP_IMPLICIT = (STOP[0], STOP[1] + "  exchange: {scheme: implicit, tolerance: 1e-9 K}\n")
+
+
+def _field_times(result: Any) -> int:
+    """Number of instants in the file of the temperature."""
+    text = (result.folder / "discharge_heat.xdmf").read_text(encoding="utf-8")
+    return int(text.count("<Time Value="))
+
+
+@pytest.mark.parametrize("adaptive", [False, True], ids=["fixed", "adaptive"])
+@pytest.mark.parametrize("exchange", ["explicit", "implicit"])
+def test_a_limit_may_end_the_step_as_a_finished_run(
+    exchange: str,
+    adaptive: bool,
+    cell_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+) -> None:
+    """The last window is cut at the limit; the run has its manifest and every last value."""
+    stand_in.limit = 53.0
+    span = "span: {end: 100 s, step: 20 s}"
+    stepping = ", adaptive: {initial_step: 1 s}" if adaptive else ""
+    result = run_cell(
+        cell_model((span, span + stepping), STOP if exchange == "explicit" else STOP_IMPLICIT)
+    )
+    recursion = _rises if exchange == "explicit" else _implicit_rises
+    rises = recursion([20.0, 20.0, 13.0], AXIS)
+    table, entry, engine = result.table, result.exchange, result.report.manifest["engine"]
+    assert table["time [s]"] == [0.0, 20.0, 40.0, 53.0]
+    found = [t - T0 for t in table["mean_temperature [K]"]]
+    assert found == pytest.approx(rises, rel=1e-9, abs=1e-9)
+    assert table["voltage [V]"][-1] == pytest.approx(3.947)
+    assert entry["stopped"] == {
+        "cell": "cell", "limit": "minimum voltage", "time_s": 53.0,
+        "voltage_V": pytest.approx(3.947),
+    }  # fmt: skip
+    assert entry["stopped_at_s"] == 53.0
+    assert entry["windows"] == 3
+    assert entry["heat_given_J"] == pytest.approx(RHO_CP * AXIS * rises[-1], rel=1e-9)
+    assert any("the step ends there and not at 100 s" in note for note in engine["notes"])
+    [field] = result.report.result.fields
+    assert field.time == 53.0
+    assert field.maximum - T0 == pytest.approx(rises[-1], rel=1e-9)
+    assert _field_times(result) == 4
+    if not adaptive:
+        assert engine["time_steps"] == 3
+
+
+@pytest.mark.parametrize("stop", [STOP, STOP_IMPLICIT], ids=["explicit", "implicit"])
+def test_a_limit_at_the_start_of_a_window_ends_the_step_before_it(
+    stop: tuple[str, str],
+    cell_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+) -> None:
+    """Nothing is left to solve then, and the last instant is written whatever output_every."""
+    stand_in.limit = 40.0
+    span = "span: {end: 100 s, step: 20 s}"
+    cooled = (
+        "    sources:\n",
+        "    boundary_conditions:\n"
+        "      - {type: heat_flux, boundaries: side, heat_flux: -100 W/m^2}\n"
+        "    sources:\n",
+    )
+    text = cell_model((span, span + ", output_every: 3"), cooled, stop)
+    result = run_cell(text + "output: {boundary_series: true}\n")
+    assert result.table["time [s]"] == [0.0, 20.0, 40.0]
+    assert result.exchange["stopped"] == {
+        "cell": "cell", "limit": "minimum voltage", "time_s": 40.0, "voltage_V": 3.96
+    }  # fmt: skip
+    [field] = result.report.result.fields
+    assert field.time == 40.0
+    assert field.maximum == pytest.approx(result.table["mean_temperature [K]"][-1], abs=1.0)
+    assert _field_times(result) == 2  # the start and the end
+    assert result.report.manifest["engine"]["time_steps"] == 2
+    assert {s.outputs for s in result.report.result.boundary_series} == {(40.0,)}
+
+
+def test_the_energy_of_a_step_that_ends_early(
+    cell_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
+) -> None:
+    """Heat given = stored + lost through the side, with the flow of the window that was cut."""
+    stand_in.limit = 53.0
+    cooled = (
+        "    sources:\n",
+        "    boundary_conditions:\n"
+        "      - type: convection\n"
+        "        boundaries: side\n"
+        "        heat_transfer_coefficient: 100 W/(m^2*K)\n"
+        "        external_temperature: 298.15 K\n"
+        "    sources:\n",
+    )
+    result = run_cell(cell_model(cooled, STOP) + "output: {boundary_series: true}\n")
+    [flow] = [s for s in result.report.result.boundary_series if s.name == "heat_flow"]
+    assert flow.outputs == (20.0, 40.0, 53.0)
+    lost = sum(q * dt for q, dt in zip(flow.values, flow.intervals, strict=True))
+    stored = RHO_CP * AXIS * (result.table["mean_temperature [K]"][-1] - T0)
+    given = result.exchange["heat_given_J"]
+    print(f"given {given:.6f} J, stored {stored:.6f} J, lost {lost:.6f} J")
+    assert lost > 0.05 * given
+    assert given == pytest.approx(stored + lost, rel=1e-8)
+
+
+def test_every_cell_ends_with_the_first(
+    pair_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start = stand_in.start
+
+    def begin(self: StandIn, time: float, temperature: float) -> CellState | CellEnd:
+        self.limit = {"cell": 55.0, "second": 47.0}[self.settings.name]
+        return start(self, time, temperature)
+
+    monkeypatch.setattr(stand_in, "start", begin)
+    result = run_cell(pair_model(100, "ab", STOP))
+    assert result.exchange["stopped"]["cell"] == "second"
+    assert result.tables["cell"]["time [s]"] == [0.0, 20.0, 40.0, 47.0]
+    assert result.tables["second"]["time [s]"] == [0.0, 20.0, 40.0, 47.0]
+    rises = _rises([20.0, 20.0, 7.0], AXIS)
+    assert result.table["mean_temperature [K]"][-1] - T0 == pytest.approx(rises[-1], rel=1e-9)
+    assert result.table["state_of_charge"][-1] == pytest.approx(0.9 - 47 / 3600, rel=1e-12)
+
+
+def test_a_limit_that_no_temperature_settles(
+    cell_model: Callable[..., str],
+    run_cell: Callable[..., Any],
+    stand_in: type[StandIn],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Beyond its limit at once when warm, not when cold: the window is solved once, cold."""
+    advance = stand_in.advance
+
+    def warm(self: StandIn, end: float, temperature: float) -> CellState | CellEnd:
+        self.limit = math.inf
+        if end > 40:
+            self.limit = 53.0 if temperature < T0 + 6.5 else 40.0
+        found = advance(self, end, temperature)
+        return CellEnd("minimum voltage", 0.0) if self.limit == 40.0 else found
+
+    monkeypatch.setattr(stand_in, "advance", warm)
+    result = run_cell(cell_model(STOP_IMPLICIT))
+    rises = _implicit_rises([20.0, 20.0], AXIS)
+    assert rises[-1] < 6.5
+    rises.append(rises[-1] + Q0 * (1 + BETA * rises[-1]) * 13.0 / (RHO_CP * AXIS))
+    assert rises[-1] > 6.5
+    found = [t - T0 for t in result.table["mean_temperature [K]"]]
+    assert result.table["time [s]"] == [0.0, 20.0, 40.0, 53.0]
+    assert found == pytest.approx(rises, rel=1e-8, abs=1e-9)
+
+
+def test_a_cell_that_starts_at_its_limit_is_an_error_even_so(
+    cell_model: Callable[..., str], run_cell: Callable[..., Any], stand_in: type[StandIn]
+) -> None:
+    stand_in.limit = 0.0
+    result = run_cell(cell_model(STOP), ok=False)
+    assert "reached its minimum voltage at t = 0 s, before" in result.report.problems[0].message

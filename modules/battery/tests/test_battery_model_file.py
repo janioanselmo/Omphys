@@ -72,6 +72,30 @@ def test_a_table_shorter_than_the_step(cell_model: Build, tmp_path: Path) -> Non
     assert "covers 0 s to 100 s" in found[(*CELL, "current")]
 
 
+def test_what_a_limit_does(cell_model: Build, tmp_path: Path) -> None:
+    block = "  type: battery_cell\n"
+    for value, stops in (("stop", True), ("error", False)):
+        text = cell_model((block, f"{block}  at_limit: {value}\n"))
+        report = _validate(tmp_path, text)
+        assert not report.problems
+        assert report.model.co_simulation.settings.stop_at_limit is stops
+    report = _validate(tmp_path, cell_model((block, f"{block}  at_limit: warn\n")))
+    found = {tuple(p.location): p.message for p in report.problems}
+    assert "expected error or stop" in found["co_simulation", "at_limit"]
+
+
+def test_only_the_last_step_of_a_study_may_end_early(cell_model: Build, tmp_path: Path) -> None:
+    step = "{type: transient, span: {end: 100 s, step: 20 s}}"
+    first, second = (step.replace("{", f"{{physics: [{n}], ", 1) for n in ("heat", "air"))
+    text = cell_model(
+        ("  type: battery_cell\n", "  type: battery_cell\n  at_limit: stop\n"),
+        ("studies:\n", "  air: {type: heat_transfer, initial: {temperature: 300 K}}\nstudies:\n"),
+        (step, f"{first}, {second}"),
+    )
+    found = {tuple(p.location): p.message for p in _validate(tmp_path, text).problems}
+    assert "needs the last step of the study" in found["co_simulation", "at_limit"]
+
+
 def test_an_implicit_exchange(cell_model: Build, tmp_path: Path) -> None:
     block = "  type: battery_cell\n"
     text = cell_model((block, block + "  exchange: implicit\n"))

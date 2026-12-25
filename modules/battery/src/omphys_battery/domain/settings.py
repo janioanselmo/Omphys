@@ -73,10 +73,14 @@ class BatterySettings:
         One per interface.
     exchange : Exchange, optional
         Explicit by default.
+    stop_at_limit : bool, optional
+        End the step, as a finished run, when a cell reaches a limit; otherwise that is an
+        error.
     """
 
     cells: tuple[CellSettings, ...]
     exchange: Exchange = Exchange()
+    stop_at_limit: bool = False
 
 
 def _quantity(value: object, unit: str, name: str, *, difference: bool = False) -> Quantity:
@@ -200,14 +204,19 @@ def read_settings(raw: object) -> BatterySettings:
     """
     assert isinstance(raw, Mapping)  # the core has read the block
     for key in raw:
-        if key not in ("interfaces", "exchange"):
+        if key not in ("interfaces", "exchange", "at_limit"):
             msg = (
-                f"unknown key {key!r}; a {KIND} takes 'exchange', and each cell is described in "
-                "its interface"
+                f"unknown key {key!r}; a {KIND} takes 'exchange' and 'at_limit', and each cell is "
+                "described in its interface"
             )
             raise SettingsError(msg, (str(key),))
+    at_limit = raw.get("at_limit", "error")
+    if at_limit not in ("error", "stop"):
+        msg = f"at_limit: expected error or stop, got {at_limit!r}"
+        raise SettingsError(msg, ("at_limit",))
     cells = tuple(_cell(name, block) for name, block in raw["interfaces"].items())
-    return BatterySettings(cells, _exchange(raw.get("exchange", "explicit")))
+    exchange = _exchange(raw.get("exchange", "explicit"))
+    return BatterySettings(cells, exchange, at_limit == "stop")
 
 
 def _cell(name: str, block: Mapping[str, Any]) -> CellSettings:

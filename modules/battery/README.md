@@ -25,6 +25,7 @@ co_simulation:
   type: battery_cell
   study: discharge
   exchange: implicit            # optional; explicit is the default
+  at_limit: stop                # optional: a voltage limit ends the run normally, not in error
   interfaces:                   # one or more cells
     cell:
       regions: jelly_roll

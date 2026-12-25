@@ -27,7 +27,8 @@ def cell_findings(model: SimulationModel) -> Iterable[Finding]:
             "2d_axisymmetric or 3d, with the whole cell in the model"
         )
         yield Finding(msg, ("interfaces", str(setup.interfaces[0].name)))
-    step = next(s for s in model.studies if s.name == setup.study).steps[setup.step - 1]
+    steps = next(s for s in model.studies if s.name == setup.study).steps
+    step = steps[setup.step - 1]
     assert isinstance(step, Transient)  # the core refuses any other
     if step.scheme is not TimeScheme.BACKWARD_EULER:
         msg = (
@@ -35,6 +36,12 @@ def cell_findings(model: SimulationModel) -> Iterable[Finding]:
             "heat of two time windows"
         )
         yield Finding(msg, ("study",))
+    if setup.settings.stop_at_limit and setup.step < len(steps):
+        msg = (
+            f"at_limit: stop needs the last step of the study; {setup.study} has {len(steps)}, "
+            "and the ones after would start at an instant not known before"
+        )
+        yield Finding(msg, ("at_limit",))
     if len(setup.physics) > 1:
         msg = (
             "the cells of a model heat one physics; these heat "

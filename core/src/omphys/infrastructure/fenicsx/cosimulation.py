@@ -62,7 +62,8 @@ class WindowOutcome(Enum):
         Restore the start of the window and solve it again (only at its end, and
         only from an implicit participant).
     FINISHED
-        The window is accepted and it was the last one.
+        The window is accepted and it was the last one: it ends with the span, or at the
+        participant's :attr:`~StoppingParticipant.stop`.
     """
 
     ACCEPT = "accept"
@@ -152,6 +153,27 @@ class TimeWindowParticipant(Protocol):
         those of the run.
         """
         ...
+
+
+class StoppingParticipant(TimeWindowParticipant, Protocol):
+    """A participant that may end the step before the end of its span (ADR 0065).
+
+    A participant without :attr:`may_stop` is held to the end of the span.
+
+    Attributes
+    ----------
+    may_stop : bool
+        Whether it may; read after :meth:`start`. The length of a window is then asked again
+        when the window is repeated.
+    stop : float or None
+        Instant (s) at which the step ends, or ``None`` while there is none. Read after
+        :meth:`start` and after every :meth:`max_step` at the start of a window: either that
+        window ends there, and is answered with :attr:`WindowOutcome.FINISHED`, or it is the
+        start of the window itself, and the step ends with what was already accepted.
+    """
+
+    may_stop: bool
+    stop: float | None
 
 
 def load_participant(
@@ -439,8 +461,12 @@ class WindowMarch:
         self._outputs = 0
         self._taken = 0
         self._begun = False
-        self._finished = False
         self._controller: StepController | None = None
+        self._written: float | None = None  # last instant given to ``write``
+        self.finished = False
+        """Whether the step has ended; the march goes no further."""
+        self.end = 0.0
+        """Instant (s) of the last accepted step."""
 
     # ------------------------------------------------------------ set-up
 
@@ -455,7 +481,11 @@ class WindowMarch:
         label = str(self._context.setup.label)
         for external in self._external:  # both levels read the values of t0 until a step
             external.between(t0 - 1.0, t0)
-        self._length = float(self.participant.start({label: self._context}, {label: state}, t0))
+        self._length: float | None = float(
+            self.participant.start({label: self._context}, {label: state}, t0)
+        )
+        self._may_stop = bool(getattr(self.participant, "may_stop", False))
+        self.end = t0
         if self.participant.implicit:
             for variable in self._variables:
                 if not hasattr(variable, "snapshot") or not hasattr(variable, "restore"):
@@ -548,8 +578,10 @@ class WindowMarch:
         two backward Euler halves (Crank-Nicolson). ``theta`` is ``None`` with inertia.
         """
         now = self._times[0]
-        while now < self._times[-1]:
+        while not self.finished:
             new = self.bound(now)
+            if new is None:
+                break
             dt = new - now
             if self._taken < startup:
                 stepper.advance(now + dt / 2, dt / 2, 1.0)
@@ -558,14 +590,17 @@ class WindowMarch:
                 stepper.advance(new, dt, theta)
             now = self.accept(new, dt)
 
-    def bound(self, now: float) -> float:
-        """Return the instant (s) the next step from ``now`` may not pass.
+    def bound(self, now: float) -> float | None:
+        """Return the instant (s) the next step from ``now`` may not pass; ``None`` for no step.
 
         The next output or event instant, the end of the window, or the longest step
-        the participant allows. At the start of a window the checkpoint is taken.
+        the participant allows. At the start of a window the checkpoint is taken. If the
+        participant stops right there, the step has ended and there is no next one.
         """
         if not self._begun:
             self._begin(now)
+            if self.finished:
+                return None
             longest = self._end
         else:
             longest = min(self._end, self._snap(now + float(self.participant.max_step(now))))
@@ -595,10 +630,11 @@ class WindowMarch:
         if self._observe is not None:
             self._observe(new, self._state)
         self._pending.append(_Pending(new, dt, self._taken, self._capture() if implicit else None))
-        self._finished = outcome is WindowOutcome.FINISHED
-        if self._finished != (new >= self._times[-1]):
+        self.end = new
+        self.finished = outcome is WindowOutcome.FINISHED
+        if self.finished != (new >= self._times[-1] or (at_end and self._stop() is not None)):
             msg = (
-                f"the co-simulation {'ended' if self._finished else 'goes on'} at t = {new:g} s, "
+                f"the co-simulation {'ended' if self.finished else 'goes on'} at t = {new:g} s, "
                 f"but the span of the step ends at {self._times[-1]:g} s; give both the same end"
             )
             raise SimulationError(msg)
@@ -612,7 +648,15 @@ class WindowMarch:
 
     def _begin(self, now: float) -> None:
         """Start a window at ``now``: its end and, if it may be repeated, the checkpoint."""
-        length = float(self.participant.max_step(now)) if self._windows else self._length
+        length, self._length = self._length, None  # that of the first window came from start
+        if length is None:
+            length = float(self.participant.max_step(now))
+        stop = self._stop()
+        if stop is not None and stop - now <= self._tolerance:
+            self.finished = True
+            if self._write is not None and self._written != now:  # not an instant of output_every
+                self._write(now, self._state)
+            return
         end = self._snap(now + length)
         if not end > now or end > self._times[-1]:
             msg = (
@@ -658,7 +702,26 @@ class WindowMarch:
             assert self._controller is not None
             self._controller.step = adaptive[0]
             self._controller.statistics = dataclasses.replace(adaptive[1])
+        if self._may_stop:  # the window may have another length now
+            self._begun = False
         return self._start
+
+    def _stop(self) -> float | None:
+        """Return the instant (s) at which the participant ends the step early, if any."""
+        if not self._may_stop:
+            return None
+        stop: float | None = self.participant.stop  # type: ignore[attr-defined]
+        return stop
+
+    def may_end_at(self, instant: float) -> bool:
+        """Whether an instant just solved may be the last one, before the end of the span.
+
+        Any instant of the span, since the participant may stop when it is asked for the next
+        window, and the end of a window it has cut.
+        """
+        if not self._may_stop:
+            return False
+        return instant in self._times or (self._stop() is not None and instant == self._end)
 
     def _release(self) -> None:
         """Give the accepted steps to the outputs, in order."""
@@ -675,9 +738,12 @@ class WindowMarch:
                 progress.time_step(self._outputs, last, record.time, record.dt, self._times[-1])
             if self._watch is not None:
                 self._watch(record.time, self._state)
-            due = self._outputs % self._every == 0 or self._outputs == last
-            if self._write is not None and output and due:
+            due = output and (self._outputs % self._every == 0 or self._outputs == last)
+            if self.finished and record is self._pending[-1]:  # an early stop is written too
+                due = True
+            if self._write is not None and due:
                 self._write(record.time, self._state)
+                self._written = record.time
             if record.saved is not None and record.saved is not final:
                 self._put_back(final)
         self._pending.clear()
@@ -728,6 +794,7 @@ class WindowMarch:
     def report(self) -> dict[str, Any]:
         """Return the manifest entry: windows, coupling iterations and the participant's own."""
         solves = sum(self._windows)
+        early = self.finished and self.end < self._times[-1]
         return {
             "implicit": self.participant.implicit,
             "windows": len(self._windows),
@@ -735,6 +802,7 @@ class WindowMarch:
             "iterations_mean": round(solves / len(self._windows), 3) if self._windows else 0.0,
             "iterations_max": max(self._windows, default=0),
             **self._repeated,
+            **({"stopped_at_s": self.end} if early else {}),
             **self.participant.report(),
         }
 

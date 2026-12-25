@@ -360,6 +360,44 @@ def test_the_run_ends_at_the_voltage_limit_with_its_results(
     assert result.table["voltage [V]"][-1] > 2.5
 
 
+def test_a_discharge_to_the_limit_is_a_finished_run(
+    cell_model: Callable[..., str], run_cell: Callable[..., Any]
+) -> None:
+    """At a temperature that does not move, the instant of the cut is that of the library."""
+    from mpi4py import MPI
+
+    text = cell_model(
+        ("initial_soc: 0.9", "initial_soc: 0.1"),
+        ("end: 100 s, step: 20 s", "end: 3000 s, step: 100 s"),
+        ("1000 J/(kg*K)", "1e9 J/(kg*K)"),
+        ("  type: battery_cell\n", "  type: battery_cell\n  at_limit: stop\n"),
+    )
+    result = run_cell(text)
+
+    def alone() -> float:
+        pybamm = load_pybamm()
+        model = pybamm.lithium_ion.SPMe()
+        values = pybamm.ParameterValues("Chen2020")
+        values["Ambient temperature [K]"] = values["Initial temperature [K]"] = T_AIR
+        values.set_initial_state(0.1, param=model.param, options=model.options)
+        solver = pybamm.IDAKLUSolver(rtol=1e-9, atol=1e-9)
+        solution = pybamm.Simulation(model, parameter_values=values, solver=solver).solve(
+            [0, 3000]
+        )
+        assert "Minimum voltage" in solution.termination
+        return float(solution.t[-1])
+
+    comm = MPI.COMM_WORLD
+    expected = comm.bcast(alone() if comm.rank == 0 else None, root=0)
+    stopped = result.exchange["stopped"]
+    print(f"cut at {stopped['time_s']} s, alone at {expected} s; {stopped['voltage_V']} V")
+    assert (stopped["cell"], stopped["limit"]) == ("cell", "minimum voltage")
+    assert stopped["time_s"] == pytest.approx(expected, abs=1e-2)
+    assert stopped["voltage_V"] == pytest.approx(2.5, abs=1e-4)
+    assert result.table["time [s]"][-1] == stopped["time_s"]
+    assert result.report.result.fields[0].time == stopped["time_s"]
+
+
 GUARD = """\
 import socket, sys
 
