@@ -1,0 +1,89 @@
+# A reversible exothermic reaction in a porous slab, E <=> P: E diffuses in from the surface, P
+# diffuses out and the heat is conducted to the surface. The reaction comes from mechanism.yml;
+# running this model needs neither Cantera nor the module omphys-chemistry.
+# Run it with:  omphys run examples/multiphysics/exothermic_slab/model.yaml
+# What to expect is in README.md: 511.82 K at the centre.
+schema_version: 1
+name: exothermic_slab
+description: Porous slab 2 mm deep with a reversible exothermic reaction written from a mechanism.
+
+geometry:
+  space: 1d
+  regions: [slab]
+  # surface: the face exposed to the gas; centre: the plane of symmetry (no condition).
+  boundaries: [surface, centre]
+  source:
+    primitive: interval
+    size: [2 mm]
+    sides: {surface: xmin, centre: xmax}
+
+mesh:
+  max_size: 0.05 mm
+
+materials:
+  catalyst:
+    regions: slab
+    properties:
+      diffusivity: 1e-6 m^2/s              # of E in the pores; P gives its own below
+      thermal_conductivity: 0.3 W/(m*K)
+
+# ------------------------------------------------ the fragment, with what it asks to complete
+# Reactions of mechanism.yml, phase pores, as sources of a model (Omphys ADR 0064).
+# Written by: python -m omphys_chemistry mechanism.yml --phase pores --species E --species P --heat
+# SHA-256 of mechanism.yml: c9ceadc0531536f36714ad2d8a7dabc6a756c19f004e91f5d1722a88ea4f9041
+# Read with Cantera 3.2.0; a run of the model does not need it.
+#
+# Reactions (k = A T^b exp(-E/RT), T in K; A in SI with mol, m^3 and s). In each expression below,
+# one line is one reaction, in this order; a species has only the lines of the reactions that
+# change it.
+# R1: E <=> P   A = 2e+06, b = 0, E = 60000 J/mol
+#
+# The mechanism gives no temperature range for its thermodynamic data.
+# Reverse rates come from the equilibrium constant of ideal gases at the standard pressure of
+# 101325 Pa.
+# The heat of reaction goes into the density and heat capacity of the material: right for species
+# diluted in a carrier or a solid, not for a gas whose composition changes much.
+physics:
+  c_e:  # E
+    type: species_transport
+    field: c_e
+    discretization: {degree: 2, quadrature_degree: 6}
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 100 mol/m^3}
+    sources:
+      - type: species_source
+        production_rate:
+          expression: >-
+            - (2000000[1/s]*exp(-60000[J/mol]/(8.31446261815324[J/(mol*K)]*if(temperature >= 100[K], temperature, 100[K])))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3]) - if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3])*exp(-7216.34130256356/(if(temperature >= 100[K], temperature, 100[K])/1[K]) + 13.2299590546999)))
+  c_p:  # P
+    type: species_transport
+    field: c_p
+    discretization: {degree: 2, quadrature_degree: 6}
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 0 mol/m^3}   # swept away
+    sources:
+      - type: species_source
+        production_rate:
+          expression: >-
+            + (2000000[1/s]*exp(-60000[J/mol]/(8.31446261815324[J/(mol*K)]*if(temperature >= 100[K], temperature, 100[K])))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3]) - if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3])*exp(-7216.34130256356/(if(temperature >= 100[K], temperature, 100[K])/1[K]) + 13.2299590546999)))
+      - {type: diffusion, diffusivity: 8e-7 m^2/s}   # P is slower than E
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2, quadrature_degree: 6}
+    boundary_conditions:
+      - {type: temperature, boundaries: surface, temperature: 500 K}
+    initial: {temperature: 500 K}   # where Newton's method starts
+    sources:
+      - type: heat_source
+        power_density:
+          expression: >-
+            - 8.31446261815324[J/mol]*(-7216.34130256356)*(2000000[1/s]*exp(-60000[J/mol]/(8.31446261815324[J/(mol*K)]*if(temperature >= 100[K], temperature, 100[K])))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3]) - if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3])*exp(-7216.34130256356/(if(temperature >= 100[K], temperature, 100[K])/1[K]) + 13.2299590546999)))
+
+studies:
+  steady:
+    coupling_strategy: monolithic   # three fields that read each other: one Newton's method
+    steps:
+      - type: stationary
+
+probes:
+  across: {line: {from: [0 mm], to: [2 mm], points: 5}}

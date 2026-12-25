@@ -16,6 +16,10 @@ positive concentration. The equilibrium constant is
 the standard pressure :math:`p^\circ`. The heat is written as
 :math:`q = -\sum_j \Delta h_j(T) \, r_j`, the same sum with each reaction once.
 
+A temperature that is a field enters as :math:`\max(T, 100\ \mathrm{K})`. Below that no rate means
+anything, and the solver does go there: it measures each equation against its value for fields
+that are zero everywhere, which must be finite (see :data:`COLDEST`).
+
 The polynomials of the species of a reaction are added up, coefficient by coefficient, into one
 polynomial per pair of temperature intervals. The result is a plain :class:`Expression`, with
 units, which the engine differentiates exactly.
@@ -40,6 +44,15 @@ from omphys_chemistry.domain.mechanism import (
 
 RESERVED = frozenset({*COORDINATES, TIME, TABLE_TIME, *CONSTANTS, *FUNCTIONS, *KEYWORDS})
 """Names with a meaning of their own in an expression."""
+
+COLDEST = 100.0
+"""Temperature below which the rates stay at their value there, K.
+
+At 0 K the exponentials overflow or divide by zero. The solver would then have no scale for the
+residuals but their value at the start of each step, which vanishes as the model comes to rest:
+near the steady state no step would converge. At 100 K an exponential of a Gibbs energy of
+reaction up to 580 kJ/mol is still finite in double precision.
+"""
 
 _FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _R = f"{GAS_CONSTANT!r}[J/(mol*K)]"
@@ -100,9 +113,10 @@ class Variables:
 
     @property
     def kelvin(self) -> str:
-        """Text of the temperature."""
+        """Text of the temperature, not below :data:`COLDEST` if it is a field."""
         if isinstance(self.temperature, str):
-            return self.temperature
+            floor = f"{_number(COLDEST)}[K]"
+            return f"if({self.temperature} >= {floor}, {self.temperature}, {floor})"
         return f"{_number(self.temperature)}[K]"
 
     @property
@@ -178,7 +192,9 @@ def _net_polynomial(
         if middle is None or low == high:
             text = low
         elif isinstance(variables.temperature, str):
-            text = f"if({variables.kelvin} <= {_number(middle)}[K], {low or '0'}, {high or '0'})"
+            text = (
+                f"if({variables.temperature} <= {_number(middle)}[K], {low or '0'}, {high or '0'})"
+            )
         else:
             text = low if variables.temperature <= middle else high
         if text:

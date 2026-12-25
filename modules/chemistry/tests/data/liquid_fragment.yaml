@@ -1,0 +1,47 @@
+# Reactions of liquid.yaml, phase solution, as sources of a model (Omphys ADR 0064).
+# Written by: python -m omphys_chemistry liquid.yaml --phase solution --species E --species P
+#   --species Q --temperature '350 K'
+# SHA-256 of liquid.yaml: 2362cf6dadf8fcc5c26068b21273d322dc3cd75083fc57ef7cb95ea4d84dc12c
+# Read with Cantera 3.2.0; a run of the model does not need it.
+#
+# Reactions (k = A T^b exp(-E/RT), T in K; A in SI with mol, m^3 and s). In each expression below,
+# one line is one reaction, in this order; a species has only the lines of the reactions that
+# change it.
+# R1: E <=> P   A = 1e+08, b = 0, E = 60000 J/mol
+# R2: E + P <=> Q   A = 0.0001, b = 1.2, E = 15000 J/mol
+# R3: 2 P => Q   A = 0.0003, b = 0, E = -2000 J/mol
+#
+# The mechanism gives no temperature range for its thermodynamic data.
+# Reverse rates come from the equilibrium constant of ideal gases at the standard pressure of
+# 101325 Pa.
+# To complete in the model: diffusivities, boundary conditions, initial values and, if not every
+# region reacts, the regions of each source.
+physics:
+  c_e:  # E
+    type: species_transport
+    field: c_e
+    sources:
+      - type: species_source
+        production_rate:
+          expression: >-
+            - (100000000[1/s]*exp(-60000[J/mol]/(8.31446261815324[J/(mol*K)]*350[K]))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3]) - if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3])*exp(0.601361775213629*(1 - log((350[K]/1[K]))) + -3787.46666456172/(350[K]/1[K]) + 13.0481052787441)))
+            - (0.0001[m^3/(mol*s)]*(350[K]/1[K])^(1.2)*exp(-15000[J/mol]/(8.31446261815324[J/(mol*K)]*350[K]))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3])*if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3]) - if(c_q >= 0[mol/m^3], c_q, 0[mol/m^3])*exp(-5.41225597692267*(1 - log((350[K]/1[K]))) + -4399.95363261681/(350[K]/1[K]) + -16.4041692728068)*(8.31446261815324[J/(mol*K)]*350[K]/101325[Pa])^(-1)))
+  c_p:  # P
+    type: species_transport
+    field: c_p
+    sources:
+      - type: species_source
+        production_rate:
+          expression: >-
+            + (100000000[1/s]*exp(-60000[J/mol]/(8.31446261815324[J/(mol*K)]*350[K]))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3]) - if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3])*exp(0.601361775213629*(1 - log((350[K]/1[K]))) + -3787.46666456172/(350[K]/1[K]) + 13.0481052787441)))
+            - (0.0001[m^3/(mol*s)]*(350[K]/1[K])^(1.2)*exp(-15000[J/mol]/(8.31446261815324[J/(mol*K)]*350[K]))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3])*if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3]) - if(c_q >= 0[mol/m^3], c_q, 0[mol/m^3])*exp(-5.41225597692267*(1 - log((350[K]/1[K]))) + -4399.95363261681/(350[K]/1[K]) + -16.4041692728068)*(8.31446261815324[J/(mol*K)]*350[K]/101325[Pa])^(-1)))
+            - 2*(0.0003[m^3/(mol*s)]*exp(2000[J/mol]/(8.31446261815324[J/(mol*K)]*350[K]))*if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3])^2)
+  c_q:  # Q
+    type: species_transport
+    field: c_q
+    sources:
+      - type: species_source
+        production_rate:
+          expression: >-
+            + (0.0001[m^3/(mol*s)]*(350[K]/1[K])^(1.2)*exp(-15000[J/mol]/(8.31446261815324[J/(mol*K)]*350[K]))*(if(c_e >= 0[mol/m^3], c_e, 0[mol/m^3])*if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3]) - if(c_q >= 0[mol/m^3], c_q, 0[mol/m^3])*exp(-5.41225597692267*(1 - log((350[K]/1[K]))) + -4399.95363261681/(350[K]/1[K]) + -16.4041692728068)*(8.31446261815324[J/(mol*K)]*350[K]/101325[Pa])^(-1)))
+            + (0.0003[m^3/(mol*s)]*exp(2000[J/mol]/(8.31446261815324[J/(mol*K)]*350[K]))*if(c_p >= 0[mol/m^3], c_p, 0[mol/m^3])^2)
