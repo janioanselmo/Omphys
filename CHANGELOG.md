@@ -11,17 +11,20 @@ All notable changes to this project are documented here. The format follows
 - The geometry preview (`api.preview`) lists the sides of shapes that hold each face (`GeometryPreview.faces`, `FaceSides`): every outer face, named by a boundary or not, the faces between two regions, and the aligned sides that a union merged (ADR 0066, stage 1). The schema of a shape says which primitives take each field (`x-omphys-primitives`).
 - GUI: build the geometry from shapes (ADR 0066, stage 1): add, edit, rename and remove shapes, combine them by union, difference and intersection, and name a boundary by clicking its faces. Everything is written in the model file, one step to undo each. Rename and combine reach every name in the model, the `bodies` of a physics included.
 - Geometry from shapes: a shape takes `rotate` (angle, center and, in 3D, axis), `mirror` (normal, point), `move` and `repeat` (count and step, or count and angle around an axis; a list of two makes a grid), applied in this order. The sides go with the shape: `plate.xmax` of a turned plate is the side that was at the highest x. `hole.outer` of a repeated shape is that side of every copy, and `hole[2].outer` of one. Angles carry their unit. A transformation that takes a 2d_axisymmetric section across the axis is refused at its key (ADR 0066, stage 2).
+- GUI: a shape can be rotated, mirrored, moved and repeated (along a line, around an axis or in a grid) in its form; a click on a copy names its own side (`hole[2].outer`), and a shape can be hidden in the 3D view (ADR 0066, stage 2, #436).
 - `omphys validate` warns when a temperature or concentration has too high a degree for the flow that carries it (degree 2 on a P2-P1 flow), saying what is then only approximate and which degrees make it exact; so far only a note of the run (ADR 0063).
 - For module authors: `SourceType.carrier` (`CarryingVelocity`) declares the velocity by which a source carries the field of its physics.
 - Co-simulation through regions (ADR 0065, PR 1): an interface of `co_simulation` may name `regions` instead of `boundaries`, for a program without space that exchanges one number per quantity. What it reads is the same in all its regions, and the sources of its physics there read it by name. Allowed on `2d_axisymmetric` models, which are still refused for interfaces of boundaries. For module authors: `ExternalScalar` and `RegionExchange` (volume of the regions in the mesh, mean of a field, uniform density of a total, a call on process 0). The type `precice` refuses `regions`. No type that uses them is shipped yet.
 
 ### Changed
 
+- GUI: renaming or removing a shape also reaches the names of its copies in the boundaries (#436).
 - A shape of `geometry.source.shapes` that no region uses is a warning, no longer an error. The run goes on without it, and the preview and the GUI show it apart (`GeometryPreview.unused`).
 - `omphys validate` refuses, at the step, a physics with several fields (`laminar_flow`) coupled to others: a transient step with the flow and its readers, a flow that depends on what it carries, or one that reads a field solved on another part of the regions. So far only the run refused them.
 
 ### Fixed
 
+- GUI: a list with a single name (`boundaries: [a]`) is no longer rewritten as `a` when its field only loses the focus (#436).
 - A parameter that is an angle is written into the model with its unit (`rad`); it lost it, so a key that asks for an angle with its unit could not take a parameter.
 - A state variable with `unit: ""` broke the validation with a traceback; it is now dimensionless, like `unit: "1"`.
 

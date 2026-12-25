@@ -292,3 +292,8 @@ Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":
 Jânio, 2026-12-24: "aceito as três escolhas das transformações de formas": the order is always
 rotate, mirror, move, repeat; `mirror` replaces the shape, without a copy; there is no scaling.
 The other choices listed above under stage 2 were not put to the author one by one.
+
+### Answers of the author on the interface of stage 2 (2026-12-25)
+
+Jânio, 2026-12-25: "aceito as cinco escolhas da etapa 2 da GUI": the five choices of the note of
+2026-12-25 above stay as made.
