@@ -94,10 +94,10 @@ The species and the temperature read each other, so they are one coupled group
 | Fast reactions, or near equilibrium | yes, with `scheme: backward_euler` | may need many iterations or fail |
 | Many species | the first run compiles up to one form per pair of species | the first run compiles two forms per species |
 
-Up to about 10 species that react with each other `monolithic` is comfortable; with 20 its first run
-took 8 minutes, most of it compiling. The first run of a model compiles its forms, about 1 s each. Later runs
-reuse them, also with another mesh or step, but not with another rate constant. To try a large mechanism, start with a
-coarse mesh. The measurements are in
+Up to about 10 species that react with each other `monolithic` is comfortable. With 20 its first run
+took 8 minutes, most of it compiling the forms; with 30 it had not finished in 50, so use
+`segregated` there. Later runs reuse the compiled forms, also with another mesh or step, but not with
+another rate constant. The measurements are in
 [Reaction kinetics](../theory/reaction-kinetics.md#solution).
 
 For kinetics that start fast and end slow use the adaptive step. A product that starts from zero has
