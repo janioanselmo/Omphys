@@ -89,7 +89,7 @@ README say that they are previews, not the version number. A PEP 440 pre-release
 package alone (`1.1.0a1`) would need a tag of its own and a release series of its own, which
 `release.py` does not have (one tag, one `X.Y.Z`).
 
-`omphys-cosim` and `omphys-chemistry` stay out: marked `Private :: Do Not Upload` and not in
+`omphys-cosim`, `omphys-chemistry` and `omphys-battery` stay out: marked `Private :: Do Not Upload` and not in
 `PACKAGES`, they are not built, bumped or uploaded, and need no publisher until they join.
 
 ## One-time setup (before the first release)
