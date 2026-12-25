@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys_gui.model import builder
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
 from omphys_gui.model.geometry import (
@@ -57,6 +58,7 @@ from omphys_gui.model.geometry import (
     primitives_for,
     propose,
     set_source,
+    source_kind,
     unused_name,
 )
 from omphys_gui.model.graphics import GraphicsCheck
@@ -73,6 +75,7 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
+from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
@@ -210,6 +213,13 @@ class MainWindow(QMainWindow):
         self.tree.selectionModel().currentChanged.connect(self._tree_current_changed)
 
         self.settings = SettingsPanel(self)
+        self.builder = BuilderPanel(self)
+        self.builder.add_requested.connect(self.add_shape)
+        self.builder.combine_requested.connect(self.combine_shapes)
+        self.builder.rename_requested.connect(self.rename_in_geometry)
+        self.builder.remove_requested.connect(self.remove_from_geometry)
+        self.builder.entry_selected.connect(self.select_path)
+        self.settings.add_builder(self.builder)
         self.yaml_editor = QPlainTextEdit(self)
         self.yaml_editor.setFont(monospace())
         self.yaml_editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -398,6 +408,7 @@ class MainWindow(QMainWindow):
         self._apply_marks()
         if self.form is not None:
             self.form.mark(findings)
+        self._show_builder()
 
     def _show_sweep_size(self) -> None:
         """Tell the sweep's editor what the latest check found: its size and values."""
@@ -662,13 +673,40 @@ class MainWindow(QMainWindow):
             form = FormWidget(
                 spec,
                 lambda path: self._document.value(path),
-                lambda picks: known_names(self._document.data, picks),
+                self._names_to_pick,
             )
             form.edited.connect(self._form_edited)
             form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
         self._show_sweep_size()
+        self._show_builder()
         self._highlight_form_names()
+
+    def _names_to_pick(self, picks: str) -> tuple[str, ...]:
+        """Return the names a field offers: the model's, or the sides the preview found."""
+        if picks != "sides":
+            return known_names(self._document.data, picks)
+        preview = self._last_preview.preview if self._last_preview is not None else None
+        return preview.sides() if preview is not None else ()
+
+    def _show_builder(self) -> None:
+        """Show the shapes of the geometry above its form, where it is made of them."""
+        path = self._selected or ()
+        on = (
+            path[:1] == ("geometry",)
+            and self._document.data is not None
+            and builder.builds(self._document)
+        )
+        self.builder.setVisible(on)
+        if not on:
+            return
+        self.builder.show_primitives(primitives_for(self._document.value(("geometry", "space"))))
+        geometry = find(self._nodes, ("geometry",))
+        self.builder.show_geometry(
+            geometry.children if geometry is not None else (), self._findings
+        )
+        if path not in self.builder.selection:
+            self.builder.select([path])
 
     def _form_edited(self, path: KeyPath, value: Any) -> None:
         if self._index is None:
@@ -684,6 +722,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._schedule_validation()
         self._maybe_preview()
+        self._show_builder()
         self._highlight_form_names()
         if reshaped:
             QTimer.singleShot(0, lambda: self._show_selected(force=True))
@@ -813,6 +852,11 @@ class MainWindow(QMainWindow):
             action = QAction(f"{name} ({', '.join(spaces)})", self)
             action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
             primitive_menu.addAction(action)
+        shape_menu = geometry_menu.addMenu(self.tr("&Add shape"))
+        for name, (spaces, _) in PRIMITIVES.items():
+            action = QAction(f"{name} ({', '.join(spaces)})", self)
+            action.triggered.connect(lambda _checked=False, name=name: self.add_shape(name))
+            shape_menu.addAction(action)
         self.interfaces_action = QAction(self.tr("&Name interfaces..."), self)
         self.interfaces_action.triggered.connect(lambda _checked=False: self.name_interfaces())
         geometry_menu.addAction(self.interfaces_action)
@@ -904,8 +948,8 @@ class MainWindow(QMainWindow):
             self.view.clear()
             self.view.show_message(
                 self.tr(
-                    "The model has no geometry source: import a file or choose a primitive "
-                    "(Geometry menu)."
+                    "The model has no geometry source: import a file, choose a primitive or "
+                    "add a shape (Geometry menu)."
                 )
             )
             return
@@ -959,6 +1003,91 @@ class MainWindow(QMainWindow):
         self.select_path(("geometry", "source"))
         return True
 
+    def add_shape(self, primitive: str) -> bool:
+        """Add a shape to the geometry, with a starting size to edit (ADR 0066)."""
+        return self._build(
+            lambda: (*builder.SHAPES, builder.add_shape(self._document, primitive)),
+            self.tr("New shape: {0}").format(primitive),
+        )
+
+    def combine_shapes(self, operation: str, selection: Sequence[KeyPath]) -> bool:
+        """Combine shapes and regions into a region, asking its name."""
+        index = self._index
+        if index is None:
+            self.report_error(self.tr("The modules are still being read: try again soon."))
+            return False
+        default = builder.default_region(self._document, operation, selection)
+        name = self.ask_region_name(default, operation)
+        if not name:
+            return False
+
+        def combine() -> KeyPath:
+            builder.combine(self._document, index, operation, selection, name)
+            return (*builder.REGIONS, name)
+
+        return self._build(combine, self.tr("Region {0}: {1}").format(name, operation))
+
+    def rename_in_geometry(self, path: KeyPath) -> bool:
+        """Rename a shape, a region or a boundary, with its references, asking the new name."""
+        index = self._index
+        if index is None:
+            self.report_error(self.tr("The modules are still being read: try again soon."))
+            return False
+        name = self.ask_new_name(str(path[-1]))
+        if not name:
+            return False
+
+        def rename() -> KeyPath:
+            builder.rename(self._document, index, path, name)
+            return (*path[:-1], name)
+
+        return self._build(rename, self.tr("Renamed {0} to {1}").format(path[-1], name))
+
+    def remove_from_geometry(self, paths: Sequence[KeyPath]) -> bool:
+        """Remove shapes, regions and boundaries of the geometry."""
+        gone: list[str] = []
+
+        def remove() -> KeyPath:
+            for path in paths:
+                if self._document.value(path) is not None:  # else it went with another
+                    gone.extend(builder.remove(self._document, path))
+            return paths[0][:-1]
+
+        names = ", ".join(str(path[-1]) for path in paths)
+        done = self._build(remove, self.tr("Removed {0}").format(names))
+        if gone:
+            self.log.write(self.tr("Removed with it: {0}").format(", ".join(gone)))
+        return done
+
+    def _build(self, edit: Callable[[], KeyPath], message: str) -> bool:
+        """Make an edit of the geometry, one step to undo, and go to what it gives."""
+        self._flush_text()
+        before = self._document.text
+        try:
+            path = edit()
+        except DocumentError as error:
+            self._document.set_text(before)  # no half-made edit
+            self.report_error(str(error))
+            return False
+        self.log.write(message)
+        self._document_changed()
+        self.select_path(path)
+        return True
+
+    def ask_region_name(self, default: str, operation: str) -> str | None:
+        """Ask the name of the region an operation gives (a dialog; tests replace it)."""
+        name, ok = QInputDialog.getText(
+            self, operation.capitalize(), self.tr("Name of the region:"), text=default
+        )
+        return name.strip() or None if ok else None
+
+    def ask_new_name(self, old: str) -> str | None:
+        """Ask another name (a dialog; tests replace it)."""
+        name, ok = QInputDialog.getText(
+            self, self.tr("Rename"), self.tr("New name of {0}:").format(old), text=old
+        )
+        return name.strip() or None if ok else None
+
     def ask_geometry_path(self) -> Path | None:
         """Ask for a geometry file (a dialog; tests replace it)."""
         name, _ = QFileDialog.getOpenFileName(
@@ -970,7 +1099,23 @@ class MainWindow(QMainWindow):
         return Path(name) if name else None
 
     def ask_boundary_name(self, default: str, proposal: Proposal) -> str | None:
-        """Ask the name of a new boundary for an unnamed face (a dialog; tests replace it)."""
+        """Ask the name of a new boundary for an unnamed face (a dialog; tests replace it).
+
+        In a geometry built from shapes, the boundaries there are can be chosen too.
+        """
+        existing = declared(self._document, "boundaries")
+        if existing and source_kind(self._document.value(("geometry", "source"))) == "shapes":
+            name, ok = QInputDialog.getItem(
+                self,
+                self.tr("Name the face"),
+                self.tr("{0}.\nA new boundary, or one to add the face to:").format(
+                    proposal.message
+                ),
+                [default, *existing],
+                0,
+                True,
+            )
+            return name.strip() or None if ok else None
         name, ok = QInputDialog.getText(
             self,
             self.tr("New boundary"),
@@ -1119,7 +1264,7 @@ class MainWindow(QMainWindow):
         return [
             editor
             for editor in form.editors.values()
-            if isinstance(editor, NamesEditor) and editor.spec.picks in PICK_KINDS
+            if isinstance(editor, NamesEditor) and editor.spec.picks in (*PICK_KINDS, "sides")
         ]
 
     def _pick_target(self, pick: Pick) -> NamesEditor | None:
@@ -1128,7 +1273,7 @@ class MainWindow(QMainWindow):
         for editor in editors:
             if focus is not None and (editor is focus or editor.isAncestorOf(focus)):
                 return editor
-        order = ("boundaries", "interfaces", "regions") if pick.facet else ("regions",)
+        order = ("sides", "boundaries", "interfaces", "regions") if pick.facet else ("regions",)
         for kind in order:
             for editor in editors:
                 if editor.spec.picks == kind:
@@ -1145,20 +1290,69 @@ class MainWindow(QMainWindow):
         editor = self._pick_target(pick)
         if editor is None:
             self.log.write(self.tr("Picked {0}").format(pick.text))
+            if self.builder.isVisibleTo(self.settings) and pick.facet and not pick.boundary:
+                self._name_new_boundary(pick)
             return
         kind = editor.spec.picks
+        if kind == "sides":
+            self._pick_sides(editor, pick)
+            return
         name = pick.name_for(kind)
         if not name and kind == "boundaries" and pick.facet and not pick.interface:
             name = self._name_new_boundary(pick) or ""
             editor = self._pick_target(pick) if name else None  # the form was drawn again
             if editor is None:
                 return
+            editor.add([name])  # there already when the face went to a boundary of the field
+            return
         if not name:
             self.log.write(
                 self.tr("The picked {0} has no name among the {1}.").format(pick.text, kind)
             )
             return
         editor.toggle(name, name not in names_of(editor.value))
+
+    def _pick_sides(self, editor: NamesEditor, pick: Pick) -> None:
+        """Add the sides that hold a face to the boundary of the form, or take them out."""
+        if pick.shape:
+            self._say(self.tr("{0}: use it in a region first").format(pick.text))
+            return
+        boundary = str(editor.spec.path[-1])
+        current = names_of(editor.value)
+        on = [side for side in current if side in pick.sides]
+        if on:
+            left = [side for side in current if side not in on]
+            if left:
+                for side in on:
+                    editor.toggle(side, on=False)
+                return
+            self._say(
+                self.tr("{0} has no other side: remove the boundary instead").format(boundary)
+            )
+            return
+        if pick.boundary and pick.boundary != boundary:
+            self._say(
+                self.tr("The face is in boundary {0}: take it out there first").format(
+                    pick.boundary
+                )
+            )
+            return
+        proposal = self._proposal(pick.entity)
+        if proposal is None or not proposal.ok:
+            self._say(proposal.message if proposal is not None else pick.text)
+            return
+        editor.add(builder.side_names(proposal.selector))
+        self._say(self.tr("{0}: {1}").format(boundary, proposal.message))
+
+    def _proposal(self, entity: int) -> Proposal | None:
+        """Return how a boundary would take a face of the latest preview."""
+        preview = self._last_preview.preview if self._last_preview is not None else None
+        return propose(preview, (entity,)) if preview is not None else None
+
+    def _say(self, message: str) -> None:
+        """Write a message in the log and in the status bar."""
+        self.log.write(message)
+        self.statusBar().showMessage(message)
 
     def _area_picked(self, picks: tuple[Pick, ...]) -> None:
         """Add the names of the faces in a rectangle to the form's field."""
@@ -1167,6 +1361,9 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Picked {0}").format("; ".join(pick.text for pick in picks)))
             return
         kind = editor.spec.picks
+        if kind == "sides":
+            self._add_area(editor, picks)
+            return
         editor.add([name for pick in picks if (name := pick.name_for(kind))])
         without = [f"#{pick.entity}" for pick in picks if not pick.name_for(kind)]
         if without:
@@ -1177,6 +1374,18 @@ class MainWindow(QMainWindow):
                 text += self.tr(". Name faces... names them; a click names one.")
             self.log.write(text)
             self.statusBar().showMessage(text)
+
+    def _add_area(self, editor: NamesEditor, picks: Sequence[Pick]) -> None:
+        """Add the sides of the unnamed faces of a rectangle to the boundary of the form."""
+        preview = self._last_preview.preview if self._last_preview is not None else None
+        entities = [p.entity for p in picks if p.facet and not p.boundary and not p.between]
+        if preview is None or not entities:
+            self._say(self.tr("No face without a boundary in the rectangle."))
+            return
+        proposal = propose(preview, entities)
+        if proposal.ok:
+            editor.add(builder.side_names(proposal.selector))
+        self._say(proposal.message)
 
     def name_faces(self, entities: Sequence[int]) -> bool:
         """Name several faces of the preview at once, and add the names to the form's field.
@@ -1228,26 +1437,33 @@ class MainWindow(QMainWindow):
         return dialog.boundaries() if dialog.exec() == QDialog.DialogCode.Accepted else []
 
     def _name_new_boundary(self, pick: Pick) -> str | None:
-        outcome = self._last_preview
-        preview = outcome.preview if outcome is not None else None
-        if preview is None:
+        proposal = self._proposal(pick.entity)
+        if proposal is None:
             return None
-        proposal = propose(preview, (pick.entity,))
         if not proposal.ok:
-            self.log.write(proposal.message)
-            self.statusBar().showMessage(proposal.message)
+            self._say(proposal.message)
             return None
+        shapes = bool(pick.sides)
         base = proposal.selector if proposal.key == "sides" else f"face_{pick.entity}"
+        if shapes:
+            base = builder.side_names(proposal.selector)[0].replace(".", "_")
         default = unused_name(declared(self._document, "boundaries"), str(base))
         name = self.ask_boundary_name(default, proposal)
         if not name:
             return None
+        new = name not in declared(self._document, "boundaries")
+        before = self._document.text
         try:
-            add_boundary(self._document, name, proposal)
+            if shapes:
+                builder.add_sides(self._document, name, builder.side_names(proposal.selector))
+            else:
+                add_boundary(self._document, name, proposal)
         except DocumentError as error:
+            self._document.set_text(before)
             self.report_error(str(error))
             return None
-        self.log.write(self.tr("New boundary {0}: {1}").format(name, proposal.message))
+        text = self.tr("New boundary {0}: {1}") if new else self.tr("Boundary {0}: {1}")
+        self.log.write(text.format(name, proposal.message))
         self._document_changed()
         return name
 
@@ -1256,6 +1472,18 @@ class MainWindow(QMainWindow):
         if editors:
             editor = editors[0]
             self.view.highlight_names(editor.spec.picks, names_of(editor.value))
+            return
+        path = self._selected or ()
+        preview = self.view.preview
+        if preview is None or path[:-1] not in (builder.SHAPES, builder.REGIONS):
+            return
+        if path[:-1] == builder.REGIONS:
+            self.view.highlight_names("regions", (str(path[-1]),))
+        elif path[-1] in preview.unused:
+            self.view.highlight_names("shapes", (str(path[-1]),))
+        else:
+            sides = [s for s in preview.sides() if s.rpartition(".")[0] == path[-1]]
+            self.view.highlight(preview.cells_on(sides))
 
     # ------------------------------------------------------------------ runs
     @property

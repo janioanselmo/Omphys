@@ -143,6 +143,23 @@ class BoundaryConditionType:
 
 
 @dataclass(frozen=True, slots=True)
+class CarryingVelocity:
+    """The velocity by which a source carries the field of its physics (ADR 0063).
+
+    Parameters
+    ----------
+    prefix : str
+        Its components are the parameters ``<prefix>_<coordinate>``.
+    high_degree : str
+        What is only approximate when the velocity is that of a flow and the field has a
+        higher degree than the flow's pressure, for the warning and the run's note.
+    """
+
+    prefix: str
+    high_degree: str
+
+
+@dataclass(frozen=True, slots=True)
 class SourceType:
     """A volumetric source a physics offers, such as ``heat_source`` in heat transfer.
 
@@ -156,6 +173,8 @@ class SourceType:
         One line.
     state : SourceState or None, optional
         The state variable each source of the type brings (ADR 0061); none by default.
+    carrier : CarryingVelocity or None, optional
+        The velocity that carries the field, for an advection; none by default.
 
     Raises
     ------
@@ -168,6 +187,7 @@ class SourceType:
     parameters: tuple[ParameterSpec, ...]
     description: str = ""
     state: SourceState | None = None
+    carrier: CarryingVelocity | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

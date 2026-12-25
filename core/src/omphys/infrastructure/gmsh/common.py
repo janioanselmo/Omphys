@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from omphys.application.ports.documents import Location
+from omphys.application.ports.preview import FaceSides
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
@@ -62,6 +63,12 @@ class GmshPlan:
     ready_made : bool, optional
         Whether ``build`` reads a mesh instead of generating one; its cells keep
         the order they have in the file.
+    faces : callable, optional
+        ``faces(gmsh)``, called after ``build``: the sides of shapes that hold each face of
+        the geometry, for the preview. Only shapes combined by booleans have it.
+    unused : Mapping of str to callable, optional
+        ``add(gmsh)`` of each shape that no region uses, by name: adds it to the current
+        model and returns its entities. ``build`` leaves them out; the preview shows them.
     """
 
     dimension: int
@@ -69,6 +76,8 @@ class GmshPlan:
     selectors: Mapping[str, Any] = field(default_factory=dict)
     scale: float = 1.0
     ready_made: bool = False
+    faces: Callable[[Any], tuple[FaceSides, ...]] | None = None
+    unused: Mapping[str, Callable[[Any], Any]] = field(default_factory=dict)
 
 
 def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, Any]:

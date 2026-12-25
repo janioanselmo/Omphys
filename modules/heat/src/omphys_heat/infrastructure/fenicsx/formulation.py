@@ -177,7 +177,7 @@ from omphys.infrastructure.fenicsx import (
     streamline_test,
 )
 from omphys.infrastructure.fenicsx.user_state import reaction_measure
-from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION
+from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION, HIGH_DEGREE
 from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
 
 FIELD = "temperature"
@@ -341,9 +341,8 @@ class HeatFenicsxFormulation:
         if advection is not None:
             if note := _peclet_note(context, setup, advection):
                 context.notes.append(note)
-            carried = "the energy balance closes only to the discretisation error"
             degree = self.element_degree(context)
-            if note := divergence_note(context, setup, advection.given, degree, carried):
+            if note := divergence_note(context, setup, advection.given, degree, HIGH_DEGREE):
                 context.notes.append(note)
         if test is not None:
             a, rhs = test.shared(context, a), test.shared(context, rhs)

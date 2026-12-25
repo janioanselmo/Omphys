@@ -911,12 +911,17 @@ class CoSimulationInterfaceDoc(BaseModel):
     ``boundaries`` is the name of the interface when omitted. ``read`` and ``write`` are
     by the name the data have in the other program; what an entry of ``write`` holds, and
     every other key, depend on the type of the co-simulation.
+
+    With ``regions`` in place of ``boundaries`` (ADR 0065) the exchange is of one number
+    per quantity, for a program without space: what is read is the same in all the
+    regions, and the sources there read it.
     """
 
     model_config = ConfigDict(extra="allow", frozen=True)
 
     physics: str = Field(json_schema_extra=picks("physics"))
     boundaries: NameList = Field(default_factory=list, json_schema_extra=picks("boundaries"))
+    regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
     read: dict[str, ExternalFieldDoc] = Field(default_factory=dict)
     write: dict[str, dict[str, Any]] = Field(default_factory=dict)
 

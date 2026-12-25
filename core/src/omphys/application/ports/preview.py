@@ -14,6 +14,42 @@ NO_TAG = 0
 
 
 @dataclass(frozen=True, slots=True)
+class FaceSides:
+    """The sides of shapes that hold a face (2D: edge; 1D: point) of the geometry (ADR 0066).
+
+    A side is written as a boundary of ``geometry.source`` names it, ``plate.xmax``.
+
+    Parameters
+    ----------
+    entity : int
+        The face's tag, as in :attr:`GeometryPreview.entity`.
+    sides : tuple of str
+        The sides that hold the whole face; any of them, alone, names it.
+    regions : tuple of str
+        The region the face bounds, or the two it lies between, in declaration order.
+    size : float
+        Its area in m² (2D: its length in m; 1D: 1).
+    partial : tuple of str, optional
+        The sides that hold only part of the face.
+    joint : bool, optional
+        Whether no side holds the whole face but the ``partial`` ones do together, as when a
+        union merges aligned faces: a boundary that lists them all takes the face.
+    """
+
+    entity: int
+    sides: tuple[str, ...]
+    regions: tuple[str, ...]
+    size: float
+    partial: tuple[str, ...] = ()
+    joint: bool = False
+
+    @property
+    def interface(self) -> bool:
+        """Whether the face lies between two regions: an interface, which no boundary takes."""
+        return len(self.regions) > 1
+
+
+@dataclass(frozen=True, slots=True)
 class GeometryPreview:
     """A coarse tessellation of a model's geometry, with the names the solver uses.
 
@@ -50,6 +86,15 @@ class GeometryPreview:
         Tag of each region, outer boundary and interface, by name.
     report : Mapping of str to Any, optional
         How the source was mapped to regions and boundaries (RF-31), as in a run.
+    faces : tuple of FaceSides, optional
+        For shapes combined by booleans (``geometry.source.shapes``), the sides that hold each
+        face, by entity: every outer face, named by a boundary or not, and those between two
+        regions. Empty for the other sources.
+    unused : Mapping of str to tuple of int, optional
+        For the same source, the shapes that no region uses, by name, each with the entities
+        of its cells (3D: its faces; 2D: the face; 1D: the segment). These cells have
+        no region, no boundary and no interface, are not in ``faces``, and a run has none of
+        them; in 1D and 2D the shape's own edges and end points are not listed.
     """
 
     dimension: int
@@ -64,6 +109,8 @@ class GeometryPreview:
     boundary_tags: Mapping[str, int]
     interface_tags: Mapping[str, int] = field(default_factory=dict)
     report: Mapping[str, Any] = field(default_factory=dict)
+    faces: tuple[FaceSides, ...] = ()
+    unused: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
 
     def names(self, kind: str) -> dict[str, int]:
         """Count the cells of each region, boundary or interface, by name.

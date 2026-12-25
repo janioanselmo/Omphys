@@ -8,11 +8,14 @@ from typing import Any
 
 import pytest
 
+from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Expression
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
+    Discretization,
     FieldRank,
     FieldVariable,
+    PhysicsSetup,
     components_read,
     vector_components,
 )
@@ -20,6 +23,7 @@ from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.infrastructure.fenicsx.backend import _in_solve_order
 from omphys.infrastructure.fenicsx.components import velocity_read, with_components
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.fields import refuse_several_fields
 from omphys.interfaces.api import validate
 from omphys_flow.domain import LAMINAR_FLOW
 
@@ -100,19 +104,105 @@ def test_a_stationary_step_solves_the_flow_first_and_on_its_own(tmp_path: Path) 
     assert report.model.solvers_of("velocity_z") == ()
 
 
-def test_a_transient_step_keeps_them_together(tmp_path: Path) -> None:
-    report = _validate(tmp_path, step=TRANSIENT)
-    assert report.ok, report.problems
-    [cluster] = _order(report.model)
-    assert sorted(cluster) == [("flow",), ("heat",), ("species",)]
+REFUSED = (
+    "physics flow: a physics with several fields (velocity, pressure) is not solved coupled "
+    "to other physics yet; solve it on its own, in a stationary or transient step (ADR 0033): "
+    "a later step may read its fields (ADR 0063)"
+)
+VISCOSITY = "{table: {temperature: [280 K, 360 K], value: [1.4 mPa*s, 0.3 mPa*s]}}"
+CONSTANT = "velocity_x: 1 mm/s"
 
 
-def test_a_two_way_coupling_stays_one_group(tmp_path: Path) -> None:
-    table = "{table: {temperature: [280 K, 360 K], value: [1.4 mPa*s, 0.3 mPa*s]}}"
-    report = _validate(tmp_path, viscosity=table)
+def _refused(report: Any, step: int = 1) -> None:
+    """Check the only problem: the words of the run, at the step, with its line."""
+    [problem] = report.problems
+    assert problem.message == f"study main, step {step}: {REFUSED}"
+    assert problem.location[:4] == ("studies", "main", "steps", step - 1)
+    assert problem.line == len(MODEL.splitlines())  # where the steps are
+    flow = PhysicsSetup(Identifier("flow"), LAMINAR_FLOW, discretization=Discretization(2))
+    with pytest.raises(SimulationError) as error:
+        refuse_several_fields(flow, "coupled to other physics")
+    assert str(error.value) == REFUSED
+
+
+def test_a_transient_step_with_its_readers_is_refused(tmp_path: Path) -> None:
+    _refused(_validate(tmp_path, step=TRANSIENT))
+
+
+def test_a_two_way_coupling_is_refused(tmp_path: Path) -> None:
+    _refused(_validate(tmp_path, viscosity=VISCOSITY))
+
+
+def test_a_flow_that_reads_a_field_of_another_mesh_is_refused(tmp_path: Path) -> None:
+    """One way only, but the backend solves it on the coupled path."""
+    changes = {"viscosity": VISCOSITY, "heat": CONSTANT, "species": CONSTANT}
+    assert _validate(tmp_path, **changes).ok
+    text = MODEL.replace("regions: [fluid]", "regions: [fluid, slab]")
+    text = text.replace("regions: fluid", "regions: [fluid, slab]")
+    text = text.replace("type: laminar_flow", "type: laminar_flow\n    regions: [fluid]")
+    path = tmp_path / "parts.yaml"
+    values = {"space": "2d", "step": "{type: stationary}", **changes}
+    path.write_text(text.format(**values), encoding="utf-8")
+    messages = [p.message for p in validate(path).problems]
+    assert f"study main, step 1: {REFUSED}" in messages
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "{type: stationary, physics: [flow]}, " + TRANSIENT[:-1] + ", physics: [heat, species]}",
+        TRANSIENT[:-1] + ", physics: [flow]}, " + TRANSIENT[:-1] + ", physics: [heat, species]}",
+    ],
+    ids=["stationary_flow", "transient_flow"],
+)
+def test_a_later_step_reads_the_flow(step: str, tmp_path: Path) -> None:
+    report = _validate(tmp_path, step=step)
     assert report.ok, report.problems
-    groups = [group for cluster in _order(report.model) for group in cluster]
-    assert ("flow", "heat") in [tuple(sorted(group)) for group in groups]
+
+
+def test_a_transient_step_with_physics_that_do_not_read_each_other(tmp_path: Path) -> None:
+    report = _validate(tmp_path, step=TRANSIENT, heat=CONSTANT, species=CONSTANT)
+    assert report.ok, report.problems
+    assert sorted(_order(report.model)) == [[("flow",)], [("heat",)], [("species",)]]
+
+
+def _with_degrees(tmp_path: Path, degree: int, flow_degree: int, velocity: str = WHOLE) -> Any:
+    text = MODEL
+    for name, k in (("heat_transfer", degree), ("species_transport", degree)):
+        text = text.replace(name, f"{name}\n    discretization: {{{{degree: {k}}}}}")
+    text = text.replace(
+        "laminar_flow", f"laminar_flow\n    discretization: {{{{degree: {flow_degree}}}}}"
+    )
+    path = tmp_path / "degrees.yaml"
+    values = {"space": "2d", "viscosity": "1 mPa*s", "step": "{type: stationary}"}
+    path.write_text(text.format(heat=velocity, species=velocity, **values), encoding="utf-8")
+    return validate(path)
+
+
+def test_too_high_a_degree_for_the_flow_is_warned_about(tmp_path: Path) -> None:
+    report = _with_degrees(tmp_path, 2, 2)
+    assert report.ok, report.problems
+    heat, species = report.warnings
+    assert heat.location == ("physics", "heat", "discretization", "degree")
+    assert heat.message == (
+        "physics heat: elements of degree 2 carried by a velocity of degree 2, whose "
+        "divergence is zero only against degree 1: the energy balance closes only to the "
+        "discretisation error; degree 1 here, or 3 for the velocity, makes it exact"
+    )
+    assert "physics species" in species.message
+    assert "a uniform concentration is kept only to the discretisation error" in species.message
+    assert species.line is not None
+
+
+@pytest.mark.parametrize(
+    ("degree", "flow_degree", "velocity"), [(1, 2, WHOLE), (2, 3, WHOLE), (2, 2, CONSTANT)]
+)
+def test_a_degree_that_keeps_both_has_no_warning(
+    degree: int, flow_degree: int, velocity: str, tmp_path: Path
+) -> None:
+    report = _with_degrees(tmp_path, degree, flow_degree, velocity)
+    assert report.ok, report.problems
+    assert not report.warnings
 
 
 def test_a_component_the_space_lacks_is_unknown(tmp_path: Path) -> None:

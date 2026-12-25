@@ -256,6 +256,29 @@ class ModelDocument:
         del parent[key]
         self._write()
 
+    def rename(self, path: KeyPath, name: str) -> None:
+        """Give a map's key another name, in the same place and with its comments.
+
+        Raises
+        ------
+        DocumentError
+            If there is nothing at ``path``, it is not in a map, or the name is taken.
+        """
+        parent, place = self._entry(path)
+        old = path[-1]
+        if not isinstance(parent, CommentedMap):
+            raise DocumentError(f"{_dotted(path)} is not a name")
+        if name == old:
+            return
+        if name in parent:
+            raise DocumentError(f"there is {_dotted((*path[:-1], name))} already")
+        value, comment = parent[old], parent.ca.items.pop(old, None)
+        del parent[old]
+        parent.insert(place, name, value)
+        if comment is not None:
+            parent.ca.items[name] = comment
+        self._write()
+
     def move(self, path: KeyPath, offset: int) -> bool:
         """Move a map's key or a list's item among its siblings, with its comments.
 

@@ -126,7 +126,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.simulation import FieldSummary, MeshedGeometry, SimulationError
-from omphys.domain.model import SimulationModel, SolvePlan
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.study import (
     CouplingAcceleration,
@@ -205,34 +205,6 @@ member's matrix is unchanged (as :class:`~.transient.ThetaStepper` does)."""
 ANDERSON_RCOND = 1e-10
 """Relative cut-off of the singular values in Anderson's least-squares problem (on its
 Gram matrix): columns that are nearly dependent do not blow the coefficients up."""
-
-
-def clusters(plan: SolvePlan) -> list[list[tuple[str, ...]]]:
-    """Split the groups of a step into clusters: groups linked by a dependence, in solve order.
-
-    Two groups are in the same cluster when a physics of one reads a field of
-    the other, directly or through other groups. A cluster keeps the solve
-    order of its groups; clusters come in the order of their first group.
-    """
-    groups = [tuple(str(label) for label in group) for group in plan.groups]
-    owner = {label: index for index, group in enumerate(groups) for label in group}
-    parent = list(range(len(groups)))
-
-    def root(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    for label, needed in plan.needs:
-        for other in needed:
-            a, b = root(owner[str(label)]), root(owner[str(other)])
-            if a != b:
-                parent[max(a, b)] = min(a, b)
-    result: dict[int, list[tuple[str, ...]]] = {}
-    for index, group in enumerate(groups):
-        result.setdefault(root(index), []).append(group)
-    return list(result.values())
 
 
 @dataclass(slots=True)

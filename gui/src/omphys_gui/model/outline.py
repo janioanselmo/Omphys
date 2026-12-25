@@ -2,7 +2,8 @@
 
 Built from the document's data alone (no schema, no Qt): a node per section, per named
 entry (a material, a physics, a study) and per list item (a boundary condition, a source,
-a study step), each with the key path the forms, the problems and the YAML tab share.
+a study step), each with the key path the forms, the problems and the YAML tab share. A
+geometry built from shapes shows its shapes, regions and boundaries (ADR 0066).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES, describe, side_names
 from omphys_gui.model.document import KeyPath
 
 
@@ -146,12 +148,37 @@ def find(nodes: Sequence[OutlineNode], path: KeyPath) -> OutlineNode | None:
 
 def _section(section: _Section, value: Any) -> OutlineNode:
     path: KeyPath = (section.key,)
+    if section.key == "geometry":
+        return OutlineNode(section.label, path, NodeKind.SECTION, _shapes(value))
     if not section.named or not isinstance(value, Mapping):
         return OutlineNode(section.label, path, NodeKind.SECTION)
     entries = tuple(
         _entry(section, str(name), entry) for name, entry in value.items() if name is not None
     )
     return OutlineNode(section.label, path, NodeKind.SECTION, entries)
+
+
+def _shapes(geometry: Any) -> tuple[OutlineNode, ...]:
+    """Return the shapes, regions and boundaries of a geometry built from shapes."""
+    source = geometry.get("source") if isinstance(geometry, Mapping) else None
+    if not isinstance(source, Mapping) or "shapes" not in source:
+        return ()
+    groups = []
+    for path, label in ((SHAPES, "Shapes"), (REGIONS, "Regions"), (BOUNDARIES, "Boundaries")):
+        block = source.get(path[-1])
+        entries = tuple(
+            OutlineNode(str(name), (*path, str(name)), NodeKind.ENTRY, (), _made_of(path, value))
+            for name, value in (block.items() if isinstance(block, Mapping) else ())
+        )
+        groups.append(OutlineNode(label, path, NodeKind.GROUP, entries))
+    return tuple(groups)
+
+
+def _made_of(block: KeyPath, value: Any) -> str:
+    """Say what a shape, region or boundary is: its primitive, expression or sides."""
+    if block == SHAPES:
+        return str(value.get("primitive", "")) if isinstance(value, Mapping) else ""
+    return describe(value) if block == REGIONS else ", ".join(side_names(value))
 
 
 def _entry(section: _Section, name: str, value: Any) -> OutlineNode:

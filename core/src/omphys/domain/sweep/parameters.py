@@ -116,11 +116,12 @@ def quantity_text(value: Quantity) -> str | int | float:
     A dimensionless value becomes a number (an ``int`` when it is a whole
     number, for counts such as ``points`` or ``modes``); any other the text
     ``"<SI value> <SI unit>"``, which :meth:`Quantity.parse` reads back exactly.
+    An angle keeps its unit (``"0.5 rad"``), which has no named SI symbol.
     """
     if value.is_dimensionless:
         v = value.si_value
         return int(v) if v.is_integer() and abs(v) < 2**53 else v
-    return f"{value.si_value!r} {si_symbol(value.si_unit)}"
+    return f"{value.si_value!r} {si_symbol(value.si_unit) or value.si_unit}"
 
 
 def substitute(text: str, values: Mapping[str, Quantity]) -> str:

@@ -7,7 +7,8 @@ Schema for editor autocompletion with `omphys schema -o omphys.schema.json`.
 physics, the couplings' roles, the material properties each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
 (`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`,
-`x-omphys-placement`, `x-omphys-needed-by`, bounds) carry what JSON Schema cannot; they are
+`x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`, bounds) carry what JSON
+Schema cannot; they are
 generated from the modules (`omphys.application.dto.complete_schema`).
 
 Physical values are text with a unit (`"5 mm"`, `"25 W/(m^2*K)"`, `"37 degC"`);
@@ -1394,7 +1395,7 @@ state_variables:
   pores:
     physics: potential          # the carrier: its mesh, its steps, the fields it sees
     regions: [membrane]         # default: the carrier's regions; zero elsewhere
-    unit: 1/m^2
+    unit: 1/m^2                 # "1" or "" if dimensionless
     initial: 1.5e9 1/m^2        # or {expression: ...} in the coordinates
     rate: "a*exp((norm(grad(V))*d/Vep)^2)*(1 - pores/N_eq*exp(-q*(norm(grad(V))*d/Vep)^2))"
     scheme: exponential         # exponential | explicit | implicit; see below
@@ -1938,7 +1939,28 @@ geometry:
   `cube.zmax` (the block's ends, with their hole, stay unnamed: insulated).
 - Regions are fragmented together, so the mesh is conforming; two regions
   must not overlap (subtract one from the other), and none may be empty.
-- Every shape must be used by a region; a shape may be used by several.
+- A shape may be used by several regions. One that no region uses is a warning: the run
+  leaves it out (`unused_shapes` in the report), and the preview shows it without a region. A
+  boundary that lists one of its sides is an error.
+- A shape also takes `rotate`, `mirror`, `move` and `repeat` (ADR 0066), applied in this
+  order, whatever the order they are written in, to the shape made by its other fields:
+
+  | Key | Fields |
+  | --- | --- |
+  | `rotate` | `angle` (with its unit: `30 deg`, `0.5 rad`, `0.25 turn`); `center` (default: the origin); in 3d `axis`: `x`, `y`, `z` (default) or a vector such as `[1, 1, 0]`. In 2d a positive angle is counter-clockwise and there is no `axis`; not in 1d. |
+  | `mirror` | `normal`: an axis or a vector; `point` (default: the origin). The shape is replaced by its image across the plane (2d: line; 1d: point) through `point`. |
+  | `move` | One length per axis. |
+  | `repeat` | `count` (the shape itself is the first) and `step` (one length per axis, from one copy to the next), or `count`, `angle`, `center` and, in 3d, `axis` (copies around an axis). A list of two or three makes a grid. |
+
+  The sides go with the shape: `plate.xmax` of a turned plate is the side that was at the
+  highest x. A side of a repeated shape, `hole.outer`, is that side of every copy, and at
+  least one copy must have a face on it; `hole[2].outer` is one copy, counted from 1
+  (`hole[2,3].outer` in a grid), and must have a face. Inside a `[...]` list YAML needs the
+  quotes: `["hole[2].outer"]`. A region expression names the shape, which is all its copies.
+  In 2d_axisymmetric every copy must end at r >= 0, and a disk centred on the axis may only
+  move along the axis or be mirrored across a line normal to it. Copies that would coincide
+  (a zero step or angle, a full turn) are refused.
+- The run manifest gives `copies` for a repeated shape.
 - `geometry.source.interfaces` does not apply.
 - The run manifest reports the mapping: each region's expression and exact
   size, each boundary's sides, faces and size, and the outer faces left
@@ -2178,6 +2200,13 @@ carry each name. The `.vtu` file (VTK XML; ParaView, `pyvista.read`) has the cel
 and the field data `region_names` with `region_tags` (likewise for `boundary` and
 `interface`) to turn tags into names. An interface without a selector takes, as in a run,
 the faces between its two regions.
+
+For shapes combined by booleans, the Python preview also has `faces` (ADR 0066): for every
+outer face (2D: edge; 1D: point), named by a boundary or not, and every face between two
+regions (`interface`), its `entity`, `regions`, `size` (m², m or 1) and the `sides` that hold
+it, written as a boundary lists them (`plate.xmax`). Where a union merged aligned faces no
+single side holds the result: `partial` lists the sides that hold part of it, and `joint` says
+that a boundary listing them all takes it. The `.vtu` file does not have this list.
 
 With `--geometry-only` (Python: `api.preview(..., geometry_only=True)`) only `parameters`,
 `geometry` and `mesh` are checked: a model being written, without materials, physics or
@@ -2555,8 +2584,10 @@ may not yet. When a stationary step has a flow and physics that read it, the flo
 first; in a transient step, solve the flow in an earlier step. Give every component of an
 `advection`: one left out is zero, and `omphys validate` warns about it. With a flow of
 degree k, use a temperature or concentration of degree up to k - 1 (the defaults do): above
-it, the energy balance or a uniform concentration holds only to the discretisation error, and
-the run says so in a note.
+it, the energy balance or a uniform concentration holds only to the discretisation error;
+`omphys validate` warns about it and the run says so in a note. A transient step cannot solve
+the flow together with the physics that read its velocity, nor can the flow depend on what it
+carries: `omphys validate` refuses both; solve the flow in an earlier step.
 
 ## Co-simulation with another program
 
@@ -2612,6 +2643,24 @@ physics:
   vector, and `flux: reaction_force` the force of a solid's `reaction_force_x`,
   `reaction_force_y`...: what the surroundings do to this body. The force on the other side
   is the opposite, `traction_x: {expression: "-t_x"}`.
+- **Interfaces of regions** (ADR 0065). For a program without space, such as a battery cell or
+  a circuit, an interface names `regions` in place of `boundaries` and exchanges one number per
+  quantity:
+
+  ```yaml
+  interfaces:
+    cell:
+      regions: [jelly_roll]
+      physics: heat
+      read:
+        heat: {name: q_cell, unit: W/m^3}
+  ```
+
+  What it reads is the same in all its regions, and only the sources of its physics there may
+  read it (`power_density: {expression: q_cell}`). A total is divided by the volume of the
+  regions in the mesh; on a plane 2D model it is per metre of depth. A region belongs to one
+  interface only, `vector: true` is refused, and `2d_axisymmetric` models are accepted. The
+  type `precice` refuses `regions`, and no type that uses them is released yet.
 - **Data per node.** `nodal: true` in an entry of `read` takes a force in N (or a flow in W)
   per node, from a *conservative* mapping, and gives it to the condition as a density;
   `unit` is that of the density.
@@ -2641,7 +2690,7 @@ physics:
   measure the relative error by. A displacement read as one line per window changes its
   velocity at every window, and an adaptive step gets short there: prefer fixed steps.
 - **Limits.** One physics solved on its own in that step, no contact interfaces, no mixed
-  displacement-pressure form, no axisymmetric model, no events with an implicit scheme, no
+  displacement-pressure form, no axisymmetric model with interfaces of boundaries, no events with an implicit scheme, no
   sweep.
 - The manifest records the version of preCICE, the SHA-256 of its configuration, the
   meshes, the data and the number of windows and iterations.

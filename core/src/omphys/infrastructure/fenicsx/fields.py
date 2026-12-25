@@ -131,7 +131,7 @@ def field_key(label: str, name: str) -> str:
 
 def has_several_fields(setup: PhysicsSetup) -> bool:
     """Whether the physics solves more than one field, so with one block per field."""
-    return len(setup.interface.variables) > 1
+    return setup.several_fields
 
 
 @dataclass(slots=True)
@@ -544,14 +544,8 @@ def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
     SimulationError
         If the physics has more than one field.
     """
-    if has_several_fields(setup):
-        names = ", ".join(str(v.name) for v in setup.interface.variables)
-        msg = (
-            f"physics {setup.label}: a physics with several fields ({names}) is not solved "
-            f"{where} yet; solve it on its own, in a stationary or transient step (ADR 0033): "
-            "a later step may read its fields (ADR 0063)"
-        )
-        raise SimulationError(msg)
+    if refusal := setup.several_fields_refusal(where):
+        raise SimulationError(refusal)
 
 
 def _check(model: SimulationModel, setup: PhysicsSetup, step: Step) -> SolverSettings:

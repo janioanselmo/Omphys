@@ -79,7 +79,7 @@ from omphys.infrastructure.fenicsx.cosimulation import (
     external_functions,
     load_participant,
 )
-from omphys.infrastructure.fenicsx.coupled import clusters, solve_cluster
+from omphys.infrastructure.fenicsx.coupled import solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
@@ -1984,27 +1984,19 @@ class _Subdomains:
             When a physics reads the field of a physics on another part of the
             regions, neither of them on every region.
         """
-        model = self.model
-        crossing = len({self._key(label) for label in labels}) > 1
-        for need in model.field_needs():
-            reader = str(need.physics)
-            if reader not in labels:
-                continue
-            for solver in (str(s) for s in model.solvers_of(need.field) if s != need.physics):
-                mine, theirs = self._key(reader), self._key(solver)
-                if mine == theirs:
-                    continue
-                crossing = True
-                if mine is not None and theirs is not None:
-                    msg = (
-                        f"physics {reader} (on {', '.join(sorted(mine))}) reads "
-                        f"{need.field} of physics {solver} (on {', '.join(sorted(theirs))}) "
-                        f"through {need.via}: physics on two different parts of the regions "
-                        "cannot read each other's fields yet; put one of them on every "
-                        "region (ADR 0025)"
-                    )
-                    raise SimulationError(msg)
-        return crossing
+        reads = self.model.reads_across_meshes(labels)
+        for need, solver in reads:
+            mine, theirs = self._key(str(need.physics)), self._key(str(solver))
+            if mine is not None and theirs is not None:
+                msg = (
+                    f"physics {need.physics} (on {', '.join(sorted(mine))}) reads "
+                    f"{need.field} of physics {solver} (on {', '.join(sorted(theirs))}) "
+                    f"through {need.via}: physics on two different parts of the regions "
+                    "cannot read each other's fields yet; put one of them on every "
+                    "region (ADR 0025)"
+                )
+                raise SimulationError(msg)
+        return bool(reads) or len({self._key(label) for label in labels}) > 1
 
     def _points(self, view: SubMeshView, setups: list[PhysicsSetup]) -> ProbePoints | None:
         """Locate the probe points on a view, with a note per probe outside it and field."""
@@ -2137,23 +2129,11 @@ def known_fields(
 def _in_solve_order(
     model: SimulationModel, step: Step, plan: SolvePlan
 ) -> list[list[tuple[str, ...]]]:
-    """Clusters of a step (:func:`clusters`), a physics with several fields on its own.
-
-    In a stationary step, groups that only depend one way give the same result
-    solved one after the other, each reading the results before it (ADR 0063); so
-    a cluster with a physics of several fields (a flow), which the coupled path
-    does not solve, is split into its groups. A transient step keeps the cluster:
-    the readers would see only the last instant.
-    """
-    found: list[list[tuple[str, ...]]] = []
-    for cluster in clusters(plan):
-        alone = any(
-            len(group) == 1 and has_several_fields(model.physics_setup(group[0]))
-            for group in cluster
-        )
-        split = alone and isinstance(step, Stationary)
-        found.extend([[group] for group in cluster] if split else [cluster])
-    return found
+    """Return :meth:`~omphys.domain.model.SimulationModel.solve_order`, with labels as text."""
+    return [
+        [tuple(str(label) for label in group) for group in cluster]
+        for cluster in model.solve_order(step, plan)
+    ]
 
 
 def _state_series(

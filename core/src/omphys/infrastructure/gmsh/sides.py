@@ -8,6 +8,9 @@ finds a side much smaller than the face. The boundary takes a face that one of i
 covers. A face covered only in part is never ignored: it is reported in
 :attr:`Sides.unclear`, for the caller to split it or refuse it.
 
+:func:`list_sides` asks the same of every side of every shape, for the preview: which sides
+hold each face, named or not (ADR 0066).
+
 Gmsh is used through the module passed in.
 """
 
@@ -17,6 +20,8 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from omphys.application.ports.preview import FaceSides
 
 Point = Sequence[float]
 Reference = tuple[str, str]
@@ -55,6 +60,10 @@ class SideShape(Protocol):
         """Whether a side is a straight line or a plane."""
         ...
 
+    def side_box(self, side: str) -> tuple[list[float], list[float]]:
+        """Lowest and highest corner of a box that contains a side."""
+        ...
+
 
 def _fractions(count: int) -> list[float]:
     """Return ``count`` fractions of [0, 1], evenly spread but on no round value."""
@@ -78,11 +87,7 @@ class _Side:
                 if dim == 2:
                     cluster.append(shape.side_point(side, u, v + STEP))
                 self.clusters.append(cluster)
-        # A side is a rectangle or part of a circle, cylinder or sphere: its extremes are here.
-        quarters = (0.0, 0.25, 0.5, 0.75, 1.0)
-        extremes = [shape.side_point(side, u, v) for u in quarters for v in quarters]
-        self.low = [min(x) for x in zip(*extremes, strict=True)]
-        self.high = [max(x) for x in zip(*extremes, strict=True)]
+        self.low, self.high = shape.side_box(side)
 
     def on(self, point: Point, tol: float) -> bool:
         """Whether a point lies on the side."""
@@ -222,6 +227,61 @@ def find_sides(
         if (name, reference) not in seen
     ]
     return found
+
+
+def list_sides(
+    gmsh: Any,
+    dim: int,
+    owner: Mapping[int, str],
+    shapes: Mapping[str, SideShape],
+    sides: Mapping[str, Sequence[str]],
+    tol: float,
+) -> tuple[FaceSides, ...]:
+    """Say which sides of the shapes hold each face of the current model.
+
+    Parameters
+    ----------
+    gmsh, dim, owner, shapes, tol
+        As in :func:`find_sides`; the regions of ``owner`` come in the order to list them.
+    sides : mapping
+        The names of the sides of each shape.
+
+    Returns
+    -------
+    tuple of FaceSides
+        Every outer face and every face between two regions, by entity.
+    """
+    every = [
+        (f"{name}.{side}", _Side(shapes[name], side, dim - 1))
+        for name, names in sides.items()
+        for side in names
+    ]
+    order = list(dict.fromkeys(owner.values()))
+    listed = []
+    for _, tag in gmsh.model.getEntities(dim - 1):
+        above = [owner[int(t)] for t in gmsh.model.getAdjacencies(dim - 1, tag)[0]]
+        regions = tuple(sorted(set(above), key=order.index))
+        if len(above) > 1 and len(regions) == 1:
+            continue  # a seam between two pieces of one region
+        entity = _entity(gmsh, dim - 1, int(tag))
+        near = [(name, side) for name, side in every if side.meets(entity, tol)]
+        whole = [(name, side) for name, side in near if _covers(entity, [side], tol)]
+        part = [
+            (name, side)
+            for name, side in near
+            if (name, side) not in whole and _overlaps(gmsh, entity, side)
+        ]
+        listed.append(
+            FaceSides(
+                entity=entity.tag,
+                sides=tuple(name for name, _ in whole),
+                regions=regions,
+                size=float(gmsh.model.occ.getMass(dim - 1, tag)) if dim > 1 else 1.0,
+                partial=tuple(name for name, _ in part),
+                joint=not whole and _covers(entity, [side for _, side in part], tol),
+            )
+        )
+    return tuple(listed)
 
 
 def _covers(entity: _Entity, sides: Sequence[_Side], tol: float) -> bool:

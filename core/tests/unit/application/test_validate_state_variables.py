@@ -90,6 +90,13 @@ def with_state(**state: Any) -> dict[str, Any]:
     return data
 
 
+@pytest.mark.parametrize("unit", ["", " "])
+def test_an_empty_unit_is_dimensionless(unit: str) -> None:
+    variable = spec(unit=unit, initial=Quantity.of(0, "1"), rate=Expression.parse("1[1/s]"))
+    assert variable.unit == "1"
+    assert variable.rate_dimension == Quantity.of(1, "1/s").dimension
+
+
 def test_a_state_variable_is_read_like_a_field() -> None:
     data = with_state(regions="slab", degree=0)
     data["output"] = {"region_integrals": {"dead": {"expression": "if(damage > 1, 1, 0)"}}}

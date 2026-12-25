@@ -10,13 +10,17 @@ from omphys.domain.shared import Dimension, Identifier, InvariantViolationError,
 
 @dataclass(frozen=True, slots=True)
 class ExternalField:
-    """A scalar field on a boundary, given by the other program at each step.
+    """A scalar given by the other program at each step.
+
+    On an interface of boundaries it is a field there, read by the boundary conditions.
+    On an interface of regions (ADR 0065) it is one number, the same in all of them, read
+    by the sources.
 
     Parameters
     ----------
     name : Identifier
-        Name in the expressions of the boundary conditions. A vector is one field per
-        component.
+        Name in the expressions of the boundary conditions or of the sources. A vector is
+        one field per component.
     unit : str
         Its unit; it fixes the dimension. The values exchanged are in SI.
 
@@ -41,7 +45,10 @@ class ExternalField:
 
 @dataclass(frozen=True, slots=True)
 class CoSimulationInterface:
-    """Named boundaries of one physics through which data are exchanged.
+    """Named boundaries, or regions, of one physics through which data are exchanged.
+
+    An interface is on boundaries (ADR 0053: fields on a surface) or on regions (ADR 0065:
+    one number per quantity, for a program without space), never on both.
 
     Parameters
     ----------
@@ -50,23 +57,38 @@ class CoSimulationInterface:
     physics : Identifier
         Label of the physics whose field lives there.
     boundaries : tuple of Identifier
-        Outer boundaries of the model; at least one.
+        Outer boundaries of the model; at least one, or none with ``regions``.
     reads : tuple of ExternalField, optional
-        The external fields its conditions read.
+        The external fields its conditions, or its sources, read.
+    regions : tuple of Identifier, optional
+        Regions of the model, in place of the boundaries.
     """
 
     name: Identifier
     physics: Identifier
     boundaries: tuple[Identifier, ...]
     reads: tuple[ExternalField, ...] = ()
+    regions: tuple[Identifier, ...] = ()
 
     def __post_init__(self) -> None:
-        """Check that there is a boundary."""
+        """Check that there are boundaries or regions, and not both."""
         object.__setattr__(self, "boundaries", tuple(self.boundaries))
         object.__setattr__(self, "reads", tuple(self.reads))
-        if not self.boundaries:
-            msg = f"co-simulation interface {self.name} needs at least one boundary"
+        object.__setattr__(self, "regions", tuple(self.regions))
+        if self.boundaries and self.regions:
+            msg = (
+                f"co-simulation interface {self.name} names boundaries and regions; "
+                "use one interface for each"
+            )
             raise InvariantViolationError(msg)
+        if not self.boundaries and not self.regions:
+            msg = f"co-simulation interface {self.name} needs at least one boundary or region"
+            raise InvariantViolationError(msg)
+
+    @property
+    def on_regions(self) -> bool:
+        """Whether the interface is on regions (ADR 0065) instead of boundaries."""
+        return bool(self.regions)
 
 
 @dataclass(frozen=True, slots=True)

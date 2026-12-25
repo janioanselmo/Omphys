@@ -21,7 +21,7 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.cosimulation import CoSimulation, CoSimulationInterface
 from omphys.domain.model import SimulationModel
 from omphys.domain.study import TimeScheme, Transient
-from omphys.infrastructure.fenicsx import WindowOutcome
+from omphys.infrastructure.fenicsx import ExternalFunction, WindowOutcome
 from omphys.infrastructure.fenicsx.backend import load_formulation
 from omphys.infrastructure.fenicsx.context import BoundaryReaction, FenicsxContext
 from omphys_cosim.domain import InterfaceSettings, PreciceSettings, WrittenData
@@ -349,7 +349,7 @@ class PreciceParticipant:
         points = space.tabulate_dof_coordinates()[dofs]
         scalar = context.function_space(("Lagrange", space.ufl_element().degree))
         for name in [n for r in settings.reads for n in r.names(self._axes)]:
-            other = context.external[name].function.function_space
+            other = _field(context, name).function_space
             size = other.dofmap.index_map.size_local
             if size != space.dofmap.index_map.size_local or not np.array_equal(
                 other.tabulate_dof_coordinates()[dofs], points
@@ -439,7 +439,7 @@ class PreciceParticipant:
                         assert exchange.mass is not None
                         values = exchange.mass.density(values)
                     for column, name in enumerate(names):
-                        external = self._context.external[name].function
+                        external = _field(self._context, name)
                         external.x.array[exchange.dofs] = values[:, column]
 
     def _write(self, dt: float | None = None) -> None:
@@ -545,3 +545,10 @@ class PreciceParticipant:
             log = Path(f"precice-{self._settings.participant}-{kind}.log")
             if log.is_file():
                 shutil.move(log, context.output_dir / log.name)
+
+
+def _field(context: FenicsxContext, name: str) -> Any:
+    """Return the dolfinx function of an external field on the boundaries of an interface."""
+    external = context.external[name]
+    assert isinstance(external, ExternalFunction)  # the settings refuse interfaces of regions
+    return external.function
