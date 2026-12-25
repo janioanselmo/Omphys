@@ -365,7 +365,7 @@ last output, the boundary series, the time in the summaries and the number of st
 Verification, on one and two processes: the stand-in cell stopped inside a window follows the recursion
 with the shorter last step to 1e-9, explicit and implicit, with fixed and adaptive steps; with a
 cooled side the heat given is that stored plus that lost to 1e-8, the cut window included; `SPMe` with
-`Chen2020` from a charge of 0.1 stops at the instant PyBaMM alone finds, to 0.01 s.
+`Chen2020` from a charge of 0.1 stops at the instant PyBaMM alone finds (258.908 s), to 1e-6 s.
 
 ## Open questions (for the author)
 

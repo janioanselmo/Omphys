@@ -392,7 +392,7 @@ def test_a_discharge_to_the_limit_is_a_finished_run(
     stopped = result.exchange["stopped"]
     print(f"cut at {stopped['time_s']} s, alone at {expected} s; {stopped['voltage_V']} V")
     assert (stopped["cell"], stopped["limit"]) == ("cell", "minimum voltage")
-    assert stopped["time_s"] == pytest.approx(expected, abs=1e-2)
+    assert stopped["time_s"] == pytest.approx(expected, abs=1e-4)
     assert stopped["voltage_V"] == pytest.approx(2.5, abs=1e-4)
     assert result.table["time [s]"][-1] == stopped["time_s"]
     assert result.report.result.fields[0].time == stopped["time_s"]
