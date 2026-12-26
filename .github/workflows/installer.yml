@@ -116,7 +116,7 @@ jobs:
           prefix="$RUNNER_TEMP/omphys-$VERSION" # conda refuses spaces in a prefix
           start=$(date +%s)
           # A clean environment (no conda variables, no XDG_CONFIG_HOME of the runner).
-          env -i HOME="$HOME" PATH=/usr/bin:/bin \
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
             bash "assets/Omphys-$VERSION-$SUFFIX.sh" -b -p "$prefix"
           seconds=$(( $(date +%s) - start ))
           kb=$(du -sk "$prefix" | cut -f1)
@@ -128,7 +128,7 @@ jobs:
       - name: Smoke test (engine file, versions, modules, one example)
         run: |
           export HOME="$RUNNER_TEMP/home"
-          clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin UCX_TLS="$UCX_TLS")
+          clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin UCX_TLS="$UCX_TLS")
           launchers="$PREFIX_DIR/launchers"
           # The engine file, in this user's config folder, with the launchers' absolute paths.
           if [ "$RUNNER_OS" = macOS ]; then
