@@ -1,6 +1,6 @@
 # ADR 0069: An electrode is switched during a run by the conductivity of its lead
 
-- **Status:** Proposed
+- **Status:** Accepted (author, 2026-12-26; see the end)
 - **Date:** 2026-12-26
 - **Ticket:** `ELECTRODE_SWITCHING`
 
@@ -86,3 +86,7 @@ the first.
 1. **Is the lead enough, with no new key?** Suggestion: yes. `active` stays written here for the day a case
    outside electrodes needs it, such as a cooled wall that is removed.
 2. **Should a condition with a contact impedance have its own ticket?** Suggestion: only with a real case.
+
+## Answer of the author (2026-12-26)
+
+Jânio, 2026-12-26: "aceito a ADR 0069". As suggested in both questions.
