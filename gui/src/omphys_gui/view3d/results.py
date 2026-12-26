@@ -378,8 +378,15 @@ BAR_BOTTOM, BAR_HEIGHT = 8, 74
 """Where the colour bar with its numbers and title starts and how high it is, in points."""
 
 BAR_LABELS = 5
-LABEL_WIDTH = 60
+LABEL_WIDTH = 80
 """How many numbers the colour bar has, and the width each needs, in points."""
+
+
+LEAST_WINDOW = 50
+"""Pixels under which a window is one that Qt has not laid out yet."""
+
+FILLED = 0.88
+"""The part of the free room that the geometry takes when a view starts."""
 
 
 class ResultsScene:
@@ -397,7 +404,8 @@ class ResultsScene:
         self.plotter = plotter
         self._text_scale = text_scale or 1.0
         self._bar: Any = None
-        self._bar_top = 0.0
+        self._size: tuple[float, float] | None = None
+        self._fit = 1.0
         self.limits: tuple[float, float] | None = None
         """The ends of the colour bar shown."""
         self.title = ""
@@ -489,8 +497,8 @@ class ResultsScene:
             else:
                 self.plotter.view_isometric()
             self.plotter.reset_camera()
-            self._bar_top = self._bar_share()
-            self.plotter.camera.zoom(1.25 * (1.0 - self._bar_top))
+            self._size = self._seen_size(mesh, shown)
+            self._fit = 1.0
         self.plotter.render()
 
     def _pixels(self, length: float) -> float:
@@ -499,8 +507,31 @@ class ResultsScene:
 
     def _bar_share(self) -> float:
         """Return the part of the window's height that the colour bar takes, at most a half."""
-        height = max(float(self.plotter.window_size[1]), 1.0)
+        height = float(self.plotter.window_size[1])
         return min(self._pixels(BAR_BOTTOM + BAR_HEIGHT) / height, 0.5)
+
+    def _seen_size(self, *meshes: Any) -> tuple[float, float]:
+        """Return the half width and half height of what is drawn, in half heights of the view."""
+        import numpy as np
+        import pyvista as pv
+
+        boxes = [pv.Box(mesh.bounds).points for mesh in meshes if mesh.n_points]
+        corners = np.vstack(boxes) if boxes else np.zeros((1, 3))
+        camera = self.plotter.camera
+        camera.SetWindowCenter(0.0, 0.0)
+        matrix = pv.array_from_vtkmatrix(
+            camera.GetCompositeProjectionTransformMatrix(1.0, -1.0, 1.0)
+        )
+        seen = np.column_stack((corners, np.ones(len(corners)))) @ matrix.T
+        half = np.abs(seen[:, :2] / seen[:, 3:]).max(axis=0)
+        return max(float(half[0]), 1e-6), max(float(half[1]), 1e-6)
+
+    def _fitting_zoom(self) -> float:
+        """Return the zoom with which what is drawn fills the window above the colour bar."""
+        assert self._size is not None
+        width, height = map(float, self.plotter.window_size)
+        across, up = self._size
+        return FILLED * min(width / height / across, (1.0 - self._bar_share()) / up)
 
     def _make_room(self) -> None:
         """Fit the colour bar to the window and centre the geometry above it, before drawing.
@@ -508,9 +539,9 @@ class ResultsScene:
         The letters do not shrink with the window, so neither does the bar. A window of another
         size keeps the zoom that the user has set.
         """
-        if self._bar is None:
+        width, height = self.plotter.window_size
+        if self._bar is None or min(width, height) < LEAST_WINDOW:  # not laid out yet
             return
-        width, _ = self.plotter.window_size
         top = self._bar_share()
         bottom = top * BAR_BOTTOM / (BAR_BOTTOM + BAR_HEIGHT)
         self._bar.SetPosition(0.15, bottom)
@@ -519,9 +550,9 @@ class ResultsScene:
         self._bar.SetNumberOfLabels(min(max(room, 2), BAR_LABELS))
         camera = self.plotter.camera
         camera.SetWindowCenter(0.0, -top)
-        if top != self._bar_top:
-            camera.Zoom((1.0 - top) / (1.0 - self._bar_top))
-            self._bar_top = top
+        if self._size is not None and (fit := self._fitting_zoom()) != self._fit:
+            camera.Zoom(fit / self._fit)
+            self._fit = fit
 
     def caption(self, text: str) -> None:
         """Write a line in the upper left corner, in place of the one before (an instant)."""

@@ -69,6 +69,7 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.nodes import Offer
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
@@ -1141,7 +1142,7 @@ class MainWindow(QMainWindow):
         return True
 
     # ------------------------------------------------------------------ nodes
-    def add_node(self, block: str, offer: nodes.Offer | None = None) -> bool:
+    def add_node(self, block: str, offer: Offer | None = None) -> bool:
         """Add a material, physics, condition, source, study or step, and show its form.
 
         Parameters

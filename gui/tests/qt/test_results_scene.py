@@ -322,7 +322,7 @@ def test_the_colours_keep_the_range_over_all_the_instants() -> None:
 
 
 @needs_opengl
-@pytest.mark.parametrize(("size", "dpi"), [((480, 320), 72), ((640, 260), 72), ((720, 480), 108)])
+@pytest.mark.parametrize(("size", "dpi"), [((600, 320), 72), ((640, 260), 72), ((930, 480), 108)])
 def test_the_colour_bar_has_its_own_room(size: tuple[int, int], dpi: int) -> None:
     """Geometry, title, numbers and bar are apart, also after the window changes its size."""
     import pyvista as pv

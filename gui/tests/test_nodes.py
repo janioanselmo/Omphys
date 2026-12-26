@@ -104,9 +104,7 @@ def test_the_conditions_offered_fit_the_model(catalog: Catalog) -> None:
     assert "thermal_contact" not in plain  # there is no interface
     layered = _model("3d", "heat_transfer", interfaces={"skin": {"between": ["a", "b"]}})
     assert "thermal_contact" in _offered(catalog, layered, CONDITIONS)
-    assert "surface_to_surface" not in _offered(
-        catalog, _model("1d", "heat_transfer"), CONDITIONS
-    )
+    assert "surface_to_surface" not in _offered(catalog, _model("1d", "heat_transfer"), CONDITIONS)
     assert _offered(catalog, _model("3d", "heat_transfer"), SOURCES) == [
         "heat_source",
         "advection",
@@ -237,9 +235,7 @@ def test_the_defaults_of_the_schema_come_with_their_unit(catalog: Catalog) -> No
     document = ModelDocument(COUPLED)
     add_physics(document, "electrostatics")
     offers = {o.name: o for o in catalog.items(document.data, "electrostatics", CONDITIONS)}
-    path = add_item(
-        document, catalog, "electrostatics", CONDITIONS, offers["floating_potential"]
-    )
+    path = add_item(document, catalog, "electrostatics", CONDITIONS, offers["floating_potential"])
     assert document.value((*path, "charge")) == "0 C"
 
 
@@ -288,7 +284,11 @@ def test_renaming_a_study_reaches_the_cosimulation(index: SchemaIndex) -> None:
 
 def test_removing_leaves_the_rest_as_it_was() -> None:
     document = ModelDocument(COUPLED)
-    assert remove(document, ("physics", "volts", CONDITIONS, 1)) == ("physics", "volts", CONDITIONS)
+    assert remove(document, ("physics", "volts", CONDITIONS, 1)) == (
+        "physics",
+        "volts",
+        CONDITIONS,
+    )
     line = "      - {type: ground, boundaries: right}   # the return\n"
     assert document.text == COUPLED.replace(line, "")
     remove(document, ("physics", "volts", CONDITIONS, 0))
