@@ -59,8 +59,8 @@ from omphys.infrastructure.gmsh.cad import (
     LineSelector,
     PlaneSelector,
     Selector,
-    _check_selector,
     _select,
+    check_selector,
     describe,
     refuse_unmatched,
 )
@@ -174,7 +174,7 @@ def parse_stl_source(
         ("interfaces", spec.interfaces),
     ):
         for name, selector in selectors.items():
-            _check_selector(selector, space, (*SOURCE, what, name))
+            check_selector(selector, space, (*SOURCE, what, name))
     paths = []
     for index, name in enumerate(spec.cad):
         path = Path(name)

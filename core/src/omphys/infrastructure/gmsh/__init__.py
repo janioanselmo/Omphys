@@ -5,8 +5,8 @@ named sides, shapes combined by union, difference and intersection (ADR 0046), a
 IGES, BREP) through OpenCASCADE, with CAD solid names as regions and geometric
 selectors for boundaries (RF-02, RF-31; ADR 0003, 0009, 0014), and ready-made
 Gmsh meshes (``.msh``) whose physical groups are the regions and boundaries,
-and STL surface meshes (closed shells become solids, faceted). FreeCAD files
-come later.
+and STL surface meshes (closed shells become solids, faceted). FreeCAD documents
+are read without FreeCAD (ADR 0067).
 """
 
 from omphys.infrastructure.gmsh.cad import (

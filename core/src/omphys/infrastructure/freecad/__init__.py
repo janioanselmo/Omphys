@@ -1,7 +1,6 @@
-"""Optional FreeCAD adapter (phase 2): implements ``GeometrySource``.
+"""FreeCAD documents (``.FCStd``) read from the file, without FreeCAD (RF-32, ADR 0067).
 
-Reads ``.FCStd`` files with their labels and groups (RF-32) and, later, the
-FreeCAD Spreadsheet parameters for geometric sweeps (RF-33). FreeCAD is a heavy
-dependency installed through conda or its own installer, so it is imported only
-inside this adapter and never required by the rest of the core (ADR 0009).
+:mod:`~omphys.infrastructure.freecad.document` reads the objects, their labels, groups and
+positions, and the shapes that the document keeps in OpenCASCADE's format. Gmsh imports those
+shapes in :mod:`omphys.infrastructure.gmsh.freecad`.
 """
