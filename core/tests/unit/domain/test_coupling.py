@@ -1,15 +1,25 @@
 """Tests for the coupling domain (ADR 0018): roles, interfaces, setups, groups and settings."""
 
+from typing import Any
+
 import pytest
 
 from omphys.domain.coupling import (
+    CouplingData,
+    CouplingDataFile,
     CouplingInterface,
     CouplingRole,
     CouplingSetup,
     RoleField,
     coupled_groups,
 )
-from omphys.domain.physics import FieldVariable, Parameters, ParameterSpec
+from omphys.domain.physics import (
+    FieldVariable,
+    Finding,
+    Parameters,
+    ParameterSpec,
+    PhysicsInterface,
+)
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
 from omphys.domain.study import (
     CouplingAcceleration,
@@ -167,3 +177,105 @@ def test_step_strategy_overrides_the_study() -> None:
     study = Study(i("main"), (step, Stationary()), coupling_strategy=CouplingStrategy.MONOLITHIC)
     assert study.strategy_of(step) is CouplingStrategy.SEGREGATED
     assert study.strategy_of(study.steps[1]) is CouplingStrategy.MONOLITHIC
+
+
+# ------------------------------------------- roles of several physics, data and rules (ADR 0064)
+
+
+def _rule(coupling: CouplingSetup) -> list[Finding]:
+    names = coupling.members_of("species")
+    return [] if "A" in names else [Finding("A is missing", ("physics", "species"))]
+
+
+CONCENTRATION = FieldVariable(i("concentration"), "mol/m^3")
+MANY = CouplingRole(i("species"), (CONCENTRATION,), residual_unit="mol/(m^3*s)", several=True)
+WARM = CouplingRole(
+    i("heat"), (FieldVariable(i("temperature"), "K"),), residual_unit="W/m^3", optional=True
+)
+MIX = CouplingInterface(
+    i("mix"),
+    (MANY, WARM),
+    writes=(i("species"), i("heat")),
+    reads=(RoleField(i("species"), i("concentration")), RoleField(i("heat"), i("temperature"))),
+    data_file=CouplingDataFile(i("file"), dict),
+    rules=(_rule,),
+)
+DATA = CouplingData("mix.yml", "0" * 64, {})
+
+
+def mix(species: dict[str, str], heat: str | None = None, **more: Any) -> CouplingSetup:
+    members = tuple((i("species"), key, i(label)) for key, label in species.items())
+    bindings = () if heat is None else ((i("heat"), i(heat)),)
+    return CouplingSetup(i("mix"), MIX, bindings, **{"members": members, "data": DATA, **more})
+
+
+def test_a_role_of_several_physics_has_a_slot_for_each() -> None:
+    setup = mix({"A": "c_a", "OH-": "c_oh"}, heat="warm")
+    assert [slot.name for slot in setup.slots] == ["species.A", "species.OH-", "heat"]
+    assert setup.physics == setup.targets == (i("c_a"), i("c_oh"), i("warm"))
+    assert setup.physics_of("species.OH-") == i("c_oh")
+    assert setup.members_of("species") == {"A": i("c_a"), "OH-": i("c_oh")}
+    assert setup.findings() == ()
+
+
+def test_an_optional_role_may_be_left_out() -> None:
+    setup = mix({"B": "c_b"})
+    assert setup.targets == (i("c_b"),)
+    assert not setup.binds("heat")
+    assert [f.message for f in setup.findings()] == ["A is missing"]
+    with pytest.raises(InvariantViolationError, match="has no role 'heat'"):
+        setup.physics_of("heat")
+
+
+def test_the_physics_of_a_role_of_several_is_matched_by_dimension() -> None:
+    def physics(*fields: FieldVariable) -> PhysicsInterface:
+        return PhysicsInterface(i("any"), fields)
+
+    named = FieldVariable(i("c_a"), "mol/L")
+    other = FieldVariable(i("temperature"), "K")
+    assert MANY.solved_by(CONCENTRATION, physics(other, named)) is named
+    assert MANY.solved_by(CONCENTRATION, physics(other)) is None
+    assert MANY.solved_by(CONCENTRATION, physics(named, CONCENTRATION)) is None  # which one?
+    assert WARM.solved_by(other, physics(named, other)) is other
+    assert WARM.solved_by(other, physics(FieldVariable(i("t"), "K"))) is None
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"species": {}}, "role species is not bound"),
+        ({"species": {"A": "c", "B": "c"}}, "more than one role: species.A, species.B"),
+        ({"species": {"A": "c"}, "heat": "c"}, "more than one role: species.A, heat"),
+        ({"species": {"A": "c"}, "data": None}, "missing file, the file it reads"),
+    ],
+)
+def test_bad_bindings_of_several_physics(arguments: dict[str, Any], message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        mix(**arguments)
+
+
+def test_one_and_several_are_not_mixed_up() -> None:
+    with pytest.raises(InvariantViolationError, match="role species takes several physics"):
+        CouplingSetup(i("mix"), MIX, ((i("species"), i("c")),), data=DATA)
+    with pytest.raises(InvariantViolationError, match="role heat takes one physics"):
+        mix({"A": "c"}, members=((i("species"), "A", i("c")), (i("heat"), "x", i("t"))))
+    with pytest.raises(InvariantViolationError, match=r"binds more than once: species\.A"):
+        mix({}, members=((i("species"), "A", i("c")), (i("species"), "A", i("d"))))
+    with pytest.raises(InvariantViolationError, match="joule_heating reads no data file"):
+        CouplingSetup(i("j"), JOULE, ((i("electric"), i("a")), (i("heat"), i("b"))), data=DATA)
+
+
+def test_a_role_of_several_physics_has_one_field() -> None:
+    with pytest.raises(InvariantViolationError, match="so it has one field"):
+        CouplingRole(i("r"), (CONCENTRATION, FieldVariable(i("t"), "K")), several=True)
+
+
+def test_the_data_file_is_not_a_parameter_too() -> None:
+    with pytest.raises(InvariantViolationError, match="file is its data file"):
+        CouplingInterface(
+            i("bad"),
+            (MANY,),
+            writes=(i("species"),),
+            parameters=(ParameterSpec(i("file"), "K"),),
+            data_file=CouplingDataFile(i("file"), dict),
+        )

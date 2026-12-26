@@ -208,7 +208,7 @@ def _added(rows: Iterable[tuple[float, tuple[float, ...]]]) -> tuple[float, ...]
     return tuple(sum(column) for column in zip(*scaled, strict=True))
 
 
-def _factor_unit(order: float) -> str:
+def factor_unit(order: float) -> str:
     """Return the unit of the rate constant of a reaction of this order."""
     above = order - 1
     if above == 0:
@@ -219,7 +219,7 @@ def _factor_unit(order: float) -> str:
 
 def _rate_constant(reaction: Reaction, variables: Variables) -> str:
     rate = reaction.rate
-    text = f"{_number(rate.factor)}[{_factor_unit(reaction.order)}]"
+    text = f"{_number(rate.factor)}[{factor_unit(reaction.order)}]"
     if rate.exponent:
         text += f"*{variables.number}^({_number(rate.exponent)})"
     if rate.activation_energy:
@@ -249,6 +249,17 @@ def reaction_rate(mechanism: Mechanism, reaction: Reaction, variables: Variables
     return f"({constant}*({forward} - {reverse}))"
 
 
+def depends_on_temperature(mechanism: Mechanism, reaction: Reaction) -> bool:
+    """Whether the rate of a reaction reads the temperature."""
+    if reaction.rate.exponent or reaction.rate.activation_energy:
+        return True
+    if not reaction.reversible:
+        return False
+    data = mechanism.thermo_of(reaction)
+    nothing = Variables((), "temperature")
+    return bool(sum(nu for nu, _ in data) or _net_polynomial(data, nothing, _gibbs))
+
+
 def production_rates(mechanism: Mechanism, variables: Variables) -> dict[str, Expr]:
     """Net production rate of each species that a reaction makes or consumes.
 
@@ -267,6 +278,18 @@ def production_rates(mechanism: Mechanism, variables: Variables) -> dict[str, Ex
     return found
 
 
+def enthalpy_of_reaction(mechanism: Mechanism, reaction: Reaction, variables: Variables) -> str:
+    """Text of the enthalpy of a reaction, J/mol, or an empty text if it is zero.
+
+    Raises
+    ------
+    MechanismError
+        If a species it makes or consumes has no thermodynamic data.
+    """
+    enthalpy = _net_polynomial(mechanism.thermo_of(reaction), variables, _enthalpy)
+    return f"{GAS_CONSTANT!r}[J/mol]*({enthalpy})" if enthalpy else ""
+
+
 def heat_source(mechanism: Mechanism, variables: Variables) -> Expr:
     """Heat released by the reactions, W/m³, positive if exothermic; one line per reaction.
 
@@ -277,8 +300,6 @@ def heat_source(mechanism: Mechanism, variables: Variables) -> Expr:
     """
     lines = []
     for reaction in mechanism.reactions:
-        enthalpy = _net_polynomial(mechanism.thermo_of(reaction), variables, _enthalpy)
-        if enthalpy:
-            rate = reaction_rate(mechanism, reaction, variables)
-            lines.append(f"- {GAS_CONSTANT!r}[J/mol]*({enthalpy})*{rate}")
+        if enthalpy := enthalpy_of_reaction(mechanism, reaction, variables):
+            lines.append(f"- {enthalpy}*{reaction_rate(mechanism, reaction, variables)}")
     return Expr.parse("\n".join(lines) or "0[W/m^3]")

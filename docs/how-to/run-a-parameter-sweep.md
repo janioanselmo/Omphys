@@ -158,7 +158,8 @@ and the command's output say why.
 Run the same command again: a point whose folder already holds the manifest of
 the same model with the same values is not solved again (`skipped`). Adding
 values to a list solves only the new points; changing anything else in the
-model (outside `sweep`) solves every point again. `--restart` solves them all
+model (outside `sweep`), or the data file of a coupling (the reactions of
+`omphys-chemistry`), solves every point again. `--restart` solves them all
 in any case. A failed point is tried again on the next run.
 
 ## Run several points at once
