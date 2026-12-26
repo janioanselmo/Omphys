@@ -39,7 +39,7 @@ jobs:
           create-args: conda-lock
           cache-environment: false
       - name: Re-solve environment.yml
-        run: conda-lock lock -f environment.yml -p linux-64 --micromamba
+        run: conda-lock lock -f environment.yml -p linux-64 -p osx-arm64 --micromamba
       - name: Did the lock change?
         id: diff
         run: |

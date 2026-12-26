@@ -1,15 +1,14 @@
-# Linux installer (ADR 0030, Decision 4): Omphys-<version>-Linux-x86_64.sh, built with conda
-# constructor from conda-lock.yml (the same lock as the engine image) and the Omphys wheels plus
+# Linux and macOS installers (ADR 0030, Decision 4): Omphys-<version>-Linux-x86_64.sh and
+# Omphys-<version>-MacOSX-arm64.sh, each built on its own system with conda constructor from conda-lock.yml (the same lock as the engine image) and the Omphys wheels plus
 # their PyPI dependencies pinned by uv.lock, bundled and installed offline by post_install.sh.
 # installer/constructor/build.sh does the work; this workflow then installs it in batch mode
 # into a new prefix and runs it (smoke test), as a user would.
 #
-# - Pull requests that touch the installer, and by hand (Actions -> Linux installer -> Run
-#   workflow): build and test; the installer is kept as a run artifact for a week.
-# - release.yml calls it with release: true, with the wheels it is about to upload (artifact
+# - Pull requests that touch the installer, and by hand (Actions -> Installers -> Run
+#   workflow): build and test; the installers are kept as run artifacts for a week.
+# - release.yml calls it once per system with release: true, with the wheels it is about to upload (artifact
 #   dist); release.yml attaches the tested installer to the GitHub release.
-# No macOS installer yet: conda-lock.yml covers linux-64 only (ADR 0030, note of 2026-12-11).
-name: Linux installer
+name: Installers
 
 on:
   pull_request:
@@ -31,27 +30,37 @@ on:
         description: "Use the release's wheels (artifact dist)"
         type: boolean
         default: false
+      systems:
+        description: "JSON list of the systems to build: linux, macos"
+        type: string
+        default: '["linux", "macos"]'
 
 permissions:
   contents: read
 
 jobs:
   installer:
-    name: Build and test the Linux installer
-    runs-on: ubuntu-24.04
+    name: Build and test the installer, ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.systems || '["linux", "macos"]') }}
+    runs-on: ${{ matrix.system == 'macos' && 'macos-15' || 'ubuntu-24.04' }} # macos-15: arm64
     timeout-minutes: 90
     permissions:
       contents: read
     env:
       RELEASE: ${{ inputs.release == true }}
       INPUT_VERSION: ${{ inputs.version }}
-      UCX_TLS: self,sm,tcp # see ci.yml
+      UCX_TLS: self,sm,tcp # see ci.yml; MPICH uses no UCX on macOS
+      SUFFIX: ${{ matrix.system == 'macos' && 'MacOSX-arm64' || 'Linux-x86_64' }}
       CONSTRUCTOR_VERSION: "3.17.3"
     defaults:
       run:
         shell: bash
     steps:
       - name: Free disk space (scratch environment, constructor cache and the install)
+        if: runner.os == 'Linux'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
@@ -89,14 +98,14 @@ jobs:
           MICROMAMBA="$MAMBA_EXE" CONSTRUCTOR="$MAMBA_ROOT_PREFIX/envs/constructor/bin/constructor" \
             bash installer/constructor/build.sh "$VERSION" dist assets
           seconds=$(( $(date +%s) - start ))
-          bytes=$(stat -c %s "assets/Omphys-$VERSION-Linux-x86_64.sh")
+          bytes=$(wc -c < "assets/Omphys-$VERSION-$SUFFIX.sh")
           {
-            echo "## Linux installer $VERSION"
+            echo "## Installer $VERSION, $SUFFIX"
             echo
             echo "| Measure | Value |"
             echo "| --- | --- |"
             echo "| Build (scratch environment, inventory, constructor) | ${seconds} s |"
-            echo "| Omphys-$VERSION-Linux-x86_64.sh | $(( bytes / 1000000 )) MB |"
+            echo "| Omphys-$VERSION-$SUFFIX.sh | $(( bytes / 1000000 )) MB |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
       # As a user would: batch mode (-b accepts the licence), a new prefix, a clean HOME so that
       # the engine file lands in its config folder; then a shell without conda on the PATH.
@@ -107,8 +116,8 @@ jobs:
           prefix="$RUNNER_TEMP/omphys-$VERSION" # conda refuses spaces in a prefix
           start=$(date +%s)
           # A clean environment (no conda variables, no XDG_CONFIG_HOME of the runner).
-          env -i HOME="$HOME" PATH=/usr/bin:/bin \
-            bash "assets/Omphys-$VERSION-Linux-x86_64.sh" -b -p "$prefix"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            bash "assets/Omphys-$VERSION-$SUFFIX.sh" -b -p "$prefix"
           seconds=$(( $(date +%s) - start ))
           kb=$(du -sk "$prefix" | cut -f1)
           {
@@ -119,10 +128,14 @@ jobs:
       - name: Smoke test (engine file, versions, modules, one example)
         run: |
           export HOME="$RUNNER_TEMP/home"
-          clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin UCX_TLS="$UCX_TLS")
+          clean=(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin UCX_TLS="$UCX_TLS")
           launchers="$PREFIX_DIR/launchers"
           # The engine file, in this user's config folder, with the launchers' absolute paths.
-          engine="$HOME/.config/omphys/engine.json"
+          if [ "$RUNNER_OS" = macOS ]; then
+            engine="$HOME/Library/Application Support/Omphys/engine.json"
+          else
+            engine="$HOME/.config/omphys/engine.json"
+          fi
           cat "$engine"
           python3 - "$engine" "$launchers" <<'EOF'
           import json, sys
@@ -143,7 +156,7 @@ jobs:
           if grep -qE '^ *ERR' "$RUNNER_TEMP/modules.txt"; then exit 1; fi
           test -s "$PREFIX_DIR/share/omphys/licences.md"
           ls -d "$PREFIX_DIR"/share/licenses/conda/gmsh-[0-9]*  # <name>-<version>-<build>
-          # One example, solved (FFCx compiles with the environment's gcc), in a copy.
+          # One example, solved (FFCx compiles with the environment's gcc or clang), in a copy.
           work="$RUNNER_TEMP/example"
           cp -r examples/thermal/heated_plate "$work"
           (cd "$work" && "${clean[@]}" "$launchers/omphys" run model.yaml)
@@ -152,16 +165,16 @@ jobs:
           (cd "$work" && "${clean[@]}" "$launchers/mpirun" -n 2 "$launchers/omphys" run model.yaml)
       - name: SHA-256
         run: |
-          (cd assets && sha256sum -- * > "Omphys-$VERSION-Linux-x86_64-SHA256SUMS.txt")
+          (cd assets && shasum -a 256 -- * > "Omphys-$VERSION-$SUFFIX-SHA256SUMS.txt")
           {
             echo
             echo '```text'
-            cat "assets/Omphys-$VERSION-Linux-x86_64-SHA256SUMS.txt"
+            cat "assets/Omphys-$VERSION-$SUFFIX-SHA256SUMS.txt"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-linux
+          name: installer-${{ matrix.system }}
           path: assets/
           if-no-files-found: error
           retention-days: 7

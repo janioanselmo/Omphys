@@ -37,7 +37,7 @@ ROOT = HERE.parent.parent
 INSTALLER_NAME = "Omphys"
 """Constructor's ``name``: the installer is ``Omphys-<version>-<OS>-<arch>.sh``."""
 
-PLATFORMS = {"linux-64": "Linux-x86_64"}
+PLATFORMS = {"linux-64": "Linux-x86_64", "osx-arm64": "MacOSX-arm64"}
 """Platforms the lock covers, with constructor's suffix for the file name."""
 
 EXPLICIT_FILE = "explicit.txt"

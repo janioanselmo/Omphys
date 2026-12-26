@@ -91,6 +91,17 @@ A production that reads the species' own concentration goes to
 :meth:`SpeciesFenicsxFormulation.nonlinear` as :math:`-\int_\Omega R(c) v \, dx`
 (Newton's method, exact UFL Jacobian), with SUPG as the other sources.
 
+**Conditions that read fields** (ADR 0018). A ``molar_flux`` that reads the
+species' own concentration (recombination at a surface, :math:`N_0 = -K_r c^2`) goes to
+:meth:`SpeciesFenicsxFormulation.nonlinear` as :math:`-\int_\Gamma N_0(c) \, v \, ds`; one
+that reads other fields only stays on the right-hand side. A ``concentration`` that reads
+the field of another physics is evaluated at the nodes before each solve
+(``FenicsxContext.dirichlet``).
+
+**No diffusion.** A diffusivity of zero, which the model takes in transient steps only,
+leaves the forms as they are; the SUPG parameter is then its limit :math:`s h_e / (2
+|\mathbf{u}|)`.
+
 **Exchange with an immobile form** (ADR 0061). In a transient step each
 ``immobile_exchange`` source adds :math:`\int_\Omega r(c, c_t) \, v \, dx` to
 :meth:`SpeciesFenicsxFormulation.nonlinear` (and :math:`r` to the stabilised residual),
@@ -160,6 +171,8 @@ AMOUNT_UNITS = {1: "mol/m^2", 2: "mol/m", 3: "mol"}
 """Unit of an amount, by the dimension of the model (axisymmetric models: 3)."""
 MOLAR_FLOW_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
 """Unit of the boundary molar flow, by the unit of the boundary measure."""
+SMALLEST_DIFFUSIVITY = 1e-200
+"""Floor of the diffusivity in the SUPG parameter, in m^2/s: no quotient by zero."""
 GAS_CONSTANT = 8.314462618
 """Molar gas constant R, in J/(mol*K) (exact since the 2019 SI)."""
 
@@ -251,6 +264,8 @@ class SpeciesFenicsxFormulation:
             if kind == "concentration":  # the condition's parameter, not the field's name
                 bcs.append(context.dirichlet(space, condition.boundaries, p.value(FIELD)))
             elif kind == "molar_flux":
+                if _reads_itself(setup, p.value("molar_flux")):
+                    continue  # recombination: in :meth:`nonlinear`
                 flux = context.value(p.value("molar_flux"))
                 rhs += flux * v * context.ds(condition.boundaries)
             elif kind == "mass_transfer":
@@ -320,9 +335,11 @@ class SpeciesFenicsxFormulation:
         ``michaelis_menten``) adds ``r(c) v dx`` (see :meth:`reaction_rate`), and with
         SUPG ``r(c)`` in the stabilised residual. A ``species_source`` whose production
         reads the species' own concentration adds ``-R(c) v dx`` (and ``-R(c)`` in the
-        stabilised residual). An ``immobile_exchange`` adds its rate in a transient step
-        (ADR 0061). Newton's method starts from the mean of the
-        constant concentrations given in the conditions, or else from 0.
+        stabilised residual), and a ``molar_flux`` that does, ``-N_0(c) v ds``. An
+        ``immobile_exchange`` adds its rate in a transient step (ADR 0061). Newton's
+        method starts from the mean of the constant concentrations given in the
+        conditions, or else from 0 (from 1 mol/m^3 with a flux that reads the
+        concentration: that of ``c^2`` has no slope at 0).
         """
         import ufl
 
@@ -353,6 +370,12 @@ class SpeciesFenicsxFormulation:
             shared = self._shared(context, advection, state.regions)
             if test is not None and shared is not None:
                 terms.append(rate * test.expression * exchange_measure(context, name, shared))
+        for condition in setup.boundary_conditions:
+            if str(condition.type) != "molar_flux":
+                continue
+            inward = condition.parameters.value("molar_flux")
+            if _reads_itself(setup, inward):
+                terms.append(-context.value(inward, own) * v * context.ds(condition.boundaries))
         if self.concentration_dependent(context, setup):
             diffusivity = self.diffusivity(context, setup, u)
             terms.append(ufl.inner(diffusivity * ufl.grad(u), ufl.grad(v)) * context.dx())
@@ -556,11 +579,14 @@ class SpeciesFenicsxFormulation:
         advection: _Advection | None,
         v: Any,
     ) -> StreamlineTest | None:
+        import ufl
+
         if advection is None or advection.factor == 0:
             return None
         u = advection.velocity
         d = self._reference_diffusivity(context, setup)
-        along = context.along(d, u)  # ADR 0048
+        # ADR 0048; the floor changes nothing but the quotients of a diffusivity of zero
+        along = ufl.max_value(context.along(d, u), SMALLEST_DIFFUSIVITY)
         return streamline_test(
             context,
             u,
@@ -761,7 +787,11 @@ def _exchange_rates(
 
 def _self_produced(setup: PhysicsSetup, source: Source) -> bool:
     """Whether a ``species_source``'s production reads the species' own concentration."""
-    value = source.parameters.value("production_rate")
+    return _reads_itself(setup, source.parameters.value("production_rate"))
+
+
+def _reads_itself(setup: PhysicsSetup, value: ParameterValue) -> bool:
+    """Whether a value reads the concentration the setup solves."""
     return isinstance(value, Expression) and field_name(setup) in value.fields
 
 
@@ -810,7 +840,14 @@ def _guess(setup: PhysicsSetup) -> float:
                 found.append(value.si_value)
             elif isinstance(value, Expression) and (folded := constant_value(value)) is not None:
                 found.append(folded)
-    return sum(found) / len(found) if found else 0.0
+    if found:
+        return sum(found) / len(found)
+    fluxes = [
+        c.parameters.value("molar_flux")
+        for c in setup.boundary_conditions
+        if str(c.type) == "molar_flux"
+    ]
+    return 1.0 if any(_reads_itself(setup, value) for value in fluxes) else 0.0
 
 
 SPECIES_FENICSX = SpeciesFenicsxFormulation()

@@ -197,6 +197,7 @@ class BrokenMember(_Member):
         """
         import ufl
 
+        self._share_fields()  # the functions solved, no longer placeholders
         before = dict(zip(self.solutions, self.old_solutions, strict=True))
         levels = {**old, **before, self.context.time: old_time}
         rows = []
@@ -266,6 +267,11 @@ class BrokenMember(_Member):
 
     def fix(self) -> None:
         """Put the Dirichlet values (at the current time) into the field."""
+        self.context.refresh_conditions(start=True)
+        self.impose()
+
+    def impose(self) -> None:
+        """Put the Dirichlet values as they are into the field."""
         self._restrict()
         for solution, bcs in zip(self.solutions, self.bcs, strict=True):
             for bc in bcs:
@@ -277,6 +283,8 @@ class BrokenMember(_Member):
         """Solve the block system from the current field, the others frozen; relax the result."""
         assert self.newton is not None
         self.iterate.x.array[:] = self.u.x.array
+        if self.context.refresh_conditions():
+            self.impose()
         self._restrict()
         self.newton.solve()
         self._gather()
@@ -290,6 +298,7 @@ class BrokenMember(_Member):
         from dolfinx.fem.petsc import assign
 
         assert self.newton is not None
+        self.context.refresh_conditions(start=True)
         self._restrict()
         problem = self.newton.problem
         x = problem.x
