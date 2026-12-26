@@ -13,6 +13,7 @@ from omphys.domain.physics import (
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
+from omphys.interfaces.api import validate
 from omphys_electric import MANIFEST
 from omphys_electric.domain import ELECTRIC_CURRENTS, electroquasistatic
 
@@ -174,3 +175,56 @@ def test_transient_model_needs_no_initial_potential(tmp_path: Path) -> None:
     path.write_text(text.replace(steady, transient), encoding="utf-8")
     report = validate(path)
     assert report.ok, [str(p) for p in report.problems]
+
+
+BARS = """\
+schema_version: 1
+name: bars
+geometry:
+  space: 1d
+  regions: [first, second]
+  boundaries: [terminal, earth]
+  interfaces:
+    joint: {between: [first, second]}
+  source:
+    primitive: interval
+    layers: {first: 10 mm, second: 20 mm}
+    sides: {terminal: xmin, earth: xmax}
+mesh: {max_size: 2.5 mm}
+materials:
+  m: {regions: [first, second], properties: {electrical_conductivity: 1000 S/m}}
+physics:
+  electric:
+    type: electric_currents
+    boundary_conditions:
+      - {type: electric_potential, boundaries: terminal, electric_potential: 1 V}
+      - {type: ground, boundaries: earth}
+      - {type: electrical_contact, boundaries: joint, contact_resistance: 1e-5 ohm*m^2}
+global_variables:
+  peak: {unit: V, initial: 0 V}
+probes:
+  here: {point: [1 mm]}
+studies:
+  main: {steps: [{type: transient, span: {end: 1 s, step: 0.5 s}}]}
+"""
+EVENT = """\
+events:
+  sample: {physics: electric, at: {times: [0.5 s]}, set: peak, value: electric_potential,
+           probe: here}
+"""
+
+
+def test_a_contact_in_a_transient_step_is_valid_but_not_with_events(tmp_path: Path) -> None:
+    """The step would pass over the events of a field broken on an interface (ADR 0043)."""
+    path = tmp_path / "bars.yaml"
+    path.write_text(BARS, encoding="utf-8")
+    report = validate(path)
+    assert report.ok, [str(p) for p in report.problems]
+    path.write_text(BARS + EVENT, encoding="utf-8")
+    [problem] = validate(path).problems
+    assert "events are not available yet for a physics with a condition" in str(problem)
+    stationary = BARS.replace(
+        "{type: transient, span: {end: 1 s, step: 0.5 s}}", "{type: stationary}"
+    )
+    path.write_text(stationary + EVENT, encoding="utf-8")
+    assert validate(path).ok  # events change nothing in a stationary step
