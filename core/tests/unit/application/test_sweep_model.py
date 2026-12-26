@@ -26,11 +26,13 @@ from omphys.application.use_cases.sweep_model import (
     SUMMARY_JSON,
     SerialPointRunner,
     SweepReport,
+    _same_point,
     scalar_results,
     sweep_model,
 )
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Quantity
+from omphys.domain.sweep import SweepPoint
 from omphys.infrastructure.io.manifest import (
     CsvTableWriter,
     JsonManifestReader,
@@ -200,6 +202,18 @@ def test_finished_points_are_skipped(model: Path, tmp_path: Path) -> None:
     report, _ = _sweep(model, out, engine, restart=True)
     assert engine.solves == 4
     assert [p.status for p in report.points] == ["done"] * 4
+
+
+def test_a_changed_data_file_of_a_coupling_solves_the_point_again() -> None:
+    manifest = {
+        "model": {"source_sha256": "model"},
+        "parameters": {},
+        "coupling_data": {"kinetics": {"file": "data.yml", "sha256": "old"}},
+    }
+    point = SweepPoint(0, ())
+    assert _same_point(manifest, "model", {"kinetics": "old"}, point)
+    assert not _same_point(manifest, "model", {"kinetics": "new"}, point)
+    assert not _same_point(manifest, "model", {}, point)
 
 
 def test_new_values_solve_only_the_new_points(model: Path, tmp_path: Path) -> None:

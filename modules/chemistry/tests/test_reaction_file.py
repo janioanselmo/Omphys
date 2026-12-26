@@ -110,6 +110,8 @@ def test_unknown_limits_of_the_data_stay_unknown() -> None:
         (("species", "E", "thermo", "pressure"), 101325, "expected a value in Pa"),
         (("reactions", 1, "rate", "A"), "1e8 1/s", r"a value in m\^3/\(mol\*s\) is needed"),
         (("reactions", 0, "reversible"), "yes", "expected true or false"),
+        (("reactions", 0, "reversible"), False, "'reversible: false' disagree"),
+        (("reactions", 2, "reversible"), True, "'reversible: true' disagree"),
         (("reactions",), [], "there is no reaction"),
         (("reactions", 0, "products", "P"), 0, "must be positive"),
     ],

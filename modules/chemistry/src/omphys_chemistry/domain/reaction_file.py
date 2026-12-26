@@ -45,6 +45,9 @@ from omphys_chemistry.domain.rates import factor_unit
 SCHEMA_VERSION = 1
 """Version of the format of the reaction file."""
 
+REVERSIBLE_ARROW = "<=>"
+"""How the equation of a reversible reaction is written, as Cantera does."""
+
 Path = tuple[str | int, ...]
 
 
@@ -309,13 +312,20 @@ def _read_reaction(raw: Any, index: int) -> Reaction:
     if not isinstance(reversible, bool):
         msg = f"expected true or false, got {reversible!r}"
         raise SettingsError(msg, (*path, "reversible"))
+    equation = _text(data["equation"], (*path, "equation"))
+    if (REVERSIBLE_ARROW in equation) != reversible:
+        msg = (
+            f"{equation!r} and 'reversible: {str(reversible).lower()}' disagree; a reversible "
+            f"reaction is written with {REVERSIBLE_ARROW} and has 'reversible: true'"
+        )
+        raise SettingsError(msg, path)
     reactants = _numbers(data["reactants"], (*path, "reactants"))
     at = (*path, "rate")
     rate = _mapping(data["rate"], at, ("A",), ("b", "E"))
     unit = factor_unit(math.fsum(nu for _, nu in reactants))
     try:
         return Reaction(
-            _text(data["equation"], (*path, "equation")),
+            equation,
             reactants,
             _numbers(data["products"], (*path, "products")),
             Arrhenius(
