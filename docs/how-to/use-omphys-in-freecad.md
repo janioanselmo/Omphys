@@ -345,8 +345,13 @@ there with its line. Without PyYAML in FreeCAD, write it as JSON.
    (`mesh.geo`, with the sizes and algorithms of your Gmsh mesh object and one
    physical group per material and constraint), meshes it with the engine's
    Gmsh into `mesh.msh` and runs `omphys validate`. **Solve** runs
-   `omphys run model.yaml -o results` and shows its output line by line;
-   *Abort* stops it.
+   `omphys run model.yaml -o results --progress jsonl` and shows its output line
+   by line, with a line for each phase and each tenth of a transient step
+   (`[ 40%, 12 s] main: t = 240 of 600 s`); *Abort* stops it, MPI processes
+   included. FreeCAD's status bar shows the phase, a bar and the time while it
+   solves from the task panel (*Run solver* keeps FreeCAD busy until the end,
+   so nothing moves meanwhile). An engine too old to report its progress is run
+   without it, and the log says so.
 2. **Results** adds to the analysis a result pipeline per field
    (`SolverOmphys_main_heat`, `SolverOmphys_main_solid`... one frame per
    output instant of a transient, or per mode) and a text document

@@ -17,6 +17,7 @@ laminar-flow
 pde
 multiphysics
 bioheat
+electroporation
 battery-cells
 anisotropy
 ```

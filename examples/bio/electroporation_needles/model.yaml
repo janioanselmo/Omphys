@@ -1,0 +1,94 @@
+# Electroporation of a banana disc between two needles: the conductivity rises with the highest
+# electric field each point has had (ADR 0068). Run it from the repository root:
+#   omphys run examples/bio/electroporation_needles/model.yaml
+# README.md gives the source of every value, the assumptions and the measured currents.
+#
+# A quarter of the disc is solved. y = 0 is a plane of symmetry (no condition). x = 0, half way
+# between the needles, is at 0 V, with the needle at half of the voltage U. So the current between
+# the needles is 2 times that of the model, and volumes are 4 times those of the model.
+schema_version: 1
+name: electroporation_needles
+description: Two needles in a banana disc at 200, 350 and 500 V, then back to 200 V.
+
+parameters:
+  gap: 5 mm                          # between the inner edges of the needles
+  needle_radius: 0.35 mm
+  coarse: 2 mm                       # mesh far from the needle
+  fine: 0.15 mm                      # and on it
+
+geometry:
+  space: 3d
+  regions: [banana]
+  boundaries: [needle, middle]
+  source:
+    shapes:
+      disc: {primitive: cylinder, radius: 14.5 mm, height: 20 mm}
+      quarter: {primitive: box, size: [15 mm, 15 mm, 20 mm]}
+      rod:                           # 10 mm deep from the top face
+        primitive: cylinder
+        radius: $needle_radius
+        height: 10 mm
+        origin: [2.85 mm, 0 mm, 10 mm]    # gap/2 + needle_radius
+    regions:
+      banana: {difference: [{intersection: [disc, quarter]}, rod]}
+    boundaries:
+      needle: [rod.outer, rod.bottom]
+      middle: quarter.xmin
+
+mesh:
+  max_size: $coarse
+  refinements:
+    at_the_needle: {boundaries: needle, size: $fine, transition: 5 mm}
+
+materials:
+  banana:
+    regions: banana
+    properties:
+      electrical_conductivity:
+        model: electroporation_sigmoid
+        initial: 0.03 S/m
+        permeabilized: 0.3 S/m
+        center: 8.01e4 V/m
+        width: 1.551e4 V/m
+        field: peak_field            # the pores outlast the pulse
+        reference: andrade_2023
+    references:
+      andrade_2023:
+        citation: >-
+          D. L. L. S. Andrade, G. B. Pintarelli, J. V. Rosa, I. B. Paro, P. J. T. Pagano,
+          J. C. N. Silva, D. O. H. Suzuki, "Musa acuminata as electroporation model",
+          Bioelectrochemistry 154, 108549, 2023: sigmoid of Table 1, fitted by the authors to the
+          currents between plates (eighth pulse of 100 us at 1 Hz, 25 degC). Read 26/12/2026.
+        doi: "10.1016/j.bioelechem.2023.108549"
+
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2, quadrature_degree: 4}
+    boundary_conditions:
+      - {type: ground, boundaries: middle}
+      - type: electric_potential     # half of U = 200, 350, 500 and 200 V, at 1, 2, 3 and 4 s
+        boundaries: needle
+        electric_potential:
+          expression: >-
+            if(t < 1.5[s], 100[V], if(t < 2.5[s], 175[V], if(t < 3.5[s], 250[V], 100[V])))
+
+state_variables:
+  peak_field:
+    physics: electric
+    unit: V/m
+    maximum: "norm(grad(electric_potential))"
+
+studies:
+  pulses:                            # one instant per voltage; the time only counts them
+    steps:
+      - {type: transient, span: {start: 1 s, end: 4 s, step: 1 s}}
+
+output:
+  boundary_series: true              # the current at every voltage
+  region_integrals:                  # browning starts near 400 V/cm and is complete at 600 V/cm
+    volume_above_400: {expression: "if(peak_field > 400[V/cm], 1, 0)", physics: electric}
+    volume_above_600: {expression: "if(peak_field > 600[V/cm], 1, 0)", physics: electric}
+
+probes:
+  between: {line: {from: [0 mm, 0 mm, 15 mm], to: [2.5 mm, 0 mm, 15 mm], points: 26}}

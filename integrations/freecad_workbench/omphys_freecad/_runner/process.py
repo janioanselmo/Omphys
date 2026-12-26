@@ -18,7 +18,8 @@ Stopping ends the run's own process tree, and nothing else:
 - on Windows the tree is ended from the process down (``taskkill /T /F``),
   so the children of a run started there stop with it and no other process
   is touched; the engine usually runs through ``wsl.exe`` or ``docker``:
-  ending ``wsl.exe`` ends the Linux processes it started, and a Docker
+  ending ``wsl.exe`` ends the Linux processes it started, ``mpirun`` and its
+  ranks included (a test measures it where WSL has the engine), and a Docker
   container is stopped by name (``on_stop``,
   :func:`omphys_runner.engine.stop_container`).
 

@@ -18,6 +18,7 @@ import yaml
 import omphys_freecad
 from omphys_freecad import gui_thread, tasks
 from omphys_freecad import solver as solver_module
+from omphys_freecad.progress import StatusBar
 from omphys_freecad.results import read_point_values
 from omphys_freecad.runner import RunnerConfig
 
@@ -121,10 +122,11 @@ def _task(cls: type, solver: Any, directory: Path) -> Any:
 
 
 class _Process:
-    """A finished process: prints ``lines`` and exits with ``code``."""
+    """A finished process: prints ``lines`` (and ``errors``) and exits with ``code``."""
 
-    def __init__(self, lines: list[str], code: int) -> None:
+    def __init__(self, lines: list[str], code: int, errors: list[str] | None = None) -> None:
         self.stdout = iter(lines)
+        self.stderr = iter(errors or [])
         self.code = code
 
     def wait(self, timeout: float | None = None) -> int:
@@ -266,8 +268,90 @@ def test_solve_streams_the_output_of_omphys_run(
     task = _task(tasks.Solve, solver, tmp_path)
     task.run()
     assert not task.failed
-    assert popen[0]["command"] == ["omphys", "run", "model.yaml", "-o", "results"]
+    (call,) = popen
+    assert call["command"] == [
+        *["omphys", "run", "model.yaml", "-o", "results"],
+        *["--progress", "jsonl"],
+    ]
     assert task.status[-2:] == ["line 1\n", "line 2\n"]
+
+
+RECORDED = ADDON.parents[1] / "runner" / "tests" / "data" / "ramped_wall.jsonl"
+"""What the engine wrote for a transient run, with only some of its 120 time steps."""
+
+
+def _recorded_events() -> list[str]:
+    """Return the recording with its 120 time steps."""
+    events = [json.loads(line) for line in RECORDED.read_text(encoding="utf-8").splitlines()]
+    first = next(place for place, e in enumerate(events) if e["event"] == "time_step")
+    steps = [{**events[first], "index": i, "t": 5.0 * i} for i in range(1, 121)]
+    rest = [e for e in events if e["event"] != "time_step"]
+    return [json.dumps(e) + "\n" for e in (*rest[:first], *steps, *rest[first:])]
+
+
+def test_solve_shows_how_far_it_has_gone(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = [*_recorded_events(), "a message\n"]
+    shown: list[tuple[str, float]] = []
+    closed: list[bool] = []
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **kw: _Process(["out\n"], 0, lines))
+    monkeypatch.setattr(tasks, "runner_config", lambda: RunnerConfig(mode="native"))
+    monkeypatch.setattr(StatusBar, "show", lambda self, *state: shown.append(state))
+    monkeypatch.setattr(StatusBar, "close", lambda self: closed.append(True))
+    _, solver = _analysis(fc)
+    task = _task(tasks.Solve, solver, tmp_path)
+    task.run()
+    assert not task.failed
+    text = "".join(task.status)
+    assert "out\n" in text and "a message\n" in text  # what is not an event stays a line
+    assert "{" not in text  # and no event shows as it came
+    steps = [line for line in task.status if "t = " in line]
+    assert len(steps) == 10  # one line for each tenth of the run, not for each time step
+    assert "[ 50%, " in "".join(steps)
+    assert "meshing" in text
+    assert shown[-1] == ("finished", 1.0) and len(shown) > 100
+    assert closed == [True]
+
+
+def test_an_engine_without_progress_solves_all_the_same(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: list[list[str]] = []
+
+    def old(command: list[str], **_: Any) -> _Process:
+        commands.append(command)
+        if "--progress" in command:
+            return _Process([], 2, ["Usage: omphys run\n", "No such option: --progress\n"])
+        return _Process(["solved\n"], 0)
+
+    monkeypatch.setattr(subprocess, "Popen", old)
+    monkeypatch.setattr(tasks, "runner_config", lambda: RunnerConfig(mode="native"))
+    _, solver = _analysis(fc)
+    task = _task(tasks.Solve, solver, tmp_path)
+    task.run()
+    assert not task.failed
+    assert commands[1] == ["omphys", "run", "model.yaml", "-o", "results"]
+    assert task.status[-1] == "solved\n"
+    assert any("too old to report its progress" in line for line in task.status)
+
+
+def test_a_failed_solve_is_not_run_twice(
+    fc: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: list[list[str]] = []
+    start = RECORDED.read_text(encoding="utf-8").splitlines(keepends=True)[:1]
+
+    def fails(command: list[str], **_: Any) -> _Process:
+        commands.append(command)
+        return _Process([], 2, start)
+
+    monkeypatch.setattr(subprocess, "Popen", fails)
+    monkeypatch.setattr(tasks, "runner_config", lambda: RunnerConfig(mode="native"))
+    _, solver = _analysis(fc)
+    task = _task(tasks.Solve, solver, tmp_path)
+    task.run()
+    assert task.failed and len(commands) == 1
 
 
 def test_solve_fails_when_omphys_fails(

@@ -10,13 +10,13 @@ What it does and what it does not do yet:
 
 | Works now | Not yet (milestone M2 and later) |
 | --- | --- |
-| open and save `model.yaml`, keeping its comments and order; undo | a probe at a point typed after the run; video export |
+| open and save `model.yaml`, keeping its comments and order; undo | a probe at a point typed after the run |
 | forms generated from the installed modules, with units | a signed Windows installer (`.exe`) |
 | live validation, problems on the tree, the form and a panel | |
 | geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, shapes rotated, mirrored, moved, repeated and combined by union, difference and intersection, 3D view, picking by click, rectangle or name, naming faces and interfaces | |
 | runs in the engine (native, WSL or Docker), progress, abort | |
 | results: fields by step or mode, clip, slice, deformed shape, arrows, colour bar with the unit | |
-| plots over a line and of the probes, tables of flows, reactions and modes, CSV export, animation of the steps and of the modes | |
+| plots over a line and of the probes, tables of flows, reactions and modes, CSV export, animation of the steps and of the modes, saved as GIF, PNG pictures or MP4 (with `ffmpeg` installed apart) | |
 | parametric sweeps: a table editor, the state of each point, results table and plot, each point's own results | |
 | sensitivity studies (`omphys uq`): the study as a form, its samples, bars and table of the indices | |
 
@@ -66,6 +66,7 @@ From the repository: `uv sync`, then `uv run omphys-gui examples/bio/muscle_slab
   `results_widget`, with the plots and tables of `results_pages`), the geometry preview, picking by click and from the list of names. The preview itself runs `api.preview` in a separate
   process (`omphys_gui.model.preview_job`): Gmsh starts only in a main thread; the OpenGL
   check runs `omphys_gui.view3d.glprobe` in another, since a too old OpenGL may end the
-  process that tries it.
+  process that tries it. An animation is saved by a third (`omphys_gui.view3d.video_job`,
+  started by `omphys_gui.model.video`), so the window goes on and a cancel leaves no file.
 
 Guide: <https://janioanselmo.github.io/Omphys/how-to/use-the-gui.html>.

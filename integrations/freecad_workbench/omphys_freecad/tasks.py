@@ -13,7 +13,9 @@ tests, documentation) they subclass a small stand-in with the same attributes
 - **Prepare** writes ``model.yaml``, exports the shape (``shape.brep``) and
   ``mesh.geo``, meshes with the engine's Gmsh into ``mesh.msh`` and runs
   ``omphys validate``.
-- **Solve** runs ``omphys run model.yaml -o results``.
+- **Solve** runs ``omphys run model.yaml -o results --progress jsonl`` and shows the phase, how
+  far it has gone and the time (:mod:`omphys_freecad.progress`). An engine too old to know
+  ``--progress`` refuses it before doing anything; it is then run again without.
 - **Results** loads each ``results/<stem>.pvd`` (copied to millimetres in
   ``results/freecad/``) into a ``Fem::FemPostPipeline`` and the run manifest
   into a text document. It reads the files in the worker thread and makes the
@@ -27,6 +29,7 @@ its output streams to the task panel, *Abort* stops it, and the runner's
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +37,9 @@ from omphys_freecad import __version__, check, gui_thread, meshing, results
 from omphys_freecad._runner import engine_file
 from omphys_freecad._runner.engine_file import EngineFile
 from omphys_freecad._runner.process import Cancellation, ProcessResult, run_process
+from omphys_freecad._runner.progress import ProgressEvent, parse_line
+from omphys_freecad._runner.session import progress_arguments
+from omphys_freecad.progress import Reporter, StatusBar
 from omphys_freecad.runner import (
     PARAMETER_GROUP,
     RunnerConfig,
@@ -58,6 +64,9 @@ MESH_FILE = "mesh.msh"
 
 RESULTS_FOLDER = "results"
 """Omphys writes the fields and ``manifest.json`` here."""
+
+USAGE_ERROR = 2
+"""Exit code of ``omphys`` for an option it does not know; a run that starts gives an event."""
 
 FREECAD_FOLDER = "freecad"
 """Inside the results folder: the VTK files in millimetres that FreeCAD loads."""
@@ -159,12 +168,17 @@ def report(task: Any, translation: Translation) -> None:
 
 
 def stream(
-    task: Any, command: list[str], cwd: str | None, timeout: float | None = None
+    task: Any,
+    command: list[str],
+    cwd: str | None,
+    timeout: float | None = None,
+    on_event: Callable[[ProgressEvent], None] | None = None,
 ) -> ProcessResult:
     """Run a command, sending its output line by line to the task panel.
 
     *Abort* in the task panel (the task's ``signalAbort``) stops the process; a
     Docker container is stopped by name too (``docker stop``, then ``docker rm -f``).
+    With ``on_event``, the progress events on standard error go there instead.
 
     Returns
     -------
@@ -183,11 +197,19 @@ def stream(
             for step in stop_container(name):
                 task.pushStatus("$ " + " ".join(step) + "\n")
 
+    def error_line(line: str) -> None:
+        event = parse_line(line)
+        if event is None or on_event is None:
+            task.pushStatus(line)
+        else:
+            on_event(event)
+
     try:
         return run_process(
             command,
             cwd,
             task.pushStatus,
+            on_error_line=error_line if on_event is not None else None,
             timeout=timeout,
             cancellation=cancellation,
             on_stop=stop if name is not None else None,
@@ -205,7 +227,11 @@ def run_engine(task: Any, command: tuple[list[str], str | None], what: str) -> b
     bool
         Whether the command succeeded.
     """
-    outcome = stream(task, *command, timeout=runner_config().timeout or None)
+    return judge(task, stream(task, *command, timeout=runner_config().timeout or None), what)
+
+
+def judge(task: Any, outcome: ProcessResult, what: str) -> bool:
+    """Return whether a command succeeded; if not, report it and fail the task."""
     if outcome.ok:
         return True
     if outcome.cancelled:
@@ -336,8 +362,24 @@ class Solve(_SolveBase):  # type: ignore[misc,valid-type]
         self.pushStatus("Running Omphys...\n")
         manifest = Path(str(self.directory)) / RESULTS_FOLDER / results.MANIFEST_FILE
         manifest.unlink(missing_ok=True)  # never load the results of an earlier run
-        arguments = run_arguments(MODEL_FILE, RESULTS_FOLDER)
-        run_engine(self, omphys_command(runner_config(), arguments, str(self.directory)), "Omphys")
+        config = runner_config()
+        bar = StatusBar()
+        reporter = Reporter(self.pushStatus, bar.show)
+        try:
+            arguments = progress_arguments("run", MODEL_FILE, RESULTS_FOLDER)
+            command = omphys_command(config, arguments, str(self.directory))
+            outcome = stream(
+                self, *command, timeout=config.timeout or None, on_event=reporter.event
+            )
+        finally:
+            bar.close()
+        stopped = outcome.cancelled or outcome.timed_out
+        if outcome.code == USAGE_ERROR and not reporter.events and not stopped:
+            self.pushStatus("This engine is too old to report its progress: running without.\n")
+            arguments = run_arguments(MODEL_FILE, RESULTS_FOLDER)
+            command = omphys_command(config, arguments, str(self.directory))
+            outcome = stream(self, *command, timeout=config.timeout or None)
+        judge(self, outcome, "Omphys")
 
 
 class Results(_ResultsBase):  # type: ignore[misc,valid-type]

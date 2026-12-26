@@ -35,6 +35,7 @@ and a short README explaining what it shows.
 | [`multiphysics/battery_discharge`](multiphysics/battery_discharge/README.md) | A cylindrical lithium-ion cell (21700, axisymmetric) discharged at 1C to its voltage limit, its electrochemistry solved with the temperature (`battery_cell`, module `omphys-battery`, needs PyBaMM): surface temperature and end of the discharge next to measurements of three cells. |
 | [`bio/muscle_slab`](bio/muscle_slab/README.md) | Pennes bioheat (`bioheat`, module `omphys-bio`): a muscle layer from the tissue library, perfused by blood at 37 °C and cooled by air; temperatures and surface heat flow against the closed form. |
 | [`bio/rf_ablation`](bio/rf_ablation/README.md) | Radiofrequency ablation of liver around a needle electrode (axisymmetric, from a STEP file): Joule heating with σ(T), Pennes bioheat, Arrhenius damage and perfusion that dies with it; current and Joule power against U I, lesion volume. |
+| [`bio/electroporation_needles`](bio/electroporation_needles/README.md) | Electroporation of a banana disc between two needles (3D, a quarter): a conductivity that rises with the highest field each point has had (`electroporation_sigmoid`, module `omphys-bio`), volumes above two thresholds, and the currents at 200, 350 and 500 V next to measured ones. |
 | [`cosim/two_slabs`](cosim/two_slabs/README.md) | Two `omphys run` coupled by preCICE (`co_simulation`, module `omphys-cosim`): the steel and the aluminium halves of a wall, against thermal resistances in series. |
 | [`cosim/stirred_tank`](cosim/stirred_tank/README.md) | A steel plate quenched in a tank of water that another program computes (`tank.py`, about 70 lines of Python with preCICE), against the exact series. |
 
@@ -54,6 +55,7 @@ omphys run examples/multiphysics/joule_wire/model.yaml  # Joule heating: 307.1 K
 omphys run examples/multiphysics/thermal_stress_bar/model.yaml  # thermal stress: 240 MPa between two walls
 omphys run examples/multiphysics/battery_discharge/model.yaml  # battery cell: 47.3 degC at the surface, 2.5 V at 3371 s
 omphys run examples/bio/rf_ablation/model.yaml        # RF ablation: 87.2 degC, lesion 0.738 cm^3
+omphys run examples/bio/electroporation_needles/model.yaml  # electroporation: 0.794 A at 500 V (2 x the model's)
 omphys run examples/thermal/steel_wall/model.yaml   # needs the FEM engine (conda, Docker or WSL2)
 omphys run examples/thermal/copper_slab/model.yaml  # transient: an XDMF time series
 omphys run examples/thermal/layered_plate/model.yaml  # geometry from a STEP file

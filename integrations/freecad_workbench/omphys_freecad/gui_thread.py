@@ -24,7 +24,8 @@ _lock = threading.Lock()
 _invoker: Any = None
 
 
-def _gui_is_up() -> bool:
+def gui_is_up() -> bool:
+    """Whether FreeCAD runs with its GUI."""
     try:
         import FreeCAD
     except ImportError:
@@ -82,7 +83,7 @@ def call_in_gui_thread(function: Callable[[], None]) -> bool:
         True if the call was posted to the GUI thread (it runs later), False
         if ``function`` ran at once (its exceptions propagate).
     """
-    if not _gui_is_up() or _in_gui_thread():
+    if not gui_is_up() or _in_gui_thread():
         function()
         return False
     global _invoker

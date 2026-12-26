@@ -300,6 +300,21 @@ def cell_partitioner() -> Any:
 
 
 @contextmanager
+def scaled_import(gmsh: Any, scale: float) -> Iterator[None]:
+    """Import shapes at a scale, and only here: Gmsh keeps its options after it is finalized.
+
+    The import applies a similarity, which keeps planes and cylinders what they are. Scaling
+    the solids afterwards makes splines of them, whose volumes and areas Gmsh gives with errors
+    of up to 1e-2.
+    """
+    gmsh.option.setNumber("Geometry.OCCScaling", scale)
+    try:
+        yield
+    finally:
+        gmsh.option.setNumber("Geometry.OCCScaling", 1.0)
+
+
+@contextmanager
 def single_threaded_scotch() -> Iterator[None]:
     """Partition with one SCOTCH thread per process, unless the user set :data:`SCOTCH_THREADS`.
 

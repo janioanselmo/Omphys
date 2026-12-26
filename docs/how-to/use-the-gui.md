@@ -39,7 +39,8 @@ What it does now:
 - **shows the results** when a run ends, or those of an earlier run: each field at each step,
   clipped, sliced or deformed by the displacement, with its unit on the colour bar; plots
   over a line and of the probes, tables of the flows, reactions and modes, all exported as
-  CSV; and animations of the steps and of the mode shapes (see [The results](#the-results));
+  CSV; and animations of the steps and of the mode shapes, saved as a GIF, an MP4 or pictures
+  (see [The results](#the-results));
 - edits and runs **sensitivity studies**, and draws their indices (see
   [Sensitivity studies](#sensitivity-studies));
 - **undoes and redoes** any change of the model (*Edit → Undo*, Ctrl+Z), made in a form, the
@@ -233,6 +234,32 @@ asked for, since each step must be read and drawn; steps are kept in memory up t
 mode of vibration or buckling, *Play* swings the shape to both sides instead; its colours stay
 those of the largest displacement, and neither its size nor its speed is the real one.
 
+**Save a video.** *Save video...*, at the right above the picture, writes that animation to a
+file, with the component, section, deformation, arrows and point of view shown:
+
+| Setting | What it does |
+| --- | --- |
+| *Format* | *GIF* plays anywhere but has 256 colours: smooth fields show bands. *MP4* keeps the colours and is smaller, and needs `ffmpeg` (below). *PNG* makes a folder with a numbered picture for each step, exact, for a paper or another program |
+| *Steps*, *One in each* | the first and the last step, and one in each 2, 3... of them |
+| *Pictures per second*, *Size* | the speed, up to 30, and the width and height in pixels (even numbers for an MP4) |
+| *File* | where it goes; the results folder is proposed |
+
+Each step is one picture, with its time written in the corner: steps of different lengths take
+the same time in the video. The colours keep the range over **all** the steps, also those left
+out, so a colour means the same in every picture. For a mode of vibration or buckling the file
+holds one oscillation of the mode shown, 24 pictures. A step whose file cannot be read is left
+out, and the message at the end names it.
+
+The pictures are drawn by another process, so the window can be used meanwhile; a bar shows how
+far it is and *Cancel* stops it. The file appears only when it is complete: a cancelled or
+failed video leaves nothing, and a file it would replace stays as it was.
+
+Omphys does not install `ffmpeg`, a separate program most of whose builds have the GPL licence.
+Install it from <https://ffmpeg.org/download.html> or with the system's package manager and
+start the GUI again; if it is not on the `PATH`, set the environment variable `OMPHYS_FFMPEG`
+to its file. A GIF is built in memory, about a byte for each pixel of each picture: hundreds of
+large pictures are better as an MP4.
+
 **The files it reads.** The view reads the VTK files (`.pvd`), not XDMF, the engine's default:
 the VTK library installed with the GUI has no reader for the XDMF files Omphys writes. So,
 before a run, the GUI adds `vtk` to the model's `output.formats`, keeps the formats already
@@ -388,7 +415,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
-  `*_regions.csv`, is in the results folder) and no video export. XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
+  `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
+  XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
   results take a while to appear: the files are text (some 15 s for 400 000 cells).
 - **Sweeps:** the number of points at once follows this machine's processors, not the memory a
   point needs nor what else is running.
@@ -453,7 +481,8 @@ problem to report.
    displacement grows along the beam; in *Probes*, *displacement y along axis* is the same
    curve pointing down; in *Quantities* the `reaction_force_y` at `clamped` is 1000 N/m. *Export CSV...* opens in a spreadsheet. Run
    `examples/thermal/ramped_wall/model.yaml` and press *Play*: the wall warms up and the colour
-   bar does not change. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
+   bar does not change. Press *Save video...*, then *Save*: a GIF of the same animation is in the
+   results folder. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
    beam swings.
 10. **Sweep:** open `examples/thermal/wall_sweep/model.yaml` and select *Sweep*: two parameters,
     12 points. Change a value, move `L` above `k`: the YAML tab keeps the comments. Undo both

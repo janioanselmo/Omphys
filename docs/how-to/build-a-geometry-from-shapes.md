@@ -264,6 +264,10 @@ Common errors and their fix (in 2D the messages say *edge* where 3D says *face*)
 - *the outline touches the axis of the revolve at one point*: the solid would meet itself there;
   leave a gap, or run a segment along the axis.
 
+`omphys validate` gives all of these that can be known without Gmsh: sizes, outlines, names of shapes and
+sides. What needs the solids themselves, such as two regions that overlap, comes from the preview and
+the run.
+
 A shape that no region uses is a warning, not an error: `omphys validate` says *not used by
 any region* at the shape, and the run goes on without it. The preview shows it apart, without
 a region, so it can be placed before it is combined with the others.
