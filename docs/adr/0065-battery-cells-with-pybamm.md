@@ -385,6 +385,14 @@ cooled side the heat given is that stored plus that lost to 1e-8, the cut window
   20.7 and 31.9 K (C/2, 1C, 1.5C) against 6.8 to 8.8, 15.5 to 19.2 and 25.9 to 31.7 K, and the end comes
   4 to 6 % too soon. **It is a comparison and not a test that passes**; the cause was not isolated. A
   heat capacity 15 % higher gives 18.3 K at 1C instead of 20.4 K (`SPMe`).
+- **Cause (2026-12-26)**, from the surface of an LG M50 cell measured by Zeng et al. at 3.15 A: the voltage of
+  `ORegan2022` falls too early, and with the measured voltage the discharge asks for 57 to 62 J/K, against
+  52.8 J/K by mass. **Decision (Jânio, 2026-12-26):** the example keeps 52.8 J/K, which is not fitted
+  to a discharge, and the comparison gives the range.
+- **Along and around the cell (2026-12-26)**, same data: 0.35 to 0.44 K between bands of height, against 0.03 to
+  0.10 K in the model; and one side warmer, by the same 7 to 8 % of the rise with and without heat, which
+  neither the heat nor an uneven cooling explains. The fibre may read less than the surface, and
+  then the range above is too high.
 - **The example** is the discharge at 1C of that case, with `at_limit: stop`.
 
 Verification: the difference inside a cooled cylinder with a stand-in cell is `q R^2 / (4 k)` = 5.684 K to a

@@ -8,7 +8,7 @@ It needs the module `omphys-battery` and [PyBaMM](https://pybamm.org), which sol
 electrochemistry (`omphys validate` needs only the module):
 
 ```bash
-pip install -e "modules/battery[pybamm]"
+pip install -e core -e modules/heat -e "modules/battery[pybamm]"
 omphys run examples/multiphysics/battery_discharge/model.yaml
 ```
 
@@ -36,7 +36,8 @@ No value was adjusted to the temperature or to the voltage of the discharge.
 | Surface at mid-height, rise at the end of each | 20.7 K | 15.5 to 19.2 K |
 
 The model follows the cells over most of the discharge and is too warm at its end, which it also
-reaches 5 % too soon. Other rates, the voltage and what may explain the difference:
+reaches 5 % too soon: the voltage of the model falls early, and its heat capacity, 52.8 J/K for the cell, may be
+low: a measured discharge asks for 57 to 62 J/K, unless its sensor reads less than the surface. Other rates, the voltage and how this was found:
 [the comparison](../../../modules/battery/benchmarks/lgm50_discharge/README.md).
 
 - At the end the surface is at 47.3 °C and the axis at 48.2 °C; the largest difference inside the cell

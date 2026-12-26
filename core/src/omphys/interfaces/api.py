@@ -17,6 +17,7 @@ from typing import Any, TextIO
 from omphys import __version__
 from omphys.application.dto.convert import Problem, quantity
 from omphys.application.dto.migration import is_material
+from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
 from omphys.application.ports.benchmarks import (
     BenchmarkDeclaration,
     ConvergenceOutcome,
@@ -53,7 +54,7 @@ from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
 from omphys.infrastructure.gmsh.csg import parse_csg_source
-from omphys.infrastructure.gmsh.freecad import parse_freecad_source
+from omphys.infrastructure.gmsh.freecad import CELLS, changes_cells, parse_freecad_source
 from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
@@ -218,17 +219,40 @@ def validate_text(
 
 
 def _with_freecad_document(report: ValidationReport, folder: Path) -> ValidationReport:
-    """Check the FreeCAD document of a valid model too: its labels and its state (ADR 0067)."""
+    """Check the FreeCAD document of a valid model too: its labels, state and cells (ADR 0067).
+
+    A note says when the run, or a point of the sweep, will need FreeCAD.
+    """
     if not report.ok or report.model is None or report.document is None:
         return report
     source = report.document.geometry.source
     if not source or "freecad" not in source:
         return report
     try:
-        parse_freecad_source(report.model, source, folder)
+        file = parse_freecad_source(report.model, source, folder)
     except SimulationError as error:
         return replace(report, problems=(report.failure(error, "geometry"),))
-    return report
+    if file.changes:
+        what = "the run needs FreeCAD"
+    elif report.sweep is not None and any(
+        changes_cells(file, _cells_at(report.source, point.overrides))
+        for point in report.sweep.points()
+    ):
+        what = "the sweep needs FreeCAD"
+    else:
+        return report
+    text = f"{what}, to recompute {file.document.path.name} with other values in its cells"
+    note = report.failure(SimulationError(text, CELLS), "geometry")
+    return replace(report, notes=(*report.notes, note))
+
+
+def _cells_at(source: Any, overrides: Mapping[str, Quantity]) -> Mapping[str, str | float]:
+    """Return ``geometry.source.cells`` of a valid model at a point of its sweep."""
+    part = {key: source[key] for key in (PARAMETERS_KEY, "geometry") if key in source}
+    cells: Mapping[str, str | float] = (
+        resolve_parameters(part, overrides).data["geometry"]["source"].get("cells", {})
+    )
+    return cells
 
 
 def _with_shapes(report: ValidationReport) -> ValidationReport:
