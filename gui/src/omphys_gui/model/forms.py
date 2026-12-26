@@ -402,7 +402,7 @@ def yaml_value(value: Any) -> Any:
 # ---------------------------------------------------------------------- building
 def _hidden(path: KeyPath) -> frozenset[str]:
     if not path:
-        return frozenset(SECTION_KEYS)
+        return frozenset((*SECTION_KEYS, "schemas"))  # omphys migrate writes the latter
     if len(path) == 2 and isinstance(path[0], str):
         return frozenset(TREE_CHILDREN.get(path[0], ()))
     return frozenset()

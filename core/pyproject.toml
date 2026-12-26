@@ -31,13 +31,15 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-# pydantic and pyyaml: the model file (ADR 0004); pint: units (ADR 0005, ADR 0010).
+# pydantic and pyyaml: the model file (ADR 0004); ruamel.yaml: omphys migrate, which keeps the
+# comments (ADR 0056); pint: units (ADR 0005, ADR 0010).
 # dolfinx, petsc4py, mpi4py and gmsh come from conda-forge or Docker (see environment.yml).
 dependencies = [
     "packaging>=24",
     "pint>=0.24",
     "pydantic>=2.9",
     "pyyaml>=6",
+    "ruamel.yaml>=0.18",
     "typer>=0.15",
 ]
 

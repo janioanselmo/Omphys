@@ -143,6 +143,26 @@ warning into `validate_model`, the `omphys migrate` command, the manifest field 
 module entry point group are added with the first migrator, when there is something to
 test end to end.
 
+**Changed on 2026-12-26 (Jânio):** the wiring was brought forward, before the first migrator.
+There is still only version 1 and no migrator: the chains in production are empty, and the
+tests run everything end to end with a version 2 that exists only in them. What is in place:
+
+- Reading: `MigratingReader` wraps the YAML reader, so every use case (and the GUI, through the
+  API) migrates in memory. A model's warnings are in its report; a library material has no report
+  of its own, so it warns with a Python `UserWarning`.
+- `omphys migrate` and `omphys run --strict`, which also refuses a material file of an older
+  version. After the rewrite the file is parsed again and must have exactly the values of the
+  migration in memory, or it is not written. An existing `.bak` stops the command.
+- Manifest: `model.schema_version: {read, used}`, and `model.schemas` for modules that migrate.
+- Modules: `ModuleManifest.schema_version`, the `omphys.migrations` group (checked by `omphys
+  modules`) and the `schemas:` map, accepted from now on (section 5 had it wait for the first
+  module at version 2) so that this release already explains a file that needs a newer module.
+- Lines (section 3): migrators do not carry line marks. A key that a migrator moved is located at
+  its closest parent in the file as written.
+- `rename_key` renames a key in its place with its comment, which `pop` and set would lose.
+
+Left for the first real version: the GUI's dialog on opening an old file (section 4).
+
 ## Alternatives considered
 
 - **No versions, only compatible changes forever:** the format would accumulate dead

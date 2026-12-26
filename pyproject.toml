@@ -218,7 +218,7 @@ source_modules = [
 forbidden_modules = [
     "dolfinx", "ufl", "basix", "petsc4py", "slepc4py", "mpi4py",
     "gmsh", "FreeCAD",
-    "yaml", "pydantic", "typer",
+    "yaml", "ruamel", "pydantic", "typer",
 ]
 
 [[tool.importlinter.contracts]]
@@ -241,7 +241,7 @@ allow_indirect_imports = true
 name = "Application does not touch the engine or I/O libraries"
 type = "forbidden"
 source_modules = ["omphys.application"]
-forbidden_modules = ["dolfinx", "ufl", "petsc4py", "slepc4py", "gmsh", "FreeCAD", "typer", "yaml"]
+forbidden_modules = ["dolfinx", "ufl", "petsc4py", "slepc4py", "gmsh", "FreeCAD", "typer", "yaml", "ruamel"]
 
 [[tool.importlinter.contracts]]
 name = "Core never imports modules"
