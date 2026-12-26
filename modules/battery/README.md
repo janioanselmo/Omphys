@@ -11,7 +11,8 @@ package does not install by itself. It brings CasADi and SuiteSparse's KLU, whic
 pip install "omphys-battery[pybamm]"
 ```
 
-The package is not on PyPI yet; from a checkout, `pip install -e "modules/battery[pybamm]"`.
+The package is not on PyPI yet, and it needs what the core gained after 1.2.0. From a checkout, install
+both: `pip install -e core -e modules/heat -e "modules/battery[pybamm]"`.
 `omphys validate` works without PyBaMM; `omphys run` says what to install. PyBaMM can send usage
 data to its developers: this module turns that off before importing it.
 

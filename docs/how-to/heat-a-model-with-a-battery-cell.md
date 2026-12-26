@@ -15,7 +15,7 @@ with no module.
 The module is not on PyPI yet; its extra brings [PyBaMM](https://pybamm.org), which solves the cell:
 
 ```bash
-pip install -e "modules/battery[pybamm]"
+pip install -e core -e modules/heat -e "modules/battery[pybamm]"
 ```
 
 `omphys validate` works without PyBaMM. Omphys turns off the usage data that PyBaMM can send.
