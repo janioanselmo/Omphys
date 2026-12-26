@@ -120,6 +120,9 @@ python plot_series.py --weak results/2026-12-XX-i7-8565U-weak
 | `summary.csv` | Per tool, case and process count: median, minimum and maximum of each time; median peak memory; `overhead_ratio` (Omphys / plain FEniCSx, median wall time) |
 | `plots/*.png` | Phases against unknowns, overhead, memory, strong scaling, direct against iterative; weak scaling with `--weak` |
 
+The series of 2026-12-24 is on the page [Performance](../explanation/performance.md); `plot_page.py` draws
+its two figures.
+
 Keep `machine.json`, `summary.csv` and the plots in git under
 `benchmarks/performance/results/<date>-<machine>/`; the raw records (`records/`,
 `series.csv`) go to Zenodo. Git ignores them, and the `work/` folder (field files). Public numbers compare Omphys with plain FEniCSx only.

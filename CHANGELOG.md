@@ -24,6 +24,7 @@ All notable changes to this project are documented here. The format follows
 - Shapes from an outline (ADR 0066, stage 3): `polygon` and `profile` (lines and arcs, with named sides) in 2D and axisymmetric, `extrude` and `revolve` in 3D. An outline that is open, crosses or touches itself, or crosses the axis of a `revolve`, is refused at the point or segment (#442).
 - GUI: the outline of a shape is edited in a table, with a drawing that follows the typing; the boundaries follow the sides when a corner is added or removed, or a side is named (#445).
 - `omphys.interfaces.outlines.outline` reads an outline for a drawing, without Gmsh (#445).
+- Documentation: a [Performance](docs/explanation/performance.md) page with the measured series of ADR 0055 (6048 runs on a four-core notebook): wall time by phase, what Omphys adds to plain FEniCSx, direct against iterative solver, and MPI scaling. The summary and the plots are in `benchmarks/performance/results/`.
 
 ### Changed
 

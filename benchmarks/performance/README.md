@@ -15,6 +15,7 @@ equivalent plain FEniCSx script (ADR 0055, RNF-07). How to run it:
 | `preflight.py` | Checks that the machine is ready: clean commit, environment of the lock, mains power, load, no other simulation |
 | `run_night.sh` | One night of the study: the checks, then the blocks in order until a deadline |
 | `plot_series.py` | Plots from `summary.csv` |
+| `plot_page.py` | The two figures of `docs/explanation/performance.md` |
 
 Results of a final series go in `results/<date>-<machine>/` (`summary.csv`, `machine.json` and the
 plots in git; the raw records on Zenodo). Pilot
