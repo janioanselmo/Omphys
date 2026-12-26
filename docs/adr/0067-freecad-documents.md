@@ -151,3 +151,35 @@ their cells, and the objects were valid when saved. It says when the run will ne
 
 Jânio, 2026-12-26: "aceito as escolhas do .xdmf, do omphys migrate e do FreeCAD". Yes to the four
 questions, as suggested.
+
+## Note (2026-12-26): what PR 2 found
+
+`cells` and the call to FreeCAD, as in §2. Measured with FreeCAD 1.1.4:
+
+- **A fifth silent failure.** An object of an add-on that is not installed loses its class when the
+  document is opened. It then counts as recomputed, and keeps its earlier shape. The script lists
+  these objects, and a model that uses one is refused.
+- FreeCAD runs a script again after an exception in it, and then waits for commands. The script
+  catches every exception and ends the process itself.
+- `=1 / 2 in` is `1 / (2 in)` to FreeCAD. Only a number with a unit of length or angle, or without
+  one, is taken from a cell: every formula is refused, also one that reads no other cell.
+- The position of a container (`App::Part`) may depend on a cell. An object is now refused also when a
+  container around it could not be computed.
+- A Spreadsheet that no solid of the model depends on is refused: its cells would change nothing.
+- **Time limit.** The process and its children are stopped. The script also ends by itself at the
+  limit, from C code, and when Omphys is gone, because a process of Windows started
+  from WSL may not be stopped from there. The default is 600 s.
+- **Security.** Names and values reach the script as data (JSON). A document holds no Python code, but
+  names the class of each object made by a workbench or an add-on, and FreeCAD runs that class with the
+  data of the document. FreeCAD 1.1.4 refused a module that is neither its own nor of an installed
+  add-on; earlier versions were not tried. A document that refers to another file is not opened,
+  because FreeCAD would open that file too, anywhere. The guide says to change cells only in
+  documents that one trusts.
+- The copies are kept for the processes of a sweep (`--jobs`) in a temporary folder, removed at the
+  end. Points that start together with equal sizes may each recompute them.
+
+The FreeCAD job ran the same tests with FreeCAD 26.3 on Linux: it recomputes the documents saved by
+1.1.4, and Omphys reads the copies that it saves.
+
+Still not confirmed: documents first saved by 26.3 or by versions before 1.1, those made by hand,
+large ones, and those with add-ons.

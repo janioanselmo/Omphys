@@ -914,6 +914,10 @@ def _mapping_lines_of_source(report: Mapping[str, Any]) -> list[str]:
     free = report.get(f"unselected_outer_{side}s", 0)
     if free:
         lines.append(f"{free} outer {side}(s) without a boundary: natural condition")
+    if report.get("cells"):
+        cells = ", ".join(f"{name} = {cell['value']}" for name, cell in report["cells"].items())
+        program = report.get("recomputed_with")
+        lines.append(f"cells: {cells}{f'; recomputed by FreeCAD {program}' if program else ''}")
     if report.get("solids_not_used"):  # of a FreeCAD document (ADR 0067)
         lines.append(f"not in the model: {', '.join(report['solids_not_used'])}")
     if "note" in report:
