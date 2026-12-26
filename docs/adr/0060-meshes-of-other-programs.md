@@ -135,6 +135,40 @@ the groups named as in VTK files: the values of an integer cell array, which `ce
 Checked with files that dolfinx 0.11 wrote (one or two processes, orders 1 and 2) and one that
 meshio 5.3.5 wrote, against the `.msh` of the same mesh and a wall of two layers in closed form.
 
+## Added on 2026-12-26: boundaries by place
+
+A mesh made from a segmented image has regions and no boundaries. A boundary or an interface of any
+ready-made mesh, `.msh` included, may now be selected by `plane`, `line` or `box`, written as for a
+CAD file (ADR 0014). The models and checks of the selectors moved to `application/dto/selectors.py`,
+so that `omphys validate` can use them; the selection is in `infrastructure/gmsh/facets.py`, in Gmsh and
+before the mesh is distributed, so it is one for all formats, for orders 1 and 2 and for MPI.
+
+A CAD selector takes whole faces, and a mesh has only facets, so the rules had to be said again:
+
+| Case | CAD file | Mesh |
+| --- | --- | --- |
+| What a boundary takes | outer faces whose bounding box is in the place | outer facets with all their nodes in the place |
+| Tolerance | 1e-6 of the diagonal, plus 1 um for the padding of OpenCASCADE | 1e-6 of the diagonal |
+| Between two regions, in a plane, a line or a flat box | error: declare an interface | the same |
+| Between two regions, in a box with depth | error, if the whole face is in the box | left out and counted in the report; error if nothing else is there |
+| Inside one region | there is no face there, unless it has several solids: error | ignored |
+| In two boundaries; nothing selected | error | error |
+| Name of a boundary that is also a name in the file | the selector is used | error |
+
+- **Why a box with depth differs.** It is the way to take a stepped surface, and it always
+  holds small pieces of the interfaces that reach that surface. In a CAD file such an interface is one face,
+  which goes on beyond the box and so is not in it.
+- **A plane that takes only part of a side.** Facets along the plane, not within the tolerance but within
+  1e-4 of the diagonal, are counted in a note. It is not an error, since a thin layer has its other
+  side that near.
+- **No facet is moved or cut**: the edge of a boundary made by a box follows the edges of the cells.
+
+No new version of the schema: files that were valid mean the same (ADR 0056).
+
+Verified: in every format, orders 1 and 2, 2D and 3D, the facets by place are those of the groups of the
+file, node by node; heat conduction through two layers with a source on the joint, all named by place, is
+the analytic solution, and that of the `.msh` with groups, serial and with two processes.
+
 ## Verification
 
 - The same mesh of two solids written by Gmsh to `.msh`, `.inp`, `.bdf` (large fields),

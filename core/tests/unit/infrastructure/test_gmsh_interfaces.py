@@ -13,9 +13,10 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from omphys.application.dto.selectors import BoxSelector, PlaneSelector
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.gmsh.cad import BoxSelector, CadEntity, PlaneSelector, parse_cad_source
+from omphys.infrastructure.gmsh.cad import CadEntity, parse_cad_source
 from omphys.infrastructure.gmsh.common import model_tags, outer_boundary_names
 from omphys.infrastructure.gmsh.meshfile import parse_mesh_source
 from omphys.infrastructure.gmsh.stl import parse_stl_source

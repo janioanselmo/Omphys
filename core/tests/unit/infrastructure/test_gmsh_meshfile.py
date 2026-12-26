@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from omphys.application.dto.selectors import LineSelector
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.mesher import GmshMesher
@@ -68,6 +69,10 @@ def test_valid_source_is_parsed(tmp_path: Path, msh: Path) -> None:
         ({"boundaries": {"side": "Side"}}, "names undeclared boundaries: side"),
         ({"boundaries": {"hot": []}}, "geometry.source.boundaries.hot"),
         ({"colour": "red"}, "geometry.source.colour"),
+        ({"boundaries": {"hot": {"plane": {"x": "0 m"}}}}, "in 2d select edges with line"),
+        ({"boundaries": {"hot": {"line": {"z": "0 m"}}}}, "is x or y, not z"),
+        ({"boundaries": {"hot": {"line": {"x": "3 s"}}}}, "hot.line.x"),
+        ({"regions": {"wall": {"box": [["0 m", "0 m"], ["1 m", "1 m"]]}}}, "regions.wall"),
     ],
 )
 def test_invalid_sources(change: dict[str, Any], message: str, tmp_path: Path, msh: Path) -> None:
@@ -88,3 +93,59 @@ def test_a_file_of_another_program_needs_its_unit(tmp_path: Path) -> None:
     assert caught.value.location == ("geometry", "source")
     spec = parse_mesh_source(model, {"mesh": "wall.inp", "unit": "mm"}, tmp_path)
     assert spec.scale == pytest.approx(1e-3)
+
+
+def test_a_boundary_by_place_is_parsed(tmp_path: Path, msh: Path) -> None:
+    source = {"mesh": "wall.msh", "boundaries": {"hot": {"line": {"x": "0 m"}}, "cold": "Cold"}}
+    spec = parse_mesh_source(_model(tmp_path), source, tmp_path)
+    assert spec.places("boundaries") == {"hot": LineSelector(line={"x": "0 m"})}
+    assert spec.groups("boundaries", "hot") == []
+    assert spec.groups("boundaries", "cold") == ["Cold"]
+
+
+@pytest.mark.parametrize(
+    ("space", "source", "field", "message"),
+    [
+        ("2d", "boundaries: {hot: {plane: {x: 0 m}}}", "boundaries.hot", "select edges with line"),
+        ("3d", "boundaries: {hot: {line: {x: 0 m}}}", "boundaries.hot", "select faces with plane"),
+        ("2d", "boundaries: {hot: {line: {r: 0 m}}}", "boundaries.hot", "is x or y, not r"),
+        ("2d_axisymmetric", "boundaries: {hot: {line: {x: 0 m}}}", "boundaries.hot", "is r or z"),
+        ("1d", "boundaries: {hot: {line: {x: 0 m}}}", "boundaries.hot", "not of 1d"),
+        ("2d", "boundaries: {hot: {line: {x: 3 s}}}", "boundaries.hot.line.x", "dimension of"),
+        ("2d", "boundaries: {hot: {line: {x: 3}}}", "boundaries.hot.line.x", "dimension of"),
+        ("3d", "boundaries: {hot: {plane: {w: 0 m}}}", "boundaries.hot.plane.w", "'x', 'y' or"),
+        ("3d", "boundaries: {hot: {plane: {x: [1]}}}", "boundaries.hot.plane.x", "valid"),
+        ("3d", "boundaries: {hot: {box: [[0 m, 0 m], [1 m, 1 m]]}}", "boundaries.hot", "three"),
+        ("3d", "boundaries: {hot: {sphere: 1 m}}", "boundaries.hot", "got sphere"),
+        ("2d", "boundaries: {top: {line: {x: 0 m}}}", "boundaries.top", "undeclared"),
+        ("2d", "regions: {wall: {box: []}}", "regions.wall", "names of its groups"),
+        ("2d", "regions: {shell: Shell}", "regions.shell", "undeclared"),
+        (
+            "2d",
+            "boundaries: {hot: {line: {x: 1 cm}}, cold: {line: {x: 10 mm}}}",
+            "boundaries.cold",
+            "the same facets as boundary hot",
+        ),
+    ],
+)
+def test_validate_checks_the_selectors_without_the_file(
+    tmp_path: Path, space: str, source: str, field: str, message: str
+) -> None:
+    path = tmp_path / "model.yaml"
+    block = f"{{space: {space}, source: {{mesh: not-there.vtu, unit: mm, {source}}},"
+    path.write_text(TEMPLATE.replace("{space: 2d,", block), encoding="utf-8")
+    [problem] = validate(path).problems
+    assert problem.field == f"geometry.source.{field}"
+    assert message in problem.message
+    assert not problem.message.startswith("geometry")
+    assert problem.line == 3
+
+
+def test_validate_accepts_good_selectors(tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    cold = "{box: [[0 m, 0 m], [1 m, 1 m]]}"
+    source = f"mesh: a.vtu, boundaries: {{hot: {{line: {{x: 0 m}}}}, cold: {cold}}}"
+    path.write_text(
+        TEMPLATE.replace("{space: 2d,", f"{{space: 2d, source: {{{source}}},"), encoding="utf-8"
+    )
+    assert validate(path).ok

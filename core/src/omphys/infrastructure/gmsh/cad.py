@@ -48,10 +48,16 @@ import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from omphys.application.dto.selectors import (
+    BoxSelector,
+    LineSelector,
+    PlaneSelector,
+    check_selector,
+)
 from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
@@ -73,52 +79,8 @@ FORMATS = {".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".b
 
 FREECAD_HINT = "; a FreeCAD document is read as geometry.source.freecad"
 
-Coordinate = str | float
-
 ENTITY = {3: "solid", 2: "face", 1: "edge"}
 """Name of a CAD entity of each dimension."""
-
-
-class BoxSelector(BaseModel):
-    """Entities whose bounding box lies inside a box given by two opposite corners.
-
-    Corners have three coordinates in 3D and two in 2D (the plane z = 0).
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    box: list[list[Coordinate]] = Field(min_length=2, max_length=2)
-
-    @field_validator("box")
-    @classmethod
-    def _two_or_three_coordinates(cls, corners: list[list[Coordinate]]) -> list[list[Coordinate]]:
-        sizes = {len(corner) for corner in corners}
-        if len(sizes) != 1 or sizes - {2, 3}:
-            msg = (
-                "each corner needs three coordinates in 3d (e.g. [0 m, 0 m, 0 m]) "
-                "or two in 2d (e.g. [0 m, 0 m])"
-            )
-            raise ValueError(msg)
-        return corners
-
-
-class PlaneSelector(BaseModel):
-    """Faces (3D) lying in a plane normal to an axis, e.g. ``{plane: {z: 0 m}}``."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    plane: dict[Literal["x", "y", "z"], Coordinate] = Field(min_length=1, max_length=1)
-
-
-class LineSelector(BaseModel):
-    """Edges (2D) lying on a line normal to an axis, e.g. ``{line: {x: 0 m}}``.
-
-    The axis is ``x`` or ``y`` in 2d, ``r`` or ``z`` in 2d_axisymmetric.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    line: dict[Literal["x", "y", "r", "z"], Coordinate] = Field(min_length=1, max_length=1)
 
 
 Selector = BoxSelector | PlaneSelector | LineSelector | str | list[str]
@@ -167,44 +129,6 @@ class CadFile:
     def dim(self) -> int:
         """Dimension of the CAD entities that make the regions (3 solids, 2 faces)."""
         return self.space.dimension
-
-
-def check_selector(selector: Selector, space: Space, where: Location) -> None:
-    """Raise unless a geometric selector fits the space (corners, plane or line, axes).
-
-    Raises
-    ------
-    SimulationError
-        If a box corner has the wrong number of coordinates, a ``plane`` is
-        used in 2D or a ``line`` in 3D, or a line's axis is not a coordinate
-        of the space.
-    """
-    name = dotted(where)
-    solid = space is Space.SOLID
-    if isinstance(selector, BoxSelector) and len(selector.box[0]) != (3 if solid else 2):
-        msg = (
-            f"{name}: each corner needs three coordinates in 3d, e.g. [0 m, 0 m, 0 m]"
-            if solid
-            else f"{name}: each corner needs two coordinates in {space.value}, e.g. [0 m, 0 m]"
-        )
-        raise SimulationError(msg, where)
-    if isinstance(selector, PlaneSelector) and not solid:
-        msg = (
-            f"{name}: plane selects faces of 3d models; in {space.value} select edges "
-            f"with line, e.g. {{line: {{{space.coordinates[0]}: 0 m}}}}"
-        )
-        raise SimulationError(msg, where)
-    if isinstance(selector, LineSelector):
-        if solid:
-            msg = f"{name}: line selects edges of 2d models; in 3d select faces with plane"
-            raise SimulationError(msg, where)
-        [axis] = selector.line
-        if axis not in space.coordinates:
-            msg = (
-                f"{name}: the axis of a line in {space.value} is "
-                f"{' or '.join(space.coordinates)}, not {axis}"
-            )
-            raise SimulationError(msg, where)
 
 
 def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir: Path) -> CadFile:

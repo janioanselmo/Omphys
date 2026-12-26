@@ -853,21 +853,22 @@ def _probe_lines(probes: Iterable[ProbeSummary]) -> list[str]:
     return lines
 
 
+def _size(entry: Mapping[str, Any]) -> str:
+    """Area or length of the facets of an entry of the mapping, if it has one."""
+    for key, unit in (("area_m2", "m^2"), ("length_m", "m")):
+        if key in entry:
+            return f", {entry[key]:.4g} {unit}"
+    return ""
+
+
 def _mapping_lines(report: Mapping[str, Any]) -> list[str]:
     """Lines saying what became each region, boundary and interface (ADR 0020)."""
     lines = _mapping_lines_of_source(report)
     for name, entry in report.get("interfaces", {}).items():
         first, second = entry["between"]
-        size = next(
-            (
-                f", {entry[k]:.4g} {u}"
-                for k, u in (("area_m2", "m^2"), ("length_m", "m"))
-                if k in entry
-            ),
-            "",
-        )
         lines.append(
-            f"interface {name}: {entry['facets']} facet(s){size}, from {first} into {second}"
+            f"interface {name}: {entry['facets']} facet(s){_size(entry)}, "
+            f"from {first} into {second}"
         )
     return lines
 
@@ -879,10 +880,19 @@ def _mapping_lines_of_source(report: Mapping[str, Any]) -> list[str]:
             f"region {name}: {entry['cells']} cell(s) (groups {', '.join(entry['groups'])})"
             for name, entry in report.get("regions", {}).items()
         ]
-        lines += [
-            f"boundary {name}: {entry['facets']} facet(s) (groups {', '.join(entry['groups'])})"
-            for name, entry in report.get("boundaries", {}).items()
-        ]
+        for name, entry in report.get("boundaries", {}).items():
+            how = f"groups {', '.join(entry['groups'])}" if "groups" in entry else "by place"
+            lines.append(f"boundary {name}: {entry['facets']} facet(s){_size(entry)} ({how})")
+            if entry.get("between_regions_left_out"):
+                lines.append(
+                    f"  {entry['between_regions_left_out']} facet(s) between regions in its box "
+                    "are not part of it"
+                )
+        if report.get("unselected_outer_facets"):
+            lines.append(
+                f"{report['unselected_outer_facets']} outer facet(s) without a boundary: "
+                "natural condition"
+            )
         if report.get("skipped"):
             skipped = ", ".join(f"{name} ({n})" for name, n in report["skipped"].items())
             lines.append(f"not read, as not part of the mesh: {skipped}")

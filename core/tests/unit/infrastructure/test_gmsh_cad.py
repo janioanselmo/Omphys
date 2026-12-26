@@ -7,10 +7,10 @@ from typing import Any
 
 import pytest
 
+from omphys.application.dto.selectors import BoxSelector
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import (
-    BoxSelector,
     LineSelector,
     PlaneSelector,
     cad_name,
