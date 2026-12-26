@@ -31,10 +31,12 @@ def test_variable_conditions_sources_and_property() -> None:
         "molar_flux": BoundaryConditionKind.NEUMANN,
         "mass_transfer": BoundaryConditionKind.ROBIN,
         "outflow": BoundaryConditionKind.ROBIN,
+        "partition": BoundaryConditionKind.CONTACT,
     }
     placements = {str(b.name): b.placement for b in SPECIES_TRANSPORT.boundary_condition_types}
     assert placements["concentration"] is Placement.ANY
     assert placements["outflow"] is Placement.OUTER
+    assert placements["partition"] is Placement.INTERFACE
     assert not SPECIES_TRANSPORT.boundary_condition_type("outflow").parameters
     sources = {str(s.name): s for s in SPECIES_TRANSPORT.source_types}
     assert set(sources) == {
@@ -101,6 +103,7 @@ def test_varies_in_follows_adr_0015() -> None:
     with_field = {(kind, "temperature") for kind in ("power_law_reaction", "michaelis_menten")}
     with_field.add(("species_source", "production_rate"))  # reactions between species
     with_field |= {("concentration", "concentration"), ("molar_flux", "molar_flux")}
+    with_field |= {("partition", f"{name}_coefficient") for name in ("partition", "transfer")}
     with_field |= {("advection", name) for name in VELOCITY_COMPONENTS}  # of a flow, ADR 0063
     with_field |= {
         ("immobile_exchange", name)
