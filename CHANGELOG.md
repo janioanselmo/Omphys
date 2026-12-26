@@ -48,11 +48,13 @@ All notable changes to this project are documented here. The format follows
 - `species_transport`: `partition` on an interface between materials with different solubilities: the flux is continuous and `c_first = K c_second`, or the sides exchange at a finite `transfer_coefficient`; both may read a computed temperature (ADR 0070, #483).
 - Installer for macOS with Apple silicon, `Omphys-<version>-MacOSX-arm64.sh`, tried in the CI (#480).
 - GUI: add, rename and remove materials (from the library or with their own properties), physics, boundary conditions, sources, studies and steps without writing YAML, from the model tree, the *Model* menu or the keyboard; what is offered follows the installed modules and the space of the model (#486).
+- The material library comes inside the `omphys` package: `library: metals/copper` works after `pip install`, in the commands and in the interface. A file of the same id in `materials/`, beside the model, still wins, and `manifest.json` names the file each material was read from (`library_materials`) (#490).
 - Tutorial of the first model in the desktop interface, built with clicks and forms (#484, #486).
 - A `pde` physics with an `absorption` may have all its sides periodic, without a Dirichlet or Robin condition (#482).
 
 ### Changed
 
+- In the interface, a material file that cannot be read hides the one of the same name in the folders searched after it, as in `omphys validate` (#490).
 - GUI: renaming or removing a shape also reaches the names of its copies in the boundaries (#436).
 - A shape of `geometry.source.shapes` that no region uses is a warning, no longer an error. The run goes on without it, and the preview and the GUI show it apart (`GeometryPreview.unused`).
 - `omphys validate` refuses, at the step, a physics with several fields (`laminar_flow`) coupled to others: a transient step with the flow and its readers, a flow that depends on what it carries, or one that reads a field solved on another part of the regions. So far only the run refused them.
