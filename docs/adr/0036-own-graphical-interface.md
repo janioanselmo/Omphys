@@ -751,6 +751,20 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   it (`check_study`, `check_study_text`), the same check `omphys uq` makes first. The GUI calls it
   in its worker with the texts being edited, and has no copy of the rules any more. The runner's
   `progress_arguments` knows `uq`; an engine without that command still shows its own message.
+- **Video, the add-on's progress and MPI through WSL (2026-12-26):** **Video:** an animation is
+  drawn in a process of its own (`view3d.video_job`), with the scene of the window, into a hidden
+  folder beside the target, and moved into place when complete: the window goes on, and a cancel
+  or a crash leaves no file. GIF and PNG are written by Pillow (MIT-CMU licence, permissive), which
+  matplotlib requires and installs; a GIF has one colour table for all its pictures, or a value
+  would change colour from one to the next. MP4 is written by `ffmpeg` where the user has it:
+  its usual builds are GPL, so it is only run as a separate program, neither installed nor shipped
+  (ADR 0050, rule 3); packages that bring a binary of it were left out for that reason.
+  **Add-on:** its *Solve* uses `--progress jsonl`; `RunProgress` moved from the GUI to the runner
+  (`omphys_runner.tracker`), so both show the same phase and fraction. An engine that refuses the
+  option (exit code 2, no event) is run without it. **MPI through `wsl.exe`:** measured on Windows
+  11 with WSL2: ending `wsl.exe` ends `mpirun`, MPICH's proxy and the ranks, also ranks that write
+  nothing, and leaves another run alone; no change was needed, and a test repeats it
+  (`OMPHYS_TEST_WSL`).
 
 ## References
 
