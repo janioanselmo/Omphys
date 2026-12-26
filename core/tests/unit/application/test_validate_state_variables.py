@@ -123,7 +123,9 @@ def test_the_rate_reads_parameters_and_gradients() -> None:
     report = run(data)
     assert report.ok, messages(report)
     assert report.model is not None
-    assert "2" in report.model.state_variables[0].rate.text
+    rate = report.model.state_variables[0].rate
+    assert rate is not None
+    assert "2" in rate.text
 
 
 @pytest.mark.parametrize(
@@ -168,3 +170,66 @@ def test_the_coupling_is_explicit_unless_asked() -> None:
         spec(coupling_tolerance=0.0)
     with pytest.raises(InvariantViolationError, match="coupling_tolerance"):
         spec(coupling_tolerance=True)
+
+
+def with_maximum(**state: Any) -> dict[str, Any]:
+    data = with_state()
+    entry = {"physics": "heat", "unit": "K", "maximum": "temperature", **state}
+    data["state_variables"] = {"hottest": entry}
+    return data
+
+
+@pytest.mark.parametrize("unit", ["K", "degC"])
+def test_a_maximum_starts_from_zero_and_has_no_scheme(unit: str) -> None:
+    report = run(with_maximum(unit=unit))
+    assert report.ok, messages(report)
+    assert report.model is not None
+    [state] = report.model.state_variables
+    assert state.rate is None
+    assert state.definition == ("maximum", Expression.parse("temperature"))
+    assert not state.affine
+    assert isinstance(state.initial, Quantity)
+    assert state.initial.si_value == 0.0
+
+
+def test_a_maximum_reads_parameters_and_gradients() -> None:
+    data = with_maximum(unit="1", maximum="norm(grad(temperature))/steepest", initial=0.5)
+    data["parameters"] = {"steepest": "2 K/m"}
+    report = run(data)
+    assert report.ok, messages(report)
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        ({"rate": "1[K/s]"}, "either a rate or a maximum"),
+        ({"maximum": None}, "either a rate or a maximum"),
+        ({"maximum": "temperature/1[s]"}, "the maximum has the dimension of"),
+        ({"maximum": "temperature +"}, "state_variables.hottest.maximum"),
+        ({"maximum": "pressure"}, "unknown variable 'pressure'"),
+        ({"maximum": "hottest + 1[K]"}, "reads the state variable hottest"),
+        ({"scheme": "implicit"}, "scheme does not apply with maximum"),
+        ({"coupling": "implicit"}, "coupling does not apply with maximum"),
+        ({"coupling_tolerance": 1e-6}, "coupling_tolerance does not apply with maximum"),
+        ({"initial": "1 m"}, "not in the unit"),
+    ],
+)
+def test_maximum_problems(state: dict[str, Any], message: str) -> None:
+    assert message in messages(run(with_maximum(**state)))
+
+
+def test_a_rate_needs_an_initial_value() -> None:
+    assert "a rate needs an initial value" in messages(run(with_state(initial=None)))
+
+
+def test_the_spec_refuses_what_a_maximum_does_not_use() -> None:
+    highest = {"rate": None, "maximum": Expression.parse("u")}
+    assert spec(**highest).definition[0] == "maximum"
+    with pytest.raises(InvariantViolationError, match="either a rate or a maximum"):
+        spec(rate=None)
+    with pytest.raises(InvariantViolationError, match="scheme"):
+        spec(**highest, scheme=StateScheme.EXPLICIT)
+    with pytest.raises(InvariantViolationError, match="coupling"):
+        spec(**highest, coupling=StateCoupling.IMPLICIT)
+    with pytest.raises(InvariantViolationError, match="steady"):
+        spec(**highest, steady=Expression.parse("u"))

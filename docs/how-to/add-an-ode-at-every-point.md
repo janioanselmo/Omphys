@@ -105,6 +105,24 @@ boundary condition, a `pde` coefficient, a region integral or another rate. In t
 carrier's own equations it enters through an explicit predictor over the step, which keeps
 the time scheme's order. Its gradient is not available.
 
+## Keep the highest value instead: `maximum`
+
+Some properties remember the worst a point has seen: the highest temperature of a cycle, the
+highest electric field of a pulse. Write `maximum` in place of `rate` (ADR 0068):
+
+```yaml
+state_variables:
+  hottest:
+    physics: heat
+    unit: K
+    maximum: "temperature"
+```
+
+After every accepted step the variable is raised to the value of the expression where that is
+higher; it never falls. It is 0 at the start unless `initial` says otherwise. The physics that
+carries it, and those solved with it, read the highest value with that of the instant being
+solved included. Only computed instants count: a peak between two steps is missed.
+
 ## When the field and the state drive each other fast: `coupling: implicit`
 
 The explicit predictor lets the field lag the state by one step. When the state changes a

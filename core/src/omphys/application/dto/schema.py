@@ -827,7 +827,7 @@ class OutputDoc(_Strict):
 
 
 class StateVariableDoc(_Strict):
-    """A state variable: an ODE at every point, ``dy/dt = rate`` (ADR 0042).
+    """A state variable: an ODE at every point, ``dy/dt = rate`` (ADR 0042), or a maximum.
 
     ``physics`` is the carrier (its transient steps integrate the variable);
     ``regions`` default to the carrier's; ``unit`` is the variable's; ``rate``
@@ -841,13 +841,18 @@ class StateVariableDoc(_Strict):
     predictor, the default) or ``implicit`` (field and state iterated together in
     each step until the state changes by less than ``coupling_tolerance``,
     relative, 1e-8 by default).
+
+    ``maximum`` in place of ``rate`` (ADR 0068) is an expression in the variable's unit
+    whose highest value at every point is kept; ``initial`` is then 0 by default, and
+    ``scheme`` and ``coupling`` do not apply.
     """
 
     physics: str = Field(json_schema_extra=picks("physics"))
     regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
     unit: str = "1"
-    rate: str
-    initial: ParameterValueDoc
+    rate: str | None = None
+    maximum: str | None = None
+    initial: ParameterValueDoc | None = None
     scheme: Literal["exponential", "explicit", "implicit"] | None = None
     degree: int | None = Field(default=None, strict=True)
     coupling: Literal["explicit", "implicit"] = "explicit"

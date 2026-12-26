@@ -764,7 +764,7 @@ class SimulationModel:
         return tuple(s for s in self.state_variables if s.physics == wanted)
 
     def state_scope(self, spec: StateVariableSpec) -> Scope:
-        """Scope of a state variable's rate (ADR 0042).
+        """Scope of a state variable's rate or maximum (ADR 0042, 0068).
 
         The fields its carrier sees (its own and the other physics') with their
         gradients, every state variable, the coordinates and ``t``.
@@ -848,10 +848,11 @@ class SimulationModel:
             if carrier is None:
                 continue
             own = self.own_fields(carrier)
-            at: ProblemPath = spec.origin or ("state_variables", str(spec.name), "rate")
+            key, definition = spec.definition
+            at: ProblemPath = spec.origin or ("state_variables", str(spec.name), key)
             needs.extend(
                 FieldNeed(spec.physics, Identifier(name), f"state variable {spec.name}", at)
-                for name in spec.rate.fields
+                for name in definition.fields
                 if Identifier(name) not in own and name not in self._global_units()
             )
         return tuple(needs)
@@ -1385,17 +1386,26 @@ class SimulationModel:
                         f"(regions: {_listing(self.regions_of(carrier))})"
                     )
                     problems.append((msg, (*path, "regions")))
+            key, definition = spec.definition
             try:
-                rate = check(spec.rate, self.state_scope(spec))
+                found = check(definition, self.state_scope(spec))
             except DomainError as error:
-                problems.append((f"{where}: rate: {error}", (*path, "rate")))
+                problems.append((f"{where}: {key}: {error}", (*path, key)))
             else:
-                if rate.dimension != spec.rate_dimension:
+                keeps = spec.maximum is not None
+                if found.dimension != (spec.dimension if keeps else spec.rate_dimension):
                     msg = (
-                        f"{where}: the rate has the dimension of {rate.dimension}, not that "
-                        f"of {spec.unit} per second"
+                        f"{where}: the {key} has the dimension of {found.dimension}, not that "
+                        f"of {spec.unit}{'' if keeps else ' per second'}"
                     )
-                    problems.append((msg, (*path, "rate")))
+                    problems.append((msg, (*path, key)))
+                read = [name for name in definition.fields if self._is_state(name)]
+                if keeps and read:
+                    msg = (
+                        f"{where}: the maximum reads the state variable {_listing(read)}, which "
+                        "is not available yet; write it with the fields (ADR 0068)"
+                    )
+                    problems.append((msg, (*path, key)))
             if isinstance(spec.initial, Expression):
                 try:
                     initial = check(spec.initial, Scope.of({}, self.geometry.space.coordinates))

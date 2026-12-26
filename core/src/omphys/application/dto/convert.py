@@ -1343,14 +1343,38 @@ class _Converter:
         return self.attempt(where, _region_integral, name, doc)
 
     def state_variable(self, name: str, doc: StateVariableDoc) -> StateVariableSpec | None:
-        """Convert a state variable (ADR 0042), reporting a bad rate or initial value there."""
+        """Convert a state variable (ADR 0042, 0068), reporting a bad expression or value there."""
         where: Location = ("state_variables", name)
-        try:
-            rate = Expression.parse(doc.rate)
-        except ExpressionError as error:
-            self.problems.append(Problem.of(error, (*where, "rate")))
+        if (doc.rate is None) == (doc.maximum is None):
+            msg = f"state variable {name}: give either a rate or a maximum"
+            self.problems.append(Problem(msg, where))
             return None
-        initial = self.attempt((*where, "initial"), parameter_value, "initial", doc.initial)
+        key, text = ("rate", doc.rate) if doc.maximum is None else ("maximum", doc.maximum)
+        assert text is not None
+        if key == "maximum":
+            given = {"scheme", "coupling", "coupling_tolerance"} & doc.model_fields_set
+            for refused in sorted(given):
+                msg = f"state variable {name}: {refused} does not apply with maximum (ADR 0068)"
+                self.problems.append(Problem(msg, (*where, refused)))
+            if given:
+                return None
+        try:
+            definition = Expression.parse(text)
+        except ExpressionError as error:
+            self.problems.append(Problem.of(error, (*where, key)))
+            return None
+        initial: ParameterValue | None
+        if doc.initial is not None:
+            initial = self.attempt((*where, "initial"), parameter_value, "initial", doc.initial)
+        elif key == "maximum":  # zero of the SI unit, also for a unit with an offset
+            initial = self.attempt(
+                (*where, "unit"),
+                lambda: Quantity.of(0, doc.unit.strip() or "1", difference=True),
+            )
+        else:
+            msg = f"state variable {name}: a rate needs an initial value"
+            self.problems.append(Problem(msg, (*where, "initial")))
+            return None
         if initial is None:
             return None
         return self.attempt(
@@ -1359,13 +1383,14 @@ class _Converter:
                 Identifier(name),
                 Identifier(doc.physics),
                 doc.unit,
-                rate,
+                definition if key == "rate" else None,
                 initial,
                 tuple(Identifier(r) for r in doc.regions),
                 None if doc.scheme is None else StateScheme(doc.scheme),
                 doc.degree,
                 StateCoupling(doc.coupling),
                 doc.coupling_tolerance,
+                maximum=definition if key == "maximum" else None,
             ),
         )
 

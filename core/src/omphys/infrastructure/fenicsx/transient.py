@@ -485,11 +485,12 @@ class NewtonThetaStepper:
                 weight = self.theta.constant
                 old = {time: self.old_time}
                 if system.blocked:  # the coupling may depend on time and on every group
-                    old_part = ufl.replace(acted_old[i] - system.L[i], old)
+                    old_part = ufl.replace(acted_old[i] - system.L[i], {**old, **to_old})
                     if terms[i] is not None:
                         old_part = old_part + ufl.replace(terms[i], {**old, **to_old})
                 else:
-                    old_part = acted_old[i] - ufl.replace(system.L[i], old)
+                    # L reads the field where it reads a maximum (ADR 0068)
+                    old_part = acted_old[i] - ufl.replace(system.L[i], {**old, u: old_u})
                     if terms[i] is not None:
                         at_old = {**old, u: old_u, **dict(self.coefficients)}
                         old_part = old_part + ufl.replace(terms[i], at_old)
@@ -807,7 +808,8 @@ def integrate(
     marcher: Any = stepper
     if states:
         marcher = _CoupledSteps(stepper, state, states)
-    if elimination is not None:  # never with ``states``, which a quasi-static physics has
+    # Never with ``states``, which a quasi-static physics has; a maximum has nothing to march.
+    if elimination is not None and elimination.solves:
         marcher = _EliminatedSteps(stepper, state, unknown, elimination, theta)
     if level is not None:  # the residual of Newton's method is written on ``unknown``
         solutions = (state, unknown) if isinstance(stepper, NewtonThetaStepper) else (state,)

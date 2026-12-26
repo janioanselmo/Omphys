@@ -13,6 +13,16 @@ transient steps integrate it after every accepted step (ADR 0038); every
 expression of the model may read ``y`` by its name. The schemes are in
 :class:`StateScheme`; whether ``f`` is affine in ``y`` (what the exponential
 scheme needs) is decided on the expression tree by :func:`affine_in`.
+
+A variable may keep the highest value of an expression instead of obeying an equation
+(``maximum`` in place of ``rate``, ADR 0068):
+
+.. math::
+
+    y(x, t) = \max\Bigl(y_0(x), \max_{s \le t} g(\text{fields}, \nabla \text{fields}, x, s)
+    \Bigr),
+
+over the computed instants ``s`` of the carrier's transient steps.
 """
 
 from __future__ import annotations
@@ -151,6 +161,9 @@ def affine_in(expression: Expression, name: str) -> bool:
 class StateVariableSpec:
     """A state variable the user declares, ``dy/dt = f`` at every point (ADR 0042).
 
+    Or the highest value an expression has had there (:attr:`maximum`, ADR 0068): one of
+    ``rate`` and ``maximum`` is given.
+
     Parameters
     ----------
     name : Identifier
@@ -162,10 +175,10 @@ class StateVariableSpec:
     unit : str
         Unit of the variable, e.g. ``"1/m^2"``; ``"1"`` for a dimensionless one (an
         empty unit is kept as ``"1"``).
-    rate : Expression
+    rate : Expression or None
         ``f``, in the unit of the variable per second; may read the variable,
         the fields the carrier sees and their gradients (``norm(grad(V))``),
-        the other state variables, coordinates and ``t``.
+        the other state variables, coordinates and ``t``. ``None`` with ``maximum``.
     initial : Quantity or Expression
         ``y(x, 0)``, in the unit of the variable; an expression may read the
         coordinates.
@@ -194,6 +207,10 @@ class StateVariableSpec:
         Where in the model file the source that brings the variable is
         (:class:`SourceState`, ADR 0061), e.g. ``("physics", "m", "sources", 0)``; empty
         for a variable the user declares.
+    maximum : Expression or None, optional
+        The expression whose highest value the variable keeps, in its unit; reads what a
+        rate may, except state variables. ``scheme`` and ``coupling`` do not apply: the
+        forms read ``max(y, maximum)`` of the field being solved.
 
     Raises
     ------
@@ -201,13 +218,15 @@ class StateVariableSpec:
         If ``unit`` is unknown, or a constant ``initial`` has another dimension.
     InvariantViolationError
         If ``degree`` is negative, ``scheme`` is exponential and the rate is
-        not affine in the variable, or ``coupling_tolerance`` is not in (0, 1).
+        not affine in the variable, ``coupling_tolerance`` is not in (0, 1), not exactly
+        one of ``rate`` and ``maximum`` is given, or ``maximum`` comes with a scheme, the
+        implicit coupling or a steady value.
     """
 
     name: Identifier
     physics: Identifier
     unit: str
-    rate: Expression
+    rate: Expression | None
     initial: ParameterValue
     regions: tuple[Identifier, ...] = ()
     scheme: StateScheme | None = None
@@ -216,6 +235,7 @@ class StateVariableSpec:
     coupling_tolerance: float = DEFAULT_COUPLING_TOLERANCE
     steady: Expression | None = None
     origin: tuple[str | int, ...] = ()
+    maximum: Expression | None = None
 
     def __post_init__(self) -> None:
         """Validate what does not need the rest of the model."""
@@ -239,6 +259,21 @@ class StateVariableSpec:
                 f"got {tolerance!r}"
             )
             raise InvariantViolationError(msg)
+        if (self.rate is None) == (self.maximum is None):
+            msg = f"state variable {self.name}: give either a rate or a maximum"
+            raise InvariantViolationError(msg)
+        if self.maximum is not None:
+            given = {
+                "scheme": self.scheme is not None,
+                "coupling": self.coupling is not StateCoupling.EXPLICIT,
+                "a steady value": self.steady is not None,
+            }
+            if refused := [name for name, present in given.items() if present]:
+                msg = (
+                    f"state variable {self.name}: {' and '.join(refused)} cannot be given with "
+                    "maximum, which is not an equation in time (ADR 0068)"
+                )
+                raise InvariantViolationError(msg)
         if self.scheme is StateScheme.EXPONENTIAL and not self.affine:
             msg = (
                 f"state variable {self.name}: the exponential scheme needs a rate affine in "
@@ -258,13 +293,21 @@ class StateVariableSpec:
         return Quantity.of(1, f"({self.unit})/s", difference=True).dimension
 
     @property
+    def definition(self) -> tuple[str, Expression]:
+        """What defines the variable: ``"rate"`` or ``"maximum"``, and that expression."""
+        if self.maximum is not None:
+            return "maximum", self.maximum
+        assert self.rate is not None  # one of the two is given
+        return "rate", self.rate
+
+    @property
     def affine(self) -> bool:
-        """Whether the rate is affine in the variable (:func:`affine_in`)."""
-        return affine_in(self.rate, str(self.name))
+        """Whether it has a rate, affine in the variable (:func:`affine_in`)."""
+        return self.rate is not None and affine_in(self.rate, str(self.name))
 
     @property
     def resolved_scheme(self) -> StateScheme:
-        """The scheme used: the one given, else exponential if affine, else implicit."""
+        """The scheme of the rate: the one given, else exponential if affine, else implicit."""
         if self.scheme is not None:
             return self.scheme
         return StateScheme.EXPONENTIAL if self.affine else StateScheme.IMPLICIT
