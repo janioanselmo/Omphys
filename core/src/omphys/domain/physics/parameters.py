@@ -120,6 +120,11 @@ class ParameterSpec:
         tensor given in full or by principal values and local axes (RF-08,
         ADR 0048). The bounds then apply to its eigenvalues (or to each
         principal value). ``False`` by default: a tensor is refused.
+    zero_needs_storage : str, optional
+        For a value whose ``minimum`` is an inclusive zero that makes sense only with the
+        storage term of the field, and in every region alike (no diffusion): what to do
+        instead, for the message with which the model refuses it elsewhere. Empty by
+        default: zero is accepted wherever the bounds accept it.
 
     Raises
     ------
@@ -147,6 +152,7 @@ class ParameterSpec:
     tests: tuple[str, ...] = ()
     derivatives: tuple[str, ...] = ()
     tensor: bool = False
+    zero_needs_storage: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

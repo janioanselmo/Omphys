@@ -546,6 +546,12 @@ class _Member:
     def fix(self) -> None:
         """Put the Dirichlet values (at the current time) into the unknown."""
         assert self.forms is not None
+        self.context.refresh_conditions(start=True)
+        self.impose()
+
+    def impose(self) -> None:
+        """Put the Dirichlet values as they are into the unknown."""
+        assert self.forms is not None
         for bc in self.forms.bcs:
             bc.set(self.u.x.array)
         self.u.x.scatter_forward()
@@ -567,6 +573,8 @@ class _Member:
         """Solve the member from its current value, the others frozen; relax the result."""
         assert self.newton is not None
         self.iterate.x.array[:] = self.u.x.array
+        if self.context.refresh_conditions():
+            self.impose()
         if self.periodic is None:
             self.newton.solve()
         else:
@@ -608,6 +616,7 @@ class _Member:
         from dolfinx.fem.petsc import assign
 
         assert self.newton is not None
+        self.context.refresh_conditions(start=True)
         problem = self.newton.problem
         saved = self.u.x.array.copy()
         if self.periodic is not None:
@@ -1306,6 +1315,9 @@ def solve_cluster(
                 if key not in blocks:
                     blocks[key] = _Block(active, options, step.solver, elimination)
                     blocks[key].newton.continuation = continued[0]
+                for member in active:  # reading fields solved before the group (model check)
+                    if member.context.refresh_conditions():
+                        member.impose()
                 blocks[key].solve(
                     step.solver.relative_tolerance, step.solver.absolute_floor, statistics
                 )

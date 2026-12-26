@@ -1053,6 +1053,7 @@ class FenicsxSolverBackend:
             lambda: {str(solved.name): stand_in(context.mesh, solved.rank is FieldRank.VECTOR)},
         )
         forms = formulation.stationary(context, setup)
+        context.refresh_conditions()  # the fields read are final: solved before
         if notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
         if matrices is not None:

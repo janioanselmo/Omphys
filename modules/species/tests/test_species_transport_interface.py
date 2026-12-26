@@ -59,7 +59,9 @@ def test_variable_conditions_sources_and_property() -> None:
 def test_bounds() -> None:
     [diffusivity] = SPECIES_TRANSPORT.material_properties
     with pytest.raises(InvariantViolationError, match="diffusivity"):
-        diffusivity.check(Quantity.of(0, "m**2/s"))
+        diffusivity.check(Quantity.of(-1, "m**2/s"))
+    diffusivity.check(Quantity.of(0, "m**2/s"))  # the model refuses it in some cases
+    assert "immobile_exchange" in diffusivity.zero_needs_storage
     [rate] = SPECIES_TRANSPORT.source_type("reaction").parameters
     with pytest.raises(InvariantViolationError, match="rate_constant"):
         rate.check(Quantity.of(-1, "1/s"))
@@ -98,6 +100,7 @@ def test_varies_in_follows_adr_0015() -> None:
     }
     with_field = {(kind, "temperature") for kind in ("power_law_reaction", "michaelis_menten")}
     with_field.add(("species_source", "production_rate"))  # reactions between species
+    with_field |= {("concentration", "concentration"), ("molar_flux", "molar_flux")}
     with_field |= {("advection", name) for name in VELOCITY_COMPONENTS}  # of a flow, ADR 0063
     with_field |= {
         ("immobile_exchange", name)
@@ -124,7 +127,9 @@ def test_diffusion_source_takes_a_concentration_dependent_expression() -> None:
     with pytest.raises(ExpressionError, match="cannot vary in time"):
         diffusivity.check(Expression.parse("1e-9[m^2/s]*(1 + 1[1/s]*t)"), scope=scope)
     with pytest.raises(InvariantViolationError, match="diffusivity"):
-        diffusivity.check(Quantity.of(0, "m**2/s"))
+        diffusivity.check(Quantity.of(-1, "m**2/s"))
+    diffusivity.check(Quantity.of(0, "m**2/s"))  # the model refuses it in some cases
+    assert "immobile_exchange" in diffusivity.zero_needs_storage
 
 
 def test_example_validates_without_the_fem_engine() -> None:

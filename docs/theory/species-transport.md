@@ -30,7 +30,7 @@ $$
 | Symbol | Meaning | SI unit | Model file name |
 | --- | --- | --- | --- |
 | $c$ | molar concentration (the unknown) | mol/m³ | `concentration` (field variable) |
-| $D$ | diffusivity (or an effective dispersion coefficient) | m²/s | `diffusivity` (material, $D > 0$; or source `diffusion`) |
+| $D$ | diffusivity (or an effective dispersion coefficient) | m²/s | `diffusivity` (material, $D \ge 0$; or source `diffusion`); 0 only in a transient step, see [No diffusion](#no-diffusion) |
 | $\mathbf{u}$ | velocity of the medium, given | m/s | `velocity_x`, `velocity_y`, `velocity_z` (`velocity_r`, `velocity_z` axisymmetric) of the source `advection` |
 | $k$ | first-order rate constant | 1/s | `rate_constant` (source `reaction`, $k \ge 0$) |
 | $R$ | production per unit volume | mol/(m³·s) | `production_rate` (source `species_source`) |
@@ -164,8 +164,8 @@ exact at the nodes when $D$ is linear in $c$ (the test below).
 
 | Type | Kind | Meaning |
 | --- | --- | --- |
-| `concentration` | Dirichlet | $c = c_0$; may vary in space and time; also on interfaces |
-| `molar_flux` | Neumann | $-\mathbf{N} \cdot \mathbf{n} = N_0$, positive into the body |
+| `concentration` | Dirichlet | $c = c_0$; may vary in space, time and the fields of other physics; also on interfaces |
+| `molar_flux` | Neumann | $-\mathbf{N} \cdot \mathbf{n} = N_0$, positive into the body; may vary in space, time, $c$ and the fields of other physics |
 | `mass_transfer` | Robin | $-\mathbf{N} \cdot \mathbf{n} = k_m (c_\infty - c)$ |
 | `outflow` | Robin | $-D \nabla c \cdot \mathbf{n} = 0$: the species leaves with the flow, $\mathbf{N} \cdot \mathbf{n} = (\mathbf{u} \cdot \mathbf{n}) c$ |
 | (none) | natural | impermeable, $\mathbf{N} \cdot \mathbf{n} = 0$ |
@@ -177,6 +177,46 @@ takes either a fixed concentration or the inflow $N_0 = (-\mathbf{u} \cdot
 \mathbf{n}) c_{in}$ as a `molar_flux` (the Danckwerts condition). This
 conservative form (total flux on the boundary, exact `molar_flow`) is kept
 (Jânio, 2026-12-09).
+
+**Values that read fields.** A gas that dissolves as atoms, such as hydrogen in a metal, is in
+equilibrium with the surface at Sieverts' law $c = K_s(T) \sqrt{p}$, and leaves it by
+recombination at $K_r(T) \, c^2$:
+
+```yaml
+boundary_conditions:
+  - type: concentration
+    boundaries: fed
+    concentration: {expression: "1.5[mol/m^3/Pa^0.5]*exp(-1200[K]/temperature)*sqrt(1e5[Pa])"}
+  - type: molar_flux
+    boundaries: free
+    molar_flux: {expression: "-3e-4[m^4/mol/s]*exp(-900[K]/temperature)*concentration^2"}
+```
+
+- A `concentration` may read the fields of other physics, not the species' own. It is evaluated
+  at the nodes before each solve of the species: once if the temperature was solved in an earlier
+  step, or in every sweep of a coupled group. A coupled group whose fixed value reads a field of
+  the group needs `coupling_strategy: segregated` (the default); the monolithic strategy refuses
+  it. On an interface inside the physics, the field read must be continuous there: a
+  temperature that a `thermal_contact` breaks on that face is refused.
+- A `molar_flux` that reads the species' own concentration is a residual,
+  $-\int_\Gamma N_0(c) \, v \, ds$, solved by Newton's method. Dissociation and recombination
+  together are one flux, $N_0 = K_d \, p - K_r c^2$. The value is taken as written, also where a
+  numerical undershoot makes $c$ negative.
+- Where no condition or initial value gives a concentration to start from, Newton's method starts
+  from 1 mol/m³: $c^2$ has no slope at zero.
+
+### No diffusion
+
+A diffusivity of zero is accepted where every step that solves the species is transient and no
+region diffuses. Each point then keeps its own balance, $\partial_t c = R - k c - r(c)$, and with a flow the
+equation is pure transport (with SUPG, $\tau \to s h_e / (2 |\mathbf{u}|)$). A stationary step
+refuses it: with neither diffusion nor storage nothing determines $c$, and the matrix is singular.
+
+Zero in some regions only is refused too. $c$ is continuous between regions, so it would enter the
+still region by a row of cells, and the consistent mass matrix then makes the next nodes alternate:
+at a face held at 1 mol/m³, −0.27, 0.072, −0.019 mol/m³, on any mesh. Leave out of the physics
+(`regions:`) a material the species does not enter, and use `immobile_exchange` for what is held in
+place beside a mobile form.
 
 ### Several species
 
@@ -405,6 +445,17 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   - manufactured solution in plane 2D with $D = D_0 (1 + b c^2)$, advection and a
     reaction (Newton's method): L2 rates P1 2.00 (2.00 with SUPG), P2
     3.02 (3.02 with SUPG).
+- **Boundary values that read fields, and no diffusion** (`test_species_field_conditions.py`):
+  - recombination $K_r c^2$ at the far face of a slab, $D (c_0 - c_L) / L = K_r c_L^2$, and on both
+    faces of a slab with a uniform production ($R L / 2$ each, no fixed value anywhere):
+    concentrations and flows to $10^{-9}$;
+  - Sieverts' law at a temperature the heat equation gives, in the same step or an earlier one, with
+    the species in one of two layers, and with a thermal contact on its face: flow to $10^{-9}$;
+  - manufactured solutions in plane 2D: with $K_r c^2$ on a side, rates 2.09 (P1) and 2.79 (P2);
+    with $c = a T^3$ fixed on every side, 1.97 and 2.80 (errors at 122 probes);
+  - a fixed $c = a T(t)$, exact in time with backward Euler and Crank-Nicolson;
+  - $D = 0$: each point decays as $e^{-k t}$; a hill carried by a flow over half the domain, largest
+    error below 2 %.
 - **Nonlinear kinetics** (`test_species_kinetics.py`):
   - batch reactor (a closed bar with a uniform start), Crank-Nicolson, 0.002 s
     steps: second order $c = c_0 / (1 + k c_0 t)$, relative error $9 \times 10^{-7}$;
@@ -495,6 +546,8 @@ step `{type: transient, span: {end: 2000 s, step: 20 s}}` and add
   the semi-infinite medium).
 - J. Crank, *The Mathematics of Diffusion*, 2nd ed., Oxford University Press,
   1975, §2.3 (error-function solution).
+- R. A. Causey, "Hydrogen isotope retention and recycling in fusion reactor plasma-facing
+  components", *Journal of Nuclear Materials* 300 (2002) 91-117 (Sieverts' law, recombination).
 - A. N. Brooks and T. J. R. Hughes, "Streamline upwind/Petrov-Galerkin
   formulations for convection dominated flows with particular emphasis on the
   incompressible Navier-Stokes equations", *Computer Methods in Applied

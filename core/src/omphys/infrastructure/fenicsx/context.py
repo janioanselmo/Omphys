@@ -51,6 +51,7 @@ from omphys.infrastructure.fenicsx.expressions import (
     interpolate_table,
     to_ufl,
 )
+from omphys.infrastructure.fenicsx.field_conditions import FieldCondition
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 
 if TYPE_CHECKING:
@@ -904,6 +905,7 @@ class FenicsxContext:
         """
         self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
         self._clocks: list[Any] = []  # time constants of sub-meshes, set by :meth:`update`
+        self._field_conditions: list[FieldCondition] = []  # essential values that read fields
         self._used_properties: list[str] = []  # material properties the forms asked for
         self.entity_maps: list[Any] = []
         """dolfinx entity maps of the sub-meshes the forms' spaces live on (ADR 0020, J2).
@@ -1413,7 +1415,9 @@ class FenicsxContext:
         table in space and/or time is interpolated into a function of ``space``;
         when it depends on time, :meth:`update` interpolates it again, and the
         backend calls that after each change of :attr:`time` (so a θ step uses the
-        value at its new time level).
+        value at its new time level). One that reads the field of another physics is
+        interpolated by :meth:`refresh_conditions`, before each solve
+        (:mod:`~omphys.infrastructure.fenicsx.field_conditions`).
 
         Parameters
         ----------
@@ -1427,13 +1431,17 @@ class FenicsxContext:
         Raises
         ------
         SimulationError
-            If the value depends on a solved field.
+            If the value reads the physics' own field, a state or a global variable.
         """
         from dolfinx import default_scalar_type, fem
 
         dofs = self.boundary_dofs(space, boundaries)
         if isinstance(value, Quantity):
             return fem.dirichletbc(default_scalar_type(value.si_value), dofs, space)
+        if Dependence.FIELD in value.depends_on():
+            condition = FieldCondition(self, space, value, dofs)
+            self._field_conditions.append(condition)
+            return fem.dirichletbc(condition.prescribed, dofs)
         compiled = self._compiled(value, space, "the value of an essential condition")
         prescribed = fem.Function(space)
         prescribed.interpolate(compiled)
@@ -1454,6 +1462,17 @@ class FenicsxContext:
         for prescribed, compiled in self._updates:
             prescribed.interpolate(compiled)
             prescribed.x.scatter_forward()
+
+    def refresh_conditions(self, *, start: bool = False) -> bool:
+        """Evaluate the essential conditions that read other physics' fields, as these are now.
+
+        The backend calls it before each solve; with ``start``, where the fields read may
+        not have been solved yet (see :meth:`FieldCondition.refresh`). Returns whether
+        there is any such condition.
+        """
+        for condition in self._field_conditions:
+            condition.refresh(start=start)
+        return bool(self._field_conditions)
 
     @staticmethod
     def depends_on(value: ParameterValue) -> frozenset[Dependence]:
