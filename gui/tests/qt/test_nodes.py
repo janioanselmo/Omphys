@@ -210,6 +210,8 @@ def test_without_a_library_the_folders_are_named(
     window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    package = tmp_path / "root" / "core" / "src" / "omphys"  # one without its library
+    monkeypatch.setattr("omphys.infrastructure.material_db.folders._PACKAGE", package)
     assert not window.add_node("library")
     [message] = window.errors  # type: ignore[attr-defined]
     assert str((tmp_path / "materials").resolve()) in message

@@ -62,3 +62,7 @@ Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys"]
+
+# The material library (data/materials, at the root of the repository) goes into the package.
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"

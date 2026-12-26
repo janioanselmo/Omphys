@@ -12,6 +12,9 @@ data/materials/
 └── ...
 ```
 
+The build puts these files in the `omphys` package (`core/hatch_build.py`), without this page
+and the files whose name starts with `_`: a new material needs no other change to be shipped.
+
 Every property must have a value with a unit, a validity range and a citable
 reference (RNF-04). Copy [`_template.yaml`](_template.yaml). Values are reviewed
 in the pull request against the cited source; never add a value without one.

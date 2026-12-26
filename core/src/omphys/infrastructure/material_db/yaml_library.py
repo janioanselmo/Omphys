@@ -33,6 +33,7 @@ class YamlMaterialLibrary:
         self._roots = tuple(roots)
         self._reader = reader or YamlDocumentReader()
         self._cache: dict[MaterialId, Material] = {}
+        self._files: dict[MaterialId, Path] = {}
 
     def get(self, material_id: MaterialId) -> Material:
         """Load a material, checking its file against the schema and RNF-04.
@@ -53,10 +54,16 @@ class YamlMaterialLibrary:
             if path.is_file():
                 material = self._load(path, material_id)
                 self._cache[material_id] = material
+                self._files[material_id] = path
                 return material
         searched = ", ".join(str(r) for r in self._roots) or "(no folder given)"
         msg = f"unknown material {str(material_id)!r}; searched: {searched}"
         raise UnknownEntityError(msg)
+
+    def origin(self, material_id: MaterialId) -> str | None:
+        """Return the file a material was read from; ``None`` if this library did not give it."""
+        file = self._files.get(material_id)
+        return None if file is None else str(file)
 
     def _load(self, path: Path, material_id: MaterialId) -> Material:
         document = self._reader.read(path)

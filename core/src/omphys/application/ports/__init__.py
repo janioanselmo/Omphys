@@ -5,7 +5,11 @@ Available: ``ModuleSource``, ``DocumentReader``, ``PhysicsCatalog``,
 ``ManufacturedSolver``, ``ManifestWriter``, ``GeometryPreviewer`` and ``PreviewWriter``.
 """
 
-from omphys.application.ports.catalogs import MaterialRepository, PhysicsCatalog
+from omphys.application.ports.catalogs import (
+    MaterialRepository,
+    PhysicsCatalog,
+    TraceableMaterials,
+)
 from omphys.application.ports.documents import (
     DocumentError,
     DocumentParser,
@@ -75,4 +79,5 @@ __all__ = [
     "SolveResult",
     "SolverBackend",
     "SourceDocument",
+    "TraceableMaterials",
 ]

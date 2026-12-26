@@ -338,6 +338,23 @@ def test_the_library_is_read_with_its_references(tmp_path: Path) -> None:
     assert "[book] A book of clays." in clay.details()
 
 
+def test_a_file_that_cannot_be_read_hides_the_shipped_one(tmp_path: Path) -> None:
+    """As in the check, which stops at the first file of a name."""
+    metals = tmp_path / "materials" / "metals"
+    metals.mkdir(parents=True)
+    (metals / "copper.yaml").write_text("id: [", encoding="utf-8")
+    found = [material.id for material in library_materials(tmp_path)]
+    assert "metals/copper" not in found
+    assert "bio/muscle" in found
+
+
+def test_the_shipped_library_needs_no_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert "metals/copper" in [material.id for material in library_materials(tmp_path)]
+
+
 def test_the_shipped_library_can_be_used(examples: Path) -> None:
     found = library_materials(examples.parent)
     assert "metals/copper" in [material.id for material in found]

@@ -57,8 +57,8 @@ What it does now:
 free name, its form opens, and the first field that must be filled in has the keyboard.
 
 - **Material:** *From the library...* lists the materials of `materials/` and `data/materials/`,
-  beside the model or in the folder the interface was started from, with their values and the
-  reference of each; the model keeps only the name (`library: metals/copper`). *With its own
+  beside the model or in the folder the interface was started from, and those that come with
+  Omphys ([list](../reference/materials.md)), with their values and the reference of each; the model keeps only the name (`library: metals/copper`). *With its own
   properties* starts an empty one. It goes to the region without a material, when there is one only.
 - **Physics:** those that fit the model's `space`: no solid mechanics in 1D.
 - **Boundary condition, Source:** those that the selected physics has, or the only physics of the
@@ -448,8 +448,7 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
 - **Building the model:** couplings, probes, constraints, state variables, events and parameters
   are added in the YAML tab, then edited in their forms. Steps and conditions cannot be moved up or
-  down with a button. The installers and `pip` bring no material library:
-  copy `data/materials` of the repository beside the model.
+  down with a button.
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
