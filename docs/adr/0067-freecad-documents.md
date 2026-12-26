@@ -181,5 +181,10 @@ questions, as suggested.
 The FreeCAD job ran the same tests with FreeCAD 26.3 on Linux: it recomputes the documents saved by
 1.1.4, and Omphys reads the copies that it saves.
 
+**Decision (Jânio, 2026-12-26):** "aceito as cinco escolhas da planilha do FreeCAD": only numbers with a unit of
+length or angle, or without one; a Spreadsheet that moves no solid of the model is an error; a document that
+refers to another file is not recomputed; what is inside a container that could not be computed is
+refused; the add-ons of the user stay active in `freecadcmd`.
+
 Still not confirmed: documents first saved by 26.3 or by versions before 1.1, those made by hand,
 large ones, and those with add-ons.

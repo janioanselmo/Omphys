@@ -36,7 +36,7 @@ All notable changes to this project are documented here. The format follows
 - GUI: *Save video...* writes the animation of a field, or one oscillation of a mode, as a GIF, numbered PNG pictures or an MP4 (with `ffmpeg` installed apart), with one colour range over all the steps, a progress bar and a cancel that leaves no file (#465).
 - FreeCAD add-on: the solve shows its phase, how far it has gone and the time, in the task panel and in FreeCAD's status bar; an engine without `--progress` still runs (#465).
 - `geometry.source.cells`: values for the aliased cells of the Spreadsheets of a FreeCAD document, so that `parameters`, `--set`, sweeps and sensitivity studies change the part (RF-33, ADR 0067). FreeCAD runs as a separate program, on a temporary copy, only when a value is not the one in the file; what it fails in silence is an error. `omphys validate` says when it is needed. `OMPHYS_FREECADCMD` and `OMPHYS_FREECAD_TIMEOUT` set the program and its time limit (#467).
-- `omphys-battery`: the comparison of the LG M50 discharges says why the model is too warm at the end, from a second measured discharge (Zeng et al., CC BY 4.0), with a script that repeats the balance of heat (#470).
+- `omphys-battery`: the comparison of the LG M50 discharges says why the model is too warm at the end, from a second measured discharge (Zeng et al., CC BY 4.0), with a script that repeats the balance of heat (#470), and compares the temperature along and around that cell with the model (#472).
 
 ### Changed
 
