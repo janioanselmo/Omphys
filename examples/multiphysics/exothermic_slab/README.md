@@ -30,6 +30,20 @@ and the start of the temperature. The steps are explained in
 | Rate constant | 2 × 10⁶ 1/s · exp(−60 kJ/mol / RT) (1.08 1/s at 500 K) |
 | Enthalpy, entropy of reaction | −60 kJ/mol, −110 J/(mol·K) (K = 3.33 at 500 K) |
 
+## The same slab with the coupling `reactions`
+
+`model_coupling.yaml` names the reaction once, in `reactions.yml`, instead of writing it in each
+equation. It needs the module `omphys-chemistry` to run, but not Cantera:
+
+```bash
+python -m omphys_chemistry mechanism.yml --species E --species P --reactions -o reactions.yml
+omphys run model_coupling.yaml
+```
+
+The fields are the same. The manifest adds, for each region, the rate of the reaction
+(`reaction_rate_1`, 0.0904945 mol/(m²·s)) and the heat released (`reaction_heat`, 5429.67 W/m²),
+which are the uptake and the heat flow of the table below.
+
 ## What to expect
 
 At a steady state the three fluxes come from the same reaction, so at every point, whatever the
@@ -53,5 +67,5 @@ ordinary equation is left for c_E; its solution by an independent method (shooti
 The slab takes in 0.0904945 mol/(m²·s) of E, gives back as much P, and releases 5429.67 W/m²
 through the surface (`molar_flow` and `heat_flow` in the manifest).
 
-The test `modules/chemistry/tests/integration/test_exothermic_slab_example.py` checks the table and
-the flows to a relative error of 10⁻⁶.
+The test `modules/chemistry/tests/integration/test_exothermic_slab_example.py` checks the
+table and the flows of both models to a relative error of 10⁻⁶.

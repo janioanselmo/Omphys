@@ -61,6 +61,7 @@ from omphys.application.dto.schema import (
 from omphys.application.dto.selectors import mesh_source_errors
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
+    CouplingFile,
     MaterialRepository,
     PhysicsCatalog,
 )
@@ -71,7 +72,7 @@ from omphys.domain.cosimulation import (
     CoSimulationType,
     ExternalField,
 )
-from omphys.domain.coupling import CouplingInterface, CouplingSetup
+from omphys.domain.coupling import CouplingData, CouplingInterface, CouplingSetup
 from omphys.domain.expressions import (
     COORDINATES,
     Expression,
@@ -1259,17 +1260,29 @@ class _Converter:
         return values
 
     def coupling(self, label: str, doc: CouplingDoc) -> CouplingSetup | None:
-        """Convert a coupling (ADR 0018): its type from the coupling catalog, roles and values."""
+        """Convert a coupling (ADR 0018): its type from the coupling catalog, roles and values.
+
+        The key of the coupling's data file, if it has one, is not a parameter: the file it
+        names is read here (ADR 0064).
+        """
         where: Location = ("couplings", label)
         interface = self.attempt((*where, "type"), lambda: self.couplings.get(doc.type))
         if interface is None:
             return None
         specs = {str(spec.name): spec for spec in interface.parameters}
+        given = dict(doc.model_extra or {})
+        data: CouplingData | None = None
+        if interface.data_file is not None and str(interface.data_file.parameter) in given:
+            key = str(interface.data_file.parameter)
+            data = self.attempt((*where, key), self.coupling_data, interface, given.pop(key))
+            if data is None:
+                return None
+        scope = Scope(self.coordinates)  # and the time; no field
         values = [
             self.attempt(
-                (*where, name), _parameter, name, value, specs, f"coupling {label}", Scope(())
+                (*where, name), _parameter, name, value, specs, f"coupling {label}", scope
             )
-            for name, value in (doc.model_extra or {}).items()
+            for name, value in given.items()
         ]
         if any(value is None for value in values):
             return None
@@ -1278,12 +1291,44 @@ class _Converter:
             return CouplingSetup(
                 Identifier(label),
                 interface,
-                tuple((Identifier(role), Identifier(p)) for role, p in doc.physics.items()),
+                tuple(
+                    (Identifier(role), Identifier(p))
+                    for role, p in doc.physics.items()
+                    if isinstance(p, str)
+                ),
                 tuple(Identifier(r) for r in doc.regions),
-                _parameters(doc.model_extra, interface.parameters),
+                _parameters(given, interface.parameters),
+                tuple(
+                    (Identifier(role), name, Identifier(p))
+                    for role, several in doc.physics.items()
+                    if not isinstance(several, str)
+                    for name, p in several.items()
+                ),
+                data,
             )
 
-        return self.attempt(_coupling_location(where, doc, interface), build)
+        return self.attempt(_coupling_location(where, doc, interface, given), build)
+
+    def coupling_data(self, interface: CouplingInterface, name: Any) -> CouplingData:
+        """Read the data file of a coupling; what is wrong in it is said with its line."""
+        assert interface.data_file is not None
+        if not isinstance(name, str):
+            msg = f"{interface.data_file.parameter}: expected the name of a file, got {name!r}"
+            raise InvariantViolationError(msg)
+        read = getattr(self.couplings, "coupling_file", None)
+        if read is None:
+            msg = f"{name}: this program cannot read the files of couplings"
+            raise InvariantViolationError(msg)
+        found: CouplingFile = read(name)
+        try:
+            content = interface.data_file.read(found.document.data)
+        except SettingsError as error:
+            message = f"{dotted(error.path)}: {error}" if error.path else str(error)
+            line = found.document.line_of(error.path)
+            raise DocumentError(message, name, line) from error
+        except DomainError as error:
+            raise DocumentError(str(error), name) from error
+        return CouplingData(name, found.sha256, content)
 
     def discretization(
         self,
@@ -1725,17 +1770,22 @@ def _initial(
 
 
 def _coupling_location(
-    where: Location, doc: CouplingDoc, interface: CouplingInterface
+    where: Location, doc: CouplingDoc, interface: CouplingInterface, given: Mapping[str, Any]
 ) -> Location:
     """Where the check of a whole coupling points: its roles, regions or first unknown key."""
-    roles = {str(role.name) for role in interface.roles}
-    bound = list(doc.physics.values())
-    if set(doc.physics) != roles or len(set(bound)) != len(bound):
+    roles = {str(role.name): role for role in interface.roles}
+    bound: list[str] = []
+    for name, value in doc.physics.items():
+        if name not in roles or roles[name].several != isinstance(value, dict):
+            return (*where, "physics")
+        bound += [value] if isinstance(value, str) else value.values()
+    missing = {n for n, role in roles.items() if not role.optional} - set(doc.physics)
+    if missing or len(set(bound)) != len(bound):
         return (*where, "physics")
     if len(set(doc.regions)) != len(doc.regions):
         return (*where, "regions")
     names = {str(spec.name) for spec in interface.parameters}
-    unknown = [name for name in doc.model_extra or {} if name not in names]
+    unknown = [name for name in given if name not in names]
     return (*where, unknown[0]) if unknown else where
 
 

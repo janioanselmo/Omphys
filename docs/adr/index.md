@@ -75,5 +75,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0067-freecad-documents
 0068-electroporation-of-tissue
 0069-electrodes-switched-during-a-run
+0070-solubility-jump-between-materials
 template
 ```
