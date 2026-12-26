@@ -64,6 +64,12 @@ method.
 The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
 is pure Python.
 
+Between two regions where the species dissolves differently, ``partition`` breaks the
+concentration along their interface (ADR 0070): the flux is continuous and the two sides
+are at equilibrium, :math:`c_a = K c_b` with :math:`K` the partition coefficient (the ratio of
+the solubilities, which may follow a computed temperature), or exchange at a finite rate,
+:math:`N = k (c_a - K c_b)`.
+
 A diffusivity of zero is taken where the step has a storage term and no region diffuses:
 each point then keeps its own balance, :math:`\partial_t c = R - k c`, or the flow alone
 carries the species. A stationary step refuses it (nothing would determine :math:`c`), and so
@@ -134,6 +140,9 @@ NO_DIFFUSION = (
     "an immobile_exchange source"
 )
 """What to do where the model refuses a diffusivity of zero."""
+
+PARTITION = "partition"
+"""Name of the condition that breaks the concentration between two regions (ADR 0070)."""
 
 HIGH_DEGREE = "a uniform concentration is kept only to the discretisation error"
 """What a degree too high for the flow that carries the field costs (ADR 0063)."""
@@ -254,6 +263,19 @@ def _fixed_by_others(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
             )
 
 
+def _partition_without_exchange(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
+    """Refuse an immobile form with a broken concentration (state variables, ADR 0042)."""
+    if not setup.source_states():
+        return
+    for index, condition in enumerate(setup.boundary_conditions):
+        if str(condition.type) == PARTITION:
+            yield Finding(
+                "boundary condition partition: not available with an immobile_exchange source in "
+                "the same physics yet (ADR 0070)",
+                ("boundary_conditions", index),
+            )
+
+
 SPECIES_TRANSPORT = PhysicsInterface(
     name=Identifier("species_transport"),
     adaptive_mesh=True,
@@ -331,6 +353,37 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "leaves with the velocity (N . n = c u . n)."
             ),
             placement=Placement.OUTER,
+        ),
+        BoundaryConditionType(
+            Identifier(PARTITION),
+            BoundaryConditionKind.CONTACT,
+            (
+                _spec(
+                    "partition_coefficient",
+                    "",
+                    "Partition coefficient K (> 0): c_first / c_second at equilibrium, the ratio "
+                    "of the solubilities; may read the field of another physics (temperature).",
+                    minimum=Quantity.dimensionless(0),
+                    exclusive_minimum=True,
+                    varies_in=SPACE_TIME_FIELD,
+                ),
+                _spec(
+                    "transfer_coefficient",
+                    "m/s",
+                    "Transfer coefficient k (> 0) of the interface, on the concentration of the "
+                    "first region; without it the two sides are at equilibrium.",
+                    required=False,
+                    minimum=Quantity.of(0, "m/s"),
+                    exclusive_minimum=True,
+                    varies_in=SPACE_TIME_FIELD,
+                ),
+            ),
+            description=(
+                "Two regions where the species dissolves differently: the molar flux is "
+                "continuous and c_first = K c_second, or the flux is k (c_first - K c_second); "
+                "the concentration jumps."
+            ),
+            placement=Placement.INTERFACE,
         ),
     ),
     source_types=(
@@ -482,6 +535,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
         _velocity_of_others,
         _partly_read,
         _fixed_by_others,
+        _partition_without_exchange,
         immobile_exchange_rules,
     ),
 )

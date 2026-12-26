@@ -2665,6 +2665,7 @@ component (`velocity_x`, or `velocity_r` and `velocity_z` in axisymmetric models
 [theory page](../theory/laminar-flow.md).
 
 For species transport (`species_transport`), the boundary values, the
+coefficients of a `partition` (not in the species' own concentration), the
 rate constants and the production may vary in space and time; the velocity and a fixed
 `concentration` also in the fields of other physics, not in the species' own concentration; a
 `molar_flux` in both (recombination at a surface, `-K*concentration^2`); the diffusivity of the

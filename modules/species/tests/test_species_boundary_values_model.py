@@ -168,3 +168,66 @@ def test_a_field_solved_in_another_part_is_refused(
     )
     assert len(problems) == 1, problems
     assert expected in problems[0]
+
+
+def _with_partition(tmp_path: Path, given: str, *changes: tuple[str, str]) -> list[str]:
+    line = f"      - {{type: partition, boundaries: face, partition_coefficient: {given}}}\n"
+    return _problems(tmp_path, *changes, ("studies:\n", f"{line}studies:\n"))
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "0.2",
+        "0.2, transfer_coefficient: 1 mm/s",
+        '{expression: "4*exp(-1500[K]/temperature)"}',
+        '4, transfer_coefficient: {expression: "1e-6[m/s/K]*temperature"}',
+    ],
+)
+def test_partitions_taken(tmp_path: Path, given: str) -> None:
+    assert _with_partition(tmp_path, given) == []
+
+
+def test_a_partition_beside_a_layer_without_diffusion(tmp_path: Path) -> None:
+    """The concentration is broken there: the still layer is its own field (ADR 0070)."""
+    still = "    sources: [{type: diffusion, regions: metal, diffusivity: 0 m^2/s}]\n"
+    changes = (
+        ("    initial: {concentration", still + "    initial: {concentration"),
+        ("{type: stationary}", TRANSIENT),
+    )
+    assert _with_partition(tmp_path, "0.2", *changes) == []
+
+
+@pytest.mark.parametrize(
+    ("given", "changes", "expected"),
+    [
+        ("0", (), "partition_coefficient must be greater than 0"),
+        ("2 mol", (), "partition_coefficient must have the dimension"),
+        ("2, transfer_coefficient: 0 m/s", (), "transfer_coefficient must be greater than 0"),
+        ('{expression: "concentration/1[mol/m^3]"}', (), "which side's value"),
+        (
+            '{expression: "temperature/300[K]"}',
+            (("  species:\n", f"      {CONTACT}\n  species:\n"),),
+            "which side's value",
+        ),
+        (
+            "2",
+            (
+                (
+                    "    initial: {concentration",
+                    "    sources:\n"
+                    "      - {type: immobile_exchange, field: held, capacity: 1 mol/m^3,\n"
+                    "         capture_constant: 1 m^3/mol/s, release_constant: 1 1/s}\n"
+                    "    initial: {concentration",
+                ),
+            ),
+            "not available with an immobile_exchange source",
+        ),
+        ("2", (("boundaries: hot, conc", "boundaries: face, conc"),), "face"),
+    ],
+)
+def test_partitions_refused(
+    tmp_path: Path, given: str, changes: tuple[tuple[str, str], ...], expected: str
+) -> None:
+    problems = _with_partition(tmp_path, given, *changes)
+    assert any(expected in p for p in problems), problems
