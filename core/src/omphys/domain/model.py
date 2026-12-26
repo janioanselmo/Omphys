@@ -2004,7 +2004,7 @@ class SimulationModel:
         steps = [step for study in self.studies for step in study.steps]
         for setup in self.physics:
             constrained = self.constraints_of(setup.label)
-            if not constrained:
+            if not constrained or setup.interface.holds_level:
                 continue
             vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
             if any(c.fixes_constants(vector=vector) for c in constrained):

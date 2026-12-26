@@ -281,6 +281,10 @@ class PhysicsInterface:
         What the physics reports for each body, a named group of its regions that a model
         lists under the physics' ``bodies`` block (ADR 0049), in one line. Empty (the
         default): the physics reports nothing per body and takes no such block.
+    holds_level : bool, optional
+        Whether the equation itself fixes the level of the field, by a term in its value
+        (the ``absorption`` of a ``pde`` physics). A cell with periodic sides then needs
+        no boundary condition (ADR 0052). ``False`` (the default): only a condition fixes it.
 
     Raises
     ------
@@ -308,6 +312,7 @@ class PhysicsInterface:
     residual_unit: str | None = None
     adaptive_mesh: bool = False
     bodies: str = ""
+    holds_level: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

@@ -1,0 +1,84 @@
+# Effective conductivity of a periodic two-phase microstructure, from its segmented image.
+#
+#     python image_to_mesh.py reference/rectangles.png microstructure.vtk
+#     omphys run model.yaml
+#
+# The temperature is a mean gradient of 1 K/m plus a periodic fluctuation:
+# T = G.x + w. The flux -k (G + grad w) has no divergence, so w solves the equation of the
+# pde physics with diffusion k and conservative_source -k G. Two physics, one for a gradient
+# along x and one along y, give the whole tensor in one run. compare.py does it for
+# every image and contrast. See README.md.
+schema_version: 1
+name: microstructure_conductivity
+description: Effective conductivity tensor of a segmented image with periodic sides.
+
+parameters:
+  k_matrix: 1 W/(m*K)
+  k_inclusions: 0.2 W/(m*K)
+  # Fixes the constant of w, which the periodic sides leave free: with it the mean of w is
+  # zero. It is 1.6e-7 of k_matrix / (400 um)^2, too small to change the flux.
+  hold: 1 W/(m^3*K)
+
+geometry:
+  space: 2d
+  regions: [matrix, inclusions]
+  boundaries: [left, right, bottom, top]
+  source:
+    mesh: microstructure.vtk
+    unit: um                       # one pixel is 1 um; the result does not depend on it
+    regions: {matrix: "1", inclusions: "2"}
+    boundaries:                    # by place: the image has no names for its sides
+      left: {line: {x: 0 um}}
+      right: {line: {x: 400 um}}
+      bottom: {line: {y: 0 um}}
+      top: {line: {y: 400 um}}
+
+constraints:
+  cell_x: {type: periodic, source: left, target: right, translation: [400 um, 0 um]}
+  cell_y: {type: periodic, source: bottom, target: top, translation: [0 um, 400 um]}
+
+physics:
+  along_x:
+    type: pde
+    equation:
+      form: coefficient
+      field: wx
+      unit: K
+      source_unit: W/m^3
+      coefficients:
+        diffusion: $k_matrix
+        conservative_source: [$(-k_matrix*1[K/m]), 0 W/m^2]
+        absorption: $hold
+      by_region:
+        - regions: [inclusions]
+          coefficients:
+            diffusion: $k_inclusions
+            conservative_source: [$(-k_inclusions*1[K/m]), 0 W/m^2]
+    discretization: {degree: 1}
+  along_y:
+    type: pde
+    equation:
+      form: coefficient
+      field: wy
+      unit: K
+      source_unit: W/m^3
+      coefficients:
+        diffusion: $k_matrix
+        conservative_source: [0 W/m^2, $(-k_matrix*1[K/m])]
+        absorption: $hold
+      by_region:
+        - regions: [inclusions]
+          coefficients:
+            diffusion: $k_inclusions
+            conservative_source: [0 W/m^2, $(-k_inclusions*1[K/m])]
+    discretization: {degree: 1}
+
+studies:
+  main: {steps: [{type: stationary}]}
+
+output:
+  region_integrals:                # the mean gradient of T in each phase
+    xx: {expression: "1[K/m] + diff(wx, x)", operation: mean, physics: along_x}
+    yx: {expression: "diff(wx, y)", operation: mean, physics: along_x}
+    xy: {expression: "diff(wy, x)", operation: mean, physics: along_y}
+    yy: {expression: "1[K/m] + diff(wy, y)", operation: mean, physics: along_y}
