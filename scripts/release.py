@@ -50,8 +50,8 @@ PACKAGES: tuple[str, ...] = (
     # The engine runner of the FreeCAD add-on and the GUI (ADR 0036, section 5): standard
     # library only, it depends on no other package.
     "runner",
-    # The desktop GUI (ADR 0036), a preview until milestone M2: same version as the others,
-    # first a preview (answer 8), beta since the results view (M2). It depends on the core and runner.
+    # The desktop GUI (ADR 0036): same version as the others, beta since the results view
+    # (milestone M2). It depends on the core and runner.
     "gui",
 )
 
