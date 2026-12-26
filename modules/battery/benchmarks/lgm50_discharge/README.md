@@ -121,26 +121,66 @@ heat, it is the same all along.
 
 `ORegan2022`. The last column replaces the voltage of the model by the measured one in the heat.
 
-Both causes are there:
+One cause is clear, the other is possible:
 
 - **The voltage falls too early.** The model ends at 5338 s and the cell at 5563 s, and the heat of
   the last part is one the cell did not give. With the measured voltage the heat capacity is nearly constant.
-- **The heat capacity of the model is low.** It has 52.8 J/K at 25 °C, by mass; the measured
-  discharge asks for **57 to 62 J/K**, 8 to 18 % more.
+- **The heat capacity of the model may be low.** It has 52.8 J/K at 25 °C, by mass; the measured
+  discharge asks for **57 to 62 J/K**, 8 to 18 % more, if the fibre reads the temperature of the surface. It
+  may read less, which would explain that too: see the next section.
 
 With `Chen2020`, which has no entropy term, it would take 76 to 83 J/K, far from what the mass gives.
 
 What limits this: one cell and one rate; the mean of the surface stands for the mean of the cell, which
-is a little warmer; the fibre and its glue add to the heat capacity; and the measured voltage is put in with
-the equilibrium voltage of the model.
+is a little warmer; the fibre and its glue add to the heat capacity, and may read less than
+the surface; and the measured voltage is put in with the equilibrium voltage of the model.
 
 **Decision (Jânio, 2026-12-26):** the model and the example keep 52.8 J/K. It comes from the mass of the
 cell and not from a discharge, so the comparison above stays a prediction.
+
+## Along and around the cell
+
+The same fibre gives the temperature over the surface, and the model has one too: uniform heat, the
+conduction of the layers and one coefficient on every face. `profile.csv` has the rise since the rest
+before each discharge, in 12 bands of height and 12 sectors around the cell; `make_surface.py` writes it too.
+
+```bash
+python along_the_cell.py                           # needs the FEM engine and PyBaMM
+```
+
+Largest difference between bands of height, and twice the first harmonic around the cell, in K
+(second discharge; the first gives the same within 0.15 K):
+
+| Time (s) | Mean rise, measured | Along, measured | Along, model | Around, measured |
+| --- | --- | --- | --- | --- |
+| 900 | 2.9 | 0.37 | 0.03 | 0.4 |
+| 2780 | 3.9 | 0.35 | 0.04 | 0.6 |
+| 4170 | 4.5 | 0.38 | 0.05 | 0.6 |
+| End: 5563, model 5315 | 7.1 | 0.40 | 0.10 | 1.0 |
+| 600 s of rest | 2.6 | 0.28 | | 0.4 |
+
+- **The surface is near one temperature:** at the end these differences are at most about 0.5 K from the mean,
+  in a rise of 7 K.
+- **Along the cell the model has less than it should**, 0.03 to 0.10 K against 0.35 to 0.44 K, and another
+  shape: its two ends are the colder part, and in the cell the top is 0.2 K warmer than the bottom during the
+  discharge and 0.15 to 0.2 K colder in the rest. More heat near the top and more cooling there
+  would both be needed; the model has neither.
+- **Around the cell**, where the model has no difference at all, one side is warmer and the other colder by 7
+  to 8 % of the rise. It is the same side, and the same fraction, in both discharges and **in the
+  rest, when there is no heat**. So neither the heat nor the tabs make it: with the conductivities of the
+  model such a difference fades in about 6 s. A cooling that changes from side to side is not enough either:
+  if it went from nothing to twice the mean, it would give 4 %. What is left is the fibre: glued outside, it
+  is between the surface and the air, and where the contact is poorer it reads a smaller part of the
+  rise. This is a deduction from the numbers, not something the data set says.
+
+The bottom is taken to be where the fibre starts, as its end is given from the positive cap.
+
+**What follows for the section above:** if the fibre reads less than the surface also in the mean, the heat
+capacity found there is too high by the same fraction. A reading 10 % short would bring 57 to 62 J/K
+down to 51 to 56 J/K, which includes the 52.8 J/K of the model. How much it reads short is not known.
 
 ## What was looked for
 
 - The curves of O'Regan et al., *Electrochimica Acta* 425, 140700 (2022), which gives the set, were
   not found with a licence that lets them be copied here.
-- Zeng, Guo, Ireland and Marco (above): the temperature along the surface could also tell whether the
-  difference along the cell is right. Not compared yet.
 - A measured heat capacity of the whole cell: not found.
