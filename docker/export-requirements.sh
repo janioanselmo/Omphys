@@ -1,9 +1,11 @@
 #!/bin/sh
-# Exact PyPI dependencies of the released packages (uv.lock, with hashes) for the Linux installer
+# Exact PyPI dependencies of the released packages (uv.lock, with hashes) for the Linux and
+# macOS installers
 # and, with --no-gui, for the engine image and the WSL distribution (docker/Dockerfile).
-# Workspace packages are left out (their wheels are installed apart), and so are numpy and Gmsh
-# (a dependency of the GUI), which the conda lock already provides: pip must not replace conda's
-# builds, nor a second Gmsh (GPL) be bundled.
+# Workspace packages are left out (their wheels are installed apart), and so are numpy, Gmsh and
+# VTK (the last two, dependencies of the GUI), which the conda lock already provides: pip must not
+# replace conda's builds (it cannot remove conda's VTK, whose version may differ by platform), nor a
+# second Gmsh (GPL) be bundled.
 #
 # --no-gui: the engine image has no desktop, so it holds neither omphys-gui nor what only the GUI
 # needs, Qt above all (Jânio, 24/12/2026). PyVista, VTK and matplotlib are in conda-lock.yml.
@@ -32,5 +34,5 @@ else
   [ $# -gt 0 ] || { echo "no released package found" >&2; exit 1; }
 fi
 uv export --frozen --no-dev "$@" --extra fluids --no-emit-workspace \
-  --no-emit-package numpy --no-emit-package gmsh --no-header --output-file "$out" >/dev/null
+  --no-emit-package numpy --no-emit-package gmsh --no-emit-package vtk --no-header --output-file "$out" >/dev/null
 echo "requirements: $(grep -c '==' "$out") pinned packages in $out"

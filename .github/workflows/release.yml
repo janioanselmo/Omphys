@@ -7,7 +7,8 @@
 # the tested image pushed to GHCR and the WSL distribution Omphys-<version>.wsl, its SHA-256,
 # the licence inventory and the Windows installer (its SHA-256 in the notes) attached to the
 # release. The Linux installer Omphys-<version>-Linux-x86_64.sh (installer.yml, conda
-# constructor, smoke-tested) is attached after them, its SHA-256 added to the same SHA256SUMS.
+# constructor, smoke-tested) is attached after them, its SHA-256 added to the same SHA256SUMS,
+# and then the macOS one, Omphys-<version>-MacOSX-arm64.sh.
 #
 # The packages released are the ones listed in scripts/release.py (PACKAGES): to release a new
 # module, add its folder there; every package needs its own pending trusted publisher on PyPI and its own
@@ -209,6 +210,7 @@ jobs:
     with:
       version: ${{ github.ref_name }}
       release: true
+      systems: '["linux"]'
 
   installer-asset:
     name: Attach the Linux installer and its SHA-256
@@ -232,6 +234,47 @@ jobs:
           gh release download "$TAG" --repo "$REPOSITORY" --pattern "$sums" --dir "$RUNNER_TEMP"
           files=("Omphys-$version-Linux-x86_64.sh" "Omphys-$version-Linux-x86_64-licences.md")
           (cd assets && sha256sum -c "Omphys-$version-Linux-x86_64-SHA256SUMS.txt")
+          (cd assets && sha256sum -- "${files[@]}") >> "$RUNNER_TEMP/$sums"
+          cat "$RUNNER_TEMP/$sums"
+          gh release upload "$TAG" "${files[@]/#/assets/}" --repo "$REPOSITORY"
+          gh release upload "$TAG" "$RUNNER_TEMP/$sums" --repo "$REPOSITORY" --clobber
+
+  # The same for macOS on Apple silicon; a failure here holds nothing else back.
+  installer-macos:
+    name: macOS installer
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/installer.yml
+    with:
+      version: ${{ github.ref_name }}
+      release: true
+      systems: '["macos"]'
+
+  installer-macos-asset:
+    name: Attach the macOS installer and its SHA-256
+    needs: [installer-macos, release-assets, installer-asset]
+    # After the Linux one, whatever its result: both rewrite the same SHA256SUMS file.
+    if: ${{ !cancelled() && needs.installer-macos.result == 'success' && needs.release-assets.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # upload release assets
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-macos
+          path: assets/
+      - name: Upload Omphys-<version>-MacOSX-arm64.sh, its inventory, and their SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          version=${TAG#v}
+          sums="Omphys-$version-SHA256SUMS.txt"
+          gh release download "$TAG" --repo "$REPOSITORY" --pattern "$sums" --dir "$RUNNER_TEMP"
+          files=("Omphys-$version-MacOSX-arm64.sh" "Omphys-$version-MacOSX-arm64-licences.md")
+          (cd assets && sha256sum -c "Omphys-$version-MacOSX-arm64-SHA256SUMS.txt")
           (cd assets && sha256sum -- "${files[@]}") >> "$RUNNER_TEMP/$sums"
           cat "$RUNNER_TEMP/$sums"
           gh release upload "$TAG" "${files[@]/#/assets/}" --repo "$REPOSITORY"
