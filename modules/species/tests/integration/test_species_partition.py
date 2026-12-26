@@ -123,7 +123,8 @@ def test_permeation_through_two_layers(
     # k acts on the concentration of the first region: N = k (c_b - c_a / K) if swapped
     resistance = 0.0 if k is None else (ratio if swapped else 1.0) / k
     flux = _flux(ratio, resistance)
-    # an equilibrium face leaves about h / (1e6 L) of the difference
+    # an equilibrium face leaves c_a - K c_b at about h / (1e6 L) of what drives the flux,
+    # c_1 - K c_2: relative to that, not to a side's own value, which K may make far smaller
     tolerance = 1e-6 if k is None else 1e-9
     assert outer["right"] == pytest.approx(flux, rel=tolerance)
     assert outer["left"] == pytest.approx(-flux, rel=tolerance)
@@ -133,7 +134,8 @@ def test_permeation_through_two_layers(
     for row in probe_rows(out / "main_species_probes.csv"):
         x = float(row["x [m]"])
         exact = C_1 - flux * x / D_A if x < L_A else C_2 + flux * (L_A + L_B - x) / D_B
-        assert float(row[C]) == pytest.approx(exact, rel=2 * tolerance, abs=1e-9), row
+        driving = max(C_1, ratio * C_2) / (1.0 if x < L_A else ratio)
+        assert float(row[C]) == pytest.approx(exact, abs=2 * tolerance * driving), row
 
 
 HEAT = """\
@@ -180,8 +182,7 @@ geometry:
   interfaces:
     face: {between: [a, b]}
   source:
-    file: squares.msh
-mesh: {max_size: 1 m}
+    mesh: squares.msh
 materials:
   a: {regions: a, properties: {diffusivity: 1 m^2/s}}
   b: {regions: b, properties: {diffusivity: 0.01 m^2/s}}

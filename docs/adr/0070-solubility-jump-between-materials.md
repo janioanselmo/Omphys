@@ -1,6 +1,6 @@
 # ADR 0070: Solubility jump between two materials
 
-- **Status:** Proposed
+- **Status:** Accepted (author, 2026-12-26; see the end)
 - **Date:** 2026-12-26
 
 ## Context
@@ -109,3 +109,9 @@ gains nothing.
 - J. Nitsche, "Über ein Variationsprinzip zur Lösung von Dirichlet-Problemen bei Verwendung von
   Teilräumen, die keinen Randbedingungen unterworfen sind", *Abhandlungen aus dem Mathematischen Seminar
   der Universität Hamburg* 36 (1971) 9-15.
+
+## Answer of the author (2026-12-26)
+
+Jânio, 2026-12-26: "aceito a ADR 0070 e pode mesclar o #483". As recommended in the five questions.
+Traps beside a partition (question 5) get a ticket of their own, after the milestone of the
+46 requirements.
