@@ -124,6 +124,9 @@ def _format_coupling(coupling: CouplingInterface) -> list[str]:
     """Lines of a coupling interface: its type, then one line per role it binds."""
     lines = [f"    {coupling.name!s:<30} {coupling.description}".rstrip()]
     writes = {str(r) for r in coupling.writes}
+    if coupling.data_file is not None:
+        file = coupling.data_file
+        lines.append(f"      {file.parameter}: {file.description or 'the file it reads'}")
     for role in coupling.roles:
         fields = ", ".join(_format_field(f) for f in role.fields)
         bound = "a physics that solves " + fields
@@ -136,7 +139,10 @@ def _format_coupling(coupling: CouplingInterface) -> list[str]:
         if str(role.name) in writes:
             does.append(f"written: terms in {role.residual_unit}")
         suffix = f"; {'; '.join(does)}" if does else ""
-        lines.append(f"      role {role.name}: {bound}{suffix}")
+        if role.several:
+            bound = f"one or more, each {bound}"
+        name = f"{role.name} (optional)" if role.optional else str(role.name)
+        lines.append(f"      role {name}: {bound}{suffix}")
     return lines
 
 

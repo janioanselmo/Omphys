@@ -1,19 +1,26 @@
-"""The model fragment: the sources of a mechanism as YAML to paste into a model (ADR 0064)."""
+"""What the command writes from a mechanism, as commented YAML (ADR 0064).
+
+:func:`model_fragment` gives the sources to paste into a model; :func:`reaction_file` the file of
+data that the coupling ``reactions`` reads.
+"""
 
 from __future__ import annotations
 
-import math
 import textwrap
 from collections.abc import Iterable
 
+import yaml
+
 from omphys.domain.expressions import Expression
 from omphys_chemistry.domain import (
+    MechanismFile,
     Reaction,
     Variables,
+    cautions,
     heat_source,
     production_rates,
+    reaction_data,
 )
-from omphys_chemistry.infrastructure.cantera_reader import MechanismFile
 
 WIDTH = 99
 HEAT_LABEL = "heat"
@@ -39,12 +46,10 @@ def _described(number: int, reaction: Reaction) -> list[str]:
     return _wrapped(text, indent="      ")
 
 
-def _header(source: MechanismFile, command: str, *, heat: bool) -> list[str]:
-    mechanism = source.mechanism
+def _origin(source: MechanismFile, command: str, purpose: str) -> list[str]:
     lines = [
         *_wrapped(
-            f"Reactions of {source.name}, phase {source.phase}, as sources of a model "
-            "(Omphys ADR 0064)."
+            f"Reactions of {source.name}, phase {source.phase}, {purpose} (Omphys ADR 0064)."
         ),
         *_wrapped(f"Written by: {command}", indent="  "),
         *_wrapped(f"SHA-256 of {source.name}: {source.sha256}"),
@@ -55,7 +60,13 @@ def _header(source: MechanismFile, command: str, *, heat: bool) -> list[str]:
             "The mechanism takes data from other files, which the hash does not cover: "
             f"{', '.join(source.other_files)}."
         )
-    lines += [
+    return lines
+
+
+def _header(source: MechanismFile, command: str, *, heat: bool) -> list[str]:
+    mechanism = source.mechanism
+    lines = [
+        *_origin(source, command, "as sources of a model"),
         "#",
         *_wrapped(
             "Reactions (k = A T^b exp(-E/RT), T in K; A in SI with mol, m^3 and s). In each "
@@ -77,30 +88,8 @@ def _header(source: MechanismFile, command: str, *, heat: bool) -> list[str]:
 
 
 def _notes(source: MechanismFile, *, heat: bool) -> list[str]:
-    mechanism, lines = source.mechanism, []
-    used = [r for r in mechanism.reactions if heat or r.reversible]
-    names = {name for r in used for name in r.net}
-    data = [s.thermo for s in mechanism.species if s.name in names and s.thermo is not None]
-    if data:
-        low, high = max(t.minimum for t in data), min(t.maximum for t in data)
-        known = low > 0 or math.isfinite(high)
-        lines += _wrapped(
-            f"The thermodynamic data hold from {low:g} K to {high:g} K; outside, the "
-            "polynomials extrapolate without a warning."
-            if known
-            else "The mechanism gives no temperature range for its thermodynamic data."
-        )
-    if data and any(r.reversible for r in mechanism.reactions):
-        lines += _wrapped(
-            "Reverse rates come from the equilibrium constant of ideal gases at the standard "
-            f"pressure of {data[0].pressure:g} Pa."
-        )
-    if heat:
-        lines += _wrapped(
-            "The heat of reaction goes into the density and heat capacity of the material: "
-            "right for species diluted in a carrier or a solid, not for a gas whose "
-            "composition changes much."
-        )
+    mechanism = source.mechanism
+    lines = [line for text in cautions(mechanism, heat=heat) for line in _wrapped(text)]
     changed = {name for r in mechanism.reactions for name in r.net}
     unchanged = [s.name for s in mechanism.species if s.name not in changed]
     if unchanged:
@@ -158,6 +147,40 @@ def model_fragment(
         released = heat_source(source.mechanism, variables)
         lines += _source("heat_source", "power_density", released)
     return _joined(lines)
+
+
+def reaction_file(source: MechanismFile, *, command: str = "") -> str:
+    """Text of the reaction file, which the coupling ``reactions`` reads.
+
+    Parameters
+    ----------
+    source : MechanismFile
+        The mechanism and its origin.
+    command : str, optional
+        Command that writes the file again, for its header.
+
+    Returns
+    -------
+    str
+        YAML with line feeds only; the same input gives the same text.
+    """
+    names = [s.name for s in source.reacting]
+    heat = all(s.thermo is not None for s in source.reacting)
+    lines = [
+        *_origin(source, command, "for the coupling 'reactions'"),
+        "#",
+        *_wrapped(
+            "Rate constants are k = A T^b exp(-E/RT), T in K. 'low' and 'high' are the NASA "
+            "polynomials of 7 coefficients below and above 'middle', for T in K."
+        ),
+        *(line for text in cautions(source.mechanism, heat=heat) for line in _wrapped(text)),
+    ]
+    if unused := [s.name for s in source.mechanism.species if s.name not in names]:
+        lines += _wrapped(f"No reaction names {', '.join(unused)}: not in this file.")
+    text = yaml.safe_dump(
+        reaction_data(source), sort_keys=False, default_flow_style=None, width=WIDTH
+    )
+    return _joined([*lines, *text.splitlines()])
 
 
 def _joined(lines: Iterable[str]) -> str:

@@ -29,6 +29,7 @@ from omphys.application.ports.sweep import (
 from omphys.application.use_cases.run_model import (
     MANIFEST_NAME,
     RESULTS_FOLDER,
+    coupling_data_entry,
     model_fingerprint,
     problem_event,
     source_fingerprint,
@@ -153,8 +154,9 @@ def sweep_model(
 
     Each point is solved as ``omphys run`` with the point's parameter values,
     in ``<output_dir>/point_<i>``. A point whose folder already has a manifest
-    of the same model (``model.source_sha256``, the model without its sweep)
-    and the same parameter values is not solved again, unless ``restart``.
+    of the same model (``model.source_sha256``, the model without its sweep),
+    the same data files of its couplings and the same parameter values is not
+    solved again, unless ``restart``.
     The summary goes to ``sweep.json`` and ``sweep.csv`` in ``output_dir``.
 
     Parameters
@@ -275,12 +277,13 @@ def _sweep_model(
         return SweepReport(validation, output_dir, problems=tuple(wrong))
     started = clock()
     base = source_fingerprint(validation.source)
+    files = _coupling_files(coupling_data_entry(validation.model))
     outcomes: dict[int, PointOutcome] = {}
     pending = []
     for point in points:
         task = PointTask(point, output_dir / sweep.folder(point), len(points))
         finished = None if restart else manifests.read(task.folder / MANIFEST_NAME)
-        if finished is not None and _same_point(finished, base, point):
+        if finished is not None and _same_point(finished, base, files, point):
             outcomes[point.index] = PointOutcome(task, finished, skipped=True)
         else:
             pending.append(task)
@@ -319,10 +322,21 @@ def _point_problem(point: SweepPoint, problem: Problem) -> Problem:
     )
 
 
-def _same_point(manifest: Mapping[str, Any], base: str, point: SweepPoint) -> bool:
-    """Whether a manifest is that of this point of this model."""
+def _coupling_files(entry: object) -> dict[str, Any]:
+    """Hash of the data file of each coupling that has one, from its manifest entry (ADR 0064)."""
+    if not isinstance(entry, Mapping):
+        return {}
+    return {k: v.get("sha256") for k, v in entry.items() if isinstance(v, Mapping)}
+
+
+def _same_point(
+    manifest: Mapping[str, Any], base: str, files: Mapping[str, Any], point: SweepPoint
+) -> bool:
+    """Whether a manifest is that of this point of this model, with the same data files."""
     model = manifest.get("model")
     if not isinstance(model, Mapping) or model.get("source_sha256") != base:
+        return False
+    if _coupling_files(manifest.get("coupling_data")) != files:
         return False
     recorded = manifest.get("parameters")
     if not isinstance(recorded, Mapping):

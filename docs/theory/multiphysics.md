@@ -420,3 +420,15 @@ with inertia; without it the coupling's terms count as loads there) in
 must declare the unit of its residual (W/m³ for heat), and a term is added to
 the residual, so a source enters with a minus sign. A coupling module imports
 no physics module: roles bind by fields.
+
+Three things are optional (ADR 0064):
+
+- **A role of several physics** (`CouplingRole(several=True)`): one field, matched by its dimension
+  whatever its name; the model gives a mapping from the coupling's own names to physics. The setup has
+  a slot for each, `role.name`, which is the role of a `CouplingTerm`; `group.members(role)` gives
+  them all. A role may also be left out of the model (`optional=True`, `setup.binds(role)`).
+- **A data file** (`CouplingDataFile`): the key of the model that names it and the function that turns
+  its content into the coupling's own object, `setup.data.content`. The manifest records its SHA-256
+  and what the object's `record()` returns.
+- **Rules** (`rules`): functions of the setup that return findings, the errors and notes of
+  `omphys validate` that only the coupling can know.
