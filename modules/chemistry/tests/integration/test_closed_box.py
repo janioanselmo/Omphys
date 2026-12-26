@@ -1,12 +1,14 @@
 """Kinetics in a closed box against Cantera's reactor (ADR 0064, verification 2).
 
 An insulated region with uniform concentrations solves ``dc/dt = omega(c)``: the equation of
-Cantera's ``IdealGasReactor`` at constant volume with the energy equation off. The sources are
-the ones the command writes, and the difference from the reactor must fall at the order of the
-time scheme: 1 for backward Euler, 2 for Crank-Nicolson.
+Cantera's ``IdealGasReactor`` at constant volume with the energy equation off. The reactions
+are what the command writes, sources or a file for the coupling ``reactions``, and the
+difference from the reactor must fall at the order of the time scheme: 1 for backward Euler, 2
+for Crank-Nicolson.
 
-- ``liquid``: three reactions among three species. The fragment and the reactor's result are in
-  ``data``; ``test_closed_box_reference.py`` checks them wherever Cantera is installed.
+- ``liquid``: three reactions among three species. The fragment, the reaction file and the
+  reactor's result are in ``data``; ``test_closed_box_reference.py`` checks them wherever
+  Cantera is installed.
 - ``hydrogen``: the 23 elementary reactions of Cantera's ``h2o2.yaml`` among its 10 species, at
   1500 K. It needs Cantera next to the engine, and is skipped without it.
 """
@@ -25,7 +27,7 @@ import yaml
 
 from omphys_chemistry.domain import Variables, field_name
 from omphys_chemistry.infrastructure.cantera_reader import read_mechanism
-from omphys_chemistry.infrastructure.fragment import model_fragment
+from omphys_chemistry.infrastructure.fragment import model_fragment, reaction_file
 
 pytestmark = pytest.mark.integration
 
@@ -97,30 +99,45 @@ def _check(
     assert rates[-1] == pytest.approx(order, abs=0.1)
 
 
+@pytest.mark.parametrize("way", ["sources", "coupling"])
 @pytest.mark.parametrize(("scheme", "order"), SCHEMES)
 def test_liquid_against_the_reactor(
-    scheme: str, order: int, solve: Callable[[dict[str, Any]], Any]
+    scheme: str, order: int, way: str, solve: Callable[..., Any]
 ) -> None:
     fragment = (DATA / "liquid_fragment.yaml").read_text(encoding="utf-8")
     reactor = json.loads((DATA / "liquid_reactor.json").read_text(encoding="utf-8"))
     start = {field_name(s): c for s, c in reactor["initial_mol_m3"].items()}
     exact = {field_name(s): c for s, c in reactor["final_mol_m3"].items()}
+    file = (DATA / "liquid_reactions.yml").read_text(encoding="utf-8")
+    kinetics = {
+        "type": "reactions",
+        "file": "reactions.yml",
+        "temperature": f"{reactor['temperature_K']} K",
+        "physics": {"species": {s: field_name(s) for s in reactor["initial_mol_m3"]}},
+    }
 
     def run(steps: int) -> dict[str, list[float]]:
-        physics = yaml.safe_load(fragment)["physics"]
-        name = f"liquid_{scheme}_{steps}"
-        end = reactor["time_s"]
-        found: dict[str, list[float]] = solve(
-            _model(name, physics, start, scheme, end, steps)
-        ).probes
+        physics = yaml.safe_load(fragment)["physics"] if way == "sources" else {}
+        name = f"liquid_{way}_{scheme}_{steps}"
+        model = _model(name, physics, start, scheme, reactor["time_s"], steps)
+        if way == "coupling":
+            model["couplings"] = {"kinetics": kinetics}
+        found: dict[str, list[float]] = solve(model, file).probes
         return found
 
-    _check(f"liquid {scheme}", order, (20, 40, 80), run, exact)
+    _check(f"liquid {way} {scheme}", order, (20, 40, 80), run, exact)
 
 
-@pytest.mark.parametrize(("scheme", "order"), SCHEMES)
+@pytest.mark.parametrize(
+    ("scheme", "order", "way"),
+    [
+        ("backward_euler", 1, "sources"),
+        ("crank_nicolson", 2, "sources"),
+        ("crank_nicolson", 2, "coupling"),
+    ],
+)
 def test_hydrogen_and_oxygen_against_the_reactor(
-    scheme: str, order: int, solve: Callable[[dict[str, Any]], Any], shared_dir: Path
+    scheme: str, order: int, way: str, solve: Callable[..., Any], shared_dir: Path
 ) -> None:
     ct = pytest.importorskip("cantera")
     from mpi4py import MPI
@@ -150,14 +167,21 @@ def test_hydrogen_and_oxygen_against_the_reactor(
     network.advance(end)
     exact = {field_name(s): 1e3 * float(c) for s, c in zip(names, gas.concentrations, strict=True)}
     variables = Variables(tuple((s, field_name(s)) for s in names), temperature)
-    fragment = model_fragment(read_mechanism(path, names), variables)
+    source = read_mechanism(path, names)
+    fragment, file = model_fragment(source, variables), reaction_file(source)
+    kinetics = {
+        "type": "reactions",
+        "file": "reactions.yml",
+        "temperature": f"{temperature} K",
+        "physics": {"species": {s.name: field_name(s.name) for s in source.reacting}},
+    }
 
     def run(steps: int) -> dict[str, list[float]]:
-        physics = yaml.safe_load(fragment)["physics"]
-        name = f"hydrogen_{scheme}_{steps}"
-        found: dict[str, list[float]] = solve(
-            _model(name, physics, start, scheme, end, steps)
-        ).probes
+        physics = yaml.safe_load(fragment)["physics"] if way == "sources" else {}
+        model = _model(f"hydrogen_{way}_{scheme}_{steps}", physics, start, scheme, end, steps)
+        if way == "coupling":
+            model["couplings"] = {"kinetics": kinetics}
+        found: dict[str, list[float]] = solve(model, file).probes
         return found
 
-    _check(f"hydrogen {scheme}", order, (40, 80, 160), run, exact)
+    _check(f"hydrogen {way} {scheme}", order, (40, 80, 160), run, exact)

@@ -1,13 +1,16 @@
 # Reaction kinetics
 
-Module `omphys-chemistry` (kind `COUPLING`). It solves no equation of its own: it writes the
-reactions of a mechanism as sources of [species transport](species-transport.md) and
-[heat transfer](heat-transfer.md), in closed form. Decision record:
+Module `omphys-chemistry` (kind `COUPLING`). It solves no equation of its own: it adds the
+reactions of a mechanism to [species transport](species-transport.md) and
+[heat transfer](heat-transfer.md), in closed form, through the coupling `reactions` or as sources that
+its command writes into the model file. Decision record:
 [ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md); how to use it:
 [Use a reaction mechanism](../how-to/use-a-reaction-mechanism.md). Code:
 
 - the mechanism and its checks: `modules/chemistry/src/omphys_chemistry/domain/mechanism.py`;
-- the rates as expressions: `modules/chemistry/src/omphys_chemistry/domain/rates.py`.
+- the rates as expressions: `modules/chemistry/src/omphys_chemistry/domain/rates.py`;
+- the coupling and its checks: `modules/chemistry/src/omphys_chemistry/domain/reactions.py`; its
+  weak forms: `modules/chemistry/src/omphys_chemistry/infrastructure/fenicsx/reactions.py`.
 
 ## Equations
 
@@ -64,6 +67,29 @@ Two details of the expressions:
   as the system comes to rest: with the default settings a closed box then failed at the time where
   its reactions had almost stopped, and with the limit it runs on.
 
+## Weak form and reported quantities
+
+With a test function $v_i$ for each species and $v$ for the temperature, the coupling adds to the
+residuals, over its regions $\Omega_c$,
+
+$$
+-\int_{\Omega_c} \sum_j (\nu''_{ij} - \nu'_{ij}) \, r_j \, v_i \, dx
+\qquad\text{and}\qquad
++\int_{\Omega_c} \sum_j \Delta h_j(T) \, r_j \, v \, dx ,
+$$
+
+the second one with the role `heat`. The $r_j$ are the same in every equation, and the terms are those
+of the sources the command writes. After the solve it reports, for each region,
+
+$$
+R_j = \int r_j \, dx \quad (\texttt{reaction\_rate\_j}), \qquad
+Q = -\int \sum_j \Delta h_j(T) \, r_j \, dx \quad (\texttt{reaction\_heat}),
+$$
+
+in mol/s and W; per metre of depth in `2d` and per square metre in `1d`. With backward Euler and
+$\Delta t$ the step, the amount of a species in a closed box changes in each step by
+$\Delta t \sum_j (\nu''_{ij} - \nu'_{ij}) R_j$, with $R_j$ at its end.
+
 ## What is conserved
 
 Each reaction conserves every element, checked when the mechanism is read (relative imbalance of at
@@ -117,6 +143,10 @@ once. The first run has an empty cache of compiled forms, the second a full one.
 With `linear_solver: fieldsplit` the second run of 20 species with `monolithic` took 51 s and 0.5 GB.
 Up to 20 species the first run costs about 1 s for each compiled object, and about 4 s with 30; and
 a monolithic group of $n$ species that all react with each other has up to $n^2$ of them.
+
+These runs had the sources. With the coupling, the network of 10 species generates 8 % more code
+(`monolithic`) and 16 % (`segregated`), because it computes the rate constants of a constant
+temperature at run time; the second run costs the same (measured on 2026-12-26, ADR 0064).
 
 ## Validity
 
@@ -177,6 +207,11 @@ In `modules/chemistry/tests`; the simulations are in `integration/` and also run
   | 1e-4 | 7590 | 5.7e-3 | 1.2e-10 |
   | 1e-5 (by hand) | 22887 | 1.8e-3 | 3.8e-11 |
 
+- **The coupling against the sources** (`test_reactions_coupling.py`): the same fields in an
+  axisymmetric ball, with the species in part of the regions, and across a contact resistance where
+  the temperature jumps; with a catalyst and a species held at an earlier step. The rates per region
+  are the integrals of the expressions, and close the balances of the species, the carbon and the
+  heat.
 - **The example** `examples/multiphysics/exothermic_slab` against a shooting solution: relative
   difference below 1e-8 for the concentrations and 4e-7 K for the temperature.
 

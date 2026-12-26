@@ -251,3 +251,47 @@ value of 100 K below it; the example has invented constants, which its README sa
 `.yml`, since the tests take every `.yaml` of `examples/` for a model; the guide recommends
 `monolithic` up to about 10 species that react with each other and `segregated` with 30; Cantera
 enters the integration job only after its part `rest`, close to its time limit, is divided.
+
+## Note: the coupling `reactions` (PRs 3 and 4, 2026-12-26)
+
+Both PRs are in one pull request. The second slice is complete. How it was done:
+
+- **In the core, nothing knows a species or a reaction.** A `CouplingRole` may take several physics
+  (`several`) or be left out (`optional`); a `CouplingInterface` may read a data file and have rules of
+  its own for `omphys validate`. Existing couplings use none of this and are unchanged.
+- **A role of several physics has one field, matched by its dimension**, since several physics of one
+  model name their fields differently (ADR 0035). The physics is then checked by its type:
+  `reactions` takes only `species_transport`.
+- **The reaction file** is written by the command with `--reactions`: species, thermodynamic data,
+  reactions with units, and the origin with its hash. The checks of the mechanism run again when it
+  is read, and what is wrong is said with its line. An equation whose arrow does not agree with
+  `reversible` is refused, because the manifest names a reaction by its equation.
+- **The file is not part of the model's fingerprint.** The manifest has its SHA-256 (`coupling_data`),
+  and `omphys sweep` solves a finished point again if the file has changed.
+- **The temperature comes from one place:** the role `heat`, which receives the heat of reaction; the
+  role `temperature`, which receives nothing; or a parameter. Two of them, or none when a rate needs
+  it, are refused.
+- **A physics held at its result of an earlier step** receives no term, but the rates read it.
+- **Rates per region** are one form for all the reactions and regions, tested with a function per
+  reaction and cell. One form for each reaction and region would be slow to compile.
+- The fragment of the first slice stays: it runs without this module, and its results are the same.
+
+**Cost against the sources**, for the network of 10 species and 18 reactions of the note of PR 2. The
+notebook was shared with other work and several times slower than usual, so its times do not
+compare with that note, and equal runs differed by up to two times. What is the same in every run is
+the code generated for the compiler; the times are processor seconds, each run in turn:
+
+| Strategy | Written as | Compiled objects | Generated code | First run | Second run |
+| --- | --- | --- | --- | --- | --- |
+| `monolithic` | sources | 99 | 4282 kB | 155, 152, 238 s | 36, 76, 64 s |
+| `monolithic` | coupling | 100 | 4609 kB | 173, 196, 301 s | 27, 27, 63 s |
+| `segregated` | sources | 27 | 1241 kB | 152, 184 s | 113, 114 s |
+| `segregated` | coupling | 28 | 1436 kB | 214 s | 120 s |
+
+The coupling generates 8 % more code with `monolithic` and 16 % with `segregated`, and its first run
+took more processor time in every round, by 11 to 29 % with `monolithic`. The cause is the constant
+temperature of this problem. The sources have it as a number, so their rate constants are computed
+when the form is built, and the code of a source has no exponential. The coupling reads it at run
+time (up to 31 exponentials in one form), so another temperature needs no compilation. One more
+object is compiled, the rates per region. With a temperature that is a field both ways have the
+exponentials; that cost was not measured. The second run is not slower beyond the scatter.
