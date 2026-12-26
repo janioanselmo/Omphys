@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 - Electroporation of tissue: example `examples/bio/electroporation_needles` (two needles in banana, against measured currents), guide [Model the electroporation of a tissue](docs/how-to/model-electroporation.md) and theory page (ADR 0068, #461).
 - GUI: *Save video...* writes the animation of a field, or one oscillation of a mode, as a GIF, numbered PNG pictures or an MP4 (with `ffmpeg` installed apart), with one colour range over all the steps, a progress bar and a cancel that leaves no file (#465).
 - FreeCAD add-on: the solve shows its phase, how far it has gone and the time, in the task panel and in FreeCAD's status bar; an engine without `--progress` still runs (#465).
+- `geometry.source.cells`: values for the aliased cells of the Spreadsheets of a FreeCAD document, so that `parameters`, `--set`, sweeps and sensitivity studies change the part (RF-33, ADR 0067). FreeCAD runs as a separate program, on a temporary copy, only when a value is not the one in the file; what it fails in silence is an error. `omphys validate` says when it is needed. `OMPHYS_FREECADCMD` and `OMPHYS_FREECAD_TIMEOUT` set the program and its time limit (#467).
+- `omphys-battery`: the comparison of the LG M50 discharges says why the model is too warm at the end, from a second measured discharge (Zeng et al., CC BY 4.0), with a script that repeats the balance of heat (#470), and compares the temperature along and around that cell with the model (#472).
 
 ### Changed
 
@@ -46,6 +48,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` checks the shapes of `geometry.source` without Gmsh: sizes, outlines and the names of shapes and sides, each at its line; before, only the preview and the run did (#468).
 - `omphys-runner`: `RunProgress` sums up the progress events for a status line and a bar (moved from `omphys-gui`) (#465).
 - `omphys-gui` is classified as beta; it was alpha.
+- A solid of a FreeCAD document inside a container that FreeCAD could not compute is refused (#467).
 
 ### Fixed
 
@@ -56,6 +59,7 @@ All notable changes to this project are documented here. The format follows
 - A run ended by `at_limit: stop` no longer notes that the step of the span is longer than the time window: that window was cut by the limit.
 - `omphys schema --modules` referred to a table form that it did not define, so an editor could not check a parameter written as `table:`; every reference is now defined.
 - A BREP file with a `unit` other than the metre gave volumes and areas with an error of up to 1 % in `omphys cad` and in the report of the run, as its curved faces became splines; the scale is now applied on import. The shape itself was right (#466).
+- Releases: the modules that are not on PyPI yet (`omphys-battery`, `omphys-chemistry`, `omphys-cosim`) get the new minimum of the core too; they accepted a core without what they use (#471).
 
 ## [1.2.0] - 2026-12-25
 
