@@ -495,3 +495,13 @@ same inputs as the engine image (Decision 1), so that Linux users get one file n
   the installer is built from the lock. Next: add `osx-arm64` (and `osx-64` while
   conda-forge builds it) to the lock (*To measure*), then run the same job on a macOS runner
   for `Omphys-<version>-MacOSX-arm64.sh`. No `.pkg` (answer 5: no Apple signing for v1.0).
+
+## Note (2026-12-26): the macOS installer
+
+- **Lock:** `conda-lock.yml` also covers `osx-arm64` (274 packages, solved without conflicts; the
+  linux-64 entries did not change). dolfinx, PETSc, SLEPc, MPICH, HDF5 and Gmsh have the same
+  version on both. No `osx-64`: Apple sells no Intel Mac any more, and GitHub's runners for them
+  are being retired.
+- **Installer:** `Omphys-<version>-MacOSX-arm64.sh`, from the same script and workflow, on a
+  `macos-15` runner, installed and tried there. FFCx needs Apple's command line tools (headers).
+- **Release:** a separate job; if it fails, the rest of the release goes on.

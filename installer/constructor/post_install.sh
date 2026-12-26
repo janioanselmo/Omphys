@@ -9,7 +9,7 @@
 #    package cache that holds them may be removed).
 # 3. Launchers in $PREFIX/launchers (omphys, gmsh, mpirun, mpiexec, python): they activate the
 #    environment (PATH, CONDA_PREFIX, activate.d) first, since FFCx compiles forms with the
-#    environment's `gcc`, found on the PATH. FreeCAD started from a menu has no such PATH.
+#    environment's C compiler (gcc; clang on macOS), found on the PATH. FreeCAD started from a menu has no such PATH.
 # 4. The engine file for the FreeCAD add-on (`omphys engine-file write --mode native`, with
 #    the launchers' absolute paths), unless OMPHYS_NO_ENGINE_FILE=1.
 # constructor runs this file with `sh`: continue in bash.

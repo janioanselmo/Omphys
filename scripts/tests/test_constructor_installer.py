@@ -61,10 +61,12 @@ def test_explicit_list_refuses_what_it_cannot_install(lock: Any, message: str) -
         make_construct.explicit_lines(lock, "linux-64")
 
 
-def test_the_repository_lock_gives_an_explicit_list() -> None:
+@pytest.mark.parametrize("platform", sorted(make_construct.PLATFORMS))
+def test_the_repository_lock_gives_an_explicit_list(platform: str) -> None:
     lock = yaml.safe_load((_ROOT / "conda-lock.yml").read_text(encoding="utf-8"))
-    lines = make_construct.explicit_lines(lock, "linux-64")
+    lines = make_construct.explicit_lines(lock, platform)
     assert len(lines) > 100
+    assert all(f"/{platform}/" in line or "/noarch/" in line for line in lines[1:])
     assert any("/fenics-dolfinx-" in line for line in lines)
     assert any("/gmsh-" in line for line in lines)
 
@@ -83,6 +85,17 @@ def test_construct_yaml() -> None:
     ]
     assert {"licences.md": "share/omphys/licences.md"} in data["extra_files"]
     assert make_construct.installer_file("1.2.3") == "Omphys-1.2.3-Linux-x86_64.sh"
+    assert make_construct.installer_file("1.2.3", "osx-arm64") == "Omphys-1.2.3-MacOSX-arm64.sh"
+
+
+def test_the_engine_is_the_same_version_on_every_platform() -> None:
+    lock = yaml.safe_load((_ROOT / "conda-lock.yml").read_text(encoding="utf-8"))
+    engine = {"fenics-dolfinx", "petsc", "petsc4py", "slepc", "mpich", "hdf5", "h5py", "gmsh"}
+    versions: dict[str, set[str]] = {name: set() for name in engine | {"dolfinx_mpc", "python"}}
+    for package in lock["package"]:
+        if package["name"] in versions:
+            versions[package["name"]].add(package["version"])
+    assert all(len(found) == 1 for found in versions.values()), versions
 
 
 def test_prepare_writes_the_build_folder(tmp_path: Path) -> None:

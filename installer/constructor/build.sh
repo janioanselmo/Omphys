@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build the Omphys installer for Linux (ADR 0030, Decision 4) with conda constructor:
+# Build the Omphys installer for this machine's system, Linux x86-64 or macOS arm64 (ADR 0030,
+# Decision 4), with conda constructor:
 #
 #   bash installer/constructor/build.sh <version> <dist> <output-folder>
 #
@@ -14,8 +15,8 @@
 #      wheels (the only download besides the lock), then all wheels are installed there;
 #   3. the licence inventory of that environment (docker/licence_inventory.py --installer);
 #   4. constructor's input (make_construct.py) and the installer;
-#   5. into <output-folder>: Omphys-<version>-Linux-x86_64.sh and
-#      Omphys-<version>-Linux-x86_64-licences.md.
+#   5. into <output-folder>: Omphys-<version>-<system>.sh and Omphys-<version>-<system>-licences.md,
+#      <system> being Linux-x86_64 or MacOSX-arm64.
 # Run from the repository root.
 set -euo pipefail
 
@@ -26,8 +27,12 @@ mkdir -p "${3:?output folder}"
 out=$(realpath "$3")
 mm=${MICROMAMBA:-micromamba}
 constructor=${CONSTRUCTOR:-constructor}
-platform=linux-64
-name="Omphys-$version-Linux-x86_64"
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) platform=linux-64 suffix=Linux-x86_64 ;;
+    Darwin-arm64) platform=osx-arm64 suffix=MacOSX-arm64 ;;
+    *) echo "no installer for $(uname -s) $(uname -m)" >&2; exit 1 ;;
+esac
+name="Omphys-$version-$suffix"
 
 test -f "$dist/requirements.txt" || { echo "no $dist/requirements.txt" >&2; exit 1; }
 ls "$dist"/omphys-*.whl >/dev/null
