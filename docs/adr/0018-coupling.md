@@ -742,6 +742,17 @@ here:
   `couplings.<label>.physics.<role>`. The dedicated modules declare none and
   satisfy their roles by construction.
 
+- **Essential values that read another physics' field** (2026-12-26, species). A fixed
+  `concentration` may be Sieverts' law, $K_s(T) \sqrt{p}$. `FenicsxContext.dirichlet` keeps such a
+  value apart (`field_conditions.FieldCondition`) and the backend interpolates it again before
+  each solve of the physics, on its own or as a member of a segregated group; the field may live on
+  another mesh of the family. Which parameters may do so is the module's choice (`varies_in`).
+  The validation refuses it when the field is solved in the same **monolithic** block: the
+  condition's row would need the derivative in the other field. *Rejected:* imposing the value by a
+  large transfer coefficient, which needs nothing from the core but puts a term $10^6$ times the
+  others in the residual, and the relative test of Newton's method (ADR 0029) loosens by as much
+  for the equations inside.
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

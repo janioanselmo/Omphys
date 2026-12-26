@@ -32,7 +32,10 @@ Boundary conditions: a fixed concentration (also on interfaces), an inward
 normal molar flux :math:`-\mathbf{N} \cdot \mathbf{n} = N_0`, mass transfer to
 a surrounding fluid :math:`-\mathbf{N} \cdot \mathbf{n} = k_m (c_\infty - c)`,
 and ``outflow`` (:math:`-D \nabla c \cdot \mathbf{n} = 0`: the species leaves
-with the flow). Boundaries without a condition are impermeable,
+with the flow). The fixed concentration may read the field of another physics (Sieverts'
+law, :math:`c = K_s(T) \sqrt{p}`), and the molar flux that and the concentration itself
+(recombination at a surface, :math:`N_0 = -K_r(T) c^2`, by Newton's method).
+Boundaries without a condition are impermeable,
 :math:`\mathbf{N} \cdot \mathbf{n} = 0` (which is :math:`-D \nabla c \cdot
 \mathbf{n} = 0` where the velocity is tangent to the boundary); an outlet of
 the flow needs ``outflow``.
@@ -60,6 +63,13 @@ method.
 
 The weak form lives in ``omphys_species.infrastructure.fenicsx``. This module
 is pure Python.
+
+A diffusivity of zero is taken where the step has a storage term and no region diffuses:
+each point then keeps its own balance, :math:`\partial_t c = R - k c`, or the flow alone
+carries the species. A stationary step refuses it (nothing would determine :math:`c`), and so
+does a model that diffuses in other regions: :math:`c` is continuous, so it would enter the
+still region by a row of cells and oscillate. What a species held in place beside a mobile
+form of it needs is ``immobile_exchange``.
 
 ``varies_in`` states which parameters may be expressions or tables and what
 they may depend on (ADR 0015): space and time. The velocity, the diffusivity and the
@@ -118,6 +128,12 @@ NONLINEAR_REACTIONS = ("power_law_reaction", "michaelis_menten")
 SPACE_FIELD = frozenset({Dependence.SPACE, Dependence.FIELD})
 VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
 """Names of the velocity components a model may give (those of its space's coordinates)."""
+
+NO_DIFFUSION = (
+    "leave those regions out of the physics (regions:), or hold the species in place there with "
+    "an immobile_exchange source"
+)
+"""What to do where the model refuses a diffusivity of zero."""
 
 HIGH_DEGREE = "a uniform concentration is kept only to the discretisation error"
 """What a degree too high for the flow that carries the field costs (ADR 0063)."""
@@ -218,6 +234,26 @@ def _partly_read(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
         )
 
 
+def _fixed_by_others(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
+    """Refuse a fixed concentration that reads anything but the fields of other physics."""
+    own = {str(variable.name) for variable in setup.interface.variables}
+    others = {str(variable.name) for variable in setup.other_fields}
+    for index, condition in enumerate(setup.boundary_conditions):
+        if str(condition.type) != "concentration":
+            continue
+        value = condition.parameters.value("concentration")
+        if not isinstance(value, Expression):
+            continue
+        for name in sorted(set(value.fields) - others):
+            what = "the concentration it fixes" if name in own else f"{name}, which is not a field"
+            yield Finding(
+                f"boundary condition concentration: the value may not read {what}; it may vary "
+                "in space and time and read the fields of other physics"
+                + (" (a flux that depends on it is molar_flux)" if name in own else ""),
+                ("boundary_conditions", index, "concentration"),
+            )
+
+
 SPECIES_TRANSPORT = PhysicsInterface(
     name=Identifier("species_transport"),
     adaptive_mesh=True,
@@ -238,8 +274,9 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 _spec(
                     "concentration",
                     "mol/m**3",
-                    "Prescribed concentration.",
-                    varies_in=SPACE_TIME,
+                    "Prescribed concentration; may read the field of another physics, e.g. "
+                    "a solubility K_s(temperature).",
+                    varies_in=SPACE_TIME_FIELD,
                 ),
             ),
             description="Fixed concentration, on outer boundaries or interfaces.",
@@ -252,8 +289,10 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 _spec(
                     "molar_flux",
                     "mol/(m**2*s)",
-                    "Inward total normal molar flux; negative leaves the body.",
-                    varies_in=SPACE_TIME,
+                    "Inward total normal molar flux; negative leaves the body. May read the "
+                    "concentration itself (recombination, -K_r c^2; then Newton's method) and "
+                    "the fields of other physics.",
+                    varies_in=SPACE_TIME_FIELD,
                 ),
             ),
             description=(
@@ -393,10 +432,10 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 _spec(
                     "diffusivity",
                     "m**2/s",
-                    "Diffusivity D (> 0): an expression or table in space, the concentration "
-                    "or a field of another physics (e.g. temperature).",
+                    "Diffusivity D (0 only in a transient step): an expression or table in "
+                    "space, the concentration or a field of another physics (e.g. temperature).",
                     minimum=Quantity.of(0, "m**2/s"),
-                    exclusive_minimum=True,
+                    zero_needs_storage=NO_DIFFUSION,
                     varies_in=SPACE_FIELD,
                 ),
             ),
@@ -429,14 +468,20 @@ SPECIES_TRANSPORT = PhysicsInterface(
         _spec(
             "diffusivity",
             "m**2/s",
-            "Diffusivity D of the species in the medium (> 0); constant, or tabulated in "
-            "the concentration or in a field of another physics (e.g. temperature); may be "
-            "a tensor (ADR 0048).",
+            "Diffusivity D of the species in the medium (0 only in a transient step); "
+            "constant, or tabulated in the concentration or in a field of another physics "
+            "(e.g. temperature); may be a tensor (ADR 0048).",
             minimum=Quantity.of(0, "m**2/s"),
-            exclusive_minimum=True,
+            zero_needs_storage=NO_DIFFUSION,
             tensor=True,
         ),
     ),
     degrees=(1, 2),
-    rules=(_arrhenius_complete, _velocity_of_others, _partly_read, immobile_exchange_rules),
+    rules=(
+        _arrhenius_complete,
+        _velocity_of_others,
+        _partly_read,
+        _fixed_by_others,
+        immobile_exchange_rules,
+    ),
 )
