@@ -164,3 +164,10 @@ meshio 5.3.5 wrote, against the `.msh` of the same mesh and a wall of two layers
 - Files with a keyword we did not foresee are refused until it is added to the list; the
   message says which keyword, and that it can be taken out if it does not change the mesh.
 - `IMAGE_BASED_MESHES` can use the same way in.
+
+## Answers of the author on XDMF (2026-12-26)
+
+Jânio, 2026-12-26: "aceito as escolhas do .xdmf, do omphys migrate e do FreeCAD". The choices
+of #454 stay as made: h5py is optional, and goes into the environment and the installers later; the
+groups are numbers; boundaries come from the same file as the mesh; the field files that Omphys
+writes are refused, because they have no regions.

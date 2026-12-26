@@ -72,5 +72,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0064-reaction-mechanisms-from-cantera
 0065-battery-cells-with-pybamm
 0066-geometry-builder
+0067-freecad-documents
 template
 ```
