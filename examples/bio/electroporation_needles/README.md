@@ -36,22 +36,19 @@ The measured currents are of the eighth pulse of 100 µs, at 1 Hz and 25 °C.
 Currents in A, with the finest mesh below. The measured ones are the mean of 7 samples and the 95 %
 confidence interval (Table 2 of the article).
 
-| Voltage | Omphys | Measured | Omphys − measured | In the interval? | Authors' model, same law | Omphys − authors' model |
-| --- | --- | --- | --- | --- | --- | --- |
-| 200 V | 0.114 | 0.122 (0.110 to 0.133) | −7 % | yes | 0.130 | −12 % |
-| 350 V | 0.334 | 0.424 (0.387 to 0.461) | −21 % | **no** | 0.460 | −27 % |
-| 500 V | 0.796 | 0.990 (0.923 to 1.050) | −20 % | **no** | 0.980 | −19 % |
+| Voltage | Omphys | Measured | Omphys − measured | In the interval? |
+| --- | --- | --- | --- | --- |
+| 200 V | 0.114 | 0.122 (0.110 to 0.133) | −7 % | yes |
+| 350 V | 0.334 | 0.424 (0.387 to 0.461) | −21 % | **no** |
+| 500 V | 0.796 | 0.990 (0.923 to 1.050) | −20 % | **no** |
 
-**The model gives too little current at 350 and 500 V**, and less than the authors' own model with the same
-law. No value was changed to come closer. What we know of the difference:
+**The model gives too little current at 350 and 500 V.** No value was changed to come closer. What we
+know of the difference:
 
 - It is not the mesh (below), nor the quadrature.
-- It is not the law. With the *plates* of the article (10 mm × 1 mm, 5 mm apart, 10 mm deep) in place of the
-  needles, the same model gives 1.06 A at 325 V and 3.84 A at 525 V. The authors' curve in their
-  Figure 3a, read by us, is at about 1.05 and 3.6 A.
-- So it is in the needles. Their radius taken as 0.7 mm, twice the stated one, gives 0.137, 0.398 and
-  0.971 A: closer at 500 V, still low at 350 V. The dimensions of the needles in the authors' model
-  beyond those above are not in the article. The cause is open.
+- The current depends much on the needles: with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398
+  and 0.971 A, closer at 500 V and still low at 350 V. Their tip, the gel and the contact are assumptions
+  here (table above). The cause is open.
 
 **Mesh.**
 

@@ -131,9 +131,8 @@ In `modules/bio/tests/integration/test_electroporation_laws.py`, on one and two 
 `examples/bio/electroporation_needles` is a banana disc between two needles, with the sigmoid that
 Andrade et al. (2023) fitted to currents between plates, against the currents they measured with needles.
 At 200 V the computed current is inside the 95 % confidence interval, 7 % below the mean. At 350 and 500 V
-it is outside, 21 % and 20 % below. It is also 12 to 27 % below the authors' own model with the same law,
-while between the plates the two agree within about 7 % (their curve read from a figure). The current is
-converged with the mesh to 0.3 %, and the cause of the difference with needles is open. The README of the example
+it is outside, 21 % and 20 % below. The current is converged with the mesh to 0.3 %, and the cause of the
+difference is open. The README of the example
 has the numbers and the assumptions.
 
 ## References
