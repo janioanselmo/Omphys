@@ -61,6 +61,9 @@ class ModuleManifest:
         Where the module declares its benchmarks (RF-11, ADR 0047): a file in
         one of its packages, ``"<package>:<path>"``, e.g.
         ``"omphys_heat:benchmarks/benchmarks.yaml"``; empty when it declares none.
+    schema_version : int, optional
+        Version of the model-file blocks the module reads (ADR 0056). It is raised only
+        by an incompatible change, with a migrator published under ``omphys.migrations``.
 
     Raises
     ------
@@ -78,6 +81,7 @@ class ModuleManifest:
     materials: tuple[str, ...] = ()
     depends_on: tuple[str, ...] = ()
     benchmarks: str = ""
+    schema_version: int = 1
 
     def __post_init__(self) -> None:
         """Validate the manifest invariants."""
@@ -97,6 +101,9 @@ class ModuleManifest:
                 f"module {self.name!r}: benchmarks must be '<package>:<path>', "
                 f"got {self.benchmarks!r}"
             )
+            raise InvariantViolationError(msg)
+        if self.schema_version < 1:
+            msg = f"module {self.name!r}: schema_version must be >= 1, got {self.schema_version}"
             raise InvariantViolationError(msg)
         if self.name in self.depends_on:
             msg = f"module {self.name!r} cannot depend on itself"

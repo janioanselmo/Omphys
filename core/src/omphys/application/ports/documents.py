@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:  # the dto package imports this module
+    from omphys.application.dto.migration import MigrationResult
 
 Location = tuple[str | int, ...]
 """Path to a value inside a document, e.g. ``("physics", "heat", "boundary_conditions", 0)``."""
@@ -65,12 +68,15 @@ class SourceDocument:
     origin : str
         File or other source, for messages.
     lines : Mapping of Location to int, optional
-        1-based line of each value, by location.
+        1-based line of each value, by location, in the file as written.
+    migrations : tuple of MigrationResult, optional
+        Schema versions read and used (ADR 0056), when the reader migrates.
     """
 
     data: Any
     origin: str
     lines: Mapping[Location, int] = field(default_factory=dict)
+    migrations: tuple[MigrationResult, ...] = ()
 
     def line_of(self, location: Location) -> int | None:
         """Return the line of a location, or of its closest known parent."""
@@ -105,5 +111,43 @@ class DocumentParser(Protocol):
         ------
         DocumentError
             If the text is malformed.
+        """
+        ...
+
+
+class DocumentRewriter(Protocol):
+    """Something that changes a document's text, keeping its comments and layout."""
+
+    def rewrite(self, text: str, change: Callable[[MutableMapping[str, Any]], object]) -> str:
+        """Apply ``change`` to the parsed mapping and return the new text.
+
+        Raises
+        ------
+        DocumentError
+            If the text cannot be parsed or is not a mapping.
+        """
+        ...
+
+
+class TextStore(Protocol):
+    """Files read and replaced as text, with their line ends and byte order mark as they are."""
+
+    def read(self, path: Path) -> str:
+        """Read a UTF-8 file.
+
+        Raises
+        ------
+        DocumentError
+            If it cannot be read.
+        """
+        ...
+
+    def write(self, path: Path, text: str, backup: Path | None = None) -> None:
+        """Write the whole file or nothing, first copying the old one to ``backup``.
+
+        Raises
+        ------
+        DocumentError
+            If ``backup`` exists or the file cannot be written; ``path`` is unchanged.
         """
         ...

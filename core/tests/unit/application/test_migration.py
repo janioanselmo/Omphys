@@ -103,7 +103,7 @@ def test_bad_version_is_refused(version: object) -> None:
 
 
 def test_newer_version_is_refused() -> None:
-    with pytest.raises(MigrationError, match="newer version"):
+    with pytest.raises(MigrationError, match="newer Omphys"):
         CORE_CHAIN.upgrade({"schema_version": 2})
 
 

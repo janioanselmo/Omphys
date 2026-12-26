@@ -19,8 +19,14 @@ in space, time or the solved field: see [Values that vary](#values-that-vary-exp
 Any value may refer to a model parameter as `$name` or `$(expression)`: see
 [Parameters and sweeps](#parameters-and-sweeps).
 
+`schema_version` is the version of this format, an integer; 1 is the only one so far. A file
+of an older version is read with a warning and `omphys migrate` rewrites it; one of a newer
+version is refused: see [Update files of an older schema
+version](../how-to/update-older-model-files.md).
+
 ```yaml
 schema_version: 1                 # required
+schemas: {}                       # optional; {<module>: <version>} for modules not at version 1
 name: copper_slab                 # letters, digits, _ - . ; starts with a letter
 description: Free text.
 

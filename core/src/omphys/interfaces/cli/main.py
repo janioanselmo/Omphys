@@ -65,6 +65,7 @@ from omphys.interfaces.api import (
     verify,
 )
 from omphys.interfaces.cli.fluid import fluid_command
+from omphys.interfaces.cli.migrate import migrate_command
 from omphys.interfaces.cli.uq import uq_command
 
 app = typer.Typer(
@@ -251,6 +252,9 @@ def validate_command(
     raise typer.Exit(code=1)
 
 
+app.command(name="migrate")(migrate_command)
+
+
 def _echo_warnings(warnings: tuple[Problem, ...], *, err: bool = False) -> None:
     """Print warnings (legal but suspicious values), one per entry."""
     for warning in warnings:
@@ -284,6 +288,14 @@ def run_command(
             help="Also write report.md from the manifest, as omphys report does (ADR 0047).",
         ),
     ] = False,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help="Refuse a file of an older schema version instead of migrating it in memory "
+            "with a warning (ADR 0056).",
+        ),
+    ] = False,
 ) -> None:
     """Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json.
 
@@ -295,7 +307,12 @@ def run_command(
     events = progress_stream(sys.stderr) if progress is not None else None
     report = _guarded(
         lambda: run(
-            model, output, materials or (), parameters=_settings(settings), progress=events
+            model,
+            output,
+            materials or (),
+            parameters=_settings(settings),
+            progress=events,
+            strict=strict,
         )
     )
     quiet = _mpi_rank() != 0

@@ -164,6 +164,34 @@ The volume is that of the mesh, with the weight of an axisymmetric model, so the
 given is the total the equations receive. A type that only knows boundaries must refuse
 `regions` in its reader, as `omphys-cosim` does.
 
+### Change the keys the module reads
+
+A change that would break existing model files (a key of its blocks renamed or removed, a
+default that changes the result) raises `schema_version` in the manifest and comes with a
+migrator from the version before (ADR 0056). No module needs it yet. The migrator changes only
+the blocks whose `type` is of the module, and does not set the version:
+
+```python
+from omphys.application.dto.migration import Migrator, rename_key
+
+
+def _rename_flux(document):
+    for block in document["physics"].values():
+        if block["type"] == "my_physics" and "flux" in block:
+            rename_key(block, "flux", "heat_flux")  # keeps its place and its comment
+    return []  # notes for the user
+
+
+MIGRATORS = (Migrator("mine", 1, "flux is now heat_flux", _rename_flux, examples=(...)),)
+```
+
+```toml
+[project.entry-points."omphys.migrations"]
+mine = "omphys_mine.migrations:MIGRATORS"
+```
+
+Test every step with `check_examples`. `omphys modules` reports a version with a missing step.
+
 ## 5. Register it in the workspace
 
 Add the folder to `[tool.uv.workspace] members`, the package to

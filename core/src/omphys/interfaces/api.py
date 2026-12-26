@@ -15,6 +15,7 @@ from typing import Any, TextIO
 
 from omphys import __version__
 from omphys.application.dto.convert import Problem, quantity
+from omphys.application.dto.migration import is_material
 from omphys.application.ports.benchmarks import (
     BenchmarkDeclaration,
     ConvergenceOutcome,
@@ -35,6 +36,7 @@ from omphys.application.use_cases.list_modules import (
     list_modules,
 )
 from omphys.application.use_cases.mesh_quality import MeshQualityReport, inspect_mesh
+from omphys.application.use_cases.migrate_file import MigrationReport, migrate_file
 from omphys.application.use_cases.preview_model import PreviewReport, preview_model
 from omphys.application.use_cases.report_run import ReportOutcome, report_run
 from omphys.application.use_cases.run_model import RunReport, run_model
@@ -61,14 +63,17 @@ from omphys.infrastructure.io.manifest import (
 from omphys.infrastructure.io.processes import ProcessPointRunner
 from omphys.infrastructure.io.progress import JsonLinesProgress
 from omphys.infrastructure.io.report import CsvTableReader, ReportFileWriter
+from omphys.infrastructure.io.text_store import FileTextStore
 from omphys.infrastructure.io.unit_cache import cached_registry
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader, YamlMappingReader
-from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
+from omphys.infrastructure.io.yaml_rewriter import RuamelRewriter
+from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary, material_of
 from omphys.infrastructure.plugins.benchmarks import ModuleBenchmarkSource, file_declaration
 from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
 from omphys.infrastructure.plugins.entry_points import EntryPointModuleSource
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
 from omphys.infrastructure.plugins.provenance import PackageProvenance
+from omphys.interfaces.documents import document_reader, module_schemas, schema_migrations
 
 DEFAULT_MATERIAL_FOLDERS = (Path("materials"), Path("data") / "materials")
 """Folders searched for materials, relative to the model file and then to the current folder."""
@@ -87,7 +92,7 @@ def installed_modules() -> ModuleReport:
     >>> isinstance(report.ok, bool)
     True
     """
-    return list_modules(EntryPointModuleSource(core_version=__version__))
+    return list_modules(EntryPointModuleSource(core_version=__version__), module_schemas())
 
 
 def installed_interfaces() -> InterfaceReport:
@@ -139,7 +144,7 @@ def validate(
     model_file = Path(path)
     return validate_model(
         model_file,
-        YamlDocumentReader(),
+        document_reader(),
         EntryPointPhysicsCatalog(),
         _material_library(model_file, material_folders),
         EntryPointCouplingCatalog(),
@@ -197,11 +202,67 @@ def validate_text(
     return validate_text_use_case(
         text,
         origin,
-        YamlDocumentReader(),
+        document_reader(),
         EntryPointPhysicsCatalog(),
         _material_library_in(Path(base_folder or Path.cwd()), material_folders),
         EntryPointCouplingCatalog(),
         parameter_overrides(parameters),
+    )
+
+
+def migrate(
+    path: str | Path,
+    output: str | Path | None = None,
+    material_folders: Iterable[str | Path] = (),
+    *,
+    write: bool = True,
+    backup: bool = True,
+) -> MigrationReport:
+    """Rewrite a model or material file in the current schema version (ADR 0056).
+
+    Comments, key order, line ends and encoding are kept. The file is written only if the
+    result validates, whole or not at all; a file already at the current version is not
+    touched.
+
+    Parameters
+    ----------
+    path : str or Path
+        The model or material file (YAML).
+    output : str or Path, optional
+        Write there instead of over the file.
+    material_folders : iterable of str or Path, optional
+        As in :func:`validate`, to check the result.
+    write : bool, optional
+        ``False`` writes nothing: ``report.needed`` and ``report.after`` say what would
+        change.
+    backup : bool, optional
+        Keep the original as ``<path>.bak``; an existing one is never overwritten.
+
+    Returns
+    -------
+    MigrationReport
+        ``report.ok``, ``report.needed``, ``report.problems``, ``report.before``,
+        ``report.after``, ``report.written`` and ``report.backup``.
+    """
+    file = Path(path)
+
+    def check(text: str) -> tuple[Problem, ...]:
+        document = document_reader().parse(text, str(file))
+        if is_material(document.data):
+            material_of(document)
+            return ()
+        return validate_text(text, file.parent, material_folders, origin=str(file)).problems
+
+    return migrate_file(
+        file,
+        store=FileTextStore(),
+        parser=YamlDocumentReader(),
+        rewriter=RuamelRewriter(),
+        migrations=schema_migrations(),
+        check=check,
+        write=write,
+        output=Path(output) if output is not None else None,
+        keep_backup=backup,
     )
 
 
@@ -226,6 +287,7 @@ def run(
     *,
     parameters: ParameterValues | None = None,
     progress: ProgressReporter | None = None,
+    strict: bool = False,
 ) -> RunReport:
     """Validate, mesh and solve a model file, writing the fields and a run manifest.
 
@@ -247,6 +309,9 @@ def run(
         Receives the progress events of the run (ADR 0036 §5; see
         :func:`progress_stream` and ``docs/reference/progress.md``), Python
         warnings raised during the run included.
+    strict : bool, optional
+        Refuse a model or material file of an older schema version instead of
+        migrating it in memory with a warning (ADR 0056).
 
     Returns
     -------
@@ -259,9 +324,9 @@ def run(
         return run_model(
             model_file,
             Path(output_dir) if output_dir is not None else None,
-            reader=YamlDocumentReader(),
+            reader=document_reader(strict=strict),
             catalog=EntryPointPhysicsCatalog(),
-            materials=_material_library(model_file, material_folders),
+            materials=_material_library(model_file, material_folders, strict=strict),
             mesher=GmshMesher(),
             solver=FenicsxSolverBackend(progress),
             manifest_writer=JsonManifestWriter(),
@@ -354,7 +419,7 @@ def preview(
     return preview_model(
         model_file,
         Path(output) if output is not None else None,
-        reader=YamlDocumentReader(),
+        reader=document_reader(),
         catalog=EntryPointPhysicsCatalog(),
         materials=_material_library(model_file, material_folders),
         previewer=GmshPreviewer(),
@@ -395,7 +460,7 @@ def mesh_quality(
     model_file = Path(path)
     return inspect_mesh(
         model_file,
-        reader=YamlDocumentReader(),
+        reader=document_reader(),
         catalog=EntryPointPhysicsCatalog(),
         materials=_material_library(model_file, material_folders),
         inspector=GmshQualityInspector(),
@@ -456,7 +521,7 @@ def sweep(
     model_file = Path(path)
     library = _material_library(model_file, material_folders)
     folder = Path(output_dir) if output_dir is not None else None
-    reader = YamlDocumentReader()
+    reader = document_reader()
     catalog = EntryPointPhysicsCatalog()
     couplings = EntryPointCouplingCatalog()
     runner: PointRunner
@@ -566,7 +631,7 @@ def verify(
     model_file = Path(path)
     return verify_model(
         model_file,
-        reader=YamlDocumentReader(),
+        reader=document_reader(),
         catalog=EntryPointPhysicsCatalog(),
         materials=_material_library(model_file, material_folders),
         mesher=GmshMesher(),
@@ -753,18 +818,18 @@ def mesh_groups(path: str | Path, cell_data: str | None = None) -> tuple[MeshGro
 
 
 def _material_library(
-    model_file: Path, material_folders: Iterable[str | Path]
+    model_file: Path, material_folders: Iterable[str | Path], *, strict: bool = False
 ) -> YamlMaterialLibrary:
-    return _material_library_in(model_file.parent, material_folders)
+    return _material_library_in(model_file.parent, material_folders, strict=strict)
 
 
 def _material_library_in(
-    base_folder: Path, material_folders: Iterable[str | Path]
+    base_folder: Path, material_folders: Iterable[str | Path], *, strict: bool = False
 ) -> YamlMaterialLibrary:
     folders = [Path(f) for f in material_folders]
     for base in (base_folder, Path.cwd()):
         folders.extend(base / folder for folder in DEFAULT_MATERIAL_FOLDERS)
-    return YamlMaterialLibrary(dict.fromkeys(folders))
+    return YamlMaterialLibrary(dict.fromkeys(folders), document_reader(strict=strict))
 
 
 def model_schema(*, modules: bool = False) -> dict[str, object]:

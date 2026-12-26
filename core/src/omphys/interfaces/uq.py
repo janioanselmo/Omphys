@@ -13,9 +13,9 @@ from omphys.application.use_cases.sensitivity_study import SensitivityReport, St
 from omphys.application.use_cases.sweep_model import SweepReport
 from omphys.domain.sweep import Sweep
 from omphys.infrastructure.io.manifest import CsvTableWriter, JsonManifestWriter
-from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.uq.salib_engine import SalibSensitivityEngine
 from omphys.interfaces.api import sweep
+from omphys.interfaces.documents import document_reader
 
 
 def check_study(path: str | Path) -> StudyCheck:
@@ -36,7 +36,7 @@ def check_study(path: str | Path) -> StudyCheck:
         ``check.ok``, ``check.problems``, ``check.runs`` (how many times the model would
         be solved) and ``check.study``.
     """
-    return use_cases.check_study(Path(path), YamlDocumentReader())
+    return use_cases.check_study(Path(path), document_reader())
 
 
 def check_study_text(
@@ -66,7 +66,7 @@ def check_study_text(
         As :func:`check_study`. A problem of the model has the model file as its
         ``origin``.
     """
-    reader = YamlDocumentReader()
+    reader = document_reader()
     folder = Path.cwd() if base_folder is None else Path(base_folder)
     return use_cases.check_study_text(text, folder, origin, model_text, reader, reader)
 
@@ -119,7 +119,7 @@ def sensitivity(
     return use_cases.sensitivity_study(
         Path(path),
         None if output_dir is None else Path(output_dir),
-        reader=YamlDocumentReader(),
+        reader=document_reader(),
         engine=SalibSensitivityEngine(),
         solve=solve,
         manifest_writer=JsonManifestWriter(),

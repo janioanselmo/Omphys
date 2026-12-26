@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -9,7 +10,8 @@ from pydantic import ValidationError
 
 from omphys.application.dto.convert import to_library_material
 from omphys.application.dto.schema import MaterialFileDoc
-from omphys.application.ports.documents import DocumentError, DocumentReader
+from omphys.application.ports.documents import DocumentError, DocumentReader, SourceDocument
+from omphys.application.use_cases.migrating_reader import migration_warnings
 from omphys.domain.materials import Material, MaterialId
 from omphys.domain.shared import InvariantViolationError, UnknownEntityError
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
@@ -58,19 +60,33 @@ class YamlMaterialLibrary:
 
     def _load(self, path: Path, material_id: MaterialId) -> Material:
         document = self._reader.read(path)
-        try:
-            doc = MaterialFileDoc.model_validate(document.data)
-        except ValidationError as error:
-            first = error.errors()[0]
-            location = tuple(p for p in first["loc"] if isinstance(p, str | int))
-            field = ".".join(str(p) for p in location)
-            raise DocumentError(
-                f"{field}: {first['msg']}", document.origin, document.line_of(location)
-            ) from error
-        if doc.id != str(material_id):
-            msg = f"file declares id {doc.id!r} but lives at {str(material_id)!r}"
+        for warning in migration_warnings(document):
+            warnings.warn(str(warning), stacklevel=2)
+        material = material_of(document)
+        if material.id != material_id:
+            msg = f"file declares id {str(material.id)!r} but lives at {str(material_id)!r}"
             raise DocumentError(msg, document.origin, document.line_of(("id",)))
-        try:
-            return to_library_material(doc)
-        except InvariantViolationError as error:
-            raise DocumentError(str(error), document.origin) from error
+        return material
+
+
+def material_of(document: SourceDocument) -> Material:
+    """Check a parsed material file against the schema and RNF-04.
+
+    Raises
+    ------
+    DocumentError
+        If the file does not describe a valid material.
+    """
+    try:
+        doc = MaterialFileDoc.model_validate(document.data)
+    except ValidationError as error:
+        first = error.errors()[0]
+        location = tuple(p for p in first["loc"] if isinstance(p, str | int))
+        field = ".".join(str(p) for p in location)
+        raise DocumentError(
+            f"{field}: {first['msg']}", document.origin, document.line_of(location)
+        ) from error
+    try:
+        return to_library_material(doc)
+    except InvariantViolationError as error:
+        raise DocumentError(str(error), document.origin) from error

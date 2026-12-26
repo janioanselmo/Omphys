@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from omphys.application.dto.convert import Problem, to_geometry_model, to_model, to_verification
 from omphys.application.dto.keys import described_errors, is_label
+from omphys.application.dto.migration import MigrationResult
 from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
 from omphys.application.dto.schema import (
     GEOMETRY_ONLY_KEYS,
@@ -32,6 +33,7 @@ from omphys.application.ports.documents import (
     dotted,
 )
 from omphys.application.ports.simulation import SimulationError
+from omphys.application.use_cases.migrating_reader import migration_warnings
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Quantity
 from omphys.domain.sweep import ModelParameter, Sweep
@@ -72,6 +74,9 @@ class ValidationReport:
     lines : Mapping of Location to int, optional
         1-based line of each value of the file, to locate what goes wrong
         after the validation (:meth:`failure`).
+    migrations : tuple of MigrationResult, optional
+        Schema versions of the file and those it was read as (ADR 0056); each
+        migration also adds a warning.
     """
 
     origin: str
@@ -86,6 +91,7 @@ class ValidationReport:
     sweep: Sweep | None = None
     source: Any = None
     lines: Mapping[Location, int] = field(default_factory=dict)
+    migrations: tuple[MigrationResult, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -220,6 +226,17 @@ def _document_problem(error: DocumentError, origin: str) -> Problem:
     return Problem(error.message, error.location, error.line, origin, column=error.column)
 
 
+def _with_migrations(report: ValidationReport, document: SourceDocument) -> ValidationReport:
+    """Add the schema versions of the document, and a warning for each one migrated."""
+    if not document.migrations:
+        return report
+    return replace(
+        report,
+        warnings=(*migration_warnings(document), *report.warnings),
+        migrations=document.migrations,
+    )
+
+
 def validate_document(
     document: SourceDocument,
     catalog: PhysicsCatalog,
@@ -246,6 +263,17 @@ def validate_document(
     ValidationReport
         The model, or every problem found.
     """
+    report = _validate_document(document, catalog, materials, couplings, overrides)
+    return _with_migrations(report, document)
+
+
+def _validate_document(
+    document: SourceDocument,
+    catalog: PhysicsCatalog,
+    materials: MaterialRepository,
+    couplings: CouplingCatalog | None,
+    overrides: Mapping[str, Quantity] | None,
+) -> ValidationReport:
     origin = document.origin
     resolution = resolve_parameters(document.data, overrides)
     if resolution.problems:
@@ -313,6 +341,13 @@ def validate_geometry(
         model to solve; ``document`` is ``None``) and the checked geometry part, or
         ``None`` when it has problems.
     """
+    report, doc = _validate_geometry(document, overrides)
+    return _with_migrations(report, document), doc
+
+
+def _validate_geometry(
+    document: SourceDocument, overrides: Mapping[str, Quantity] | None
+) -> tuple[ValidationReport, GeometryOnlyDoc | None]:
     origin = document.origin
 
     def locate(problem: Problem) -> Problem:
