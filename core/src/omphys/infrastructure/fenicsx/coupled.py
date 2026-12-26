@@ -112,6 +112,18 @@ improve ends them).
 At the first instant of a transient step the quasi-static members are solved
 together the same way, the others held at their initial values. Newton's
 iterations are reported as the group's iterations.
+
+Periodic conditions
+-------------------
+A member with periodic conditions (ADR 0052) is solved, like a physics on its own,
+for an unknown on the constrained space of
+:class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace`. Its field ``u``
+stays on the formulation's space and is what the other members, the coupling
+terms, the convergence test, the acceleration and the outputs read: after every
+solve, and after every relaxation or mix, the dependent values are set from the
+values they follow (:meth:`_Member.tie`), so nobody reads an incomplete field. The
+residual measured is that of the constrained equations. Members without such a
+condition are solved as before. A monolithic group with one is refused.
 """
 
 from __future__ import annotations
@@ -148,6 +160,13 @@ from omphys.infrastructure.fenicsx.boundary_series import (
     output_instants,
 )
 from omphys.infrastructure.fenicsx.components import with_components
+from omphys.infrastructure.fenicsx.constraints import (
+    ConstrainedAssembly,
+    PeriodicSpace,
+    copy_owned,
+    periodic_space,
+    refuse_constraints,
+)
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -270,6 +289,8 @@ class ClusterResult:
     """What the members' formulations left in :attr:`FenicsxContext.notes` (e.g. Péclet)."""
     matrices: list[tuple[str, MatrixReport]] = field(default_factory=list)
     """What the members' formulations left in :attr:`FenicsxContext.matrices`, by label."""
+    constraints: list[dict[str, Any]] = field(default_factory=list)
+    """Manifest entry of each member with periodic conditions (ADR 0052)."""
 
 
 class _Member:
@@ -304,6 +325,10 @@ class _Member:
         self.forms: LinearForms | None = None
         self.terms: NonlinearTerms | None = None
         self.u: Any = None
+        self.periodic: PeriodicSpace | None = None
+        """The constrained space of the member's periodic conditions (ADR 0052), if any."""
+        self.unknown: Any = None
+        """What Newton's method solves for: :attr:`u`, or a function on the constrained space."""
         self.mass: Any = None
         self.storage: Any = None
         self.couplings: list[Any] = []  # coupling terms written into this physics
@@ -330,6 +355,11 @@ class _Member:
         self.u = fem.Function(forms.space, name=forms.field_name)
         self.previous = fem.Function(forms.space)
         self.iterate = fem.Function(forms.space)
+        self.periodic = periodic_space(self.context.model, self.context, self.setup, forms)
+        self.unknown = self.u
+        if self.periodic is not None:
+            self.unknown = fem.Function(self.periodic.space, name=forms.field_name)
+            self.context.notes.extend(self.periodic.notes)
         self.terms = self.formulation.nonlinear(self.context, self.setup, self.u)
         refuse_nonlocal(
             self.formulation, self.context, self.setup, self.u, "in a coupled group (ADR 0018)"
@@ -461,17 +491,24 @@ class _Member:
         if elimination is not None:  # a storage that reads an eliminated state variable
             residual = elimination.replace(residual)
         self.residual = residual
+        if self.periodic is not None:  # the same equations, for the constrained unknown
+            residual = ufl.replace(residual, {self.u: self.unknown})
         self.newton = NewtonSolver(
             residual,
-            self.u,
+            self.unknown,
             self.forms.bcs,
             options,
             f"omphys_{self.stem}_",
             self.context.entity_maps,
             preconditioner=near_nullspace(
-                self.formulation, self.context, self.setup, self.forms.space, options
+                self.formulation,
+                self.context,
+                self.setup,
+                self.unknown.function_space,
+                options,
             ),
-            pointwise=_pointwise(elimination),
+            constraint=self.periodic,
+            pointwise=_pointwise(elimination, None if self.periodic is None else self.u),
         )
         self.affine = keep_affine(self.newton)
         self._diff = None
@@ -512,17 +549,36 @@ class _Member:
         for bc in self.forms.bcs:
             bc.set(self.u.x.array)
         self.u.x.scatter_forward()
+        self.tie()
+
+    def tie(self) -> None:
+        """Set the dependent values of a periodic condition from those they follow (ADR 0052).
+
+        With the present Dirichlet values; nothing without such a condition. Collective.
+        """
+        if self.periodic is None:
+            return
+        copy_owned(self.unknown, self.u)
+        self.periodic.refresh()
+        self.periodic.complete(self.unknown)
+        copy_owned(self.u, self.unknown)
 
     def solve(self, relaxation: float) -> None:
         """Solve the member from its current value, the others frozen; relax the result."""
         assert self.newton is not None
         self.iterate.x.array[:] = self.u.x.array
-        self.newton.solve()
+        if self.periodic is None:
+            self.newton.solve()
+        else:
+            copy_owned(self.unknown, self.u)
+            self.newton.solve()
+            copy_owned(self.u, self.unknown)
         if relaxation != 1.0:
             self.u.x.array[:] = relaxation * self.u.x.array + (1 - relaxation) * (
                 self.iterate.x.array
             )
             self.u.x.scatter_forward()
+            self.tie()
 
     def change(self) -> float:
         """Relative L2 change of the field over the last solve, on every process."""
@@ -545,17 +601,22 @@ class _Member:
     def residual_norm(self, at_zero: bool = False) -> float:
         """Norm of the residual (Dirichlet rows ``u - g``) at the current fields, or at u = 0.
 
-        Global, so equal on every process. The unknown is left as it was.
+        Global, so equal on every process. The unknown is left as it was. With a
+        periodic condition it is the residual of the constrained equations, whose
+        evaluation sets the dependent values from those they follow.
         """
         from dolfinx.fem.petsc import assign
 
         assert self.newton is not None
         problem = self.newton.problem
         saved = self.u.x.array.copy()
+        if self.periodic is not None:
+            self.periodic.refresh()
+            copy_owned(self.unknown, self.u)
         x = problem.x
         residual = x.duplicate()
         try:
-            assign(self.u, x)
+            assign(self.unknown, x)
             if at_zero:
                 x.set(0.0)
             problem.solver.computeFunction(x, residual)
@@ -641,23 +702,40 @@ class _Inertia:
         return residual
 
     def start(
-        self, bcs: Sequence[Any], options: Mapping[str, Any], prefix: str, maps: Any
+        self,
+        bcs: Sequence[Any],
+        options: Mapping[str, Any],
+        prefix: str,
+        maps: Any,
+        periodic: PeriodicSpace | None = None,
     ) -> None:
-        """Solve ``M a0 = -R(u0, t0) - C v0`` (zero on constrained degrees of freedom)."""
+        """Solve ``M a0 = -R(u0, t0) - C v0`` (zero where the displacement is prescribed).
+
+        With a ``periodic`` condition (ADR 0052) on the constrained space, as
+        :class:`~.transient.GeneralizedAlphaStepper` does.
+        """
         from dolfinx import fem
         from dolfinx.fem.petsc import assemble_matrix, assemble_vector, create_vector
         from petsc4py import PETSc
 
         assert self.forms is not None
         mass, start = self.forms
-        matrix = assemble_matrix(fem.form(mass, entity_maps=maps), bcs=list(bcs))
-        matrix.assemble()
         space = self.acceleration.function_space
-        vector = create_vector(space)
+        mass_form = fem.form(mass, entity_maps=maps)
+        load = fem.form(start, entity_maps=maps)
+        constrained = None if periodic is None else ConstrainedAssembly(periodic)
+        if constrained is None:
+            matrix = assemble_matrix(mass_form, bcs=list(bcs))
+            matrix.assemble()
+            vector = create_vector(space)
+            with vector.localForm() as local:
+                local.set(0.0)
+            assemble_vector(vector, load)
+        else:
+            matrix = constrained.assemble_matrix(mass_form, list(bcs))
+            vector = constrained.create_vector()
+            constrained.assemble_vector(vector, load)
         solution = vector.duplicate()
-        with vector.localForm() as local:
-            local.set(0.0)
-        assemble_vector(vector, fem.form(start, entity_maps=maps))
         vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
         with vector.localForm() as local:
             for bc in bcs:
@@ -676,6 +754,9 @@ class _Inertia:
             if solver.getConvergedReason() < 0:
                 msg = "the initial acceleration did not converge"
                 raise SimulationError(msg)
+            if constrained is not None:
+                constrained.assign(solution, self.acceleration, offset=False)
+                return
             solution.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
             with solution.localForm() as local:
                 self.acceleration.x.array[:] = local.array_r
@@ -991,9 +1072,26 @@ def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
     return fem.Function(fem.functionspace(mesh, ("Lagrange", 1)))
 
 
-def _pointwise(elimination: StateElimination | None) -> Callable[[Any], None] | None:
-    """Return what a member's Newton solver calls before every residual evaluation (ADR 0042)."""
-    return None if elimination is None or elimination.affine else elimination.settle
+def _pointwise(
+    elimination: StateElimination | None, field: Any = None
+) -> Callable[[Any], None] | None:
+    """Return what a member's Newton solver calls before every residual evaluation (ADR 0042).
+
+    ``field`` is given when the solver's unknown is another function, on the constrained
+    space of a periodic condition: the states read the field, so it takes the iterate first.
+    (The closure must not hold the member: see ``_PseudoTransient`` on reference cycles.)
+    """
+    if elimination is None or elimination.affine:
+        return None
+    settle = elimination.settle
+    if field is None:
+        return settle
+
+    def settle_at(iterate: Any) -> None:
+        copy_owned(field, iterate)
+        settle(field)
+
+    return settle_at
 
 
 def _others(
@@ -1086,6 +1184,13 @@ def solve_cluster(
     for label, setup in setups.items():
         if contact_interfaces(setup):
             _check_broken(model, label, groups, strategy)
+            refuse_constraints(model, [label], "a field broken on contact interfaces")
+    if strategy == CouplingStrategy.MONOLITHIC.value:
+        refuse_constraints(
+            model,
+            [label for group in groups if len(group) > 1 for label in group],
+            "a monolithic coupled group (use coupling_strategy: segregated)",
+        )
     transient = isinstance(step, Transient)
     start_time = step.span.start.si_value if isinstance(step, Transient) else now
     # Constants may sit on any mesh of the family when the forms carry the entity maps.
@@ -1233,6 +1338,11 @@ def solve_cluster(
     powers = CouplingSeries(model, couplings)  # what the couplings report per region
     histories: dict[str, BoundarySeries] = {}  # output.boundary_series
     reactions: dict[str, Reactions] = {}
+    # a reaction has no meaning where the degrees of freedom were eliminated (ADR 0052)
+    periodic_sides = {
+        label: {str(b) for c in model.constraints_of(label) for b in c.boundaries}
+        for label in labels
+    }
 
     def boundary_values(
         label: str, residual: Any, flow_at: float | None, at: float | None
@@ -1263,7 +1373,9 @@ def solve_cluster(
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             quantities.extend(
-                (item.name, b, item.unit, sign * v + 0.0, flow_at, None) for b, v in flows
+                (item.name, b, item.unit, sign * v + 0.0, flow_at, None)
+                for b, v in flows
+                if b not in periodic_sides[label]
             )
             quantities.extend(
                 (item.name, b, item.unit, sign * v + 0.0, flow_at, (leaves, enters))
@@ -1418,6 +1530,7 @@ def solve_cluster(
                             petsc_options(step.solver),
                             f"omphys_{member.stem}_initial_",
                             member.context.entity_maps or None,
+                            member.periodic,
                         )
                 for label, member in members.items():
                     variables = state_variables_of(
@@ -1648,8 +1761,15 @@ def solve_cluster(
                 report_entry["quantity_series"] = powers.report()
     notes = [n for member in members.values() for n in member.context.notes]
     matrices = [(m.label, r) for m in members.values() for r in m.context.matrices]
+    constraints = [m.periodic.entry for m in members.values() if m.periodic is not None]
     return ClusterResult(
-        results, report_entry, dynamics, stepping, list(dict.fromkeys(notes)), matrices
+        results,
+        report_entry,
+        dynamics,
+        stepping,
+        list(dict.fromkeys(notes)),
+        matrices,
+        constraints,
     )
 
 
@@ -1877,6 +1997,7 @@ class _Accelerator:
         for member, n, scale in zip(self.group, self.owned, self.scales, strict=True):
             member.u.x.array[:n] = new[offset : offset + n] * scale
             member.u.x.scatter_forward()
+            member.tie()  # the start of the step may not have satisfied a periodic condition
             offset += n
 
     def _aitken(self, change: Any, start: Any) -> Any:

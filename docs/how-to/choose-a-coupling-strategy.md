@@ -157,6 +157,10 @@ monolithic group.
 
   Move those values to the step's `solver:` (`relative_tolerance`,
   `max_iterations`), or delete them.
+- **Periodic conditions.** A physics with a [periodic
+  condition](../reference/model-file.md#periodic-conditions) is solved in a `segregated`
+  group, with any relaxation or acceleration; `omphys validate` refuses it in a
+  `monolithic` one.
 - **Same answer.** Both strategies converge to the same discrete solution;
   running both on a coarse mesh is a quick check of a new coupled model.
 - **Adaptive steps.** Both strategies take `adaptive:`; a solid with inertia in the

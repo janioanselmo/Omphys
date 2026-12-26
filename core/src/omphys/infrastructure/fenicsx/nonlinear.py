@@ -583,7 +583,9 @@ def _problem(
     if constraint is not None:
         from omphys.infrastructure.fenicsx.constraints import constrained_nonlinear_problem
 
-        return constrained_nonlinear_problem(residual, u, constraint, bcs, dict(options), prefix)
+        return constrained_nonlinear_problem(
+            residual, u, constraint, bcs, dict(options), prefix, entity_maps
+        )
     from dolfinx.fem.petsc import NonlinearProblem
 
     blocked = isinstance(residual, list | tuple)

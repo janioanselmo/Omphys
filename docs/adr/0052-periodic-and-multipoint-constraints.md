@@ -450,3 +450,47 @@ and an antiperiodic strip, for conduction (fixed and insulated walls) and plane-
 (rollers), with order 4 in h for P2; a strip whose sides do not match; the modes of a sector
 among those of the full circle meshed with its turned copies, for conduction and for elasticity,
 without and with prestress, and its load factors; `phi^T M phi = 1` on the whole field.
+
+### Note (2026-12-26): PR 5, members of segregated coupled groups
+
+A physics with constraints is solved in a coupled group with `coupling_strategy: segregated`
+and in a one-way chain with any strategy, stationary and transient (θ schemes and
+generalized-alpha, fixed and adaptive steps), on the whole mesh or on part of the regions.
+Every member may have constraints, or only some.
+
+- **How.** Each member with a constraint gets its own `PeriodicSpace`. Its field stays on the
+  formulation's space, where the forms of the other members, the coupling terms and the outputs
+  read it; its Newton solver works on a function of the constrained space, with the same
+  residual. The field is copied back complete after every solve, so the relative change, the
+  relaxation, Aitken's and Anderson's mixing see the target values too. After a relaxation or
+  a mix they are set again from the source, because the start of a step need not satisfy the
+  constraint. The residual in the convergence test is that of the constrained equations.
+- **Different constraints on the same sides.** Decision 2 (a boundary is the target of at most
+  one constraint) now holds for each physics: with `physics:`, a potential may be
+  antiperiodic where the temperature is periodic, which is the natural pair for Joule heating.
+- **Monolithic groups stay refused** (open question 6), now by `omphys validate`, with a message
+  that suggests `segregated`. So are, before any solve, a constrained physics with several
+  fields, with a contact condition, or with a source or flux on an interface inside it, and a
+  quasi-static one with only natural conditions in a transient step (as in a stationary step).
+- **A limit of `dolfinx_mpc` 0.11** met on the way: it does not assemble integrals over
+  interior facets (`RuntimeError` from inside the PETSc callback). A term on an interface of a
+  constrained physics, such as the heat of an electrical contact, is refused with a message, for a
+  physics on its own too.
+- **Not done:** the reuse of the matrix of a member whose residual is affine (ADR 0018); a
+  constrained member assembles and factorises at each solve.
+- **Known, not changed:** on sides that do not match, the reaction of a corner with a
+  prescribed value leaves out the share of the target nodes that follow it. The fields are not
+  affected. For a lone electric physics the currents of two electrodes differ by 1.8 % with 8
+  and 11 facets on the sides, 1.0 % and 0.5 % when halved twice; to round-off when no
+  target node follows a prescribed one.
+
+Verification (serial and `mpirun -n 2`), Joule heating with `sigma(T)`: a manufactured solution,
+both fields periodic with a flux through the sides, L² rates 2.17 (P1) and 3.13 (P2), H¹ 1.08
+and 2.05, also with the constraint on only one member; P1 on sides that do not match 2.10 and
+1.05; in time 0.97 (backward Euler) and 2.08 (Crank-Nicolson). A 60-degree sector with an
+antiperiodic potential and a periodic temperature gives the solution of the full circle to
+5e-15 V and 2e-12 K, stationary, with fixed and adaptive steps and with a state variable solved
+with the temperature; a heated solid with inertia in a 120-degree sector, to 1e-14 of its
+displacement, energies included. One cell equals two with the current in one of two layers. A
+strip with electrodes on the sides that are periodic for the temperature only is 8e-5 K from its
+closed form. Heat and current balance to 1e-11 of the power at every step.
