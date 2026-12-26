@@ -2906,7 +2906,7 @@ The type `battery_cell` of `co_simulation` heats regions of a `heat_transfer` ph
 lithium-ion cells whose electrochemistry is solved with the temperature of those regions
 (ADR 0065). It comes from the package `omphys-battery`, not on PyPI yet, and `omphys run` needs
 [PyBaMM](https://pybamm.org), which its extra installs:
-`pip install -e "modules/battery[pybamm]"` in a checkout. `omphys validate` works without it.
+`pip install -e core -e modules/heat -e "modules/battery[pybamm]"` in a checkout. `omphys validate` works without it.
 How-to: [Heat a model with a battery cell](../how-to/heat-a-model-with-a-battery-cell.md); theory:
 [Battery cells](../theory/battery-cells.md).
 

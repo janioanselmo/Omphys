@@ -8,7 +8,7 @@ It needs the module `omphys-battery` and [PyBaMM](https://pybamm.org), which sol
 electrochemistry (`omphys validate` needs only the module):
 
 ```bash
-pip install -e "modules/battery[pybamm]"
+pip install -e core -e modules/heat -e "modules/battery[pybamm]"
 omphys run examples/multiphysics/battery_discharge/model.yaml
 ```
 

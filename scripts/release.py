@@ -161,6 +161,15 @@ def workspace_members() -> list[str]:
     return [str(member) for member in members]
 
 
+def unpublished() -> list[Package]:
+    """Workspace members that no release publishes yet.
+
+    Their ranges follow the releases like the others: they are tested only with the core of the
+    repository, and may use what it gained since the last release.
+    """
+    return [load(member) for member in workspace_members() if member not in PACKAGES]
+
+
 # ----------------------------------------------------------------------------------------- checks
 def check_package(package: Package, version: str, *, releasing: bool = False) -> list[str]:
     """Problems with one package's metadata, files and pins; ``version`` is the shared one."""
@@ -192,9 +201,20 @@ def check_package(package: Package, version: str, *, releasing: bool = False) ->
     if readme.is_file():
         for target in RE_RELATIVE_LINK.findall(readme.read_text(encoding="utf-8")):
             problems.append(f"{where}: README link {target!r} is relative (broken on PyPI)")
+    problems.extend(check_ranges(package, version, releasing=releasing))
+    manifest = package.manifest
+    if manifest is not None and f'version="{version}"' not in manifest.read_text(encoding="utf-8"):
+        problems.append(f"{where}: manifest.py version differs from {version}")
+    return problems
+
+
+def check_ranges(package: Package, version: str, *, releasing: bool) -> list[str]:
+    """Problems with the versions of the published packages that one package accepts."""
+    problems: list[str] = []
+    where = package.folder
     names = {load(folder).name for folder in PACKAGES}
     ranges = accepted_ranges(version, releasing=releasing)
-    for dependency in project.get("dependencies", []):
+    for dependency in package.project.get("dependencies", []):
         match = RE_INTERNAL_DEP.match(dependency.replace(" ", ""))
         if match and match.group(1) in names and match.group(2) not in ranges:
             wanted = f"{match.group(1)}{ranges[0]}"
@@ -202,8 +222,6 @@ def check_package(package: Package, version: str, *, releasing: bool = False) ->
     manifest = package.manifest
     if manifest is not None:
         text = manifest.read_text(encoding="utf-8")
-        if f'version="{version}"' not in text:
-            problems.append(f"{where}: manifest.py version differs from {version}")
         if not any(f'core_compatibility="{accepted}"' in text for accepted in ranges):
             problems.append(
                 f"{where}: manifest.py core_compatibility must be {ranges[0]!r} (run bump)"
@@ -241,6 +259,9 @@ def check(tag: str | None = None) -> list[str]:
             problems.append(f"tag {tag} does not match the packages' version {version}")
     for package in found:
         problems.extend(check_package(package, version, releasing=tag is not None))
+    if tag is not None:
+        for package in unpublished():
+            problems.extend(check_ranges(package, version, releasing=True))
     members = workspace_members()
     for folder in PACKAGES:
         if folder not in members:
@@ -262,7 +283,10 @@ def check(tag: str | None = None) -> list[str]:
 
 # ------------------------------------------------------------------------------------------ bump
 def bump(version: str) -> list[Path]:
-    """Write ``version`` in every package, its pins, the manifests, the add-on and CITATION.cff."""
+    """Write ``version`` in every package, its pins, the manifests, the add-on and CITATION.cff.
+
+    The members that are not published keep their version and get the new ranges.
+    """
     if not RE_VERSION.match(version):
         msg = f"version {version!r} is not X.Y.Z"
         raise ValueError(msg)
@@ -290,6 +314,13 @@ def bump(version: str) -> list[Path]:
             rewrite(
                 package.manifest,
                 (re.compile(r'version="[^"]*"'), f'version="{version}"'),
+                (re.compile(r'core_compatibility="[^"]*"'), f'core_compatibility="{expected}"'),
+            )
+    for package in unpublished():
+        rewrite(package.path / "pyproject.toml", (pin, rf'"\1{expected}"'))
+        if package.manifest is not None:
+            rewrite(
+                package.manifest,
                 (re.compile(r'core_compatibility="[^"]*"'), f'core_compatibility="{expected}"'),
             )
     for relative, pattern in ADDON_VERSION_FILES:

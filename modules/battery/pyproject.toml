@@ -33,7 +33,8 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-# The interfaces of regions (ADR 0065) entered the core after 1.2.0: raise this when it is released.
+# The interfaces of regions (ADR 0065) entered the core after 1.2.0. `scripts/release.py bump` raises
+# these at the next release; until then the core comes from the same checkout (README.md).
 dependencies = ["omphys>=1.2,<2", "omphys-heat>=1.2,<2"]
 
 # The solver of the cell, needed by `omphys run` and not by `omphys validate` (ADR 0065). PyBaMM is
