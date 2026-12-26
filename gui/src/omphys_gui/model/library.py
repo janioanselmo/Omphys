@@ -1,7 +1,8 @@
 """The materials of the library that a model can use: those the check of Omphys would find.
 
 They are the files of ``materials/`` and ``data/materials/`` beside the model and in the current
-folder (``omphys.interfaces.api``). Each value there has its reference.
+folder, then those that come with Omphys (``material_search_folders`` of
+``omphys.interfaces.api``). Each value there has its reference.
 """
 
 from __future__ import annotations
@@ -48,20 +49,26 @@ class LibraryMaterial:
 
 def library_folders(base_folder: Path) -> tuple[Path, ...]:
     """Return the folders where a model's library materials are looked up, in order."""
-    from omphys.interfaces.api import DEFAULT_MATERIAL_FOLDERS
+    from omphys.interfaces.api import material_search_folders
 
-    folders = [b / f for b in (base_folder, Path.cwd()) for f in DEFAULT_MATERIAL_FOLDERS]
+    folders = material_search_folders(base_folder)
     return tuple(dict.fromkeys(folder.resolve() for folder in folders))
 
 
 def library_materials(base_folder: Path) -> tuple[LibraryMaterial, ...]:
-    """Read the materials a model in a folder can use; a file that is not one is left out."""
+    """Read the materials a model in a folder can use; a file that is not one is left out.
+
+    As in the check, the first file of a name decides: one that cannot be read hides those of the
+    same name in the folders after it.
+    """
+    seen: set[str] = set()
     found: dict[str, LibraryMaterial] = {}
     for folder in library_folders(base_folder):
         for file in sorted(folder.rglob("*.yaml")) if folder.is_dir() else ():
             name = file.relative_to(folder).with_suffix("").as_posix()
-            if name in found or file.name.startswith("_"):
+            if name in seen or file.name.startswith("_"):
                 continue
+            seen.add(name)
             material = _read(file, name)
             if material is not None:
                 found[name] = material

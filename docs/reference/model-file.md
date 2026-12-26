@@ -3181,4 +3181,7 @@ One file per material, at `<library folder>/<id>.yaml` (e.g.
 give `valid_for` (RNF-04). See `data/materials/_template.yaml`; `omphys fluid` writes the
 file of a real fluid ([how-to](../how-to/use-real-fluid-properties.md)). Folders searched:
 those given with `--materials`, then `materials/` and `data/materials/` next to
-the model file and in the current folder.
+the model file and in the current folder, and last the library that comes with Omphys
+([its materials](materials.md)). The first file found wins: to change a shipped material, put
+a file with the same id in `materials/`, beside the model. The run's `manifest.json` says under
+`library_materials` which file each one came from.
