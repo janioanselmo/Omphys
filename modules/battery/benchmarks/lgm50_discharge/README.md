@@ -85,15 +85,62 @@ The second is about the heat capacity PyBaMM's lumped model takes from the same 
 volume of the cell with layers (60.6 J/K at 25 °C, against 52.8 J/K here). It would put the end at 1C
 within the measured cells. It was not adopted: the mass it means, 75 g, is not that of the cell.
 
-**Not settled:** how much of the difference comes from the parameters of the electrochemistry, from the
+**Not settled here:** how much of the difference comes from the parameters of the electrochemistry, from the
 heat capacity, which was not measured on these cells, and from the place of the thermocouple. The
-accepted tolerance is therefore none: this is a comparison to read, and no test decides on it.
+accepted tolerance is therefore none: this is a comparison to read, and no test decides on it. The
+next section, with another cell, tells the first two apart.
+
+## Why it is too warm at the end
+
+- **Reference:** Zeng, Guo, Ireland and Marco, data set
+  [doi:10.17632/k86rymk5kn.2](https://doi.org/10.17632/k86rymk5kn.2), licence
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), read on 2026-12-26: an LG M50 cell with an
+  optical fibre wound around it, which gives the temperature along the whole surface.
+
+`surface.csv` is an extract of its file `C07_LGM50_data.mat`: the second discharge, at 3.15 A from the
+charged cell, and the half hour of rest after it, one row in 20 s, with the mean over the fibre.
+`make_surface.py` writes it.
+
+```bash
+python heat_balance.py                             # PyBaMM only, no FEM engine; seconds
+```
+
+The cooling after the discharge has a time constant of 496 s. With it the measured temperature gives the
+heat of the cell divided by its heat capacity, at every instant. PyBaMM (`DFN`) gives the heat at the
+measured temperature. The ratio is the heat capacity the cell would need; where the model has the right
+heat, it is the same all along.
+
+| Time (s) | Voltage, model minus measured (mV) | Heat capacity (J/K) | The same, with the measured voltage (J/K) |
+| --- | --- | --- | --- |
+| 600 | +22 | 44.8 | 62.1 |
+| 1800 | +13 | 51.4 | 61.1 |
+| 3000 | +7 | 52.9 | 59.4 |
+| 4200 | -40 | 55.5 | 58.3 |
+| 5200 | -135 | 60.4 | 57.5 |
+| 5338, end of the model | -412 | 62.3 | 57.1 |
+
+`ORegan2022`. The last column replaces the voltage of the model by the measured one in the heat.
+
+Both causes are there:
+
+- **The voltage falls too early.** The model ends at 5338 s and the cell at 5563 s, and the heat of
+  the last part is one the cell did not give. With the measured voltage the heat capacity is nearly constant.
+- **The heat capacity of the model is low.** It has 52.8 J/K at 25 °C, by mass; the measured
+  discharge asks for **57 to 62 J/K**, 8 to 18 % more.
+
+With `Chen2020`, which has no entropy term, it would take 76 to 83 J/K, far from what the mass gives.
+
+What limits this: one cell and one rate; the mean of the surface stands for the mean of the cell, which
+is a little warmer; the fibre and its glue add to the heat capacity; and the measured voltage is put in with
+the equilibrium voltage of the model.
+
+**Decision (Jânio, 2026-12-26):** the model and the example keep 52.8 J/K. It comes from the mass of the
+cell and not from a discharge, so the comparison above stays a prediction.
 
 ## What was looked for
 
 - The curves of O'Regan et al., *Electrochimica Acta* 425, 140700 (2022), which gives the set, were
   not found with a licence that lets them be copied here.
-- Zeng, Guo, Ireland and Marco, [doi:10.17632/k86rymk5kn.2](https://doi.org/10.17632/k86rymk5kn.2)
-  (CC BY 4.0): the temperature along the surface of the same type of cell, by optical fibre, in files
-  of 0.6 to 0.9 GB. Not used: the files were not opened. It could tell whether the
-  difference along the cell is right.
+- Zeng, Guo, Ireland and Marco (above): the temperature along the surface could also tell whether the
+  difference along the cell is right. Not compared yet.
+- A measured heat capacity of the whole cell: not found.
