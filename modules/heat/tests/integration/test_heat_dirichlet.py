@@ -361,7 +361,7 @@ def test_field_dependent_fixed_temperature_is_refused(
     from omphys.domain.shared import Identifier
 
     space = fem.functionspace(context.mesh, ("Lagrange", 1))
-    with pytest.raises(SimulationError, match="cannot depend on a solved field"):
+    with pytest.raises(SimulationError, match="essential condition reads temperature"):
         context.dirichlet(space, [Identifier("left")], Expression.parse("temperature"))
 
 
