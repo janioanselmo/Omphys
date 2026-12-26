@@ -2375,7 +2375,7 @@ geometry:
   the file), `solids_not_used`, `cells` (each `value`, and the one `in_file`) and, if FreeCAD
   ran, `recomputed_with` (its version). `sha256` is that of the document, not of the copy.
 
-Files of FreeCAD 1.1 were tried.
+Files of FreeCAD 1.1 were tried, and copies of them recomputed by 1.1 and 26.3.
 
 ### Geometry preview (`omphys mesh --preview`)
 

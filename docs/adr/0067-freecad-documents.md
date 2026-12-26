@@ -178,4 +178,8 @@ questions, as suggested.
 - The copies are kept for the processes of a sweep (`--jobs`) in a temporary folder, removed at the
   end. Points that start together with equal sizes may each recompute them.
 
-Still not confirmed: documents made by hand, large ones, and those with add-ons.
+The FreeCAD job ran the same tests with FreeCAD 26.3 on Linux: it recomputes the documents saved by
+1.1.4, and Omphys reads the copies that it saves.
+
+Still not confirmed: documents first saved by 26.3 or by versions before 1.1, those made by hand,
+large ones, and those with add-ons.
