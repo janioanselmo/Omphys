@@ -442,6 +442,8 @@ class SimulationModel:
             *self._check_region_integrals(),
             *self._check_placements(),
             *self._check_reads(),
+            *self._check_zero_needs_storage(),
+            *self._check_monolithic_conditions(),
             *self._check_constraints(),
             *self._check_adaptive(),
             *co_simulation_problems(
@@ -1152,6 +1154,127 @@ class SimulationModel:
                         )
                     )
         return problems
+
+    def _check_zero_needs_storage(self) -> list[Located]:
+        """Refuse a zero that only a storage term everywhere makes harmless (e.g. no diffusion).
+
+        The values of :attr:`ParameterSpec.zero_needs_storage`, zero in some regions of a
+        physics, in two cases: a step solves the physics without the storage term of its
+        field (stationary, eigenvalue, or any for a quasi-static physics), so nothing
+        determines the field there; or the value is positive in other regions, and the
+        field, continuous between them, would enter the still ones by a row of cells and
+        oscillate. A physics with a contact condition may separate them, so only the first
+        case is checked.
+        """
+        problems: list[Located] = []
+        for setup in self.physics:
+            step = next(
+                (
+                    f"study {study.name}, step {number}"
+                    for study in self.studies
+                    for number, step in enumerate(study.steps, start=1)
+                    if (not step.physics or setup.label in step.physics)
+                    and (setup.quasi_static or not isinstance(step, Transient))
+                ),
+                None,
+            )
+            regions = self.regions_of(setup)
+            joined = not any(kind.breaks_field for kind in _condition_kinds(setup))
+            found: list[tuple[str, ParameterSpec, tuple[Identifier, ...], ProblemPath]] = []
+            for spec in setup.interface.material_properties:
+                if not spec.zero_needs_storage:
+                    continue
+                zeros = tuple(r for r in regions if self._is_zero(setup, r, spec))
+                if zeros:
+                    path = _property_path(self._assignment_of(zeros[0]), spec.name)
+                    found.append((f"physics {setup.label}: {spec.name}", spec, zeros, path))
+            for index, source in enumerate(setup.sources):
+                for spec in setup.interface.source_type(source.type).parameters:
+                    if not spec.zero_needs_storage or spec.name not in source.parameters:
+                        continue
+                    value = source.parameters.value(spec.name)
+                    if isinstance(value, Quantity) and value.si_value == 0:
+                        where = f"physics {setup.label}, source {source.type}: {spec.name}"
+                        at = ("physics", str(setup.label), "sources", index, str(spec.name))
+                        found.append((where, spec, source.regions or regions, at))
+            for what, spec, zeros, path in found:
+                where = f"{what} is 0 in {_listing(zeros)}"
+                if step is not None:
+                    problems.append(
+                        (
+                            f"{where}, and {step} solves the physics without a storage term, so "
+                            "nothing determines the field there; use a transient step, or "
+                            f"{spec.zero_needs_storage}",
+                            path,
+                        )
+                    )
+                elif joined and set(zeros) != set(regions):
+                    problems.append(
+                        (
+                            f"{where} and not in the other regions of the physics, where the "
+                            "field is continuous: it would enter by a row of cells and "
+                            f"oscillate; {spec.zero_needs_storage}",
+                            path,
+                        )
+                    )
+        return problems
+
+    def _is_zero(self, setup: PhysicsSetup, region: Identifier, spec: ParameterSpec) -> bool:
+        """Whether a material property reaches the zero its bounds accept, in a region."""
+        material = self.material_of(region)
+        if material is None:
+            return False
+        known = (self._field_units(), self.property_scope(), self.geometry.space)
+        strict = replace(spec, exclusive_minimum=True)
+        return bool(
+            _check_property(setup, region, material, strict, *known)
+            and not _check_property(setup, region, material, spec, *known)
+        )
+
+    def _check_monolithic_conditions(self) -> list[Located]:
+        """Refuse an essential value that reads a field solved in the same monolithic block.
+
+        Its row would need the derivative in the other field; the segregated strategy
+        evaluates the value again in every sweep (ADR 0018).
+        """
+        problems: list[Located] = []
+        for study in self.studies:
+            for number, step in enumerate(study.steps, start=1):
+                if isinstance(step, EigenStep):
+                    continue
+                plan = self.solve_plan(study, step)
+                if plan.strategy is not CouplingStrategy.MONOLITHIC:
+                    continue
+                for group in plan.coupled:
+                    for label in group:
+                        problems.extend(
+                            (
+                                f"study {study.name}, step {number}: physics {label}, boundary "
+                                f"condition {kind}: the prescribed {name} reads {read}, solved "
+                                f"in the same coupled group ({' + '.join(map(str, group))}), "
+                                "and the monolithic strategy does not take that; use "
+                                "coupling_strategy: segregated",
+                                ("studies", str(study.name), "steps", number - 1),
+                            )
+                            for kind, name, read in self._essential_reads(label, group)
+                        )
+        return problems
+
+    def _essential_reads(
+        self, label: Identifier, group: Iterable[Identifier]
+    ) -> list[tuple[Identifier, Identifier, str]]:
+        """Return the type, parameter and field of each essential value that reads a group."""
+        setup = self.physics_setup(label)
+        others = {other for other in group if other != label}
+        return [
+            (condition.type, name, read)
+            for condition in setup.boundary_conditions
+            if setup.interface.boundary_condition_type(condition.type).kind.is_essential
+            for name, value in condition.parameters.items
+            if isinstance(value, Expression)
+            for read in value.fields
+            if others & set(self.solvers_of(Identifier(read)))
+        ]
 
     def _check_studies(self) -> list[Located]:
         problems: list[Located] = []
@@ -2225,7 +2348,13 @@ class SimulationModel:
     def _field_dependent(
         self, setup: PhysicsSetup, index: int, where: str, path: ProblemPath
     ) -> list[Located]:
-        """Report interface values that depend on a solved field (ADR 0020, rule 6)."""
+        """Report interface values that depend on a field with two values there (ADR 0020, rule 6).
+
+        The physics' own field, a state or global variable, and the field of another physics
+        that a contact condition of that physics breaks on the same interface. A field that
+        is continuous across the interface has one value (ADR 0018).
+        """
+        faces = setup.boundary_conditions[index].boundaries
         scope = setup.scope(self.geometry.space.coordinates)
         problems: list[Located] = []
         for name, value in setup.boundary_conditions[index].parameters.items:
@@ -2235,7 +2364,9 @@ class SimulationModel:
                 checked = check(value, scope)
             except ExpressionError:
                 continue  # reported by _check_varying_values
-            if Dependence.FIELD in checked.depends_on:
+            if Dependence.FIELD in checked.depends_on and not all(
+                self._continuous(setup, Identifier(read), faces) for read in value.fields
+            ):
                 problems.append(
                     (
                         f"{where}: {name} on an interface may vary in space and time, but "
@@ -2244,6 +2375,22 @@ class SimulationModel:
                     )
                 )
         return problems
+
+    def _continuous(
+        self, setup: PhysicsSetup, read: Identifier, faces: Iterable[Identifier]
+    ) -> bool:
+        """Whether a field read on some interfaces is another physics', with one value there."""
+        solvers = [s for s in self.solvers_of(read) if s != setup.label]
+        if read in self.own_fields(setup) or len(solvers) != 1:
+            return False
+        solver = self.physics_setup(solvers[0])
+        broken = {
+            name
+            for condition in solver.boundary_conditions
+            if solver.interface.boundary_condition_type(condition.type).kind.breaks_field
+            for name in condition.boundaries
+        }
+        return not broken & set(faces)
 
     def _uncovered_times(self, setup: PhysicsSetup, points: tuple[Quantity, ...]) -> list[str]:
         """List the times a physics is solved at that a time table does not cover.

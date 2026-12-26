@@ -2494,7 +2494,8 @@ heat, a convection coefficient that depends on time, because h multiplies the
 temperature. A fixed value (heat: `temperature`) that varies is interpolated
 into the finite element space of the field: once if it varies only in space, and
 again at every new time level if it varies in time (so a θ step uses the value
-at its end, and each Crank-Nicolson start-up half-step at its own end). An
+at its end, and each Crank-Nicolson start-up half-step at its own end). One that reads the
+field of another physics (species: `concentration`) is interpolated before each solve. An
 initial value in space is interpolated once, at the start of the step. In a
 stationary step `t` is the end of the previous step of the study, or 0 s, for
 fixed values too. Long tables in a coordinate or a field become long chains of
@@ -2659,8 +2660,9 @@ component (`velocity_x`, or `velocity_r` and `velocity_z` in axisymmetric models
 [theory page](../theory/laminar-flow.md).
 
 For species transport (`species_transport`), the boundary values, the
-rate constants and the production may vary in space and time; the velocity also in the fields of
-other physics, not in the species' own concentration; the diffusivity of the
+rate constants and the production may vary in space and time; the velocity and a fixed
+`concentration` also in the fields of other physics, not in the species' own concentration; a
+`molar_flux` in both (recombination at a surface, `-K*concentration^2`); the diffusivity of the
 `diffusion` source may vary in space and in solved fields (the `concentration`, which
 makes the problem nonlinear, or a field of another physics such as `temperature`), not
 in time. The material `diffusivity` is a constant, a table in one of those fields or an expression (ADR 0045).

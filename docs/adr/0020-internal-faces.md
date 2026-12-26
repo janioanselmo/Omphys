@@ -627,6 +627,11 @@ physics:
   L2 rates of the temperature 1.95 (P1) and 3.40 (P2). **Left:** a quasi-static contact in a
   transient step solved alone (`_solve_broken`), and mechanical contact (above).
 
+- **Rule 6, fields of other physics (2026-12-26).** An interface value may read the field of
+  another physics that is continuous there, which has one value on both sides (a solubility at the
+  temperature of the face). Still refused: the physics' own field, a state or global variable, and
+  a field that a contact condition of its physics breaks on the same interface.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut
