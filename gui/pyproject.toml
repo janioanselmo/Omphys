@@ -20,8 +20,8 @@ authors = [
 keywords = ["multiphysics", "simulation", "gui", "qt", "finite-elements"]
 classifiers = [
     # A preview (ADR 0036, answer 8): released after M1 (build, validate, run), in lockstep
-    # with the engine's version (scripts/release.py); Beta or later once M2 (results) is in.
-    "Development Status :: 3 - Alpha",
+    # with the engine's version (scripts/release.py); Beta since M2 (results).
+    "Development Status :: 4 - Beta",
     "Environment :: X11 Applications :: Qt",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
