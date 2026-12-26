@@ -69,7 +69,7 @@ from omphys_gui.model.geometry import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
-from omphys_gui.model.run import EngineSettings, RunProgress, runner_config, sweep_plan
+from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
@@ -100,7 +100,13 @@ from omphys_gui.qt.uq import StudyPanel
 from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
-from omphys_runner import OutputLine, RunOutcome, engine_file, progress_arguments
+from omphys_runner import (
+    OutputLine,
+    RunOutcome,
+    RunProgress,
+    engine_file,
+    progress_arguments,
+)
 from omphys_runner.engine import host_path
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
 

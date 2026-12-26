@@ -194,13 +194,14 @@ Results panel and `SolverOmphys_Output` say so in a line under the flows.
 | --- | --- |
 | Check | translates the analysis; warnings and errors in the task panel |
 | Prepare | writes `model.yaml`; exports the mesh object's shape as `shape.brep` (at its global placement) and writes `mesh.geo` (one physical group per region and boundary, FreeCAD's `SolidN`/`FaceN` numbers, the settings of the Gmsh mesh object: sizes, 2D/3D algorithms, optimisers); runs the engine's `gmsh mesh.geo -parse_and_exit` → `mesh.msh` (format 4.1, first order); runs `omphys validate model.yaml` |
-| Solve | runs `omphys run model.yaml -o results` (an old `manifest.json` is removed first) |
+| Solve | runs `omphys run model.yaml -o results --progress jsonl` (an old `manifest.json` is removed first); the events become lines in the task panel and a bar in FreeCAD's status bar (`progress.py`). An engine that refuses `--progress` is run again without it |
 | Results | copies each `results/<stem>.pvd` with its `.pvtu`/`.vtu` files to `results/freecad/`, coordinates × 1000 (Omphys writes m, FreeCAD draws mm), and loads it into a `Fem::FemPostPipeline` named `<solver>_<stem>` (field shown: its own, `temperature`, `displacement`, `von_mises_stress`, `electric_potential`, `current_density`); writes the manifest summary (field ranges, heat flows, reactions, currents and their signs, natural frequencies, probes, warnings) into the text document `<solver>_Output`. A new run reuses both, unless FEM's *Keep results on rerun* is set |
 
 Every external program goes through `process.run_process`: its output streams
 to the task panel line by line (`PYTHONUNBUFFERED=1`), *Abort* terminates it
 (then kills it after 5 s), and the `Timeout` preference (seconds, 0 = none)
-bounds it. Ending `wsl.exe` ends the Linux processes it started (measured);
+bounds it. Ending `wsl.exe` ends the Linux processes it started, `mpirun` and its
+ranks included (measured; `runner/tests/test_integration.py` with `OMPHYS_TEST_WSL`);
 with Docker, each run gets a unique `--name` and *Abort* or the timeout runs
 `docker stop` (then `docker rm -f` if the container is still there).
 FreeCAD's `PYTHONHOME`/`PYTHONPATH` are not passed to the engine.
@@ -234,7 +235,8 @@ integrations/freecad_workbench/
 │   ├── runner.py         # FreeCAD preferences + engine file -> RunnerConfig
 │   ├── _runner/          # copy of omphys-runner (scripts/vendor_runner.py; do not edit):
 │   │                     #   engine commands (native, WSL2, Docker), engine file, process
-│   │                     #   (stream, abort, timeout, exit code), progress events
+│   │                     #   (stream, abort, timeout, exit code), progress events and their sum
+│   ├── progress.py       # the solve's progress: lines in the log, a bar in the status bar
 │   ├── meshing.py        # shape.brep + mesh.geo with the physical groups
 │   ├── results.py        # .pvd/.vtu (to mm) and manifest.json, without FreeCAD
 │   ├── solver.py         # Fem::SolverOmphys (Proxy, ViewProxy, create)

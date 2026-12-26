@@ -38,7 +38,9 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, open_results
 from omphys_gui.model.units import display_unit
+from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
 from omphys_gui.qt.panels import CompactBox
+from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.results import (
@@ -59,9 +61,6 @@ from omphys_gui.view3d.results_pages import LinePage, LineRequest, ProbePage, Qu
 
 MEMORY_KEPT_KIB = 512 * 1024
 """Frames kept in memory, so an animation and going back and forth do not read them again."""
-
-SWING_STEPS = 24
-"""Pictures in one oscillation of a mode shape."""
 
 LEAST_PAUSE_MS = 10
 """Pause after each picture of an animation, for the window to answer."""
@@ -260,7 +259,16 @@ class ResultsView(QWidget):
         )
         self.fixed_box.toggled.connect(self._fixed_toggled)
 
+        self.video_button = QPushButton(self.tr("Save &video..."), self)
+        self.video_button.setToolTip(
+            self.tr("Save the animation as a GIF, an MP4 or a picture for each step")
+        )
+        self.video_button.clicked.connect(self._save_video)
+        self.video_row = VideoRow(self)
+        self.video_row.finished.connect(self._video_saved)
+
         for widget, name in (
+            (self.video_button, self.tr("Save the animation to a file")),
             (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
             (self.speed_box, self.tr("Speed of the animation")),
@@ -300,6 +308,7 @@ class ResultsView(QWidget):
         self.pages.addTab(self.line_page, self.tr("Li&ne plot"))
         self.pages.addTab(self.probe_page, self.tr("Pro&bes"))
         self.pages.addTab(self.quantity_page, self.tr("&Quantities"))
+        self.pages.setCornerWidget(self.video_button)
         self.pages.currentChanged.connect(self._page_chosen)
         self.status = QLabel(self.tr("No results yet."), self)
         self.status.setWordWrap(True)
@@ -333,6 +342,7 @@ class ResultsView(QWidget):
         layout.addLayout(second)
         layout.addLayout(third)
         layout.addLayout(fourth)
+        layout.addWidget(self.video_row)
         layout.addWidget(self.pages, 1)
         layout.addWidget(self.status)
         for page in (self.line_page, self.probe_page, self.quantity_page):
@@ -450,6 +460,7 @@ class ResultsView(QWidget):
         """Free the VTK window and stop reading (when the main window closes)."""
         self.play_button.setChecked(False)
         self._timer.stop()
+        self.video_row.shutdown()
         self._loader.shutdown()
         self._scan.shutdown()
         self.line_page.shutdown()
@@ -573,6 +584,7 @@ class ResultsView(QWidget):
         )
         self.play_button.setEnabled(several or swings)
         self.speed_box.setEnabled(several or swings)
+        self.video_button.setEnabled((several or swings) and not self.video_row.busy)
         self.arrows_box.setEnabled(shown and field is not None and field.vector)
         movable = (
             shown
@@ -648,9 +660,51 @@ class ResultsView(QWidget):
             self.play_button.setChecked(False)  # nothing to swing
             return
         self._clock.start()
-        self._phase = (self._phase + 1) % SWING_STEPS
-        self.scene.swing(math.cos(2.0 * math.pi * self._phase / SWING_STEPS))
+        self._phase = (self._phase + 1) % SWING_PICTURES
+        self.scene.swing(math.cos(2.0 * math.pi * self._phase / SWING_PICTURES))
         self._shown()
+
+    # ------------------------------------------------------------------ video
+    def _save_video(self) -> None:
+        """Ask how to save the animation, and start saving it in the background."""
+        field = self.field
+        if field is None or self.results is None:
+            return
+        self.play_button.setChecked(False)
+        check = self.canvas.graphics
+        if check is not None and not check.ok:  # it draws with the same OpenGL
+            self.status.setText(check.message(self.tr("Nor can a video be drawn.")))
+            return
+        dialog = VideoDialog(
+            self, self.results.folder, field, self.frame_box.currentIndex(), self.speed_box.value()
+        )
+        if not dialog.exec():
+            return
+        display = self.display
+        span = self.ranges.get(field.stem)
+        camera = None
+        if self.canvas.plotter is not None and self._camera_set:
+            seen = self.canvas.plotter.camera
+            shown = self.canvas.plotter.window_size
+            angle = view_angle(seen.view_angle, (shown[0], shown[1]), dialog.picture_size)
+            camera = (*seen.position, *seen.focal_point, *seen.up, angle)
+        self.video_row.start(
+            replace(
+                dialog.job,
+                component=display.component,
+                section=(display.section.kind, display.section.axis, display.section.fraction),
+                warp=display.warp,
+                arrows=display.arrows,
+                camera=camera,
+                span=None
+                if span is None
+                else tuple((c, low, high) for c, (low, high) in span.limits.items()),
+            )
+        )
+        self._enable()
+
+    def _video_saved(self, _outcome: VideoOutcome) -> None:
+        self._enable()
 
     def _fixed_toggled(self, on: bool) -> None:
         if on:
