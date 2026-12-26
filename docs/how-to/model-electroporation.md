@@ -141,6 +141,41 @@ the state variable `peak_field` as above and give its name in `field`. `maximum`
 each point has had. It accumulates in transient steps only. When only the voltage changes, the time does
 no more than count the pulses: one step for each.
 
+## Several pairs of needles, one after the other
+
+A needle that is off is still metal: it floats, with one potential and no net current. **Do not hold it at
+0 V.** In a disc with four needles, that raised the current of the active one by 53 %
+([ADR 0069](../adr/0069-electrodes-switched-during-a-run.md)).
+
+The type of a condition does not change during a run, so put the switch in the lead:
+
+1. Mesh the needles as regions of metal, instead of cutting them out of the tissue.
+2. Between the metal that touches the tissue and the boundary with the potential, make a thin region, the
+   lead of that needle.
+3. Give the lead a conductivity that depends on time: metal when the pair is on, close to zero when it is off.
+
+```yaml
+materials:
+  metal:
+    regions: [a1_needle, a2_needle, b1_needle, b2_needle]
+    properties: {electrical_conductivity: 1e6 S/m}
+  leads_a:                                 # the pair on at 1 s
+    regions: [a1_lead, a2_lead]
+    properties:
+      electrical_conductivity: {expression: "if(abs(t - 1[s]) < 0.5[s], 1e6[S/m], 1e-9[S/m])"}
+  leads_b:                                 # the pair on at 2 s
+    regions: [b1_lead, b2_lead]
+    properties:
+      electrical_conductivity: {expression: "if(abs(t - 2[s]) < 0.5[s], 1e6[S/m], 1e-9[S/m])"}
+```
+
+Each electrode keeps its potential during the whole run, on the boundary at the outer end of its lead. Solve one
+instant for each pair (`span: {start: 1 s, end: 2 s, step: 1 s}`). With `peak_field`, the second pair finds the
+tissue as the first one left it.
+
+Check in the results (`output.boundary_series: true`) that the current of the needles that are off is close to
+zero. We tested this in plane 2D with the direct solver, the default.
+
 ## Volumes above the thresholds
 
 `region_integrals` integrates 1 where the highest field passed a threshold: a volume in m³ in 3D and
@@ -179,8 +214,6 @@ different fields.
   a good start; compare once with a higher value.
 - **The field at a sharp edge of an electrode grows with the mesh.** Read currents and volumes, not
   the highest field.
-- **An electrode cannot be disconnected during a run.** The potential of a boundary may change in time,
-  not the type of its condition: a pair that is off can be held at a potential, not left floating.
 - The law is that of the end of the pulse. It has no recovery between pulses and no time to open the
   pores. For the membrane of one cell, write the density of its pores as a
   [state variable](add-an-ode-at-every-point.md).

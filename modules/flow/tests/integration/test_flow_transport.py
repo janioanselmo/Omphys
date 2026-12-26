@@ -30,7 +30,7 @@ from typing import Any
 
 import pytest
 
-from omphys.interfaces.api import run
+from omphys.interfaces.api import run, validate
 
 pytestmark = pytest.mark.integration
 
@@ -370,8 +370,8 @@ def test_a_uniform_concentration_in_a_pipe(write_model: Writer, shared_dir: Path
 
 
 def test_too_high_a_degree_is_noted(write_model: Writer, shared_dir: Path) -> None:
-    text = _channel("entrance_high", degree=2, inlet="1 mm/s")
-    q, fields, manifest = _run(write_model("entrance_high", text), shared_dir / "entrance_high")
+    path = write_model("entrance_high", _channel("entrance_high", degree=2, inlet="1 mm/s"))
+    q, fields, manifest = _run(path, shared_dir / "entrance_high")
     low, high = fields["concentration"]
     assert 0.01 < max(5 - low, high - 5) / 5 < 0.2  # what the note is about: 11 % when written
     molar = [v for (n, _), v in q.items() if n == "molar_flow"]
@@ -382,6 +382,22 @@ def test_too_high_a_degree_is_noted(write_model: Writer, shared_dir: Path) -> No
     ]
     assert len(notes) == 2
     assert "degree 1 here, or 3 for the velocity" in notes[0]
+    assert sorted(notes) == sorted(w.message for w in validate(path).warnings)
+
+
+@pytest.mark.parametrize("cell", ["triangle", "quadrilateral", "tetrahedron", "hexahedron"])
+def test_the_degree_the_note_reads_is_that_of_the_model(cell: str) -> None:
+    """The note reads the degree of the velocity from its element, the validation from the model.
+
+    On quadrilaterals and hexahedra too, which no mesh of the core has yet: the element of
+    degree 2 holds x^2 y^2 there, but its ``embedded_superdegree`` is 2.
+    """
+    import basix.ufl
+
+    size = 2 if cell in ("triangle", "quadrilateral") else 3
+    for degree in (2, 3):
+        element = basix.ufl.element("Lagrange", cell, degree, shape=(size,))
+        assert element.embedded_superdegree == degree
 
 
 # ---------------------------------------------------------------------- conjugate

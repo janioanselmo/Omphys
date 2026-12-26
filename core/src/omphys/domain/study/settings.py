@@ -100,6 +100,10 @@ class TimeScheme(Enum):
     GENERALIZED_ALPHA = "generalized_alpha"
 
 
+SEVERAL_FIELDS_SCHEMES = (TimeScheme.BACKWARD_EULER, TimeScheme.BDF2)
+"""Schemes of a physics that solves several fields together (ADR 0033)."""
+
+
 class LinearSolver(Enum):
     """Kind of linear solver.
 

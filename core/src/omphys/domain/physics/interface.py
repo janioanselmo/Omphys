@@ -756,19 +756,29 @@ class PhysicsSetup:
         """Whether the physics solves more than one field, so with one block per field."""
         return len(self.interface.variables) > 1
 
-    def several_fields_refusal(self, where: str) -> str | None:
+    def several_fields_refusal(self, where: str, advice: str | None = None) -> str | None:
         """Say why a physics with several fields is not solved ``where`` (ADR 0033).
 
         ``None`` for a physics with one field. The validation and the solver both use it,
         so they refuse a model with the same words.
+
+        Parameters
+        ----------
+        where : str
+            What is refused, after "is not solved": ``"in an eigenvalue step"``.
+        advice : str, optional
+            What to do instead; by default, to solve the physics on its own.
         """
         if not self.several_fields:
             return None
         names = ", ".join(str(v.name) for v in self.interface.variables)
+        advice = advice or (
+            "solve it on its own, in a stationary or transient step (ADR 0033): "
+            "a later step may read its fields (ADR 0063)"
+        )
         return (
             f"physics {self.label}: a physics with several fields ({names}) is not solved "
-            f"{where} yet; solve it on its own, in a stationary or transient step (ADR 0033): "
-            "a later step may read its fields (ADR 0063)"
+            f"{where} yet; {advice}"
         )
 
     def option(self, name: Identifier | str) -> str:
