@@ -52,6 +52,7 @@ from omphys.domain.sweep import Sweep
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
+from omphys.infrastructure.gmsh.csg import parse_csg_source
 from omphys.infrastructure.gmsh.freecad import parse_freecad_source
 from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
@@ -153,7 +154,7 @@ def validate(
         EntryPointCouplingCatalog(),
         parameter_overrides(parameters),
     )
-    return _with_freecad_document(report, model_file.parent)
+    return _with_shapes(_with_freecad_document(report, model_file.parent))
 
 
 def validate_text(
@@ -213,7 +214,7 @@ def validate_text(
         EntryPointCouplingCatalog(),
         parameter_overrides(parameters),
     )
-    return _with_freecad_document(report, folder)
+    return _with_shapes(_with_freecad_document(report, folder))
 
 
 def _with_freecad_document(report: ValidationReport, folder: Path) -> ValidationReport:
@@ -225,6 +226,23 @@ def _with_freecad_document(report: ValidationReport, folder: Path) -> Validation
         return report
     try:
         parse_freecad_source(report.model, source, folder)
+    except SimulationError as error:
+        return replace(report, problems=(report.failure(error, "geometry"),))
+    return report
+
+
+def _with_shapes(report: ValidationReport) -> ValidationReport:
+    """Check the shapes of a valid model too: sizes, outlines, sides and names (ADR 0066).
+
+    What needs the solids themselves, such as regions that overlap, waits for Gmsh.
+    """
+    if not report.ok or report.model is None or report.document is None:
+        return report
+    source = report.document.geometry.source
+    if not source or "shapes" not in source:
+        return report
+    try:
+        parse_csg_source(report.model, source)
     except SimulationError as error:
         return replace(report, problems=(report.failure(error, "geometry"),))
     return report
