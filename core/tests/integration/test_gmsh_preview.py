@@ -15,7 +15,7 @@ import re
 import tomllib
 from collections import Counter
 from collections.abc import Iterable
-from importlib.util import find_spec
+from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
@@ -95,11 +95,13 @@ def _types_of_absent_modules() -> set[str]:
 
     The engine image has only the released ones (``NOT_IN_IMAGE`` in ``image.yml``).
     """
+    installed = {d.name for d in distributions()}
     found: set[str] = set()
     for file in (ROOT / "modules").glob("*/pyproject.toml"):
-        if find_spec(f"omphys_{file.parent.name}") is not None:
+        project = tomllib.loads(file.read_text(encoding="utf-8"))["project"]
+        if project["name"] in installed:
             continue
-        groups = tomllib.loads(file.read_text(encoding="utf-8"))["project"]["entry-points"]
+        groups = project["entry-points"]
         for group in ("omphys.physics", "omphys.couplings", "omphys.cosimulation"):
             found.update(groups.get(group, {}))
     return found
