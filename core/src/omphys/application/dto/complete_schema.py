@@ -44,7 +44,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from omphys.application.dto.schema import ModelDoc
+from omphys.application.dto.schema import ExpressionDoc, ModelDoc, TableDoc
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import (
@@ -108,6 +108,9 @@ def complete_model_schema(
     """
     schema: JsonSchema = {"$schema": JSON_SCHEMA_DIALECT, **ModelDoc.model_json_schema()}
     defs: dict[str, JsonSchema] = schema["$defs"]
+    if physics or couplings:  # their parameters refer to these (parameter_schema)
+        for form in (ExpressionDoc, TableDoc):
+            defs.setdefault(form.__name__, form.model_json_schema())
     if geometry_sources:
         _add_geometry_sources(defs, geometry_sources)
     _add_physics(defs, physics)
