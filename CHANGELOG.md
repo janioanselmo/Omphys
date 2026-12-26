@@ -33,6 +33,8 @@ All notable changes to this project are documented here. The format follows
 - Boundaries and interfaces of ready-made meshes (`.msh`, `.inp`, `.bdf`, `.nas`, `.vtk`, `.vtu`, `.xdmf`) can be selected by `plane`, `line` or `box`, as for CAD files; `omphys validate` checks the selectors without opening the mesh, and the report gives the area of each boundary (#460).
 - Periodic conditions (`constraints:`) in coupled groups solved `segregated`, stationary and transient, on all the members or only some; two physics may have different ones on the same sides, such as an antiperiodic potential and a periodic temperature. A `monolithic` group with one is refused by `omphys validate` (ADR 0052, #462).
 - Electroporation of tissue: example `examples/bio/electroporation_needles` (two needles in banana, against measured currents), guide [Model the electroporation of a tissue](docs/how-to/model-electroporation.md) and theory page (ADR 0068, #461).
+- GUI: *Save video...* writes the animation of a field, or one oscillation of a mode, as a GIF, numbered PNG pictures or an MP4 (with `ffmpeg` installed apart), with one colour range over all the steps, a progress bar and a cancel that leaves no file (#465).
+- FreeCAD add-on: the solve shows its phase, how far it has gone and the time, in the task panel and in FreeCAD's status bar; an engine without `--progress` still runs (#465).
 
 ### Changed
 
@@ -42,6 +44,8 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` now refuses undeclared region and boundary names in the source of a mesh file; before, only the run did (#460).
 - `omphys validate` refuses a periodic condition on a physics with several fields, with a contact condition or with a source on an interface inside it, and on a quasi-static physics known only up to a constant (#462).
 - `omphys validate` checks the shapes of `geometry.source` without Gmsh: sizes, outlines and the names of shapes and sides, each at its line; before, only the preview and the run did (#468).
+- `omphys-runner`: `RunProgress` sums up the progress events for a status line and a bar (moved from `omphys-gui`) (#465).
+- `omphys-gui` is classified as beta; it was alpha.
 
 ### Fixed
 
