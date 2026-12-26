@@ -3094,8 +3094,7 @@ the name of a field the model solves.
 the API) gives a parameter another value of the same dimension; parameters built
 from it are computed again. `manifest.json` records every parameter used under
 `parameters` (`value` in SI, `unit`) and `model.source_sha256`, the SHA-256 of the
-model without its `sweep` block. `model.library_sha256` has, for each library material of
-the model, that of its properties.
+model without its `sweep` block.
 
 **Sweeps.** At most 10 000 points. `omphys sweep` validates every point, then solves
 each in `<output>/point_<i>/` and writes `sweep.csv` and `sweep.json`; points already
@@ -3186,4 +3185,4 @@ those given with `--materials`, then `materials/` and `data/materials/` next to
 the model file and in the current folder, and last the library that comes with Omphys
 ([its materials](materials.md)). The first file found wins: to change a shipped material, put
 a file with the same id in `materials/`, beside the model. The run's `manifest.json` says under
-`library_materials` which file each one came from.
+`library_materials` which file each one came from, with its SHA-256.

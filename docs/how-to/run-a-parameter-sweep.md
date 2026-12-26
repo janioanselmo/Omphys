@@ -163,7 +163,7 @@ in any case. A failed point is tried again on the next run.
 
 The content of the files that the model names counts too, not only their names: the
 geometry (CAD, STL, FreeCAD document or mesh, with the `.h5` of an `.xdmf`), the
-properties of the library materials and the data file of a coupling (the reactions of
+library materials and the data file of a coupling (the reactions of
 `omphys-chemistry`). When one of them changes, its points are solved again and the
 command says why, also in `notes` of `sweep.json`:
 
@@ -173,10 +173,9 @@ note: point(s) 0, 1, 2 solved again: the geometry file part.step has changed
 
 - Saving a FreeCAD document changes the file even if the part is the same, and so does
   exporting a STEP file again (it has the date): the points are solved again.
-- Points solved by an earlier version, which did not record the content of the library
-  materials, are solved again once if the model uses one.
-- The files are read when the command starts. The preCICE configuration of a co-simulation
-  is not compared: a co-simulation has no sweep.
+- A comment changed in a material file counts as a change of the file.
+- Points solved by an earlier version, which did not record the hash of the material files,
+  are solved again once if the model uses a library material.
 
 ## Run several points at once
 

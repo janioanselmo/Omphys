@@ -1,42 +1,23 @@
 """Whether the files that a model names are still the ones a finished point of a sweep read.
 
 The fingerprint of a model has the names of its files and library materials, not what is in
-them. The run manifest records that: ``geometry`` and ``coupling_data`` the hash of each file,
-and ``model.library_sha256`` that of each library material (ADR 0031).
+them. The run manifest records the hash of each file: in ``geometry``, ``library_materials``
+and ``coupling_data`` (ADR 0031).
 """
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from typing import Any
 
-from omphys.application.dto.schema import ModelDoc
-from omphys.application.ports.catalogs import MaterialRepository
 from omphys.application.ports.sweep import GeometryInputs
-from omphys.domain.materials import MaterialId
 from omphys.domain.model import SimulationModel
-
-
-def library_fingerprints(document: ModelDoc, materials: MaterialRepository) -> dict[str, str]:
-    """SHA-256 of the properties of each library material that a model uses, by id.
-
-    Names, descriptions and references do not count: they change no result. A property that
-    the model replaces counts all the same.
-    """
-    found = {}
-    for name in sorted({m.library for m in document.materials.values() if m.library}):
-        properties = materials.get(MaterialId(name)).properties
-        # The values are frozen dataclasses in SI, whose repr is all of their content.
-        content = sorted((str(p.name), repr(p.model), repr(p.valid_for)) for p in properties)
-        found[name] = hashlib.sha256(repr(content).encode("utf-8")).hexdigest()
-    return found
 
 
 def file_changes(
     manifest: Mapping[str, Any],
     geometry: GeometryInputs,
-    library: Mapping[str, str],
+    library: Mapping[str, Mapping[str, Any]],
     model: SimulationModel,
 ) -> list[str]:
     """Say what is not known to be as a finished point of the same model read it.
@@ -47,8 +28,8 @@ def file_changes(
         The manifest of the point.
     geometry : GeometryInputs
         The files of the geometry of that point, now.
-    library : mapping of str to str
-        :func:`library_fingerprints` of the model, now.
+    library : mapping of str to mapping
+        :func:`~omphys.application.use_cases.run_model.library_entry` of the model, now.
     model : SimulationModel
         The model, with the data of its couplings as read now.
 
@@ -61,7 +42,7 @@ def file_changes(
     couplings = {str(c.label): c.data.sha256 for c in model.couplings if c.data is not None}
     return [
         *_geometry_changes(manifest.get("geometry"), geometry),
-        *_library_changes(manifest.get("model"), library),
+        *_library_changes(manifest.get("library_materials"), library),
         *_coupling_changes(manifest.get("coupling_data"), couplings),
     ]
 
@@ -115,21 +96,27 @@ def _geometry_changes(entry: object, now: GeometryInputs) -> list[str]:
     return changes
 
 
-def _library_changes(entry: object, now: Mapping[str, str]) -> list[str]:
-    """Compare the library materials with those that a finished point used."""
-    old = entry.get("library_sha256") if isinstance(entry, Mapping) else None
-    old = old if isinstance(old, Mapping) else {}
+def _library_changes(entry: object, now: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Compare the files of the library materials with those that a finished point used."""
+    old = _hashes(entry)
     return [
         change
-        for name, sha256 in now.items()
-        for change in _change(f"the library material {name}", old.get(name), sha256)
+        for label, used in now.items()
+        for change in _change(
+            f"the library material {used['library']}", old.get(label), used["sha256"]
+        )
     ]
+
+
+def _hashes(entry: object) -> dict[str, Any]:
+    """Hash of the file of each label, from an entry of a manifest."""
+    entry = entry if isinstance(entry, Mapping) else {}
+    return {k: v.get("sha256") for k, v in entry.items() if isinstance(v, Mapping)}
 
 
 def _coupling_changes(entry: object, now: Mapping[str, str]) -> list[str]:
     """Compare the data files of the couplings (ADR 0064) with those a finished point used."""
-    entry = entry if isinstance(entry, Mapping) else {}
-    old = {k: v.get("sha256") for k, v in entry.items() if isinstance(v, Mapping)}
+    old = _hashes(entry)
     return [
         change
         for label, sha256 in now.items()

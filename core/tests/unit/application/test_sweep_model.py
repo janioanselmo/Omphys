@@ -415,7 +415,7 @@ properties:
     value: {k} W/(m*K)
     reference: book
     valid_for: {{temperature: [250 K, 400 K]}}
-references: {{book: {{citation: {citation}}}}}
+references: {{book: {{citation: A book.}}}}
 """
 
 
@@ -428,15 +428,22 @@ def test_a_changed_library_material_solves_the_points_again(model: Path, tmp_pat
     model.write_text(text.replace(inline, "{regions: rod, library: metals/steel}"), "utf-8")
     steel = tmp_path / "materials" / "metals" / "steel.yaml"
     steel.parent.mkdir(parents=True)
-    steel.write_text(STEEL.format(k=16, citation="A book."), encoding="utf-8")
+    steel.write_text(STEEL.format(k=16), encoding="utf-8")
     out = tmp_path / "out"
     assert _swept(model, out) == (4, [])
-    steel.write_text(STEEL.format(k="16.0", citation="The same book."), encoding="utf-8")
-    assert _swept(model, out) == (0, [])  # same values
-    steel.write_text(STEEL.format(k=17, citation="A book."), encoding="utf-8")
+    assert _swept(model, out) == (0, [])
+    steel.write_text(STEEL.format(k=17), encoding="utf-8")
     solved, [note] = _swept(model, out)
     assert solved == 4
     assert note.endswith("solved again: the library material metals/steel has changed")
+    # results of a version that recorded the file without its hash
+    path = out / "point_003" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    del manifest["library_materials"]["steel"]["sha256"]
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    solved, [note] = _swept(model, out)
+    assert solved == 1
+    assert note.endswith("did not record the content of the library material metals/steel")
 
 
 def test_failed_points_are_listed(model: Path, tmp_path: Path) -> None:

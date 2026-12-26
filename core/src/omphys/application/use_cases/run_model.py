@@ -37,7 +37,6 @@ from omphys.application.ports.simulation import (
     SolveResult,
 )
 from omphys.application.ports.sweep import TableWriter
-from omphys.application.use_cases.input_files import library_fingerprints
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.coupling import RecordedData
@@ -106,9 +105,16 @@ def source_fingerprint(data: Any) -> str:
 
 
 def library_entry(model: SimulationModel, materials: TraceableMaterials) -> dict[str, Any]:
-    """Manifest entry of the materials taken from a library, by label: the id and the file."""
+    """Manifest entry of the materials taken from a library, by label: id, file and its hash.
+
+    The model's own fingerprint has the id only, not what the file says.
+    """
     return {
-        str(assignment.label): {"library": str(assignment.material.id), "file": origin}
+        str(assignment.label): {
+            "library": str(assignment.material.id),
+            "file": origin,
+            "sha256": materials.sha256(assignment.material.id),
+        }
         for assignment in model.materials
         if (origin := materials.origin(assignment.material.id)) is not None
     }
@@ -609,7 +615,6 @@ def _run_model(
         table = output_dir / EIGENVALUE_TABLE.format(name=model.name)
         table_writer.write(table, EIGENVALUE_COLUMNS, eigenvalue_rows(result.modes))
         files.append(str(table))
-    library = library_fingerprints(validation.document, materials)
     manifest: dict[str, Any] = {
         "omphys_version": core_version,
         **({"provenance": _provenance_entry(provenance, model)} if provenance else {}),
@@ -622,7 +627,6 @@ def _run_model(
                 if validation.parameters
                 else {}
             ),
-            **({"library_sha256": library} if library else {}),
             **_schema_versions(validation),
         },
         **(

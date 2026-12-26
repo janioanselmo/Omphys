@@ -13,8 +13,8 @@ from typing import Any
 from omphys.application.dto.convert import Problem
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
-    MaterialRepository,
     PhysicsCatalog,
+    TraceableMaterials,
 )
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.progress import NullProgress, ProgressReporter
@@ -27,10 +27,11 @@ from omphys.application.ports.sweep import (
     PointTask,
     TableWriter,
 )
-from omphys.application.use_cases.input_files import file_changes, library_fingerprints
+from omphys.application.use_cases.input_files import file_changes
 from omphys.application.use_cases.run_model import (
     MANIFEST_NAME,
     RESULTS_FOLDER,
+    library_entry,
     model_fingerprint,
     problem_event,
     source_fingerprint,
@@ -138,7 +139,7 @@ def sweep_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     runner: PointRunner,
     manifests: ManifestReader,
     geometry_files: GeometryFiles,
@@ -243,7 +244,7 @@ def _sweep_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     runner: PointRunner,
     manifests: ManifestReader,
     geometry_files: GeometryFiles,
@@ -259,7 +260,7 @@ def _sweep_model(
 ) -> SweepReport:
     """Body of :func:`sweep_model`; problems go to ``events`` from there."""
     validation = validate_model(path, reader, catalog, materials, couplings)
-    if not validation.ok or validation.model is None or validation.document is None:
+    if not validation.ok or validation.model is None:
         return SweepReport(validation, output_dir, problems=validation.problems)
     sweep = validation.sweep if design is None else design
     if sweep is None:
@@ -285,7 +286,7 @@ def _sweep_model(
         return SweepReport(validation, output_dir, problems=tuple(wrong))
     started = clock()
     base = source_fingerprint(validation.source)
-    library = library_fingerprints(validation.document, materials)
+    library = library_entry(validation.model, materials)
     outcomes: dict[int, PointOutcome] = {}
     pending = []
     again: dict[str, list[int]] = {}
