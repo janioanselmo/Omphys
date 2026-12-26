@@ -40,6 +40,8 @@ All notable changes to this project are documented here. The format follows
 - Electrodes can be switched on and off during a run: a tested recipe with the lead of each needle, in [Model the electroporation of a tissue](docs/how-to/model-electroporation.md) (ADR 0069, #477).
 - `h5py` is in the locked environment, the engine image and the Linux installer, for meshes in XDMF with their data in HDF5 (#476).
 - Documentation: what to do when an antivirus warns about the launchers of Python environments on Windows (#477).
+- Guide from a segmented image to a result, from the pixels or with 3D Slicer and Cleaver, and a validation case: the effective conductivity of four published microstructures, within 0.31 % (#482).
+- A `pde` physics with an `absorption` may have all its sides periodic, without a Dirichlet or Robin condition (#482).
 
 ### Changed
 
@@ -64,6 +66,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys schema --modules` referred to a table form that it did not define, so an editor could not check a parameter written as `table:`; every reference is now defined.
 - A BREP file with a `unit` other than the metre gave volumes and areas with an error of up to 1 % in `omphys cad` and in the report of the run, as its curved faces became splines; the scale is now applied on import. The shape itself was right (#466).
 - Releases: the modules that are not on PyPI yet (`omphys-battery`, `omphys-chemistry`, `omphys-cosim`) get the new minimum of the core too; they accepted a core without what they use (#471).
+- Periodic sides with matching meshes in cells of micrometres were taken as interpolated, because of round-off in the weights (#482).
 
 ## [1.2.0] - 2026-12-25
 

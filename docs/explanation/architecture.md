@@ -81,7 +81,7 @@ medido", no fim dos requisitos não funcionais.
 | RF-03 | Geometria | Nomear regiões e contornos por tags físicas, usados em todo o modelo | M | 1 | Done | PR #14, ADR 0014; `core/tests/unit/domain/test_geometry.py`, `core/tests/unit/domain/test_model.py`; `docs/reference/model-file.md` |
 | RF-04 | Geometria | Relatório de qualidade de malha | S | 2 | Done | `infrastructure/gmsh/quality.py` (SICN e gamma, por região, piores células, limiar 0,1 em `MESH_QUALITY_WARNING`) no manifesto (`mesh.quality`), no aviso do `omphys run` e no `omphys mesh --quality`, PR #332; `core/tests/integration/test_gmsh_mesh_quality.py`, `core/tests/unit/application/test_mesh_quality.py`, `test_heat_end_to_end.py::test_manifest_records_the_mesh_quality` |
 | RF-05 | Geometria | Refinamento local por região ou distância a uma entidade | S | 2 | Done | `mesh.refinements` por região, contorno, distância e caixa #346, #355 (`core/tests/integration/test_gmsh_refinement.py`, `modules/heat/tests/integration/test_heat_mesh_refinement.py`; `docs/reference/model-file.md`); refinamento adaptativo pelo erro estimado #399 (ADR 0062) |
-| RF-06 | Geometria | Importar malhas geradas a partir de imagens (tomografia, ressonância, micro-CT) por ferramenta externa | C | 4 | Partial | Malhas `.inp`, `.bdf`, `.nas`, `.vtk`, `.vtu` e `.xdmf` de outros programas, com regiões por conjunto ou por dado de célula (#375, #379, #454; ADR 0060; `core/tests/integration/test_imported_meshes.py`); contornos por plano, linha ou caixa em malhas prontas (#460; `core/tests/integration/test_mesh_selectors.py`). **Falta:** um caso com dados de imagem e o guia da imagem ao resultado |
+| RF-06 | Geometria | Importar malhas geradas a partir de imagens (tomografia, ressonância, micro-CT) por ferramenta externa | C | 4 | Done | Malhas `.inp`, `.bdf`, `.nas`, `.vtk`, `.vtu` e `.xdmf` de outros programas, com regiões por conjunto ou por dado de célula (#375, #379, #454; ADR 0060); contornos por plano, linha ou caixa (#460); condutividade efetiva de quatro imagens segmentadas a até 0,31 % dos valores publicados (DaRUS-5120; `benchmarks/validation/microstructure_conductivity`, #482); guia da imagem ao resultado, com o 3D Slicer e o Cleaver testados por script numa imagem sintética (`docs/how-to/solve-on-a-segmented-image.md`). Tomografia real em 3D não testada |
 | RF-07 | Materiais | Biblioteca de materiais versionada e organizada por área, cada propriedade com unidade e referência | M | 1 | Done | PR #152; 16 materiais em `data/materials/` (5 áreas); `core/tests/unit/infrastructure/test_material_data.py`, `test_material_library.py`; `docs/reference/materials.md` |
 | RF-08 | Materiais | Propriedades constantes, tabeladas, anisotrópicas ou dependentes de variáveis (T, \|E\|, deformação) | M | 2 | Done | Tabelas #15, #54; expressões em campos #243 (ADR 0045, \|E\| por `norm(grad(V))`); tensores #259 (ADR 0048); deformação pelas leis hiperelásticas #153; `core/tests/unit/domain/test_materials_tensor.py`, `modules/electric/tests/integration/test_electric_material_expressions.py`; `docs/how-to/model-an-anisotropic-material.md` |
 | RF-09 | Materiais | Atribuir materiais a regiões e sobrescrever propriedades no modelo | M | 1 | Done | PR #10; `core/tests/unit/application/test_validate_model.py` (`test_library_material_with_overrides_and_default_reference`); `docs/reference/model-file.md` |
@@ -128,7 +128,7 @@ medido", no fim dos requisitos não funcionais.
 | RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07, RF-18, RF-20, RF-32 e RF-33 em 26/12/2026)
+### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07, RF-06, RF-18, RF-20, RF-32 e RF-33 em 26/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
@@ -137,10 +137,10 @@ e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 | --- | --- | --- | --- | --- | --- | --- |
 | RF, prioridade M | 24 | 24 | 0 | 0 | 100,0 % | 100,0 % |
 | RF, prioridade S | 7 | 7 | 0 | 0 | 100,0 % | 100,0 % |
-| RF, prioridade C | 3 | 1 | 2 | 0 | 33,3 % | 66,7 % |
-| RF, total | 34 | 32 | 2 | 0 | 94,1 % | 97,1 % |
+| RF, prioridade C | 3 | 2 | 1 | 0 | 66,7 % | 83,3 % |
+| RF, total | 34 | 33 | 1 | 0 | 97,1 % | 98,5 % |
 | RNF | 12 | 11 | 1 | 0 | 91,7 % | 95,8 % |
-| Todos | 46 | 43 | 3 | 0 | 93,5 % | 96,7 % |
+| Todos | 46 | 44 | 2 | 0 | 95,7 % | 97,8 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,
