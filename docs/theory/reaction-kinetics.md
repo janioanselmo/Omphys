@@ -203,6 +203,11 @@ In `modules/chemistry/tests`; the simulations are in `integration/` and also run
   | 1e-4 | 7590 | 5.7e-3 | 1.2e-10 |
   | 1e-5 (by hand) | 22887 | 1.8e-3 | 3.8e-11 |
 
+- **The coupling against the sources** (`test_reactions_coupling.py`): the same fields in an
+  axisymmetric ball, with the species in part of the regions, and across a contact resistance where
+  the temperature jumps; with a catalyst and a species held at an earlier step. The rates per region
+  are the integrals of the expressions, and close the balances of the species, the carbon and the
+  heat.
 - **The example** `examples/multiphysics/exothermic_slab` against a shooting solution: relative
   difference below 1e-8 for the concentrations and 4e-7 K for the temperature.
 

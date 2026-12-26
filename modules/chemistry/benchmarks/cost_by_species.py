@@ -207,6 +207,10 @@ def main() -> None:
                     "cells": given.cells,
                     "model_kb": round(len(text) / 1024),
                     "compiled_objects": len(list((folder / "cache").rglob("*.so"))),
+                    # What the compiler gets, the same whatever else the machine does.
+                    "c_code_kb": round(
+                        sum(p.stat().st_size for p in (folder / "cache").rglob("*.c")) / 1024
+                    ),
                     "first": results[0],
                     "second": results[1],
                 }
