@@ -155,6 +155,8 @@ def _check(path: str, case: str, analysis: Any, machine: Any) -> list[str]:
         return [f"{where}: the solver machine failed:\n{machine.status}"]
     if not _has_results(analysis):
         return [f"{where}: no results in the document {RESULTS_WAIT_S:.0f} s after the run"]
+    if "%, " not in machine.status:
+        return [f"{where}: no progress in the task panel's text:\n{machine.status}"]
     _, check = smoke.CASES[case]
     return [f"{where}: {problem}" for problem in check(analysis) + _coloured(analysis)]
 
@@ -179,6 +181,11 @@ def _run_solver(case: str, done: Callable[[list[str]], None]) -> None:
     )
 
 
+def _progress_bar() -> Any:
+    """Return the add-on's bar in FreeCAD's status bar, or ``None``."""
+    return FreeCADGui.getMainWindow().findChild(QtGui.QWidget, "OmphysProgress")
+
+
 def _task_panel(case: str, done: Callable[[list[str]], None]) -> None:
     """The solver task panel: *Write*, then *Run*, with the event loop running."""
     from femsolver import run, solver_taskpanel
@@ -188,8 +195,26 @@ def _task_panel(case: str, done: Callable[[list[str]], None]) -> None:
     panel = solver_taskpanel.ControlTaskPanel(machine)  # what solverbase.ViewProxy.setEdit opens
     FreeCADGui.Control.showDialog(panel)
 
+    from omphys_freecad.progress import StatusBar
+
+    bars: list[Any] = []
+    build = StatusBar._build
+
+    def counted(bar: Any) -> None:  # a short solve ends between two looks at the window
+        build(bar)
+        bars.append(_progress_bar())
+
+    StatusBar._build = counted  # type: ignore[method-assign]
+
     def finished() -> None:
+        StatusBar._build = build  # type: ignore[method-assign]
         problems = _check("taskpanel", case, analysis, machine)
+        if not machine.failed:
+            _say(f"taskpanel: progress bars shown: {len(bars)}")
+            if len(bars) != 1 or bars[0] is None:
+                problems.append(f"taskpanel {case}: not one progress bar while it solved")
+            if _progress_bar() is not None:
+                problems.append(f"taskpanel {case}: the progress bar stayed after the end")
         FreeCADGui.Control.closeDialog()
         done(problems)
 

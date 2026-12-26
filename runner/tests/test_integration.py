@@ -1,7 +1,9 @@
 """The runner drives the real engine: a run, a run under ``mpirun -n 2``, and a cancelled run.
 
 Needs ``omphys`` with the FEM stack on the ``PATH`` (the CI integration job, or the
-conda environment). Not under ``mpirun`` itself: the test starts its own processes.
+conda environment). Not under ``mpirun`` itself: the test starts its own processes. The
+last test drives the engine in WSL from Windows; it runs only where ``OMPHYS_TEST_WSL`` names
+the distribution.
 """
 
 from __future__ import annotations
@@ -12,7 +14,9 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -136,3 +140,100 @@ def test_cancelling_an_mpi_run_stops_every_process(tmp_path: Path) -> None:
     assert not outcome.crashed and not outcome.ok
     assert not any(isinstance(e, Done) for e in seen)
     assert _alive(marker) == []
+
+
+# --------------------------------------------------------------------- through wsl.exe (Windows)
+WSL_DISTRIBUTION = os.environ.get("OMPHYS_TEST_WSL", "")
+"""A WSL distribution with the developer environment (``scripts/setup-wsl.sh``) to test with."""
+
+WSL_ENGINES = {
+    "micromamba": RunnerConfig(mode="wsl", wsl_distribution=WSL_DISTRIBUTION),
+    # As the installer's engine file: the programs run directly, without a shell.
+    "direct": RunnerConfig(mode="wsl", wsl_distribution=WSL_DISTRIBUTION, micromamba=""),
+}
+
+
+def _wsl_processes() -> dict[int, tuple[int, str]]:
+    """Return the processes in the distribution: parent and command line by process id."""
+    listed = subprocess.run(
+        ["wsl.exe", "-d", WSL_DISTRIBUTION, "--", "ps", "-eo", "pid=,ppid=,args=", "-ww"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    )
+    rows = (line.split(None, 2) for line in listed.stdout.splitlines())
+    return {int(row[0]): (int(row[1]), row[2]) for row in rows if len(row) == 3}
+
+
+def _tree(marker: str) -> dict[int, str]:
+    """Return the processes whose command line holds ``marker``, and all they started."""
+    table = _wsl_processes()
+    found = {pid for pid, (_, args) in table.items() if marker in args}
+    while more := {pid for pid, (parent, _) in table.items() if parent in found} - found:
+        found |= more
+    return {pid: table[pid][1] for pid in found}
+
+
+def _long_model(folder: Path, name: str) -> str:
+    text = (EXAMPLES / "ramped_wall" / "model.yaml").read_text(encoding="utf-8")
+    assert "step: 5 s" in text
+    (folder / name).write_text(text.replace("step: 5 s", "step: 0.005 s"), encoding="utf-8")
+    return name
+
+
+def _until_time_steps(run: EngineRun) -> None:
+    for item in run.start():
+        if isinstance(item, TimeStep):
+            return
+    pytest.fail(f"the run ended before its first time step: {run.wait()}")
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" or not WSL_DISTRIBUTION,
+    reason="needs Windows and OMPHYS_TEST_WSL, a WSL distribution with the engine",
+)
+@pytest.mark.parametrize("engine", list(WSL_ENGINES))
+def test_cancelling_an_mpi_run_through_wsl_leaves_nothing_in_linux(
+    tmp_path: Path, engine: str
+) -> None:
+    config = WSL_ENGINES[engine]
+    if engine == "direct":
+        home = "~/micromamba/envs/omphys/bin/omphys"
+        found = subprocess.run(
+            ["wsl.exe", "-d", WSL_DISTRIBUTION, "--", "bash", "-lc", f"echo {home}"],
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        )
+        config = replace(config, executable=found.stdout.strip())
+    other_name, marker = (f"{kind}_{uuid.uuid4().hex}" for kind in ("other", "cancel"))
+    other = EngineRun(
+        config,
+        progress_arguments("run", _long_model(tmp_path, f"{other_name}.yaml"), "other"),
+        str(tmp_path),
+    )
+    run = EngineRun(
+        config,
+        progress_arguments("run", _long_model(tmp_path, f"{marker}.yaml"), "cancelled"),
+        str(tmp_path),
+        processes=2,
+    )
+    try:
+        _until_time_steps(other)
+        _until_time_steps(run)
+        mine, others = _tree(marker), _tree(other_name)
+        assert sum("omphys run" in args for args in mine.values()) >= 3  # mpirun and two ranks
+        assert any("hydra_pmi_proxy" in args for args in mine.values())  # MPICH's own process
+        run.cancel()
+        assert run.wait(60).process.cancelled
+        deadline = time.monotonic() + 10
+        while left := {p: a for p, (_, a) in _wsl_processes().items() if mine.get(p) == a}:
+            assert time.monotonic() < deadline, left
+        assert not _tree(marker)
+        assert other.running  # another run, started the same way, goes on
+        assert _tree(other_name).keys() == others.keys()
+    finally:
+        run.cancel()
+        other.cancel()
+        other.wait(60)

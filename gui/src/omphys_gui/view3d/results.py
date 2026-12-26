@@ -23,6 +23,7 @@ COLOUR_MAP = "viridis"
 FIELD_ACTOR = "omphys-field"
 ARROWS_ACTOR = "omphys-arrows"
 OUTLINE_ACTOR = "omphys-undeformed"
+CAPTION_ACTOR = "omphys-caption"
 DISPLACEMENT = "omphys_displacement"
 """Point array :func:`attach_displacement` adds, always with 3 components, in m."""
 
@@ -380,10 +381,15 @@ class ResultsScene:
     ----------
     plotter : pyvista.BasePlotter
         Where to draw: ``pyvista.Plotter(off_screen=True)`` or a ``QtInteractor``.
+    text_scale : float, optional
+        Factor on the size of the letters, for a picture whose size is known (a video's); the
+        title of the colour bar then gets a line of its own, for which a low window has no room.
     """
 
-    def __init__(self, plotter: Any) -> None:
+    def __init__(self, plotter: Any, text_scale: float | None = None) -> None:
         self.plotter = plotter
+        self._text_scale = text_scale or 1.0
+        self._title_apart = text_scale is not None
         self.limits: tuple[float, float] | None = None
         """The ends of the colour bar shown."""
         self.title = ""
@@ -457,15 +463,19 @@ class ResultsScene:
                 n_labels=5,
                 fmt="%.5g",
                 color="black",
-                title_font_size=16,
-                label_font_size=14,
+                title_font_size=round(16 * self._text_scale),
+                label_font_size=round(14 * self._text_scale),
                 position_x=0.15,
                 position_y=0.02,
                 width=0.7,
                 height=0.13,
                 render=False,
             )
-            bar.SetVerticalTitleSeparation(10)  # the title's letters touch the numbers
+            bar.SetVerticalTitleSeparation(
+                round(10 * self._text_scale)
+            )  # the title's letters touch the numbers
+            if self._title_apart:
+                bar.SetTitle(f"{self.title}\n ")
             if display.arrows and field.vector:
                 largest = display.span.largest if display.span is not None else None
                 self._draw_arrows(shown, field, mesh.length, largest)
@@ -478,6 +488,18 @@ class ResultsScene:
             self.plotter.reset_camera()
             self.plotter.camera.zoom(1.25)
         self.plotter.render()
+
+    def caption(self, text: str) -> None:
+        """Write a line in the upper left corner, in place of the one before (an instant)."""
+        self.plotter.add_text(
+            text,
+            position=(0.015, 0.94),
+            viewport=True,
+            font_size=max(round(10 * self._text_scale), 5),
+            color="black",
+            name=CAPTION_ACTOR,
+            render=False,
+        )
 
     def clear(self, *, render: bool = True) -> None:
         """Remove what is drawn."""
