@@ -41,6 +41,10 @@ All notable changes to this project are documented here. The format follows
 - `h5py` is in the locked environment, the engine image and the Linux installer, for meshes in XDMF with their data in HDF5 (#476).
 - Documentation: what to do when an antivirus warns about the launchers of Python environments on Windows (#477).
 - Guide from a segmented image to a result, from the pixels or with 3D Slicer and Cleaver, and a validation case: the effective conductivity of four published microstructures, within 0.31 % (#482).
+- `species_transport`: a boundary `concentration` or `molar_flux` may read the field of another physics (Sieverts' law at a computed temperature), and `molar_flux` the concentration itself (recombination) (#479).
+- `species_transport`: a diffusivity of zero where every step is transient and no region diffuses (#479).
+- Installer for macOS with Apple silicon, `Omphys-<version>-MacOSX-arm64.sh`, tried in the CI (#480).
+- Tutorial of the first model in the desktop interface (#484).
 - A `pde` physics with an `absorption` may have all its sides periodic, without a Dirichlet or Robin condition (#482).
 
 ### Changed
