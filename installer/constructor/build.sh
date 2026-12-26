@@ -50,7 +50,7 @@ env="$work/env"
 if [ "$platform" = win-64 ]; then
     export PYTHONUTF8=1
     python="$env/python.exe" omphys="$env/Scripts/omphys.exe"
-    expected="gmsh coolprop omphys-gui pyside6-essentials vtk"
+    expected="gmsh coolprop omphys-gui pyside6_essentials vtk"
 else
     python="$env/bin/python" omphys="$env/bin/omphys"
     expected="gmsh python-gmsh salib coolprop omphys-gui"
@@ -64,7 +64,7 @@ mkdir -p "$work/wheels"
 cp "$dist"/*.whl "$work/wheels/"
 "$python" -m pip download --quiet --disable-pip-version-check --no-deps \
     --require-hashes --only-binary=:all: -r "$dist/requirements.txt" -d "$work/wheels"
-"$python" -m pip install --quiet --disable-pip-version-check --no-index --no-deps \
+"$python" -m pip install --quiet --disable-pip-version-check --no-warn-script-location --no-index --no-deps \
     "$work/wheels"/*.whl
 "$omphys" modules
 echo "wheels: $(ls "$work/wheels" | wc -l)"
