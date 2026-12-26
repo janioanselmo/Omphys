@@ -2000,17 +2000,8 @@ class _Subdomains:
             regions, neither of them on every region.
         """
         reads = self.model.reads_across_meshes(labels)
-        for need, solver in reads:
-            mine, theirs = self._key(str(need.physics)), self._key(str(solver))
-            if mine is not None and theirs is not None:
-                msg = (
-                    f"physics {need.physics} (on {', '.join(sorted(mine))}) reads "
-                    f"{need.field} of physics {solver} (on {', '.join(sorted(theirs))}) "
-                    f"through {need.via}: physics on two different parts of the regions "
-                    "cannot read each other's fields yet; put one of them on every "
-                    "region (ADR 0025)"
-                )
-                raise SimulationError(msg)
+        for refusal, _ in self.model.reads_across_parts(labels):  # the validation says it too
+            raise SimulationError(refusal)
         return bool(reads) or len({self._key(label) for label in labels}) > 1
 
     def _points(self, view: SubMeshView, setups: list[PhysicsSetup]) -> ProbePoints | None:

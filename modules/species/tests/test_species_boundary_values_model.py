@@ -133,3 +133,38 @@ def test_what_is_refused(
 ) -> None:
     problems = _problems(tmp_path, *changes)
     assert any(expected in p for p in problems), problems
+
+
+PARTS = "two different parts of the regions"
+OUTSIDE = "reads temperature in metal, but temperature is solved by physics heat only in cover"
+
+
+@pytest.mark.parametrize(
+    ("conditions", "expected"),
+    [
+        (((" hot, conc", " face, conc"), ("FLUX", "1[mol/m^3/s]*x")), OUTSIDE),
+        (
+            (
+                (" hot, conc", " cold, conc"),
+                (" cold, mol", " face, mol"),
+                ("FLUX", "1[mol/m^3/s]*x"),
+            ),
+            PARTS,
+        ),
+        (((" hot, conc", " face, conc"), ("FIXED", "2[mol/m^4]*x")), PARTS),
+    ],
+    ids=["concentration, interface", "concentration, outer", "molar flux, outer"],
+)
+def test_a_field_solved_in_another_part_is_refused(
+    tmp_path: Path, conditions: tuple[tuple[str, str], ...], expected: str
+) -> None:
+    """Heat in one layer and the species in the other: refused as by the run (ADR 0025)."""
+    problems = _problems(
+        tmp_path,
+        ("boundaries: [hot, cold], temperature", "boundaries: hot, temperature"),
+        ("type: heat_transfer\n", "type: heat_transfer\n    regions: cover\n"),
+        ("type: species_transport\n", "type: species_transport\n    regions: metal\n"),
+        *conditions,
+    )
+    assert len(problems) == 1, problems
+    assert expected in problems[0]

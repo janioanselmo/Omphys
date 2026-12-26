@@ -186,7 +186,8 @@ of, a physics on every region (Joule heating with the current in the
 electrodes and heat everywhere; ADR 0025 PR 3), with either coupling strategy;
 contact resistance works inside a physics on part of the regions. Two physics
 on two different parts of the regions, neither on every region, cannot read
-each other's field yet (refused with a message). See
+each other's field yet: `omphys validate` refuses it, at the value that reads the field; put
+one of them on every region. See
 [Solve a physics on part of the regions](../how-to/solve-a-physics-on-part-of-the-regions.md).
 
 ## Several setups of one physics (several species)
@@ -2276,7 +2277,8 @@ geometry:
   run lists them; any other card that is not read, such as `CHEXA`, `RBE2` or `INCLUDE`, is an
   error with its line.
 - Of an `.xdmf`, one mesh is read: a uniform grid of simplices with its numbers in HDF5 or as
-  text (XML). HDF5 needs h5py (`pip install h5py`), and the `.h5` file must stay in the folder
+  text (XML). HDF5 needs h5py, which is in `environment.yml` and in the installers
+  after 1.2.0 (`pip install h5py` elsewhere), and the `.h5` file must stay in the folder
   of the `.xdmf`, or below it. From dolfinx, write the mesh and both `MeshTags` to the same file
   (`write_mesh`, then `write_meshtags` twice). Time series and fields that are not integers
   on the cells are skipped, and the run lists them; so the field files that Omphys writes have
@@ -3101,7 +3103,12 @@ more than one step solves it.
   physics (see [Physics on part of the regions](#physics-on-part-of-the-regions)).
 - Fields read across physics: a material table, an expression, a coefficient of
   an `equation` block (`pde`) or a coupling that reads the field of another
-  physics lies inside the regions of that physics.
+  physics lies inside the regions of that physics, and one of the two is on every region or
+  both are on the same ones.
+- A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
+  solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
+  other than `backward_euler` or `bdf2`, with events, state variables or periodic constraints,
+  in a co-simulation, or coupled to other physics in one step; each message says what to do.
 - Field names given by `field:`: allowed by the physics, a valid expression variable.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time
