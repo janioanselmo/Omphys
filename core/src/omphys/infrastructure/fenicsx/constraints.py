@@ -83,6 +83,10 @@ a facet, or two points coincide."""
 _COEFFICIENT_TOLERANCE = 1e-12
 """Magnitude under which an entry of a rotation, or a constraint coefficient, is zero."""
 
+_WEIGHT_TOLERANCE = 1e-9
+"""Weight of a source node (0 to 1) under which it is the round-off of the coordinates: that of
+a cell of 0.4 mm with 400 divisions is 1e-13, above the cut-off :func:`_tolerance` in metres."""
+
 _VALUE_TOLERANCE = 1e-6
 """Largest accepted difference between values prescribed at paired nodes, relative to the
 largest prescribed magnitude (ADR 0052, decision 4)."""
@@ -624,7 +628,10 @@ def _pairs(
         _tolerance(diameter),
     )
     node = np.asarray(data.slaves, dtype=np.int64) // size
-    count = np.diff(np.asarray(data.offsets, dtype=np.int64))
+    weight = np.asarray(data.coeffs, dtype=float)
+    kept = np.abs(weight) > _WEIGHT_TOLERANCE
+    of = np.repeat(np.arange(len(node)), np.diff(np.asarray(data.offsets, dtype=np.int64)))
+    count = np.bincount(of[kept], minlength=len(node))
     x = space.tabulate_dof_coordinates()[node].T.reshape(3, -1)
     mapped, factor = _compose(domain, sides, x, tolerance)
     if size > 1:
@@ -636,8 +643,8 @@ def _pairs(
         factor,
         np.linalg.norm(mapped - x, axis=0) <= tolerance,
         count,
-        np.asarray(data.masters, dtype=np.int64) // size,
-        np.asarray(data.coeffs, dtype=float),
+        np.asarray(data.masters, dtype=np.int64)[kept] // size,
+        weight[kept],
     )
     total = np.bincount(pairs.of, weights=pairs.weight, minlength=len(node))
     owned = space.dofmap.index_map.size_local
