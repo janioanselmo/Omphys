@@ -24,8 +24,7 @@ that of the CAD files (:mod:`~omphys.infrastructure.gmsh.cad`).
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
@@ -65,6 +64,7 @@ from omphys.infrastructure.gmsh.common import (
     mesh_plan,
     model_tags,
     outer_boundary_names,
+    scaled_import,
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, located, malformed
@@ -290,7 +290,7 @@ def _import(gmsh: Any, file: FreeCadFile) -> tuple[dict[int, str], Named]:
     tags: dict[str, list[int]] = {}
     side_tags: dict[str, list[int]] = {}
     with (
-        _scaled(gmsh, file.cad.scale),
+        scaled_import(gmsh, file.cad.scale),
         tempfile.TemporaryDirectory(prefix="omphys-freecad-") as folder,
     ):
         for name, shape in shapes.items():
@@ -327,20 +327,6 @@ def _import(gmsh: Any, file: FreeCadFile) -> tuple[dict[int, str], Named]:
         for label, group in file.solids.items()
     }
     return {t: owner[tag].label for t, tag in pieces.items()}, Named(solids, sides)
-
-
-@contextmanager
-def _scaled(gmsh: Any, scale: float) -> Iterator[None]:
-    """Import shapes at a scale, and only here: Gmsh keeps its options after it is finalized.
-
-    The import applies a similarity, which keeps planes and cylinders what they are. Scaling
-    the solids afterwards makes splines of them, and their volume then has an error of 1e-4.
-    """
-    gmsh.option.setNumber("Geometry.OCCScaling", scale)
-    try:
-        yield
-    finally:
-        gmsh.option.setNumber("Geometry.OCCScaling", 1.0)
 
 
 def _import_shape(gmsh: Any, file: FreeCadFile, shape: Shape, dim: int, folder: Path) -> list[int]:

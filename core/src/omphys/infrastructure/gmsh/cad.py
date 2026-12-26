@@ -70,6 +70,7 @@ from omphys.infrastructure.gmsh.common import (
     mesh_plan,
     model_tags,
     outer_boundary_names,
+    scaled_import,
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, located, malformed, meters
@@ -296,7 +297,8 @@ def _import(gmsh: Any, cad: CadFile) -> tuple[int, dict[int, str]]:
     if cad.format in ("step", "iges"):
         gmsh.option.setString("Geometry.OCCTargetUnit", "M")
     try:
-        occ.importShapes(str(cad.path), highestDimOnly=True)
+        with scaled_import(gmsh, cad.scale):
+            occ.importShapes(str(cad.path), highestDimOnly=True)
     except Exception as error:  # Gmsh raises a bare Exception
         msg = f"cannot read {cad.path.name}: {error}"
         raise SimulationError(msg) from error
@@ -309,9 +311,6 @@ def _import(gmsh: Any, cad: CadFile) -> tuple[int, dict[int, str]]:
             "or planar faces (2d)"
         )
         raise SimulationError(msg)
-    if cad.scale != 1.0:
-        occ.dilate(entities, 0, 0, 0, cad.scale, cad.scale, cad.scale)
-        occ.synchronize()
     labels = {tag: gmsh.model.getEntityName(dim, tag) for _, tag in entities}
     return dim, fragment_entities(gmsh, dim, labels)[0]
 
