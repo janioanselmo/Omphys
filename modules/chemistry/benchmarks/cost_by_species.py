@@ -140,10 +140,17 @@ def _solve(path: Path) -> None:
     report = run(path, path.parent / "out")
     seconds = time.perf_counter() - began
     problems = [str(p) for p in report.problems]
-    found: dict[str, Any] = {"ok": report.ok, "seconds": round(seconds, 1), "problems": problems}
+    # The processor time, compiler included, tells the work from other programs' load.
+    used = [resource.getrusage(who) for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
+    found: dict[str, Any] = {
+        "ok": report.ok,
+        "seconds": round(seconds, 1),
+        "cpu_seconds": round(sum(u.ru_utime + u.ru_stime for u in used), 1),
+        "problems": problems,
+    }
     if report.result is not None:
         found["iterations"] = report.result.info["coupling"][0]["iterations"]
-    found["peak_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    found["peak_mb"] = round(used[0].ru_maxrss / 1024)
     print("RESULT " + json.dumps(found))
 
 
