@@ -756,7 +756,7 @@ def _exchange_rates(
     if isinstance(context.step, Stationary):
         return []
     own = {field_name(setup): c}
-    return [(s, context.value(s.rate, own)) for s in setup.source_states()]
+    return [(s, context.value(s.definition[1], own)) for s in setup.source_states()]
 
 
 def _self_produced(setup: PhysicsSetup, source: Source) -> bool:

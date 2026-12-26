@@ -49,6 +49,11 @@ solve if it starts where that one ended. :meth:`UserStateVariable.advance` only 
 the values of the accepted one. The forms keep the level of the last solve until the
 next, so its residual, and the flows taken from it, stay those of the step.
 
+**Maxima** (``maximum``, ADR 0068). A variable that keeps the highest value of an
+expression :math:`g` has nothing to solve: in a transient step the forms read
+:math:`y^*(t) = \max(y^n, g(u, t))`, on the same stand-ins, on any carrier. Between the
+nodes where :math:`y^n` is kept, the larger of its interpolation and of :math:`g` is read.
+
 ufl, dolfinx and numpy are imported inside the functions.
 """
 
@@ -58,6 +63,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
 from omphys.infrastructure.fenicsx.user_state import (
@@ -76,8 +82,12 @@ class _PointSystem:
         carriers: Sequence[tuple[FenicsxContext, Sequence[UserStateVariable]]],
         neighbours: Sequence[FenicsxContext],
         fields: Mapping[str, Any],
+        maxima: Callable[[Any, Any], Mapping[str, Any]],
     ) -> None:
-        """Write the end values as UFL expressions of ``fields`` (stand-ins of the solved ones)."""
+        """Write the end values as UFL expressions of ``fields`` (stand-ins of the solved ones).
+
+        ``maxima(mesh, time)`` gives the variables that keep a maximum, as the rates read them.
+        """
         import ufl
         from dolfinx import default_scalar_type, fem
         from ufl.algorithms import expand_derivatives, extract_coefficients
@@ -114,11 +124,12 @@ class _PointSystem:
                 for other in user_states(neighbour):
                     if not other.eliminated:
                         seen[other.name] = other.predicted(self.clock)
+            seen.update(maxima(self.mesh, self.clock))
             seen.update(values)
             scope = UflScope(context.coordinates, self.clock, seen)
             for variable in variables:
                 try:
-                    rate = ufl.as_ufl(to_ufl(variable.spec.rate, scope))
+                    rate = ufl.as_ufl(to_ufl(variable.spec.definition[1], scope))
                 except SimulationError as error:
                     msg = f"state variable {variable.name}: rate: {error}"
                     raise SimulationError(msg) from error
@@ -291,6 +302,8 @@ class StateElimination:
         By name, a function that stands for each field solved here.
     contexts : sequence of FenicsxContext
         Every physics solved here: the rates also read their other state variables.
+    maxima : sequence of (FenicsxContext, sequence of UserStateVariable)
+        Each carrier's context with its variables that keep a maximum (ADR 0068).
     """
 
     def __init__(
@@ -298,10 +311,12 @@ class StateElimination:
         carriers: Sequence[tuple[FenicsxContext, Sequence[UserStateVariable]]],
         stand_ins: Mapping[str, Any],
         contexts: Sequence[FenicsxContext] = (),
+        maxima: Sequence[tuple[FenicsxContext, Sequence[UserStateVariable]]] = (),
     ) -> None:
         """Write the variables' values into the contexts' :attr:`FenicsxContext.state_fields`."""
         self.carriers = list(carriers)
-        self.contexts = list(contexts) or [c for c, _ in self.carriers]
+        self.maxima = list(maxima)
+        self.contexts = list(contexts) or [c for c, _ in (*self.carriers, *self.maxima)]
         self.stand_ins = dict(stand_ins)
         self.mapping: dict[Any, Any] = {}
         """Each stand-in's field, filled by :meth:`bind`."""
@@ -313,14 +328,46 @@ class StateElimination:
         for mesh in meshes:
             here = [(c, v) for c, v in self.carriers if c.mesh is mesh]
             self.systems.append(
-                _PointSystem(here, [c for c in contexts if c.mesh is mesh], self.stand_ins)
+                _PointSystem(
+                    here, [c for c in contexts if c.mesh is mesh], self.stand_ins, self._highest
+                )
             )
         self.values: dict[str, Any] = {}
         """UFL of each variable at the forms' time, on the stand-ins."""
         for system in self.systems:
             for index, variable in enumerate(system.variables):
                 self.values[variable.name] = system.value(index, variable.context.time)
+        for context, variables in self.maxima:
+            for variable in variables:
+                self.values[variable.name] = self._maximum(context, variable, context.time)
         self.show(on_stand_ins=True)
+
+    def _maximum(self, context: FenicsxContext, variable: UserStateVariable, time: Any) -> Any:
+        """UFL of a maximum at ``time``: the stored one or that of the stand-ins, the larger."""
+        import ufl
+
+        key, expression = variable.spec.definition
+        seen = {**context.fields, **self.stand_ins, **context.global_fields}
+        try:
+            value = to_ufl(expression, UflScope(context.coordinates, time, seen))
+        except SimulationError as error:
+            msg = f"state variable {variable.name}: {key}: {error}"
+            raise SimulationError(msg) from error
+        return _inside(variable, ufl.max_value(variable.function, value))
+
+    def _highest(self, mesh: Any, time: Any) -> dict[str, Any]:
+        """UFL at ``time`` of every maximum kept on ``mesh``, by name."""
+        return {
+            variable.name: self._maximum(context, variable, time)
+            for context, variables in self.maxima
+            if context.mesh is mesh
+            for variable in variables
+        }
+
+    @property
+    def solves(self) -> bool:
+        """Whether some variable is solved at every point, not only maxima."""
+        return bool(self.systems)
 
     @property
     def affine(self) -> bool:
@@ -333,7 +380,7 @@ class StateElimination:
         The storage form needs the stand-ins until its old level is written: a capacity that
         reads the variable takes its new value at both levels.
         """
-        for context, variables in self.carriers:
+        for context, variables in (*self.carriers, *self.maxima):
             for v in variables:
                 value = self.values[v.name]
                 context.state_fields[v.name] = value if on_stand_ins else self.replace(value)
@@ -345,8 +392,8 @@ class StateElimination:
         instant, also when a time window's steps are written later (ADR 0053).
         """
         for context in self.contexts:
-            for system in self.systems:
-                for variable in system.variables:
+            for _, variables in (*self.carriers, *self.maxima):
+                for variable in variables:
                     if variable.name in context.state_fields:
                         context.state_fields[variable.name] = variable.function
 
@@ -364,13 +411,17 @@ class StateElimination:
         return ufl.replace(form, self.mapping) if self.reads(form) else form
 
     def reads(self, form: Any) -> bool:
-        """Whether a form or expression reads a stand-in or, bound, the end of a variable."""
+        """Whether a form or expression reads a stand-in or, bound, the end of a variable.
+
+        Bound, a form that reads a maximum reads its stored values and the field.
+        """
         from ufl.algorithms import extract_coefficients
 
         if form is None or isinstance(form, (int, float)):
             return False
         found = extract_coefficients(form)
         bases = [v.base for system in self.systems for v in system.variables]
+        bases += [v.function for _, variables in self.maxima for v in variables]
         return any(c in found for c in (*self.stand_ins.values(), *bases))
 
     def begin(self, new: float, dt: float, theta: float) -> None:
@@ -402,6 +453,8 @@ class StateElimination:
     def notes(self, span: tuple[float, float]) -> list[str]:
         """Lines for the run manifest: the variables, and those whose ``scheme`` is not used."""
         variables = [v for system in self.systems for v in system.variables]
+        if not variables:
+            return []
         names = ", ".join(sorted(v.name for v in variables))
         found = [
             f"implicit coupling of the state variables {names} from {span[0]:g} s to "
@@ -423,6 +476,8 @@ def eliminate_states(
 ) -> StateElimination | None:
     """Eliminate the variables of some contexts that ask for it; ``None`` if none does.
 
+    With them, in a transient step, those that keep a maximum (ADR 0068).
+
     Called after :func:`~omphys.infrastructure.fenicsx.user_state.prepare_user_states` and
     once the contexts know the other fields they read, before the forms.
 
@@ -436,7 +491,15 @@ def eliminate_states(
     """
     carriers = [(c, [v for v in user_states(c) if v.eliminated]) for c in contexts]
     carriers = [(c, variables) for c, variables in carriers if variables]
-    return StateElimination(carriers, fields(), contexts) if carriers else None
+    maxima = [
+        (c, [v for v in user_states(c) if v.keeps_maximum])
+        for c in contexts
+        if isinstance(c.step, Transient)
+    ]
+    maxima = [(c, variables) for c, variables in maxima if variables]
+    if not carriers and not maxima:
+        return None
+    return StateElimination(carriers, fields(), contexts, maxima)
 
 
 def stand_in(mesh: Any, vector: bool) -> Any:

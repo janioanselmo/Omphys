@@ -75,6 +75,14 @@ Tuck), over all the implicit variables of the solve together. Converged, the
 step is the field's θ scheme and the variable's scheme solved together, both at
 :math:`t_{n+1}`, with no lag.
 
+**Maximum** (``maximum``, ADR 0068). A variable that keeps the highest value of an
+expression :math:`g` has no rate: after every accepted step, and at the start of the span,
+:math:`y^{n+1} = \max(y^n, g(u^{n+1}, t_{n+1}))` at its degrees of freedom. In a transient
+step the forms read :math:`\max(y^n, g(u, t))` of the field being solved
+(:class:`~omphys.infrastructure.fenicsx.state_elimination.StateElimination` writes it), so
+there is no lag; in a stationary step they read the stored values. The maxima are
+updated before the variables with a rate, which may read them.
+
 **An exchange is not conserved by the explicit coupling** (ADR 0042, note of 23/12/2026). When
 the field's equation balances the rate (a species that binds: the source is
 :math:`-f`), the field loses :math:`\Delta t\,[(1-\theta) f^n + \theta f(y^*,
@@ -200,6 +208,8 @@ class _Rate:
     """``f`` at ``y = 0`` (exponential)."""
     b: Any = None
     """``-df/dy`` (exponential)."""
+    maximum: Any = None
+    """The expression whose highest value is kept (ADR 0068), in place of a rate."""
 
 
 @dataclass(slots=True)
@@ -306,6 +316,11 @@ class UserStateVariable:
         return self.spec.resolved_scheme
 
     @property
+    def keeps_maximum(self) -> bool:
+        """Whether it keeps the highest value of an expression (ADR 0068), with no rate."""
+        return self.spec.maximum is not None
+
+    @property
     def implicit(self) -> bool:
         """Whether the carrier's forms see it through the implicit coupling."""
         return self.spec.coupling is StateCoupling.IMPLICIT
@@ -318,7 +333,13 @@ class UserStateVariable:
     # ------------------------------------------------------------------ building
 
     def predicted(self, time: Any) -> Any:
-        """UFL of the predictor :math:`y^*(t)` at the forms' time ``time`` (see the module)."""
+        """UFL of the predictor :math:`y^*(t)` at the forms' time ``time`` (see the module).
+
+        For a maximum, the stored values: the forms read more
+        (:class:`~omphys.infrastructure.fenicsx.state_elimination.StateElimination`).
+        """
+        if self.keeps_maximum:
+            return self.function
         tau = time - self.last_time
         if self.implicit:
             return self.function + tau * self.slope
@@ -355,14 +376,19 @@ class UserStateVariable:
         def compiled(expression: Any) -> Any:
             return fem.Expression(expand_derivatives(expression + nothing), points)
 
+        key, definition = self.spec.definition
+
         def translate(y: Any) -> Any:
             scope = UflScope(context.coordinates, self.clock, {**known, self.name: y})
             try:
-                return to_ufl(self.spec.rate, scope)
+                return to_ufl(definition, scope)
             except SimulationError as error:
-                msg = f"state variable {self.name}: rate: {error}"
+                msg = f"state variable {self.name}: {key}: {error}"
                 raise SimulationError(msg) from error
 
+        if self.keeps_maximum:
+            self.rate.maximum = compiled(translate(self.function))
+            return
         if self.scheme is StateScheme.EXPONENTIAL:
             zero = fem.Constant(mesh, default_scalar_type(0.0))
             y = ufl.variable(zero)
@@ -400,7 +426,9 @@ class UserStateVariable:
 
     def _record(self, time: float) -> None:
         """Store the coefficients at ``time`` (the forms' predictor reads them)."""
-        if self.scheme is StateScheme.EXPONENTIAL:
+        if self.keeps_maximum:
+            pass  # nothing but the values
+        elif self.scheme is StateScheme.EXPONENTIAL:
             self.last_a.x.array[self.dofs] = self.sample(self.rate.a)
             self.last_b.x.array[self.dofs] = self.sample(self.rate.b)
         else:
@@ -410,7 +438,11 @@ class UserStateVariable:
         self.fresh = True
 
     def start(self, time: float, u: Any) -> None:
-        """Record the coefficients at the start of the span (``u`` the solution there)."""
+        """Record the coefficients at the start of the span (``u`` the solution there).
+
+        A maximum takes nothing from ``u``, which on a quasi-static physics is not solved
+        yet: the march calls :meth:`advance` at the start of the span too.
+        """
         if self.eliminated:
             self._keep(time)
             self.begun = time
@@ -432,7 +464,9 @@ class UserStateVariable:
             return
         dt = time - self._time
         self._sample(time, u)
-        if dt != 0.0:
+        if self.keeps_maximum:
+            self._keep_highest()
+        elif dt != 0.0:
             values = self._integrate(dt)
             if self.theta is not None:
                 self._balance(time, values, HALVES if self.startup > 0 else self.theta)
@@ -440,6 +474,14 @@ class UserStateVariable:
             self.function.x.array[self.dofs] = values
             self.function.x.scatter_forward()
         self._record(time)
+
+    def _keep_highest(self) -> None:
+        """Raise the stored values to those of the expression where it is higher."""
+        import numpy as np
+
+        values = self.function.x.array
+        values[self.dofs] = np.maximum(values[self.dofs], self.sample(self.rate.maximum))
+        self.function.x.scatter_forward()
 
     def _keep(self, time: float) -> None:
         """Make the stored values the start :math:`y^n` the forms read, at ``time`` (s)."""
@@ -881,7 +923,7 @@ def _may_exchange(model: SimulationModel, spec: StateVariableSpec) -> bool:
     """
     states = {str(s.name) for s in model.state_variables}
     solved = {str(v.name) for p in model.physics for v in p.interface.variables} - states
-    if not solved & _values_read(spec.rate.root):
+    if spec.rate is None or not solved & _values_read(spec.rate.root):
         return False
     readers = [p for p in model.physics if not p.quasi_static]
     found = _expressions([readers, model.materials, model.couplings] if readers else [])
@@ -931,7 +973,8 @@ def bind_user_states(context: FenicsxContext, u: Any) -> list[UserStateVariable]
 
     The rate of each one sees the carrier's field (``u``), the other physics'
     fields (:attr:`FenicsxContext.fields`), the stored values of the other
-    state variables and the global variables (ADR 0043).
+    state variables and the global variables (ADR 0043). The maxima (ADR 0068) come
+    first: a rate that reads one is then evaluated with its value at the same instant.
     """
     variables = user_states(context)
     for variable in variables:
@@ -944,7 +987,7 @@ def bind_user_states(context: FenicsxContext, u: Any) -> list[UserStateVariable]
             }
         )
         variable.bind(u, {**context.fields, **context.global_fields, **others})
-    return variables
+    return sorted(variables, key=lambda v: not v.keeps_maximum)
 
 
 def settle_steady(

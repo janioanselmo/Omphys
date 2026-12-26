@@ -1482,6 +1482,24 @@ state_variables:
   (Heun, second order) and `implicit` (trapezoid, solved by Newton's method at
   every point, second order) for any rate. Default: `exponential` when the rate
   allows it, `implicit` otherwise.
+- `maximum` (ADR 0068), in place of `rate`: the variable keeps the highest value an
+  expression has had at every point, in the unit of the variable:
+
+  ```yaml
+  state_variables:
+    peak_field:
+      physics: potential
+      unit: V/m
+      maximum: "norm(grad(electric_potential))"
+  ```
+
+  It reads what a rate may, except state variables. `initial` is 0 by default (in the SI
+  unit: 0 K for a temperature); give a lower one for an expression that may stay negative.
+  `scheme`, `coupling` and `coupling_tolerance` do not apply and are refused. The variable is
+  raised at the start of the transient step and after every accepted time step, so **a peak
+  between two computed instants is missed**: choose the steps, or the span's instants, to
+  fall on it. In a transient step every equation reads `max(y, expression)` of the field
+  being solved, so a conductivity that depends on the highest field has no lag.
 - Stationary steps keep the values; a later step starts from the values the
   previous one left. Not available with inertia or on a field broken on contact
   interfaces.
