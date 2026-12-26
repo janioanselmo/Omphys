@@ -7,9 +7,12 @@ medium are a one-sided interface for the electric physics.
 
 from __future__ import annotations
 
+from copy import copy
+
 import pytest
 
 from omphys.application.dto.convert import subdomain_notes
+from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Boundary, Geometry, Region, Space
 from omphys.domain.materials import (
@@ -36,6 +39,7 @@ from omphys.domain.physics import (
 )
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary, Study
+from omphys.infrastructure.fenicsx.backend import _Subdomains
 
 ANYTHING = frozenset(Dependence)
 
@@ -334,7 +338,9 @@ def test_an_expression_read_outside_the_field_is_refused() -> None:
 def test_an_expression_on_a_one_sided_interface_reads_its_inner_side() -> None:
     flux = Expression.parse("1[A/(m^2*K)] * temperature")
     condition = bc("current_density", "holder", current_density=flux)  # inner side: electrode
-    model(heat(regions=("electrode", "dish")), electric(condition))
+    model(heat(), electric(condition))
+    [message] = problems_of(heat(regions=("electrode", "dish")), electric(condition))
+    assert "two different parts of the regions" in message  # not that it is read outside
     problems = problems_of(heat(regions=("medium", "dish")), electric(condition))
     [message] = problems
     assert "current_density reads temperature in electrode" in message
@@ -342,9 +348,45 @@ def test_an_expression_on_a_one_sided_interface_reads_its_inner_side() -> None:
 
 def test_an_expression_on_an_outer_boundary_waits_for_the_mesh() -> None:
     flux = Expression.parse("1[A/(m^2*K)] * temperature")
-    model(
-        heat(regions=("medium",)), electric(bc("current_density", "bottom", current_density=flux))
+    condition = bc("current_density", "bottom", current_density=flux)
+    model(heat(regions=("medium", "electrode")), electric(condition))
+    [message] = problems_of(heat(regions=("medium",)), electric(condition))
+    assert "two different parts of the regions" in message  # known without the mesh
+
+
+def _on_two_parts(steps: tuple[Stationary, ...] = (Stationary(),)) -> tuple[str, SimulationModel]:
+    """Return the refusal of a field read from another part of the regions, and its model."""
+    flux = Expression.parse("1[A/(m^2*K)] * temperature")
+    condition = bc("current_density", "holder", current_density=flux)
+    problems = problems_of(heat(regions=("electrode", "dish")), electric(condition))
+    [(message, path)] = problems.items()
+    assert path == ("physics", "electric", "boundary_conditions", 1, "current_density")
+    valid = copy(model(heat(), electric(condition)))
+    parts = (heat(regions=("electrode", "dish")), electric(condition))
+    object.__setattr__(valid, "physics", parts)  # what the constructor refuses
+    object.__setattr__(valid, "studies", (Study(i("main"), steps),))
+    return message, valid
+
+
+def test_physics_on_two_parts_are_refused_as_by_the_run() -> None:
+    message, invalid = _on_two_parts()
+    assert message == (
+        "physics electric (on electrode, medium) reads temperature of physics heat "
+        "(on dish, electrode) through boundary condition current_density: current_density: "
+        "physics on two different parts of the regions cannot read each other's fields yet; "
+        "put one of them on every region (ADR 0025)"
     )
+    run = _Subdomains.__new__(_Subdomains)
+    run.model = invalid
+    with pytest.raises(SimulationError) as error:
+        run.crosses(["electric"])
+    assert str(error.value) == message
+    assert not run.crosses(["heat"])  # it reads nothing
+
+
+def test_a_reader_that_no_step_solves_is_not_refused() -> None:
+    _, unsolved = _on_two_parts((Stationary(physics=(i("heat"),)),))
+    assert unsolved._check_parts() == []
 
 
 # ------------------------------------------------------------------ validation notes

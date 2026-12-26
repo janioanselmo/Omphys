@@ -91,7 +91,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
 __all__ = ["FieldStepper", "bdf2_weights", "march"]
 
 SCHEMES = {TimeScheme.BACKWARD_EULER: 1, TimeScheme.BDF2: 2}
-"""Order of each scheme of a physics with several fields."""
+"""Order of each scheme of a physics with several fields (``SEVERAL_FIELDS_SCHEMES``)."""
 
 MAX_RATIO = 2.0
 """Largest growth of one BDF2 step over the last, below the limit ``1 + sqrt(2)``."""
