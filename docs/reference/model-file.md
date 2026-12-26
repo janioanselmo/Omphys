@@ -1592,6 +1592,7 @@ electrical_conductivity:
   `temperature` (default: the field of that name) may be another expression.
 - The literature often writes the sigmoid as `1/(1 + D*exp(-(E - A)/B))`: the same curve with
   `center = A + B*ln(D)` and `width = B`.
+- A guide with a whole model: [Model the electroporation of a tissue](../how-to/model-electroporation.md).
 - `manifest.json` records the law, the values given and the expression under
   `property_models`. A material library file takes no `model` yet.
 

@@ -15,6 +15,7 @@ model-an-anisotropic-material
 use-real-fluid-properties
 compute-a-capacitance-matrix
 add-an-ode-at-every-point
+model-electroporation
 hold-a-species-in-traps-or-sorption-sites
 use-a-reaction-mechanism
 heat-a-model-with-a-battery-cell

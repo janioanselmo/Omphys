@@ -55,6 +55,14 @@ from release 1.0.0 (it joined `scripts/release.py` `PACKAGES` on
   Theory page: [`docs/theory/bioheat.md`](https://janioanselmo.github.io/Omphys/theory/bioheat.html);
   example: [`examples/bio/muscle_slab`](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/muscle_slab/README.md).
 
+- Electroporation (ADR 0068): two laws of the electrical conductivity, `electroporation_sigmoid` and
+  `electroporation_linear`, published in `omphys.property_models`. They read the field of the instant or,
+  with a state variable `maximum`, the highest one so far. Verified with a manufactured solution, between
+  coaxial electrodes, with the field falling and turning, and by the Joule heat `U I`.
+  Example [`examples/bio/electroporation_needles`](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_needles/README.md),
+  next to measured currents; theory page
+  [`docs/theory/electroporation.md`](https://janioanselmo.github.io/Omphys/theory/electroporation.html).
+
 ## Next, in order (ADR 0032)
 
 1. Temperature-dependent perfusion ω_b(T): done (tables in temperature; Newton).
@@ -66,4 +74,5 @@ from release 1.0.0 (it joined `scripts/release.py` `PACKAGES` on
 3. SAR / Joule heating: done (source per unit mass, output
    `specific_absorption_rate`), with σ(T) and the RF ablation example
    (2026-12-11).
-4. Electroporation (conductivity in |E|) and threshold damage.
+4. Electroporation: done (ADR 0068, 2026-12-26), with threshold damage as the volume where the highest
+   field passed a threshold.

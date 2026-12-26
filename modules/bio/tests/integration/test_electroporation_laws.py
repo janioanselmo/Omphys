@@ -7,7 +7,10 @@
    and must give ``I`` and the potential back. Both laws, with the field on both sides of
    the transition.
 3. **Memory**: a slab of thickness ``d`` with the voltage up and then down, the law reading
-   the highest field: ``J = sigma(E_max) E`` at every instant, whatever the step.
+   the highest field: ``J = sigma(E_max) E`` at every instant, whatever the step. The same in
+   a square whose field turns by 90 degrees, as with a second pair of electrodes.
+4. **Energy**: between the coaxial electrodes at a falling voltage, the Joule heat is ``U I``,
+   so the heating sees the conductivity that the potential was solved with, memory included.
 
 Serial and ``mpirun -n 2``.
 """
@@ -269,3 +272,106 @@ def test_the_conductivity_stays_at_its_highest(
     expected: Any = sigma("sigmoid", highest) * field
     print(f"slab at {end:g} s: J {current!r}, exact {expected!r}")
     assert abs(current) == pytest.approx(expected, rel=1e-6)
+
+
+TURNED = """\
+schema_version: 1
+name: turned_field
+geometry:
+  space: 2d
+  regions: [tissue]
+  boundaries: [sides]
+  source: {{primitive: rectangle, size: [1 cm, 1 cm], sides: {{sides: [xmin, xmax, ymin, ymax]}}}}
+mesh: {{max_size: 2 mm}}
+{material}physics:
+  electric:
+    type: electric_currents
+    boundary_conditions:
+      - type: electric_potential
+        boundaries: sides
+        electric_potential: {{expression: "if(t < 1.5[s], {first}[V/m]*x, {second}[V/m]*y)"}}
+state_variables:
+  peak: {{physics: electric, unit: V/m, maximum: norm(grad(electric_potential))}}
+studies:
+  main: {{steps: [{{type: transient, span: {{start: 1 s, end: 2 s, step: 1 s}}}}]}}
+"""
+
+
+def test_a_field_turned_by_90_degrees_sees_what_the_first_one_opened(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    first, second = 8e4, 5e4  # V/m, along x and then along y
+    text = TURNED.format(material=material("sigmoid", ", field: peak"), first=first, second=second)
+    report = run(write_model("turned", text), shared_dir / "turned")
+    assert report.ok, [str(p) for p in report.problems]
+    # The components of the density: the boundary currents would share the corners.
+    [density] = [e for e in report.manifest["fields"] if e["name"] == "current_density"]
+    expected = sigma("sigmoid", first) * second  # A/m^2, against y
+    print(f"turned field: J {density['min']!r} to {density['max']!r}, exact {-expected!r}")
+    assert density["min"] == pytest.approx(-expected, rel=1e-6)
+    assert abs(density["max"]) < 1e-6 * expected
+
+
+HEATED = """\
+schema_version: 1
+name: heated_coaxial
+geometry:
+  space: 2d_axisymmetric
+  regions: [tissue]
+  boundaries: [inner, outer]
+  source:
+    primitive: rectangle
+    origin: [1 mm, 0 m]
+    size: [5 mm, 1 mm]
+    sides: {{inner: xmin, outer: xmax}}
+mesh: {{max_size: 0.25 mm}}
+{material}physics:
+  electric:
+    type: electric_currents
+    discretization: {{degree: 2}}
+    boundary_conditions:
+      - type: electric_potential
+        boundaries: inner
+        electric_potential: {{table: {{time: [0 s, 1 s, 2 s], value: [0 V, 200 V, 120 V]}}}}
+      - {{type: ground, boundaries: outer}}
+  heat:
+    type: heat_transfer
+    initial: {{temperature: 25 degC}}
+couplings:
+  joule: {{type: joule_heating, physics: {{electric: electric, heat: heat}}}}
+state_variables:
+  peak: {{physics: electric, unit: V/m, maximum: norm(grad(electric_potential))}}
+studies:
+  main:
+    steps:
+      - type: transient
+        span: {{end: 2 s, step: 1 s}}
+        solver: {{relative_tolerance: 1e-10}}
+"""
+
+
+def test_the_joule_heat_is_the_voltage_times_the_current(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    thermal = (
+        "      thermal_conductivity: 0.5 W/(m*K)\n"
+        "      density: 1000 kg/m^3\n"
+        "      heat_capacity: 4000 J/(kg*K)\n"
+    )
+    text = HEATED.format(material=material("sigmoid", ", field: peak") + thermal)
+    report = run(write_model("heated", text), shared_dir / "heated")
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    [current] = [
+        e["value"]
+        for e in report.manifest["boundary_quantities"]
+        if e["name"] == "current" and e["boundary"] == "outer"
+    ]
+    [coupling] = report.result.info["coupling"]
+    [power] = [
+        q["value"]
+        for q in coupling["quantities"]
+        if q["name"] == "joule_power" and q["region"] is None
+    ]
+    print(f"Joule heat {power!r} W, U I {120 * current!r} W")
+    assert power == pytest.approx(120 * current, rel=1e-6)
