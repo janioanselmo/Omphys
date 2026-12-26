@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import io
+import re
 from collections.abc import Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -239,7 +240,11 @@ class ModelDocument:
             parent[key] = value
             _give_trailing_lines(parent, key, blank)
         else:
+            blank = None
+            if _block(value) and not _block(parent[key]):  # {} becomes a block: lines go after it
+                blank = _split_comment(parent, key)
             parent[key] = value
+            _give_trailing_lines(parent, key, blank)
         self._write()
 
     def remove(self, path: KeyPath) -> None:
@@ -339,15 +344,33 @@ class ModelDocument:
         """
         parent, place = self._entry(path)
         spans = self._spans(parent)
-        if len(spans) < 2:  # in flow style, or the only one: a block cannot be empty
+        lines = self._text.splitlines(keepends=True)
+        if len(spans) == 1 and self._empty_block(lines, path):
+            pass  # a block cannot be empty: its key holds {} or [] now
+        elif len(spans) < 2:  # in flow style
             del parent[path[-1]]
             self._write()
             return
-        lines = self._text.splitlines(keepends=True)
         start, end = spans[place]
         while lines[start].lstrip().startswith("#") or not lines[start].strip():
             start += 1
         self.set_text("".join((*lines[:start], *lines[end:])))
+
+    def _empty_block(self, lines: list[str], path: KeyPath) -> bool:
+        """Write ``{}`` or ``[]`` at the key of the block that holds ``path``; say if it did."""
+        if len(path) < 2 or not isinstance(path[-2], str):
+            return False
+        holder, key = self._parent(path[:-1], create=False)
+        if not _block(holder):
+            return False
+        row, column = holder.lc.key(key)
+        found = re.match(rf"(['\"]?){re.escape(str(key))}\1\s*:", lines[row][column:])
+        if found is None:
+            return False
+        after = column + found.end()
+        empty = "[]" if isinstance(path[-1], int) else "{}"
+        lines[row] = f"{lines[row][:after]} {empty}{lines[row][after:]}"
+        return True
 
     def _entry(self, path: KeyPath) -> tuple[Any, int]:
         """Return the map or list that holds ``path``, read afresh, and the entry's place."""
@@ -433,7 +456,20 @@ def _take_trailing_lines(node: Any) -> CommentToken | None:
     if holder is None:
         return None
     slots, slot = holder
-    token = slots[slot]
+    return _split(slots[slot])
+
+
+def _split_comment(node: Any, key: str | int) -> CommentToken | None:
+    """Detach the lines after the value of ``key``, which is not a block; its own line stays."""
+    slots = node.ca.items.get(key)
+    slot = 2 if isinstance(node, CommentedMap) else 0
+    if not slots or len(slots) <= slot or slots[slot] is None:
+        return None
+    return _split(slots[slot])
+
+
+def _split(token: CommentToken) -> CommentToken | None:
+    """Leave in a comment what is on its first line; return the lines after it."""
     head, newline, rest = str(token.value).partition("\n")
     if not rest:
         return None
@@ -448,13 +484,19 @@ def _give_trailing_lines(node: Any, key: str | int, token: CommentToken | None) 
         return
     value = node[key]
     target = _last_comment_slot(value)
-    if target is not None:
-        slots, slot = target
-        slots[slot] = token
-        return
-    slot = 2 if isinstance(node, CommentedMap) else 0
-    slots = node.ca.items.setdefault(key, [None, None, None, None] if slot == 2 else [None, None])
+    if target is None:
+        slot = 2 if isinstance(node, CommentedMap) else 0
+        size = 4 if slot == 2 else 2
+        target = node.ca.items.setdefault(key, [None] * size), slot
+    slots, slot = target
+    own = slots[slot]
+    if own is not None:  # a comment on the line of the value: the lines go after it
+        token.value = str(own.value).rstrip("\n") + str(token.value)
     slots[slot] = token
+
+
+def _last_key(node: Any) -> str | int:
+    return next(reversed(node)) if isinstance(node, CommentedMap) else len(node) - 1
 
 
 def _block(node: Any) -> bool:
@@ -471,7 +513,7 @@ def _last_comment(node: Any) -> tuple[list[Any], int] | None:
     chain: list[tuple[Any, str | int]] = []
     current = node
     while _block(current):
-        key = next(reversed(current)) if isinstance(current, CommentedMap) else len(current) - 1
+        key = _last_key(current)
         chain.append((current, key))
         current = current[key]
     for container, key in reversed(chain):
@@ -486,7 +528,7 @@ def _last_comment_slot(node: Any) -> tuple[list[Any], int] | None:
     current = node
     target: tuple[list[Any], int] | None = None
     while _block(current):
-        key = next(reversed(current)) if isinstance(current, CommentedMap) else len(current) - 1
+        key = _last_key(current)
         slot = 2 if isinstance(current, CommentedMap) else 0
         size = 4 if slot == 2 else 2
         target = current.ca.items.setdefault(key, [None] * size), slot
