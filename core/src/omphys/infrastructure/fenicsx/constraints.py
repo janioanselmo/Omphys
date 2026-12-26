@@ -48,14 +48,16 @@ care there:
   prescribed on a target that contradict the constraint are reported in
   :attr:`PeriodicSpace.notes`.
 
-Scalar and vector fields of a single physics, stationary, transient and in
-eigenvalue steps (:mod:`.eigen` assembles its two matrices with the constraint); the
+Scalar and vector fields, stationary, transient and in eigenvalue steps
+(:mod:`.eigen` assembles its two matrices with the constraint), of a physics on
+its own or of a member of a segregated coupled group (:mod:`.coupled`); the
 other solve paths refuse a constrained physics with :func:`refuse_constraints`.
 """
 
 from __future__ import annotations
 
 import importlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -141,6 +143,8 @@ class PeriodicSpace:
     """The finalised ``dolfinx_mpc.MultiPointConstraint``."""
     original: Any
     """The formulation's own function space."""
+    where: str = ""
+    """The constraints and the physics, for messages."""
     entry: dict[str, Any] = field(default_factory=dict)
     """Manifest entry: constraints, slave degrees of freedom, masters, largest gap."""
     notes: list[str] = field(default_factory=list)
@@ -220,6 +224,8 @@ def periodic_space(
     names = ", ".join(str(c.name) for c in constrained)
     where = f"periodic constraint {names} on physics {label}"
     space = forms.space
+    for form in (forms.a, forms.L):
+        _refuse_interior_facets(form, where)
     if forms.primary is not None:
         msg = f"{where}: a mixed formulation is not supported yet (ADR 0052, decision 5)"
         raise SimulationError(msg)
@@ -294,7 +300,25 @@ def periodic_space(
     offset = None
     if known is not None and not homogeneous:
         offset = _Offset.of(mpc.function_space, space, known, forms.bcs)
-    return PeriodicSpace(mpc, space, entry, notes, offset)
+    return PeriodicSpace(mpc, space, where, entry, notes, offset)
+
+
+def _refuse_interior_facets(form: Any, where: str) -> None:
+    """Refuse a form with integrals over interior facets, which ``dolfinx_mpc`` does not assemble.
+
+    Its error would come from inside a PETSc callback and say nothing of the model.
+
+    Raises
+    ------
+    SimulationError
+        If the UFL ``form`` has one (a source, a condition or a coupling term on an interface).
+    """
+    if any(i.integral_type().startswith("interior_facet") for i in form.integrals()):
+        msg = (
+            f"{where}: a source, a condition or a coupling term on an interface is not supported "
+            "yet: dolfinx_mpc does not assemble integrals over interior facets (ADR 0052)"
+        )
+        raise SimulationError(msg)
 
 
 def constrained_linear_problem(
@@ -330,8 +354,12 @@ def constrained_nonlinear_problem(
     bcs: list[Any],
     options: dict[str, Any],
     prefix: str,
+    entity_maps: Sequence[Any] = (),
 ) -> Any:
     """Return a ``dolfinx_mpc.NonlinearProblem`` (SNES) for ``F(u; v) = 0``.
+
+    ``entity_maps`` relate the meshes of a residual that reads fields of
+    physics solved on others (ADR 0025).
 
     ``u`` lives on ``periodic.space``; the residual's test function, and
     the Jacobian's trial function, on the formulation's space.
@@ -344,6 +372,7 @@ def constrained_nonlinear_problem(
     """
     import ufl
 
+    _refuse_interior_facets(residual, periodic.where)
     dolfinx_mpc = importlib.import_module("dolfinx_mpc")
     [test] = residual.arguments()
     if periodic.offset is not None:
@@ -357,6 +386,7 @@ def constrained_nonlinear_problem(
         J=jacobian,
         petsc_options=options,
         petsc_options_prefix=prefix,
+        entity_maps=list(entity_maps) or None,
     )
 
 

@@ -42,6 +42,7 @@ from omphys.domain.materials import (
 )
 from omphys.domain.physics import (
     RESERVED_FIELD_NAMES,
+    BoundaryCondition,
     BoundaryConditionKind,
     Event,
     FieldRank,
@@ -1847,19 +1848,22 @@ class SimulationModel:
         """Check the periodic constraints against the geometry and the physics (ADR 0052).
 
         Each constraint names outer boundaries of the geometry; a boundary is
-        the target of at most one constraint; the map has the dimension of the
+        the target of at most one constraint in each physics (a potential may be
+        antiperiodic where the temperature is periodic); the map has the dimension of the
         space (no constraint in ``1d`` other than a translation, only a
         translation along ``z`` in ``2d_axisymmetric``); each listed physics
         exists. For every physics the constraint applies to: no boundary
         condition on a source or target boundary, and, if a stationary step
         solves it, at least one Dirichlet or Robin condition elsewhere (a field
         with only natural conditions and periodic sides is known up to a
-        constant), unless an antiperiodic constraint already rules that out.
+        constant), unless an antiperiodic constraint already rules that out. No
+        constraint on a physics of a coupled group solved monolithic, on one with
+        several fields or on one whose field a condition breaks.
         """
         problems: list[Located] = []
         space = self.geometry.space
         labels = {setup.label for setup in self.physics}
-        targets: dict[Identifier, Identifier] = {}
+        targets: dict[Identifier, list[PeriodicConstraint]] = {}
         for twice in _repeated(c.name for c in self.constraints):
             problems.append((f"constraint {twice} is declared more than once", ("constraints",)))
         for constraint in self.constraints:
@@ -1884,15 +1888,23 @@ class SimulationModel:
                             )
                         )
             for name in constraint.target:
-                if name in targets:
+                others = targets.setdefault(name, [])
+                clashing = [
+                    other.name
+                    for other in others
+                    if not (constraint.physics and other.physics)
+                    or set(constraint.physics) & set(other.physics)
+                ]
+                if clashing:
                     problems.append(
                         (
                             f"{where}: boundary {name} is already the target of constraint "
-                            f"{targets[name]}; a boundary follows at most one source",
+                            f"{clashing[0]}; a boundary follows at most one source in each "
+                            "physics",
                             (*path, "target"),
                         )
                     )
-                targets.setdefault(name, constraint.name)
+                others.append(constraint)
             problems.extend((m, path) for m in _transform_problems(where, constraint, space))
             for label in constraint.physics:
                 if label not in labels:
@@ -1906,6 +1918,33 @@ class SimulationModel:
                 if constraint.applies_to(setup.label):
                     problems.extend(self._constrained_setup(constraint, setup))
         problems.extend(self._check_constrained_definiteness())
+        problems.extend(self._check_constrained_groups())
+        return problems
+
+    def _check_constrained_groups(self) -> list[Located]:
+        """Refuse a constrained physics in a coupled group solved monolithic (ADR 0052)."""
+        problems: list[Located] = []
+        for study in self.studies:
+            for number, step in enumerate(study.steps, start=1):
+                plan = self.solve_plan(study, step)
+                if isinstance(step, EigenStep) or (
+                    plan.strategy is not CouplingStrategy.MONOLITHIC
+                ):
+                    continue
+                for group in plan.coupled:
+                    problems.extend(
+                        (
+                            f"study {study.name}, step {number}: physics {label}, with the "
+                            f"periodic constraint(s) "
+                            f"{_listing(c.name for c in self.constraints_of(label))}, is in the "
+                            f"coupled group {' + '.join(map(str, group))}, solved monolithic, "
+                            "which does not take constraints yet (ADR 0052); use "
+                            "coupling_strategy: segregated",
+                            ("studies", str(study.name), "steps", number - 1),
+                        )
+                        for label in group
+                        if self.constraints_of(label)
+                    )
         return problems
 
     def _constrained_setup(
@@ -1915,6 +1954,34 @@ class SimulationModel:
         problems: list[Located] = []
         where = f"constraint {constraint.name}"
         sides = set(constraint.boundaries)
+        kinds = _condition_kinds(setup)
+        natural = {BoundaryConditionKind.NEUMANN, BoundaryConditionKind.ROBIN}
+        inside = any(
+            _condition_kinds(setup, condition) & natural
+            and self.geometry.has_boundary(name)
+            and self.geometry.boundary(name).is_interface
+            and self.face_role(setup, name) is FaceRole.INTERNAL
+            for condition in setup.boundary_conditions
+            for name in condition.boundaries
+        )
+        unsupported = [
+            reason
+            for present, reason in (
+                (setup.several_fields, "solves several fields"),
+                (any(kind.breaks_field for kind in kinds), "has a contact condition"),
+                (inside, "has a source or a flux on an interface inside it"),
+            )
+            if present
+        ]
+        problems.extend(
+            (
+                f"{where}: physics {setup.label} {reason}, which a periodic constraint does not "
+                "support yet (ADR 0052); if the constraint is meant for other physics, list "
+                "them in its physics:",
+                ("constraints", str(constraint.name)),
+            )
+            for reason in unsupported
+        )
         for index, condition in enumerate(setup.boundary_conditions):
             for name in condition.boundaries:
                 if name in sides:
@@ -1929,11 +1996,12 @@ class SimulationModel:
         return problems
 
     def _check_constrained_definiteness(self) -> list[Located]:
-        """Refuse a constrained physics solved stationary with only natural conditions."""
+        """Refuse a constrained physics solved without storage with only natural conditions.
+
+        In a stationary step, and in a transient one if the physics is quasi-static.
+        """
         problems: list[Located] = []
-        stationary = [
-            step for study in self.studies for step in study.steps if isinstance(step, Stationary)
-        ]
+        steps = [step for study in self.studies for step in study.steps]
         for setup in self.physics:
             constrained = self.constraints_of(setup.label)
             if not constrained:
@@ -1941,21 +2009,23 @@ class SimulationModel:
             vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
             if any(c.fixes_constants(vector=vector) for c in constrained):
                 continue
-            if not any(not step.physics or setup.label in step.physics for step in stationary):
+            solving = [s for s in steps if not s.physics or setup.label in s.physics]
+            if any(isinstance(step, Stationary) for step in solving):
+                how = "stationary"
+            elif setup.quasi_static and any(isinstance(step, Transient) for step in solving):
+                how = "quasi-static"
+            else:
                 continue
-            kinds = set()
-            for condition in setup.boundary_conditions:
-                try:
-                    kinds.add(setup.interface.boundary_condition_type(condition.type).kind)
-                except DomainError:
-                    continue  # reported by the setup itself
-            if kinds & {BoundaryConditionKind.DIRICHLET, BoundaryConditionKind.ROBIN}:
+            if _condition_kinds(setup) & {
+                BoundaryConditionKind.DIRICHLET,
+                BoundaryConditionKind.ROBIN,
+            }:
                 continue
             names = _listing(c.name for c in constrained)
             problems.append(
                 (
                     f"physics {setup.label}: with the periodic constraint(s) {names} and no "
-                    "Dirichlet or Robin condition, a stationary solve fixes the field only up "
+                    f"Dirichlet or Robin condition, a {how} solve fixes the field only up "
                     "to a constant; prescribe the field on a boundary (or at a point) outside "
                     "the periodic sides",
                     ("physics", str(setup.label), "boundary_conditions"),
@@ -2248,6 +2318,19 @@ def _property_path(label: Identifier | None, name: Identifier | str) -> ProblemP
     property); the line then falls back to the assignment.
     """
     return ("materials", str(label), "properties", str(name)) if label else ()
+
+
+def _condition_kinds(
+    setup: PhysicsSetup, *conditions: BoundaryCondition
+) -> set[BoundaryConditionKind]:
+    """Kinds of some conditions of a physics (default: all); unknown types are left out."""
+    kinds = set()
+    for condition in conditions or setup.boundary_conditions:
+        try:
+            kinds.add(setup.interface.boundary_condition_type(condition.type).kind)
+        except DomainError:
+            continue  # reported by the setup itself
+    return kinds
 
 
 def _transform_problems(where: str, constraint: PeriodicConstraint, space: Space) -> list[str]:

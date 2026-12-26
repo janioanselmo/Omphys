@@ -477,7 +477,6 @@ class FenicsxSolverBackend:
                         raise SimulationError(msg)
                     if coupled:
                         _refuse_mixed(model, labels, "coupled to other physics")
-                        refuse_constraints(model, labels, "a coupled solve")
                         with single_threaded():
                             result = solve_cluster(
                                 model,
@@ -537,6 +536,10 @@ class FenicsxSolverBackend:
                                 )
                         couplings.append(
                             {"study": str(study.name), "step": number, **result.report}
+                        )
+                        periodic.extend(
+                            {"study": str(study.name), "step": number, **entry}
+                            for entry in result.constraints
                         )
                         notes.extend(note for note in result.notes if note not in notes)
                         for label, report in result.matrices:

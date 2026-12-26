@@ -736,13 +736,16 @@ constraints:
   the out-of-plane axis). A 1D model takes only a translation; a
   `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).
 - `source` and `target` are outer boundaries, not interfaces; a boundary is in
-  at most one side of a constraint and the target of at most one constraint. A
-  cell periodic in x and y has two constraints.
+  at most one side of a constraint and the target of at most one constraint in each
+  physics. A cell periodic in x and y has two constraints. Two physics may have
+  different ones on the same sides (with `physics:`): a potential `antiperiodic`
+  where the temperature is periodic.
 - A physics the constraint applies to takes no boundary condition on a source or
   target boundary: the constraint already sets the field there. Fixed values on
   other boundaries that touch the periodic sides (the corners of a strip) win
   over the constraint.
-- A physics solved by a stationary step needs at least one `dirichlet`-type or
+- A physics solved by a stationary step, or a quasi-static one in a transient step, needs
+  at least one `dirichlet`-type or
   `robin`-type condition (a fixed value, convection) outside the periodic sides:
   with only natural conditions its field would be known up to a constant.
   An `antiperiodic` constraint already excludes a constant, so it needs none
@@ -779,7 +782,8 @@ target values are set back from the source after every linear solve and every
 Newton iterate, and the field written, probed and read by other physics is an
 ordinary field of the physics' space. The formulations do not change.
 
-- **Available now:** stationary and transient steps of a single physics,
+- **Available now:** stationary and transient steps of a physics on its own
+  or of a member of a coupled group solved `segregated` (below),
   linear or nonlinear (Newton's method, with its pseudo-transient
   continuation): the θ schemes (backward Euler, Crank-Nicolson, adaptive
   steps, quasi-static physics) and generalized-alpha (elastodynamics, linear
@@ -791,6 +795,14 @@ ordinary field of the physics' space. The formulations do not change.
   `eigenvalue` and `buckling`), whose modes are those that satisfy the constraint: a
   cell or a sector does not give the modes of the whole body that vary from one
   cell to the next in another way; serial and MPI.
+- **Coupled physics** ([`coupling_strategy: segregated`](#couplings-between-physics)
+  and one-way chains, stationary and transient, fixed or adaptive steps, with inertia,
+  on part of the regions): each member takes the constraints that apply to it, all of
+  them or only some. The others read its complete field, and the convergence test, the
+  relaxation and both accelerations work on it too, target values included. A member with
+  a constraint assembles its matrix again at each solve (the others keep it when nothing in
+  it changed). A `monolithic` group with a constrained member is refused by
+  `omphys validate`.
 - **`antiperiodic: true` with `prestress: previous` or `buckling`** is refused: the
   stress of the previous step changes sign from one side to the other, so the
   prestressed body does not repeat itself; model the whole period.
@@ -811,10 +823,16 @@ ordinary field of the physics' space. The formulations do not change.
   balance the flux through the two sides facet by facet. Where a flux crosses
   them this adds an error of a lower order than quadratic elements have (measured
   on a sector: L² rate about 1.5 instead of 3, H¹ about 0.9 instead of 2; linear
-  elements keep theirs). Mesh the two sides alike when that matters.
-- **Refused with a message, for now:** coupled physics,
-  mixed formulations, physics with non-local terms, fields broken on contact
-  interfaces.
+  elements keep theirs). Mesh the two sides alike when that matters. There, the
+  consistent flow through a fixed boundary also leaves out the share of the target nodes
+  that follow its corner: measured on an electrode, 1.8 % of the current with 12 cm cells,
+  halved with the cell size.
+- **Refused with a message, for now:** coupled groups solved `monolithic`,
+  mixed formulations, physics of several fields, physics with non-local terms, fields
+  broken on contact interfaces, and sources, fluxes or coupling terms on an interface inside
+  the constrained physics (the heat of an electrical contact, for one): `dolfinx_mpc` does
+  not assemble them. The other members of a segregated group may have contacts and
+  sources on interfaces.
 - Meshes read from a file are used as given: when the two sides do not match,
   each target node follows an interpolation of the source field (several
   masters, with their weights). Before solving, the backend checks that the map
@@ -844,7 +862,13 @@ transient MMS are 2.18 (P1) and 3.13 (P2); a decaying mode of a periodic strip
 matches its closed form to 1.5e-3 K. Vector (linear elasticity, plane strain,
 periodic in x): L² rates 2.13 (P1) and 3.19 (P2), H¹ 1.09 and 2.08, both sides
 equal to round-off; generalized-alpha time rate 1.99; a neo-Hookean strip with
-`spectral_radius: 1` keeps `kinetic + strain` to 5e-13.
+`spectral_radius: 1` keeps `kinetic + strain` to 5e-13. Coupled (Joule heating with
+σ(T), both fields periodic and with a flux through the sides): L² rates 2.17 (P1) and
+3.13 (P2), H¹ 1.08 and 2.05, the same with the constraint on only one of the two; on sides
+that do not match, P1 gives 2.10 and 1.05; time rates 0.97 and 2.08. A 60° sector with an
+antiperiodic potential and a periodic temperature gives the solution of the full circle to
+5e-15 V and 2e-12 K; a heated solid with inertia in a 120° sector, to 1e-14 of its
+displacement.
 
 ## Time stepping
 
