@@ -52,6 +52,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys-runner`: `RunProgress` sums up the progress events for a status line and a bar (moved from `omphys-gui`) (#465).
 - `omphys-gui` is classified as beta; it was alpha.
 - A solid of a FreeCAD document inside a container that FreeCAD could not compute is refused (#467).
+- `omphys validate` refuses, each at its line, what only the run refused: a physics with several fields (`laminar_flow`) in an eigenvalue step, with events, state variables, a linear solver that is not direct, a scheme it does not take or a co-simulation; and physics on two different parts of the regions that read each other's fields (#475).
 
 ### Fixed
 
