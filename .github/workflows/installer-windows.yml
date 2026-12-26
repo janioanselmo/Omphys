@@ -123,10 +123,6 @@ jobs:
           | Installed size | $([int]($size / 1e6)) MB, $($files.Count) files |
           | Longest path inside the folder | $longest characters |
           "@ | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
-          'Largest parts, MB:'
-          $files | Group-Object { ($_.FullName.Substring($prefix.Length + 1) -split '\\' | Select-Object -SkipLast 1 -First 3) -join '\' } |
-            ForEach-Object { [pscustomobject]@{ MB = [int](($_.Group | Measure-Object Length -Sum).Sum / 1e6); Part = $_.Name } } |
-            Sort-Object MB -Descending | Select-Object -First 15 | Format-Table | Out-String
       - name: Packages, commands and licences
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
