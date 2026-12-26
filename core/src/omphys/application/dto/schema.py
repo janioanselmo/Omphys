@@ -27,7 +27,7 @@ from pydantic import (
     WithJsonSchema,
     model_validator,
 )
-from pydantic.json_schema import JsonSchemaValue
+from pydantic.json_schema import JsonSchemaValue, SkipJsonSchema
 from pydantic_core import CoreSchema
 
 QuantityText = Annotated[str | int | float, Field(union_mode="left_to_right")]
@@ -196,8 +196,20 @@ class OrientationDoc(_Strict):
         return self
 
 
+LAW_KEYS = "law_keys"
+
+
+def _law_keys(schema: dict[str, Any]) -> None:
+    """Let a block with a ``model`` have the keys of its law (ADR 0068), and no other block."""
+    known = sorted(schema["properties"])
+    schema["additionalProperties"] = {"type": ["string", "number"]}
+    schema["if"] = {"required": ["model"]}
+    schema["then"] = {}
+    schema["else"] = {"propertyNames": {"enum": known}}
+
+
 class PropertyDoc(_Strict):
-    """A material property: a ``value``, a ``table``, an ``expression``, or a tensor.
+    """A material property: a ``value``, a ``table``, an ``expression``, a ``model`` or a tensor.
 
     A table has the variable's points and the ``value`` list, e.g.
     ``{temperature: ["300 K", "400 K"], value: ["401 W/(m*K)", "393 W/(m*K)"]}``.
@@ -205,6 +217,9 @@ class PropertyDoc(_Strict):
     ``"0.5[S/m] + N*2e-9[S*m]"``; it may read coordinates, ``t``, parameters,
     global and state variables and the fields of every physics with their
     gradients, and must have the property's dimension.
+
+    A ``model`` (ADR 0068) is a law by name that an installed module publishes, with the
+    law's own keys beside it (``initial: 0.1 S/m``); it stands for an expression.
 
     An anisotropic property (ADR 0048), where the physics allows it, is a
     ``tensor`` (a symmetric square matrix of constants in the model's
@@ -214,9 +229,14 @@ class PropertyDoc(_Strict):
     principal properties).
     """
 
+    model_config = ConfigDict(extra="forbid", frozen=True, json_schema_extra=_law_keys)
+
     value: QuantityText | None = None
     table: dict[str, list[QuantityText]] | None = None
     expression: str | None = None
+    model: str | None = None
+    law_keys: SkipJsonSchema[dict[str, QuantityText] | None] = None
+    """What the block gives besides the keys of this class, with a ``model``."""
     tensor: list[list[QuantityText]] | None = None
     principal: list[PrincipalValueDoc | QuantityText] | None = None
     orientation: OrientationDoc | None = None
@@ -225,12 +245,30 @@ class PropertyDoc(_Strict):
     valid_for: dict[str, tuple[QuantityText, QuantityText]] = Field(default_factory=dict)
     reference: str | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _gather_law(cls, data: Any) -> Any:
+        """Put the keys of the law of a ``model`` together, for the module to check."""
+        if not isinstance(data, dict) or not isinstance(data.get("model"), str):
+            return data
+        own = {k: v for k, v in data.items() if k in cls.model_fields and k != LAW_KEYS}
+        return {**own, LAW_KEYS: {k: v for k, v in data.items() if k not in own}}
+
     @model_validator(mode="after")
     def _value_or_table(self) -> PropertyDoc:
-        forms = (self.value, self.table, self.expression, self.tensor, self.principal)
-        if sum(x is not None for x in forms) != 1:
+        forms = (
+            self.value,
+            self.table,
+            self.expression,
+            self.model,
+            self.tensor,
+            self.principal,
+        )
+        if sum(x is not None for x in forms) != 1 or (
+            self.law_keys is not None and self.model is None
+        ):
             msg = (
-                "give exactly one of 'value', 'table' or 'expression' (or, for an "
+                "give exactly one of 'value', 'table', 'expression' or 'model' (or, for an "
                 "anisotropic property, 'tensor' or 'principal')"
             )
             raise ValueError(msg)

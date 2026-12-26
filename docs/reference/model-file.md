@@ -1562,6 +1562,39 @@ materials:
   conductivity of streamline stabilisation when it reads the temperature, `t`
   or a variable.
 
+### A law by name: `model`
+
+A module may publish laws for a property (ADR 0068). The property names the law and gives its
+values, and it becomes an expression as above before anything is checked:
+
+```yaml
+electrical_conductivity:
+  model: electroporation_sigmoid     # from omphys-bio
+  initial: 0.1 S/m                   # intact tissue
+  permeabilized: 0.4 S/m             # all of it electroporated
+  center: 600 V/cm                   # field at half of the rise
+  width: 30 V/cm                     # of the transition
+  field: peak_field                  # default: norm(grad(electric_potential))
+```
+
+(The numbers only show the form; they are of no tissue.) Both laws of `omphys-bio` give
+`electrical_conductivity` as `initial + (permeabilized - initial)*s`:
+
+| `model` | `s` | Its own values |
+| --- | --- | --- |
+| `electroporation_sigmoid` | `1/(1 + exp(-(field - center)/width))` | `center`, `width` |
+| `electroporation_linear` | 0 below `reversible`, 1 above `irreversible`, linear between | `reversible`, `irreversible` |
+
+- `field` is an expression; for tissue that stays permeabilized, give the name of a state
+  variable with `maximum` ([state variables](#state-variables-odes-per-point)).
+- `temperature_coefficient` and `reference_temperature`, given together, multiply the
+  conductivity by `1 + temperature_coefficient*(temperature - reference_temperature)`;
+  `temperature` (default: the field of that name) may be another expression.
+- The literature often writes the sigmoid as `1/(1 + D*exp(-(E - A)/B))`: the same curve with
+  `center = A + B*ln(D)` and `width = B`.
+- `manifest.json` records the law, the values given and the expression under
+  `property_models`. A material library file takes no `model` yet.
+
 ## Anisotropic material properties
 
 Where the physics allows it, a property may be a symmetric tensor (ADR 0048,

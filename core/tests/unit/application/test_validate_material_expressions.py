@@ -63,7 +63,7 @@ def test_a_field_no_physics_solves_is_reported() -> None:
 
 def test_value_table_and_expression_are_exclusive() -> None:
     report = run(with_conductivity("400[W/(m*K)]", value="400 W/(m*K)"))
-    assert "give exactly one of 'value', 'table' or 'expression'" in messages(report)
+    assert "give exactly one of 'value', 'table', 'expression' or 'model'" in messages(report)
 
 
 def test_state_and_global_variables_may_be_read() -> None:

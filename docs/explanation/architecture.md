@@ -107,7 +107,7 @@ medido", no fim dos requisitos não funcionais.
 | RF-29 | Interfaces | API Python pública e estável | M | 1 | Done | `omphys.interfaces.api`, compatível para trás desde a 1.0.0 (#277, `README.md`); `core/tests/unit/interfaces/test_validate_text.py`, `test_preview.py`; `docs/reference/index.md` (autodoc da API), `docs/how-to/run-the-engine-from-python.md` |
 | RF-30 | Interfaces | Interface gráfica sobre a mesma API | C | 5 | Partial | `gui/` (ADR 0036), prévia: M0 a M2 (#305, #345, #352, #357, #362, #374); `gui/tests/`, jobs *GUI* no CI; `docs/how-to/use-the-gui.md`. **Falta:** primeira versão publicada e os marcos seguintes da ADR 0036 |
 | RF-31 | Geometria | Preservar nomes de sólidos e faces do CAD como regiões e contornos, com relatório do mapeamento | M | 2 | Done | PR #11, ADR 0014; `core/tests/unit/infrastructure/test_gmsh_cad.py`, `modules/heat/tests/integration/test_heat_cad.py`; `docs/reference/model-file.md` (CAD file) |
-| RF-32 | Geometria | Adaptador FreeCAD opcional: ler `.FCStd` com rótulos e grupos | S | 2 | Partial | Dentro do FreeCAD, o complemento traduz a análise com rótulos e grupos (#57, #66, #163; ADR 0021; `integrations/freecad_workbench/tests/test_translator.py`). **Falta:** ler `.FCStd` pelo `omphys run` (`core/src/omphys/infrastructure/freecad/` só tem a docstring; prioridade baixa, ADR 0021 item 9) |
+| RF-32 | Geometria | Adaptador FreeCAD opcional: ler `.FCStd` com rótulos e grupos | S | 2 | Done | `geometry.source.freecad` lê o documento sem o FreeCAD: rótulos, grupos e `SubShapeBinder`, em 3D, com arquivos do FreeCAD 1.1.4 (#457; ADR 0067); `core/tests/integration/test_freecad_documents.py`, `modules/heat/tests/integration/test_heat_freecad_document.py`; `docs/how-to/use-a-freecad-document.md`. Dentro do FreeCAD, o complemento traduz a análise (#57, #66, #163; ADR 0021) |
 | RF-33 | Geometria | Parâmetros da planilha do FreeCAD como parâmetros de varredura | C | 3 | Missing | Nenhum código lê a planilha (Spreadsheet) |
 | RF-34 | Interfaces | Workbench do FreeCAD: selecionar faces, atribuir materiais e condições, exportar YAML e rodar | S | 4 | Done | Como solver do FEM (ADR 0021, opção C; ADR 0039): #57, #66, #163, #183; `integrations/freecad_workbench/tests/test_analytic_cases.py`, `freecad_smoke.py` no workflow `FreeCAD`; `docs/how-to/use-omphys-in-freecad.md` |
 
@@ -128,7 +128,7 @@ medido", no fim dos requisitos não funcionais.
 | RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07 em 26/12/2026)
+### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07 e RF-32 em 26/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
@@ -136,11 +136,11 @@ e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 | Grupo | Itens | Done | Partial | Missing | Atendido, só Done | Atendido, Partial = ½ |
 | --- | --- | --- | --- | --- | --- | --- |
 | RF, prioridade M | 24 | 22 | 2 | 0 | 91,7 % | 95,8 % |
-| RF, prioridade S | 7 | 6 | 1 | 0 | 85,7 % | 92,9 % |
+| RF, prioridade S | 7 | 7 | 0 | 0 | 100,0 % | 100,0 % |
 | RF, prioridade C | 3 | 0 | 2 | 1 | 0,0 % | 33,3 % |
-| RF, total | 34 | 28 | 5 | 1 | 82,4 % | 89,7 % |
+| RF, total | 34 | 29 | 4 | 1 | 85,3 % | 91,2 % |
 | RNF | 12 | 11 | 1 | 0 | 91,7 % | 95,8 % |
-| Todos | 46 | 39 | 6 | 1 | 84,8 % | 91,3 % |
+| Todos | 46 | 40 | 5 | 1 | 87,0 % | 92,4 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,

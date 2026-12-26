@@ -152,9 +152,15 @@ the example gives its values as assumptions.
 
 ## Not confirmed
 
-- That Newton's method converges with the kink of `max` in the steep cases; the first pull request measures it.
-- Values of σ(\|E\|) for liver, muscle or potato: we found articles that have them, but could not
-  open their text yet.
+- Which of the two constants of the literature's sigmoid is 8 and which is 10: two of the articles read
+  disagree, and we could not open the one they cite (Sel et al., 2005).
+
+Confirmed since (2026-12-26):
+
+- `maximum` is solved without lag and with the order of the time scheme (pull request 456).
+- The laws, with Newton's method: orders 2.06 and 3.11 for degrees 1 and 2 with the sigmoid; between coaxial
+  electrodes, the current of the exact solution within 1e-5 with both laws; with the highest field in a slab,
+  within 1e-10 (`modules/bio/tests/integration/test_electroporation_laws.py`).
 
 ## Sources read
 

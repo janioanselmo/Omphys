@@ -207,6 +207,22 @@ class TabulatedModel:
 
 
 @dataclass(frozen=True, slots=True)
+class LawUse:
+    """Where an expression comes from: the law and what it was given, for the manifest.
+
+    Parameters
+    ----------
+    law : Identifier
+        Name of the law.
+    given : tuple of (str, str)
+        Every parameter and input the model gave, as text, by name.
+    """
+
+    law: Identifier
+    given: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ExpressionModel:
     """A property given as an expression (ADR 0045).
 
@@ -222,6 +238,8 @@ class ExpressionModel:
     expression : Expression
         The value; a table (``Expression.tabulated``) is refused: a property
         tabulated in one variable is a :class:`TabulatedModel`.
+    law : LawUse or None, optional
+        The law the expression came from (``model:``, ADR 0068), for the run manifest.
 
     Raises
     ------
@@ -230,6 +248,7 @@ class ExpressionModel:
     """
 
     expression: Expression
+    law: LawUse | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

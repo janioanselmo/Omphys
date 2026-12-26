@@ -81,6 +81,7 @@ from omphys.domain.physics.parameters import (
     check_parameters,
     dependence_listing,
 )
+from omphys.domain.physics.property_law import LawInput, PropertyLaw
 from omphys.domain.physics.state import (
     DEFAULT_COUPLING_TOLERANCE,
     SourceState,
@@ -127,6 +128,7 @@ __all__ = [
     "GlobalVariable",
     "InitialCondition",
     "InitialTarget",
+    "LawInput",
     "ParameterInput",
     "ParameterKind",
     "ParameterSpec",
@@ -138,6 +140,7 @@ __all__ = [
     "PhysicsSetup",
     "PlacedSpecification",
     "Placement",
+    "PropertyLaw",
     "RayleighDamping",
     "RecordedSpecification",
     "Rotation",
