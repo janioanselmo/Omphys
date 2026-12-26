@@ -35,6 +35,8 @@ All notable changes to this project are documented here. The format follows
 - Electroporation of tissue: example `examples/bio/electroporation_needles` (two needles in banana, against measured currents), guide [Model the electroporation of a tissue](docs/how-to/model-electroporation.md) and theory page (ADR 0068, #461).
 - GUI: *Save video...* writes the animation of a field, or one oscillation of a mode, as a GIF, numbered PNG pictures or an MP4 (with `ffmpeg` installed apart), with one colour range over all the steps, a progress bar and a cancel that leaves no file (#465).
 - FreeCAD add-on: the solve shows its phase, how far it has gone and the time, in the task panel and in FreeCAD's status bar; an engine without `--progress` still runs (#465).
+- `geometry.source.cells`: values for the aliased cells of the Spreadsheets of a FreeCAD document, so that `parameters`, `--set`, sweeps and sensitivity studies change the part (RF-33, ADR 0067). FreeCAD runs as a separate program, on a temporary copy, only when a value is not the one in the file; what it fails in silence is an error. `omphys validate` says when it is needed. `OMPHYS_FREECADCMD` and `OMPHYS_FREECAD_TIMEOUT` set the program and its time limit (#467).
+- `omphys-battery`: the comparison of the LG M50 discharges says why the model is too warm at the end, from a second measured discharge (Zeng et al., CC BY 4.0), with a script that repeats the balance of heat (#470).
 
 ### Changed
 
@@ -46,6 +48,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` checks the shapes of `geometry.source` without Gmsh: sizes, outlines and the names of shapes and sides, each at its line; before, only the preview and the run did (#468).
 - `omphys-runner`: `RunProgress` sums up the progress events for a status line and a bar (moved from `omphys-gui`) (#465).
 - `omphys-gui` is classified as beta; it was alpha.
+- A solid of a FreeCAD document inside a container that FreeCAD could not compute is refused (#467).
 
 ### Fixed
 
