@@ -154,7 +154,7 @@ def test_mms_with_the_sigmoid(
     assert rate == pytest.approx(expected, abs=0.25), (rate, errors, unknowns)
 
 
-INNER, OUTER, HEIGHT = 1e-3, 5e-3, 1e-3  # m
+INNER, OUTER, HEIGHT = 1e-3, 6e-3, 1e-3  # m
 
 COAXIAL = """\
 schema_version: 1
@@ -166,7 +166,7 @@ geometry:
   source:
     primitive: rectangle
     origin: [1 mm, 0 m]
-    size: [4 mm, 1 mm]
+    size: [5 mm, 1 mm]
     sides: {{inner: xmin, outer: xmax}}
 mesh: {{max_size: 0.1 mm}}
 {material}physics:
