@@ -30,9 +30,10 @@ python -m omphys_chemistry mechanism.yaml --species E --species P=c_product --he
 ```
 
 `--species NAME=FIELD` names the field of a concentration (`c_` and the name in lower case by
-default); `--temperature "350 K"` replaces the field `temperature` by a constant; both are for the fragment.
-`--phase` picks a phase of the file. What is written says where it came from: the reactions, the
-file's SHA-256 and Cantera's version. It leaves to you the diffusivities, boundary conditions and initial values.
+default); `--temperature "350 K"` replaces the field `temperature` by a constant; both are for the
+fragment. `--phase` picks a phase of the file. What is written says where it came from: the
+reactions, the file's SHA-256 and Cantera's version. It leaves to you the diffusivities, boundary
+conditions and initial values.
 
 Step by step: [Use a reaction mechanism](../../docs/how-to/use-a-reaction-mechanism.md). Equations,
 verification and cost: [Reaction kinetics](../../docs/theory/reaction-kinetics.md). A whole model:

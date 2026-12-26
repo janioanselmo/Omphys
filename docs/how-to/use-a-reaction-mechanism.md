@@ -13,12 +13,13 @@ reactions from a mechanism file in the format of
 | Changing a rate by hand | in one place | in every equation that has it |
 
 The solution is the same. Prefer the coupling; use the fragment to add something of yours to the
-expressions, or for a model that must run without the module. The reasons are in [ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md), the equations in
+expressions, or for a model that must run without the module. The reasons are in
+[ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md), the equations in
 [Reaction kinetics](../theory/reaction-kinetics.md), and the whole model of this page, in both ways, is
 `examples/multiphysics/exothermic_slab`.
 
-Only the command that reads the mechanism needs Cantera; reading and running the model does not. The module is not on PyPI
-yet, so install it from the repository:
+Only the command that reads the mechanism needs Cantera; reading and running the model does not.
+The module is not on PyPI yet, so install it from the repository:
 
 ```bash
 pip install -e "./modules/chemistry[cantera]"
@@ -129,8 +130,9 @@ physics:
   cases verified. Without it the degree is estimated from the expression, and exponentials make it
   far higher than needed, above all in 2D and 3D.
 - **Where it reacts.** If not every region reacts, give the coupling, or the sources, its `regions`.
-- **Species that no reaction changes** (a catalyst, a collision partner) get no source in a fragment, but the
-  field must exist if a rate reads it: add a `species_transport` with only its initial value.
+- **Species that no reaction changes** (a catalyst, a collision partner) get no source in a
+  fragment, but the field must exist if a rate reads it: add a `species_transport` with only its
+  initial value.
 
 If the mechanism changes, write the reaction file again, or the fragment, of which you replace only
 the expressions. The header has the command and the hash of the file it came from.
@@ -165,8 +167,8 @@ concentrations that matter:
 ## Check before you trust it
 
 - **Does the mechanism hold here?** One fitted for gases at 1500 K runs in water at 300 K without a
-  word. The file and the fragment give the temperature range of the thermodynamic data, when the file has it;
-  that of the rate constants is in the publication.
+  word. The file and the fragment give the temperature range of the thermodynamic data, when the
+  file has it; that of the rate constants is in the publication.
 - **Is the system diluted?** The density and heat capacity are the material's, and each species has
   one diffusivity. This is right for species in a carrier or in a solid, and not for a flame.
 - **Are the elements conserved?** With `output.region_integrals`, add the concentrations weighted by

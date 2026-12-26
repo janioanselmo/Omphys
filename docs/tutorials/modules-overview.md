@@ -192,7 +192,8 @@ The same command can write the reactions as sources to paste into the model inst
 without this module.
 
 Example: `examples/multiphysics/exothermic_slab`. How-to:
-[Use a reaction mechanism](../how-to/use-a-reaction-mechanism.md). Reasons and limits: [ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md).
+[Use a reaction mechanism](../how-to/use-a-reaction-mechanism.md). Reasons and limits:
+[ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md).
 
 ## Battery cells (`omphys-battery`)
 
