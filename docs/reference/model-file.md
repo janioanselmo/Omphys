@@ -2277,7 +2277,8 @@ geometry:
   run lists them; any other card that is not read, such as `CHEXA`, `RBE2` or `INCLUDE`, is an
   error with its line.
 - Of an `.xdmf`, one mesh is read: a uniform grid of simplices with its numbers in HDF5 or as
-  text (XML). HDF5 needs h5py (`pip install h5py`), and the `.h5` file must stay in the folder
+  text (XML). HDF5 needs h5py, which is in `environment.yml` and in the installers
+  after 1.2.0 (`pip install h5py` elsewhere), and the `.h5` file must stay in the folder
   of the `.xdmf`, or below it. From dolfinx, write the mesh and both `MeshTags` to the same file
   (`write_mesh`, then `write_meshtags` twice). Time series and fields that are not integers
   on the cells are skipped, and the run lists them; so the field files that Omphys writes have
