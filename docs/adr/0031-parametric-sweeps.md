@@ -194,4 +194,13 @@ where one step gives it, the name stays as it was. A pattern without the step do
 the longer names (as it always was for probes) and the sweep says which it leaves out. Load
 factors, left out until now, are results too.
 
+Note (2026-12-26), files that the model names: section 4 compared only what is written in the
+model, so a point was skipped after its STEP file or a library material had changed under the
+same name. Now the content counts: the SHA-256 of the geometry files, which the manifests
+already had, of the data files of the couplings (ADR 0064) and of the properties of each
+library material (`model.library_sha256`, new). Files are compared by content and by the name
+in the model, not by folder, so results moved with the model still hold. A manifest without
+one of the hashes is not trusted: the point is solved again, and a warning and the `notes` of
+`sweep.json` say why.
+
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

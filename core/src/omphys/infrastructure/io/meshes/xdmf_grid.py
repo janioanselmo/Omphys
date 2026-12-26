@@ -229,6 +229,22 @@ def read_xdmf(path: Path, cell_data: str | None = None) -> ImportedMesh:
         file.close()
 
 
+def hdf5_files(path: Path) -> list[str]:
+    """Return the HDF5 files an XDMF file names, as it writes them, without opening them.
+
+    Raises
+    ------
+    MeshFileError
+        If the file cannot be read or is not XML.
+    """
+    names = []
+    for item in _parse(_File(path)).iter("DataItem"):
+        if _format(item) == "HDF":
+            name, _, _ = (item.text or "").strip().rpartition(":/")
+            names.append(name)
+    return list(dict.fromkeys(filter(None, names)))
+
+
 def _read(file: _File, cell_data: str | None) -> ImportedMesh:
     mesh = ImportedMesh("XDMF")
     grids = _grids(file, mesh)

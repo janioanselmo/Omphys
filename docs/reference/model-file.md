@@ -3094,11 +3094,13 @@ the name of a field the model solves.
 the API) gives a parameter another value of the same dimension; parameters built
 from it are computed again. `manifest.json` records every parameter used under
 `parameters` (`value` in SI, `unit`) and `model.source_sha256`, the SHA-256 of the
-model without its `sweep` block.
+model without its `sweep` block. `model.library_sha256` has, for each library material of
+the model, that of its properties.
 
 **Sweeps.** At most 10 000 points. `omphys sweep` validates every point, then solves
 each in `<output>/point_<i>/` and writes `sweep.csv` and `sweep.json`; points already
-solved for the same model and values are skipped (`--restart` solves them again);
+solved for the same model, values and content of the files the model names (geometry,
+library materials, data of the couplings) are skipped (`--restart` solves them again);
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,

@@ -37,6 +37,7 @@ from omphys.application.ports.simulation import (
     SolveResult,
 )
 from omphys.application.ports.sweep import TableWriter
+from omphys.application.use_cases.input_files import library_fingerprints
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.coupling import RecordedData
@@ -599,6 +600,7 @@ def _run_model(
         table = output_dir / EIGENVALUE_TABLE.format(name=model.name)
         table_writer.write(table, EIGENVALUE_COLUMNS, eigenvalue_rows(result.modes))
         files.append(str(table))
+    library = library_fingerprints(validation.document, materials)
     manifest: dict[str, Any] = {
         "omphys_version": core_version,
         **({"provenance": _provenance_entry(provenance, model)} if provenance else {}),
@@ -611,6 +613,7 @@ def _run_model(
                 if validation.parameters
                 else {}
             ),
+            **({"library_sha256": library} if library else {}),
             **_schema_versions(validation),
         },
         **(

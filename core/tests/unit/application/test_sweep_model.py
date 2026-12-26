@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -19,20 +21,20 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
-from omphys.application.ports.sweep import PointOutcome, PointTask
+from omphys.application.ports.sweep import GeometryInputs, PointOutcome, PointTask
+from omphys.application.use_cases.input_files import file_changes
 from omphys.application.use_cases.run_model import run_model
 from omphys.application.use_cases.sweep_model import (
     SUMMARY_CSV,
     SUMMARY_JSON,
     SerialPointRunner,
     SweepReport,
-    _same_point,
     scalar_results,
     sweep_model,
 )
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Quantity
-from omphys.domain.sweep import SweepPoint
+from omphys.infrastructure.io.geometry_files import HashedGeometryFiles
 from omphys.infrastructure.io.manifest import (
     CsvTableWriter,
     JsonManifestReader,
@@ -100,12 +102,22 @@ class LengthSolver:
         return SolveResult((), (field,), {}, probes=(probe,))
 
 
+EVENTS: list[tuple[str, Mapping[str, Any]]] = []
+"""Progress events of the last sweep."""
+
+
+class Recorder:
+    def emit(self, event: str, data: Mapping[str, Any]) -> None:
+        EVENTS.append((event, data))
+
+
 def _sweep(
     path: Path, out: Path, engine: LengthSolver, *, restart: bool = False
 ) -> tuple[SweepReport, list[PointOutcome]]:
     reader = YamlDocumentReader()
     catalog = EntryPointPhysicsCatalog()
-    materials = YamlMaterialLibrary({})
+    materials = YamlMaterialLibrary([path.parent / "materials"])
+    EVENTS.clear()
     seen: list[PointOutcome] = []
 
     def solve(task: PointTask) -> PointOutcome:
@@ -133,11 +145,13 @@ def _sweep(
         materials=materials,
         runner=SerialPointRunner(solve),
         manifests=JsonManifestReader(),
+        geometry_files=HashedGeometryFiles(),
         manifest_writer=JsonManifestWriter(),
         table_writer=CsvTableWriter(),
         core_version="0.0.0",
         restart=restart,
         on_point=seen.append,
+        progress=Recorder(),
     )
     return report, seen
 
@@ -205,15 +219,17 @@ def test_finished_points_are_skipped(model: Path, tmp_path: Path) -> None:
 
 
 def test_a_changed_data_file_of_a_coupling_solves_the_point_again() -> None:
-    manifest = {
-        "model": {"source_sha256": "model"},
-        "parameters": {},
-        "coupling_data": {"kinetics": {"file": "data.yml", "sha256": "old"}},
-    }
-    point = SweepPoint(0, ())
-    assert _same_point(manifest, "model", {"kinetics": "old"}, point)
-    assert not _same_point(manifest, "model", {"kinetics": "new"}, point)
-    assert not _same_point(manifest, "model", {}, point)
+    def changes(old: str | None, new: str) -> list[str]:
+        coupling = SimpleNamespace(label="kinetics", data=SimpleNamespace(sha256=new))
+        entry = {"coupling_data": {"kinetics": {"file": "data.yml", "sha256": old}}}
+        model: Any = SimpleNamespace(couplings=(coupling, SimpleNamespace(label="b", data=None)))
+        return file_changes(entry if old else {}, GeometryInputs(), {}, model)
+
+    assert changes("old", "old") == []
+    assert changes("old", "new") == ["the data file of coupling kinetics has changed"]
+    assert changes(None, "new") == [
+        "the earlier run did not record the content of the data file of coupling kinetics"
+    ]
 
 
 def test_new_values_solve_only_the_new_points(model: Path, tmp_path: Path) -> None:
@@ -240,6 +256,187 @@ def test_a_changed_model_solves_every_point_again(model: Path, tmp_path: Path) -
     engine = LengthSolver()
     _sweep(model, out, engine)
     assert engine.solves == 4
+
+
+class FileSolver(LengthSolver):
+    """Records the files of the geometry in the manifest as the meshers do."""
+
+    def mesh(
+        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+    ) -> MeshedGeometry:
+        assert source is not None
+        [name] = (source[key] for key in ("cad", "freecad", "mesh") if key in source)
+        names = name if isinstance(name, list) else [name]
+        files = [self._entry(base_dir / n) for n in names]
+        report: dict[str, Any] = {**files[0]} if len(files) == 1 else {"files": files}
+        data = sorted((base_dir / names[0]).parent.glob("*.h5"))
+        if data and names[0].endswith(".xdmf"):
+            report["data_files"] = [self._entry(path.resolve()) for path in data]
+        self.length = 1.0
+        return MeshedGeometry("handle", {"rod": 1}, {"left": 1, "right": 2}, 10, 11, report)
+
+    @staticmethod
+    def _entry(path: Path) -> dict[str, Any]:
+        return {"file": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def _with_source(model: Path, source: str) -> Path:
+    text = model.read_text(encoding="utf-8")
+    old = "{primitive: interval, size: [$L], sides: {left: xmin, right: xmax}}"
+    assert old in text
+    model.write_text(text.replace(old, source), encoding="utf-8")
+    return model
+
+
+def _swept(model: Path, out: Path) -> tuple[int, list[str]]:
+    """Sweep once more; return how many points were solved and the notes."""
+    engine = FileSolver()
+    report, _ = _sweep(model, out, engine)
+    assert report.ok, report.problems
+    warned = [str(d["message"]) for e, d in EVENTS if e == "warning"]
+    notes = list(report.summary.get("notes", ()))
+    assert warned == notes
+    return engine.solves, notes
+
+
+@pytest.mark.parametrize(
+    ("source", "files"),
+    [
+        ("{cad: part.step}", ["part.step"]),
+        ("{cad: [a.stl, sub/b.stl], unit: mm}", ["a.stl", "sub/b.stl"]),
+        ("{freecad: part.FCStd, cells: {length: $L}}", ["part.FCStd"]),
+        ("{mesh: part.msh}", ["part.msh"]),
+    ],
+)
+def test_a_changed_geometry_file_solves_the_points_again(
+    model: Path, tmp_path: Path, source: str, files: list[str]
+) -> None:
+    for name in files:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(b"old")
+    out = tmp_path / "out"
+    _with_source(model, source)
+    assert _swept(model, out) == (4, [])
+    assert _swept(model, out) == (0, [])
+    (tmp_path / files[-1]).write_bytes(b"new")
+    note = f"point(s) 0, 1, 2, 3 solved again: the geometry file {files[-1]} has changed"
+    assert _swept(model, out) == (4, [note])
+    assert _swept(model, out) == (0, [])
+
+
+XDMF = """<Xdmf Version="3.0"><Domain><Grid><Geometry>
+<DataItem Format="HDF">part.h5:/geometry</DataItem></Geometry>
+<Topology><DataItem Format="XML">0 1</DataItem></Topology>
+</Grid></Domain></Xdmf>"""
+
+
+def test_a_changed_data_file_of_an_xdmf_mesh_solves_the_points_again(
+    model: Path, tmp_path: Path
+) -> None:
+    (tmp_path / "part.xdmf").write_text(XDMF, encoding="utf-8")
+    (tmp_path / "part.h5").write_bytes(b"old")
+    out = tmp_path / "out"
+    _with_source(model, "{mesh: part.xdmf, unit: m}")
+    assert _swept(model, out)[0] == 4
+    assert _swept(model, out) == (0, [])
+    (tmp_path / "part.h5").write_bytes(b"new")
+    solved, [note] = _swept(model, out)
+    assert solved == 4
+    assert note.endswith("solved again: the data file part.h5 of the mesh has changed")
+    # results of a run that did not record it
+    path = out / "point_002" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    del manifest["geometry"]["data_files"]
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert _swept(model, out) == (
+        1,
+        [
+            "point(s) 2 solved again: the earlier run did not record the content of "
+            "the data file part.h5 of the mesh"
+        ],
+    )
+
+
+def test_a_manifest_without_the_hash_is_solved_again(model: Path, tmp_path: Path) -> None:
+    (tmp_path / "part.step").write_bytes(b"old")
+    out = tmp_path / "out"
+    _with_source(model, "{cad: part.step}")
+    _swept(model, out)
+    path = out / "point_001" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    del manifest["geometry"]
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert _swept(model, out) == (
+        1,
+        [
+            "point(s) 1 solved again: the earlier run did not record the content of "
+            "the geometry file part.step"
+        ],
+    )
+
+
+def test_results_moved_with_the_model_still_hold(model: Path, tmp_path: Path) -> None:
+    for name in ("part.xdmf", "part.h5"):
+        (tmp_path / name).write_text(XDMF, encoding="utf-8")
+    _with_source(model, "{mesh: part.xdmf, unit: m}")
+    _swept(model, tmp_path / "out")
+    moved = tmp_path / "moved"
+    moved.mkdir()
+    for name in ("bar.yaml", "part.xdmf", "part.h5", "out"):
+        (tmp_path / name).rename(moved / name)
+    assert _swept(moved / "bar.yaml", moved / "out") == (0, [])
+
+
+def test_a_geometry_file_is_read_once_for_all_the_points(
+    model: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "part.step").write_bytes(b"big")
+    _with_source(model, "{cad: part.step}")
+    _swept(model, tmp_path / "out")
+    read: list[Path] = []
+    opened = Path.open
+
+    def spy(self: Path, *args: Any, **kw: Any) -> Any:
+        if self.suffix == ".step":
+            read.append(self)
+        return opened(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "open", spy)
+    assert _swept(model, tmp_path / "out")[0] == 0
+    assert len(read) == 1
+
+
+STEEL = """\
+schema_version: 1
+id: metals/steel
+name: Steel
+properties:
+  thermal_conductivity:
+    value: {k} W/(m*K)
+    reference: book
+    valid_for: {{temperature: [250 K, 400 K]}}
+references: {{book: {{citation: {citation}}}}}
+"""
+
+
+def test_a_changed_library_material_solves_the_points_again(model: Path, tmp_path: Path) -> None:
+    (tmp_path / "part.step").write_bytes(b"part")
+    _with_source(model, "{cad: part.step}")
+    text = model.read_text(encoding="utf-8")
+    inline = "{regions: rod, properties: {thermal_conductivity: $k}}"
+    assert inline in text
+    model.write_text(text.replace(inline, "{regions: rod, library: metals/steel}"), "utf-8")
+    steel = tmp_path / "materials" / "metals" / "steel.yaml"
+    steel.parent.mkdir(parents=True)
+    steel.write_text(STEEL.format(k=16, citation="A book."), encoding="utf-8")
+    out = tmp_path / "out"
+    assert _swept(model, out) == (4, [])
+    steel.write_text(STEEL.format(k="16.0", citation="The same book."), encoding="utf-8")
+    assert _swept(model, out) == (0, [])  # same values
+    steel.write_text(STEEL.format(k=17, citation="A book."), encoding="utf-8")
+    solved, [note] = _swept(model, out)
+    assert solved == 4
+    assert note.endswith("solved again: the library material metals/steel has changed")
 
 
 def test_failed_points_are_listed(model: Path, tmp_path: Path) -> None:
