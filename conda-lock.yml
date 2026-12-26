@@ -13,7 +13,7 @@
 version: 1
 metadata:
   content_hash:
-    linux-64: 0e8bd8c8c461f9769a40d995baa47b33cb719ea677605ca572e04ca3b9c46c89
+    linux-64: 2193f7d56475b8f4eae8a5374f453a5f2fabd820ddcdad2e0fb9b2ec9495a87c
   channels:
   - url: conda-forge
     used_env_vars: []
@@ -250,6 +250,30 @@ package:
   hash:
     md5: 05f63e1cbcb57e737619f989a2b8c8b3
     sha256: 8c104262bf331b14478e36c6cedd63b558d4b7ff96f218742a91878353edeed1
+  category: main
+  optional: false
+- name: cached-property
+  version: 2.0.1
+  manager: conda
+  platform: linux-64
+  dependencies:
+    cached_property: '>=2.0.1,<2.0.2.0a0'
+  url: https://conda.anaconda.org/conda-forge/noarch/cached-property-2.0.1-pyhcf101f3_0.conda
+  hash:
+    md5: 70e764e549c6c25de5e429d6e4a28b39
+    sha256: 39358005c3cc44d8315ed79789b18a960d69365be979970cc6bae8f7a6177703
+  category: main
+  optional: false
+- name: cached_property
+  version: 2.0.1
+  manager: conda
+  platform: linux-64
+  dependencies:
+    python: '>=3.10'
+  url: https://conda.anaconda.org/conda-forge/noarch/cached_property-2.0.1-pyhcf101f3_0.conda
+  hash:
+    md5: 256d863ded0f79464391a075944d24a6
+    sha256: 4bd96dab5a434e4ee59fb6910cae704d4c5b453907d4886272a9943d37e42b6f
   category: main
   optional: false
 - name: cairo
@@ -1130,6 +1154,26 @@ package:
   hash:
     md5: f9fe2984587fa8235a6af6004760cd18
     sha256: 7fa3b6a9c081fa3e545573152a788d061a0a0ba57df7251cc0f4f75225fc93e7
+  category: main
+  optional: false
+- name: h5py
+  version: 3.16.0
+  manager: conda
+  platform: linux-64
+  dependencies:
+    __glibc: '>=2.17,<3.0.a0'
+    cached-property: ''
+    hdf5: '>=1.14.6,<1.14.7.0a0'
+    libgcc: '>=15'
+    mpi4py: '>=3.0,>=4.1.2,<5.0a0'
+    mpich: '>=5.0,<6.0a0'
+    numpy: '>=1.25,<3'
+    python: '>=3.12,<3.13.0a0'
+    python_abi: 3.12.*
+  url: https://conda.anaconda.org/conda-forge/linux-64/h5py-3.16.0-mpi_mpich_py312h83a7de0_5.conda
+  hash:
+    md5: c2654d7220e222a676b68aee9bcb5f58
+    sha256: 003f1db1d8d37194067ba84e5b4db4de4a7ed3e9bc38bd3750f6d73aacda9123
   category: main
   optional: false
 - name: hdf4

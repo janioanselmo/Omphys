@@ -108,7 +108,7 @@ medido", no fim dos requisitos não funcionais.
 | RF-30 | Interfaces | Interface gráfica sobre a mesma API | C | 5 | Partial | `gui/` (ADR 0036): M0 a M2 (#305, #345, #352, #357, #362, #374), no PyPI desde a 1.1.0; vídeo e progresso no FreeCAD #465 (`gui/tests/qt/test_video.py`, `integrations/freecad_workbench/tests/test_progress.py`); `gui/tests/`, jobs *GUI* no CI; `docs/how-to/use-the-gui.md`. **Falta:** a conferência à mão das partes novas e o que resta do M3 da ADR 0036 |
 | RF-31 | Geometria | Preservar nomes de sólidos e faces do CAD como regiões e contornos, com relatório do mapeamento | M | 2 | Done | PR #11, ADR 0014; `core/tests/unit/infrastructure/test_gmsh_cad.py`, `modules/heat/tests/integration/test_heat_cad.py`; `docs/reference/model-file.md` (CAD file) |
 | RF-32 | Geometria | Adaptador FreeCAD opcional: ler `.FCStd` com rótulos e grupos | S | 2 | Done | `geometry.source.freecad` lê o documento sem o FreeCAD: rótulos, grupos e `SubShapeBinder`, em 3D, com arquivos do FreeCAD 1.1.4 (#457; ADR 0067); `core/tests/integration/test_freecad_documents.py`, `modules/heat/tests/integration/test_heat_freecad_document.py`; `docs/how-to/use-a-freecad-document.md`. Dentro do FreeCAD, o complemento traduz a análise (#57, #66, #163; ADR 0021) |
-| RF-33 | Geometria | Parâmetros da planilha do FreeCAD como parâmetros de varredura | C | 3 | Missing | Nenhum código lê a planilha (Spreadsheet) |
+| RF-33 | Geometria | Parâmetros da planilha do FreeCAD como parâmetros de varredura | C | 3 | Done | `geometry.source.cells` (ADR 0067) #467; `core/tests/unit/infrastructure/test_freecad_cells.py`, `core/tests/integration/test_freecad_cells.py`, `modules/heat/tests/integration/test_heat_freecad_cells.py`; `docs/how-to/use-a-freecad-document.md` |
 | RF-34 | Interfaces | Workbench do FreeCAD: selecionar faces, atribuir materiais e condições, exportar YAML e rodar | S | 4 | Done | Como solver do FEM (ADR 0021, opção C; ADR 0039): #57, #66, #163, #183; `integrations/freecad_workbench/tests/test_analytic_cases.py`, `freecad_smoke.py` no workflow `FreeCAD`; `docs/how-to/use-omphys-in-freecad.md` |
 
 ## Requisitos não funcionais
@@ -128,7 +128,7 @@ medido", no fim dos requisitos não funcionais.
 | RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07, RF-18, RF-20 e RF-32 em 26/12/2026)
+### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07, RF-18, RF-20, RF-32 e RF-33 em 26/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
@@ -137,10 +137,10 @@ e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 | --- | --- | --- | --- | --- | --- | --- |
 | RF, prioridade M | 24 | 24 | 0 | 0 | 100,0 % | 100,0 % |
 | RF, prioridade S | 7 | 7 | 0 | 0 | 100,0 % | 100,0 % |
-| RF, prioridade C | 3 | 0 | 2 | 1 | 0,0 % | 33,3 % |
-| RF, total | 34 | 31 | 2 | 1 | 91,2 % | 94,1 % |
+| RF, prioridade C | 3 | 1 | 2 | 0 | 33,3 % | 66,7 % |
+| RF, total | 34 | 32 | 2 | 0 | 94,1 % | 97,1 % |
 | RNF | 12 | 11 | 1 | 0 | 91,7 % | 95,8 % |
-| Todos | 46 | 42 | 3 | 1 | 91,3 % | 94,6 % |
+| Todos | 46 | 43 | 3 | 0 | 93,5 % | 96,7 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,
@@ -398,7 +398,7 @@ Detalhes no [CHANGELOG](https://github.com/janioanselmo/Omphys/blob/main/CHANGEL
 | 0 | Concluída | Monorepo, CI, Ruff, mypy estrito, import-linter, pre-commit, docs Sphinx, sistema de módulos e `omphys modules` | — |
 | 1 | Concluída (08/12/2026) | Domínio, YAML (`schema_version: 1`), primitivas do Gmsh e importação CAD, `omphys-heat` (estacionário, transiente, radiação) com MMS e soluções analíticas, `omphys run`, XDMF e manifesto da execução; comparação com uma solução de referência independente em `benchmarks/validation/heat_plate_reference` | — |
 | 2 | Em andamento | `omphys-electric` (`electric_currents`), `omphys-solid` (elástica linear, estado plano de tensão), `omphys-multiphysics` (`joule_heating`, `thermal_expansion`; segregado e monolítico, ADR 0018), MPI (testes em série e com `mpirun -n 2`), sondas (ADR 0019), mapeamento de nomes do CAD (RF-31), propriedades tabeladas em temperatura, física em parte das regiões (ADR 0025) | Hiperelasticidade (RF-15), eletrostática (RF-14), ~~relatório de qualidade de malha (RF-04)~~ (feito, #332), refinamento local (RF-05), leitura de `.FCStd` (RF-32; baixa prioridade desde a ADR 0021) |
-| 3 | Em andamento | `omphys-species` (RF-16), `omphys-pde` em forma de coeficientes e geral (RF-17, ADR 0026) com `omphys verify`, varreduras paramétricas (RF-22, ADR 0031), passos de autovalores e de segunda ordem no tempo (ADR 0028) | Módulo biomédico `omphys-bio` (RF-20, completo: ADRs 0032 e 0068), gráficos e relatórios (RF-27), parâmetros da planilha do FreeCAD (RF-33) |
+| 3 | Em andamento | `omphys-species` (RF-16), `omphys-pde` em forma de coeficientes e geral (RF-17, ADR 0026) com `omphys verify`, varreduras paramétricas (RF-22, ADR 0031), passos de autovalores e de segunda ordem no tempo (ADR 0028) | Módulo biomédico `omphys-bio` (RF-20, completo: ADRs 0032 e 0068), gráficos e relatórios (RF-27), parâmetros da planilha do FreeCAD (RF-33, feito) |
 | 4 | Em andamento | 0.1.0 publicada (10/12/2026, DOI conceito 10.5281/zenodo.25076339); 1.0.0, primeira versão estável, em 13/12/2026 (conda-forge e preprint depois, ADR 0030 resposta 4 emendada); workflow de release, metadados do Zenodo, receitas conda-forge, solver do Omphys na bancada FEM do FreeCAD em desenvolvimento (ADR 0021, `integrations/freecad_workbench`), instalador em um passo (ADR 0030; script do Windows), rascunho do artigo em `paper/` | Release publicada com DOI, artigo submetido |
 | 5 | Não iniciada | — | Interface gráfica |
 

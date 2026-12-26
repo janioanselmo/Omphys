@@ -95,6 +95,13 @@ def _step_problems(model: SimulationModel) -> list[Located]:
         for label in setup.physics
         if step.physics and label not in step.physics
     )
+    solved = {p.label: p for p in model.physics if not step.physics or p.label in step.physics}
+    for interface in setup.interfaces:
+        physics = solved.get(interface.physics)
+        refusal = physics and physics.several_fields_refusal("in a co-simulation")
+        if refusal:
+            path = (BLOCK, "interfaces", str(interface.name), "physics")
+            problems.append((f"co-simulation interface {interface.name}: {refusal}", path))
     return problems
 
 

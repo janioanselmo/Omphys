@@ -17,3 +17,7 @@ Regras da fila e dos tickets: `governance/README.md`.
 5. Entregar ao autor, curto e em português: onde paramos (branch, PR, CI); o que está aberto, em
    tabela (ticket, estado, o que falta); o próximo passo proposto pela ORDEM; e as ações dele
    (`AGUARDA-AUTOR`), cada uma com a sugestão. Nada se edita antes de o autor dizer para seguir.
+
+Tickets (gestor de sessões): depois do "pode seguir", rodar
+`python "F:/Meus Programas/AgenteNucleo/agente_nucleo/gestor.py" pegar ID --projeto "F:/Meus Programas/Omphys"`
+em cada ticket que vai ser feito. Se sair OCUPADO, não começar: avisar o Jânio ou falar com a outra sessão (SendMessage).
