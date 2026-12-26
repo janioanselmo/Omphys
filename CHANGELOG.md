@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
 - FreeCAD add-on: the solve shows its phase, how far it has gone and the time, in the task panel and in FreeCAD's status bar; an engine without `--progress` still runs (#465).
 - `geometry.source.cells`: values for the aliased cells of the Spreadsheets of a FreeCAD document, so that `parameters`, `--set`, sweeps and sensitivity studies change the part (RF-33, ADR 0067). FreeCAD runs as a separate program, on a temporary copy, only when a value is not the one in the file; what it fails in silence is an error. `omphys validate` says when it is needed. `OMPHYS_FREECADCMD` and `OMPHYS_FREECAD_TIMEOUT` set the program and its time limit (#467).
 - `omphys-battery`: the comparison of the LG M50 discharges says why the model is too warm at the end, from a second measured discharge (Zeng et al., CC BY 4.0), with a script that repeats the balance of heat (#470), and compares the temperature along and around that cell with the model (#472).
+- Electrodes can be switched on and off during a run: a tested recipe with the lead of each needle, in [Model the electroporation of a tissue](docs/how-to/model-electroporation.md) (ADR 0069, #477).
+- `h5py` is in the locked environment, the engine image and the Linux installer, for meshes in XDMF with their data in HDF5 (#476).
+- Documentation: what to do when an antivirus warns about the launchers of Python environments on Windows (#477).
 
 ### Changed
 
