@@ -177,3 +177,10 @@ test end to end.
 3. The top-level map of module versions is named `schemas:` (section 5).
 4. `omphys run --strict` (optional) refuses a file that needs migration; without it, the
    file is migrated in memory with a warning (section 3).
+
+## Answers of the author on the wiring (2026-12-26)
+
+Jânio, 2026-12-26: "aceito as escolhas do .xdmf, do omphys migrate e do FreeCAD". The choices
+of #453 stay as made; besides those of the note of 2026-12-26 above: `-o` replaces an existing
+file; `--diff` alone exits with 0 and `--check` with 1; a comment that belonged to a removed key is
+reported.

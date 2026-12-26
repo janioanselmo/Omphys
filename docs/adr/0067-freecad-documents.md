@@ -1,6 +1,6 @@
 # ADR 0067: FreeCAD documents are read from the file, and FreeCAD runs only to change its parameters
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-26)
 - **Date:** 2026-12-26
 - **Tickets:** `FCSTD_READER` (RF-32), `FREECAD_SPREADSHEET_PARAMS` (RF-33)
 - **Relates to:** ADR 0009 (geometry sources), ADR 0014 (CAD files), ADR 0021 (the FreeCAD add-on;
@@ -137,7 +137,7 @@ their cells, and the objects were valid when saved. It says when the run will ne
 - Links (`App::Link`) and nested containers, whose positions add up.
 - Large documents: the time to recompute and the size of the shapes.
 
-## Open questions (for the author)
+## Questions to the author
 
 1. **Read the file without FreeCAD, and call it only to change cells?** Suggestion: yes.
 2. **Faces named only by a `SubShapeBinder`**, and not by `Face7`? Suggestion: yes. The selectors by plane and
@@ -146,3 +146,8 @@ their cells, and the objects were valid when saved. It says when the run will ne
    parameter? Suggestion: yes; the model file then shows what the sweep changes.
 4. **A geometry that FreeCAD could not rebuild stops the run**, and in a sweep only that point fails?
    Suggestion: yes.
+
+## Answers of the author (2026-12-26)
+
+Jânio, 2026-12-26: "aceito as escolhas do .xdmf, do omphys migrate e do FreeCAD". Yes to the four
+questions, as suggested.

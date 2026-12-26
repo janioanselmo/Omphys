@@ -25,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 - GUI: the outline of a shape is edited in a table, with a drawing that follows the typing; the boundaries follow the sides when a corner is added or removed, or a side is named (#445).
 - `omphys.interfaces.outlines.outline` reads an outline for a drawing, without Gmsh (#445).
 - Documentation: a [Performance](docs/explanation/performance.md) page with the measured series of ADR 0055 (6048 runs on a four-core notebook): wall time by phase, what Omphys adds to plain FEniCSx, direct against iterative solver, and MPI scaling. The summary and the plots are in `benchmarks/performance/results/`.
+- `geometry.source.mesh` reads XDMF 3 meshes (`.xdmf`), such as dolfinx and meshio write, with the data in HDF5 (needs h5py, optional) or as text. Regions and boundaries are the values of integer cell arrays or the `MeshTags` of dolfinx (ADR 0060, #454).
+- Schema migration (ADR 0056): files of an older `schema_version` are read as the current one, in memory, with a warning, and `omphys migrate` rewrites them keeping comments, order, line ends and encoding (`--check`, `--diff`, `-o`, `<file>.bak` by default, `--no-backup`, several files). `omphys run --strict` refuses them instead. `manifest.json` records the version read and the one used (`model.schema_version`). Modules may version their own blocks (`ModuleManifest.schema_version`, entry points `omphys.migrations`, the `schemas:` map). Only version 1 exists, so no file needs migration yet. `ruamel.yaml` is now a dependency of the core (#453).
 
 ### Changed
 
