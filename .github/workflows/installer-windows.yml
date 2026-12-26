@@ -103,7 +103,7 @@ jobs:
           New-Item -ItemType Directory -Force (Split-Path $engine) | Out-Null
           Set-Content -Path $engine -Value $env:ENGINE_FILE_TEXT -NoNewline
           $places = $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs"
-          Get-ChildItem -Force $places | ForEach-Object FullName |
+          Get-ChildItem -Force $places -ErrorAction SilentlyContinue | ForEach-Object FullName |
             Set-Content (Join-Path $env:RUNNER_TEMP 'before.txt')
 
           $installer = (Resolve-Path "assets\Omphys-GUI-$env:VERSION-Windows-x86_64.exe").Path
@@ -191,7 +191,7 @@ jobs:
           $places = $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs"
           $before = Get-Content (Join-Path $env:RUNNER_TEMP 'before.txt')
           'New in the profile since before the installation:'
-          Get-ChildItem -Force $places | ForEach-Object FullName | Where-Object { $_ -notin $before }
+          Get-ChildItem -Force $places -ErrorAction SilentlyContinue | ForEach-Object FullName | Where-Object { $_ -notin $before }
           'Settings of the GUI in the registry:'
           Get-ChildItem -Recurse HKCU:\Software\Omphys -ErrorAction SilentlyContinue | ForEach-Object Name
       - name: SHA-256
