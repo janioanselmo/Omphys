@@ -9,8 +9,8 @@ calculation. It is the wall of
 one face at 200 °C, the other cooled by air at 20 °C. That page explains each line of the model
 file; this one, the window. It takes about 20 minutes.
 
-You draw the geometry and name its faces with the mouse. The material, the physics and the study
-are pasted as text: the interface edits them in forms, but does not add them with a button yet.
+You draw the geometry, name its faces and add the material, the physics and the study with the
+mouse, and type the values in forms. You write no YAML.
 
 ## What you need
 
@@ -54,8 +54,35 @@ The list above the form shows the side of each name. If you named another face, 
 
 ## 3. Add the material, the physics and the study
 
-Open the *YAML* tab. The text up to `boundaries` and `source` is what you made with the mouse.
-Select from the line `mesh: {}` to the end and paste this in its place:
+What you add comes from the *Add* button above the model tree (the *Model* menu and a right-click on
+the tree offer the same). The form of what you added opens at once, and the first field that must
+be filled in has the keyboard. Press Enter after each value.
+
+1. **Mesh.** Select *Mesh* in the tree. In *Max size*, type `2 cm`.
+2. **Material.** *Add → Material → With its own properties*. It is already in the region `wall`,
+   the only one. Press *Rename...* and call it `steel`.
+3. **Physics.** *Add → Physics → heat_transfer*. Its form needs nothing now.
+4. **The hot face.** *Add → Boundary condition of heat_transfer → temperature*. In *Boundaries*,
+   type `hot_face`, or click that face in the 3D view. In *Temperature*, choose
+   `degC` in the unit box, then type `200` (a unit chosen later converts the number).
+5. **The cooled face.** *Add → Boundary condition of heat_transfer → convection*, with
+   `cooled_face` in *Boundaries*, `50` in *Heat transfer coefficient*, in `W/(m^2*K)`, and
+   `degC` and `20` in *External temperature*.
+6. **Study.** *Add → Study → stationary*: a study with one steady step.
+7. **The conductivity.** Select *steel* in the tree. In *Thermal conductivity*, type `14.9`, with the
+   unit `W/(m*K)`. Now that the model has a physics, the form lists only the properties it reads.
+
+The *Problems* panel gets shorter as you go, and is empty at the end: the model is complete. If
+something is still there, double-click it to go to its place. Save the model with Ctrl+S as
+`steel_wall.yaml` in your folder.
+
+```{figure} images/gui-form.png
+:alt: The form of the convection condition, with its boundary, heat transfer coefficient and external temperature.
+
+The buttons above the tree, and the form of the convection condition.
+```
+
+The model is a text file, and the *YAML* tab shows it. After the geometry it has what you added:
 
 % the rest of the model
 ```yaml
@@ -69,32 +96,21 @@ materials:
       thermal_conductivity: 14.9 W/(m*K)
 
 physics:
-  heat:
+  heat_transfer:
     type: heat_transfer
     boundary_conditions:
-      - {type: temperature, boundaries: hot_face, temperature: 200 degC}
+      - type: temperature
+        boundaries: hot_face
+        temperature: 200 degC
       - type: convection
         boundaries: cooled_face
         heat_transfer_coefficient: 50 W/(m^2*K)
         external_temperature: 20 degC
 
 studies:
-  steady:
+  study:
     steps:
       - type: stationary
-```
-
-The tree fills in, and the *Problems* panel empties: the model is complete. Save it with Ctrl+S
-as `steel_wall.yaml` in your folder.
-
-Now go back to the *Settings* tab and select the convection condition in the tree. Everything you
-pasted has a form like this one: numbers with a unit box, and lists of the names the geometry
-declares.
-
-```{figure} images/gui-form.png
-:alt: The form of the convection condition, with its boundary, heat transfer coefficient and external temperature.
-
-The form of the convection condition.
 ```
 
 ## 4. Make a mistake
