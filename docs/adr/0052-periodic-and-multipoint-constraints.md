@@ -494,3 +494,17 @@ with the temperature; a heated solid with inertia in a 120-degree sector, to 1e-
 displacement, energies included. One cell equals two with the current in one of two layers. A
 strip with electrodes on the sides that are periodic for the temperature only is 8e-5 K from its
 closed form. Heat and current balance to 1e-11 of the power at every step.
+
+## Added on 2026-12-26: a cell with all its sides periodic
+
+An equation with a term in the value of its field fixes the level of the field by itself. The physics now
+says so (`PhysicsInterface.holds_level`), and `omphys validate` asks for no Dirichlet or Robin condition of it.
+Today only `pde` does, when it has an `absorption` that is not zero (or a source or weak term that reads the
+field). It is what a homogenisation needs, with the split `u = E·x + ũ` above, until there is a constraint on
+the mean value (open question 4): the case
+`benchmarks/validation/microstructure_conductivity` takes an absorption of 1.6e-7 of the diffusion over the
+square of the side, and a laminate comes out within 9e-10 of its closed form.
+
+Source nodes whose weight is below 1e-9 are now left out. The cut-off was a length, 1e-13 m at the least, and
+in a cell of 0.4 mm with 400 divisions the round-off of the weights is above it: sides that match
+were taken as interpolated, with more source nodes and the same solution.
