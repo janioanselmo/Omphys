@@ -93,7 +93,7 @@ medido", no fim dos requisitos não funcionais.
 | RF-15 | Física | Mecânica dos sólidos: elástica linear e hiperelástica | M | 2 | Done | PRs #82, #153, #176, #209; `modules/solid/tests/integration/test_solid_mms.py`, `test_solid_hyperelastic.py`; `docs/theory/solid-mechanics.md` |
 | RF-16 | Física | Transporte de espécies (difusão, convecção, reação) | M | 3 | Done | PRs #83, #115, #118, #162; `modules/species/tests/integration/test_species_mms.py`, `test_species_kinetics.py`; `docs/theory/species-transport.md` |
 | RF-17 | Física | PDE em forma de coeficientes definida no YAML | M | 3 | Done | PRs #113, #191, #203 (ADR 0026); `modules/pde/tests/integration/test_pde_mms.py`, `test_pde_general_form.py`; `docs/reference/pde.md`, `docs/theory/pde.md` |
-| RF-18 | Física | Condições de contorno: Dirichlet, Neumann, Robin, periódica, contato entre regiões | M | 1 | Partial | Dirichlet, Neumann, Robin em todas as físicas; contato #68, #81, #161 (ADR 0020, `modules/heat/tests/integration/test_heat_contact.py`); periódica estacionária #302, #307 (ADR 0052, `modules/heat/tests/integration/test_heat_periodic.py`, `core/tests/unit/infrastructure/test_periodic_constraints.py`; `docs/reference/model-file.md`, Periodic conditions). Periódica transiente e vetorial #323; rotação e antiperiódico #348 (`modules/heat/tests/integration/test_heat_rotation_antiperiodic.py`). Autovalores e flambagem #383 (`modules/solid/tests/integration/test_solid_periodic_modes.py`); valor prescrito que um nó periódico segue #358. **Falta:** periódica em acoplados segregados |
+| RF-18 | Física | Condições de contorno: Dirichlet, Neumann, Robin, periódica, contato entre regiões | M | 1 | Done | Dirichlet, Neumann, Robin em todas as físicas; contato #68, #81, #161 (ADR 0020, `modules/heat/tests/integration/test_heat_contact.py`); periódica estacionária #302, #307 (ADR 0052, `modules/heat/tests/integration/test_heat_periodic.py`, `core/tests/unit/infrastructure/test_periodic_constraints.py`; `docs/reference/model-file.md`, Periodic conditions). Periódica transiente e vetorial #323; rotação e antiperiódico #348 (`modules/heat/tests/integration/test_heat_rotation_antiperiodic.py`). Autovalores e flambagem #383 (`modules/solid/tests/integration/test_solid_periodic_modes.py`); valor prescrito que um nó periódico segue #358. Periódica em acoplados segregados #462 (`modules/multiphysics/tests/integration/test_periodic_segregated.py`); no monolítico é recusada, por decisão da ADR 0052 |
 | RF-19 | Acoplamento | Aquecimento Joule, expansão térmica, propriedades dependentes de outro campo | M | 2 | Done | PRs #89, #111, #115 (ADR 0018); `modules/multiphysics/tests/integration/test_joule_mms.py`, `test_thermal_expansion.py`, `test_field_of_another_physics.py`; `docs/theory/multiphysics.md` |
 | RF-20 | Aplicação | Módulo biomédico: biocalor de Pennes, dano de Arrhenius, eletroporação, tecidos | M | 3 | Partial | Pennes e tecidos #175, dano #180, SAR #181, estase #215 (ADR 0032); `modules/bio/tests/integration/test_bioheat_mms.py`, `test_bioheat_damage.py`; `docs/theory/bioheat.md`, `docs/tutorials/rf-ablation.md`. **Falta:** eletroporação no módulo (item 4 de `modules/bio/README.md`); hoje só genérica, por σ(\|E\|) em expressão (ADR 0045) e variável de estado (ADR 0042) |
 | RF-21 | Estudo | Estacionário, transiente (passo fixo e adaptativo) e autovalores | M | 1 | Done | PRs #10, #11, #51 (ADR 0023), #108, #114 (ADR 0028), #304, #392, #397 (ADR 0051); `modules/heat/tests/integration/test_heat_transient.py`, `test_heat_adaptive.py`, `test_heat_eigenvalue.py`, `modules/solid/tests/integration/test_solid_modes.py`; `docs/reference/model-file.md` (Time stepping, Eigenvalue steps) |
@@ -128,19 +128,19 @@ medido", no fim dos requisitos não funcionais.
 | RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07 e RF-32 em 26/12/2026)
+### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07, RF-18 e RF-32 em 26/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 
 | Grupo | Itens | Done | Partial | Missing | Atendido, só Done | Atendido, Partial = ½ |
 | --- | --- | --- | --- | --- | --- | --- |
-| RF, prioridade M | 24 | 22 | 2 | 0 | 91,7 % | 95,8 % |
+| RF, prioridade M | 24 | 23 | 1 | 0 | 95,8 % | 97,9 % |
 | RF, prioridade S | 7 | 7 | 0 | 0 | 100,0 % | 100,0 % |
 | RF, prioridade C | 3 | 0 | 2 | 1 | 0,0 % | 33,3 % |
-| RF, total | 34 | 29 | 4 | 1 | 85,3 % | 91,2 % |
+| RF, total | 34 | 30 | 3 | 1 | 88,2 % | 92,6 % |
 | RNF | 12 | 11 | 1 | 0 | 91,7 % | 95,8 % |
-| Todos | 46 | 40 | 5 | 1 | 87,0 % | 92,4 % |
+| Todos | 46 | 41 | 4 | 1 | 89,1 % | 93,5 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,

@@ -31,6 +31,7 @@ All notable changes to this project are documented here. The format follows
 - State variables: `maximum` keeps the highest value an expression has had at each point, the current instant included, without lag (ADR 0068, #456).
 - Material properties by a law with a name (`model:`), published by modules in `omphys.property_models`; the manifest records it under `property_models`. `omphys-bio` publishes the electrical conductivity under electroporation, `electroporation_sigmoid` and `electroporation_linear` (ADR 0068).
 - Boundaries and interfaces of ready-made meshes (`.msh`, `.inp`, `.bdf`, `.nas`, `.vtk`, `.vtu`, `.xdmf`) can be selected by `plane`, `line` or `box`, as for CAD files; `omphys validate` checks the selectors without opening the mesh, and the report gives the area of each boundary (#460).
+- Periodic conditions (`constraints:`) in coupled groups solved `segregated`, stationary and transient, on all the members or only some; two physics may have different ones on the same sides, such as an antiperiodic potential and a periodic temperature. A `monolithic` group with one is refused by `omphys validate` (ADR 0052, #462).
 
 ### Changed
 
@@ -38,6 +39,7 @@ All notable changes to this project are documented here. The format follows
 - A shape of `geometry.source.shapes` that no region uses is a warning, no longer an error. The run goes on without it, and the preview and the GUI show it apart (`GeometryPreview.unused`).
 - `omphys validate` refuses, at the step, a physics with several fields (`laminar_flow`) coupled to others: a transient step with the flow and its readers, a flow that depends on what it carries, or one that reads a field solved on another part of the regions. So far only the run refused them.
 - `omphys validate` now refuses undeclared region and boundary names in the source of a mesh file; before, only the run did (#460).
+- `omphys validate` refuses a periodic condition on a physics with several fields, with a contact condition or with a source on an interface inside it, and on a quasi-static physics known only up to a constant (#462).
 
 ### Fixed
 
