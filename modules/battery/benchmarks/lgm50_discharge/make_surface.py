@@ -2,8 +2,9 @@
 
     python make_surface.py C07_LGM50_data.mat
 
-It keeps the second discharge, the minute before it and the half hour of rest after it, one row in
-20 s and the first and the last of the discharge. The temperature is the mean over the fibre; the other values are those of the file. Needs h5py.
+It keeps the second discharge, the minute before it and the half hour of rest after it: one row in
+20 s, and the first and the last of the discharge. The temperature is the mean over the fibre; the
+other values are those of the file. Needs h5py.
 """
 
 from __future__ import annotations
