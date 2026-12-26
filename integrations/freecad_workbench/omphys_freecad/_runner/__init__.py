@@ -7,6 +7,7 @@ Omphys GUI. Standard library only, Python 3.11 or newer, no GUI toolkit.
 - :mod:`omphys_runner.engine`: the command for each way of reaching the engine;
 - :mod:`omphys_runner.process`: run a process, stream its lines, cancel it, time it out;
 - :mod:`omphys_runner.progress`: the ``--progress jsonl`` events, typed and checked;
+- :mod:`omphys_runner.tracker`: those events summed up, for a status line and a bar;
 - :mod:`omphys_runner.session`: run ``omphys run`` or ``sweep`` and follow it.
 """
 
@@ -25,6 +26,7 @@ from .session import (
     run_command,
     run_engine,
 )
+from .tracker import RunProgress
 
 __all__ = [
     "PROGRESS_VERSION",
@@ -37,6 +39,7 @@ __all__ = [
     "ProgressEvent",
     "RunItem",
     "RunOutcome",
+    "RunProgress",
     "RunnerConfig",
     "config_from_engine_file",
     "host_path",
