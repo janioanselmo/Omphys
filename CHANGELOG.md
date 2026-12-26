@@ -40,6 +40,8 @@ All notable changes to this project are documented here. The format follows
 - Electrodes can be switched on and off during a run: a tested recipe with the lead of each needle, in [Model the electroporation of a tissue](docs/how-to/model-electroporation.md) (ADR 0069, #477).
 - `h5py` is in the locked environment, the engine image and the Linux installer, for meshes in XDMF with their data in HDF5 (#476).
 - Documentation: what to do when an antivirus warns about the launchers of Python environments on Windows (#477).
+- `omphys-chemistry`: coupling `reactions` (ADR 0064). The model names a reaction file, written by `python -m omphys_chemistry ... --reactions`, and binds each species to its physics; each reaction is said once, its heat goes to the role `heat` if bound, and the manifest has the rate of each reaction and the heat per region. Running a model does not need Cantera (#485).
+- For module authors: a coupling role may take several physics (`several`) or be left out (`optional`), and a coupling may read a data file (`CouplingDataFile`, its hash in the manifest under `coupling_data`) and have its own checks (`rules`). `omphys sweep` solves finished points again when that file changes (#485).
 - Guide from a segmented image to a result, from the pixels or with 3D Slicer and Cleaver, and a validation case: the effective conductivity of four published microstructures, within 0.31 % (#482).
 - `species_transport`: a boundary `concentration` or `molar_flux` may read the field of another physics (Sieverts' law at a computed temperature), and `molar_flux` the concentration itself (recombination) (#479).
 - `species_transport`: a diffusivity of zero where every step is transient and no region diffuses (#479).
@@ -72,6 +74,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys schema --modules` referred to a table form that it did not define, so an editor could not check a parameter written as `table:`; every reference is now defined.
 - A BREP file with a `unit` other than the metre gave volumes and areas with an error of up to 1 % in `omphys cad` and in the report of the run, as its curved faces became splines; the scale is now applied on import. The shape itself was right (#466).
 - Releases: the modules that are not on PyPI yet (`omphys-battery`, `omphys-chemistry`, `omphys-cosim`) get the new minimum of the core too; they accepted a core without what they use (#471).
+- Parameters of a coupling accept expressions in the coordinates, as the reference said of `duty_factor`; they were refused (#485).
 - Periodic sides with matching meshes in cells of micrometres were taken as interpolated, because of round-off in the weights (#482).
 - GUI: the colour bar of the results no longer covers the geometry, nor its title the numbers, in small windows and on scaled screens (#486).
 - GUI: removing the last entry of a section keeps the YAML valid and its comments (#486).
