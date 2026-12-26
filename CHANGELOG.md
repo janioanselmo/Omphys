@@ -59,6 +59,7 @@ All notable changes to this project are documented here. The format follows
 - A run ended by `at_limit: stop` no longer notes that the step of the span is longer than the time window: that window was cut by the limit.
 - `omphys schema --modules` referred to a table form that it did not define, so an editor could not check a parameter written as `table:`; every reference is now defined.
 - A BREP file with a `unit` other than the metre gave volumes and areas with an error of up to 1 % in `omphys cad` and in the report of the run, as its curved faces became splines; the scale is now applied on import. The shape itself was right (#466).
+- Releases: the modules that are not on PyPI yet (`omphys-battery`, `omphys-chemistry`, `omphys-cosim`) get the new minimum of the core too; they accepted a core without what they use (#471).
 
 ## [1.2.0] - 2026-12-25
 
