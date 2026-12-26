@@ -901,7 +901,7 @@ def cad(
         Path,
         typer.Argument(
             help="CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .bdf, .nas, "
-            ".vtk, .vtu)."
+            ".vtk, .vtu, .xdmf)."
         ),
     ],
     unit: Annotated[
@@ -910,7 +910,9 @@ def cad(
     ] = None,
     cell_data: Annotated[
         str | None,
-        typer.Option("--cell-data", help="Cell array of a VTK file that numbers its groups."),
+        typer.Option(
+            "--cell-data", help="Cell array of a VTK or XDMF file that numbers its groups."
+        ),
     ] = None,
 ) -> None:
     """List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's groups."""

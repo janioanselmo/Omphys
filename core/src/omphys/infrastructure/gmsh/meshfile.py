@@ -23,7 +23,7 @@ of first or second order (curved), all of one order. ``mesh.max_size`` and
 reported in the run manifest. Gmsh, dolfinx and mpi4py are imported inside the
 functions.
 
-Meshes of other programs (``.inp``, ``.bdf``, ``.nas``, ``.vtk``, ``.vtu``) are read by
+Meshes of other programs (``.inp``, ``.bdf``, ``.nas``, ``.vtk``, ``.vtu``, ``.xdmf``) are read by
 ``infrastructure/io/meshes`` and put into Gmsh with their groups; all the above then
 holds for them, except that ``unit`` is required.
 """
@@ -59,7 +59,7 @@ from omphys.infrastructure.gmsh.common import (
 from omphys.infrastructure.gmsh.curved import refuse_folded, region_cells
 from omphys.infrastructure.gmsh.imported import coincident_nodes, load_imported
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, malformed
-from omphys.infrastructure.io.meshes import IMPORTED_SUFFIXES, VTK_SUFFIXES, MeshFileError
+from omphys.infrastructure.io.meshes import CELL_DATA_SUFFIXES, IMPORTED_SUFFIXES, MeshFileError
 
 MESH_SUFFIXES = (".msh", *IMPORTED_SUFFIXES)
 """Mesh files read: Gmsh's own, and those of other programs."""
@@ -125,8 +125,8 @@ def parse_mesh_source(
     if suffix not in MESH_SUFFIXES:
         msg = f"geometry.source.mesh: {_expected(suffix)}"
         raise SimulationError(msg, (*SOURCE, "mesh"))
-    if spec.cell_data is not None and suffix not in VTK_SUFFIXES:
-        msg = "geometry.source.cell_data: it names a cell array of a .vtk or .vtu file only"
+    if spec.cell_data is not None and suffix not in CELL_DATA_SUFFIXES:
+        msg = "geometry.source.cell_data: it names a cell array of a .vtk, .vtu or .xdmf file only"
         raise SimulationError(msg, (*SOURCE, "cell_data"))
     if not path.is_file():
         msg = f"geometry.source.mesh: file not found: {path}"
@@ -261,10 +261,15 @@ def _load(gmsh: Any, spec: MeshFile, dimension: int, model: SimulationModel) -> 
         f"{twice} node(s) are at the place of another one: the cells there are not connected; "
         "merge them in the program that made the mesh unless it is a crack"
     )
+    data_files = [
+        {"file": str(p), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+        for p in found.data_files
+    ]
     return {
         "format": found.format,
         "nodes": len(found.points),
         "elements": len(found.elements),
+        **({"data_files": data_files} if data_files else {}),
         **({"unusable": found.unusable} if found.unusable else {}),
         **({"skipped": found.skipped} if found.skipped else {}),
         **({"note": note} if twice else {}),
@@ -492,7 +497,7 @@ class MeshGroup:
 def mesh_groups(path: Path, cell_data: str | None = None) -> tuple[MeshGroup, ...]:
     """List the named groups of a mesh file, highest dimension first.
 
-    ``cell_data`` names the cell array that numbers the groups of a VTK file.
+    ``cell_data`` names the cell array that numbers the groups of a VTK or XDMF file.
 
     Raises
     ------

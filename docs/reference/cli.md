@@ -206,9 +206,9 @@ List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's grou
 
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
-| `path` | `<path>` | required | CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .bdf, .nas, .vtk, .vtu). \[required\] |
+| `path` | `<path>` | required | CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .bdf, .nas, .vtk, .vtu, .xdmf). \[required\] |
 | `-u, --unit` | `<str>` | none | Length unit of a BREP or STL file, e.g. mm. |
-| `--cell-data` | `<str>` | none | Cell array of a VTK file that numbers its groups. |
+| `--cell-data` | `<str>` | none | Cell array of a VTK or XDMF file that numbers its groups. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys mesh`
