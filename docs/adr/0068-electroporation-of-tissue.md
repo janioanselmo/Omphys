@@ -1,6 +1,6 @@
 # ADR 0068: Electroporation of tissue is a named law of the conductivity, with the highest field each point has seen as a state variable
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-26)
 - **Date:** 2026-12-26
 - **Ticket:** `BIO_MODULE` (RF-20, the last piece it asks for)
 - **Relates to:** ADR 0032 (biomedical module; item 5.4 left electroporation and threshold damage for
@@ -43,7 +43,7 @@ the material property `electrical_conductivity`. A law placed elsewhere, for exa
 physics, would solve the potential with one conductivity and heat the tissue with another, with no
 message.
 
-## Decision (proposed)
+## Decision
 
 ### 1. `maximum`: a state variable that keeps the highest value (core)
 
@@ -163,7 +163,7 @@ the example gives its values as assumptions.
 - Mondal, N.; Dalal, D. C. (2022). A model for reversible electroporation to deliver drugs into diseased
   tissues. [arXiv:2208.01434](https://arxiv.org/html/2208.01434v1), equation 3 (the sigmoid).
 
-## Open questions (for the author)
+## Questions to the author
 
 1. **The law in the material, and not a new physics?** Suggestion: yes; the heating then always sees the same
    conductivity.
@@ -171,3 +171,8 @@ the example gives its values as assumptions.
 3. **Survival of cells only as a guide**, with no parameters of ours? Suggestion: yes.
 4. **Two laws to begin with**, sigmoid and linear? Suggestion: yes; any other curve can be written as an
    expression.
+
+## Answers of the author (2026-12-26)
+
+Jânio, 2026-12-26: "aceito as quatro escolhas da ADR da eletroporação". Yes to the four questions, as
+suggested.
