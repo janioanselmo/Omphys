@@ -168,6 +168,7 @@ exact at the nodes when $D$ is linear in $c$ (the test below).
 | `molar_flux` | Neumann | $-\mathbf{N} \cdot \mathbf{n} = N_0$, positive into the body; may vary in space, time, $c$ and the fields of other physics |
 | `mass_transfer` | Robin | $-\mathbf{N} \cdot \mathbf{n} = k_m (c_\infty - c)$ |
 | `outflow` | Robin | $-D \nabla c \cdot \mathbf{n} = 0$: the species leaves with the flow, $\mathbf{N} \cdot \mathbf{n} = (\mathbf{u} \cdot \mathbf{n}) c$ |
+| `partition` | contact | $c_a = K c_b$, or $N = k (c_a - K c_b)$, with a continuous flux, on an interface |
 | (none) | natural | impermeable, $\mathbf{N} \cdot \mathbf{n} = 0$ |
 
 Where the velocity is tangent to the boundary (a wall), "impermeable" is the
@@ -205,6 +206,34 @@ boundary_conditions:
 - Where no condition or initial value gives a concentration to start from, Newton's method starts
   from 1 mol/m³: $c^2$ has no slope at zero.
 
+### Partition between two materials
+
+A species that dissolves differently in two materials has two concentrations on their interface.
+At equilibrium their ratio is the partition coefficient, $K = c_a / c_b = S_a / S_b$ with $S$ the
+solubilities (both Sieverts, or both Henry), and the flux is continuous. `partition` breaks $c$
+along the interface ([ADR 0070](../adr/0070-solubility-jump-between-materials.md)); the first region
+of `between` is $a$:
+
+```yaml
+boundary_conditions:
+  - type: partition
+    boundaries: joint          # an interface, {between: [coating, steel]}
+    partition_coefficient: {expression: "0.05*exp(2500[K]/temperature)"}   # c_coating / c_steel
+    # transfer_coefficient: 1e-6 m/s    # a slow surface: N = k (c_a - K c_b)
+```
+
+- Without `transfer_coefficient` the sides are at equilibrium, imposed by a coefficient $10^6$
+  times what the cells beside the interface conduct: $c_a - K c_b$ is left near $10^{-6} h / L$ of
+  the difference that drives the flux. With it, $N = k (c_a - K c_b)$, from $a$ into $b$.
+- Both may vary in space and time and read a temperature that is continuous there, solved in the
+  same step; not the concentration. Sieverts beside Henry, $c_a^2 \propto c_b$, is not linear and is not
+  available.
+- Not together with `immobile_exchange` in the same physics yet.
+- $K \ne 1$ makes the matrix nonsymmetric: keep the direct solver (the default); `iterative` uses
+  conjugate gradients.
+- A region behind a `partition` may have a diffusivity of zero in a transient step: nothing
+  enters it.
+
 ### No diffusion
 
 A diffusivity of zero is accepted where every step that solves the species is transient and no
@@ -212,7 +241,7 @@ region diffuses. Each point then keeps its own balance, $\partial_t c = R - k c 
 equation is pure transport (with SUPG, $\tau \to s h_e / (2 |\mathbf{u}|)$). A stationary step
 refuses it: with neither diffusion nor storage nothing determines $c$, and the matrix is singular.
 
-Zero in some regions only is refused too. $c$ is continuous between regions, so it would enter the
+Zero in some regions only is refused too, unless a `partition` breaks the concentration. $c$ is continuous between regions, so it would enter the
 still region by a row of cells, and the consistent mass matrix then makes the next nodes alternate:
 at a face held at 1 mol/m³, −0.27, 0.072, −0.019 mol/m³, on any mesh. Leave out of the physics
 (`regions:`) a material the species does not enter, and use `immobile_exchange` for what is held in
@@ -456,6 +485,11 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   - a fixed $c = a T(t)$, exact in time with backward Euler and Crank-Nicolson;
   - $D = 0$: each point decays as $e^{-k t}$; a hill carried by a flow over half the domain, largest
     error below 2 %.
+- **Partition** (`test_species_partition.py`): permeation through two layers,
+  $N = (c_1 - K c_2) / (L_a / D_a + K L_b / D_b + 1/k)$, for $K$ from $10^{-4}$ to $10^4$, P1 and P2,
+  at equilibrium and with a finite $k$, with $K(T)$ at a computed temperature and with $D(c)$ in one
+  layer; a manufactured solution in plane 2D with $K = 0.1$ and diffusivities 100 times apart; a
+  closed box that keeps its amount and ends at $c_a = K c_b$, with both schemes.
 - **Nonlinear kinetics** (`test_species_kinetics.py`):
   - batch reactor (a closed bar with a uniform start), Crank-Nicolson, 0.002 s
     steps: second order $c = c_0 / (1 + k c_0 t)$, relative error $9 \times 10^{-7}$;
