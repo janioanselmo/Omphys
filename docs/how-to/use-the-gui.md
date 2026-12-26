@@ -1,7 +1,8 @@
 # Use the Omphys GUI (preview)
 
 `omphys-gui` (import `omphys_gui`) is the desktop interface of Omphys planned in
-[ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. It is a
+[ADR 0036](../adr/0036-own-graphical-interface.md): PySide6 (Qt) and PyVista. To learn it, start
+with the tutorial [First model in the interface](../tutorials/first-model-in-the-gui.md). It is a
 **preview**: milestone M1 of that ADR (build, validate and run a model) and most of M2 (the
 fields of a run, plots, probes and animations) are in, and it is published to try it and to
 collect problems; M2, the first full release of the GUI, is nearly complete. See
