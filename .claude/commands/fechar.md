@@ -25,3 +25,5 @@ Regras da fila e dos tickets: `governance/README.md`.
    merge sem o autor pedir. Agentes em paralelo: integrar, ou registrar na fila onde ficaram.
 6. Entregar ao autor em tabela o que cada etapa deu e terminar dizendo, literalmente: digite
    **1) `/clear`** e depois **2) `/retomar`**.
+
+Por último, soltar os tickets desta sessão: `python "F:/Meus Programas/AgenteNucleo/agente_nucleo/gestor.py" soltar`.

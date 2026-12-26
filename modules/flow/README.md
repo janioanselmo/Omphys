@@ -19,8 +19,10 @@ pressure P1; the default) or 3.
 - Carries heat and species: the `advection` source of `heat_transfer` and
   `species_transport` reads `velocity_x`, `velocity_y`, ... (ADR 0063).
 
-Not yet (each refused with a message): buoyancy and other couplings that act back on the
-flow, a transient flow that carries heat or species in the same step, iterative solvers, periodic conditions.
+Not yet (each refused by `omphys validate`, with what to do instead): buoyancy and other
+couplings that act back on the flow, a transient flow that carries heat or species in the same
+step, iterative solvers, periodic conditions, events, state variables, co-simulation and
+eigenvalue steps.
 
 ## Install
 

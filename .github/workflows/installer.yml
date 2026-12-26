@@ -135,8 +135,8 @@ jobs:
           # As FreeCAD runs it in native mode: the absolute path, a bare PATH.
           "${clean[@]}" "$launchers/omphys" --version
           "${clean[@]}" "$launchers/gmsh" --version
-          # The optional tools it carries: CoolProp (ADR 0059) and SALib (ADR 0058); and the GUI.
-          "${clean[@]}" "$launchers/python" -c 'import CoolProp.CoolProp, SALib, gmsh, scipy'
+          # The optional tools it carries: CoolProp (ADR 0059), SALib (ADR 0058), h5py (ADR 0060); and the GUI.
+          "${clean[@]}" "$launchers/python" -c 'import CoolProp.CoolProp, SALib, gmsh, h5py, scipy'
           "${clean[@]}" "$launchers/python" -c 'import omphys_gui, PySide6, ruamel.yaml'
           "${clean[@]}" "$launchers/omphys" modules | tee "$RUNNER_TEMP/modules.txt"
           grep -q 'heat' "$RUNNER_TEMP/modules.txt"

@@ -128,8 +128,9 @@ the groups named as in VTK files: the values of an integer cell array, which `ce
   smaller one, part of the data, both without an error (measured). dolfinx also writes no type for
   the values of its tags, so only the HDF5 file says that they are integers.
 - **h5py** reads the HDF5 data: BSD-3-Clause (class 1 of ADR 0050), 3.16.0 of 2026-03-06. It is
-  optional, imported when a file needs it, and a message says to install it. It is not in
-  `environment.yml`; the integration job installs it from PyPI.
+  optional, imported when a file needs it, and a message says to install it. Since
+  2026-12-26 it is in `environment.yml` and in the lock, and so in the engine image and the Linux
+  installer, in the conda-forge build that shares the HDF5 of dolfinx.
 - **Two files.** The XML has only the sizes, so the report also has the SHA-256 of the HDF5 file.
 
 Checked with files that dolfinx 0.11 wrote (one or two processes, orders 1 and 2) and one that

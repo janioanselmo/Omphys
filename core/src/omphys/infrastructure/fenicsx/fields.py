@@ -63,7 +63,6 @@ from omphys.application.ports.simulation import (
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.study import (
-    LinearSolver,
     SolverSettings,
     Stationary,
     Step,
@@ -549,22 +548,14 @@ def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
 
 
 def _check(model: SimulationModel, setup: PhysicsSetup, step: Step) -> SolverSettings:
-    """Refuse what the block path does not solve yet; return the step's solver settings."""
-    label = str(setup.label)
-    if not isinstance(step, Stationary | Transient):
-        refuse_several_fields(setup, "in an eigenvalue step")
-    if model.events_of(setup.label):
-        refuse_several_fields(setup, "with events")
-    refuse_constraints(model, [label], "a physics with several fields")
-    if model.state_variables_of(label):
-        refuse_several_fields(setup, "with state variables")
-    if step.solver.linear_solver is not LinearSolver.DIRECT:
-        msg = (
-            f"physics {label}: linear_solver {step.solver.linear_solver.value} is not available "
-            "for a physics with several fields yet (its matrix is indefinite); use direct "
-            "(ADR 0033)"
-        )
-        raise SimulationError(msg)
+    """Refuse what the block path does not solve yet; return the step's solver settings.
+
+    In the words of the validation (``SimulationModel.several_fields_refusals``).
+    """
+    for refusal in model.several_fields_refusals(setup, step):
+        raise SimulationError(refusal)
+    refuse_constraints(model, [str(setup.label)], "a physics with several fields")
+    assert isinstance(step, Stationary | Transient)  # an eigenvalue step is refused above
     return step.solver
 
 
@@ -710,22 +701,12 @@ def _started(
 ) -> FieldStepper:
     """Return the stepper of a transient step, its fields at the previous step's or initial ones.
 
-    Raises
-    ------
-    SimulationError
-        If the scheme is not one for several fields.
+    :func:`_check` has refused the schemes that are not for several fields.
     """
     from omphys.infrastructure.fenicsx.backend import _set_start
     from omphys.infrastructure.fenicsx.fields_transient import SCHEMES, FieldStepper
 
     label = str(context.setup.label)
-    if step.scheme not in SCHEMES:
-        offered = ", ".join(s.value for s in SCHEMES)
-        msg = (
-            f"scheme {step.scheme.value} is not available for a physics with several fields; "
-            f"schemes: {offered} (ADR 0033)"
-        )
-        raise SimulationError(msg)
     stepper = FieldStepper(context, forms, solver, options, prefix, SCHEMES[step.scheme])
     for i in stepper.evolving:
         key = label if i == 0 else field_key(label, forms.names[i])
