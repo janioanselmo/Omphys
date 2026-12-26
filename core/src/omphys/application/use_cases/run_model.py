@@ -15,8 +15,8 @@ from omphys.application.dto.convert import Problem
 from omphys.application.dto.migration import CORE_SCOPE
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
-    MaterialRepository,
     PhysicsCatalog,
+    TraceableMaterials,
 )
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.progress import NullProgress, ProgressReporter
@@ -103,6 +103,15 @@ def source_fingerprint(data: Any) -> str:
     if isinstance(data, dict):
         data = {k: v for k, v in data.items() if k != "sweep"}
     return model_fingerprint(data)
+
+
+def library_entry(model: SimulationModel, materials: TraceableMaterials) -> dict[str, Any]:
+    """Manifest entry of the materials taken from a library, by label: the id and the file."""
+    return {
+        str(assignment.label): {"library": str(assignment.material.id), "file": origin}
+        for assignment in model.materials
+        if (origin := materials.origin(assignment.material.id)) is not None
+    }
 
 
 def parameters_entry(parameters: tuple[ModelParameter, ...]) -> dict[str, Any]:
@@ -424,7 +433,7 @@ def run_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     mesher: GeometryMesher,
     solver: SolverBackend,
     manifest_writer: ManifestWriter,
@@ -540,7 +549,7 @@ def _run_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     mesher: GeometryMesher,
     solver: SolverBackend,
     manifest_writer: ManifestWriter,
@@ -632,6 +641,7 @@ def _run_model(
             **({"quality": dict(mesh.quality)} if mesh.quality else {}),
         },
         "physics": {str(setup.label): _physics_entry(setup) for setup in model.physics},
+        **({"library_materials": used} if (used := library_entry(model, materials)) else {}),
         **({"anisotropic_materials": aniso} if (aniso := anisotropic_entry(model)) else {}),
         **({"coupling_data": data} if (data := coupling_data_entry(model)) else {}),
         **({"property_models": laws} if (laws := property_model_entry(model)) else {}),

@@ -131,3 +131,14 @@ class MaterialRepository(Protocol):
             If the material file describes an invalid material.
         """
         ...
+
+
+class TraceableMaterials(MaterialRepository, Protocol):
+    """A material library that says where each material came from."""
+
+    def origin(self, material_id: MaterialId) -> str | None:
+        """Return where a material got with :meth:`get` came from (its file).
+
+        ``None`` for a material this library did not give, such as one written in the model.
+        """
+        ...

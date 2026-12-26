@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -50,6 +50,8 @@ physics:
 studies:
   main: {steps: [{type: stationary}]}
 """
+
+STEEL = "{regions: rod, properties: {thermal_conductivity: 16 W/(m*K)}}"
 
 LAYERED = """\
 schema_version: 1
@@ -140,13 +142,14 @@ def _run(
     mesher: Mesher | None = None,
     solver: Solver | None = None,
     writer: Writer | None = None,
+    library: Iterable[Path] = (),
 ) -> RunReport:
     return run_model(
         path,
         output_dir,
         reader=YamlDocumentReader(),
         catalog=EntryPointPhysicsCatalog(),
-        materials=YamlMaterialLibrary(()),
+        materials=YamlMaterialLibrary(library),
         mesher=mesher or Mesher(),
         solver=solver or Solver(),
         manifest_writer=writer or Writer(),
@@ -215,6 +218,26 @@ def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:
     ]
     assert manifest["files"] == [str(out / "heat.xdmf")]
     assert "boundary_quantities" not in manifest
+
+
+def test_manifest_says_where_a_library_material_came_from(tmp_path: Path) -> None:
+    file = tmp_path / "own" / "metals" / "steel.yaml"
+    file.parent.mkdir(parents=True)
+    file.write_text(
+        "schema_version: 1\nid: metals/steel\nname: Steel\nproperties:\n"
+        "  thermal_conductivity:\n    value: 16 W/(m*K)\n    reference: book\n"
+        "    valid_for: {temperature: [250 K, 400 K]}\n"
+        "references: {book: {citation: A handbook.}}\n",
+        encoding="utf-8",
+    )
+    path = tmp_path / "case.yaml"
+    path.write_text(MODEL.replace(STEEL, "{regions: rod, library: metals/steel}"), "utf-8")
+    manifest = _run(path, tmp_path / "out", library=[file.parents[1]]).manifest
+    assert manifest["library_materials"] == {
+        "steel": {"library": "metals/steel", "file": str(file)}
+    }
+    path.write_text(MODEL, encoding="utf-8")
+    assert "library_materials" not in _run(path, tmp_path / "out").manifest
 
 
 def test_transient_fields_record_their_time(model_file: Path, tmp_path: Path) -> None:
