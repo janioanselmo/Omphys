@@ -56,7 +56,8 @@ class CoupledGroup:
     Parameters
     ----------
     roles : dict of str to RolePart
-        The bound physics, by role name.
+        The bound physics, by role name; those of a role of several physics by the name
+        of their slot, ``species.A`` (see :meth:`members`). A role left out is absent.
     fields : dict of str to Any
         dolfinx functions of every field of the bound physics, by field name
         (what material tables in another physics' field need).
@@ -79,6 +80,15 @@ class CoupledGroup:
             msg = f"no role {role!r}; roles: {', '.join(self.roles)}"
             raise SimulationError(msg) from None
 
+    def members(self, role: str) -> dict[str, RolePart]:
+        """Return the parts of a role of several physics, by the key the model gives each."""
+        start = f"{role}."
+        return {
+            name.removeprefix(start): part
+            for name, part in self.roles.items()
+            if name.startswith(start)
+        }
+
 
 @dataclass(slots=True)
 class CouplingTerm:
@@ -87,7 +97,9 @@ class CouplingTerm:
     Parameters
     ----------
     role : str
-        The role whose physics receives it (one the coupling ``writes``).
+        The role whose physics receives it (one the coupling ``writes``), or the slot
+        ``role.key`` in a role of several physics. A term for a physics that the step
+        does not solve (held at its result of an earlier step) is left out.
     form : Any
         UFL form linear in that physics' test function, *added* to its residual
         ``a(u) - L + N(u)``: a source enters with a minus sign, e.g.
@@ -143,11 +155,14 @@ class RegionIntegrand:
         SI unit of the integral, e.g. ``W`` (``W/m`` on plane 2D models).
     integrand : Any
         Scalar UFL expression, e.g. ``sigma |grad V|^2``.
+    description : str, optional
+        What it is, recorded beside the values when given (the equation of a reaction).
     """
 
     name: str
     unit: str
     integrand: Any
+    description: str = ""
 
 
 class FenicsxCoupling(Protocol):

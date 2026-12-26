@@ -335,6 +335,72 @@ class _CouplingQuantity:
     values: list[list[float]] = field(default_factory=list)
     """Per instant: the value of each region, in the order of ``forms``, then the total."""
 
+    def evaluate(self) -> None:
+        """Integrate over each region, on every process."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        comm = self.context.mesh.comm
+        found = [
+            float(comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM))
+            for _, form in self.forms
+        ]
+        self.values.append([*found, sum(found)])
+
+    def series(self) -> list[tuple[RegionIntegrand, list[str], list[list[float]]]]:
+        """Return the quantity, its regions and its values."""
+        return [(self.item, [region for region, _ in self.forms], self.values)]
+
+
+class _CouplingTable:
+    """Several quantities of one coupling, integrated cell by cell in one assembly."""
+
+    def __init__(
+        self,
+        coupling: str,
+        items: Sequence[RegionIntegrand],
+        context: FenicsxContext,
+        regions: Sequence[Identifier],
+    ) -> None:
+        """Compile the integrals of every quantity over each cell, and list the cells by region."""
+        import ufl
+        from dolfinx import fem
+
+        self.coupling = coupling
+        self.context = context
+        self._items = tuple(items)
+        self._regions = [str(region) for region in regions]
+        self._values: list[list[list[float]]] = [[] for _ in items]
+        space = fem.functionspace(context.mesh, ("DG", 0, (len(items),)))
+        test = ufl.TestFunction(space)
+        dx = context.dx(regions)
+        self._form = context.form(
+            sum(item.integrand * test[i] * dx for i, item in enumerate(items))
+        )
+        owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local
+        cells = [context.cell_tags.find(context.region_tag(region)) for region in regions]
+        self._dofs = [space.dofmap.list[found[found < owned], 0] for found in cells]
+
+    def evaluate(self) -> None:
+        """Assemble once and add up the cells of each region, on every process."""
+        import numpy as np
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        cells = fem.assemble_vector(self._form).array.reshape(-1, len(self._items))
+        local = np.array([cells[dofs].sum(axis=0) for dofs in self._dofs])
+        total = self.context.mesh.comm.allreduce(local, op=MPI.SUM)
+        for i, rows in enumerate(self._values):
+            found = [float(value) for value in total[:, i]]
+            rows.append([*found, sum(found)])
+
+    def series(self) -> list[tuple[RegionIntegrand, list[str], list[list[float]]]]:
+        """Return each quantity, the regions and its values."""
+        return [
+            (item, self._regions, values)
+            for item, values in zip(self._items, self._values, strict=True)
+        ]
+
 
 class CouplingSeries:
     """The couplings' ``region_quantities`` over each of their regions, and the total.
@@ -342,10 +408,13 @@ class CouplingSeries:
     A coupling whose FEniCSx terms define ``region_quantities`` (see
     :class:`~omphys.infrastructure.fenicsx.coupling.FenicsxCoupling`) gives
     integrands, such as the Joule power density; each is integrated with the
-    receiving physics' ``dx`` over every region of the coupling, at each call of
-    :meth:`evaluate` (the output instants of a transient step, the end of a
-    stationary one). The forms read the fields the group solves, so they are
-    compiled once. The sums are over every process: evaluate on all of them.
+    receiving physics' ``dx`` (the first one's, if several) over every region of the
+    coupling, at each call of :meth:`evaluate` (the output instants of a transient step,
+    the end of a stationary one). The forms read the fields the group solves, so they are
+    compiled once; several quantities of one coupling are one form, tested with a
+    function per quantity and cell and added up by region, since a form for each one
+    and region would take long to compile (the rates of a mechanism). The sums are over
+    every process: evaluate on all of them.
 
     Parameters
     ----------
@@ -361,14 +430,20 @@ class CouplingSeries:
         """Compile the integrals of every quantity."""
         self.times: list[float] = []
         """Instants evaluated, in s."""
-        self._quantities: list[_CouplingQuantity] = []
+        self._quantities: list[_CouplingQuantity | _CouplingTable] = []
         for coupling, group in couplings:
             terms_of = load_coupling(str(coupling.interface.name))
             report = getattr(terms_of, "region_quantities", None)
             if report is None:
                 continue
-            context = group[str(coupling.interface.writes[0])].context
+            context = group[coupling.written_slots[0].name].context
             items: list[RegionIntegrand] = report(group, coupling)
+            if len(items) > 1:
+                regions = model.coupling_regions(coupling)
+                self._quantities.append(
+                    _CouplingTable(str(coupling.label), items, context, regions)
+                )
+                continue
             for item in items:
                 forms = [
                     (str(region), context.form(item.integrand * context.dx([region])))
@@ -384,9 +459,6 @@ class CouplingSeries:
 
     def evaluate(self, at: float) -> None:
         """Integrate every quantity with the current fields, at time ``at`` (s)."""
-        from dolfinx import fem
-        from mpi4py import MPI
-
         if not self:
             return
         self.times.append(float(at))
@@ -395,31 +467,24 @@ class CouplingSeries:
             before = float(clock.value)
             clock.value = at
             try:
-                values = [
-                    float(
-                        quantity.context.mesh.comm.allreduce(
-                            float(fem.assemble_scalar(form)), op=MPI.SUM
-                        )
-                    )
-                    for _, form in quantity.forms
-                ]
+                quantity.evaluate()
             finally:
                 clock.value = before
-            quantity.values.append([*values, sum(values)])
 
     def _entries(self) -> list[tuple[dict[str, Any], list[float]]]:
         """Labels of each quantity and region (``None``: the total), and its values in time."""
         entries: list[tuple[dict[str, Any], list[float]]] = []
         for quantity in self._quantities:
-            regions: list[str | None] = [*(region for region, _ in quantity.forms), None]
-            for column, region in enumerate(regions):
-                labels = {
-                    "coupling": quantity.coupling,
-                    "name": quantity.item.name,
-                    "region": region,
-                    "unit": quantity.item.unit,
-                }
-                entries.append((labels, [row[column] for row in quantity.values]))
+            for item, regions, values in quantity.series():
+                for column, region in enumerate([*regions, None]):
+                    labels = {
+                        "coupling": quantity.coupling,
+                        "name": item.name,
+                        **({"description": item.description} if item.description else {}),
+                        "region": region,
+                        "unit": item.unit,
+                    }
+                    entries.append((labels, [row[column] for row in values]))
         return entries
 
     def last(self) -> list[dict[str, Any]]:

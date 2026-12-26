@@ -170,8 +170,13 @@ def _listing(names: Iterable[object]) -> str:
     return ", ".join(str(name) for name in names) or "(none)"
 
 
+def _properties_read(coupling: CouplingSetup) -> list[Identifier]:
+    """Names of the material properties the bound roles of a coupling read."""
+    return [p.name for slot in coupling.slots for p in slot.role.material_properties]
+
+
 def _residual_problem(
-    where: str, role: CouplingRole, label: Identifier, interface: PhysicsInterface
+    where: str, slot: str, role: CouplingRole, label: Identifier, interface: PhysicsInterface
 ) -> str | None:
     """Residual-dimension rule of a written role (ADR 0026, section 6), or ``None`` if it holds.
 
@@ -184,7 +189,7 @@ def _residual_problem(
     if wanted is None or own is None or Quantity.of(1, own).has_dimension_of(wanted):
         return None
     return (
-        f"{where}: role {role.name} adds terms in {wanted}, but the equation of {label} is "
+        f"{where}: role {slot} adds terms in {wanted}, but the equation of {label} is "
         f"in {own}; bind a physics whose equation is in {wanted} (for a pde, source_unit: "
         f"{wanted})"
     )
@@ -508,8 +513,9 @@ class SimulationModel:
         every study step that solves it, the study and step named in the
         message), and a warning for each field of too high a degree for the velocity
         that carries it (:meth:`_carried_degrees`), gets the physics label in front
-        of its message and ``("physics", <label>)`` in front of its path. Errors make the model
-        invalid (they are raised on construction); warnings and notes are for
+        of its message and ``("physics", <label>)`` in front of its path; those of the
+        couplings' rules (:attr:`CouplingInterface.rules`) get the coupling's. Errors make
+        the model invalid (they are raised on construction); warnings and notes are for
         the validation report.
         """
         found = [
@@ -541,6 +547,14 @@ class SimulationModel:
                 path=("physics", str(setup.label), *finding.path),
             )
             for setup, finding in found
+        ) + tuple(
+            replace(
+                finding,
+                message=f"coupling {coupling.label}: {finding.message}",
+                path=("couplings", str(coupling.label), *finding.path),
+            )
+            for coupling in self.couplings
+            for finding in coupling.findings()
         )
 
     def _carried_degrees(self) -> list[tuple[PhysicsSetup, Finding]]:
@@ -1006,17 +1020,17 @@ class SimulationModel:
         """Fields of other physics that the terms of a coupling make its targets read."""
         needs: list[FieldNeed] = []
         path: ProblemPath = ("couplings", str(coupling.label))
-        interface = coupling.interface
         regions = self.coupling_regions(coupling)
-        properties = [p.name for role in interface.roles for p in role.material_properties]
+        properties = _properties_read(coupling)
         labels = {p.label: p for p in self.physics}
+        read = self._fields_read(coupling)
         for target in coupling.targets:
             setup = labels.get(target)
             own = self.own_fields(setup) if setup else set()
             needs.extend(
-                FieldNeed(target, read.field, f"coupling {coupling.label}", path)
-                for read in interface.reads
-                if read.field not in own
+                FieldNeed(target, name, f"coupling {coupling.label}", path)
+                for name in read
+                if name not in own
             )
             needs.extend(
                 replace(need, via=f"coupling {coupling.label} ({need.via})", path=path)
@@ -1024,6 +1038,24 @@ class SimulationModel:
                 if need.field not in own
             )
         return needs
+
+    def _fields_read(self, coupling: CouplingSetup) -> tuple[Identifier, ...]:
+        """Names of the fields a coupling reads, as the bound physics call them, without repeats.
+
+        One of a role left out is not read. In a role of several physics each one's own
+        field is, by the name its setup gives it (ADR 0035).
+        """
+        labels = {p.label: p for p in self.physics}
+        names: list[Identifier] = []
+        for read in coupling.interface.reads:
+            for slot in coupling.slots:
+                if slot.role.name != read.role:
+                    continue
+                setup = labels.get(slot.physics)
+                field = slot.role.field(read.field)
+                own = slot.role.solved_by(field, setup.interface) if setup else None
+                names.append(read.field if own is None else own.name)
+        return tuple(dict.fromkeys(names))
 
     def _check_labels(self) -> list[Located]:
         problems: list[Located] = []
@@ -1209,20 +1241,22 @@ class SimulationModel:
         """Check couplings against physics, regions and materials (ADR 0018, rules 1-3, 6)."""
         problems: list[Located] = []
         labels = {p.label: p for p in self.physics}
-        seen: dict[tuple[Identifier, frozenset[Identifier]], Identifier] = {}
+        seen: dict[tuple[Identifier, frozenset[Identifier], str | None], Identifier] = {}
         for coupling in self.couplings:
             where = f"coupling {coupling.label}"
             base: ProblemPath = ("couplings", str(coupling.label))
             interface = coupling.interface
             bound = True
-            for role in interface.roles:
-                label = coupling.physics_of(role.name)
+            for slot in coupling.slots:
+                role, label = slot.role, slot.physics
                 path: ProblemPath = (*base, "physics", str(role.name))
+                if slot.key is not None:
+                    path = (*path, slot.key)
                 setup = labels.get(label)
                 if setup is None:
                     problems.append(
                         (
-                            f"{where}: role {role.name} is bound to unknown physics {label}; "
+                            f"{where}: role {slot.name} is bound to unknown physics {label}; "
                             f"physics: {_listing(labels)}",
                             path,
                         )
@@ -1232,19 +1266,22 @@ class SimulationModel:
                 if role.physics_types and setup.interface.name not in role.physics_types:
                     problems.append(
                         (
-                            f"{where}: role {role.name} takes physics of type "
+                            f"{where}: role {slot.name} takes physics of type "
                             f"{_listing(role.physics_types)}, but {label} is "
                             f"{setup.interface.name}",
                             path,
                         )
                     )
+                    if role.several:  # its field would only be reported again
+                        bound = False
+                        continue
                 solved = {v.name: v for v in setup.interface.variables}
                 for variable in role.fields:
-                    own = solved.get(variable.name)
+                    own = role.solved_by(variable, setup.interface)
                     if own is None:
                         problems.append(
                             (
-                                f"{where}: role {role.name} needs a physics that solves "
+                                f"{where}: role {slot.name} needs a physics that solves "
                                 f"{variable.name} ({variable.unit}), but {label} solves "
                                 f"{_listing(solved)}",
                                 path,
@@ -1254,16 +1291,17 @@ class SimulationModel:
                     elif own.dimension != variable.dimension:
                         problems.append(
                             (
-                                f"{where}: role {role.name} needs {variable.name} with the "
+                                f"{where}: role {slot.name} needs {variable.name} with the "
                                 f"dimension of {variable.unit!r}, but {label} solves it in "
                                 f"{own.unit!r}",
                                 path,
                             )
                         )
                         bound = False
-                if problem := _residual_problem(where, role, label, setup.interface):
+                if problem := _residual_problem(where, slot.name, role, label, setup.interface):
                     problems.append((problem, path))
-            key = (interface.name, frozenset(coupling.physics))
+            data = None if coupling.data is None else coupling.data.sha256
+            key = (interface.name, frozenset(coupling.physics), data)
             if key in seen:
                 problems.append(
                     (
@@ -1313,8 +1351,8 @@ class SimulationModel:
             )
         if problems:
             return problems
-        for role in coupling.interface.roles:
-            setup = labels[coupling.physics_of(role.name)]
+        for slot in coupling.slots:
+            role, setup = slot.role, labels[slot.physics]
             for region in regions:
                 material = self.material_of(region)
                 if material is None:
@@ -1331,7 +1369,7 @@ class SimulationModel:
                 for spec in role.material_properties:
                     at = _property_path(label, spec.name)
                     problems.extend(
-                        (f"coupling {coupling.label}, role {role.name}: {message}", at)
+                        (f"coupling {coupling.label}, role {slot.name}: {message}", at)
                         for message in _check_property(
                             setup,
                             region,
@@ -2075,19 +2113,17 @@ class SimulationModel:
             problems.extend(self._equation_reads(setup, own))
         for coupling in self.couplings:
             regions = self.coupling_regions(coupling)
-            properties = [
-                p.name for role in coupling.interface.roles for p in role.material_properties
-            ]
+            properties = _properties_read(coupling)
             bound = set(coupling.physics)
-            for read in coupling.interface.reads:
-                outside = self._outside_solver(read.field, regions, exclude=bound)
+            for wanted in self._fields_read(coupling):
+                outside = self._outside_solver(wanted, regions, exclude=bound)
                 if outside is None:
                     continue
                 solver, missing = outside
                 problems.append(
                     (
-                        f"coupling {coupling.label} reads {read.field} in {_listing(missing)}, "
-                        f"but {read.field} is solved by physics {solver.label} only in "
+                        f"coupling {coupling.label} reads {wanted} in {_listing(missing)}, "
+                        f"but {wanted} is solved by physics {solver.label} only in "
                         f"{_listing(self.regions_of(solver))}",
                         ("couplings", str(coupling.label)),
                     )

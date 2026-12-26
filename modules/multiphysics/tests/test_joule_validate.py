@@ -243,6 +243,7 @@ def test_cli_warns_about_coupling_settings_with_the_monolithic_strategy(tmp_path
         ("0.1", None),
         ("100 us * 1 kHz", None),  # pulse width times repetition rate: 0.1
         ('{expression: "0.5 + 0.5*sin(t/1[s])"}', None),
+        ('{expression: "exp(-x/1[cm])"}', None),
         ("1.5", "duty_factor"),
         ("-0.1", "duty_factor"),
         ("1 s", "duty_factor"),

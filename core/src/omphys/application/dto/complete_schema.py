@@ -330,14 +330,21 @@ def _coupling_rules(coupling: CouplingInterface) -> JsonSchema:
         role_schema: JsonSchema = {"type": "string", "x-omphys-picks": ["physics"]}
         if role.physics_types:
             role_schema["x-omphys-physics-types"] = [str(t) for t in role.physics_types]
-        roles[str(role.name)] = role_schema
+        roles[str(role.name)] = (
+            {"type": "object", "minProperties": 1, "additionalProperties": role_schema}
+            if role.several
+            else role_schema
+        )
     parameters, required = _parameters(coupling.parameters)
+    if (data := coupling.data_file) is not None:
+        parameters[str(data.parameter)] = _described({"type": "string"}, data.description)
+        required = [str(data.parameter), *required]
     return {
         "properties": {
             "type": {"const": str(coupling.name)},
             "physics": {
                 "properties": roles,
-                "required": list(roles),
+                "required": [str(r.name) for r in coupling.roles if not r.optional],
                 "additionalProperties": False,
             },
             "regions": _names("regions"),

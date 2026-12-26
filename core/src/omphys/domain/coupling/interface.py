@@ -7,15 +7,30 @@ writes into and the fields it reads. A model binds the roles to its physics
 labels in a :class:`CouplingSetup`. Dependences on other physics through
 material tables and expressions need no coupling entry (answer 2); only
 coupling *terms* (the Joule source) do.
+
+A role may take several physics, as many as the model binds, each under a key the
+model writes (``physics: {species: {A: c_a, B: c_b}}``), and a role may be left
+out (ADR 0064, note of 2026-12-26). Each bound physics fills a :class:`RoleSlot`:
+``heat``, or ``species.A`` in a role of several. A coupling may read a file of data
+(:class:`CouplingDataFile`) and check a whole setup by rules of its own.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from typing import Protocol, runtime_checkable
 
-from omphys.domain.physics import FieldVariable, Parameters, ParameterSpec, check_parameters
+from omphys.domain.physics import (
+    FieldVariable,
+    Finding,
+    Parameters,
+    ParameterSpec,
+    PhysicsInterface,
+    check_parameters,
+)
+from omphys.domain.physics.discretization import SettingsReader
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, did_you_mean
 
 
@@ -48,11 +63,19 @@ class CouplingRole:
     physics_types : tuple of Identifier, optional
         Physics types the role accepts; empty (the default) accepts any
         physics that solves the fields.
+    several : bool, optional
+        Whether the role takes one or more physics, each under a key the model
+        writes, instead of exactly one. Such a role has one field, and a physics
+        solves it with a field of its dimension *whatever the name*: several
+        physics of one model name their fields differently (ADR 0035).
+    optional : bool, optional
+        Whether a model may leave the role out.
 
     Raises
     ------
     InvariantViolationError
-        If there is no field, a name repeats, or a property is an identifier.
+        If there is no field, a name repeats, a property is an identifier, or
+        a role of several physics has more than one field.
     UnitError
         If ``residual_unit`` or a field unit is unknown.
     """
@@ -62,6 +85,8 @@ class CouplingRole:
     material_properties: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
     physics_types: tuple[Identifier, ...] = ()
+    several: bool = False
+    optional: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -78,6 +103,9 @@ class CouplingRole:
             raise InvariantViolationError(msg)
         if any(p.is_identifier for p in self.material_properties):
             msg = f"coupling role {self.name}: a material property must be a quantity"
+            raise InvariantViolationError(msg)
+        if self.several and len(self.fields) != 1:
+            msg = f"coupling role {self.name} takes several physics, so it has one field"
             raise InvariantViolationError(msg)
         if self.residual_unit is not None:
             Quantity.of(1, self.residual_unit)  # raises UnitError if unknown
@@ -99,6 +127,17 @@ class CouplingRole:
         )
         msg += _hint(name, (f.name for f in self.fields))
         raise InvariantViolationError(msg)
+
+    def solved_by(self, field: FieldVariable, interface: PhysicsInterface) -> FieldVariable | None:
+        """Return the variable of a physics that plays a field of the role, or ``None``.
+
+        The one with the field's name, whose dimension the model compares; in a role
+        of several physics the only one with the field's dimension.
+        """
+        if not self.several:
+            return next((v for v in interface.variables if v.name == field.name), None)
+        found = [v for v in interface.variables if v.dimension == field.dimension]
+        return found[0] if len(found) == 1 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +161,88 @@ class RoleField:
 
 
 @dataclass(frozen=True, slots=True)
+class RoleSlot:
+    """A physics bound to a role: the whole role, or one of its several physics.
+
+    Parameters
+    ----------
+    role : CouplingRole
+        The role.
+    physics : Identifier
+        Label of the bound physics.
+    key : str or None, optional
+        In a role of several physics, the key the model gives this one.
+    """
+
+    role: CouplingRole
+    physics: Identifier
+    key: str | None = None
+
+    @property
+    def name(self) -> str:
+        """The role's name, with the key after a dot in a role of several physics."""
+        return str(self.role.name) if self.key is None else f"{self.role.name}.{self.key}"
+
+
+@dataclass(frozen=True, slots=True)
+class CouplingDataFile:
+    """The file of data a coupling reads, named by the model (ADR 0064).
+
+    Parameters
+    ----------
+    parameter : Identifier
+        Key of the coupling's entry in the model file that names the file.
+    read : SettingsReader
+        Turns the parsed file (mappings, lists, texts and numbers) into an immutable
+        object, raising :class:`~omphys.domain.physics.SettingsError` with the path of
+        the value at fault. The object is opaque to the core; it may be a
+        :class:`RecordedData`.
+    description : str, optional
+        One line.
+    """
+
+    parameter: Identifier
+    read: SettingsReader
+    description: str = ""
+
+
+@runtime_checkable
+class RecordedData(Protocol):
+    """The content of a data file that describes itself for the run manifest."""
+
+    def record(self) -> dict[str, object]:
+        """Return plain JSON data (texts, numbers, lists, mappings)."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class CouplingData:
+    """A data file as read for one setup.
+
+    Parameters
+    ----------
+    file : str
+        The file, as the model names it.
+    sha256 : str
+        Hash of its bytes, in hexadecimal.
+    content : object
+        What :attr:`CouplingDataFile.read` made of it.
+    """
+
+    file: str
+    sha256: str
+    content: object
+
+
+CouplingRule = Callable[["CouplingSetup"], Iterable[Finding]]
+"""A check of a whole setup: its bindings, its data and its parameters together.
+
+The model puts the coupling's label in front of the message and locates the path under the
+coupling's entry; errors make the model invalid.
+"""
+
+
+@dataclass(frozen=True, slots=True)
 class CouplingInterface:
     """Declarative description of a coupling, published by a coupling module (ADR 0018).
 
@@ -137,11 +258,16 @@ class CouplingInterface:
         role with a ``residual_unit``.
     reads : tuple of RoleField
         Fields of the roles the terms read (``electric.electric_potential``);
-        a written role needs the physics bound to every role it reads.
+        a written role needs the physics bound to every role it reads. In a role
+        of several physics the field of each one is read.
     parameters : tuple of ParameterSpec, optional
         The coupling's own parameters, if any; unique names.
     description : str, optional
         One line.
+    data_file : CouplingDataFile, optional
+        The file of data the coupling needs, if any.
+    rules : tuple of CouplingRule, optional
+        Checks of a whole setup.
 
     Raises
     ------
@@ -156,10 +282,12 @@ class CouplingInterface:
     reads: tuple[RoleField, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
     description: str = ""
+    data_file: CouplingDataFile | None = None
+    rules: tuple[CouplingRule, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
-        for attr in ("roles", "writes", "reads", "parameters"):
+        for attr in ("roles", "writes", "reads", "parameters", "rules"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if not self.roles:
             msg = f"coupling {self.name} needs at least one role"
@@ -169,6 +297,9 @@ class CouplingInterface:
             raise InvariantViolationError(msg)
         if repeated := _repeated(p.name for p in self.parameters):
             msg = f"coupling {self.name} repeats parameters: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        if self.data_file and any(p.name == self.data_file.parameter for p in self.parameters):
+            msg = f"coupling {self.name}: {self.data_file.parameter} is its data file"
             raise InvariantViolationError(msg)
         if not self.writes:
             msg = f"coupling {self.name} must write into at least one role"
@@ -217,20 +348,25 @@ class CouplingSetup:
     interface : CouplingInterface
         The coupling being set up.
     bindings : tuple of (Identifier, Identifier)
-        Each role of the interface and the label of the physics bound to it;
-        every role exactly once, no physics in two roles.
+        Each role that takes one physics and the label of the physics bound to it;
+        every such role exactly once, unless it is optional.
     regions : tuple of Identifier, optional
         Where the coupling acts, no repeats; empty (the default) means where
         every bound physics applies.
     parameters : Parameters, optional
         Values of the interface's parameters.
+    members : tuple of (Identifier, str, Identifier), optional
+        For the roles that take several physics: role, key and physics label; each
+        key once in its role.
+    data : CouplingData, optional
+        The data file, for an interface that has one.
 
     Raises
     ------
     InvariantViolationError
-        If a role is unknown, missing or bound twice, a physics is bound to two
-        roles, a region repeats, or a parameter is missing, unknown or out of
-        bounds.
+        If a role is unknown, missing or bound twice, a physics is bound twice,
+        a region repeats, the data file is missing, or a parameter is missing,
+        unknown or out of bounds.
     UnitError
         If a parameter has the wrong dimension.
     """
@@ -240,60 +376,131 @@ class CouplingSetup:
     bindings: tuple[tuple[Identifier, Identifier], ...]
     regions: tuple[Identifier, ...] = ()
     parameters: Parameters = field(default_factory=Parameters)
+    members: tuple[tuple[Identifier, str, Identifier], ...] = ()
+    data: CouplingData | None = None
 
     def __post_init__(self) -> None:
         """Validate the setup against its interface."""
-        object.__setattr__(self, "bindings", tuple(self.bindings))
-        object.__setattr__(self, "regions", tuple(self.regions))
+        for attr in ("bindings", "regions", "members"):
+            object.__setattr__(self, attr, tuple(getattr(self, attr)))
         where = f"coupling {self.label}"
-        roles = [role for role, _ in self.bindings]
-        unknown = [r for r in roles if r not in {x.name for x in self.interface.roles}]
-        if unknown:
+        self._check_roles(where)
+        labels = [slot.physics for slot in self.slots]
+        if repeated := _repeated(labels):
+            places = [slot.name for slot in self.slots if str(slot.physics) in repeated]
             msg = (
-                f"{where}: {self.interface.name} has no role {_listing(unknown)}; "
-                f"roles: {_listing(r.name for r in self.interface.roles)}"
+                f"{where} binds physics {', '.join(repeated)} to more than one role: "
+                f"{', '.join(places)}"
             )
-            if len(unknown) == 1:
-                msg += _hint(unknown[0], (r.name for r in self.interface.roles))
-            raise InvariantViolationError(msg)
-        if repeated := _repeated(roles):
-            msg = f"{where} binds roles more than once: {', '.join(repeated)}"
-            raise InvariantViolationError(msg)
-        missing = [r.name for r in self.interface.roles if r.name not in roles]
-        if missing:
-            msg = f"{where}: role {_listing(missing)} is not bound to a physics"
-            raise InvariantViolationError(msg)
-        if repeated := _repeated(label for _, label in self.bindings):
-            msg = f"{where} binds physics {', '.join(repeated)} to more than one role"
             raise InvariantViolationError(msg)
         if repeated := _repeated(self.regions):
             msg = f"{where} lists regions more than once: {', '.join(repeated)}"
             raise InvariantViolationError(msg)
+        wanted = self.interface.data_file
+        if (wanted is None) != (self.data is None):
+            msg = (
+                f"{where}: {self.interface.name} reads no data file"
+                if wanted is None
+                else f"{where}: missing {wanted.parameter}, the file it reads"
+            )
+            raise InvariantViolationError(msg)
         check_parameters(self.parameters, self.interface.parameters, context=where)
 
+    def _check_roles(self, where: str) -> None:
+        """Every role known, bound in its own way, once, and none missing."""
+        roles = [role for role, _ in self.bindings]
+        grouped = [role for role, _, _ in self.members]
+        known = {role.name: role for role in self.interface.roles}
+        unknown = [r for r in dict.fromkeys((*roles, *grouped)) if r not in known]
+        if unknown:
+            msg = (
+                f"{where}: {self.interface.name} has no role {_listing(unknown)}; "
+                f"roles: {_listing(known)}"
+            )
+            if len(unknown) == 1:
+                msg += _hint(unknown[0], known)
+            raise InvariantViolationError(msg)
+        for role in roles:
+            if known[role].several:
+                msg = (
+                    f"{where}: role {role} takes several physics, each under its name: "
+                    f"{role}: {{name: physics label, ...}}"
+                )
+                raise InvariantViolationError(msg)
+        for role in grouped:
+            if not known[role].several:
+                msg = f"{where}: role {role} takes one physics, not several"
+                raise InvariantViolationError(msg)
+        if repeated := _repeated(roles):
+            msg = f"{where} binds roles more than once: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        if repeated := _repeated(f"{role}.{key}" for role, key, _ in self.members):
+            msg = f"{where} binds more than once: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        missing = [
+            role.name
+            for role in self.interface.roles
+            if not role.optional and role.name not in roles and role.name not in grouped
+        ]
+        if missing:
+            msg = f"{where}: role {_listing(missing)} is not bound to a physics"
+            raise InvariantViolationError(msg)
+
+    @property
+    def slots(self) -> tuple[RoleSlot, ...]:
+        """Every bound physics with its role, in the order of the interface's roles."""
+        found: list[RoleSlot] = []
+        for role in self.interface.roles:
+            found += [RoleSlot(role, label) for name, label in self.bindings if name == role.name]
+            found += [
+                RoleSlot(role, label, key)
+                for name, key, label in self.members
+                if name == role.name
+            ]
+        return tuple(found)
+
+    def members_of(self, role: Identifier | str) -> dict[str, Identifier]:
+        """Return the physics labels of a role of several physics, by key."""
+        return {key: label for name, key, label in self.members if str(name) == str(role)}
+
+    def binds(self, role: Identifier | str) -> bool:
+        """Whether some physics is bound to a role."""
+        return any(str(slot.role.name) == str(role) for slot in self.slots)
+
     def physics_of(self, role: Identifier | str) -> Identifier:
-        """Return the label of the physics bound to a role.
+        """Return the label of the physics bound to a role, or to a slot (``species.A``).
 
         Raises
         ------
         InvariantViolationError
-            If the coupling has no such role.
+            If the coupling has no such role, or it is not bound.
         """
-        for name, label in self.bindings:
-            if str(name) == str(role):
-                return label
+        for slot in self.slots:
+            if slot.name == str(role):
+                return slot.physics
         msg = f"coupling {self.label} has no role {str(role)!r}"
         raise InvariantViolationError(msg)
 
     @property
     def physics(self) -> tuple[Identifier, ...]:
         """Labels of the bound physics, in the order of the interface's roles."""
-        return tuple(self.physics_of(role.name) for role in self.interface.roles)
+        return tuple(slot.physics for slot in self.slots)
+
+    @property
+    def written_slots(self) -> tuple[RoleSlot, ...]:
+        """The bound physics whose equations the coupling writes into, by role of ``writes``."""
+        return tuple(
+            slot for name in self.interface.writes for slot in self.slots if slot.role.name == name
+        )
 
     @property
     def targets(self) -> tuple[Identifier, ...]:
         """Labels of the physics whose equations the coupling writes into."""
-        return tuple(self.physics_of(role) for role in self.interface.writes)
+        return tuple(slot.physics for slot in self.written_slots)
+
+    def findings(self) -> tuple[Finding, ...]:
+        """Return what the interface's rules find in this setup."""
+        return tuple(finding for rule in self.interface.rules for finding in rule(self))
 
 
 def _hint(wanted: object, valid: Iterable[object]) -> str:

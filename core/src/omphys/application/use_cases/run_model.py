@@ -39,6 +39,7 @@ from omphys.application.ports.simulation import (
 from omphys.application.ports.sweep import TableWriter
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.domain.coupling import RecordedData
 from omphys.domain.materials import ExpressionModel, PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, RecordedSpecification
@@ -629,6 +630,7 @@ def _run_model(
         },
         "physics": {str(setup.label): _physics_entry(setup) for setup in model.physics},
         **({"anisotropic_materials": aniso} if (aniso := anisotropic_entry(model)) else {}),
+        **({"coupling_data": data} if (data := coupling_data_entry(model)) else {}),
         **({"property_models": laws} if (laws := property_model_entry(model)) else {}),
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
@@ -673,6 +675,28 @@ def _provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[
     if model.co_simulation is None:
         return dict(source.describe(physics, couplings))
     return dict(source.describe(physics, couplings, [model.co_simulation.type]))
+
+
+def coupling_data_entry(model: SimulationModel) -> dict[str, Any]:
+    """Manifest entry of the files the couplings read (ADR 0064), by coupling label.
+
+    Each file with its hash, which the model's own fingerprint does not cover, and what
+    its content says of itself.
+    """
+    return {
+        str(coupling.label): {
+            "type": str(coupling.interface.name),
+            "file": coupling.data.file,
+            "sha256": coupling.data.sha256,
+            **(
+                coupling.data.content.record()
+                if isinstance(coupling.data.content, RecordedData)
+                else {}
+            ),
+        }
+        for coupling in model.couplings
+        if coupling.data is not None
+    }
 
 
 def anisotropic_entry(model: SimulationModel) -> dict[str, Any]:

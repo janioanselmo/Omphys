@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 from importlib.metadata import EntryPoints
+from pathlib import Path
 
+from omphys.application.ports.catalogs import CouplingFile
+from omphys.application.ports.documents import DocumentError
 from omphys.domain.cosimulation import CoSimulationType
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.shared import UnknownEntityError
+from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.plugins.installed import entry_points
 
 COUPLING_ENTRY_POINT_GROUP = "omphys.couplings"
@@ -29,14 +34,19 @@ class EntryPointCouplingCatalog:
         Entry-point group to read (tests use a different one).
     cosimulation_group : str, optional
         The same, for the kinds of co-simulation.
+    folder : Path, optional
+        The model's folder, where the files of data that couplings name are found; the
+        current one by default.
     """
 
     def __init__(
         self,
         group: str = COUPLING_ENTRY_POINT_GROUP,
         cosimulation_group: str = COSIMULATION_TYPE_ENTRY_POINT_GROUP,
+        folder: Path | None = None,
     ) -> None:
-        """Store the entry-point groups."""
+        """Store the entry-point groups and the folder."""
+        self._folder = folder or Path()
         self._group = group
         self._cosimulation_group = cosimulation_group
         self._found: EntryPoints | None = None
@@ -77,6 +87,25 @@ class EntryPointCouplingCatalog:
             msg = f"entry point {name!r} points to coupling {loaded.name}; the names must match"
             raise UnknownEntityError(msg)
         return loaded
+
+    def coupling_file(self, name: str) -> CouplingFile:
+        """Read a YAML file of data that a coupling names (ADR 0064).
+
+        Raises
+        ------
+        DocumentError
+            If the file cannot be read or is not valid YAML; the origin is ``name``.
+        """
+        try:
+            content = (self._folder / name).read_bytes()
+        except OSError as error:
+            raise DocumentError(f"cannot read file: {error.strerror or error}", name) from error
+        try:
+            text = content.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise DocumentError("the file is not UTF-8 text", name) from error
+        document = YamlDocumentReader().parse(text, name)
+        return CouplingFile(document, hashlib.sha256(content).hexdigest())
 
     def cosimulation(self, name: str) -> CoSimulationType:
         """Load a kind of co-simulation by name (ADR 0053).

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
+from omphys.application.ports.documents import SourceDocument
 from omphys.domain.cosimulation import CoSimulationType
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.materials import Material, MaterialId
@@ -65,6 +67,32 @@ class CoSimulationCatalog(Protocol):
         ------
         UnknownEntityError
             If no installed module provides it; the message lists the available ones.
+        """
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class CouplingFile:
+    """A file of data for a coupling, parsed, and the hash of its bytes."""
+
+    document: SourceDocument
+    sha256: str
+
+
+class CouplingFileReader(Protocol):
+    """Reads the files of data that couplings name (ADR 0064).
+
+    Usually the catalog of the couplings is this one too (the conversion of a model asks it
+    when a coupling has a data file).
+    """
+
+    def coupling_file(self, name: str) -> CouplingFile:
+        """Read a file by the name the model gives, relative to the model's folder.
+
+        Raises
+        ------
+        DocumentError
+            If the file is missing or malformed.
         """
         ...
 

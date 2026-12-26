@@ -14,7 +14,7 @@ from omphys.application.dto.complete_schema import (
     parameter_schema,
 )
 from omphys.application.dto.schema import ModelDoc
-from omphys.domain.coupling import CouplingInterface, CouplingRole, RoleField
+from omphys.domain.coupling import CouplingDataFile, CouplingInterface, CouplingRole, RoleField
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import (
     BoundaryConditionKind,
@@ -253,6 +253,37 @@ def test_conflicting_definitions_are_refused() -> None:
 
     with pytest.raises(ValueError, match="PhysicsDoc"):
         complete_model_schema([], [], [PhysicsDoc])
+
+
+def test_a_coupling_of_several_physics_with_a_data_file() -> None:
+    mix = CouplingInterface(
+        Identifier("mix"),
+        (
+            CouplingRole(
+                Identifier("species"),
+                (FieldVariable(Identifier("amount"), "mol/m^3"),),
+                residual_unit="mol/(m^3*s)",
+                several=True,
+            ),
+            CouplingRole(
+                Identifier("heat"), (FieldVariable(Identifier("t"), "K"),), optional=True
+            ),
+        ),
+        writes=(Identifier("species"),),
+        data_file=CouplingDataFile(Identifier("file"), dict, "What it reads."),
+    )
+    checker = jsonschema.Draft202012Validator(complete_model_schema([GLOW], [mix], []))
+
+    def accepts(**entry: Any) -> bool:
+        model = {**_model(), "couplings": {"m": {"type": "mix", **entry}}}
+        return not list(checker.iter_errors(model))
+
+    assert accepts(file="mix.yml", physics={"species": {"A": "g"}})
+    assert accepts(file="mix.yml", physics={"species": {"A": "g"}, "heat": "h"})
+    assert not accepts(physics={"species": {"A": "g"}})
+    assert not accepts(file="mix.yml", physics={"species": "g"})
+    assert not accepts(file="mix.yml", physics={"species": {}})
+    assert not accepts(file="mix.yml", physics={"species": {"A": "g"}, "heat": {"A": "g"}})
 
 
 def test_a_dimensionless_parameter_takes_a_number() -> None:

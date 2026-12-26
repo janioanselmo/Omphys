@@ -150,7 +150,7 @@ def validate(
         document_reader(),
         EntryPointPhysicsCatalog(),
         _material_library(model_file, material_folders),
-        EntryPointCouplingCatalog(),
+        EntryPointCouplingCatalog(folder=model_file.parent),
         parameter_overrides(parameters),
     )
     return _with_freecad_document(report, model_file.parent)
@@ -210,7 +210,7 @@ def validate_text(
         document_reader(),
         EntryPointPhysicsCatalog(),
         _material_library_in(folder, material_folders),
-        EntryPointCouplingCatalog(),
+        EntryPointCouplingCatalog(folder=folder),
         parameter_overrides(parameters),
     )
     return _with_freecad_document(report, folder)
@@ -351,7 +351,7 @@ def run(
             solver=FenicsxSolverBackend(progress),
             manifest_writer=JsonManifestWriter(),
             core_version=__version__,
-            couplings=EntryPointCouplingCatalog(),
+            couplings=EntryPointCouplingCatalog(folder=model_file.parent),
             overrides=parameter_overrides(parameters),
             progress=progress,
             table_writer=CsvTableWriter(),
@@ -444,7 +444,7 @@ def preview(
         materials=_material_library(model_file, material_folders),
         previewer=GmshPreviewer(),
         writer=VtuPreviewWriter(),
-        couplings=EntryPointCouplingCatalog(),
+        couplings=EntryPointCouplingCatalog(folder=model_file.parent),
         overrides=parameter_overrides(parameters),
         geometry_only=geometry_only,
     )
@@ -484,7 +484,7 @@ def mesh_quality(
         catalog=EntryPointPhysicsCatalog(),
         materials=_material_library(model_file, material_folders),
         inspector=GmshQualityInspector(),
-        couplings=EntryPointCouplingCatalog(),
+        couplings=EntryPointCouplingCatalog(folder=model_file.parent),
         overrides=parameter_overrides(parameters),
     )
 
@@ -543,7 +543,7 @@ def sweep(
     folder = Path(output_dir) if output_dir is not None else None
     reader = document_reader()
     catalog = EntryPointPhysicsCatalog()
-    couplings = EntryPointCouplingCatalog()
+    couplings = EntryPointCouplingCatalog(folder=model_file.parent)
     runner: PointRunner
     if jobs > 1:
         if _mpi_size() > 1:
@@ -656,7 +656,7 @@ def verify(
         materials=_material_library(model_file, material_folders),
         mesher=GmshMesher(),
         solver=FenicsxManufacturedSolver(),
-        couplings=EntryPointCouplingCatalog(),
+        couplings=EntryPointCouplingCatalog(folder=model_file.parent),
         per_term=per_term,
     )
 

@@ -2283,7 +2283,7 @@ def _check_broken(
         )
         raise SimulationError(msg)
     for coupling in model.couplings:
-        if label in {str(bound) for _, bound in coupling.bindings} and not getattr(
+        if label in {str(bound) for bound in coupling.physics} and not getattr(
             load_coupling(str(coupling.interface.name)), "supports_contact", False
         ):
             msg = (
@@ -2307,7 +2307,7 @@ def _terms_by_row(
         if part.label in members and contact_interfaces(members[part.label].setup):
             several[role] = members[part.label].written_parts()
     placed += [(t, None) for t in terms_of.terms(group, coupling) if t.role not in several]
-    for role in (str(r) for r in coupling.interface.writes):
+    for role in (slot.name for slot in coupling.written_slots):
         for row, part in several.get(role, []):
             seen = CoupledGroup({**group.roles, role: part}, group.fields)
             placed += [(t, row) for t in terms_of.terms(seen, coupling) if t.role == role]
@@ -2339,13 +2339,13 @@ def _add_coupling_terms(
                 continue
             seen.add(str(coupling.label))
             roles: dict[str, RolePart] = {}
-            for role, bound in coupling.bindings:
-                label = str(bound)
+            for slot in coupling.slots:
+                role, label = slot.name, str(slot.physics)
                 if label in members:
                     part = members[label]
                     assert part.forms is not None
                     space = part.forms.space
-                    roles[str(role)] = RolePart(
+                    roles[role] = RolePart(
                         label, part.context, part.u, ufl.TestFunction(space), space
                     )
                     continue
@@ -2359,7 +2359,7 @@ def _add_coupling_terms(
                 context.time = members[member.label].context.time
                 own = str(setup.interface.variables[0].name)
                 context.fields = _others(fields, own)
-                roles[str(role)] = RolePart(
+                roles[role] = RolePart(
                     label,
                     context,
                     result,
@@ -2372,16 +2372,11 @@ def _add_coupling_terms(
                 placed = _terms_by_row(terms_of, group, coupling, members)
             except SimulationError as error:
                 raise SimulationError(f"coupling {coupling.label}: {error}") from error
+            # A physics held at the result of an earlier step has no equation here.
+            placed = [(t, row) for t, row in placed if str(coupling.physics_of(t.role)) in members]
             terms = [term for term, _ in placed]
             for term, row in placed:
-                label = str(coupling.physics_of(term.role))
-                if label not in members:
-                    msg = (
-                        f"coupling {coupling.label}: a term for role {term.role} goes to "
-                        f"physics {label}, which is not solved in this step"
-                    )
-                    raise SimulationError(msg)
-                members[label].add_coupling(term.form, row)
+                members[str(coupling.physics_of(term.role))].add_coupling(term.form, row)
             energy_of = getattr(terms_of, "zero_field_energy", None)
             dynamic = {t.role for t in terms if members[str(coupling.physics_of(t.role))].dynamic}
             if energy_of is not None and dynamic:
