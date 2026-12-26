@@ -29,9 +29,12 @@ Tensor = tuple[float, float, float]
 """``xx, yy, xy`` over the conductivity of the matrix; x is the column, y the row of a pixel."""
 
 
-def reference(path: Path = HERE / "reference" / "reference.csv") -> dict[tuple[str, float], Tensor]:
+def reference(
+    path: Path = HERE / "reference" / "reference.csv",
+) -> dict[tuple[str, float], Tensor]:
     """Read the reference as ``xx, yy, xy``: its first index is the row, and its third
-    value is sqrt(2) times the off-diagonal term (README.md, "What the data holds")."""
+    value is sqrt(2) times the off-diagonal term (README.md, "What the data holds").
+    """
     with path.open(encoding="utf-8") as file:
         return {
             (row["image"], float(row["k_inclusions/k_matrix"])): (
@@ -111,9 +114,7 @@ def differences(found: Tensor, expected: Tensor) -> Tensor:
     )
 
 
-def row_of(
-    name: str, ratio: float, setting: Mapping[str, int], found: Tensor
-) -> dict[str, Any]:
+def row_of(name: str, ratio: float, setting: Mapping[str, int], found: Tensor) -> dict[str, Any]:
     """One line of the comparison: the values, the reference and the differences."""
     expected = reference()[name, ratio]
     row: dict[str, Any] = {"image": name, "ratio": ratio, **setting}

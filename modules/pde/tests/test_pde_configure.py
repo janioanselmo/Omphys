@@ -466,3 +466,46 @@ def test_a_coefficient_replaced_where_the_field_is_missing_is_accepted(tmp_path:
     replaced = "      by_region: [{regions: [gel], coefficients: {source: 0 1/s}}]"
     report = parts(tmp_path, READS_W, replaced)
     assert report.ok, messages(report)
+
+
+PERIODIC_CELL = """\
+schema_version: 1
+name: cell
+geometry:
+  space: 2d
+  regions: [cell]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [1 m, 1 m]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+constraints:
+  cell_x: {{type: periodic, source: left, target: right, translation: [1 m, 0 m]}}
+  cell_y: {{type: periodic, source: bottom, target: top, translation: [0 m, 1 m]}}
+physics:
+  w:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: K
+      source_unit: W/m^3
+      coefficients: {{diffusion: 1 W/(m*K), source: 1 W/m^3{more}}}
+studies:
+  s: {{steps: [{{type: stationary}}]}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("more", "held"),
+    [("", False), (", absorption: 0 W/(m^3*K)", False), (", absorption: 1 W/(m^3*K)", True)],
+)
+def test_an_absorption_fixes_the_level_of_a_cell_with_all_its_sides_periodic(
+    tmp_path: Path, more: str, held: bool
+) -> None:
+    path = tmp_path / "cell.yaml"
+    path.write_text(PERIODIC_CELL.format(more=more), encoding="utf-8")
+    report = validate(path)
+    refused = [m for m in messages(report) if "fixes the field only up to a constant" in m]
+    assert bool(refused) is not held
+    assert report.ok is held
