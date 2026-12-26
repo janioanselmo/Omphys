@@ -59,8 +59,8 @@ condition number on the $4 \times 4$ one:
 | **contact, $\beta = 10^6$** | 4.380e-3 (1.99) | 6.138e-5 (3.00) | 2.506e-5 (3.00) | 4.3e6 / 6.9e8 |
 | contact, $\beta = 10^9$ | 4.380e-3 (1.99) | 6.138e-5 (3.00) | 2.506e-5 (3.00) | 4.3e9 / 6.9e11 |
 
-With $\beta = 10^6$ the error of the form is out of sight in every case and the direct solver has at
-least six digits to spare. $10^4$ already shows in P2 and would show more on finer meshes; $10^9$
+On these meshes $\beta = 10^6$ hides the error of the form in every case and leaves the direct solver at
+least six digits. $10^4$ already shows in P2 and would show more on finer meshes; $10^9$
 gains nothing.
 
 ## Alternatives considered
