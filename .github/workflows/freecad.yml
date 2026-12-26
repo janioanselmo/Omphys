@@ -6,7 +6,8 @@
 # panel run it (the Results step froze the GUI until 10/12/2026), for the heat, thermal stress
 # and current-density cases (each a check of its own result). FreeCAD from conda-forge is
 # large (about 4.4 GB, 7 to 8 min to install), so this job runs weekly, by hand and on PRs
-# that touch the add-on, and it is not a required check.
+# that touch the add-on or the FreeCAD documents, and it is not a required check.
+# It also runs the tests of the cells of a document (ADR 0067 §2), which call this FreeCADCmd.
 name: FreeCAD
 
 on:
@@ -16,6 +17,11 @@ on:
   pull_request:
     paths:
       - "integrations/freecad_workbench/**"
+      - "core/src/omphys/infrastructure/freecad/**"
+      - "core/src/omphys/infrastructure/gmsh/freecad.py"
+      - "core/tests/data/freecad/**"
+      - "core/tests/integration/test_freecad_cells.py"
+      - "modules/heat/tests/integration/test_heat_freecad_cells.py"
       - ".github/workflows/freecad.yml"
 
 concurrency:
@@ -60,6 +66,16 @@ jobs:
       - name: Install FreeCAD from conda-forge
         if: steps.freecad-cache.outputs.cache-hit != 'true'
         run: micromamba create -y -q -n freecad -c conda-forge "freecad=${FREECAD_VERSION}"
+      - name: Cells of a FreeCAD document (ADR 0067), in serial and with 2 processes
+        env:
+          UCX_TLS: self,sm,tcp
+        run: |
+          export OMPHYS_FREECADCMD="$HOME/micromamba/envs/freecad/bin/freecadcmd"
+          python -m pytest -m integration -q --durations=5 \
+            core/tests/integration/test_freecad_cells.py \
+            modules/heat/tests/integration/test_heat_freecad_cells.py
+          timeout --kill-after=30 600 mpirun -n 2 python -m pytest -m integration -q \
+            modules/heat/tests/integration/test_heat_freecad_cells.py
       - name: Smoke test (FreeCADCmd, engine native)
         env:
           OMPHYS_SMOKE_MODE: native

@@ -8,11 +8,15 @@
 - ``part.step``: the solids of the same document where FreeCAD puts them, for comparison.
 - ``broken.FCStd``: what FreeCAD saves when it could not compute an object, when the face of a
   binder no longer exists, when an object was not recomputed, and with links.
+- ``cells.FCStd``: two Spreadsheets with a repeated alias and cells of each kind; a box and a
+  container that they move, and an object of an add-on that no FreeCAD has.
 
 The exit code of ``freecadcmd`` is 0 even after an error: look for ``DOCUMENTS OK``.
 """
 
+import sys
 import tempfile
+import types
 from pathlib import Path
 
 import FreeCAD as App
@@ -152,7 +156,55 @@ def broken(folder):
     document.saveCopy(str(HERE / "broken.FCStd"))
 
 
+def cells():
+    """Write ``cells.FCStd``."""
+    document = App.newDocument("cells")
+    contents = {
+        "Sizes": {
+            "size": "=10 mm",
+            "double": "=size * 2",
+            "turn": "=30 deg",
+            "layers": "3",
+            "note": "a text",
+            "section": "=2 mm^2",
+        },
+        "Extra": {"size": "=5 mm", "spare": "=1 mm"},
+    }
+    for label, rows in contents.items():
+        sheet = document.addObject("Spreadsheet::Sheet", label)
+        for row, (alias, value) in enumerate(rows.items(), 1):
+            sheet.setAlias(f"A{row}", alias)
+            sheet.set(f"A{row}", value)
+        document.recompute()
+    block = document.addObject("Part::Box", "Block")
+    block.setExpression("Length", "Sizes.size")
+    block.setExpression("Width", "Sizes.double")
+    block.setExpression("Height", "Sizes.layers * 1 mm")
+    block.setExpression("Placement.Rotation.Angle", "Sizes.turn")
+    holder = document.addObject("App::Part", "Holder")
+    holder.setExpression("Placement.Base.x", "Sizes.size * 10")
+    holder.addObject(document.addObject("Part::Box", "Inner"))
+
+    class Maker:
+        """Class of the object of the add-on."""
+
+        def execute(self, item):
+            item.Shape = Part.makeBox(item.Side, item.Side, item.Side)
+
+    module = types.ModuleType("omphys_no_such_addon")
+    module.Maker = Maker
+    Maker.__module__, Maker.__qualname__ = module.__name__, "Maker"
+    sys.modules[module.__name__] = module
+    made = document.addObject("Part::FeaturePython", "Made")
+    made.addProperty("App::PropertyLength", "Side")
+    made.Proxy = Maker()
+    made.setExpression("Side", "Sizes.size")
+    document.recompute()
+    document.saveCopy(str(HERE / "cells.FCStd"))
+
+
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
     part()
     broken(scratch)
+cells()
 print("DOCUMENTS OK")

@@ -1,4 +1,4 @@
-"""``GeometryMesher`` adapter for FreeCAD documents (``.FCStd``), read without FreeCAD (ADR 0067).
+"""``GeometryMesher`` adapter for FreeCAD documents (``.FCStd``), read from the file (ADR 0067).
 
 ::
 
@@ -14,11 +14,15 @@
         boundaries:
           heated: Heated                  # label of a SubShapeBinder; by default the
           cooled: {plane: {x: 40 mm}}     #   boundary's name; or a selector of CAD files
+        cells: {hole_radius: $radius}     # values for cells of its Spreadsheets, by alias
 
 :mod:`omphys.infrastructure.freecad.document` reads the document. Here Gmsh imports the shapes
 that the model uses and puts them in place. The faces of the binders are fragmented together
 with the solids, and Gmsh says which faces of the solids they became. From there on the path is
 that of the CAD files (:mod:`~omphys.infrastructure.gmsh.cad`).
+
+If ``cells`` has a value that is not the one in the file, FreeCAD recomputes a copy first
+(:mod:`omphys.infrastructure.freecad.recompute`), on rank 0 only, and that copy is read.
 """
 
 from __future__ import annotations
@@ -26,12 +30,13 @@ from __future__ import annotations
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from omphys.application.dto.convert import quantity
 from omphys.application.dto.selectors import (
     BoxSelector,
     PlaneSelector,
@@ -41,6 +46,8 @@ from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
+from omphys.domain.shared import DomainError, Quantity
+from omphys.infrastructure.freecad.cells import Cell, check_dimension, is_same, shown
 from omphys.infrastructure.freecad.document import (
     SUFFIX,
     FreeCadDocument,
@@ -48,6 +55,7 @@ from omphys.infrastructure.freecad.document import (
     Shape,
     read_document,
 )
+from omphys.infrastructure.freecad.recompute import Change, recompute
 from omphys.infrastructure.gmsh.cad import (
     CadFile,
     CadSource,
@@ -75,6 +83,9 @@ MILLIMETRE = 1e-3
 FILE: Location = (*SOURCE, "freecad")
 """Key path of the document."""
 
+CELLS: Location = (*SOURCE, "cells")
+"""Key path of the values of cells."""
+
 Labels = str | Annotated[list[str], Field(min_length=1)]
 
 
@@ -87,6 +98,7 @@ class FreeCadSource(BaseModel):
     regions: dict[str, Labels] = Field(default_factory=dict)
     boundaries: dict[str, BoxSelector | PlaneSelector | Labels] = Field(default_factory=dict)
     interfaces: dict[str, BoxSelector | PlaneSelector | Labels] = Field(default_factory=dict)
+    cells: dict[str, str | float] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +117,10 @@ class FreeCadFile:
         Faces of each binder that a boundary or an interface uses.
     places : Mapping of str to Location
         Where the model file uses each binder.
+    cells : Mapping of str to tuple of Cell and Quantity
+        The cells that the model sets, by the key it uses, and their values.
+    program : str, optional
+        Version of the FreeCAD that recomputed the document; empty if none did.
     """
 
     cad: CadFile
@@ -112,6 +128,17 @@ class FreeCadFile:
     solids: Mapping[str, tuple[Shape, ...]]
     faces: Mapping[str, Shape]
     places: Mapping[str, Location]
+    cells: Mapping[str, tuple[Cell, Quantity]]
+    program: str = ""
+
+    @property
+    def changes(self) -> tuple[Change, ...]:
+        """The cells whose value is not the one in the file; FreeCAD is needed for them."""
+        return tuple(
+            Change(cell, value)
+            for cell, value in self.cells.values()
+            if not is_same(cell.value, value)
+        )
 
 
 def _names(selector: Selector) -> list[str]:
@@ -130,7 +157,7 @@ def parse_freecad_source(
     ------
     SimulationError
         If the source is malformed, the space is not 3D, the document cannot be read, a label
-        is not one that can be used, or a solid is in two regions.
+        is not one that can be used, a solid is in two regions, or a cell cannot be set.
     """
     try:
         spec = FreeCadSource.model_validate(source)
@@ -170,18 +197,8 @@ def parse_freecad_source(
     except FreeCadError as error:
         raise SimulationError(str(error), FILE) from error
 
-    solids = _solids(document, regions)
-    faces: dict[str, Shape] = {}
-    places: dict[str, Location] = {}
-    for what, selectors in (("boundaries", boundaries), ("interfaces", spec.interfaces)):
-        for name, selector in selectors.items():
-            where: Location = (*SOURCE, what, name)
-            for label in _names(selector):
-                try:
-                    faces[label] = document.faces(label)
-                except FreeCadError as error:
-                    raise SimulationError(str(error), where) from error
-                places.setdefault(label, where)
+    solids, faces, places = _shapes(document, regions, boundaries, spec.interfaces)
+    cells = _cells(document, spec.cells, solids)
     cad = CadFile(
         CadSource(
             cad=str(path), regions=regions, boundaries=boundaries, interfaces=dict(spec.interfaces)
@@ -191,7 +208,105 @@ def parse_freecad_source(
         MILLIMETRE,
         space,
     )
-    return FreeCadFile(cad, document, solids, faces, places)
+    return FreeCadFile(cad, document, solids, faces, places, cells)
+
+
+def _shapes(
+    document: FreeCadDocument,
+    regions: Mapping[str, Selector],
+    boundaries: Mapping[str, Selector],
+    interfaces: Mapping[str, Selector],
+) -> tuple[dict[str, tuple[Shape, ...]], dict[str, Shape], dict[str, Location]]:
+    """Solids and faces of each label that the model uses, and where it uses the faces."""
+    solids = _solids(document, regions)
+    faces: dict[str, Shape] = {}
+    places: dict[str, Location] = {}
+    for what, selectors in (("boundaries", boundaries), ("interfaces", interfaces)):
+        for name, selector in selectors.items():
+            where: Location = (*SOURCE, what, name)
+            for label in _names(selector):
+                try:
+                    faces[label] = document.faces(label)
+                except FreeCadError as error:
+                    raise SimulationError(str(error), where) from error
+                places.setdefault(label, where)
+    return solids, faces, places
+
+
+def _cells(
+    document: FreeCadDocument,
+    given: Mapping[str, str | float],
+    solids: Mapping[str, tuple[Shape, ...]],
+) -> dict[str, tuple[Cell, Quantity]]:
+    """Cells that the model sets, by key, with their values; each must move something used."""
+    cells: dict[str, tuple[Cell, Quantity]] = {}
+    used = [shape.name for shapes in solids.values() for shape in shapes]
+    for key, raw in given.items():
+        where: Location = (*CELLS, key)
+        try:
+            cell, value = document.cell(key), quantity(raw)
+            check_dimension(cell, value)
+        except (FreeCadError, DomainError) as error:
+            raise SimulationError(str(error), where) from error
+        for other, (known, _) in cells.items():
+            if known == cell:
+                raise SimulationError(f"{other} and {key} are the same cell", where)
+        if not any(document.is_driven_by(name, cell.sheet) for name in used):
+            msg = (
+                f"no solid of the model depends on the Spreadsheet {cell.label}, so the cell "
+                f"{cell.alias} would change nothing; use the cell in an expression of the part"
+            )
+            raise SimulationError(msg, where)
+        cells[key] = (cell, value)
+        if not is_same(cell.value, value):  # FreeCAD will open the document
+            try:
+                document.check_alone()
+            except FreeCadError as error:
+                raise SimulationError(str(error), where) from error
+    return cells
+
+
+def changes_cells(file: FreeCadFile, values: Mapping[str, str | float]) -> bool:
+    """Whether other values of the same cells are not those of the document."""
+    return any(not is_same(file.cells[key][0].value, quantity(v)) for key, v in values.items())
+
+
+def recomputed(file: FreeCadFile) -> FreeCadFile:
+    """Return the source with its document recomputed by FreeCAD, if a cell has another value.
+
+    The labels are looked up again in the new document, with the same checks: an object that
+    could not be computed, or a binder that lost its face, is an error here.
+
+    Raises
+    ------
+    SimulationError
+        If FreeCAD is missing or fails, or the new document cannot give what the model uses.
+    """
+    changes = file.changes
+    if not changes:
+        return file
+    spec = file.cad.spec
+    try:
+        result = recompute(file.document, changes)
+    except FreeCadError as error:
+        raise SimulationError(str(error), CELLS) from error
+    document = result.document
+    try:
+        solids, faces, places = _shapes(document, spec.regions, spec.boundaries, spec.interfaces)
+        shapes = [*(shape for group in solids.values() for shape in group), *faces.values()]
+        document.check_recomputed([shape.name for shape in shapes], result.lifeless)
+    except (FreeCadError, SimulationError) as error:
+        values = ", ".join(str(change) for change in changes)
+        where = error.location if isinstance(error, SimulationError) else CELLS
+        raise SimulationError(f"with {values}: {error}", where) from error
+    return replace(
+        file,
+        document=document,
+        solids=solids,
+        faces=faces,
+        places=places,
+        program=result.program,
+    )
 
 
 def _solids(
@@ -248,12 +363,13 @@ class GmshFreeCadMesher:
         region_tags, boundary_tags, interface_tags = model_tags(model)
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
+            ready = recomputed(file)  # here, so on rank 0 only
             gmsh.model.add(str(model.name))
             with located(FILE):  # what is wrong is in the document
-                entities, named = _import(gmsh, file)
+                entities, named = _import(gmsh, ready)
             report = map_entities(gmsh, file.cad, entities, region_tags, boundary_tags, named)
             map_interfaces(gmsh, file.cad, model, region_tags, interface_tags, named)
-            report.update(_origin(file))
+            report.update(_origin(file, ready))
             report.update(apply_mesh_settings(gmsh, model))
             gmsh.model.mesh.generate(generate)
             return report
@@ -262,14 +378,22 @@ class GmshFreeCadMesher:
         return GmshPlan(file.cad.dim, build, selectors)
 
 
-def _origin(file: FreeCadFile) -> dict[str, Any]:
-    """Return what the report says of the document: its FreeCAD and the solids left out."""
-    used = [shape.name for shapes in file.solids.values() for shape in shapes]
-    return {
+def _origin(file: FreeCadFile, ready: FreeCadFile) -> dict[str, Any]:
+    """Return what the report says of the document: its FreeCAD, cells and solids left out."""
+    used = [shape.name for shapes in ready.solids.values() for shape in shapes]
+    origin: dict[str, Any] = {
         "format": "freecad",
         "freecad_version": file.document.program,
-        "solids_not_used": list(file.document.not_used(used)),
+        "solids_not_used": list(ready.document.not_used(used)),
     }
+    if file.cells:
+        origin["cells"] = {
+            key: {"value": shown(value), "in_file": shown(cell.value)}
+            for key, (cell, value) in file.cells.items()
+        }
+    if ready.program:
+        origin["recomputed_with"] = ready.program
+    return origin
 
 
 def _import(gmsh: Any, file: FreeCadFile) -> tuple[dict[int, str], Named]:

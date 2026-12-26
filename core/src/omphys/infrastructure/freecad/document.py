@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
 
+from omphys.infrastructure.freecad.cells import Cell
+from omphys.infrastructure.freecad.errors import FreeCadError as FreeCadError
 from omphys.infrastructure.io.xml_text import XmlError, parse_xml
 
 SUFFIX = ".fcstd"
@@ -49,10 +51,6 @@ _NUMBERS = {"BindMode": "Integer", "Offset": "Float"}
 _FACE = re.compile(r"Face[0-9]+")
 _HAS_SOLID = re.compile(rb"\nSo\r?\n")
 """A solid in the list of shapes of a BREP text file."""
-
-
-class FreeCadError(ValueError):
-    """The document cannot be read, or cannot give what the model asks for."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,12 +174,15 @@ class FreeCadDocument:
         By internal name, in the order of the file.
     dependencies : dict of str to tuple of str
         Names of the objects that each one depends on directly.
+    cells : tuple of Cell, optional
+        The cells of its Spreadsheets that have an alias.
     """
 
     path: Path
     program: str
     objects: dict[str, DocumentObject]
     dependencies: dict[str, tuple[str, ...]]
+    cells: tuple[Cell, ...] = ()
     _solid: dict[str, bool] = field(default_factory=dict)
     _operands: set[str] | None = None
 
@@ -254,6 +255,72 @@ class FreeCadDocument:
             raise self._error(f"the binder {label} has no shape")
         return self._shape(found, len(parts))
 
+    def cell(self, key: str) -> Cell:
+        """Return the cell of an alias, given as ``alias`` or ``Label.alias``.
+
+        Raises
+        ------
+        FreeCadError
+            If no cell has it, or cells of two Spreadsheets do.
+        """
+        label, _, alias = key.rpartition(".")
+        found = [c for c in self.cells if c.alias == alias and label in ("", c.label)]
+        if len(found) == 1:
+            return found[0]
+        if not found:
+            listed = ", ".join(f"{c.label}.{c.alias}" for c in self.cells) or "(none)"
+            raise self._error(f"no cell has the alias {key}; aliases of the file: {listed}")
+        names = ", ".join(f"{c.label}.{c.alias}" for c in found)
+        advice = "give each Spreadsheet its own label" if label else "write one of these names"
+        raise self._error(f"{len(found)} cells have the alias {key} ({names}); {advice}")
+
+    def is_driven_by(self, name: str, sheet: str) -> bool:
+        """Whether an object, or the position of a container around it, depends on a sheet."""
+        item = self.objects[name]
+        holders = [holder.name for holder in self._holders(item)]
+        return sheet in self._closure(name) or any(
+            sheet in self._closure(other)
+            for holder in holders
+            for other in self.dependencies.get(holder, ())
+            if other not in (self.objects[holder].members or ()) or other == sheet
+        )
+
+    def check_alone(self) -> None:
+        """Raise if any object, used or not, refers to another file: FreeCAD would open that too.
+
+        Raises
+        ------
+        FreeCadError
+            Naming the object and the file, which may be anywhere, also on a network.
+        """
+        for item in self.objects.values():
+            for link in item.links:
+                if link.file:
+                    msg = (
+                        f"{item.label} refers to another file ({link.file}), which FreeCAD would "
+                        "open to recompute the document; bring the object into this document"
+                    )
+                    raise self._error(msg)
+
+    def check_recomputed(self, used: Iterable[str], lifeless: Iterable[str]) -> None:
+        """Raise if a used object is, or depends on, one that lost its class in FreeCAD.
+
+        Raises
+        ------
+        FreeCadError
+            Naming the first one.
+        """
+        dead = set(lifeless)
+        for name in used:
+            around = {holder.name for holder in self._holders(self.objects[name])}
+            for other in sorted((self._closure(name) | around) & dead):
+                msg = (
+                    f"{self.objects[other].label} could not be recomputed: FreeCAD did not load "
+                    "the add-on that makes it, and it kept its earlier shape; install the add-on "
+                    "in that FreeCAD"
+                )
+                raise self._error(msg)
+
     def not_used(self, used: Iterable[str]) -> tuple[str, ...]:
         """Labels of the solids that are neither in ``used`` (names) nor part of those.
 
@@ -310,17 +377,21 @@ class FreeCadDocument:
 
     def _containers(self, item: DocumentObject) -> tuple[Placement, ...]:
         """Placements of the containers around an object, the innermost first."""
-        placements: list[Placement] = []
+        holders = self._holders(item)
+        return tuple(h.placement for h in holders if not h.placement.is_identity)
+
+    def _holders(self, item: DocumentObject) -> list[DocumentObject]:
+        """Return the containers around an object, the innermost first."""
+        holders: list[DocumentObject] = []
         seen = {item.name}
         current = item
         while (container := self._container(current)) is not None:
             if container.name in seen:
                 raise self._error(f"the container {container.label} is inside itself")
             seen.add(container.name)
-            if not container.placement.is_identity:
-                placements.append(container.placement)
+            holders.append(container)
             current = container
-        return tuple(placements)
+        return holders
 
     def _container(self, item: DocumentObject) -> DocumentObject | None:
         """Return the nearest container with a placement; plain groups are looked through."""
@@ -399,6 +470,7 @@ class FreeCadDocument:
     def _check_state(self, item: DocumentObject, support: Iterable[Link] = ()) -> None:
         """Raise unless FreeCAD computed the object, and what it depends on, before saving."""
         names = self._closure(item.name)
+        names.update(holder.name for holder in self._holders(item))  # they move it
         for link in support:  # a face of an object in a container: Part, "Box.Face1"
             for part in link.parts:
                 for step in part.split(".")[:-1]:
@@ -532,13 +604,15 @@ def read_document(path: Path) -> FreeCadDocument:
         raise FreeCadError(msg)
     try:
         described = {_need(node, "name"): node for node in properties.findall("Object")}
-        objects = {}
+        objects: dict[str, DocumentObject] = {}
+        cells: list[Cell] = []
         for node in listed.findall("Object"):
             name = _need(node, "name")
             if name not in described or name in objects:
                 msg = f"object {name} is not described once"
                 raise FreeCadError(msg)
             objects[name] = _object(node, described[name])
+            cells.extend(_cells(objects[name], described[name]))
         dependencies = {
             _need(node, "Name"): tuple(_need(dep, "Name") for dep in node.findall("Dep"))
             for node in listed.findall("ObjectDeps")
@@ -549,7 +623,9 @@ def read_document(path: Path) -> FreeCadDocument:
     except FreeCadError as error:
         msg = f"{path.name}: {error}"
         raise FreeCadError(msg) from error
-    return FreeCadDocument(path, root.get("ProgramVersion", ""), objects, dependencies)
+    return FreeCadDocument(
+        path, root.get("ProgramVersion", ""), objects, dependencies, tuple(cells)
+    )
 
 
 def _opened(path: Path) -> zipfile.ZipFile:
@@ -610,6 +686,14 @@ def _object(listed: ElementTree.Element, node: ElementTree.Element) -> DocumentO
             if (child := _child(properties.get(key), tag)) is not None
         },
     )
+
+
+def _cells(item: DocumentObject, node: ElementTree.Element) -> Iterator[Cell]:
+    """Yield the cells of a Spreadsheet that have an alias."""
+    for cell in node.iterfind("Properties/Property[@name='cells']/Cells/Cell"):
+        if alias := cell.get("alias"):
+            content = cell.get("content", "")
+            yield Cell(item.name, item.label, _need(cell, "address"), alias, content)
 
 
 def _links(key: str, node: ElementTree.Element | None) -> Iterator[Link]:
