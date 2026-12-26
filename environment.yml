@@ -23,6 +23,7 @@ dependencies:
   - salib>=1.6     # sensitivity studies, omphys uq (ADR 0058)
   # CoolProp (omphys fluid, ADR 0059) comes from PyPI, `pip install "omphys[fluids]"`: conda-forge
   # builds it with fmt 12.2 and dolfinx 0.11 with fmt 12.1 (24/12/2026).
+  - h5py=3.16.*=mpi_mpich*   # meshes in XDMF with the data in HDF5 (ADR 0060); the build of the HDF5 of dolfinx
   - threadpoolctl   # limits BLAS/OpenMP threads at run time (MPI gives parallelism)
   - pip
   - pytest
