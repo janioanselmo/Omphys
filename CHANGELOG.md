@@ -32,6 +32,7 @@ All notable changes to this project are documented here. The format follows
 - Material properties by a law with a name (`model:`), published by modules in `omphys.property_models`; the manifest records it under `property_models`. `omphys-bio` publishes the electrical conductivity under electroporation, `electroporation_sigmoid` and `electroporation_linear` (ADR 0068).
 - Boundaries and interfaces of ready-made meshes (`.msh`, `.inp`, `.bdf`, `.nas`, `.vtk`, `.vtu`, `.xdmf`) can be selected by `plane`, `line` or `box`, as for CAD files; `omphys validate` checks the selectors without opening the mesh, and the report gives the area of each boundary (#460).
 - Periodic conditions (`constraints:`) in coupled groups solved `segregated`, stationary and transient, on all the members or only some; two physics may have different ones on the same sides, such as an antiperiodic potential and a periodic temperature. A `monolithic` group with one is refused by `omphys validate` (ADR 0052, #462).
+- Electroporation of tissue: example `examples/bio/electroporation_needles` (two needles in banana, against measured currents), guide [Model the electroporation of a tissue](docs/how-to/model-electroporation.md) and theory page (ADR 0068, #461).
 
 ### Changed
 
@@ -40,6 +41,7 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` refuses, at the step, a physics with several fields (`laminar_flow`) coupled to others: a transient step with the flow and its readers, a flow that depends on what it carries, or one that reads a field solved on another part of the regions. So far only the run refused them.
 - `omphys validate` now refuses undeclared region and boundary names in the source of a mesh file; before, only the run did (#460).
 - `omphys validate` refuses a periodic condition on a physics with several fields, with a contact condition or with a source on an interface inside it, and on a quasi-static physics known only up to a constant (#462).
+- `omphys validate` checks the shapes of `geometry.source` without Gmsh: sizes, outlines and the names of shapes and sides, each at its line; before, only the preview and the run did (#468).
 
 ### Fixed
 
@@ -49,6 +51,7 @@ All notable changes to this project are documented here. The format follows
 - A state variable with `unit: ""` broke the validation with a traceback; it is now dimensionless, like `unit: "1"`.
 - A run ended by `at_limit: stop` no longer notes that the step of the span is longer than the time window: that window was cut by the limit.
 - `omphys schema --modules` referred to a table form that it did not define, so an editor could not check a parameter written as `table:`; every reference is now defined.
+- A BREP file with a `unit` other than the metre gave volumes and areas with an error of up to 1 % in `omphys cad` and in the report of the run, as its curved faces became splines; the scale is now applied on import. The shape itself was right (#466).
 
 ## [1.2.0] - 2026-12-25
 
