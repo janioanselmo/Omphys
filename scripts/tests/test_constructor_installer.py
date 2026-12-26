@@ -1,6 +1,7 @@
-"""Tests of the constructor input of the Linux installer (installer/constructor, ADR 0030)."""
+"""Tests of the constructor input of the installers (installer/constructor, ADR 0030, ADR 0036)."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -63,10 +64,14 @@ def test_explicit_list_refuses_what_it_cannot_install(lock: Any, message: str) -
 
 @pytest.mark.parametrize("platform", sorted(make_construct.PLATFORMS))
 def test_the_repository_lock_gives_an_explicit_list(platform: str) -> None:
-    lock = yaml.safe_load((_ROOT / "conda-lock.yml").read_text(encoding="utf-8"))
+    lock = yaml.safe_load(make_construct.lock_file(platform).read_text(encoding="utf-8"))
     lines = make_construct.explicit_lines(lock, platform)
-    assert len(lines) > 100
     assert all(f"/{platform}/" in line or "/noarch/" in line for line in lines[1:])
+    if platform == make_construct.WINDOWS:  # Python alone: no engine, and the rest are wheels
+        assert any("/python-3.12." in line for line in lines)
+        assert not any("dolfinx" in line or "/gmsh-" in line for line in lines)
+        return
+    assert len(lines) > 100
     assert any("/fenics-dolfinx-" in line for line in lines)
     assert any("/gmsh-" in line for line in lines)
 
@@ -124,6 +129,39 @@ def test_prepare_writes_the_build_folder(tmp_path: Path) -> None:
     assert "| gmsh | GPL-2.0-or-later |" in licence
     explicit = (output / data["environment_file"]).read_text(encoding="utf-8")
     assert explicit.splitlines()[0] == "@EXPLICIT"
+
+
+def test_the_windows_installer_is_the_gui_for_one_user(tmp_path: Path) -> None:
+    """ADR 0036 PR 14: an .exe with a Start menu entry, and no change to other Pythons."""
+    wheel = tmp_path / "omphys_gui-1.2.3-py3-none-any.whl"
+    core = tmp_path / "omphys-1.2.3-py3-none-any.whl"
+    for path in (wheel, core):
+        path.write_bytes(b"wheel")
+    inventory = tmp_path / "licences.md"
+    inventory.write_text("| gmsh | GPL-2.0-or-later |\n", encoding="utf-8")
+    output = tmp_path / "build"
+    target = make_construct.prepare("1.2.3", [core, wheel], inventory, output, platform="win-64")
+
+    data = yaml.safe_load(target.read_text(encoding="utf-8"))
+    assert data["installer_type"] == "exe"
+    assert data["default_prefix"] == r"%LOCALAPPDATA%\Programs\omphys-gui-1.2.3"
+    for key in ("check_path_spaces", "register_python", "register_envs", "initialize_conda"):
+        assert data[key] is False
+    placed = {}
+    for entry in data["extra_files"]:
+        ((source, place),) = entry.items()
+        assert (output / source).is_file()
+        placed[place] = output / source
+    assert {"share/licenses/qt/LGPL-3.0.txt", "share/omphys/post_install.py"} <= placed.keys()
+    (item,) = json.loads(placed["Menu/omphys-gui.json"].read_text(encoding="utf-8"))["menu_items"]
+    assert item["name"] == "Omphys 1.2.3"
+    assert item["command"][-2:] == ["-m", "omphys_gui"]
+    for name in (data["post_install"], data["license_file"]):  # Windows line ends
+        text = (output / name).read_bytes()
+        assert text.count(b"\n") == text.count(b"\r\n") > 0
+    assert (
+        make_construct.installer_file("1.2.3", "win-64") == "Omphys-GUI-1.2.3-Windows-x86_64.exe"
+    )
 
 
 def test_prepare_needs_an_omphys_wheel(tmp_path: Path) -> None:

@@ -1,0 +1,12 @@
+# The conda part of the Windows installer of the GUI (ADR 0036, PR 14): Python and what it needs.
+# Everything else (Qt, VTK, Gmsh, NumPy, ...) comes as wheels from PyPI, pinned in uv.lock: the
+# versions that the CI job "GUI (Qt offscreen, windows-2025)" tests. No FEM engine: it runs in WSL.
+# Exact versions: gui-windows-lock.yml, made from this file with
+#   conda-lock lock -f installer/constructor/gui-windows.yml -p win-64 --micromamba \
+#     --lockfile installer/constructor/gui-windows-lock.yml
+# The same Python as the engine's (environment.yml).
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
