@@ -68,11 +68,22 @@ licence texts are in `<prefix>/share/licenses/conda/<package>-<version>-<build>/
 
 ## macOS
 
-Not yet: `conda-lock.yml` covers `linux-64` only, and the installer is built from the lock.
-An `osx-arm64` lock (ADR 0030, *To measure*) comes first; then the same installer is built
-on a macOS runner as `Omphys-<version>-MacOSX-arm64.sh` (a `.sh` only, unsigned, ADR 0030,
-answer 5). Until then, on macOS: `conda env create -f environment.yml` and
-`pip install omphys-heat` (README, *Install*), or the Docker image.
+`Omphys-<version>-MacOSX-arm64.sh` is the same installer for Macs with **Apple silicon** (M1 or
+later), with **macOS 14** or later (the GUI's Qt needs it). Everything above holds, with these
+differences:
+
+- **Apple's command line tools first:** `xcode-select --install`. FFCx compiles each form with the
+  environment's `clang`, which needs the system's headers from them.
+- The engine file is `~/Library/Application Support/Omphys/engine.json`.
+- The shell's file for the `PATH` line is `~/.zshrc`.
+- Check the download with `shasum -a 256 -c --ignore-missing Omphys-<version>-SHA256SUMS.txt`.
+- It is **not signed by Apple** (ADR 0030, answer 5): it is a script, run with `bash` from a
+  terminal, not a program to double-click.
+
+It is built and tried on an Apple silicon runner of GitHub, not on a Mac of the project: a
+[report](https://github.com/janioanselmo/Omphys/issues) of how it goes on yours helps. On a Mac
+with an Intel processor there is no installer: `conda env create -f environment.yml` and
+`pip install omphys-heat` ([Getting started](../tutorials/getting-started.md)), or the Docker image.
 
 ## How it is built
 
@@ -80,7 +91,7 @@ answer 5). Until then, on macOS: `conda env create -f environment.yml` and
 that touch it and at each release): a scratch environment from `conda-lock.yml`, the pinned
 PyPI dependencies of `uv.lock` downloaded as wheels and installed there with the Omphys
 wheels, the licence inventory of that environment (`docker/licence_inventory.py
---installer linux-64`), then [conda constructor](https://github.com/conda/constructor) with
+--installer <platform>`), then [conda constructor](https://github.com/conda/constructor) with
 the lock as an explicit package list (nothing is solved) and the wheels as extra files
 installed by `installer/constructor/post_install.sh`. The workflow installs the result in
 batch mode into a new prefix and, from a shell with a bare `PATH` (as FreeCAD runs it),

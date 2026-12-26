@@ -81,7 +81,7 @@ def test_the_lock_and_the_export_hold_the_optional_tools() -> None:
     export = (_ROOT / "docker/export-requirements.sh").read_text(encoding="utf-8")
     assert "--extra fluids" in export
     left_out = set(re.findall(r"--no-emit-package (\S+)", export))
-    assert left_out == {"numpy", "gmsh"}
+    assert left_out == {"numpy", "gmsh", "vtk"}
 
 
 def _exported(folder: Path, *options: str) -> set[str]:
