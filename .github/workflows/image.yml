@@ -108,8 +108,8 @@ jobs:
           docker run --rm omphys:test omphys --version
           docker run --rm omphys:test gmsh --version
           docker run --rm omphys:test omphys modules
-          # The optional tools it carries: CoolProp (ADR 0059) and SALib (ADR 0058).
-          docker run --rm omphys:test python -c 'import CoolProp.CoolProp, SALib, gmsh, scipy'
+          # The optional tools it carries: CoolProp (ADR 0059), SALib (ADR 0058), h5py (ADR 0060).
+          docker run --rm omphys:test python -c 'import CoolProp.CoolProp, SALib, gmsh, h5py, scipy'
           # The desktop GUI and Qt stay out (Jânio, 24/12/2026); what reads and plots results is in.
           docker run --rm omphys:test python -c 'import matplotlib, omphys_runner, pyvista, vtk'
           docker run --rm omphys:test python -c 'from importlib.util import find_spec
