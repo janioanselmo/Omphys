@@ -1703,6 +1703,7 @@ dependencies = [
     { name = "pint" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "ruamel-yaml" },
     { name = "typer" },
 ]
 
@@ -1721,6 +1722,7 @@ requires-dist = [
     { name = "pint", specifier = ">=0.24" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "ruamel-yaml", specifier = ">=0.18" },
     { name = "salib", marker = "extra == 'uq'", specifier = ">=1.6" },
     { name = "typer", specifier = ">=0.15" },
 ]

@@ -239,7 +239,7 @@ def test_an_imported_file_is_written_relative_to_the_model(tmp_path: Path) -> No
     assert import_source(tmp_path / "b.brep", tmp_path) == {"cad": "b.brep", "unit": "mm"}
     assert import_source(tmp_path / "c.stl", tmp_path) == {"cad": "c.stl", "unit": "mm"}
     assert import_source(tmp_path / "d.msh", tmp_path) == {"mesh": "d.msh"}
-    for name in ("m.inp", "m.bdf", "m.nas", "m.vtk", "m.vtu"):
+    for name in ("m.inp", "m.bdf", "m.nas", "m.vtk", "m.vtu", "m.xdmf"):
         assert import_source(tmp_path / name, tmp_path) == {"mesh": name, "unit": "mm"}
     outside = import_source(tmp_path / "a.step", tmp_path / "parts")
     assert Path(outside["cad"]).is_absolute()

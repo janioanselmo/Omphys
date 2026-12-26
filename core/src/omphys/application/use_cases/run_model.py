@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys.application.dto.convert import Problem
+from omphys.application.dto.migration import CORE_SCOPE
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
     MaterialRepository,
@@ -609,6 +610,7 @@ def _run_model(
                 if validation.parameters
                 else {}
             ),
+            **_schema_versions(validation),
         },
         **(
             {"parameters": parameters_entry(validation.parameters)}
@@ -652,6 +654,15 @@ def _run_model(
     }
     manifest_writer.write(output_dir / MANIFEST_NAME, manifest)
     return RunReport(validation, output_dir, mesh, result, (), manifest)
+
+
+def _schema_versions(validation: ValidationReport) -> dict[str, Any]:
+    """Return the schema versions of the file and those it was read as (ADR 0056 §3)."""
+    versions = {r.scope: {"read": r.read, "used": r.current} for r in validation.migrations}
+    document = validation.document
+    written = document.schema_version if document is not None else None
+    core = versions.pop(CORE_SCOPE, {"read": written, "used": written})
+    return {"schema_version": core, **({"schemas": versions} if versions else {})}
 
 
 def _provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[str, Any]:

@@ -37,6 +37,7 @@ requirements:
     - pint >=0.24
     - pydantic >=2.9
     - pyyaml >=6
+    - ruamel.yaml >=0.18
     - typer >=0.15
     # The FEM stack, as in environment.yml (dolfinx by minor release; PETSc, UFL, basix
     # and FFCx follow it). No MPI implementation is pinned: fenics-dolfinx brings one

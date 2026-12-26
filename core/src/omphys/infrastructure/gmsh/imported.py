@@ -34,7 +34,7 @@ def load_imported(
     dimension : int, optional
         Dimension of the cells; by default the highest in the file.
     cell_data : str, optional
-        VTK files only: the cell array whose values are the groups.
+        VTK and XDMF files only: the cell array whose values are the groups.
 
     Returns
     -------

@@ -20,6 +20,7 @@ Open, modular multiphysics simulation for STEM.
 | `--version` | `<bool>` | off | Show the version and exit. |
 | `modules` | command | | List installed modules, their physics and coupling interfaces, and check them. |
 | `validate` | command | | Check a model file completely (shape, units, names, materials) without solving it. |
+| `migrate` | command | | Rewrite model and material files in the current schema version, keeping comments. |
 | `run` | command | | Validate, mesh and solve a model; write the fields (XDMF, VTK) and manifest.json. |
 | `sweep` | command | | Solve a model at every point of its sweep block (ADR 0031). |
 | `uq` | command | | Rank uncertain parameters by their effect on the results: Sobol or Morris (ADR 0058). |
@@ -60,6 +61,26 @@ Check a model file completely (shape, units, names, materials) without solving i
 | `-s, --set` | `<list[str]>` | none | Give a model parameter another value, e.g. --set 'k=20 W/(m\*K)'; repeat for more. |
 | `--help` | | | Show the help of this command and exit. |
 
+### `omphys migrate`
+
+```text
+omphys migrate [OPTIONS] {files}...
+```
+
+Rewrite model and material files in the current schema version, keeping comments.
+
+A file already at the current version is not touched. The others are written only if the migrated file validates, and the original stays beside it as \<file\>.bak (an existing one is never overwritten). Exits with 1 if a file could not be migrated or, with --check, needs migration.
+
+| Parameter | Type | Default | Help |
+| --- | --- | --- | --- |
+| `files...` | `<list[Path]>` | required | Model or material files (YAML); give as many as wanted. \[required\] |
+| `--check` | `<bool>` | off | Write nothing; exit with 1 if a file needs migration. |
+| `--diff` | `<bool>` | off | Write nothing; print what would change. |
+| `-o, --output` | `<path>` | none | Write to this file instead (one input file only). |
+| `--no-backup` | `<bool>` | off | Do not keep the original as \<file\>.bak. |
+| `-m, --materials` | `<list[Path]>` | none | Material library folder; repeat for more. |
+| `--help` | | | Show the help of this command and exit. |
+
 ### `omphys run`
 
 ```text
@@ -78,6 +99,7 @@ In parallel (``mpirun -n 4 omphys run ...``) only the first process prints. A sw
 | `-s, --set` | `<list[str]>` | none | Give a model parameter another value, e.g. --set 'k=20 W/(m\*K)'; repeat for more. |
 | `--progress` | `<jsonl>` | none | Also write progress events to standard error, one JSON object per line (jsonl), for a GUI or script; see the progress events reference. |
 | `--report` | `<bool>` | off | Also write report.md from the manifest, as omphys report does (ADR 0047). |
+| `--strict` | `<bool>` | off | Refuse a file of an older schema version instead of migrating it in memory with a warning (ADR 0056). |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys sweep`
@@ -206,9 +228,9 @@ List a CAD file's solids and faces (2D: faces and edges), in m, or a mesh's grou
 
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
-| `path` | `<path>` | required | CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .bdf, .nas, .vtk, .vtu). \[required\] |
+| `path` | `<path>` | required | CAD file (STEP, IGES, BREP, STL) or mesh file (.msh, .inp, .bdf, .nas, .vtk, .vtu, .xdmf). \[required\] |
 | `-u, --unit` | `<str>` | none | Length unit of a BREP or STL file, e.g. mm. |
-| `--cell-data` | `<str>` | none | Cell array of a VTK file that numbers its groups. |
+| `--cell-data` | `<str>` | none | Cell array of a VTK or XDMF file that numbers its groups. |
 | `--help` | | | Show the help of this command and exit. |
 
 ### `omphys mesh`

@@ -114,6 +114,27 @@ without a new ADR:
 2. of an Abaqus file, one part with one instance that is not moved is read;
 3. nodes at the same place are not merged, only counted in a note.
 
+## Added on 2026-12-26: XDMF
+
+RF-02 also asks for `.xdmf`. A small reader of ours (`xdmf_grid.py`) takes the same way in, with
+the groups named as in VTK files: the values of an integer cell array, which `cell_data` names.
+
+| Format | Regions | Boundaries | Refused |
+| --- | --- | --- | --- |
+| XDMF 3 `.xdmf`, data in HDF5 or as text | values of an integer cell array: an attribute of the mesh, or a grid that shares its geometry (the `MeshTags` of dolfinx) | the same, on cells one dimension lower | other cells; several meshes; collections in space; binary data and data computed from other data; XML entities; HDF5 data outside the folder of the file, or linked from another file |
+
+- **Not through VTK.** VTK 9.7.2 has a reader of XDMF, but for a dataset that is
+  not there it ends the process; for a size larger than that of the file it gives zeros, and for a
+  smaller one, part of the data, both without an error (measured). dolfinx also writes no type for
+  the values of its tags, so only the HDF5 file says that they are integers.
+- **h5py** reads the HDF5 data: BSD-3-Clause (class 1 of ADR 0050), 3.16.0 of 2026-03-06. It is
+  optional, imported when a file needs it, and a message says to install it. It is not in
+  `environment.yml`; the integration job installs it from PyPI.
+- **Two files.** The XML has only the sizes, so the report also has the SHA-256 of the HDF5 file.
+
+Checked with files that dolfinx 0.11 wrote (one or two processes, orders 1 and 2) and one that
+meshio 5.3.5 wrote, against the `.msh` of the same mesh and a wall of two layers in closed form.
+
 ## Verification
 
 - The same mesh of two solids written by Gmsh to `.msh`, `.inp`, `.bdf` (large fields),

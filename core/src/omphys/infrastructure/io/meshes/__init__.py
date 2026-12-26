@@ -1,4 +1,4 @@
-"""Readers of meshes written by other programs (ADR 0060): Abaqus, Nastran and VTK files.
+"""Readers of meshes written by other programs (ADR 0060): Abaqus, Nastran, VTK and XDMF.
 
 Each reader returns an :class:`~omphys.infrastructure.io.meshes.imported.ImportedMesh`:
 points, simplices and named groups, in the file's own unit; the Gmsh adapter of mesh files
@@ -16,7 +16,11 @@ from omphys.infrastructure.io.meshes.imported import ImportedMesh, MeshFileError
 ABAQUS_SUFFIXES = (".inp",)
 NASTRAN_SUFFIXES = (".bdf", ".nas")
 VTK_SUFFIXES = (".vtk", ".vtu")
-IMPORTED_SUFFIXES = (*ABAQUS_SUFFIXES, *NASTRAN_SUFFIXES, *VTK_SUFFIXES)
+XDMF_SUFFIXES = (".xdmf",)
+CELL_DATA_SUFFIXES = (*VTK_SUFFIXES, *XDMF_SUFFIXES)
+"""Files whose groups are the values of a cell array, which ``cell_data`` names."""
+
+IMPORTED_SUFFIXES = (*ABAQUS_SUFFIXES, *NASTRAN_SUFFIXES, *CELL_DATA_SUFFIXES)
 """Files read here; Gmsh reads its own ``.msh``."""
 
 
@@ -28,7 +32,7 @@ def read_mesh(path: Path, cell_data: str | None = None) -> ImportedMesh:
     path : Path
         The file.
     cell_data : str, optional
-        VTK files only: the cell array whose values are the groups.
+        VTK and XDMF files only: the cell array whose values are the groups.
 
     Raises
     ------
@@ -39,6 +43,10 @@ def read_mesh(path: Path, cell_data: str | None = None) -> ImportedMesh:
         from omphys.infrastructure.io.meshes.vtk_grid import read_vtk
 
         return read_vtk(path, cell_data)
+    if path.suffix.lower() in XDMF_SUFFIXES:
+        from omphys.infrastructure.io.meshes.xdmf_grid import read_xdmf
+
+        return read_xdmf(path, cell_data)
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as error:

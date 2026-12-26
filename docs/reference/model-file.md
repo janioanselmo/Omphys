@@ -19,8 +19,14 @@ in space, time or the solved field: see [Values that vary](#values-that-vary-exp
 Any value may refer to a model parameter as `$name` or `$(expression)`: see
 [Parameters and sweeps](#parameters-and-sweeps).
 
+`schema_version` is the version of this format, an integer; 1 is the only one so far. A file
+of an older version is read with a warning and `omphys migrate` rewrites it; one of a newer
+version is refused: see [Update files of an older schema
+version](../how-to/update-older-model-files.md).
+
 ```yaml
 schema_version: 1                 # required
+schemas: {}                       # optional; {<module>: <version>} for modules not at version 1
 name: copper_slab                 # letters, digits, _ - . ; starts with a letter
 description: Free text.
 
@@ -2101,8 +2107,9 @@ geometry:
 
 ### Mesh file of another program
 
-`mesh` also takes an Abaqus input file (`.inp`), Nastran bulk data (`.bdf`, `.nas`) and a VTK
-unstructured grid (`.vtk`, `.vtu`). All of the section above holds for them, with these differences:
+`mesh` also takes an Abaqus input file (`.inp`), Nastran bulk data (`.bdf`, `.nas`), a VTK
+unstructured grid (`.vtk`, `.vtu`) and an XDMF 3 file (`.xdmf`), such as dolfinx and meshio
+write. All of the section above holds for them, with these differences:
 
 ```yaml
 geometry:
@@ -2121,10 +2128,15 @@ geometry:
 | `.inp` | element sets (`ELSET`) | surfaces of element faces (`*SURFACE` with `S1` to `S4`, `SPOS`, `SNEG`), or element sets of facets |
 | `.bdf`, `.nas` | property numbers (PID), as `"3"` | property numbers of elements one dimension lower (bars in 2D, shells in 3D) |
 | `.vtk`, `.vtu` | values of an integer cell array, as `"3"` | values of the same array on cells one dimension lower |
+| `.xdmf` | values of an integer cell array, as `"3"`: an attribute of the mesh, or the cell `MeshTags` of dolfinx | values of an integer array on cells one dimension lower, in the same file: the same attribute, or the facet `MeshTags` |
 
 - `cell_data: material` names the array of a VTK file; it is required when the file has more
   than one integer array on its cells. VTK is needed to read these files.
-- `omphys cad bracket.inp` lists the groups (`--cell-data` names the array of a VTK file).
+- `cell_data` also names the array of an XDMF file, and is required when there are several
+  integer arrays on the cells, or several on the facets. A name that only the cells have leaves
+  the single array of the facets in use, and the other way round.
+- `omphys cad bracket.inp` lists the groups (`--cell-data` names the array of a VTK or XDMF
+  file).
 - A node set (`NSET`) is not a boundary: it does not say which facets it means. Make a surface
   in the program that wrote the file.
 - Of an `.inp`, one part with one instance that is not moved is read, or a file without parts.
@@ -2135,6 +2147,14 @@ geometry:
   must be in the basic coordinate system. Loads, materials and properties are skipped, and the
   run lists them; any other card that is not read, such as `CHEXA`, `RBE2` or `INCLUDE`, is an
   error with its line.
+- Of an `.xdmf`, one mesh is read: a uniform grid of simplices with its numbers in HDF5 or as
+  text (XML). HDF5 needs h5py (`pip install h5py`), and the `.h5` file must stay in the folder
+  of the `.xdmf`, or below it. From dolfinx, write the mesh and both `MeshTags` to the same file
+  (`write_mesh`, then `write_meshtags` twice). Time series and fields that are not integers
+  on the cells are skipped, and the run lists them; so the field files that Omphys writes have
+  no regions, and are refused. Collections in space, sets, binary data and data
+  computed from other data are not read. `manifest.json` also records the SHA-256 of
+  the `.h5` file.
 - Nodes at the same place are not merged: the cells there are not connected. The run says
   how many there are.
 - Other formats are refused; save the mesh in one of these from the program that made it.

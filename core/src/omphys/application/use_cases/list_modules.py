@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from omphys.application.dto.migration import MigrationError, ModuleSchemaSource
 from omphys.application.ports.catalogs import CouplingCatalog, PhysicsCatalog
 from omphys.application.ports.module_source import ModuleSource
 from omphys.domain.coupling import CouplingInterface
@@ -49,13 +50,15 @@ class ModuleReport:
         return all(status.ok for status in self.statuses)
 
 
-def list_modules(source: ModuleSource) -> ModuleReport:
-    """Discover modules, register them and check their dependencies.
+def list_modules(source: ModuleSource, schemas: ModuleSchemaSource | None = None) -> ModuleReport:
+    """Discover modules, register them and check their dependencies and migrators.
 
     Parameters
     ----------
     source : ModuleSource
         Where to look for modules (an adapter such as entry points).
+    schemas : ModuleSchemaSource, optional
+        Their schema versions and migrators, to check that each forms a chain (ADR 0056).
 
     Returns
     -------
@@ -84,6 +87,13 @@ def list_modules(source: ModuleSource) -> ModuleReport:
 
     for problem in registry.dependency_problems():
         problems[problem.module].append(problem.message)
+
+    if schemas is not None:
+        for name, schema in schemas.schemas(tuple(loaded)).items():
+            try:
+                schema.chain()
+            except MigrationError as error:
+                problems[name].append(str(error))
 
     statuses = [
         ModuleStatus(loaded[manifest.name], manifest, tuple(problems[manifest.name]))

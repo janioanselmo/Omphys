@@ -1028,10 +1028,12 @@ class ModelDoc(_Strict):
 
     ``parameters`` and ``sweep`` (ADR 0031), ``constraints`` (ADR 0052) and
     ``co_simulation`` (ADR 0053) were added to ``schema_version: 1`` as optional
-    blocks: every file written before them keeps its meaning.
+    blocks: every file written before them keeps its meaning. ``schemas`` holds the
+    schema versions of modules that are not at 1 (ADR 0056).
     """
 
     schema_version: Literal[1]
+    schemas: dict[str, Annotated[int, Field(ge=1, strict=True)]] = Field(default_factory=dict)
     name: str
     description: str = ""
     parameters: Annotated[dict[str, QuantityText], WithJsonSchema(PARAMETERS_JSON_SCHEMA)] = Field(

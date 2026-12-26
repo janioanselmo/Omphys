@@ -101,10 +101,10 @@ def _exported(folder: Path, *options: str) -> set[str]:
 def test_the_installer_holds_the_gui_and_the_engine_image_does_not(tmp_path: Path) -> None:
     """Decided on 24/12/2026: the image (and the WSL distribution made from it) has no desktop."""
     installer, image = _exported(tmp_path), _exported(tmp_path, "--no-gui")
-    qt = {"pyside6-essentials", "shiboken6", "pyvistaqt", "qtpy", "ruamel-yaml"}
+    qt = {"pyside6-essentials", "shiboken6", "pyvistaqt", "qtpy"}
     assert qt <= installer
     assert not qt & image
-    assert {"coolprop", "pint", "pydantic", "pyyaml", "typer"} <= image < installer
+    assert {"coolprop", "pint", "pydantic", "pyyaml", "ruamel-yaml", "typer"} <= image < installer
     # What only the GUI asks PyPI for, but the engine uses, comes from the conda lock.
     lock = yaml.safe_load((_ROOT / "conda-lock.yml").read_text(encoding="utf-8"))
     assert {"pyvista", "vtk-base", "matplotlib-base"} <= {p["name"] for p in lock["package"]}

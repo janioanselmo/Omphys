@@ -61,6 +61,20 @@ Raise the minimum (ADR 0016, section 1) in `pyproject.toml` files, ruff's
 `target-version` and mypy's `python_version`, then run `uv lock` and
 `uv run ruff check . --fix`.
 
+## When the model schema changes
+
+A change that existing files survive needs nothing here. For one that breaks them
+([ADR 0056](../adr/0056-model-schema-versions-and-migration.md), section 1), in one pull request:
+
+1. In `omphys.application.dto.migration`, raise `CORE_SCHEMA_VERSION` (or
+   `MATERIAL_SCHEMA_VERSION`) and give its chain a `Migrator` with examples; rename keys with
+   `rename_key`, which keeps their place and comments.
+2. In `omphys.application.dto.schema`, change the shape and the `Literal` of `schema_version`.
+3. Keep a file of the old version under `core/tests/` as a fixture that must still be read, and
+   run `omphys migrate --no-backup` on `examples/` (and `data/materials/`).
+
+`core/tests/unit/interfaces/test_cli_migrate.py` does this with a version 2 that exists only there.
+
 ## Security findings
 
 The Security tab collects Dependabot alerts, CodeQL, zizmor and Scorecard results.
