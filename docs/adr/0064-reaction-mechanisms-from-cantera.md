@@ -277,7 +277,7 @@ Both PRs are in one pull request. The second slice is complete. How it was done:
 - The fragment of the first slice stays: it runs without this module, and its results are the same.
 
 **Cost against the sources**, for the network of 10 species and 18 reactions of the note of PR 2. The
-notebook was shared with other work and about ten times slower than usual, so its times do not
+notebook was shared with other work and several times slower than usual, so its times do not
 compare with that note, and equal runs differed by up to two times. What is the same in every run is
 the code generated for the compiler; the times are processor seconds, each run in turn:
 
@@ -289,6 +289,9 @@ the code generated for the compiler; the times are processor seconds, each run i
 | `segregated` | coupling | 28 | 1436 kB | 214 s | 120 s |
 
 The coupling generates 8 % more code with `monolithic` and 16 % with `segregated`, and its first run
-took more processor time in every round, by 11 to 29 % with `monolithic`. One more object is compiled,
-the rates per region. The second run is not slower beyond the scatter, and with `monolithic` it was
-the faster in every round: a model with the sources has long expressions to check when it is read.
+took more processor time in every round, by 11 to 29 % with `monolithic`. The cause is the constant
+temperature of this problem. The sources have it as a number, so their rate constants are computed
+when the form is built, and the code of a source has no exponential. The coupling reads it at run
+time (up to 31 exponentials in one form), so another temperature needs no compilation. One more
+object is compiled, the rates per region. With a temperature that is a field both ways have the
+exponentials; that cost was not measured. The second run is not slower beyond the scatter.

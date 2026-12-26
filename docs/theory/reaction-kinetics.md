@@ -144,6 +144,10 @@ With `linear_solver: fieldsplit` the second run of 20 species with `monolithic` 
 Up to 20 species the first run costs about 1 s for each compiled object, and about 4 s with 30; and
 a monolithic group of $n$ species that all react with each other has up to $n^2$ of them.
 
+These runs had the sources. With the coupling, the network of 10 species generates 8 % more code
+(`monolithic`) and 16 % (`segregated`), because it computes the rate constants of a constant
+temperature at run time; the second run costs the same (measured on 2026-12-26, ADR 0064).
+
 ## Validity
 
 - **Diluted species.** One diffusivity each, no density of the mixture, no sum of fractions, no
