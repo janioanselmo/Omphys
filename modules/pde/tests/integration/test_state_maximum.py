@@ -169,8 +169,8 @@ def test_a_conductivity_with_memory_has_no_lag(
         step=0.25,
         more_steps="      - {type: stationary}\n",
     )
-    v = _probes(out / "main_V_probes.csv", "V")
-    p = _probes(out / "main_V_p_probes.csv", "p")
+    v = _probes(out / "main_step1_V_probes.csv", "V")
+    p = _probes(out / "main_step1_V_p_probes.csv", "p")
     # J = 2: E = 2 on the left, (1 + E) E = 2 so E = 1 on the right; then J = 0.5, p kept
     for t in (0.0, 0.25, 0.5):
         assert v[(t, "at")] == pytest.approx(0.6, rel=1e-7)
@@ -180,6 +180,10 @@ def test_a_conductivity_with_memory_has_no_lag(
         assert v[(t, "far")] == pytest.approx(0.325, rel=1e-7)
     assert p[(1.0, "far")] == pytest.approx(1.0, rel=1e-7)
     assert p[(1.0, "at")] == 0.0  # outside its region
+    after = _probes(out / "main_step2_V_probes.csv", "V")  # the stationary step
+    assert [v for (_, probe), v in after.items() if probe == "far"] == [
+        pytest.approx(0.325, rel=1e-7)
+    ]
 
 
 GROWTH = """\
