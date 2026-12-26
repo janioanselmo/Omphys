@@ -250,6 +250,22 @@ def _reference(text: str, values: Mapping[str, Quantity]) -> Quantity:
     return evaluate(match["expression"], values)
 
 
+def _is_property(location: Location) -> bool:
+    """Whether a block is a property of a material."""
+    return len(location) == 4 and location[0] == "materials" and location[2] == "properties"
+
+
+def _is_expression(text: str) -> bool:
+    """Whether what a law is given (ADR 0068) is an expression, not a value or a reference."""
+    if text.lstrip().startswith("$"):
+        return False
+    try:
+        Quantity.parse(text)
+    except DomainError:
+        return True
+    return False
+
+
 def _walk(
     value: Any, location: Location, values: Mapping[str, Quantity], problems: list[Problem]
 ) -> Any:
@@ -263,6 +279,7 @@ def _walk(
                 or (location == ("verification",) and key == "solution")
                 or (len(location) == 2 and location[0] == STATES_KEY and key in STATE_EXPRESSIONS)
                 or (len(location) == 2 and location[0] == EVENTS_KEY and key == "value")
+                or (_is_property(location) and "model" in value and _is_expression(item))
             ):
                 out[key] = _expression(item, where, values, problems)
             else:

@@ -46,6 +46,11 @@ bioheat = "omphys_bio.domain.bioheat:BIOHEAT"
 [project.entry-points."omphys.fenicsx"]
 bioheat = "omphys_bio.infrastructure.fenicsx:BIOHEAT_FENICSX"
 
+# Laws of material properties, by name (ADR 0068); the name must match the law's.
+[project.entry-points."omphys.property_models"]
+electroporation_sigmoid = "omphys_bio.domain.electroporation:SIGMOID"
+electroporation_linear = "omphys_bio.domain.electroporation:LINEAR"
+
 [project.urls]
 Homepage = "https://github.com/janioanselmo/Omphys"
 Documentation = "https://janioanselmo.github.io/Omphys/"

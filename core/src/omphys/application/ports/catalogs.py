@@ -7,7 +7,7 @@ from typing import Protocol
 from omphys.domain.cosimulation import CoSimulationType
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.materials import Material, MaterialId
-from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
+from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface, PropertyLaw
 
 
 class PhysicsCatalog(Protocol):
@@ -60,6 +60,24 @@ class CoSimulationCatalog(Protocol):
 
     def cosimulation(self, name: str) -> CoSimulationType:
         """Return a kind of co-simulation by name.
+
+        Raises
+        ------
+        UnknownEntityError
+            If no installed module provides it; the message lists the available ones.
+        """
+        ...
+
+
+class PropertyLawCatalog(Protocol):
+    """The laws of material properties available to this installation (ADR 0068).
+
+    Usually the catalog of the physics is this one too (the conversion of a model asks it
+    when a property has a ``model``).
+    """
+
+    def property_law(self, name: str) -> PropertyLaw:
+        """Return a law by name.
 
         Raises
         ------

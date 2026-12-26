@@ -29,7 +29,7 @@ SMALL_BLOCK = 10
 
 type LocPart = str | int
 
-VALIDATOR_LABEL = re.compile(r"^function-(?:after|before|wrap|plain)\[.*?(?:, (\w+))?\]$")
+VALIDATOR_LABEL = re.compile(r"^function-(?:after|before|wrap|plain)\[.*?(?:, (\w+))?\]+$")
 """How Pydantic names, in a location, a class checked by a validator
 (``function-after[_check(), PropertyDoc]``); not a key of the file."""
 

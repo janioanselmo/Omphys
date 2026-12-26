@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from importlib.metadata import EntryPoints
 
-from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface
+from omphys.domain.physics import ConfigurablePhysics, PhysicsInterface, PropertyLaw
 from omphys.domain.shared import UnknownEntityError
 from omphys.infrastructure.plugins.installed import entry_points
+from omphys.infrastructure.plugins.law_catalog import property_law
 
 PHYSICS_ENTRY_POINT_GROUP = "omphys.physics"
 """Entry-point group where modules publish their :class:`PhysicsInterface` objects.
@@ -71,3 +72,13 @@ class EntryPointPhysicsCatalog:
             msg = f"entry point {name!r} points to physics {loaded.name}; the names must match"
             raise UnknownEntityError(msg)
         return loaded
+
+    def property_law(self, name: str) -> PropertyLaw:
+        """Load a law of a material property by name (ADR 0068).
+
+        Raises
+        ------
+        UnknownEntityError
+            If no entry point has this name, or it is broken.
+        """
+        return property_law(name)

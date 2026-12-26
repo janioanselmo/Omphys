@@ -39,7 +39,7 @@ from omphys.application.ports.simulation import (
 from omphys.application.ports.sweep import TableWriter
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
-from omphys.domain.materials import PrincipalModel, TensorModel
+from omphys.domain.materials import ExpressionModel, PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, RecordedSpecification
 from omphys.domain.results import LineProbe, PointProbe, Probe
@@ -629,6 +629,7 @@ def _run_model(
         },
         "physics": {str(setup.label): _physics_entry(setup) for setup in model.physics},
         **({"anisotropic_materials": aniso} if (aniso := anisotropic_entry(model)) else {}),
+        **({"property_models": laws} if (laws := property_model_entry(model)) else {}),
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
         "fields": [_field_entry(f) for f in result.fields],
@@ -696,6 +697,23 @@ def anisotropic_entry(model: SimulationModel) -> dict[str, Any]:
             if isinstance(model_, PrincipalModel) and model_.is_constant and dimension > 1:
                 item["matrix_si"] = [list(row) for row in model_.matrix(dimension)]
             entry.setdefault(str(assignment.label), {})[str(prop.name)] = item
+    return entry
+
+
+def property_model_entry(model: SimulationModel) -> dict[str, Any]:
+    """Manifest entry of the properties given by a law (ADR 0068), by material label.
+
+    The law, what the model gave it and the expression it became. Empty when there is none.
+    """
+    entry: dict[str, Any] = {}
+    for assignment in model.materials:
+        for prop in assignment.material.properties:
+            if isinstance(prop.model, ExpressionModel) and prop.model.law is not None:
+                entry.setdefault(str(assignment.label), {})[str(prop.name)] = {
+                    "model": str(prop.model.law.law),
+                    "parameters": dict(prop.model.law.given),
+                    "expression": prop.model.expression.text,
+                }
     return entry
 
 

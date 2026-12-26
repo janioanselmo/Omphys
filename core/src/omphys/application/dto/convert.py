@@ -101,6 +101,7 @@ from omphys.domain.materials import (
     ExpressionModel,
     Extrapolation,
     Identity,
+    LawUse,
     Material,
     MaterialId,
     Orientation,
@@ -136,6 +137,7 @@ from omphys.domain.physics import (
     PeriodicConstraint,
     PhysicsInterface,
     PhysicsSetup,
+    PropertyLaw,
     RayleighDamping,
     Rotation,
     SettingsError,
@@ -424,6 +426,9 @@ def to_property_model(doc: PropertyDoc) -> PropertyModel:
 
 def _scalar_model(doc: PropertyDoc | PrincipalValueDoc) -> ScalarModel:
     """Convert a constant ``value``, a ``table`` or an ``expression``."""
+    if isinstance(doc, PropertyDoc) and doc.model is not None:
+        msg = "a 'model' is read in a model file only, not in a material library file (ADR 0068)"
+        raise InvariantViolationError(msg)
     if doc.value is not None:
         return ConstantModel(quantity(doc.value))
     if doc.expression is not None:  # ADR 0045
@@ -944,10 +949,40 @@ class _Converter:
             ),
         )
 
+    def model_property(self, name: str, value: PropertyDoc | QuantityText) -> Property:
+        """Convert a property of the model, its ``model`` replaced by an expression (ADR 0068)."""
+        if not isinstance(value, PropertyDoc) or value.model is None:
+            return _model_property(name, value)
+        get = getattr(self.catalog, "property_law", None)
+        if get is None:
+            msg = f"unknown property model {value.model!r}; installed: (none installed)"
+            raise UnknownEntityError(msg)
+        law: PropertyLaw = get(value.model)
+        given = value.law_keys or {}
+        names = {str(i.name) for i in law.inputs}
+        constants: dict[str, Quantity] = {}
+        for key, item in given.items():
+            if key not in names:
+                try:
+                    constants[key] = quantity(item)
+                except DomainError as error:
+                    raise SettingsError(f"{key}: {error}", (key,)) from error
+        expression = law.expand(
+            Identifier(name),
+            Parameters.of(constants),
+            {key: str(item) for key, item in given.items() if key in names},
+        )
+        use = LawUse(law.name, tuple((key, str(item)) for key, item in given.items()))
+        plain = value.model_copy(
+            update={"model": None, "law_keys": None, "expression": expression.text}
+        )
+        found = _model_property(name, plain)
+        return replace(found, model=ExpressionModel(expression, use))
+
     def material(self, label: str, doc: MaterialDoc, model_name: str) -> MaterialAssignment | None:
         where: Location = ("materials", label)
         props = [
-            self.attempt((*where, "properties", name), _model_property, name, value)
+            self.attempt((*where, "properties", name), self.model_property, name, value)
             for name, value in doc.properties.items()
         ]
         refs = [

@@ -133,6 +133,16 @@ joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
 joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
 ```
 
+A module may publish laws of material properties, which a model file names with `model:`
+(ADR 0068; `omphys_bio.domain.electroporation` is the example). Each is a `PropertyLaw`: the
+property it gives, its parameters (`ParameterSpec`), the expressions it reads (`LawInput`) and
+a pure function that returns the text of the expression:
+
+```toml
+[project.entry-points."omphys.property_models"]
+my_law = "omphys_mine.domain.laws:MY_LAW"
+```
+
 A module that couples Omphys to another program publishes, by co-simulation type
 (ADR 0053; `modules/cosim` is the example), a `CoSimulationType`, which reads the settings
 of the `co_simulation` block and may check the model, and a callable that takes the model
