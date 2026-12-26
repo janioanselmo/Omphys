@@ -106,3 +106,24 @@ Without activating, prefix single commands with
 - ParaView for Windows opens result files written inside WSL through
   `\wsl$\Ubuntu-26.04\home\<user>\...` (use your distribution's name).
 - Checked on 2026-12-08 with Ubuntu 26.04 and dolfinx 0.11.0.
+
+## If the antivirus complains
+
+The programs of a Python environment on Windows (`omphys.exe`, `python.exe`, `pytest.exe` in the
+`Scripts` folder) are small launchers without a code signature, made on your PC when the environment is
+created. Some antivirus programs do not know them and hold them for analysis, run them apart from the
+system, or show a warning, once for each new environment. In the case we looked into, the log of the
+antivirus said "unknown program", and not that a virus was found.
+
+- **Read the message.** An unknown or unsigned program is the case above. If it names a specific threat,
+  do not make an exception: stop, and [open an issue](https://github.com/janioanselmo/Omphys/issues) with
+  the message, the file and the version.
+- **Check where it came from.** Install from [PyPI](https://pypi.org/project/omphys/) or from the
+  [releases](https://github.com/janioanselmo/Omphys/releases), and compare the SHA-256 of what you downloaded
+  from a release with its notes. The state of code signing is in the
+  [policy](../code-signing-policy.md).
+- **An exception is your choice.** If you make one, limit it to the folder of that environment, not to the
+  disk or to every `python.exe`. The antivirus stops watching what is in that folder.
+- **Reuse the environment.** Each new one brings new launchers, and new questions.
+
+Inside WSL there are no such launchers, and the simulations run there.
