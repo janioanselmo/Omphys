@@ -45,8 +45,8 @@ inside the functions.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -70,6 +70,8 @@ from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, located
 
 FORMATS = {".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".brep": "brep"}
 """CAD file suffixes and their format."""
+
+FREECAD_HINT = "; a FreeCAD document is read as geometry.source.freecad"
 
 Coordinate = str | float
 
@@ -136,6 +138,22 @@ class CadSource(BaseModel):
 
 
 @dataclass(frozen=True, slots=True)
+class Named:
+    """What each name selects, when the source knows it (a FreeCAD document, ADR 0067).
+
+    Parameters
+    ----------
+    entities : Mapping of str to set of int
+        Tags of the solids of each name that a region may use.
+    sides : Mapping of str to set of int
+        Tags of the faces of each name that a boundary or an interface may use.
+    """
+
+    entities: Mapping[str, set[int]] = field(default_factory=dict)
+    sides: Mapping[str, set[int]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
 class CadFile:
     """A checked CAD source: the file, its format, the scale to metres and the model's space."""
 
@@ -151,7 +169,7 @@ class CadFile:
         return self.space.dimension
 
 
-def _check_selector(selector: Selector, space: Space, where: Location) -> None:
+def check_selector(selector: Selector, space: Space, where: Location) -> None:
     """Raise unless a geometric selector fits the space (corners, plane or line, axes).
 
     Raises
@@ -213,7 +231,7 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
         ("interfaces", spec.interfaces),
     ):
         for name, selector in selectors.items():
-            _check_selector(selector, space, (*SOURCE, what, name))
+            check_selector(selector, space, (*SOURCE, what, name))
     path = Path(spec.cad)
     if not path.is_absolute():
         path = base_dir / path
@@ -222,6 +240,7 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
         msg = (
             f"geometry.source.cad: unknown CAD format {path.suffix!r}; "
             f"use {', '.join(FORMATS)} or .stl"
+            f"{FREECAD_HINT if path.suffix.lower() == '.fcstd' else ''}"
         )
         raise SimulationError(msg, (*SOURCE, "cad"))
     if not path.is_file():
@@ -324,8 +343,8 @@ class GmshCadMesher:
             with located((*SOURCE, "cad")):  # what is wrong is in the file it names
                 dim, entities = _import(gmsh, cad)
                 _check_fits_space(gmsh, cad, dim)
-            report = _map(gmsh, cad, entities, region_tags, boundary_tags)
-            _map_interfaces(gmsh, cad, model, region_tags, interface_tags)
+            report = map_entities(gmsh, cad, entities, region_tags, boundary_tags)
+            map_interfaces(gmsh, cad, model, region_tags, interface_tags)
             report.update(apply_mesh_settings(gmsh, model))
             gmsh.model.mesh.generate(generate)
             return report
@@ -370,22 +389,59 @@ def _import(gmsh: Any, cad: CadFile) -> tuple[int, dict[int, str]]:
         occ.dilate(entities, 0, 0, 0, cad.scale, cad.scale, cad.scale)
         occ.synchronize()
     labels = {tag: gmsh.model.getEntityName(dim, tag) for _, tag in entities}
-    if len(entities) == 1:
-        return dim, labels
-    _, pieces = occ.fragment(entities, [])
+    return dim, fragment_entities(gmsh, dim, labels)[0]
+
+
+def fragment_entities(
+    gmsh: Any,
+    dim: int,
+    labels: Mapping[int, str],
+    faces: Sequence[int] = (),
+    shown: Callable[[str], str] = cad_name,
+) -> tuple[dict[int, str], list[set[int]]]:
+    """Cut the entities of a dimension where they touch, so that the mesh is conforming.
+
+    Parameters
+    ----------
+    gmsh : module
+        Gmsh, with the entities in its current model.
+    dim : int
+        Their dimension.
+    labels : Mapping of int to str
+        Label of each entity, by tag.
+    faces : sequence of int, optional
+        Tags of faces that are cut together with them.
+    shown : callable, optional
+        How to write a label in a message.
+
+    Returns
+    -------
+    tuple
+        The labels by tag after the cut, and the tags that each of ``faces`` became.
+
+    Raises
+    ------
+    SimulationError
+        If two entities overlap.
+    """
+    if len(labels) + len(faces) < 2:
+        return dict(labels), [{tag} for tag in faces]
+    occ = gmsh.model.occ
+    tools = [(2, tag) for tag in faces]
+    _, pieces = occ.fragment([(dim, tag) for tag in labels], tools)
     occ.synchronize()
     fragmented: dict[int, str] = {}
-    for (_, tag), parts in zip(entities, pieces, strict=True):
+    for tag, parts in zip(labels, pieces, strict=False):  # the pieces of the faces come after
         for _, part in parts:
             if part in fragmented:
                 msg = (
-                    f"CAD {ENTITY[dim]}s {cad_name(labels[tag]) or tag} and "
-                    f"{cad_name(fragmented[part]) or part} "
+                    f"CAD {ENTITY[dim]}s {shown(labels[tag]) or tag} and "
+                    f"{shown(fragmented[part]) or part} "
                     f"overlap; a point must belong to one {ENTITY[dim]} only"
                 )
                 raise SimulationError(msg)
             fragmented[part] = labels[tag]
-    return dim, fragmented
+    return fragmented, [{tag for _, tag in parts} for parts in pieces[len(labels) :]]
 
 
 def _check_fits_space(gmsh: Any, cad: CadFile, dim: int) -> None:
@@ -455,8 +511,12 @@ def _select(
     candidates: Mapping[int, str],
     space: Space,
     where: Location,
+    named: Mapping[str, set[int]] | None = None,
 ) -> set[int]:
-    """Entities of ``candidates`` that a selector takes; ``where`` locates it in the model file."""
+    """Entities of ``candidates`` that a selector takes; ``where`` locates it in the model file.
+
+    A name is looked up in ``named`` when it is given, else in the labels of the candidates.
+    """
     if isinstance(selector, BoxSelector):
         corners = [
             [meters(value, (*where, "box", c, i)) for i, value in enumerate(corner)]
@@ -479,16 +539,19 @@ def _select(
         low[index] = high[index] = meters(value, (*where, kind, axis))
         return _in_box(gmsh, dim, low, high) & set(candidates)
     names = [selector] if isinstance(selector, str) else selector
+    if named is not None:
+        return {tag for name in names for tag in named.get(name, ())}
     refuse_unmatched(names, candidates.values(), where)
     return {tag for tag, label in candidates.items() if matches(label, names)}
 
 
-def _map_interfaces(
+def map_interfaces(
     gmsh: Any,
     cad: CadFile,
     model: SimulationModel,
     region_tags: Mapping[str, int],
     interface_tags: Mapping[str, int],
+    named: Named | None = None,
 ) -> None:
     """Mark the CAD faces (2D: edges) of each restricted interface with its tag (ADR 0020).
 
@@ -514,7 +577,8 @@ def _map_interfaces(
         a, b = regions[str(first)], regions[str(second)]
         chosen = set()
         where = (*SOURCE, "interfaces", name)
-        for tag in _select(gmsh, dim - 1, selector, sides, cad.space, where):
+        by_name = named.sides if named else None
+        for tag in _select(gmsh, dim - 1, selector, sides, cad.space, where, by_name):
             up = set(gmsh.model.getAdjacencies(dim - 1, tag)[0])
             if len(up) == 2 and up & a and up & b:
                 chosen.add(tag)
@@ -527,12 +591,13 @@ def _map_interfaces(
         gmsh.model.addPhysicalGroup(dim - 1, sorted(chosen), interface_tags[name], name=name)
 
 
-def _map(
+def map_entities(
     gmsh: Any,
     cad: CadFile,
     entities: Mapping[int, str],
     region_tags: Mapping[str, int],
     boundary_tags: Mapping[str, int],
+    named: Named | None = None,
 ) -> dict[str, Any]:
     """Create the physical groups; return the mapping report.
 
@@ -551,14 +616,16 @@ def _map(
     top, side = ENTITY[dim], ENTITY[dim - 1]
     size_key, side_size_key = ("volume_m3", "area_m2") if dim == 3 else ("area_m2", "length_m")
     region_names = list(region_tags)
+    shown = str if named else cad_name  # a label of FreeCAD is a name, not a path
     owner: dict[int, str] = {}
     regions_report: dict[str, Any] = {}
-    available = ", ".join(sorted({cad_name(label) for label in entities.values() if label}))
+    available = ", ".join(sorted({shown(label) for label in entities.values() if label}))
     for name in region_names:
         explicit = name in spec.regions
         selector: Selector = spec.regions.get(name, name)
         where: Location = (*SOURCE, "regions", name)
-        chosen = _select(gmsh, dim, selector, entities, cad.space, where)
+        by_name = named.entities if named else None
+        chosen = _select(gmsh, dim, selector, entities, cad.space, where, by_name)
         if not chosen and not explicit and len(region_names) == 1:
             selector, chosen = f"(all {top}s)", set(entities)
         if not chosen:
@@ -577,13 +644,13 @@ def _map(
         gmsh.model.addPhysicalGroup(dim, sorted(chosen), region_tags[name], name=name)
         regions_report[name] = {
             "selector": describe(selector),
-            "cad_names": sorted({cad_name(entities[t]) for t in chosen if entities[t]}),
+            "cad_names": sorted({shown(entities[t]) for t in chosen if entities[t]}),
             f"{top}s": len(chosen),
             size_key: sum(occ.getMass(dim, t) for t in chosen),
         }
     unassigned = sorted(set(entities) - set(owner))
     if unassigned:
-        listed = ", ".join(cad_name(entities[t]) or f"#{t}" for t in unassigned)
+        listed = ", ".join(shown(entities[t]) or f"#{t}" for t in unassigned)
         msg = f"CAD {top}s without a region: {listed}; add them to a region in geometry.source"
         raise SimulationError(msg, (*SOURCE, "regions"))
 
@@ -595,7 +662,8 @@ def _map(
     for name in boundary_tags:
         selector = spec.boundaries.get(name, name)
         where = (*SOURCE, "boundaries", name)
-        chosen = _select(gmsh, dim - 1, selector, sides, cad.space, where)
+        by_name = named.sides if named else None
+        chosen = _select(gmsh, dim - 1, selector, sides, cad.space, where, by_name)
         if not chosen:
             msg = f"boundary {name}: no CAD {side} matches {describe(selector)!r}"
             if name not in spec.boundaries:
@@ -677,7 +745,8 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
     """
     kind = FORMATS.get(path.suffix.lower())
     if kind is None:
-        msg = f"unknown CAD format {path.suffix!r}; use {', '.join(FORMATS)} or .stl"
+        hint = FREECAD_HINT if path.suffix.lower() == ".fcstd" else ""
+        msg = f"unknown CAD format {path.suffix!r}; use {', '.join(FORMATS)} or .stl{hint}"
         raise SimulationError(msg)
     if not path.is_file():
         msg = f"file not found: {path}"

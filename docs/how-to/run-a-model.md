@@ -338,7 +338,8 @@ every region or on part of them, on a Gmsh
 primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP: solids in
 3D, a section of planar faces in `2d` and `2d_axisymmetric`), STL surface
 meshes (closed shells as solids, 3D; see
-[Mesh an STL geometry](mesh-an-stl-file.md)) or a
+[Mesh an STL geometry](mesh-an-stl-file.md)), a FreeCAD document (3D; see
+[Use a FreeCAD document](use-a-freecad-document.md)) or a
 mesh file (Gmsh `.msh`, Abaqus `.inp`, Nastran `.bdf` and `.nas`, VTK `.vtk` and `.vtu`, XDMF `.xdmf`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
 with material properties constant or tabulated in the fields (a thermal

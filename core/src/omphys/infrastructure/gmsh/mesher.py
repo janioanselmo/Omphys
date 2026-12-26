@@ -12,6 +12,7 @@ from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
 from omphys.infrastructure.gmsh.common import GmshPlan, build_mesh, model_tags
 from omphys.infrastructure.gmsh.csg import GmshCsgMesher
+from omphys.infrastructure.gmsh.freecad import GmshFreeCadMesher
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
@@ -20,7 +21,7 @@ from omphys.infrastructure.gmsh.stl import GmshStlMesher, is_stl
 
 
 class GmshMesher:
-    """Mesh a primitive, shapes combined by booleans or a CAD file, or read a mesh.
+    """Mesh a primitive, combined shapes, a CAD file or a FreeCAD document, or read a mesh.
 
     ``source.cad`` naming STL files (``.stl``) goes to the STL mesher; a
     ready-made Gmsh mesh (``source.mesh``) is read as it is. The mesh carries
@@ -63,7 +64,7 @@ class GmshBuilder(Protocol):
 
 
 def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
-    """Return the adapter of the kind of ``geometry.source``: CAD, STL, mesh, primitive, shapes.
+    """Return the adapter of the kind of ``geometry.source`` (``cad``, ``freecad``, ``mesh``...).
 
     Raises
     ------
@@ -74,6 +75,8 @@ def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
         return GmshStlMesher()
     if source is not None and "cad" in source:
         return GmshCadMesher()
+    if source is not None and "freecad" in source:
+        return GmshFreeCadMesher()
     if source is not None and "mesh" in source:
         return GmshMeshFileReader()
     if source is not None and "primitive" in source:
@@ -83,7 +86,8 @@ def builder_for(source: Mapping[str, Any] | None) -> GmshBuilder:
     msg = (
         "geometry.source is required to build the geometry: "
         "a primitive (primitive: box), shapes combined by booleans (shapes: ...), "
-        "a CAD file (cad: part.step or part.stl) or a mesh file (mesh: part.msh)"
+        "a CAD file (cad: part.step or part.stl), a FreeCAD document (freecad: part.FCStd) "
+        "or a mesh file (mesh: part.msh)"
     )
     raise SimulationError(msg, SOURCE)
 

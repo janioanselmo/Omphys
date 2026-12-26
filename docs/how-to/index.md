@@ -25,6 +25,7 @@ choose-a-coupling-strategy
 compute-thermal-stress
 co-simulate-with-precice
 mesh-an-stl-file
+use-a-freecad-document
 create-a-module
 install-on-linux
 use-on-windows
@@ -40,5 +41,4 @@ maintain-and-update
 make-a-release
 ```
 
-Planned: import a STEP geometry, add a material, read a FreeCAD
-`.FCStd` file.
+Planned: import a STEP geometry, add a material.
