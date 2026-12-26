@@ -5,7 +5,8 @@ Download ``feature_engineering_thermal_2D.h5`` (60 MB) from https://doi.org/10.1
 
     python extract_reference.py feature_engineering_thermal_2D.h5
 
-It writes ``reference/<name>.png`` (black: matrix, white: inclusions) and ``reference/reference.csv``.
+It writes ``reference/<name>.png`` (black: matrix, white: inclusions) and
+``reference/reference.csv``.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ CONTRASTS = {
 
 
 def main() -> None:
+    """Write the extract."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
     path = parser.parse_args().file

@@ -32,8 +32,10 @@ Tensor = tuple[float, float, float]
 def reference(
     path: Path = HERE / "reference" / "reference.csv",
 ) -> dict[tuple[str, float], Tensor]:
-    """Read the reference as ``xx, yy, xy``: its first index is the row, and its third
-    value is sqrt(2) times the off-diagonal term (README.md, "What the data holds").
+    """Read the reference as ``xx, yy, xy``.
+
+    Its first index is the row, and its third value is sqrt(2) times the off-diagonal term
+    (README.md, "What the data holds").
     """
     with path.open(encoding="utf-8") as file:
         return {
@@ -127,6 +129,7 @@ def row_of(name: str, ratio: float, setting: Mapping[str, int], found: Tensor) -
 
 
 def main() -> None:
+    """Run the images and ratios asked for."""
     known = reference()
     parser = argparse.ArgumentParser(description="Effective conductivities against DaRUS-5120")
     parser.add_argument("folder", type=Path)

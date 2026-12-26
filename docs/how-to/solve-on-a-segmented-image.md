@@ -11,7 +11,7 @@ There are two ways to make the mesh:
 | --- | --- | --- |
 | For | 2D images | 3D images |
 | Interfaces | steps along the pixels | smooth |
-| Volumes of the phases | exactly those of the image | must be checked; the defaults shrank a sphere by 31 % |
+| Volumes of the phases | exactly those of the image | must be checked; a default setting took 30 % of a sphere |
 | Needs | the script of a [case in the repository](https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation/microstructure_conductivity), NumPy and Pillow | [3D Slicer](https://www.slicer.org) and its extension SegmentMesher |
 
 ## A 2D image
@@ -80,7 +80,7 @@ Two errors add up, and refining the mesh reduces only the first:
 
 - **The mesh.** Split each pixel (`--refine 2`) or raise `discretization.degree`, and compare.
 - **The pixels.** The steps of an oblique interface stay whatever the mesh. For two layers at 45 degrees with
-  a contrast of 5, the effective conductivity is 2.1 % off with 8 pixels per layer, 1.0 % with 16, 0.5 % with 32 and
+  a contrast of 5, the effective conductivity is 2.1 % off with layers of 8 pixels (along a row), 1.0 % with 16, 0.5 % with 32 and
   0.25 % with 64. Take one pixel of each two and compare: the difference is about the error of the
   full image.
 
@@ -112,7 +112,7 @@ them, nor a real scan**: the test image is a sphere in a block.
 
 | Setting | Default | Use | Why (measured) |
 | --- | --- | --- | --- |
-| Additional command line options | none | `--blend_sigma 0` | The default smooths the image with a width of 1 (in mm, not in voxels). A sphere of radius 3 mm lost 31 % of its volume, with voxels of 0.25 or 0.125 mm and at any mesh size. With 0 it lost 1.6 % |
+| Additional command line options | none | `--blend_sigma 0` | The default smooths the image with a width of 1 (in mm, not in voxels). A sphere of radius 3 mm lost about 30 % of its volume, with voxels of 0.25 or 0.125 mm and also in finer meshes. With 0 it lost 1.6 % |
 | Background padding | 10 % | 0 | With it, the block has a skin of background, its sides are not flat and a `plane` finds nothing |
 | Remove background mesh | on | off | Without padding, the group `0` is a material of yours (below) |
 | Sampling rate | 0.2 | 1 | On an image of 46 voxels a side, 0.2 ended in an error and 0.5 gave a mesh of a few cells, with no message |
@@ -123,10 +123,10 @@ them, nor a real scan**: the test image is a sphere in a block.
 - **The groups may not be the numbers of the segments.** When every voxel is in a segment and there is no
   padding, they count from `0` in the order of the segments; with background, `0` is the background and
   they count from `1`. Compare the volumes to know which is which.
-- **Slicer turns `x` and `y` round when it saves.** It works with axes to the right and to the front (RAS), and its
-  files have them to the left and to the back (LPS): a block from 0 to 10 mm is saved from
-  −10 to 0 mm in `x` and `y`. Write the planes with the coordinates of the file, which
-  the message of an empty selection gives.
+- **Slicer turns `x` and `y` round when it saves.** Its window has the axes to the right, to the front and up (RAS), and its
+  files have the first two to the left and to the back (LPS): a block from 0 to 10 mm in the window is from
+  −10 to 0 mm in the file. Omphys reads the file as it is. If a plane finds nothing, the message says where the
+  mesh begins and ends.
 
 ### 3. The same by script
 
@@ -183,8 +183,8 @@ geometry:
     unit: mm                                 # Slicer works in mm
     regions: {block: "0", ball: "1"}         # see "The groups" above
     boundaries:
-      hot: {plane: {x: -10 mm}}              # x = 10 mm in Slicer
-      cold: {plane: {x: 0 mm}}
+      hot: {plane: {x: 0 mm}}                # of the file, not of the window
+      cold: {plane: {x: 10 mm}}
 materials:
   a: {regions: block, properties: {thermal_conductivity: 1 W/(m*K)}}
   b: {regions: ball, properties: {thermal_conductivity: 10 W/(m*K)}}
@@ -205,4 +205,10 @@ output:
 **Compare the volumes with those of the segments** (module **Segment Statistics** in Slicer) before you trust any
 result: they show all the problems above. In our test:
 
-@@TABLE@@
+| Ball of radius 3 mm in a block of 10 mm, conductivity 10 to 1 | Nodes | Volume of the ball (mm³) | Heat flow for 10 K (W) |
+| --- | --- | --- | --- |
+| Round, made by Omphys from [shapes](build-a-geometry-from-shapes.md) (curved cells of 1.3 to 0.8 mm) | | 113.1 | 0.1278 to 0.1279 |
+| Voxels of the image (0.25 mm) | | 112.6 | |
+| Cleaver, no padding, sampling 1, feature scaling 0.5, **default smoothing** | 3006 | 77.5 | 0.1186 (−7 %) |
+| the same with `--blend_sigma 0` | 3919 | 108.4 | 0.1267 (−0.9 %) |
+| the same, feature scaling 0.25 | 21504 | 110.9 | 0.1274 (−0.3 %) |

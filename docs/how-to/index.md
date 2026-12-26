@@ -26,6 +26,7 @@ choose-a-coupling-strategy
 compute-thermal-stress
 co-simulate-with-precice
 mesh-an-stl-file
+solve-on-a-segmented-image
 use-a-freecad-document
 create-a-module
 install-on-linux

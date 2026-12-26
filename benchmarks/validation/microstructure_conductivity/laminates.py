@@ -38,6 +38,7 @@ def exact(kind: str, ratio: float) -> Tensor:
 
 
 def main() -> None:
+    """Run every laminate and print the errors."""
     parser = argparse.ArgumentParser(description="Laminates against their exact conductivity")
     parser.add_argument("folder", type=Path)
     folder = parser.parse_args().folder

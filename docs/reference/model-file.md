@@ -750,6 +750,9 @@ constraints:
   with only natural conditions its field would be known up to a constant.
   An `antiperiodic` constraint already excludes a constant, so it needs none
   (except a displacement tied by a half-turn, which leaves translations free).
+  Nor does a `pde` physics with an `absorption`, which fixes the level by itself: a cell with all
+  its sides periodic is solved with a very small one
+  ([example](../how-to/solve-on-a-segmented-image.md)).
 - A rotation also turns a vector field (a displacement): `u(target) = R u(source)`,
   or `-R u(source)` when antiperiodic. The model must allow it: the loads, the
   axes of an anisotropic material and the prescribed values have to turn with the
@@ -2189,7 +2192,7 @@ geometry:
 
 A mesh often has names for its regions and none for its sides: a segmented image, for example,
 says which material each cell is, and nothing about the faces of the block. Select those by
-place, with the selectors of a [CAD file](#cad-file): `plane` or `box` in 3D, `line` or `box` in
+place (see also [Solve on a segmented image](../how-to/solve-on-a-segmented-image.md)), with the selectors of a [CAD file](#cad-file): `plane` or `box` in 3D, `line` or `box` in
 2D. This works for every mesh file read here, `.msh` and those of other programs, of first
 or second order.
 

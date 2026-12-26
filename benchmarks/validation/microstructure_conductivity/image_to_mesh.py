@@ -89,6 +89,7 @@ def read_image(path: Path) -> npt.NDArray[np.uint8]:
 
 
 def main() -> None:
+    """Convert one image."""
     parser = argparse.ArgumentParser(description="Segmented image to a mesh with regions")
     parser.add_argument("image", type=Path)
     parser.add_argument("mesh", type=Path, help="the .vtk file to write")
