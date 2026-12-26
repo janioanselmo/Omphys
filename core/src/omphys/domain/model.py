@@ -80,6 +80,7 @@ from omphys.domain.shared import (
     si_symbol,
 )
 from omphys.domain.study import (
+    SEVERAL_FIELDS_SCHEMES,
     Buckling,
     CouplingSettings,
     CouplingStrategy,
@@ -437,11 +438,13 @@ class SimulationModel:
             *self._check_events(),
             *self._check_field_needs(),
             *self._check_studies(),
+            *self._check_several_fields(),
             *self._check_varying_values(),
             *self._check_probes(),
             *self._check_region_integrals(),
             *self._check_placements(),
             *self._check_reads(),
+            *self._check_parts(),
             *self._check_constraints(),
             *self._check_adaptive(),
             *co_simulation_problems(
@@ -935,7 +938,107 @@ class SimulationModel:
             if solver != need.physics and mesh(solver) != mesh(need.physics)
         )
 
+    def reads_across_parts(self, labels: Iterable[Identifier | str]) -> tuple[Located, ...]:
+        """Refusals of the fields some physics read from another part of the regions, located.
+
+        The solver relates the mesh of some regions to that of the whole model, not to that
+        of other regions (ADR 0025): the reader or the solver of the field must be on every
+        region. The validation and the solver both use it.
+        """
+
+        def listing(setup: PhysicsSetup) -> str:
+            return ", ".join(sorted(map(str, self.regions_of(setup))))
+
+        refused: list[Located] = []
+        for need, solver in self.reads_across_meshes(labels):
+            mine, theirs = self.physics_setup(need.physics), self.physics_setup(solver)
+            if self.is_whole_domain(mine) or self.is_whole_domain(theirs):
+                continue
+            message = (
+                f"physics {need.physics} (on {listing(mine)}) reads "
+                f"{need.field} of physics {solver} (on {listing(theirs)}) "
+                f"through {need.via}: physics on two different parts of the regions "
+                "cannot read each other's fields yet; put one of them on every "
+                "region (ADR 0025)"
+            )
+            refused.append((message, need.path))
+        return tuple(refused)
+
+    def several_fields_refusals(self, setup: PhysicsSetup, step: Step) -> tuple[str, ...]:
+        """Say why the solver does not take a physics with several fields in a step (ADR 0033).
+
+        Of the step (its type, scheme and linear solver) and of what the model gives the
+        physics (events, state variables); periodic constraints, co-simulation and coupled
+        physics are refused apart. Empty for a physics with one field. The validation
+        reports the same messages, located.
+        """
+        found = (*_several_fields_in_step(setup, step), *self._several_fields_data(setup))
+        return tuple(message for message, _ in found)
+
     # ------------------------------------------------------------ checks
+
+    def _several_fields_data(self, setup: PhysicsSetup) -> list[Located]:
+        """Refuse the events and state variables of a physics with several fields."""
+        found: list[Located] = []
+        for event in self.events_of(setup.label):
+            refusal = setup.several_fields_refusal(
+                f"with events ({event.name})",
+                "remove the event, or give it a physics with one field (ADR 0033)",
+            )
+            if refusal:
+                found.append((refusal, ("events", str(event.name), "physics")))
+        for spec in self.state_variables_of(setup.label):
+            refusal = setup.several_fields_refusal(
+                f"with state variables ({spec.name})",
+                "remove the state variable, or give it a physics with one field (ADR 0033)",
+            )
+            if refusal:
+                path = spec.origin or ("state_variables", str(spec.name), "physics")
+                found.append((refusal, path))
+        return found
+
+    def _check_several_fields(self) -> list[Located]:
+        """Refuse what the solver does not do yet for a physics with several fields (ADR 0033).
+
+        Only for a physics that some step solves. Coupled physics are refused by
+        :meth:`_check_step_plan`, periodic constraints by :meth:`_check_constraints` and
+        co-simulation by :func:`~omphys.domain.cosimulation.co_simulation_problems`.
+        """
+        problems: list[Located] = []
+        for setup in self.physics:
+            if not setup.several_fields:
+                continue
+            solving = False
+            for study in self.studies:
+                for number, step in enumerate(study.steps, start=1):
+                    if step.physics and setup.label not in step.physics:
+                        continue
+                    solving = True
+                    path: ProblemPath = ("studies", str(study.name), "steps", number - 1)
+                    problems.extend(
+                        (f"study {study.name}, step {number}: {message}", (*path, *where))
+                        for message, where in _several_fields_in_step(setup, step)
+                    )
+            if solving:
+                problems.extend(self._several_fields_data(setup))
+        return problems
+
+    def _check_parts(self) -> list[Located]:
+        """Refuse a field read from a physics on another part of the regions (ADR 0025).
+
+        Only by a physics that some step solves, and where :meth:`_check_reads` does not say
+        already that the field is read outside the regions where it is solved.
+        """
+        steps = [step for study in self.studies for step in study.steps]
+        refused = self.reads_across_parts(
+            setup.label
+            for setup in self.physics
+            if any(not step.physics or setup.label in step.physics for step in steps)
+        )
+        if not refused:
+            return []
+        reported = {path for _, path in self._check_reads()}
+        return [(message, path) for message, path in refused if path not in reported]
 
     def _coupled_several_fields(self, step: Step, plan: SolvePlan) -> list[str]:
         """Refuse a physics with several fields where the solver takes the coupled path.
@@ -2545,6 +2648,40 @@ def _check_full_tensor(
     return problems
 
 
+def _several_fields_in_step(setup: PhysicsSetup, step: Step) -> list[Located]:
+    """Say what of a step a physics with several fields does not take (ADR 0033).
+
+    Each path is relative to the step. Empty for a physics with one field.
+    """
+    if not setup.several_fields:
+        return []
+    if isinstance(step, EigenStep):
+        refusal = setup.several_fields_refusal("in an eigenvalue step")
+        return [(refusal, ())] if refusal else []
+    found: list[Located] = []
+    chosen = step.solver.linear_solver
+    if chosen is not LinearSolver.DIRECT:
+        message = (
+            f"physics {setup.label}: linear_solver {chosen.value} is not available "
+            "for a physics with several fields yet (its matrix is indefinite); use direct, in "
+            "a step of its own if other physics need another solver (ADR 0033)"
+        )
+        found.append((message, ("solver", "linear_solver")))
+    if isinstance(step, Transient) and step.scheme not in SEVERAL_FIELDS_SCHEMES:
+        why = (
+            ", as it makes a field without a time derivative oscillate"
+            if step.scheme is TimeScheme.CRANK_NICOLSON
+            else ""
+        )
+        message = (
+            f"physics {setup.label}: scheme {step.scheme.value} is not available for a physics "
+            f"with several fields{why}; choose "
+            f"{' or '.join(s.value for s in SEVERAL_FIELDS_SCHEMES)} (ADR 0033)"
+        )
+        found.append((message, ("scheme",)))
+    return found
+
+
 def _check_fieldsplit(
     where: str, path: ProblemPath, plan: SolvePlan, split: FieldSplitSettings
 ) -> list[Located]:
@@ -2663,7 +2800,9 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
     first = [
         setup
         for setup in in_step
-        if not setup.quasi_static and any(v.time_order == 1 for v in setup.interface.variables)
+        if not setup.several_fields  # their schemes: _several_fields_in_step
+        and not setup.quasi_static
+        and any(v.time_order == 1 for v in setup.interface.variables)
     ]
     if step.scheme is TimeScheme.GENERALIZED_ALPHA and first:
         problems.append(
@@ -2672,20 +2811,10 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
             "backward_euler or crank_nicolson (second-order fields always use "
             "generalized-alpha)"
         )
-    algebraic = [
-        setup for setup in first if any(v.time_order == 0 for v in setup.interface.variables)
-    ]
-    single = [setup for setup in first if setup not in algebraic]
-    if step.scheme is TimeScheme.CRANK_NICOLSON and algebraic:
-        problems.append(
-            f"{where}: scheme crank_nicolson averages over the step a field without a time "
-            f"derivative (physics {_listing(s.label for s in algebraic)}), which then "
-            "oscillates: choose backward_euler or bdf2 (ADR 0033)"
-        )
-    if step.scheme is TimeScheme.BDF2 and single:
+    if step.scheme is TimeScheme.BDF2 and first:
         problems.append(
             f"{where}: scheme bdf2 is not available for physics "
-            f"{_listing(s.label for s in single)} yet, only for a flow (ADR 0033): choose "
+            f"{_listing(s.label for s in first)} yet, only for a flow (ADR 0033): choose "
             "backward_euler or crank_nicolson"
         )
     return problems
@@ -2739,6 +2868,8 @@ def _eigen_physics(
     )
     problems = []
     for setup in in_step:
+        if setup.several_fields:  # no eigenvalue step solves it: _several_fields_in_step
+            continue
         # A quasi-static physics has no mass form, unless its field is second order: its
         # inertia exists for eigenfrequency steps even when transients ignore it (ADR 0028).
         second_order = any(v.time_order == 2 for v in setup.interface.variables)
