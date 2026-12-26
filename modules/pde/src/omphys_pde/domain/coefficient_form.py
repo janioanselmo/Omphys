@@ -942,6 +942,23 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
         step_rules=(_second_order_rule,),
         residual_unit=form.source_unit,
+        holds_level=_absorbs(form),
+    )
+
+
+def _absorbs(form: CoefficientForm) -> bool:
+    """Whether a term in the value of the field fixes its level without a condition."""
+    own = str(form.field)
+    if form.form == "weak":  # a term in the field itself (not only its gradient) holds it
+        return any(reads_value(w, own) for w in form.weak)
+    if form.form == "general":  # a source that reads the field may hold it
+        return any(
+            name == "source" and isinstance(value, Expression) and own in value.fields
+            for _, name, value in form.values()
+        )
+    return any(
+        name == "absorption" and not (isinstance(value, Quantity) and value.si_value == 0)
+        for _, name, value in form.values()
     )
 
 
@@ -1062,16 +1079,7 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
         for bc in setup.boundary_conditions
         if str(bc.type) == "weak_contribution" and "contribution" in bc.parameters
     )
-    if form.form == "weak":  # a term in the field itself (not only its gradient) holds it
-        absorbs = any(reads_value(w, own) for w in form.weak)
-    elif form.form == "general":  # a source that reads the field may hold it
-        absorbs = any(
-            name == "source" and isinstance(value, Expression) and own in value.fields
-            for _, name, value in form.values()
-        )
-    else:
-        absorbs = form.given("absorption")
-    if setup.interface.quasi_static and not (fixed or held or absorbs):
+    if setup.interface.quasi_static and not (fixed or held or _absorbs(form)):
         yield Finding(
             "no dirichlet condition, no boundary absorption and no absorption (a, a source F "
             "or a weak term that reads the field): the solution is determined only up to a "
