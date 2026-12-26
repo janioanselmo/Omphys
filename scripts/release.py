@@ -51,7 +51,7 @@ PACKAGES: tuple[str, ...] = (
     # library only, it depends on no other package.
     "runner",
     # The desktop GUI (ADR 0036), a preview until milestone M2: same version as the others,
-    # marked "Development Status :: 3 - Alpha" (answer 8). It depends on the core and runner.
+    # first a preview (answer 8), beta since the results view (M2). It depends on the core and runner.
     "gui",
 )
 
