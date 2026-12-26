@@ -212,7 +212,7 @@ the inputs' hashes, versions, mesh, CAD mapping and field summaries.
 
 - **Geometry:** Gmsh primitives (1D, 2D, 2D axisymmetric, 3D), CAD files
   (STEP, IGES, BREP; regions from solid names, boundaries by plane or box) and
-  ready-made meshes with named groups (Gmsh `.msh`, Abaqus `.inp`, Nastran `.bdf`, VTK `.vtk` and `.vtu`).
+  ready-made meshes with named groups (Gmsh `.msh`, Abaqus `.inp`, Nastran `.bdf`, VTK `.vtk` and `.vtu`, XDMF `.xdmf`).
 - **Heat transfer:** conduction with fixed temperature, heat flux, convection,
   radiation (Newton) and volumetric sources; thermal conductivity constant or
   tabulated in temperature; stationary and transient studies (backward Euler,

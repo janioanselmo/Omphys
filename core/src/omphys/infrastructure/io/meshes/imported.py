@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 Point = tuple[float, float, float]
 
@@ -89,6 +90,8 @@ class ImportedMesh:
         Names in the file that give no group, each with the reason.
     skipped : dict of str to int
         What was left out because it is not part of the mesh, and how many times.
+    data_files : list of Path
+        Other files that hold the data of this one (the HDF5 files of an XDMF file).
     """
 
     format: str
@@ -98,6 +101,7 @@ class ImportedMesh:
     surfaces: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
     unusable: dict[str, str] = field(default_factory=dict)
     skipped: dict[str, int] = field(default_factory=dict)
+    data_files: list[Path] = field(default_factory=list)
 
     @property
     def dimension(self) -> int:

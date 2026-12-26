@@ -735,10 +735,10 @@ def cad_entities(path: str | Path, unit: str | None = None) -> tuple[CadEntity, 
 
 
 def mesh_groups(path: str | Path, cell_data: str | None = None) -> tuple[MeshGroup, ...]:
-    """List the named groups of a mesh file (Gmsh, Abaqus, Nastran, VTK).
+    """List the named groups of a mesh file (Gmsh, Abaqus, Nastran, VTK, XDMF).
 
     The highest dimension comes first. ``cell_data`` names the cell array that numbers the
-    groups of a VTK file with several.
+    groups of a VTK or XDMF file with several.
 
     Use it to write ``geometry.source`` for a mesh file: groups of the mesh
     dimension select regions, groups one dimension lower select boundaries.

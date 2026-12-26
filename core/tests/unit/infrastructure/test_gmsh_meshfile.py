@@ -59,7 +59,7 @@ def test_valid_source_is_parsed(tmp_path: Path, msh: Path) -> None:
     [
         (
             {"mesh": "wall.cdb"},
-            "expected a mesh file .msh, .inp, .bdf, .nas, .vtk, .vtu, got '.cdb'",
+            "expected a mesh file .msh, .inp, .bdf, .nas, .vtk, .vtu, .xdmf, got '.cdb'",
         ),
         ({"cell_data": "material"}, "geometry.source.cell_data"),
         ({"mesh": "missing.msh"}, "file not found"),

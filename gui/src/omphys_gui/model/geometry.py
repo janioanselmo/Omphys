@@ -45,14 +45,14 @@ PICK_KINDS = ("regions", "boundaries", "interfaces")
 CAD_SUFFIXES = (".step", ".stp", ".iges", ".igs", ".brep")
 STL_SUFFIX = ".stl"
 MESH_SUFFIX = ".msh"
-IMPORTED_MESH_SUFFIXES = (".inp", ".bdf", ".nas", ".vtk", ".vtu")
+IMPORTED_MESH_SUFFIXES = (".inp", ".bdf", ".nas", ".vtk", ".vtu", ".xdmf")
 """Meshes of other programs (ADR 0060): none says its length unit."""
 
 IMPORT_FILTER = (
     "Geometry files (*.step *.stp *.iges *.igs *.brep *.stl *.msh "
-    "*.inp *.bdf *.nas *.vtk *.vtu);;"
+    "*.inp *.bdf *.nas *.vtk *.vtu *.xdmf);;"
     "CAD (*.step *.stp *.iges *.igs *.brep);;STL (*.stl);;"
-    "Mesh (*.msh *.inp *.bdf *.nas *.vtk *.vtu);;All files (*)"
+    "Mesh (*.msh *.inp *.bdf *.nas *.vtk *.vtu *.xdmf);;All files (*)"
 )
 """File dialog filter of *Import geometry file*."""
 

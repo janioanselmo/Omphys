@@ -339,7 +339,7 @@ primitive (also `2d_axisymmetric`), a CAD file (STEP, IGES, BREP: solids in
 3D, a section of planar faces in `2d` and `2d_axisymmetric`), STL surface
 meshes (closed shells as solids, 3D; see
 [Mesh an STL geometry](mesh-an-stl-file.md)) or a
-mesh file (Gmsh `.msh`, Abaqus `.inp`, Nastran `.bdf` and `.nas`, VTK `.vtk` and `.vtu`; see `geometry.source` in the
+mesh file (Gmsh `.msh`, Abaqus `.inp`, Nastran `.bdf` and `.nas`, VTK `.vtk` and `.vtu`, XDMF `.xdmf`; see `geometry.source` in the
 [model file reference](../reference/model-file.md)),
 with material properties constant or tabulated in the fields (a thermal
 conductivity in temperature, an electrical conductivity in temperature, a

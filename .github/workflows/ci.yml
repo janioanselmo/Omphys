@@ -152,6 +152,11 @@ jobs:
           environment-name: omphys
           cache-environment: true
       - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/flow -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio -e ./modules/cosim -e ./modules/chemistry -e ./modules/battery
+      - name: h5py, for the meshes in XDMF with their data in HDF5 (ADR 0060)
+        # Optional for users too. --no-deps: NumPy comes from conda, and pip must not replace it.
+        run: |
+          pip install --no-deps h5py==3.16.0
+          python -c "import h5py, dolfinx; print(h5py.version.hdf5_version, dolfinx.__version__)"
       - name: Cantera, for the reactor that a simulation of omphys-chemistry is compared with
         if: matrix.part == 'rest'
         # The versions of uv.lock. --no-deps: NumPy comes from conda, and pip must not replace it.

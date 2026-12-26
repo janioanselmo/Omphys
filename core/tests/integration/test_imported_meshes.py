@@ -1,4 +1,4 @@
-"""Meshes of other programs (``.inp``, ``.bdf``, ``.vtk``, ``.vtu``) put into Gmsh (ADR 0060).
+"""Meshes of other programs put into Gmsh (ADR 0060); those of dolfinx: ``test_xdmf_meshes.py``.
 
 - A mesh written by Gmsh to each format has, once read, the same cells, regions and
   boundaries as the ``.msh`` of the same mesh, node by node, for orders 1 and 2.
@@ -168,10 +168,11 @@ def test_nastran_as_gmsh_reads_it(session: Any, tmp_path: Path, order: int, fiel
         ("plate.bdf", ("1", "2", "11", "12")),
         ("plate.vtk", ("1", "2", "11", "12")),
         ("plate.vtu", ("1", "2", "11", "12")),
+        ("plate.xdmf", ("1", "2", "11", "12")),  # written by meshio 5.3.5, as text
     ],
 )
 def test_files_written_by_hand(session: Any, file: str, names: tuple[str, ...]) -> None:
-    load_imported(gmsh, DATA / file, 2, "material" if "vt" in file else None)
+    load_imported(gmsh, DATA / file, 2, None if file in ("plate.inp", "plate.bdf") else "material")
     found = _content()
     o, a, b, c, d, e = [
         (float(x), float(y), 0.0) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1), (2, 0), (2, 1))
