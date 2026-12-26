@@ -44,6 +44,7 @@ All notable changes to this project are documented here. The format follows
 - A parameter that is an angle is written into the model with its unit (`rad`); it lost it, so a key that asks for an angle with its unit could not take a parameter.
 - A state variable with `unit: ""` broke the validation with a traceback; it is now dimensionless, like `unit: "1"`.
 - A run ended by `at_limit: stop` no longer notes that the step of the span is longer than the time window: that window was cut by the limit.
+- `omphys schema --modules` referred to a table form that it did not define, so an editor could not check a parameter written as `table:`; every reference is now defined.
 
 ## [1.2.0] - 2026-12-25
 

@@ -132,6 +132,29 @@ def test_without_modules_it_is_the_plain_schema() -> None:
     assert {k: v for k, v in out.items() if k != "$schema"} == plain
 
 
+def _references(node: Any) -> set[str]:
+    if isinstance(node, dict):
+        here = {node["$ref"]} if isinstance(node.get("$ref"), str) else set()
+        return here.union(*(_references(v) for v in node.values()))
+    return set().union(*(_references(v) for v in node)) if isinstance(node, list) else set()
+
+
+def test_every_reference_is_defined(schema: dict[str, Any]) -> None:
+    assert _references(schema) <= {f"#/$defs/{name}" for name in schema["$defs"]}
+
+
+@pytest.mark.parametrize(
+    "power",
+    [{"table": {"time": ["0 s", "1 s"], "value": ["1 W/m^2", "2 W/m^2"]}}, {"expression": "1"}],
+)
+def test_a_condition_takes_a_table_or_an_expression(
+    schema: dict[str, Any], power: dict[str, Any]
+) -> None:
+    lamp = {"type": "lamp", "boundaries": "edge", "power": power}
+    assert _errors(schema, _model(boundary_conditions=[lamp])) == []
+    assert _errors(schema, _model(boundary_conditions=[{**lamp, "power": {"tabel": {}}}]))
+
+
 def test_a_fake_module_condition_appears(schema: dict[str, Any]) -> None:
     lamp = schema["$defs"]["BoundaryCondition.glow.lamp"]
     assert lamp["properties"]["type"] == {"const": "lamp"}
