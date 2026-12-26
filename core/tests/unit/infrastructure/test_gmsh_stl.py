@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
+from omphys.application.dto.selectors import BoxSelector, PlaneSelector
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.gmsh.cad import BoxSelector, PlaneSelector
 from omphys.infrastructure.gmsh.mesher import GmshMesher
 from omphys.infrastructure.gmsh.stl import (
     StlSolid,

@@ -14,6 +14,7 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from omphys.application.dto.keys import error_message
+from omphys.application.dto.quantities import quantity as quantity
 from omphys.application.dto.schema import (
     AdaptiveDoc,
     BoundaryConditionDoc,
@@ -57,6 +58,7 @@ from omphys.application.dto.schema import (
     TransientDoc,
     VerificationDoc,
 )
+from omphys.application.dto.selectors import mesh_source_errors
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
     MaterialRepository,
@@ -303,22 +305,6 @@ def _rayleigh(doc: RayleighDoc) -> RayleighDamping:
     mass = quantity(doc.mass) if doc.mass is not None else Quantity.of(0.0, "1/s")
     stiffness = quantity(doc.stiffness) if doc.stiffness is not None else Quantity.of(0.0, "s")
     return RayleighDamping(mass, stiffness)
-
-
-def quantity(value: QuantityText) -> Quantity:
-    """Read a value written in a document: text with a unit, or a bare number.
-
-    Raises
-    ------
-    UnitError
-        If the value is neither.
-    """
-    if isinstance(value, str):
-        return Quantity.parse(value)
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        return Quantity.dimensionless(value)
-    msg = f"expected a value with a unit, such as '5 mm', got {value!r}"
-    raise UnitError(msg)
 
 
 def to_table(doc: TableDoc) -> Table:
@@ -807,6 +793,7 @@ class _Converter:
             )
 
         self.warnings.extend(_unused_shapes(doc.source))
+        self.problems.extend(_mesh_source_problems(doc))
         base = self.attempt(("geometry",), outer)
         selected = self.selected_interfaces(doc)
         if base is None or not doc.interfaces:
@@ -2070,6 +2057,17 @@ class _NoMaterials:
     def get(self, material_id: MaterialId) -> Material:
         msg = f"no materials in a geometry-only model (asked for {material_id})"
         raise UnknownEntityError(msg)
+
+
+def _mesh_source_problems(doc: GeometryDoc) -> list[Problem]:
+    """Check the names and selectors of a ready-made mesh, without opening it (ADR 0060)."""
+    source = doc.source or {}
+    if "mesh" not in source:
+        return []
+    errors = mesh_source_errors(source, Space(doc.space), doc.regions, doc.boundaries)
+    return [  # the problem shows the location, so the message goes without it
+        Problem(str(e).removeprefix(dotted(e.location)).lstrip(": "), e.location) for e in errors
+    ]
 
 
 def _unused_shapes(source: Mapping[str, Any] | None) -> list[Problem]:

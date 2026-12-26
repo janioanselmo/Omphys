@@ -14,13 +14,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from omphys.application.dto.convert import quantity
-from omphys.application.ports.documents import Location, dotted
+from omphys.application.dto.quantities import meters as meters
+from omphys.application.dto.selectors import SOURCE as SOURCE
+from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.shared import DomainError
-
-SOURCE: Location = ("geometry", "source")
-"""Location of the block the Gmsh adapters read."""
 
 _MISSING = object()
 
@@ -71,29 +68,6 @@ def malformed(error: ValidationError, source: Mapping[str, Any]) -> SimulationEr
             alternatives = True
     where = "".join(f".{p}" for p in first["loc"])
     return SimulationError(f"geometry.source{where}: {first['msg']}", location)
-
-
-def meters(value: str | float, where: Location | str) -> float:
-    """Read a length, in m.
-
-    Parameters
-    ----------
-    value : str or float
-        The length, with its unit.
-    where : Location or str
-        Location of the value in the model file, or its name when it does not
-        come from one (an argument of ``omphys cad``).
-
-    Raises
-    ------
-    SimulationError
-        If it is not a length.
-    """
-    name, location = (where, ()) if isinstance(where, str) else (dotted(where), where)
-    try:
-        return quantity(value).require_dimension("m", name=name).si_value
-    except DomainError as error:
-        raise SimulationError(str(error), location) from error
 
 
 def names_location(block: Location, missing: Collection[str], extra: Collection[str]) -> Location:

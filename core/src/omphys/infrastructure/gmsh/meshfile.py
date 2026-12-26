@@ -15,9 +15,11 @@ and the boundaries (one dimension lower)::
           wall: [Steel, Weld]           #   group named like it; here two groups
         boundaries:
           hot_face: Inner               # physical group "Inner"
+          cooled_face: {line: {x: 40 mm}}   # or by place: plane (3d), line (2d) or box
 
 Every cell must belong to a region, and boundary groups must lie on the outer
-surface (conditions on faces between cells come later). The cells are simplices
+surface (a facet between two regions belongs to an interface). The selectors by place are
+those of a CAD file (:mod:`~omphys.infrastructure.gmsh.facets`). The cells are simplices
 of first or second order (curved), all of one order. ``mesh.max_size`` and
 ``mesh.min_size`` do not apply: the file's mesh is used as it is. The mapping is
 reported in the run manifest. Gmsh, dolfinx and mpi4py are imported inside the
@@ -38,8 +40,10 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 
-from omphys.application.dto.convert import quantity
+from omphys.application.dto.quantities import quantity
 from omphys.application.dto.schema import OneOrList
+from omphys.application.dto.selectors import PlaceSelector, selector_limits
+from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
 from omphys.domain.geometry.mesh_spec import SUPPORTED_GEOMETRIC_ORDERS
@@ -57,6 +61,17 @@ from omphys.infrastructure.gmsh.common import (
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.curved import refuse_folded, region_cells
+from omphys.infrastructure.gmsh.facets import (
+    NEARLY,
+    TOLERANCE,
+    Facets,
+    add_facets,
+    facet_keys,
+    flat_axis,
+    measure,
+    mesh_facets,
+    span,
+)
 from omphys.infrastructure.gmsh.imported import coincident_nodes, load_imported
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, malformed
 from omphys.infrastructure.io.meshes import CELL_DATA_SUFFIXES, IMPORTED_SUFFIXES, MeshFileError
@@ -74,6 +89,9 @@ def _as_list(value: Any) -> Any:
 
 GroupNames = Annotated[list[str], BeforeValidator(_as_list), OneOrList, Field(min_length=1)]
 
+FacetSelector = PlaceSelector | GroupNames
+"""Names of groups of the file, or a place: the selectors of a CAD file."""
+
 
 class MeshFileSource(BaseModel):
     """Shape of ``geometry.source`` for a mesh file."""
@@ -84,8 +102,8 @@ class MeshFileSource(BaseModel):
     unit: str | None = None
     cell_data: str | None = None
     regions: dict[str, GroupNames] = Field(default_factory=dict)
-    boundaries: dict[str, GroupNames] = Field(default_factory=dict)
-    interfaces: dict[str, GroupNames] = Field(default_factory=dict)
+    boundaries: dict[str, FacetSelector] = Field(default_factory=dict)
+    interfaces: dict[str, FacetSelector] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,9 +115,18 @@ class MeshFile:
     scale: float
 
     def groups(self, kind: str, name: str) -> list[str]:
-        """Physical group names that make region, boundary or interface ``name``."""
-        given: dict[str, list[str]] = getattr(self.spec, kind)
-        return given.get(name, [name])
+        """Physical group names that make region, boundary or interface ``name``.
+
+        Empty for one that is selected by place.
+        """
+        given: dict[str, FacetSelector] = getattr(self.spec, kind)
+        selector = given.get(name, [name])
+        return selector if isinstance(selector, list) else []
+
+    def places(self, kind: str) -> dict[str, PlaceSelector]:
+        """Boundaries or interfaces that are selected by place."""
+        given: dict[str, FacetSelector] = getattr(self.spec, kind)
+        return {name: s for name, s in given.items() if not isinstance(s, list)}
 
 
 def parse_mesh_source(
@@ -111,13 +138,17 @@ def parse_mesh_source(
     ------
     SimulationError
         If the source is malformed, the file is missing or of another kind, the
-        unit is not a length (or is missing, for a file that is not Gmsh's) or a name
-        is not declared.
+        unit is not a length (or is missing, for a file that is not Gmsh's), a selector
+        does not fit the space or a name is not declared.
     """
     try:
         spec = MeshFileSource.model_validate(source)
     except ValidationError as error:
         raise malformed(error, source) from error
+    for what, selectors in (("boundaries", spec.boundaries), ("interfaces", spec.interfaces)):
+        for name, selector in selectors.items():
+            if not isinstance(selector, list):
+                selector_limits(selector, model.geometry.space, (*SOURCE, what, name))
     path = Path(spec.mesh)
     if not path.is_absolute():
         path = base_dir / path
@@ -226,7 +257,10 @@ class GmshMeshFileReader:
             refuse_folded(gmsh, dimension, cells, (*SOURCE, "mesh"), scale=spec.scale)
             return {**report, "geometric_order": order}
 
-        selectors = {name: groups for name, groups in spec.spec.interfaces.items()}
+        selectors = {
+            name: s if isinstance(s, list) else s.model_dump()
+            for name, s in spec.spec.interfaces.items()
+        }
         return GmshPlan(dimension, build, selectors, spec.scale, ready_made=True)
 
 
@@ -354,8 +388,8 @@ def _map(
     Raises
     ------
     SimulationError
-        If a group is missing, an entity is in two regions or boundaries, or
-        a cell has no region.
+        If a group is missing, an entity is in two regions or boundaries, a cell has no
+        region, or a selector by place takes nothing or what it may not.
     """
     report: dict[str, Any] = {
         "source": "mesh",
@@ -374,7 +408,17 @@ def _map(
         groups = _groups(gmsh, dim)
         owner: dict[int, str] = {}
         entries: dict[str, Any] = {}
+        by_place = spec.places(kind) if kind != "regions" else {}
         for name in tags:
+            if name in by_place:
+                if name in groups:
+                    msg = (
+                        f"{_SINGULAR[kind]} {name}: {spec.path.name} has a group with this name "
+                        "too; take the selector out to use the group, or change the name"
+                    )
+                    raise SimulationError(msg, (*SOURCE, kind, name))
+                entries[name] = {}  # filled below, once the regions are known
+                continue
             wanted = spec.groups(kind, name)
             missing = [g for g in wanted if g not in groups]
             if missing:
@@ -419,6 +463,13 @@ def _map(
                 f"{boundary_of[shared[0]]} and interface {name}"
             )
             raise SimulationError(msg, (*SOURCE, "interfaces", name))
+    if spec.places("boundaries") or spec.places("interfaces"):
+        _select(gmsh, spec, dimension, chosen, report, model)
+    for kind in ("boundaries", "interfaces"):
+        for name, entry in report[kind].items():
+            entry.update(measure(gmsh, dimension, chosen[kind][name], spec.scale))
+    for group in gmsh.model.getPhysicalGroups():  # Gmsh would keep the names for the new tags
+        gmsh.model.removePhysicalName(gmsh.model.getPhysicalName(*group))
     gmsh.model.removePhysicalGroups()
     for name, tag in region_tags.items():
         gmsh.model.addPhysicalGroup(dimension, chosen["regions"][name], tag, name=name)
@@ -426,6 +477,104 @@ def _map(
         for name, tag in tags.items():
             gmsh.model.addPhysicalGroup(dimension - 1, chosen[kind][name], tag, name=name)
     return report
+
+
+def _select(
+    gmsh: Any,
+    spec: MeshFile,
+    dimension: int,
+    chosen: dict[str, dict[str, list[int]]],
+    report: dict[str, Any],
+    model: SimulationModel,
+) -> None:
+    """Put the facets of each selector by place in an entity; add it to ``chosen`` and the report.
+
+    Raises
+    ------
+    SimulationError
+        If a selector takes no facet that it may, or a facet would have two names.
+    """
+    import numpy as np
+
+    space = model.geometry.space
+    facets = mesh_facets(gmsh, dimension, list(chosen["regions"].values()), spec.scale)
+    number = {name: i for i, name in enumerate(chosen["regions"], start=1)}
+    owner = {
+        key: f"{_SINGULAR[kind]} {name}"
+        for kind in ("boundaries", "interfaces")
+        for name, entities in chosen[kind].items()
+        for entity in entities
+        for key in facet_keys(gmsh, dimension, entity)
+    }
+    notes = [report["note"]] if "note" in report else []
+    unselected = facets.outer.copy()
+    for kind in ("boundaries", "interfaces"):
+        for name, selector in spec.places(kind).items():
+            where = (*SOURCE, kind, name)
+            what = f"{_SINGULAR[kind]} {name}"
+            limits = selector_limits(selector, space, where)
+            inside = facets.inside(limits)
+            entry: dict[str, Any] = {"selector": selector.model_dump()}
+            if kind == "boundaries":
+                taken = inside & facets.outer
+                shared = inside & facets.between
+                count = int(np.count_nonzero(shared))
+                if count and (flat_axis(limits) is not None or not taken.any()):
+                    low, high = facets.regions[np.flatnonzero(shared)[0]]
+                    pair = [str(r) for r, i in number.items() if i in (low, high)]
+                    msg = (
+                        f"{what} takes {count} facet(s) between two regions, such as "
+                        f"{' and '.join(pair)}; boundaries are outer facets: declare those "
+                        "between two regions under geometry.interfaces, or select only the outer "
+                        "ones with a box"
+                    )
+                    raise SimulationError(msg, where)
+                if count:
+                    entry["between_regions_left_out"] = count
+                sought = "outer facet"
+            else:
+                sides = [str(s) for s in model.geometry.boundary(name).sides or ()]
+                pair_of = sorted(number[s] for s in sides)
+                taken = inside & (facets.regions == pair_of).all(axis=1)
+                sought = f"facet between {' and '.join(sides)}"
+            if not taken.any():
+                msg = (
+                    f"{what}: no {sought} matches {selector.model_dump()!r} (within "
+                    f"{TOLERANCE * facets.diagonal:.3g} m); {span(facets, space.coordinates)}"
+                )
+                raise SimulationError(msg, where)
+            rows = np.flatnonzero(taken)
+            _claim(owner, facets, rows, what, where)
+            unselected &= ~taken
+            if kind == "boundaries" and (close := facets.nearly(limits, taken)):
+                notes.append(
+                    f"{what}: {close} more outer facet(s) lie along its plane, up to "
+                    f"{NEARLY * facets.diagonal:.3g} m from it, and were not taken; to take them, "
+                    "use a box with some depth"
+                )
+            chosen[kind][name] = [add_facets(gmsh, dimension, facets.nodes[rows])]
+            report[kind][name] = {**entry, "facets": len(rows)}
+    named = [key in owner for key in map(tuple, facets.keys[unselected].tolist())]
+    report["unselected_outer_facets"] = len(named) - sum(named)
+    if notes:
+        report["note"] = "; ".join(notes)
+
+
+def _claim(
+    owner: dict[tuple[int, ...], str], facets: Facets, rows: Any, name: str, where: Location
+) -> None:
+    """Give facets to a name; raise a :class:`SimulationError` if another one has some of them."""
+    keys = [tuple(key) for key in facets.keys[rows].tolist()]
+    twice = [i for i, key in enumerate(keys) if key in owner]
+    if twice:
+        place = facets.vertices[rows[twice[0]]].mean(axis=0)
+        others = ", ".join(dict.fromkeys(owner[keys[i]] for i in twice))
+        msg = (
+            f"{len(twice)} facet(s) are in both {others} and {name}, the first near "
+            f"({', '.join(f'{c:.4g}' for c in place)}) m; their selections must not overlap"
+        )
+        raise SimulationError(msg, where)
+    owner.update(dict.fromkeys(keys, name))
 
 
 def _check_outer(meshed: MeshedGeometry, boundary_tags: Mapping[str, int]) -> None:

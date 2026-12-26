@@ -263,7 +263,7 @@ physics:
   source). `geometry.source.interfaces` may restrict it, with the selectors of
   boundaries: CAD names, `plane` or `box` (2D: `line` or `box`) for CAD and STL
   files (STL: `plane` or `box`), labels of binders, `plane` or `box` for a FreeCAD
-  document, physical group names for a Gmsh mesh file. A
+  document, group names, `plane` or `box` (2D: `line` or `box`) for a mesh file. A
   selector takes only faces between the two regions; one that takes none, or
   a mesh group with facets elsewhere, is an error. Two interfaces between the
   same two regions need a selector each, or they would take the same faces.
@@ -2142,12 +2142,14 @@ geometry:
       wall: [Plate, Weld]         #   group named like it; here two groups
     boundaries:
       hot: Inner                  # physical group "Inner"
+      cooled: {line: {x: 40 mm}}  # or by place: see "Boundaries by place" below
 ```
 
 - `omphys cad FILE.msh` lists the file's physical groups (dimension, tag,
   name, number of elements).
 - Every cell must be in a region; boundary groups must lie on the outer
-  surface (conditions on faces between cells come later).
+  surface. Facets between two regions belong to an
+  [interface](#interfaces-between-regions).
 - Only simplices (lines, triangles, tetrahedra), all of first or all of second
   order. Second-order cells are used as they are, whatever `mesh.geometric_order`
   says (`geometry.geometric_order` in `manifest.json` records it); asking for
@@ -2156,7 +2158,54 @@ geometry:
   and `mesh.refinements` are refused.
 - `omphys run` prints, and `manifest.json` records under `geometry`, the
   file's SHA-256, its unit and, for each region and boundary, its groups and
-  number of cells or facets.
+  number of cells or facets, with the area (`area_m2`; in 2D `length_m`) of each boundary.
+
+#### Boundaries by place
+
+A mesh often has names for its regions and none for its sides: a segmented image, for example,
+says which material each cell is, and nothing about the faces of the block. Select those by
+place, with the selectors of a [CAD file](#cad-file): `plane` or `box` in 3D, `line` or `box` in
+2D. This works for every mesh file read here, `.msh` and those of other programs, of first
+or second order.
+
+```yaml
+geometry:
+  space: 3d
+  regions: [pores, matrix]
+  boundaries: [inlet, outlet, rough]
+  interfaces: {wall: {between: [pores, matrix]}}   # every facet between the two regions
+  source:
+    mesh: segmented.vtu
+    unit: um
+    regions: {pores: "1", matrix: "2"}
+    boundaries:
+      inlet: {plane: {x: 0 um}}
+      outlet: {plane: {x: 250 um}}
+      rough: {box: [[0 um, 0 um, 90 um], [250 um, 250 um, 110 um]]}
+```
+
+- **What is taken.** The outer facets (those of one cell) with **all** their nodes in the plane,
+  line or box; on second-order cells, also the nodes in the middle of the edges. The coordinates are
+  compared in metres, after `unit`, with a tolerance of 1e-6 times the diagonal of the mesh.
+- **Flat sides: `plane`.** This is the common case of an image, cut flat by the edges of
+  its box. **A curved or stepped surface needs a `box`** with enough depth to hold it: a plane takes
+  only the facets that are exactly in it. When more outer facets lie along the plane, up to
+  1e-4 times the diagonal from it, the run says how many were left out (`note`).
+- **A box may cut a side.** The facets that cross its edge are left out, so the boundary
+  ends along the edges of the cells. Compare the area in the report with the one you expect.
+- **Facets between regions** belong to an interface, as in a CAD file. A plane, a line or a flat
+  box that holds some is an error. A box with depth also holds pieces of the
+  interfaces that reach the surface: the boundary takes the outer facets, and the report says how
+  many it left out (`between_regions_left_out`). Facets inside one region are ignored.
+- **`interfaces`** take the same selectors, and then have the facets between their two regions there.
+- **Groups and places together.** Each boundary uses one or the other. A facet in two boundaries, a
+  selector that takes nothing, and a selector for a name that is also a group of facets of the file are
+  errors. A message about an empty selection says where the mesh begins and ends.
+- **Regions** are taken by group only.
+- **Report.** Each boundary has its `selector`, `facets` and area, and
+  `unselected_outer_facets` counts those left with the natural condition.
+- `omphys validate` checks the selectors (form, axes, units, declared names, two boundaries at the same place)
+  without opening the mesh. In `1d` name the ends in the file.
 
 ### Mesh file of another program
 
@@ -2191,7 +2240,8 @@ geometry:
 - `omphys cad bracket.inp` lists the groups (`--cell-data` names the array of a VTK or XDMF
   file).
 - A node set (`NSET`) is not a boundary: it does not say which facets it means. Make a surface
-  in the program that wrote the file.
+  in the program that wrote the file, or select the boundary
+  [by place](#boundaries-by-place).
 - Of an `.inp`, one part with one instance that is not moved is read, or a file without parts.
   Materials, sections, loads and steps are skipped, and the run lists them. A
   keyword that could change the mesh or its sets, such as `*TIE` or `*INCLUDE`, is an error

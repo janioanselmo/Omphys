@@ -47,6 +47,12 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from omphys.application.dto.convert import quantity
 from omphys.application.dto.schema import OneOrList
+from omphys.application.dto.selectors import (
+    BoxSelector,
+    LineSelector,
+    PlaneSelector,
+    check_selector,
+)
 from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
@@ -54,13 +60,9 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.shared import DomainError
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.cad import (
-    BoxSelector,
     CadEntity,
-    LineSelector,
-    PlaneSelector,
     Selector,
     _select,
-    check_selector,
     describe,
     refuse_unmatched,
 )

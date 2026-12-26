@@ -32,6 +32,11 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from omphys.application.dto.selectors import (
+    BoxSelector,
+    PlaneSelector,
+    check_selector,
+)
 from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import Space
@@ -44,13 +49,10 @@ from omphys.infrastructure.freecad.document import (
     read_document,
 )
 from omphys.infrastructure.gmsh.cad import (
-    BoxSelector,
     CadFile,
     CadSource,
     Named,
-    PlaneSelector,
     Selector,
-    check_selector,
     describe,
     fragment_entities,
     map_entities,
