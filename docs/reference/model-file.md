@@ -2343,8 +2343,9 @@ geometry:
 ### FreeCAD document
 
 `freecad` names a document of FreeCAD (`.FCStd`), relative to the model file. It is read from the
-file: FreeCAD does not have to be installed (ADR 0067). Only `space: 3d` for now. See
-[Use a FreeCAD document](../how-to/use-a-freecad-document.md) for how to name the faces.
+file (ADR 0067): FreeCAD has to be installed only to change its sizes, with `cells`. Only
+`space: 3d` for now. See [Use a FreeCAD document](../how-to/use-a-freecad-document.md) for how to
+name the faces and the cells.
 
 ```yaml
 geometry:
@@ -2359,6 +2360,9 @@ geometry:
     boundaries:                     # optional: label(s) of SubShapeBinders, plane or box
       heated: Heated
       cooled: {plane: {x: 40 mm}}
+    cells:                          # optional: values for cells of its Spreadsheets
+      width: $width                 #   by alias, or Label.alias
+      hole_radius: 2 mm
 ```
 
 - **Labels** are those of FreeCAD's tree. A region or a boundary without an entry takes the
@@ -2379,11 +2383,24 @@ geometry:
   an offset, or that does not follow its faces; shapes saved in binary.
 - **`omphys validate`** reads the document and finds these problems without Gmsh, except a
   binder that is not on the solids and solids that overlap.
+- **Cells.** The key is the alias of a cell; if two Spreadsheets have it, `Label.alias`. The value is a
+  constant or a parameter (`$name`), so `--set`, `sweep` and sensitivity studies change the part.
+  The cell must hold a length, an angle or a number without a unit, and the value must be of the same
+  kind. A cell with a formula is refused, as setting it would erase the formula; so is a cell of a
+  Spreadsheet that no solid of the model depends on.
+- **FreeCAD runs only if a value is not the one in the file.** `freecadcmd` then recomputes a
+  temporary copy, once for each set of values of a sweep; the document is not written. An object
+  that cannot be computed, a binder that loses its face, a cell that does not take its value, or an
+  object of an add-on that is not installed is an error; in a sweep, only that point fails.
+  `omphys validate` checks the cells without FreeCAD, and says if the run or the sweep needs it.
+- **Environment variables.** `OMPHYS_FREECADCMD`: full path of `freecadcmd`; without it, that of
+  `PATH`, then the newest in the installation folder of Windows, also from WSL.
+  `OMPHYS_FREECAD_TIMEOUT`: time limit of one recomputation, in seconds (600).
 - **Report.** As for CAD files, with `format: freecad`, `freecad_version` (the one that saved
-  the file) and `solids_not_used`.
+  the file), `solids_not_used`, `cells` (each `value`, and the one `in_file`) and, if FreeCAD
+  ran, `recomputed_with` (its version). `sha256` is that of the document, not of the copy.
 
-Files of FreeCAD 1.1 were tried. The sizes in a Spreadsheet cannot be changed from the
-model yet.
+Files of FreeCAD 1.1 were tried, and copies of them recomputed by 1.1 and 26.3.
 
 ### Geometry preview (`omphys mesh --preview`)
 

@@ -12,14 +12,16 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 import time
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import IO
 
 from omphys.application.ports.sweep import PointOutcome, PointTask
 from omphys.domain.shared import Quantity
 from omphys.domain.sweep import quantity_text
+from omphys.infrastructure.freecad.recompute import CACHE_VARIABLE
 from omphys.infrastructure.io.manifest import JsonManifestReader
 
 LOG_NAME = "run.log"
@@ -72,7 +74,15 @@ class ProcessPointRunner:
 
     def run(self, tasks: Sequence[PointTask]) -> Iterator[PointOutcome]:
         """Start the points, at most ``jobs`` at once; yield each outcome as it ends."""
-        environment = {**SERIAL_ENVIRONMENT, **os.environ}
+        with tempfile.TemporaryDirectory(
+            prefix="omphys-sweep-", ignore_cleanup_errors=True
+        ) as shared:  # points with the same geometry recompute it once (ADR 0067)
+            environment = {**SERIAL_ENVIRONMENT, CACHE_VARIABLE: shared, **os.environ}
+            yield from self._run(tasks, environment)
+
+    def _run(
+        self, tasks: Sequence[PointTask], environment: Mapping[str, str]
+    ) -> Iterator[PointOutcome]:
         waiting = list(tasks)
         running: list[tuple[PointTask, subprocess.Popen[bytes], IO[bytes]]] = []
         try:
