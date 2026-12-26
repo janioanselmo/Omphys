@@ -22,7 +22,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
-from xml.parsers import expat
 
 import numpy as np
 
@@ -39,6 +38,7 @@ from omphys.infrastructure.io.meshes.imported import (
     MeshFileError,
     Simplex,
 )
+from omphys.infrastructure.io.xml_text import XmlError, parse_xml
 
 _KINDS = {
     "polyvertex": VERTEX,
@@ -289,23 +289,13 @@ def _grids(file: _File, mesh: ImportedMesh) -> list[ElementTree.Element]:
 
 def _parse(file: _File) -> ElementTree.Element:
     """Parse the XML; a file that declares entities is refused, and none is fetched."""
-
-    def refuse(*_: Any) -> None:
-        raise file.error("it declares XML entities, which are not read")
-
     try:
-        data = file.path.read_bytes()
-        first = expat.ParserCreate()
-        first.EntityDeclHandler = refuse
-        first.Parse(data, True)
-        return ElementTree.fromstring(data)  # it has no entities, as just checked
+        return parse_xml(file.path.read_bytes())
     except OSError as error:
         msg = f"cannot read {file.name}: {error}"
         raise MeshFileError(msg) from error
-    except (expat.ExpatError, ElementTree.ParseError, LookupError, ValueError) as error:
-        if isinstance(error, MeshFileError):
-            raise
-        raise file.error(f"it is not XML, or it is damaged: {error}") from error
+    except XmlError as error:
+        raise file.error(str(error)) from error
 
 
 def _points(file: _File, grid: ElementTree.Element, mesh: ImportedMesh) -> None:

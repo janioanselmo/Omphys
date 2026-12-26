@@ -10,6 +10,7 @@ import math
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -22,6 +23,7 @@ from omphys.application.ports.benchmarks import (
     RunOutcome,
 )
 from omphys.application.ports.progress import ProgressReporter, ScopedProgress, progress_schema
+from omphys.application.ports.simulation import SimulationError
 from omphys.application.ports.sweep import PointOutcome, PointRunner, PointTask
 from omphys.application.use_cases.bench_modules import (
     BenchReport,
@@ -50,6 +52,7 @@ from omphys.domain.sweep import Sweep
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
+from omphys.infrastructure.gmsh.freecad import parse_freecad_source
 from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
@@ -142,7 +145,7 @@ def validate(
         If a value of ``parameters`` cannot be read.
     """
     model_file = Path(path)
-    return validate_model(
+    report = validate_model(
         model_file,
         document_reader(),
         EntryPointPhysicsCatalog(),
@@ -150,6 +153,7 @@ def validate(
         EntryPointCouplingCatalog(),
         parameter_overrides(parameters),
     )
+    return _with_freecad_document(report, model_file.parent)
 
 
 def validate_text(
@@ -199,15 +203,31 @@ def validate_text(
     >>> report.ok, report.problems[0].line
     (False, 2)
     """
-    return validate_text_use_case(
+    folder = Path(base_folder or Path.cwd())
+    report = validate_text_use_case(
         text,
         origin,
         document_reader(),
         EntryPointPhysicsCatalog(),
-        _material_library_in(Path(base_folder or Path.cwd()), material_folders),
+        _material_library_in(folder, material_folders),
         EntryPointCouplingCatalog(),
         parameter_overrides(parameters),
     )
+    return _with_freecad_document(report, folder)
+
+
+def _with_freecad_document(report: ValidationReport, folder: Path) -> ValidationReport:
+    """Check the FreeCAD document of a valid model too: its labels and its state (ADR 0067)."""
+    if not report.ok or report.model is None or report.document is None:
+        return report
+    source = report.document.geometry.source
+    if not source or "freecad" not in source:
+        return report
+    try:
+        parse_freecad_source(report.model, source, folder)
+    except SimulationError as error:
+        return replace(report, problems=(report.failure(error, "geometry"),))
+    return report
 
 
 def migrate(
@@ -859,6 +879,7 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
     from omphys.application.dto.complete_schema import complete_model_schema
     from omphys.infrastructure.gmsh.cad import CadSource
     from omphys.infrastructure.gmsh.csg import CsgSource
+    from omphys.infrastructure.gmsh.freecad import FreeCadSource
     from omphys.infrastructure.gmsh.meshfile import MeshFileSource
     from omphys.infrastructure.gmsh.primitives import PrimitiveSource
     from omphys.infrastructure.gmsh.stl import StlSource
@@ -867,6 +888,6 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
     return complete_model_schema(
         report.physics,
         report.couplings,
-        (CadSource, StlSource, MeshFileSource, PrimitiveSource, CsgSource),
+        (CadSource, FreeCadSource, StlSource, MeshFileSource, PrimitiveSource, CsgSource),
         problems=report.problems,
     )

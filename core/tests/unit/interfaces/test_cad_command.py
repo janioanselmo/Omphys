@@ -64,6 +64,11 @@ def test_mapping_lines_only_for_cad() -> None:
     ]
 
 
+def test_mapping_lines_name_the_solids_of_a_freecad_document_left_out() -> None:
+    report = {"source": "cad", "format": "freecad", "solids_not_used": ["Pin", "Cap"]}
+    assert _mapping_lines(report) == ["not in the model: Pin, Cap"]
+
+
 def test_mapping_lines_for_a_2d_section() -> None:
     report = {
         "source": "cad",

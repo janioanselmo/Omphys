@@ -262,7 +262,8 @@ physics:
   `first` and a cell of `second`, found on the mesh (the same for every
   source). `geometry.source.interfaces` may restrict it, with the selectors of
   boundaries: CAD names, `plane` or `box` (2D: `line` or `box`) for CAD and STL
-  files (STL: `plane` or `box`), physical group names for a Gmsh mesh file. A
+  files (STL: `plane` or `box`), labels of binders, `plane` or `box` for a FreeCAD
+  document, physical group names for a Gmsh mesh file. A
   selector takes only faces between the two regions; one that takes none, or
   a mesh group with facets elsewhere, is an error. Two interfaces between the
   same two regions need a selector each, or they would take the same faces.
@@ -1812,9 +1813,10 @@ per body. For `electrostatics`, the permittivity follows the rules of `maxwell_f
 ## Geometry source
 
 `geometry.source` tells `omphys run` how to build the geometry; `omphys
-validate` does not read it. It is one Gmsh primitive (below), Gmsh shapes
+validate` does not read it, except a [FreeCAD document](#freecad-document).
+It is one Gmsh primitive (below), Gmsh shapes
 combined by booleans ([Shapes and booleans](#shapes-and-booleans)), a CAD file,
-STL files or a Gmsh mesh file. A primitive is the model's single region
+STL files, a FreeCAD document or a Gmsh mesh file. A primitive is the model's single region
 (layers aside):
 
 ```yaml
@@ -2212,7 +2214,50 @@ geometry:
   `sha256` (`files`, a list of `file` and `sha256`, for several files).
   `omphys cad FILE.stl --unit mm` lists the solids and faces.
 
-FreeCAD files come later (ADR 0009, 0021).
+### FreeCAD document
+
+`freecad` names a document of FreeCAD (`.FCStd`), relative to the model file. It is read from the
+file: FreeCAD does not have to be installed (ADR 0067). Only `space: 3d` for now. See
+[Use a FreeCAD document](../how-to/use-a-freecad-document.md) for how to name the faces.
+
+```yaml
+geometry:
+  space: 3d
+  regions: [plate, foam]
+  boundaries: [heated, cooled]
+  source:
+    freecad: part.FCStd             # its lengths are in mm; no unit is given
+    regions:                        # optional: label(s) of solids, bodies or groups
+      plate: Plate
+      foam: [Foam, Cover]
+    boundaries:                     # optional: label(s) of SubShapeBinders, plane or box
+      heated: Heated
+      cooled: {plane: {x: 40 mm}}
+```
+
+- **Labels** are those of FreeCAD's tree. A region or a boundary without an entry takes the
+  object labelled like it. A label that is missing, or that two objects have, is an error, and
+  the message lists the labels of the file.
+- **Regions.** A label is a solid, a *Part Design* body, or a group (a plain one or an
+  `App::Part` container), which stands for the solids in it, those of nested groups included.
+  In a group, a hidden object that another solid is made of (the operand of a boolean) is
+  left out; another hidden solid is an error. A solid that no region uses is not part of the
+  model; the report lists them.
+- **Boundaries and interfaces.** A label is a `SubShapeBinder` that refers to one or more faces.
+  They must be on the solids of the model. `plane` and `box` work as for CAD files. A face
+  between two solids belongs to an interface.
+- **Positions** of the containers (`App::Part`, bodies) are applied, nested ones too.
+- **Refused**, with a message: an object that FreeCAD could not compute, or that was changed and
+  not recomputed, or that depends on one; links (`App::Link`) and references to other files; a
+  binder that refers to a whole object (what FreeCAD leaves when the face no longer exists), with
+  an offset, or that does not follow its faces; shapes saved in binary.
+- **`omphys validate`** reads the document and finds these problems without Gmsh, except a
+  binder that is not on the solids and solids that overlap.
+- **Report.** As for CAD files, with `format: freecad`, `freecad_version` (the one that saved
+  the file) and `solids_not_used`.
+
+Files of FreeCAD 1.1 were tried. The sizes in a Spreadsheet cannot be changed from the
+model yet.
 
 ### Geometry preview (`omphys mesh --preview`)
 

@@ -904,6 +904,8 @@ def _mapping_lines_of_source(report: Mapping[str, Any]) -> list[str]:
     free = report.get(f"unselected_outer_{side}s", 0)
     if free:
         lines.append(f"{free} outer {side}(s) without a boundary: natural condition")
+    if report.get("solids_not_used"):  # of a FreeCAD document (ADR 0067)
+        lines.append(f"not in the model: {', '.join(report['solids_not_used'])}")
     if "note" in report:
         lines.append(str(report["note"]))
     return lines
