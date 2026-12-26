@@ -39,9 +39,12 @@ needs_opengl = pytest.mark.skipif("not draws()", reason="VTK cannot draw here (n
 
 
 def test_continuous_integration_draws() -> None:
-    """So that the tests below cannot all be skipped there without a word."""
-    if not os.environ.get("CI"):
-        pytest.skip("only in continuous integration")
+    """So that the tests below cannot all be skipped there without a word.
+
+    On Linux: GitHub's Windows machines have no OpenGL that VTK can use.
+    """
+    if not os.environ.get("CI") or sys.platform != "linux":
+        pytest.skip("only in continuous integration, on Linux")
     check = check_graphics()
     assert check.ok, check.reason
 
@@ -167,7 +170,7 @@ def test_the_dialog_says_what_it_will_write(
     assert "after the last" in dialog.note.text() and not _save(dialog).isEnabled()
     dialog.last_box.setCurrentIndex(10)
     dialog.format_box.setCurrentIndex(1)
-    assert "ffmpeg.org" in dialog.note.text() and not _save(dialog).isEnabled()
+    assert "needs the ffmpeg program" in dialog.note.text() and not _save(dialog).isEnabled()
     dialog.format_box.setCurrentIndex(2)
     assert dialog.path_edit.text() == str(tmp_path / "run" / "heating_heat")
     assert dialog.note.text() == "3 pictures." and not dialog.rate_box.isEnabled()

@@ -195,19 +195,24 @@ def _task_panel(case: str, done: Callable[[list[str]], None]) -> None:
     panel = solver_taskpanel.ControlTaskPanel(machine)  # what solverbase.ViewProxy.setEdit opens
     FreeCADGui.Control.showDialog(panel)
 
-    bar_seen: list[bool] = []
+    from omphys_freecad.progress import StatusBar
 
-    def solved() -> bool:
-        if _progress_bar() is not None:
-            bar_seen.append(True)
-        return not machine.running and _has_results(analysis)
+    bars: list[Any] = []
+    build = StatusBar._build
+
+    def counted(bar: Any) -> None:  # a short solve ends between two looks at the window
+        build(bar)
+        bars.append(_progress_bar())
+
+    StatusBar._build = counted  # type: ignore[method-assign]
 
     def finished() -> None:
+        StatusBar._build = build  # type: ignore[method-assign]
         problems = _check("taskpanel", case, analysis, machine)
         if not machine.failed:
-            _say(f"taskpanel: progress bar seen {len(bar_seen)} times")
-            if not bar_seen:
-                problems.append(f"taskpanel {case}: no progress bar while it solved")
+            _say(f"taskpanel: progress bars shown: {len(bars)}")
+            if len(bars) != 1 or bars[0] is None:
+                problems.append(f"taskpanel {case}: not one progress bar while it solved")
             if _progress_bar() is not None:
                 problems.append(f"taskpanel {case}: the progress bar stayed after the end")
         FreeCADGui.Control.closeDialog()
@@ -220,7 +225,9 @@ def _task_panel(case: str, done: Callable[[list[str]], None]) -> None:
             return
         _say("taskpanel: Run")
         panel.run()
-        _wait(solved, finished, RESULTS_WAIT_S + 600)
+        _wait(
+            lambda: not machine.running and _has_results(analysis), finished, RESULTS_WAIT_S + 600
+        )
 
     _say("taskpanel: Write")
     panel.write()
