@@ -129,8 +129,8 @@ after it. Rise of the surface at the end of each discharge:
 
 Over the first three quarters the model is within the three cells or up to 0.5 K above the warmest; at the
 end it is too warm and too early. The surface of another LG M50 cell, measured by an optical fibre,
-shows two causes: the voltage of the model falls too early, and the heat capacity, 52.8 J/K by mass, is
-below the 57 to 62 J/K that its discharge asks for. The model keeps the one by mass, which no discharge
+shows one cause, the voltage of the model falls too early, and a possible one: the heat capacity, 52.8 J/K by
+mass, is below the 57 to 62 J/K that its discharge asks for, unless the fibre reads less than the surface. The model keeps the one by mass, which no discharge
 was used for. The whole comparison, with the data, their
 licence and what was varied, is in
 [`modules/battery/benchmarks/lgm50_discharge`](https://github.com/janioanselmo/Omphys/blob/main/modules/battery/benchmarks/lgm50_discharge/README.md).
