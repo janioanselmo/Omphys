@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +18,7 @@ from omphys_chemistry.domain import (
     Arrhenius,
     Mechanism,
     MechanismError,
+    MechanismFile,
     NasaPolynomial,
     Reaction,
     Species,
@@ -33,37 +33,6 @@ ANY_PARTNER = "M"
 """Cantera's name for a third body that stands for the whole mixture."""
 
 _OTHER_FILE = re.compile(r"[\w./\\ -]+\.ya?ml(?=/)")
-
-
-@dataclass(frozen=True, slots=True)
-class MechanismFile:
-    """What was read, and from where.
-
-    Parameters
-    ----------
-    mechanism : Mechanism
-        The species asked for and the reactions among them.
-    name : str
-        Name of the file, without its folder.
-    phase : str
-        Name of the phase in the file.
-    sha256 : str
-        Hash of the file, in hexadecimal.
-    reader : str
-        Program and version that read it.
-    dropped : tuple of str
-        Reactions left out because of species outside the list.
-    other_files : tuple of str
-        Mechanism files this one takes data from; the hash does not cover them.
-    """
-
-    mechanism: Mechanism
-    name: str
-    phase: str
-    sha256: str
-    reader: str
-    dropped: tuple[str, ...] = ()
-    other_files: tuple[str, ...] = ()
 
 
 def read_mechanism(

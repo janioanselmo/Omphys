@@ -19,7 +19,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
-| `omphys-chemistry` | coupling | none yet: a command that writes sources of `species_transport` and `heat_transfer` | none of its own | as the physics it writes for |
+| `omphys-chemistry` | coupling | `reactions`, and a command that reads a mechanism | none of its own | as the physics it couples |
 | `omphys-battery` | application | none: the type `battery_cell` of `co_simulation`, which heats a region of `heat_transfer` | none of its own | transient |
 
 Common to the physics modules:
@@ -179,16 +179,20 @@ Theory: [Coupled physics and Joule heating](../theory/multiphysics.md).
 
 Not on PyPI yet. The command `python -m omphys_chemistry` reads a mechanism file with
 [Cantera](https://cantera.org), once and outside any run, and writes the reactions among the
-species you name as a fragment of a model file: the `species_source` of each species and, with
-`--heat`, the `heat_source`, as expressions with units. Irreversible and reversible Arrhenius
-reactions only; any other rate law is refused by the name of the reaction. Running the model does
-not need Cantera.
+species you name into a reaction file. The coupling `reactions` reads that file, binds each species
+to a `species_transport` physics, adds the production of each one and the heat of reaction, and
+reports the rate of each reaction per region. Irreversible and reversible Arrhenius reactions only;
+any other rate law is refused by the name of the reaction. Running the model does not need Cantera.
 
 ```bash
-python -m omphys_chemistry mechanism.yaml --species A --species B --heat -o fragment.yaml
+python -m omphys_chemistry mechanism.yaml --species A --species B --reactions -o reactions.yml
 ```
 
-Reasons and limits: [ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md).
+The same command can write the reactions as sources to paste into the model instead, which then runs
+without this module.
+
+Example: `examples/multiphysics/exothermic_slab`. How-to:
+[Use a reaction mechanism](../how-to/use-a-reaction-mechanism.md). Reasons and limits: [ADR 0064](../adr/0064-reaction-mechanisms-from-cantera.md).
 
 ## Battery cells (`omphys-battery`)
 

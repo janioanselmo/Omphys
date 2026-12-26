@@ -1,9 +1,10 @@
 """The files behind the closed-box simulation, written again with Cantera (ADR 0064).
 
 ``integration/test_closed_box.py`` runs where the FEM engine is, which need not have Cantera.
-It reads ``data/liquid_fragment.yaml``, what the command writes for ``data/liquid.yaml``, and
-``data/liquid_reactor.json``, the concentrations of Cantera's reactor. This test makes both
-again and compares. To write them after a change, run this file: ``python <this file>``.
+It reads ``data/liquid_fragment.yaml`` and ``data/liquid_reactions.yml``, what the command
+writes for ``data/liquid.yaml``, and ``data/liquid_reactor.json``, the concentrations of
+Cantera's reactor. This test makes them again and compares. To write them after a change, run this
+file: ``python <this file>``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from omphys_chemistry.interfaces.cli import app
 DATA = Path(__file__).parent / "data"
 MECHANISM = DATA / "liquid.yaml"
 FRAGMENT = DATA / "liquid_fragment.yaml"
+REACTIONS = DATA / "liquid_reactions.yml"
 REACTOR = DATA / "liquid_reactor.json"
 
 SPECIES = ("E", "P", "Q")
@@ -28,13 +30,15 @@ START = {"E": 40.0, "P": 5.0, "Q": 0.0}  # mol/m^3
 TEMPERATURE, END = 350.0, 10.0  # K, s
 
 
-def _fragment() -> str:
+def _written(*more: str) -> str:
     options = [part for name in SPECIES for part in ("--species", name)]
-    result = CliRunner().invoke(
-        app, [str(MECHANISM), *options, "--temperature", f"{TEMPERATURE:g} K"]
-    )
+    result = CliRunner().invoke(app, [str(MECHANISM), *options, *more])
     assert result.exit_code == 0, result.output
     return result.stdout
+
+
+def _fragment() -> str:
+    return _written("--temperature", f"{TEMPERATURE:g} K")
 
 
 def _reactor() -> dict[str, Any]:
@@ -71,6 +75,15 @@ def test_the_fragment_is_the_one_the_command_writes() -> None:
     assert yaml.safe_load(_fragment()) == yaml.safe_load(FRAGMENT.read_text(encoding="utf-8"))
 
 
+def test_the_reaction_file_is_the_one_the_command_writes() -> None:
+    pytest.importorskip("cantera")
+    written = yaml.safe_load(_written("--reactions"))
+    stored = yaml.safe_load(REACTIONS.read_text(encoding="utf-8"))
+    for data in (written, stored):
+        del data["mechanism"]["read_with"]  # Cantera's version
+    assert written == stored
+
+
 def test_the_reference_is_that_of_the_reactor() -> None:
     pytest.importorskip("cantera")
     stored = json.loads(REACTOR.read_text(encoding="utf-8"))
@@ -82,4 +95,5 @@ def test_the_reference_is_that_of_the_reactor() -> None:
 
 if __name__ == "__main__":
     FRAGMENT.write_text(_fragment(), encoding="utf-8", newline="\n")
+    REACTIONS.write_text(_written("--reactions"), encoding="utf-8", newline="\n")
     REACTOR.write_text(json.dumps(_reactor(), indent=2) + "\n", encoding="utf-8", newline="\n")

@@ -1,0 +1,33 @@
+# Reactions of mechanism.yml, phase pores, for the coupling 'reactions' (Omphys ADR 0064).
+# Written by: python -m omphys_chemistry mechanism.yml --phase pores --species E --species P
+#   --reactions
+# SHA-256 of mechanism.yml: c9ceadc0531536f36714ad2d8a7dabc6a756c19f004e91f5d1722a88ea4f9041
+# Read with Cantera 3.2.0; a run of the model does not need it.
+#
+# Rate constants are k = A T^b exp(-E/RT), T in K. 'low' and 'high' are the NASA polynomials of 7
+# coefficients below and above 'middle', for T in K.
+# The mechanism gives no temperature range for its thermodynamic data.
+# Reverse rates come from the equilibrium constant of ideal gases at the standard pressure of
+# 101325 Pa.
+# The heat of reaction goes into the density and heat capacity of the material: right for species
+# diluted in a carrier or a solid, not for a gas whose composition changes much.
+schema_version: 1
+mechanism: {file: mechanism.yml, phase: pores, sha256: c9ceadc0531536f36714ad2d8a7dabc6a756c19f004e91f5d1722a88ea4f9041,
+  read_with: Cantera 3.2.0}
+species:
+  E:
+    composition: {C: 2, H: 4}
+    thermo:
+      pressure: 101325 Pa
+      low: [7.21634130256356, 0, 0, 0, 0, -2151.55215935933, -14.6558843945122]
+  P:
+    composition: {C: 2, H: 4}
+    thermo:
+      pressure: 101325 Pa
+      low: [7.21634130256356, 0, 0, 0, 0, -9367.89346192289, -27.885843449212]
+reactions:
+- equation: E <=> P
+  reactants: {E: 1}
+  products: {P: 1}
+  reversible: true
+  rate: {A: 2000000 1/s, b: 0, E: 60000 J/mol}

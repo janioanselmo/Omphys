@@ -2688,10 +2688,15 @@ couplings:
     regions: [wire]                        # optional; default: regions shared by the physics
 ```
 
+A role may take several physics, each under a name that the coupling knows
+(`species: {E: c_e, P: c_p}`), may be optional, and a coupling may read a data file beside the
+model file; `omphys modules` says which.
+
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
 | `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total, at every output instant of a transient step |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
+| `reactions` | `species` (several, each under the name of a species of the file; a concentration of any name), `heat` (`temperature`; optional), `temperature` (`temperature`; optional) | the concentrations and the temperature | Σ ν r into each species (mol/(m³·s)), −Σ Δh r into `heat` (W/m³) | `reaction_rate_1`, … (one per reaction, with its equation) and `reaction_heat`, per region and total, at every output instant of a transient step |
 
 `joule_heating` takes the optional `duty_factor` D (dimensionless, in [0, 1], 1 by
 default; ADR 0040): the source is the mean over a pulse cycle, D σ|∇V|², with V the
@@ -2723,6 +2728,27 @@ couplings:
 physics (`solid_mechanics`, `solid_mechanics_plane_stress`) is quasi-static: in a
 transient step of the heat physics it is solved at every instant with that
 instant's temperature.
+
+`reactions` (module `omphys-chemistry`, ADR 0064) needs `file`, the reaction file that
+`python -m omphys_chemistry ... --reactions` writes, relative to the model file. Every species of the
+file is bound to one physics, and no other. The temperature of the rates comes from one place: the
+physics of the role `heat`, which also receives the heat of reaction; that of the role
+`temperature`, which receives nothing; or the parameter `temperature` (K or °C, a value or an
+expression in x and t). The run does not need Cantera, and the manifest records the file, its
+SHA-256 and the reactions (`coupling_data`).
+
+```yaml
+couplings:
+  kinetics:
+    type: reactions
+    file: reactions.yml
+    physics:
+      species: {E: c_e, P: c_p, "NO": c_no}   # quotes: YAML reads a bare NO as false
+      heat: heat
+```
+
+See [Use a reaction mechanism](../how-to/use-a-reaction-mechanism.md) and, for the equations,
+[Reaction kinetics](../theory/reaction-kinetics.md).
 
 Each step solves its physics by **coupled groups** (physics that read each
 other, directly or through a chain); `omphys validate` prints the order and
@@ -2769,10 +2795,12 @@ tolerances. See [Coupled physics](../theory/multiphysics.md) and
 [Choose a coupling strategy](../how-to/choose-a-coupling-strategy.md).
 
 Checked by `omphys validate`: the coupling type exists; every role is bound
-to exactly one physics, which solves the role's fields with the right units;
+to exactly one physics (or to one per name, for a role of several; an optional role may be left
+out), which solves the role's fields with the right units;
 a physics takes at most one role; the regions exist and lie in every bound
 physics; the materials there have the properties a role reads; the same
-coupling is not given twice between the same physics; a field read from
+coupling, with the same data file, is not given twice between the same physics; what the coupling
+itself checks (`reactions`: every species of its file has a physics); a field read from
 another physics is solved by exactly one physics, in the step or in an
 earlier one (then held at that result); an adaptive `absolute_tolerance` must
 have the unit of at least one field of the step (it bounds the fields of its

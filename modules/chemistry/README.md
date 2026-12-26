@@ -3,20 +3,36 @@
 Coupling module (`ModuleKind.COUPLING`, ADR 0064): the reactions of a published mechanism, a
 [Cantera](https://cantera.org) file, as sources of an Omphys model.
 
-For now it is a command. It reads the mechanism once, outside any run, and writes a fragment to
-review and paste into the model file: the production rate of each species and, if asked, the heat
-of reaction, as ordinary expressions with units. Running the model does not need Cantera, nor this
-module.
+A command reads the mechanism once, outside any run, and writes a reaction file to review. The
+coupling `reactions` of a model names that file and says which physics solves each species:
 
 ```bash
 pip install "omphys-chemistry[cantera]"      # not on PyPI yet: install it from the repository
+python -m omphys_chemistry mechanism.yaml --species E --species P --reactions -o reactions.yml
+```
+
+```yaml
+couplings:
+  kinetics:
+    type: reactions
+    file: reactions.yml
+    physics: {species: {E: c_e, P: c_p}, heat: heat}
+```
+
+Each reaction is said once: its rate enters every species it changes and its heat the temperature,
+and the manifest gives both per region. Running the model needs this module but not Cantera.
+
+The command can also write a fragment to paste into the model file, which then needs neither: the
+production rate of each species and, if asked, the heat of reaction, as ordinary expressions.
+
+```bash
 python -m omphys_chemistry mechanism.yaml --species E --species P=c_product --heat -o fragment.yaml
 ```
 
 `--species NAME=FIELD` names the field of a concentration (`c_` and the name in lower case by
-default); `--temperature "350 K"` replaces the field `temperature` by a constant; `--phase` picks a
-phase of the file. The fragment says where it came from: the reactions, the file's SHA-256 and
-Cantera's version. It leaves to you the diffusivities, boundary conditions and initial values.
+default); `--temperature "350 K"` replaces the field `temperature` by a constant; both are for the fragment.
+`--phase` picks a phase of the file. What is written says where it came from: the reactions, the
+file's SHA-256 and Cantera's version. It leaves to you the diffusivities, boundary conditions and initial values.
 
 Step by step: [Use a reaction mechanism](../../docs/how-to/use-a-reaction-mechanism.md). Equations,
 verification and cost: [Reaction kinetics](../../docs/theory/reaction-kinetics.md). A whole model:
@@ -35,7 +51,7 @@ verification and cost: [Reaction kinetics](../../docs/theory/reaction-kinetics.m
 
 Anything else (falloff, pressure-dependent rates, a third body `M`, explicit orders, surfaces) is
 refused, with the name of the reaction. A reaction with a species outside the list is refused too,
-or left out with `--drop-others`; the fragment lists those left out.
+or left out with `--drop-others`; the file or the fragment lists those left out.
 
 ## Limits
 
@@ -49,8 +65,9 @@ without a warning.
 | Item | Where |
 | --- | --- |
 | Manifest | `src/omphys_chemistry/manifest.py` |
-| Mechanism, and its rates in closed form (domain) | `src/omphys_chemistry/domain/` |
-| Cantera reader and model fragment | `src/omphys_chemistry/infrastructure/` |
+| Mechanism, its rates in closed form, the reaction file and the coupling (domain) | `src/omphys_chemistry/domain/` |
+| Cantera reader, and what the command writes | `src/omphys_chemistry/infrastructure/` |
+| Weak forms of the coupling | `src/omphys_chemistry/infrastructure/fenicsx/` |
 | Command | `src/omphys_chemistry/interfaces/cli.py` |
 | Tests | `tests/`; the rates against Cantera, point by point, are in `test_cantera_reader.py` |
 | Simulations (need the FEM engine) | `tests/integration/` |

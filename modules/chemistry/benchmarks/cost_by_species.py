@@ -9,9 +9,12 @@ first compilation. Two mechanisms:
   Arrhenius rate and no third body, among its first n species that such reactions change; almost
   every species reads many others. It needs Cantera.
 
+The reactions enter as the sources of the model fragment or, with ``--coupling``, through the
+coupling ``reactions``, which also reports the rate of each one per region.
+
 Usage, in an environment with the engine (and Cantera for ``network``)::
 
-    python modules/chemistry/benchmarks/cost_by_species.py chain 5 monolithic [--cells 40]
+    python modules/chemistry/benchmarks/cost_by_species.py chain 5 monolithic --coupling
 """
 
 from __future__ import annotations
@@ -34,14 +37,15 @@ import yaml
 from omphys_chemistry.domain import (
     Arrhenius,
     Mechanism,
+    MechanismFile,
     NasaPolynomial,
     Reaction,
     Species,
     Variables,
     field_name,
 )
-from omphys_chemistry.infrastructure.cantera_reader import MechanismFile, read_mechanism
-from omphys_chemistry.infrastructure.fragment import model_fragment
+from omphys_chemistry.infrastructure.cantera_reader import read_mechanism
+from omphys_chemistry.infrastructure.fragment import model_fragment, reaction_file
 
 TEMPERATURE = 1500.0  # K
 
@@ -75,10 +79,18 @@ def _network(n: int, folder: Path) -> MechanismFile:
     return read_mechanism(path, names, drop_others=True)
 
 
-def _model(source: MechanismFile, strategy: str, cells: int, linear_solver: str) -> dict[str, Any]:
+def _model(
+    source: MechanismFile, strategy: str, cells: int, linear_solver: str, *, coupling: bool
+) -> dict[str, Any]:
     names = [s.name for s in source.mechanism.species]
     variables = Variables(tuple((s, field_name(s)) for s in names), TEMPERATURE)
-    physics = yaml.safe_load(model_fragment(source, variables))["physics"]
+    physics = {} if coupling else yaml.safe_load(model_fragment(source, variables))["physics"]
+    kinetics = {
+        "type": "reactions",
+        "file": "reactions.yml",
+        "temperature": f"{TEMPERATURE} K",
+        "physics": {"species": {s.name: field_name(s.name) for s in source.reacting}},
+    }
     for i, name in enumerate(names):
         label = field_name(name)
         block = physics.setdefault(label, {"type": "species_transport", "field": label})
@@ -103,6 +115,7 @@ def _model(source: MechanismFile, strategy: str, cells: int, linear_solver: str)
         "mesh": {"max_size": f"{1 / cells} mm"},
         "materials": {"medium": {"regions": "body", "properties": {"diffusivity": "1e-4 m^2/s"}}},
         "physics": physics,
+        **({"couplings": {"kinetics": kinetics}} if coupling else {}),
         "studies": {
             "main": {
                 "coupling_strategy": strategy,
@@ -142,6 +155,7 @@ def main() -> None:
     parser.add_argument("strategy", nargs="?", default="monolithic")
     parser.add_argument("--cells", type=int, default=40)
     parser.add_argument("--linear-solver", default="direct")
+    parser.add_argument("--coupling", action="store_true")
     given = parser.parse_args()
     if given.mechanism == "solve":
         _solve(Path(given.species))
@@ -152,9 +166,17 @@ def main() -> None:
         source = _chain(n) if given.mechanism == "chain" else _network(n, folder)
         path = folder / "model.yaml"
         text = yaml.safe_dump(
-            _model(source, given.strategy, given.cells, given.linear_solver), width=math.inf
+            _model(
+                source,
+                given.strategy,
+                given.cells,
+                given.linear_solver,
+                coupling=given.coupling,
+            ),
+            width=math.inf,
         )
         path.write_text(text, encoding="utf-8")
+        (folder / "reactions.yml").write_text(reaction_file(source), encoding="utf-8")
         results = []
         for _ in ("empty cache", "full cache"):
             done = subprocess.run(
@@ -172,6 +194,7 @@ def main() -> None:
                     "mechanism": given.mechanism,
                     "species": n,
                     "reactions": len(source.mechanism.reactions),
+                    "written_as": "coupling" if given.coupling else "sources",
                     "strategy": given.strategy,
                     "linear_solver": given.linear_solver,
                     "cells": given.cells,

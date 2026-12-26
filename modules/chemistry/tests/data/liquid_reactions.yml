@@ -1,0 +1,47 @@
+# Reactions of liquid.yaml, phase solution, for the coupling 'reactions' (Omphys ADR 0064).
+# Written by: python -m omphys_chemistry liquid.yaml --phase solution --species E --species P
+#   --species Q --reactions
+# SHA-256 of liquid.yaml: 2362cf6dadf8fcc5c26068b21273d322dc3cd75083fc57ef7cb95ea4d84dc12c
+# Read with Cantera 3.2.0; a run of the model does not need it.
+#
+# Rate constants are k = A T^b exp(-E/RT), T in K. 'low' and 'high' are the NASA polynomials of 7
+# coefficients below and above 'middle', for T in K.
+# The mechanism gives no temperature range for its thermodynamic data.
+# Reverse rates come from the equilibrium constant of ideal gases at the standard pressure of
+# 101325 Pa.
+# The heat of reaction goes into the density and heat capacity of the material: right for species
+# diluted in a carrier or a solid, not for a gas whose composition changes much.
+schema_version: 1
+mechanism: {file: liquid.yaml, phase: solution, sha256: 2362cf6dadf8fcc5c26068b21273d322dc3cd75083fc57ef7cb95ea4d84dc12c,
+  read_with: Cantera 3.2.0}
+species:
+  E:
+    composition: {C: 1}
+    thermo:
+      pressure: 101325 Pa
+      low: [9.02042662820445, 0, 0, 0, 0, -2689.44019919916, -39.3675176256173]
+  P:
+    composition: {C: 1}
+    thermo:
+      pressure: 101325 Pa
+      low: [9.62178840341808, 0, 0, 0, 0, -6476.90686376088, -52.4156229043613]
+  Q:
+    composition: {C: 2}
+    thermo:
+      pressure: 101325 Pa
+      low: [13.2299590546999, 0, 0, 0, 0, -13566.3006955768, -75.3789712571718]
+reactions:
+- equation: E <=> P
+  reactants: {E: 1}
+  products: {P: 1}
+  reversible: true
+  rate: {A: 100000000 1/s, b: 0, E: 60000 J/mol}
+- equation: E + P <=> Q
+  reactants: {E: 1, P: 1}
+  products: {Q: 1}
+  reversible: true
+  rate: {A: 0.0001 m^3/(mol*s), b: 1.2, E: 15000 J/mol}
+- equation: 2 P => Q
+  reactants: {P: 2}
+  products: {Q: 1}
+  rate: {A: 0.0003 m^3/(mol*s), b: 0, E: -2000 J/mol}

@@ -2,9 +2,11 @@
 
 A reversible reaction ``2 A <=> B``, with a rate constant of Arrhenius and an equilibrium
 constant that depends on the temperature, couples two concentrations and the temperature. The
-sources are those the command writes; the forcing that makes the chosen fields exact is written
+reactions enter in both ways, as the sources that the command writes and through the coupling
+``reactions``; the forcing that makes the chosen fields exact is written
 by hand from the law of mass action and van 't Hoff's integrated equation, so a wrong rate would
-not cancel. Every case runs with both coupling strategies.
+not cancel. Every case of the coupling runs with both strategies; the sources, whose solution
+``test_reactions_coupling.py`` compares with the coupling's, with ``monolithic`` only.
 
 - Space (unit square, stationary): products of sines on a constant; the error is the L2 norm,
   integrated by the run itself. P1 -> 2, P2 -> 3.
@@ -32,7 +34,7 @@ from omphys_chemistry.domain import (
 
 pytestmark = pytest.mark.integration
 
-STRATEGIES = ("segregated", "monolithic")
+WAYS = [("coupling", "segregated"), ("coupling", "monolithic"), ("sources", "monolithic")]
 FIELDS = ("c_a", "c_b", "temperature")
 
 # Thermodynamic data at T0 (J/mol, J/(mol K)) and constants of the rate.
@@ -106,7 +108,7 @@ def _model(
     degree: int,
     walls: str,
 ) -> dict[str, Any]:
-    """The fragment with the forcing, the exact values on the walls and the data."""
+    """The reactions with the forcing, the exact values on the walls and the data."""
     for block in physics.values():
         field = block.get("field", "temperature")
         kind, parameter = (
@@ -114,11 +116,12 @@ def _model(
             if field == "temperature"
             else ("species_source", "production_rate")
         )
-        [reactions] = block["sources"]
-        assert reactions["type"] == kind
-        # One source of each kind per physics: the forcing is added to the reactions.
-        written = reactions[parameter]["expression"]
-        reactions[parameter] = {"expression": f"{written} + ({forcing[field]})*1[{SOURCE[field]}]"}
+        made = f"({forcing[field]})*1[{SOURCE[field]}]"
+        if block["sources"]:  # one source of each kind per physics: added to the reactions
+            [reactions] = block["sources"]
+            assert reactions["type"] == kind
+            made = f"{reactions[parameter]['expression']} + {made}"
+        block["sources"] = [{"type": kind, parameter: {"expression": made}}]
         # The degree estimated from exponentials of quotients is far above what the error needs.
         block["discretization"] = {"degree": degree, "quadrature_degree": 8}
         value = {"expression": f"({exact[field]})*1[{UNIT[field]}]"}
@@ -143,6 +146,16 @@ def _model(
     }
 
 
+def _written(
+    way: str, physics_of: Callable[..., dict[str, Any]], coupling_of: Callable[..., Any]
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """The physics, what else the model has and the text of the reaction file."""
+    if way == "sources":
+        return physics_of(MECHANISM, VARIABLES, heat=True), {}, ""
+    coupled = coupling_of(MECHANISM, VARIABLES, heat=True)
+    return coupled.physics, {"couplings": coupled.couplings}, coupled.file
+
+
 def _coupled(strategy: str) -> dict[str, Any]:
     """Settings tight enough for both strategies to give the same discrete solution."""
     return {
@@ -162,29 +175,33 @@ def _rates(steps: list[float], errors: list[dict[str, float]]) -> dict[str, floa
     return {f: math.log(errors[-2][f] / errors[-1][f]) / ratio for f in FIELDS}
 
 
-@pytest.mark.parametrize("strategy", STRATEGIES)
+@pytest.mark.parametrize(("way", "strategy"), WAYS)
 @pytest.mark.parametrize(("degree", "divisions"), [(1, (8, 16, 32)), (2, (4, 8, 16))])
 def test_convergence_in_space(
+    way: str,
     strategy: str,
     degree: int,
     divisions: tuple[int, ...],
-    solve: Callable[[dict[str, Any]], Any],
+    solve: Callable[..., Any],
     physics_of: Callable[..., dict[str, Any]],
+    coupling_of: Callable[..., Any],
 ) -> None:
     shape = "sin(pi*x/1[m])*sin(pi*y/1[m])"
     forcing = _forcing(shape, f"-2*pi^2*{shape}", "1", "0")
     exact = {f: f"{BASE[f]!r}" for f in FIELDS}
     errors = []
     for n in divisions:
+        physics, more, file = _written(way, physics_of, coupling_of)
         model = _model(
-            f"space_{strategy}_p{degree}_{n}",
-            physics_of(MECHANISM, VARIABLES, heat=True),
+            f"space_{way}_{strategy}_p{degree}_{n}",
+            physics,
             exact,
             forcing,
             degree,
             "walls",
         )
         model |= {
+            **more,
             "geometry": {
                 "space": "2d",
                 "regions": ["body"],
@@ -210,22 +227,26 @@ def test_convergence_in_space(
             },
         }
         integrals = {
-            q.name: q.value for q in solve(model).result.region_quantities if q.region is None
+            q.name: q.value
+            for q in solve(model, file).result.region_quantities
+            if q.region is None
         }
         errors.append({f: math.sqrt(integrals[f"error_{f}"]) for f in FIELDS})
     rates = _rates([1 / n for n in divisions], errors)
-    print(f"MMS space {strategy} P{degree}: rates {rates}, errors {errors}")
+    print(f"MMS space {way} {strategy} P{degree}: rates {rates}, errors {errors}")
     assert all(rate == pytest.approx(degree + 1, abs=0.3) for rate in rates.values())
 
 
-@pytest.mark.parametrize("strategy", STRATEGIES)
+@pytest.mark.parametrize(("way", "strategy"), WAYS)
 @pytest.mark.parametrize(("scheme", "order"), [("backward_euler", 1), ("crank_nicolson", 2)])
 def test_convergence_in_time(
+    way: str,
     strategy: str,
     scheme: str,
     order: int,
-    solve: Callable[[dict[str, Any]], Any],
+    solve: Callable[..., Any],
     physics_of: Callable[..., dict[str, Any]],
+    coupling_of: Callable[..., Any],
 ) -> None:
     shape = "4*x/1[m]*(1 - x/1[m])"
     time, slope = f"cos({RATE}*t/1[s])", f"(-{RATE})*sin({RATE}*t/1[s])"
@@ -234,9 +255,10 @@ def test_convergence_in_time(
     points = [0.13, 0.38, 0.5, 0.71]
     steps, errors = [0.1, 0.05, 0.025], []
     for step in steps:
+        physics, more, file = _written(way, physics_of, coupling_of)
         model = _model(
-            f"time_{strategy}_{scheme}_{round(1 / step)}",
-            physics_of(MECHANISM, VARIABLES, heat=True),
+            f"time_{way}_{strategy}_{scheme}_{round(1 / step)}",
+            physics,
             exact,
             forcing,
             2,
@@ -247,6 +269,7 @@ def test_convergence_in_time(
             start = f"({BASE[field]!r} + ({PART[field]!r})*{shape})*1[{UNIT[field]}]"
             block["initial"] = {field: {"expression": start}}
         model |= {
+            **more,
             "geometry": {
                 "space": "1d",
                 "regions": ["body"],
@@ -272,7 +295,7 @@ def test_convergence_in_time(
             },
             "probes": {f"p{i}": {"point": [f"{x} m"]} for i, x in enumerate(points)},
         }
-        found = solve(model).probes
+        found = solve(model, file).probes
         size = math.cos(RATE * END)
         errors.append(
             {
@@ -284,5 +307,5 @@ def test_convergence_in_time(
             }
         )
     rates = _rates(steps, errors)
-    print(f"MMS time {strategy} {scheme}: rates {rates}, errors {errors}")
+    print(f"MMS time {way} {strategy} {scheme}: rates {rates}, errors {errors}")
     assert all(rate == pytest.approx(order, abs=0.2) for rate in rates.values())
