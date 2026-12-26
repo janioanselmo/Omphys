@@ -454,9 +454,24 @@ def _take_trailing_lines(node: Any) -> CommentToken | None:
     """
     holder = _last_comment(node)
     if holder is None:
-        return None
+        return _take_end(node)
     slots, slot = holder
     return _split(slots[slot])
+
+
+def _take_end(node: Any) -> CommentToken | None:
+    """Detach the lines after a last value in flow style, kept as the end of its block."""
+    current = node
+    while _block(current):
+        end = current.ca.end
+        if end:
+            lines = "".join(" " * token.start_mark.column + token.value for token in end)
+            moved: CommentToken = copy.copy(end[0])
+            moved.value = "\n" + lines.replace(" \n", "\n")
+            current.ca.end = []
+            return moved
+        current = current[_last_key(current)]
+    return None
 
 
 def _split_comment(node: Any, key: str | int) -> CommentToken | None:

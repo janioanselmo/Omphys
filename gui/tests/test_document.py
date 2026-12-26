@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from ruamel.yaml.comments import CommentedMap
 
 from omphys_gui.model.document import NEW_MODEL, DocumentError, ModelDocument
 
@@ -150,3 +151,23 @@ def test_a_key_added_at_the_end_of_a_block_stays_in_it() -> None:
     listed = ModelDocument("a:\n  - x: 1\n\nb: 2\n")
     listed.set_value(("a", 1), "y")
     assert listed.text == "a:\n  - x: 1\n  - y\n\nb: 2\n"
+
+
+@pytest.mark.parametrize("last", ["- {a: 1}", "- {a: 1}   # one", "- [1, 2]", "- a: 1", "- 1"])
+def test_a_new_entry_goes_before_the_lines_after_the_block(last: str) -> None:
+    text = f"p:\n  h:\n    b:\n      {last}\n\n# The next.\nq: 1\n"
+    document = ModelDocument(text)
+    document.set_value(("p", "k"), 2)
+    assert document.text == text.replace("\n\n#", "\n  k: 2\n\n#")
+
+
+def test_an_empty_section_becomes_a_block_and_back() -> None:
+    text = "a: {}   # first\n\n# The next.\nb: 1\n"
+    document = ModelDocument(text)
+    document.set_value(("a",), CommentedMap({"x": 1}))
+    assert document.text == "a:      # first\n  x: 1\n\n# The next.\nb: 1\n"
+    document.cut(("a", "x"))
+    assert document.text == "a: {}      # first\n\n# The next.\nb: 1\n"
+    document = ModelDocument("a:\n  # above\n  - x: 1  # gone\n    y: 2\nb: 1\n")
+    document.cut(("a", 0))
+    assert document.text == "a: []\n  # above\nb: 1\n"

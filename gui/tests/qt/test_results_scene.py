@@ -321,6 +321,30 @@ def test_the_colours_keep_the_range_over_all_the_instants() -> None:
     plotter.close()
 
 
+@needs_opengl
+@pytest.mark.parametrize(("size", "dpi"), [((480, 320), 72), ((640, 260), 72), ((720, 480), 108)])
+def test_the_colour_bar_has_its_own_room(size: tuple[int, int], dpi: int) -> None:
+    """Geometry, title, numbers and bar are apart, also after the window changes its size."""
+    import pyvista as pv
+
+    field = _field("cantilever", "displacement")
+    plotter = pv.Plotter(off_screen=True, window_size=(900, 700))
+    plotter.render_window.SetDPI(dpi)
+    scene = ResultsScene(plotter)
+    scene.show(load_frame(field, field.frames[-1]), field, Display())
+    plotter.window_size = size
+    plotter.render()
+    plotter.render()
+    image = np.asarray(plotter.screenshot(return_img=True))[..., :3]
+    plotter.close()
+    height, width = image.shape[:2]
+    middle = image[:, width // 2 - 20 * dpi // 72 : width // 2 + 20 * dpi // 72]
+    drawn = (middle < 250).any(axis=(1, 2))
+    starts = np.flatnonzero(np.diff(np.concatenate(([0], drawn.astype(int)))) == 1)
+    assert len(starts) == 4  # the geometry, the title, the number in the middle and the bar
+    assert starts[1] > height - 90 * dpi / 72
+
+
 if __name__ == "__main__":
     from PIL import Image
 

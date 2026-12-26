@@ -374,6 +374,14 @@ class Display:
     span: FieldRange | None = None
 
 
+BAR_BOTTOM, BAR_HEIGHT = 8, 74
+"""Where the colour bar with its numbers and title starts and how high it is, in points."""
+
+BAR_LABELS = 5
+LABEL_WIDTH = 60
+"""How many numbers the colour bar has, and the width each needs, in points."""
+
+
 class ResultsScene:
     """A field drawn in a PyVista plotter.
 
@@ -382,14 +390,14 @@ class ResultsScene:
     plotter : pyvista.BasePlotter
         Where to draw: ``pyvista.Plotter(off_screen=True)`` or a ``QtInteractor``.
     text_scale : float, optional
-        Factor on the size of the letters, for a picture whose size is known (a video's); the
-        title of the colour bar then gets a line of its own, for which a low window has no room.
+        Factor on the size of the letters, for a picture whose size is known (a video's).
     """
 
     def __init__(self, plotter: Any, text_scale: float | None = None) -> None:
         self.plotter = plotter
         self._text_scale = text_scale or 1.0
-        self._title_apart = text_scale is not None
+        self._bar: Any = None
+        self._bar_top = 0.0
         self.limits: tuple[float, float] | None = None
         """The ends of the colour bar shown."""
         self.title = ""
@@ -399,6 +407,7 @@ class ResultsScene:
         self._still: Any = None
         self._scale = 0.0
         self._outlined: tuple[Any, Any] | None = None
+        plotter.renderer.AddObserver("StartEvent", lambda *_: self._make_room())
 
     def show(
         self, mesh: Any, field: ResultField, display: Display, *, keep_camera: bool = False
@@ -457,25 +466,19 @@ class ResultsScene:
                 reset_camera=False,
                 show_scalar_bar=False,
             )
-            bar = self.plotter.add_scalar_bar(
+            self._bar = self.plotter.add_scalar_bar(
                 title=self.title,
                 mapper=self.plotter.mapper,
-                n_labels=5,
+                n_labels=BAR_LABELS,
                 fmt="%.5g",
                 color="black",
                 title_font_size=round(16 * self._text_scale),
                 label_font_size=round(14 * self._text_scale),
                 position_x=0.15,
-                position_y=0.02,
                 width=0.7,
-                height=0.13,
                 render=False,
             )
-            bar.SetVerticalTitleSeparation(
-                round(10 * self._text_scale)
-            )  # the title's letters touch the numbers
-            if self._title_apart:
-                bar.SetTitle(f"{self.title}\n ")
+            self._bar.SetTitle(f"{self.title}\n ")  # else its letters touch the numbers
             if display.arrows and field.vector:
                 largest = display.span.largest if display.span is not None else None
                 self._draw_arrows(shown, field, mesh.length, largest)
@@ -486,8 +489,39 @@ class ResultsScene:
             else:
                 self.plotter.view_isometric()
             self.plotter.reset_camera()
-            self.plotter.camera.zoom(1.25)
+            self._bar_top = self._bar_share()
+            self.plotter.camera.zoom(1.25 * (1.0 - self._bar_top))
         self.plotter.render()
+
+    def _pixels(self, length: float) -> float:
+        """Return a length at the size of the letters, in pixels of this screen."""
+        return length * self._text_scale * float(self.plotter.render_window.GetDPI()) / 72.0
+
+    def _bar_share(self) -> float:
+        """Return the part of the window's height that the colour bar takes, at most a half."""
+        height = max(float(self.plotter.window_size[1]), 1.0)
+        return min(self._pixels(BAR_BOTTOM + BAR_HEIGHT) / height, 0.5)
+
+    def _make_room(self) -> None:
+        """Fit the colour bar to the window and centre the geometry above it, before drawing.
+
+        The letters do not shrink with the window, so neither does the bar. A window of another
+        size keeps the zoom that the user has set.
+        """
+        if self._bar is None:
+            return
+        width, _ = self.plotter.window_size
+        top = self._bar_share()
+        bottom = top * BAR_BOTTOM / (BAR_BOTTOM + BAR_HEIGHT)
+        self._bar.SetPosition(0.15, bottom)
+        self._bar.SetHeight(top - bottom)
+        room = int(0.7 * width / self._pixels(LABEL_WIDTH))
+        self._bar.SetNumberOfLabels(min(max(room, 2), BAR_LABELS))
+        camera = self.plotter.camera
+        camera.SetWindowCenter(0.0, -top)
+        if top != self._bar_top:
+            camera.Zoom((1.0 - top) / (1.0 - self._bar_top))
+            self._bar_top = top
 
     def caption(self, text: str) -> None:
         """Write a line in the upper left corner, in place of the one before (an instant)."""
@@ -507,6 +541,7 @@ class ResultsScene:
             self.plotter.remove_actor(name, reset_camera=False, render=False)
         for title in list(self.plotter.scalar_bars.keys()):
             self.plotter.remove_scalar_bar(title, render=False)
+        self._bar = None
         if render:
             self.plotter.render()
 
