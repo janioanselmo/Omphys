@@ -389,6 +389,10 @@ cooled side the heat given is that stored plus that lost to 1e-8, the cut window
   `ORegan2022` falls too early, and with the measured voltage the discharge asks for 57 to 62 J/K, against
   52.8 J/K by mass. **Decision (Jânio, 2026-12-26):** the example keeps 52.8 J/K, which is not fitted
   to a discharge, and the comparison gives the range.
+- **Along and around the cell (2026-12-26)**, same data: 0.35 to 0.44 K between bands of height, against 0.03 to
+  0.10 K in the model; and one side warmer, by the same 7 to 8 % of the rise with and without heat, which
+  neither the heat nor an uneven cooling explains. The fibre may read less than the surface, and
+  then the range above is too high.
 - **The example** is the discharge at 1C of that case, with `at_limit: stop`.
 
 Verification: the difference inside a cooled cylinder with a stand-in cell is `q R^2 / (4 k)` = 5.684 K to a
