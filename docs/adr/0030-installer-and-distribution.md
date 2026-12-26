@@ -505,3 +505,12 @@ same inputs as the engine image (Decision 1), so that Linux users get one file n
 - **Installer:** `Omphys-<version>-MacOSX-arm64.sh`, from the same script and workflow, on a
   `macos-15` runner, installed and tried there. FFCx needs Apple's command line tools (headers).
 - **Release:** a separate job; if it fails, the rest of the release goes on.
+
+## Note (2026-12-26): an `.exe` for the GUI, not for the engine
+
+The `constructor` `.exe` set aside above would have installed an engine that cannot solve. The one
+that now exists, `Omphys-GUI-<version>-Windows-x86_64.exe`, has the desktop interface only: the engine
+is still installed in WSL by `Install-Omphys.ps1`. It follows sections 5 and 6 (licence inventory,
+source offer, a folder per version) and is unsigned for now (answer 6): its SHA-256 goes into the
+release notes. Details in the note of the same date in
+[ADR 0036](0036-own-graphical-interface.md).

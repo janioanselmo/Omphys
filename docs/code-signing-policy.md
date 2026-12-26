@@ -21,7 +21,8 @@ as a draft there, so it may change).
 | File | Where it is published | Signed from |
 | --- | --- | --- |
 | `Install-Omphys.ps1`, the Windows installer (ADR 0030, Decision 2) | asset of each [GitHub release](https://github.com/janioanselmo/Omphys/releases) | the first release after SignPath grants signing |
-| Any later Windows installer or executable built by this project (for example a `.exe` or `.msi`) | the same GitHub releases | when it exists |
+| `Omphys-GUI-X.Y.Z-Windows-x86_64.exe`, the Windows installer of the interface, and the uninstaller it writes (ADR 0036, PR 14) | the same GitHub releases, after 1.2.0 | the first release after SignPath grants signing |
+| Any later Windows installer or executable built by this project | the same GitHub releases | when it exists |
 
 Only files built from this repository's own source are signed. Nothing from upstream
 projects is signed with the Omphys certificate: the FEM stack (FEniCSx, PETSc, Gmsh, MPI and
@@ -63,14 +64,15 @@ access.
 
 ## Verifying a download
 
-Each release lists the SHA-256 of `Install-Omphys.ps1` in its notes (and the SHA-256 of the
+Each release lists the SHA-256 of `Install-Omphys.ps1` and of `Omphys-GUI-X.Y.Z-Windows-x86_64.exe` in its notes (and the SHA-256 of the
 `.wsl` distribution in `Omphys-X.Y.Z-SHA256SUMS.txt`). In PowerShell:
 
 ```powershell
 Get-FileHash .\Install-Omphys.ps1 -Algorithm SHA256
 ```
 
-The hash printed must equal the one in the release notes. Once the file is signed, also
+The hash printed must equal the one in the release notes. For an unsigned `.exe`, Windows (SmartScreen)
+also warns before it runs: [what to do](how-to/use-on-windows.md#install-the-desktop-interface). Once the file is signed, also
 check the signature:
 
 ```powershell
@@ -100,6 +102,9 @@ The installer says what it changes before changing it (`-WhatIf` prints it witho
 changing anything): a WSL distribution named `Omphys` and the file
 `%APPDATA%\Omphys\engine.json`. `Install-Omphys.ps1 -Uninstall` removes both
 ([Use Omphys on Windows](how-to/use-on-windows.md)).
+
+The installer of the interface writes its own folder, a Start menu entry and the entry in the list of
+installed programs of Windows; its uninstaller removes the three.
 
 ## Reporting a problem
 

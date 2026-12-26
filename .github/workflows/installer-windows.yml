@@ -123,6 +123,10 @@ jobs:
           | Installed size | $([int]($size / 1e6)) MB, $($files.Count) files |
           | Longest path inside the folder | $longest characters |
           "@ | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          'Largest parts, MB:'
+          $files | Group-Object { ($_.FullName.Substring($prefix.Length + 1) -split '\\' | Select-Object -SkipLast 1 -First 3) -join '\' } |
+            ForEach-Object { [pscustomobject]@{ MB = [int](($_.Group | Measure-Object Length -Sum).Sum / 1e6); Part = $_.Name } } |
+            Sort-Object MB -Descending | Select-Object -First 15 | Format-Table | Out-String
       - name: Packages, commands and licences
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -167,7 +171,7 @@ jobs:
             $window = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -Like '*Omphys*'
           } until ($window -or $clock.Elapsed.TotalSeconds -gt 120)
           if (-not $window) { throw 'no window after 120 s' }
-          "| First start from the Start menu | $([int]$clock.Elapsed.TotalSeconds) s |" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          "| Window open from the Start menu (not its first start) | $([int]$clock.Elapsed.TotalSeconds) s |" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           "window: $($window.MainWindowTitle)"
           $window.CloseMainWindow() | Out-Null
           if (-not $window.WaitForExit(60000)) { throw 'the window did not close' }
@@ -194,6 +198,25 @@ jobs:
           Get-ChildItem -Force $places -ErrorAction SilentlyContinue | ForEach-Object FullName | Where-Object { $_ -notin $before }
           'Settings of the GUI in the registry:'
           Get-ChildItem -Recurse HKCU:\Software\Omphys -ErrorAction SilentlyContinue | ForEach-Object Name
+      # The runner's own user is an administrator; this one is not, and its folder has a space and an
+      # accent. The default folder this time.
+      - name: Install as a user without administrator rights
+        run: |
+          $name = 'José da Silva'
+          $password = ConvertTo-SecureString "Aa1!$([guid]::NewGuid())" -AsPlainText -Force
+          New-LocalUser $name -Password $password | Add-LocalGroupMember -Group Users
+          $credential = [pscredential]::new($name, $password)
+          Copy-Item "assets\Omphys-GUI-$env:VERSION-Windows-x86_64.exe" C:\Users\Public\installer.exe
+          $run = Start-Process C:\Users\Public\installer.exe -ArgumentList '/S' -Credential $credential `
+            -LoadUserProfile -UseNewEnvironment -WorkingDirectory C:\Users\Public -Wait -PassThru
+          "exit code: $($run.ExitCode)"
+          $data = "C:\Users\$name\AppData"
+          $folder = "$data\Local\Programs\omphys-gui-$env:VERSION"
+          foreach ($file in "$folder\Lib\site-packages\omphys_gui\__init__.py", "$folder\Uninstall-Omphys-GUI.exe",
+                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk") {
+            if (-not (Test-Path $file)) { throw "no $file" }
+            $file
+          }
       - name: SHA-256
         shell: bash
         run: |
