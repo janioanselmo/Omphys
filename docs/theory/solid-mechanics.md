@@ -429,8 +429,38 @@ every period until it blew up. The manifest's `strain_J` is then $\int \psi \, d
 entry says `nonlinear: true` and `energy_conserving`. Rayleigh stiffness damping uses the
 tangent stiffness of the undeformed body. In a coupled group (`thermal_expansion`) the step is
 the same, with the temperature of the same instant as the displacement; the thermal strain is
-then a load, whose work `work_J` counts, and `strain_J` is of the whole deformation. Not yet:
-the mixed formulation with inertia.
+then a load, whose work `work_J` counts, and `strain_J` is of the whole deformation.
+
+### The mixed form with inertia
+
+With `formulation: mixed` the pressure has no inertia. A step balances the forces at the
+generalized midpoint, the pressure weighted as the displacement, and imposes the constraint at
+its end, so that the volume does not drift:
+
+$$
+\mathbf{M} \mathbf{a}_{n+1-\alpha_m} + \mathbf{A}(\mathbf{u}_{n+1-\alpha_f}) +
+\mathbf{B}^T \mathbf{p}_{n+1-\alpha_f} = \mathbf{F}, \qquad
+\mathbf{B} \mathbf{u}_{n+1} + \mathbf{C} \mathbf{p}_{n+1} = \mathbf{g}_{n+1},
+$$
+
+$\mathbf{C}$ the mass matrix of the pressure over $K$, zero at $\nu = 0.5$. The initial pressure is
+found with the initial acceleration, and an initial displacement or velocity whose volume does
+not fit the constraint (interpolated on the mesh, for instance) is corrected first. Both use
+$\tau^2 = \beta \Delta t^2$ to weigh the two cases: pressure waves that the step resolves, where
+the values given stay, and those it does not, up to incompressible.
+
+Displacement and pressure are of second order for any $\nu$ up to 0.5
+(`test_solid_mixed_dynamics.py`). The energies count $p^2 / (2 K)$ and balance as above.
+
+- **Start of a motion.** Where the volume prescribed starts to change with an acceleration (a
+  support that moves, a body that heats), the pressure of the first steps is off by an amount that
+  falls slowly with the step, or not at all in a coupled group. It is damped by
+  $\rho_\infty < 1$ in some tens of steps at 0.8, fewer at 0.5; the displacement is not affected.
+- **$\rho_\infty = 1$** damps nothing: where the constraint changes in time, the pressure
+  alternates from step to step by an amount that does not fall with the step, while the
+  displacement stays right. It is refused with a prescribed displacement that changes in time,
+  with `incompressible_neo_hookean` and with `thermal_expansion`.
+- Stiffness-proportional damping ($b_K$) is refused; the mass-proportional one is taken.
 
 ## Large deformations (hyperelasticity)
 
@@ -747,7 +777,7 @@ depend on it.
   $\alpha \Delta T$ from $-0.2$ to $0.6$ was solved in one step, $0.8$ and $-0.6$ in a ramp.
 - **Not available yet** (refused with a message): `formulation: mixed` with
   `saint_venant_kirchhoff` or `neo_hookean`, with degree 1 (P1-P1 is not stable),
-  with inertia (`dynamics: dynamic`), in a monolithic group with physics that read each
+  in a monolithic group with physics that read each
   other, periodic constraints and contact interfaces; plane stress (no locking there:
   $\sigma_{zz} = 0$ frees the thickness).
 

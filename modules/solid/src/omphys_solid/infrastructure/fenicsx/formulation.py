@@ -1045,7 +1045,7 @@ class SolidFenicsxFormulation:
 
         Used by eigenfrequency steps and by the generalized-alpha scheme of
         transient (elastodynamic) steps; on axisymmetric models the measure
-        carries ``2 pi r``. In the mixed form (eigenfrequency steps only) the
+        carries ``2 pi r``. In the mixed form the
         pressure has no inertia: its rows and columns are zero.
 
         Raises
@@ -1202,17 +1202,28 @@ class SolidFenicsxFormulation:
         """Return the strain energy of a hyperelastic setup, in J (J/m in plane 2D).
 
         ``integral of psi(C) dX`` over the reference body (module docstring),
-        with the quadrature of the hyperelastic forms; ``None`` for linear
-        elasticity (whose energy is ``1/2 u.K u``) and the mixed form.
+        with the quadrature of the hyperelastic forms; in the mixed form, of the
+        isochoric part, plus ``p^2 / (2 K)``. ``None`` for linear elasticity
+        (whose energy is ``1/2 u.K u``).
 
         Raises
         ------
         SimulationError
             With an eigenstrain (its energy is not offered yet).
         """
-        if not self.hyperelastic(setup) or self.mixed(setup):
+        if not self.hyperelastic(setup):
             return None
         self._refuse_eigenstrain(context, "the strain energy")
+        if self.mixed(setup):
+            import ufl
+
+            displacement, p = ufl.split(u)
+            mu, compliance = self.shear_and_compliance(context)
+            F = self.deformation_gradient(context, displacement)  # noqa: N806
+            stretch = ufl.det(F) ** (-2 / 3) * ufl.inner(F, F)
+            density = mu / 2 * (stretch - 3) + compliance / 2 * p**2
+            degree = u.function_space.sub(0).ufl_element().embedded_superdegree
+            return density * with_degree(context.dx(), 2 * degree + QUADRATURE_EXTRA)
         lam, mu = self.lame(context, reduced=False)
         _, C = self.stretch_tensors(context, u)  # noqa: N806
         return self.energy_density(setup, C, lam, mu) * self._measure(context, u)

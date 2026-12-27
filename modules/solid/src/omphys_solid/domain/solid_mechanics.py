@@ -113,7 +113,6 @@ from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
-    Dynamics,
     FieldRank,
     FieldVariable,
     Finding,
@@ -473,7 +472,7 @@ def mixed_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
     ``incompressible_neo_hookean`` needs ``formulation: mixed``; the mixed form
     takes ``linear_elastic`` or ``incompressible_neo_hookean``, displacement
-    elements of degree 2 (Taylor-Hood with P1 pressure) and no inertia.
+    elements of degree 2 (Taylor-Hood with P1 pressure).
     """
     if FORMULATION not in setup.interface.options:
         return
@@ -498,11 +497,6 @@ def mixed_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
             "formulation mixed uses Taylor-Hood elements (displacement P2, pressure P1): "
             f"set discretization: {{degree: 2}}, not {setup.discretization.degree}",
             ("discretization", "degree"),
-        )
-    if setup.dynamics is Dynamics.DYNAMIC:
-        yield Finding(
-            "formulation mixed is not solved with inertia yet: use dynamics: quasi_static",
-            ("dynamics",),
         )
 
 
@@ -576,6 +570,64 @@ def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
             "normalization: stiffness (its stiffness is indefinite); use max (ADR 0051)",
             ("options", "material_model"),
         )
+
+
+MIXED_RADIUS = 0.95
+"""Largest ``spectral_radius`` below 1 measured with :func:`mixed_inertia_needs` (ADR 0037)."""
+
+
+def mixed_inertia_needs(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse what a mixed form with inertia does not take (ADR 0028, ADR 0037).
+
+    With ``spectral_radius: 1`` nothing damps the alternation, from step to step, of the
+    acceleration that a constraint changing in time gives, and the pressure follows it: the
+    displacement is right and the pressure is not. The constraint changes where the volume is
+    not linear in the displacement, with a prescribed displacement that moves and with what a
+    coupling writes. And the stiffness-proportional damping would act on the rate of the
+    pressure, which the step does not have.
+    """
+    if not (isinstance(step, Transient) and setup.inertial and setup.mixed):
+        return
+    if setup.damping is not None and setup.damping.stiffness.si_value:
+        yield Finding(
+            "formulation mixed with inertia does not take a stiffness-proportional damping yet; "
+            "give the mass-proportional one only",
+            ("physics", str(setup.label), "damping", "stiffness"),
+        )
+    if step.spectral_radius != 1:
+        return
+    why = ""
+    if setup.option("material_model") != "linear_elastic":
+        why = f"material_model {setup.option('material_model')}"
+    elif any(
+        str(condition.type) == "prescribed_displacement"
+        and any(_moves(value) for _, value in condition.parameters.items)
+        for condition in setup.boundary_conditions
+    ):
+        why = "a prescribed_displacement that changes in time"
+    else:
+        for coupling in model.couplings:
+            written = {str(coupling.physics_of(role)) for role in coupling.interface.writes}
+            if str(setup.label) in written:
+                why = f"the coupling {coupling.label}"
+                break
+    if why:
+        yield Finding(
+            f"formulation mixed with inertia does not take spectral_radius: 1 with {why}: the "
+            "pressure would alternate from step to step, undamped; use a smaller one, "
+            f"at most {MIXED_RADIUS:g} (0.8 is the default)",
+            ("physics", str(setup.label), "options", "formulation"),
+        )
+
+
+def _moves(value: object) -> bool:
+    """Whether a parameter may change in time: an expression of ``t`` or a field, or a table."""
+    if isinstance(value, Quantity):
+        return False
+    depends = getattr(value, "depends_on", None)
+    return depends is None or bool(set(depends()) - {Dependence.SPACE})
 
 
 BUCKLING_POISSON = 0.33
@@ -762,6 +814,7 @@ SOLID_MECHANICS = PhysicsInterface(
         poisson_needs,
         property_needs,
         compressible_buckling,
+        mixed_inertia_needs,
     ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
