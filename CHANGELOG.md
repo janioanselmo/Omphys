@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Solid mechanics: Young's modulus and Poisson's ratio may be tables or expressions of the temperature (or another scalar field that another physics solves), in the same step or an earlier one and in quasi-static transient steps, with or without `thermal_expansion`, also with elastic interfaces, hyperelastic and mixed solids, natural frequencies and buckling (#525).
+- The run warns when the field of another physics leaves a material table, such as an electrical conductivity in the temperature (#525).
 - `elastic_interface` in transient steps without inertia (ADR 0020): the bonded solid is in equilibrium at every instant, with loads and stiffnesses that vary in time, alone or with `thermal_expansion` in the step of the heat, with or without `thermal_contact` on the joint. Joints with inertia are still refused (#519).
 - GUI: a FreeCAD document (`.FCStd`) as the geometry, without YAML. After the import, its solids, groups and named faces are listed to become regions and boundaries, those that cannot be used with the reason; the form has a field for each name and for each cell of a Spreadsheet that a model can set. A model that sets cells is shown in the 3D view only when asked (F6), as FreeCAD may have to open the document. New `api.freecad_document` lists what a document has (ADR 0067, PR 3, #522).
 - `electrostatics`: `floating_potential` is solved in transient steps, at each instant, alone, with a constant thin dielectric layer and in coupled groups; its `charge` may be an expression or a table of the time (#521).
@@ -75,6 +77,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses a tabulated Poisson's ratio that reaches 0.5 without the mixed formulation (#525).
 - `omphys validate` reports, at the line of the file, most of what only `omphys run` refused and that depends on neither the mesh nor the solution: every kind of `geometry.source` (primitives, CAD, STL and mesh files), the properties a step needs and how they may vary, tables with `extrapolation: error`, events and state variables with inertia, nonlinear terms in eigenvalue steps, streamline stabilisation with a time-dependent velocity, and the limits of surface-to-surface radiation. No model that ran is refused. A model without a source, or whose CAD or mesh file is missing, is still valid (#523).
 - `omphys validate` refuses, at the value, what a floating conductor or a capacitance matrix cannot take: a permittivity that reads the potential, the time, a state variable or a global variable, and, with a floating conductor, a space charge that reads the potential (before, only the run did) (#521).
 - FreeCAD add-on: a transient result opens at its last instant, with the colour scale of that instant, and a saved document reopens at the frame it was saved with (#520).
