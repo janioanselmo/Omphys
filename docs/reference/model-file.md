@@ -3141,6 +3141,16 @@ more than one step solves it.
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events, state variables or periodic constraints,
   in a co-simulation, or coupled to other physics in one step; each message says what to do.
+- A solid with `formulation: mixed` is not coupled to other physics, periodic or
+  co-simulated, and with `incompressible_neo_hookean` it takes no `buckling` step.
+- A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
+  `pde` whose equation or conditions read its field).
+- Physics of an eigenvalue step that read a field of another physics are on the same regions
+  as it.
+- The physics of a co-simulation is one, solved in the step on its own: no coupling into it,
+  and no field read from or by another physics of the step.
+- `pressure_point` is not given with an `outlet` or a `pressure`, which fix the pressure
+  already; next to a boundary without a condition, which does too, only the run refuses it.
 - Field names given by `field:`: allowed by the physics, a valid expression variable.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time

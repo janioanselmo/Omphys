@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from omphys.domain.shared import Dimension, Identifier, InvariantViolationError, Quantity
@@ -131,3 +131,35 @@ class CoSimulation:
     def physics(self) -> tuple[Identifier, ...]:
         """Labels of the physics that exchange data, without repeats."""
         return tuple(dict.fromkeys(i.physics for i in self.interfaces))
+
+    def several_physics_refusal(self) -> str | None:
+        """Say why interfaces of several physics are not solved; ``None`` with one physics.
+
+        The validation and the solver both use it, as :meth:`group_refusal`.
+        """
+        if len(self.physics) < 2:
+            return None
+        return (
+            f"co-simulation through interfaces of several physics "
+            f"({', '.join(map(str, self.physics))}) is not available yet (ADR 0053); keep the "
+            "interfaces of one physics"
+        )
+
+    def group_refusal(self, labels: Iterable[object]) -> str | None:
+        """Say why coupled physics are not co-simulated; ``None`` if none exchanges data.
+
+        Parameters
+        ----------
+        labels : iterable of Identifier or str
+            Physics the co-simulated step solves by the coupled path
+            (:meth:`SimulationModel.solved_coupled
+            <omphys.domain.model.SimulationModel.solved_coupled>`).
+        """
+        names = [str(label) for label in labels]
+        if not {str(label) for label in self.physics} & set(names):
+            return None
+        return (
+            f"coupled physics {', '.join(names)}: co-simulation of a coupled group is not "
+            "available yet (ADR 0053); the physics that exchanges data must be alone: no "
+            "coupling into it, and no field read from or by another physics of the step"
+        )

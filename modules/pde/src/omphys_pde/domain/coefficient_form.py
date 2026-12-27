@@ -125,7 +125,7 @@ from omphys.domain.shared import (
     did_you_mean,
     si_symbol,
 )
-from omphys.domain.study import Eigenfrequency, Step, Transient
+from omphys.domain.study import Buckling, Eigenfrequency, Step, Transient
 
 NAME = Identifier("pde")
 """Physics type of the module."""
@@ -940,9 +940,10 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         degrees=DEGREES,
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
-        step_rules=(_second_order_rule,),
+        step_rules=(_second_order_rule, _buckling_rule),
         residual_unit=form.source_unit,
         holds_level=_absorbs(form),
+        buckling=True,  # of an equation that reads its field: _buckling_rule
     )
 
 
@@ -1113,6 +1114,21 @@ def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     }
     for path in sorted(paths, key=str):
         yield Finding(message, path)
+
+
+def _buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a buckling step of a linear equation: its stiffness ignores the load (ADR 0051)."""
+    if not isinstance(step, Buckling):
+        return
+    form = _form(setup)
+    conditions = (v.value for v in setup.values() if v.path[0] == "boundary_conditions")
+    values = (*(value for _, _, value in form.values()), *conditions)
+    if all(destination(value, str(form.field), bilinear=False) == "L" for value in values):
+        yield Finding(
+            f"a buckling step needs a stiffness that changes with the load, and no coefficient "
+            f"or condition reads {form.field} (ADR 0051)",
+            ("equation",),
+        )
 
 
 def _general_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
