@@ -2585,7 +2585,9 @@ goes outside gives a warning, printed by `omphys run` and listed in
 ```
 
 `kind` is `extrapolated` (with `range_of_table`, the first and last points) or
-`outside_valid_for` (with `valid_for`, its bounds); values are in SI units.
+`outside_valid_for` (with `valid_for`, its bounds); values are in SI units. A
+table that a coupling reads, such as the rate constants of `reactions`, gives the
+same entry with `coupling`, its label, in place of `material`.
 
 ### The expression language
 

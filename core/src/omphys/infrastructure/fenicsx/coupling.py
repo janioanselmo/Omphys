@@ -165,6 +165,29 @@ class RegionIntegrand:
     description: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class CouplingTable:
+    """A table that a coupling's terms read, in the field of one of the bound physics.
+
+    Outside it the terms hold the end values, as material tables do; the backend follows the
+    field and the manifest says when it left the table (ADR 0024, section 5).
+
+    Parameters
+    ----------
+    name : str
+        What the table gives, e.g. ``rate_constants``.
+    role : str
+        The role, or the slot ``role.key``, whose physics solves the field the table is in.
+        It must be a scalar field.
+    limits : tuple of float
+        First and last points of the table, in the SI unit of that field.
+    """
+
+    name: str
+    role: str
+    limits: tuple[float, float]
+
+
 class FenicsxCoupling(Protocol):
     """FEniCSx terms of one coupling type, published by a coupling module.
 
@@ -174,6 +197,10 @@ class FenicsxCoupling(Protocol):
     check ``P = V I``; and ``zero_field_energy(group, setup)``, returning a list of
     :class:`CouplingEnergy`, asked only when a physics it writes into is solved
     with inertia (the energy balance of ADR 0028).
+
+    ``tables(group, setup)``, also optional, returns a list of :class:`CouplingTable`: the tables
+    the terms read in a field of the bound physics. The backend follows the field over the
+    coupling's regions, at the start and at every accepted time step, and warns if it left one.
 
     ``supports_contact = True`` says that the terms take a physics whose field jumps
     across contact interfaces (ADR 0020). As a role that is read, its ``u`` is then the

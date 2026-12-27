@@ -311,8 +311,14 @@ Details that it left open:
 - **Refused still:** explicit orders, Blowers-Masel, linear Burke, plasma rates, and a Chebyshev rate
   outside its own limits. A P-log rate beyond its pressures keeps the end one, as Cantera does,
   and the file says so.
-- **Leaving a table is reported by the coupling**, as the volume `outside_rate_tables`: the monitor
-  of the core (ADR 0024) follows the tables of materials only.
+- **Leaving a table is reported by the coupling**, as the volume `outside_rate_tables`, at the output
+  instants. Since 2026-12-27 the core warns too, at every accepted time step, as it does for the tables
+  of materials (ADR 0024). The FEniCSx terms of a coupling may define `tables(group, setup)`, which
+  returns `CouplingTable`s: a name, the role whose physics solves the field, and the first and last
+  points in SI. The core knows nothing else of them. The entry in the manifest has `coupling` in
+  place of `material`. `reactions` declares one, `rate_constants`, over the temperatures that all its
+  tables cover. A temperature given by an expression is no field of a physics: for it there is only
+  the volume.
 
 **The limit of 100 K** (note of PR 2) stays for another reason. Since #492 the solver has a scale of
 its own for a system that comes to rest, and a transient closed box runs without the limit. Stationary

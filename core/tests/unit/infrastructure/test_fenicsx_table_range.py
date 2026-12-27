@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
 from omphys.domain.materials import ConstantModel, Property, TabulatedModel, ValidityRange
 from omphys.domain.shared import Identifier, Quantity
+from omphys.infrastructure.fenicsx import table_range
 from omphys.infrastructure.fenicsx.table_range import (
     EXTRAPOLATED,
     OUTSIDE_VALID_FOR,
+    CouplingTableMonitor,
     departures,
     watched,
 )
@@ -76,3 +83,15 @@ def test_other_fields_and_units_are_not_compared() -> None:
         Identifier("density"), ConstantModel(Quantity.parse("1 kg/m^3")), Identifier("ref")
     )
     assert not watched(plain, "temperature")
+
+
+def test_a_coupling_that_declares_no_tables_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hook ``tables`` is optional: the couplings written before it work as they are."""
+    monkeypatch.setattr(table_range, "load_coupling", lambda name: object())
+    coupling: Any = SimpleNamespace(interface=SimpleNamespace(name="joule_heating"))
+    nothing: Any = None
+    monitor = CouplingTableMonitor(nothing, [(coupling, nothing)])
+    monitor.observe()
+    assert monitor.departures() == []
