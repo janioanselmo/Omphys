@@ -1102,14 +1102,17 @@ def test_transient_mms_converges_in_space(
 def test_transient_mms_converges_in_time(
     scheme: str, order: int, write_model: Write, shared_dir: Path
 ) -> None:
-    """It grows as sin(2 t); the displacement converges as the temperature that it follows."""
+    """It grows as sin(6 t), fast enough for the error in time to exceed that in space.
+
+    The displacement converges as the temperature that it follows.
+    """
     errors = []
     _mesh(shared_dir / "mms_time.msh", -1.0 / 16, (1.0, 1.0))
-    for number in (4, 8, 16):
+    for number in (8, 16, 32):
         step = f"{{type: transient, span: {{end: 1 s, step: {1 / number} s}}, scheme: {scheme}}}"
-        growth = "sin(2*t/1[s])", "2[1/s]*cos(2*t/1[s])"
+        growth = "sin(6*t/1[s])", "6[1/s]*cos(6*t/1[s])"
         text = _mms_text("mms_time", 2, "left, right", step, growth)
-        errors.append(_errors(_solve(write_model("mms_time", text))[0], 2, math.sin(2.0)))
+        errors.append(_errors(_solve(write_model("mms_time", text))[0], 2, math.sin(6.0)))
     print(f"transient MMS in time, {scheme}: {errors}")
     for field in zip(*errors, strict=True):
         rates = [math.log2(a / b) for a, b in pairwise(field)]

@@ -871,7 +871,8 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     at every instant to $10^{-9}$, with fixed and adaptive steps; bars heated evenly in time, or
     from one end, force of the formula above with the mean temperatures of each instant to
     $10^{-8}$; the end of a long transient step is the stationary solution to $10^{-8}$;
-    manufactured solution in time, L2 rates of the displacement: @RATES@;
+    manufactured solution, L2 rates of the displacement: in space 2.02 (P1) and 2.96 (P2), in
+    time 0.96 (backward Euler) and 1.83 (Crank-Nicolson; 2.25 for the temperature);
   - an axisymmetric joint with its normal along the axis (to $10^{-8}$) and along the radius (a
     ring glued around a cylinder, Lamé, to $10^{-4}$ in the force); two joints in one model, to
     $10^{-7}$.
