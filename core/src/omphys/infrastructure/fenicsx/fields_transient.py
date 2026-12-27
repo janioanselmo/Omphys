@@ -81,7 +81,6 @@ from omphys.infrastructure.fenicsx.fields import (
     FieldForms,
     accept_line_search_stop,
     attach_constant,
-    singular_options,
     stationary_residuals,
     term_scales,
 )
@@ -91,6 +90,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonStatistics,
     newton_options,
 )
+from omphys.infrastructure.fenicsx.regular import LinearCheck, Pins
 
 __all__ = ["FieldStepper", "bdf2_weights", "march", "project_fields", "stepping_forms"]
 
@@ -465,10 +465,6 @@ def _norm(context: FenicsxContext, mass: Any, function: Any) -> float:
     return math.sqrt(max(total, 0.0))
 
 
-SOLVED = 1.0e-6
-"""Largest residual of a linear solve with periodic constraints, relative to its load."""
-
-
 class _LinearSteps:
     """A linear block system solved many times, its matrix factorised when it changes.
 
@@ -505,16 +501,18 @@ class _LinearSteps:
             self._state = self.problem.x.duplicate()
             self.problem.solver.setOperators(self._reduced.matrix)
         self._kernel = None
-        self._prefixes: list[str] = []
+        self._pins: Pins | None = None
         if forms.constant is not None:
             matrix = self.problem.A if self._reduced is None else self._reduced.matrix
             self._kernel = attach_constant(
                 matrix, forms.spaces, forms.constant, forms.constant_parts, forms.constraint
             )
             if self._reduced is not None:
-                self._reduced.pin(self._kernel[1])  # regular: no option for a singular matrix
+                self._reduced.pin(self._kernel[1])
             else:
-                self._prefixes.append(prefix)
+                self._pins = Pins(self.problem.A, self._kernel[1])
+        self._check = LinearCheck(forms.spaces, forms.bcs, str(context.setup.label))
+        self._measured = False
         clock = vars(context).get("time")
         self.varies = any(
             c is clock for row in forms.a for block in row if block is not None
@@ -522,8 +520,9 @@ class _LinearSteps:
         )  # fmt: skip
 
     def close(self) -> None:
-        """Drop the null space; the problem frees its own objects."""
+        """Drop the null space and the check; the problem frees its own objects."""
         self._kernel = None
+        self._check.release()
 
     def solve(self, *, reassemble: bool) -> None:
         """Solve into the functions ``u``.
@@ -531,7 +530,7 @@ class _LinearSteps:
         Raises
         ------
         SimulationError
-            If the linear solver fails.
+            If the linear solver fails, or its solution does not satisfy the equations.
         """
         import numpy as np
         from dolfinx.fem import bcs_by_block, extract_function_spaces, petsc
@@ -545,6 +544,9 @@ class _LinearSteps:
             problem.A.assemble()
             if self._reduced is not None:
                 self._reduced.update()
+            elif self._pins is not None:
+                self._pins.add()
+            self._measured = False
         with problem.b.localForm() as local:
             local.set(0.0)
         petsc.assemble_vector(problem.b, problem.L)
@@ -554,11 +556,11 @@ class _LinearSteps:
         rows = bcs_by_block(extract_function_spaces(problem.L), self.forms.bcs)
         petsc.set_bc(problem.b, rows)
         x = problem.x
-        with singular_options(self._prefixes):
-            if self._reduced is None:
-                problem.solver.solve(problem.b, x)
-            else:
-                x = self._solve_reduced(self._reduced)
+        if self._reduced is None:
+            problem.solver.solve(problem.b, x)
+            right = problem.b
+        else:
+            x, right = self._solve_reduced(self._reduced)
         x.ghostUpdate(PETSc.InsertMode.INSERT, PETSc.ScatterMode.FORWARD)
         petsc.assign(x, self.u)
         reason = problem.solver.getConvergedReason()
@@ -570,9 +572,19 @@ class _LinearSteps:
                 "singular: check the boundary conditions"
             )
             raise SimulationError(msg)
+        if not self._measured:
+            if self._reduced is not None:
+                self._check.measure(self._reduced.matrix, self._reduced.pinned)
+            else:
+                self._check.measure(problem.A, [] if self._pins is None else self._pins.rows)
+            self._measured = True
+        self._check(problem.x, right)
 
-    def _solve_reduced(self, reduced: ReducedMatrix) -> Any:
-        """Solve ``P^T A P y = P^T (b - A g)``; return ``P y + g`` (``elimination``)."""
+    def _solve_reduced(self, reduced: ReducedMatrix) -> tuple[Any, Any]:
+        """Solve ``P^T A P y = P^T (b - A g)`` (``elimination``).
+
+        Return ``P y + g`` and the right-hand side.
+        """
         problem, elimination = self.problem, reduced.elimination
         elimination.refresh()
         rows = problem.b.duplicate()
@@ -585,20 +597,8 @@ class _LinearSteps:
         elimination.matrix.multTranspose(rows, right)
         problem.solver.solve(right, problem.x)
         elimination.expand(problem.x, self._state)
-        problem.A.mult(self._state, rows)
-        rows.aypx(-1.0, problem.b)
-        size = right.norm()
-        elimination.matrix.multTranspose(rows, right)
-        left = right.norm()
-        if left > SOLVED * size > 0:
-            msg = (
-                f"the linear solver left {left / size:.1e} of the right-hand side of the system "
-                "with periodic constraints; check the units and the size of the properties"
-            )
-            raise SimulationError(msg)
-        for vector in (rows, right):
-            vector.destroy()
-        return self._state
+        rows.destroy()
+        return self._state, right
 
 
 def march(

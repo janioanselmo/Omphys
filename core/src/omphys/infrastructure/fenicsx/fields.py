@@ -36,7 +36,8 @@ are *evolving*. Newton's method stops when
 **A field known up to a constant.** ``FieldForms.constant`` names a field whose
 constants are in the kernel of the system (the pressure when every boundary
 prescribes the velocity). Its constant vector is attached to the matrix as the
-null space and MUMPS is told to expect the null pivot; ``FieldForms.settle`` then
+null space, and a one on the diagonal of one of its rows makes the matrix regular
+(:mod:`~omphys.infrastructure.fenicsx.regular`); ``FieldForms.settle`` then
 sets the level of the field. Where the mesh of the physics is in separate parts each may
 have a constant of its own: ``FieldForms.constant_parts``, one null vector each. The
 formulation must return a compatible right-hand side (its rows of that field add up to
@@ -58,7 +59,7 @@ dolfinx is imported inside the functions.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -97,6 +98,7 @@ from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import Reactions
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
+from omphys.infrastructure.fenicsx.regular import pin_newton
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 
 if TYPE_CHECKING:
@@ -126,9 +128,6 @@ MOVED = 1.0e-2
 
 LOOSE_STEP = 1.0e-6
 """Largest relative step of an evolving field accepted when a line search ends the solve."""
-
-_MUMPS_SINGULAR = {"mat_mumps_icntl_24": 1, "mat_mumps_icntl_25": 0}
-"""MUMPS: detect null pivots, and return one solution of the singular system."""
 
 
 def field_key(label: str, name: str) -> str:
@@ -259,7 +258,6 @@ class FieldControl:
         self.constant = forms.constant
         self.constant_parts = forms.constant_parts
         self.constraint = forms.constraint
-        self._prefixes: list[str] = []
         self._kept: list[Any] = []
 
     def rescale(self, scales: Sequence[float]) -> None:
@@ -281,15 +279,13 @@ class FieldControl:
             )
             self._kept.append(kernel)
             if self.constraint is not None:
-                problem.pin(kernel[1])  # regular: no option for a singular matrix
+                problem.pin(kernel[1])
             else:
-                self._prefixes.append(snes.getOptionsPrefix() or "")
+                pin_newton(problem, kernel[1])
 
-    @contextmanager
-    def scope(self) -> Iterator[None]:
-        """Keep MUMPS's options for a singular matrix in PETSc's database during a solve."""
-        with singular_options(self._prefixes):
-            yield
+    def scope(self) -> AbstractContextManager[None]:
+        """Nothing to keep during a solve."""
+        return nullcontext()
 
 
 class _Test:
@@ -382,22 +378,6 @@ def attach_constant(
     return kernel, vectors
 
 
-@contextmanager
-def singular_options(prefixes: Sequence[str]) -> Iterator[None]:
-    """Put :data:`_MUMPS_SINGULAR` in PETSc's database for some prefixes, then remove it."""
-    from petsc4py import PETSc
-
-    database = PETSc.Options()
-    keys = [(prefix + key, value) for prefix in prefixes for key, value in _MUMPS_SINGULAR.items()]
-    try:
-        for key, value in keys:
-            database[key] = value
-        yield
-    finally:
-        for key, _ in keys:
-            database.delValue(key)
-
-
 def solve_linear_part(
     context: FenicsxContext,
     forms: FieldForms,
@@ -410,48 +390,15 @@ def solve_linear_part(
     Raises
     ------
     SimulationError
-        If the linear solver fails.
+        If the linear solver fails, or its solution does not satisfy the equations.
     """
-    import numpy as np
-    from dolfinx.fem.petsc import LinearProblem
-    from mpi4py import MPI
+    from omphys.infrastructure.fenicsx.fields_transient import _LinearSteps
 
-    if forms.constraint is not None:
-        from omphys.infrastructure.fenicsx.fields_transient import _LinearSteps
-
-        steps = _LinearSteps(context, forms, u, options, prefix)
-        try:
-            steps.solve(reassemble=True)
-        finally:
-            steps.close()
-        return
-    problem = LinearProblem(
-        forms.a,
-        forms.L,
-        bcs=forms.bcs,
-        u=u,
-        petsc_options=dict(options),
-        petsc_options_prefix=prefix,
-        entity_maps=context.entity_maps or None,
-        kind="mpi",
-    )
-    kept = None
-    prefixes = []
-    if forms.constant is not None:
-        kept = attach_constant(problem.A, forms.spaces, forms.constant, forms.constant_parts)
-        prefixes.append(prefix)
-    with singular_options(prefixes):
-        problem.solve()
-    reason = problem.solver.getConvergedReason()
-    finite = all(bool(np.isfinite(f.x.array).all()) for f in u)
-    finite = context.mesh.comm.allreduce(finite, op=MPI.LAND)
-    del kept
-    if reason < 0 or not finite:
-        msg = (
-            f"linear solver did not converge (PETSc reason {reason}); the system may be "
-            "singular: check the boundary conditions"
-        )
-        raise SimulationError(msg)
+    steps = _LinearSteps(context, forms, u, options, prefix)
+    try:
+        steps.solve(reassemble=True)
+    finally:
+        steps.close()
 
 
 def load_norm(context: FenicsxContext, form: Any, space: Any) -> Callable[[], float]:
