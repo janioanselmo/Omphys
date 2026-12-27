@@ -550,7 +550,8 @@ def sweep(
     scalar results (probes, boundary quantities, field ranges, modes) go to
     ``sweep.json`` and ``sweep.csv``. Points finished by an earlier sweep of
     the same model, with the same content of the files it names, are not solved
-    again unless ``restart``. Needs the FEM engine.
+    again unless ``restart``; a note says which were kept from another version of
+    Omphys or of a module. Needs the FEM engine.
 
     Parameters
     ----------
@@ -644,6 +645,7 @@ def sweep(
             on_point=on_point,
             progress=progress,
             design=design,
+            provenance=PackageProvenance(),
         )
 
 

@@ -10,12 +10,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, QSettings, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QBrush,
     QCloseEvent,
-    QColor,
     QKeySequence,
     QStandardItem,
     QStandardItemModel,
@@ -85,6 +84,7 @@ from omphys_gui.model.validation import (
 )
 from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
+from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
@@ -96,10 +96,11 @@ from omphys_gui.qt.panels import (
     ProblemsPanel,
     SettingsPanel,
     monospace,
+    severity_colour,
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.sweep import SweepPanel
-from omphys_gui.qt.sweep_form import SweepEditor
+from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
 from omphys_gui.qt.uq import StudyPanel
 from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
@@ -235,6 +236,7 @@ class MainWindow(QMainWindow):
         self.model_panel = ModelPanel(self.tree, self.add_menus, self)
         self.model_panel.rename_requested.connect(self.rename_selected)
         self.model_panel.remove_requested.connect(self.remove_selected)
+        self.model_panel.move_requested.connect(self.move_selected)
 
         self.settings = SettingsPanel(self)
         self.builder = BuilderPanel(self)
@@ -249,10 +251,12 @@ class MainWindow(QMainWindow):
         self.yaml_editor.setFont(monospace())
         self.yaml_editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.yaml_editor.setAccessibleName(self.tr("Model as YAML text"))
+        self.yaml_editor.setTabChangesFocus(True)  # and YAML takes no tab character
         self.yaml_editor.textChanged.connect(self._yaml_edited)
         self.tabs = QTabWidget(self)
         self.tabs.addTab(self.settings, self.tr("&Settings"))
         self.tabs.addTab(self.yaml_editor, self.tr("&YAML"))
+        self.tabs.setAccessibleName(self.tr("Settings and YAML text"))
         self.tabs.setMinimumWidth(FORMS_WIDTH)
         self.view = GeometryView(self, render=render_3d, graphics=graphics)
         self.view.picked.connect(self._picked)
@@ -265,6 +269,7 @@ class MainWindow(QMainWindow):
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
         self.view_tabs = QTabWidget(self)
+        self.view_tabs.setAccessibleName(self.tr("Geometry, results, sweep and study"))
         self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
         self.view_tabs.addTab(self.results_view, self.tr("Resu&lts"))
         self.sweep_panel = SweepPanel(self)
@@ -285,6 +290,7 @@ class MainWindow(QMainWindow):
         scroll = QScrollArea(self)  # only where the screen is too low for the controls
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         scroll.setWidget(splitter)
         self.setCentralWidget(scroll)
 
@@ -327,6 +333,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.progress_bar)
 
         self._make_menus()
+        follow_reading_order(self.model_panel, splitter, self.problems, self.log)
         self._fit_to_screen(splitter)
         self._show_document()
         if self._index is None and load_schema:
@@ -461,9 +468,9 @@ class MainWindow(QMainWindow):
             item.setText(f"{SEVERITY_MARKS[severity]} {label}")
             item.setToolTip(f"{detail or label}\n{severity.value} here or below")
             item.setAccessibleText(f"{label} {detail}, {severity.value}".strip())
-            colour = "#b00020" if severity is Severity.ERROR else "#8a5a00"
-            item.setForeground(
-                QBrush(QColor(colour)) if severity is not Severity.NOTE else QBrush()
+            colour = severity_colour(severity, self.tree.palette())
+            item.setData(
+                QBrush(colour) if colour is not None else None, Qt.ItemDataRole.ForegroundRole
             )
 
     def set_schema(self, schema: Mapping[str, Any]) -> None:
@@ -691,6 +698,8 @@ class MainWindow(QMainWindow):
         self.model_panel.enable(
             rename=in_geometry or nodes.can_rename(path),
             remove=in_geometry or nodes.can_remove(path),
+            up=nodes.can_move(self._document.data, path, -1),
+            down=nodes.can_move(self._document.data, path, 1),
         )
         node = None
         if self._selected is not None:
@@ -864,6 +873,12 @@ class MainWindow(QMainWindow):
         dock = QDockWidget(title, self)
         dock.setObjectName(title)
         dock.setWidget(widget)
+        if widget.focusPolicy() != Qt.FocusPolicy.NoFocus:  # behind another, out of the Tab order
+            dock.visibilityChanged.connect(
+                lambda on: widget.setFocusPolicy(
+                    Qt.FocusPolicy.StrongFocus if on else Qt.FocusPolicy.NoFocus
+                )
+            )
         self.addDockWidget(area, dock)
         return dock
 
@@ -1143,17 +1158,17 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ nodes
     def add_node(self, block: str, offer: Offer | None = None) -> bool:
-        """Add a material, physics, condition, source, study or step, and show its form.
+        """Add to the model what the menus offer, and show its form.
 
         Parameters
         ----------
         block : str
             Where it goes: ``library`` and ``materials`` (a material, of the library or with its
-            own properties), ``physics``, ``boundary_conditions``, ``sources``, ``studies`` or
-            ``steps``.
+            own properties), ``physics``, ``boundary_conditions``, ``sources``, ``studies``,
+            ``steps``, a section of :data:`~omphys_gui.model.nodes.ENTRIES` or ``parameters``.
         offer : Offer, optional
-            Its type, from :class:`~omphys_gui.model.nodes.Catalog`; none for a material. A
-            study starts with a step of the type.
+            Its type, from :class:`~omphys_gui.model.nodes.Catalog`; none for a material or a
+            parameter. A study starts with a step of the type.
 
         Returns
         -------
@@ -1165,6 +1180,11 @@ class MainWindow(QMainWindow):
             library = self.ask_library_material() or ""
             if not library:
                 return False
+        parameter = ""
+        if block == nodes.PARAMETERS:
+            parameter = self.ask_parameter() or ""
+            if not parameter:
+                return False
         self._flush_text()
         document, catalog = self._document, self._catalog
         selected = self._selected or ()
@@ -1172,8 +1192,12 @@ class MainWindow(QMainWindow):
         def add() -> KeyPath:
             if block in ("library", "materials"):
                 return nodes.add_material(document, library)
+            if block == nodes.PARAMETERS:
+                return nodes.add_parameter(document, parameter)
             if catalog is None or offer is None:
                 raise DocumentError(self.tr("The modules are still being read: try again soon."))
+            if block in nodes.ENTRIES:
+                return nodes.add_entry(document, catalog, block, offer)
             if block == "physics":
                 return nodes.add_physics(document, offer.name)
             if block == "studies":
@@ -1184,21 +1208,29 @@ class MainWindow(QMainWindow):
             physics = nodes.owner(document.data, nodes.PHYSICS, selected)
             return nodes.add_item(document, catalog, physics, block, offer)
 
-        name = offer.name if offer is not None else library or self.tr("own properties")
+        name = offer.name if offer is not None else library or parameter
+        name = name or self.tr("own properties")
         done = self._build(add, self.tr("Added to {0}: {1}").format(block, name))
         if done:
             self.tabs.setCurrentWidget(self.settings)
-            QTimer.singleShot(0, self.settings, self._go_to_missing)
+            chosen = offer.needs if offer is not None else ()
+            QTimer.singleShot(0, self.settings, lambda: self._go_to_missing(chosen))
         return done
 
-    def _go_to_missing(self) -> None:
-        """Give the keyboard to the first field of the form that must be filled in."""
+    def _go_to_missing(self, chosen: Sequence[str] = ()) -> None:
+        """Give the keyboard to the first field that must be filled in, or was chosen."""
         form = self.form
         if form is None:
             return
         for spec in form.spec.walk():
             widget = form.widget_of(spec.path)
-            if spec.required and widget is not None and not self._document.value(spec.path):
+            wanted = spec.path[len(form.spec.path) :][:1]
+            top = form.spec.find((*form.spec.path, *wanted))
+            needed = spec.required and (top is None or top.required or spec.path[-2] in chosen)
+            needed = needed or (wanted == spec.path[-1:] and spec.key in chosen)
+            if not needed or widget is None:
+                continue
+            if not self._document.value(spec.path):
                 self.settings.keep_in_sight(widget)
                 return
 
@@ -1216,6 +1248,17 @@ class MainWindow(QMainWindow):
         return self._build(
             lambda: nodes.rename(self._document, index, path, name),
             self.tr("Renamed {0} to {1}").format(path[-1], name),
+        )
+
+    def move_selected(self, offset: int) -> bool:
+        """Move the selected condition, source or step up or down among the others."""
+        path = self._selected or ()
+        if not nodes.can_move(self._document.data, path, offset):
+            return False
+        way = self.tr("down") if offset > 0 else self.tr("up")
+        return self._build(
+            lambda: nodes.move(self._document, path, offset),
+            self.tr("Moved {0} of {1} {2}").format(path[2], path[1], way),
         )
 
     def remove_selected(self) -> bool:
@@ -1249,6 +1292,10 @@ class MainWindow(QMainWindow):
             self, operation.capitalize(), self.tr("Name of the region:"), text=default
         )
         return name.strip() or None if ok else None
+
+    def ask_parameter(self) -> str | None:
+        """Ask for a new parameter (a dialog; tests replace it)."""
+        return ask_parameter(self)
 
     def ask_new_name(self, old: str) -> str | None:
         """Ask another name (a dialog; tests replace it)."""
@@ -2032,6 +2079,12 @@ class MainWindow(QMainWindow):
         self.study_panel.set_busy(False)
         self.run_action.setEnabled(True)
         self.abort_action.setEnabled(False)
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        """Write the problems of the tree in the colours of a new palette (light or dark)."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and getattr(self, "problems_dock", None):
+            self._apply_marks()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt's name)
         """Ask to save a changed model before closing (and stop a run going on)."""

@@ -7,6 +7,7 @@ their own.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,7 @@ from omphys.infrastructure.fenicsx.coupled import (
     ROW_RETRIES,
     CouplingStatistics,
     _Block,
+    _data_scales,
     _row_scales,
 )
 
@@ -48,14 +50,22 @@ class _FakeBlock(_Block):
     """A two-row block whose norms are given."""
 
     def __init__(
-        self, zero: Sequence[float], start: Sequence[float], states: Sequence[Any]
+        self,
+        zero: Sequence[float],
+        start: Sequence[float],
+        states: Sequence[Any],
+        data: Sequence[float] = (),
     ) -> None:
         self.members = [SimpleNamespace(label="electric"), SimpleNamespace(label="heat")]  # type: ignore[misc]
         self.zero = list(zero)
         self.now = list(start)
+        self.data = list(data)
         self.newton = _Newton(self, states)  # type: ignore[assignment]
 
-    def row_norms(self, at_zero: bool = False) -> list[float]:
+    def row_norms(self, at_zero: bool = False, linearised: bool = False) -> list[float]:
+        if linearised:
+            assert self.data, "not needed"
+            return list(self.data)
         return list(self.zero if at_zero else self.now)
 
 
@@ -124,3 +134,34 @@ def test_rows_never_converging_name_the_rows() -> None:
     with pytest.raises(SimulationError, match="electric 1e-06, heat 1e-12"):
         block.solve(rtol=1e-8, atol=1e-10, statistics=CouplingStatistics())
     assert block.newton.calls == [True] + [False] * ROW_RETRIES
+
+
+NAN = float("nan")
+
+
+def test_data_scales_raise_only_the_rows_without_a_zero_field_residual() -> None:
+    assert _data_scales([2.0, 1e-9, 1.0], [2.0, NAN, 0.0], lambda: [9.0, 5.0, 0.5]) == [2, 5, 1]
+    assert _data_scales([1e-9], [math.inf], lambda: [NAN]) == [1e-9]
+    assert _data_scales([2.0], [2.0], lambda: pytest.fail("not needed")) == [2.0]
+
+
+def test_a_row_at_rest_is_measured_against_its_data() -> None:
+    """The start of the step is its solution, at round-off: no solve can lower that residual."""
+    block = _FakeBlock([NAN, 1.0], [1e-9, 1.0], states=[[1e-9, 1e-12]], data=[1e6, 7.0])
+    statistics = CouplingStatistics()
+    block.solve(rtol=1e-8, atol=1e-10, statistics=statistics)
+    assert block.newton.calls == [True]
+    assert statistics.residuals["electric"] == pytest.approx(1e-15)
+    assert statistics.residuals["heat"] == pytest.approx(1e-12)
+
+
+def test_a_row_that_does_not_meet_its_data_is_still_an_error() -> None:
+    block = _FakeBlock([NAN, 1.0], [1e-3, 1.0], states=[[1e-3, 1e-12], None], data=[1e3, 7.0])
+    with pytest.raises(SimulationError, match="electric 1e-06, heat 1e-12"):
+        block.solve(rtol=1e-8, atol=1e-10, statistics=CouplingStatistics())
+
+
+def test_the_data_are_not_asked_for_when_the_start_is_enough() -> None:
+    block = _FakeBlock([NAN, 1.0], [100.0, 1.0], states=[[1e-7, 1e-12]])
+    block.solve(rtol=1e-8, atol=1e-10, statistics=CouplingStatistics())
+    assert block.newton.calls == [True]

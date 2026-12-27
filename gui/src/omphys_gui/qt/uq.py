@@ -131,6 +131,7 @@ class StudyEditor(QWidget):
 
         self.table = QTableWidget(0, 2 + len(_COLUMNS), self)
         self.table.setAccessibleName(self.tr("Uncertain parameters"))
+        self.table.setTabKeyNavigation(False)  # Tab leaves it; the arrows go through the cells
         self.table.setHorizontalHeaderLabels(
             [self.tr("Parameter"), self.tr("Distribution"), "min", "max", "mean", "std"]
         )
@@ -345,6 +346,10 @@ class StudyEditor(QWidget):
 _DROP = {False: "stop", True: "drop"}
 
 
+HATCHES = (None, "//", "..", "xx", "\\\\", "++", "oo", "--")
+"""The fill of each series, beside its colour."""
+
+
 class BarsPanel(PlotPanel):
     """Bars for each parameter with their confidence intervals, or the indices as a table."""
 
@@ -375,13 +380,22 @@ class BarsPanel(PlotPanel):
         axes, colours, ink, soft, paper = self._clean_axes()
         names = bars.parameters[:MOST_GROUPS]
         height = 0.8 / len(bars.series)
-        for place, ((label, values, halves), colour) in enumerate(
-            zip(bars.series, colours, strict=False)
+        for place, ((label, values, halves), colour, hatch) in enumerate(
+            zip(bars.series, colours, HATCHES, strict=False)
         ):
             where = [
                 row + (place - (len(bars.series) - 1) / 2) * height for row in range(len(names))
             ]
-            axes.barh(where, values[: len(names)], height * 0.92, color=colour, label=label)
+            axes.barh(
+                where,
+                values[: len(names)],
+                height * 0.92,
+                color=colour,
+                label=label,
+                hatch=hatch,
+                edgecolor=paper,
+                linewidth=0.0,
+            )
             widths = [0.0 if math.isnan(h) else h for h in halves[: len(names)]]
             if any(widths):
                 axes.errorbar(
@@ -397,12 +411,12 @@ class BarsPanel(PlotPanel):
         axes.invert_yaxis()  # the most important on top
         axes.grid(visible=False, axis="y")
         axes.axvline(0.0, color=soft, linewidth=0.8)
-        axes.set_title(bars.title, color=ink, fontsize=10)
-        axes.set_xlabel(bars.axis, color=soft)
+        axes.set_title(bars.title, color=ink, fontsize=self.letters())
+        axes.set_xlabel(bars.axis, color=soft, fontsize=self.letters())
         self._canvas.figure.legend(
             loc="outside lower center",
             ncols=len(bars.series),
-            fontsize="small",
+            fontsize=self.letters(8.5),
             labelcolor=ink,
             facecolor=paper,
             frameon=False,
@@ -573,8 +587,10 @@ class StudyPanel(QWidget):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         scroll.setWidget(self.editor)
         self.pages = QTabWidget(self)
+        self.pages.setAccessibleName(self.tr("Study, samples and indices"))
         self.pages.addTab(scroll, self.tr("Stud&y"))
         self.pages.addTab(self.samples, self.tr("Sa&mples"))
         self.pages.addTab(self.indices, self.tr("In&dices"))
