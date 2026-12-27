@@ -477,6 +477,11 @@ class FenicsxSolverBackend:
                     if coupled and exchanging and shared is not None:  # the validation too
                         raise SimulationError(str(shared.group_refusal(labels)))
                     if coupled:
+                        for label in labels:
+                            if refusal := model.coupled_fields_refusal(
+                                label, step, cluster, plan.strategy
+                            ):
+                                raise SimulationError(refusal)
                         _refuse_mixed(model, labels, "coupled to other physics")
                         with single_threaded():
                             result = solve_cluster(
@@ -503,7 +508,8 @@ class FenicsxSolverBackend:
                                 if result.stepping is not None:  # counted per physics
                                     stepping.add(result.stepping)
                                 stem = f"{where}_{member.setup.label}"
-                                subdomains.solved(member.setup, member.dofs)
+                                further = sum(f.dofs for f in member.further)
+                                subdomains.solved(member.setup, member.dofs + further)
                                 derived = write_derived_fields(
                                     model,
                                     subdomains.mesh_of(str(member.setup.label)),
@@ -534,6 +540,20 @@ class FenicsxSolverBackend:
                                         derived,
                                         member.departures,
                                     )
+                                )
+                                solved.extend(
+                                    (
+                                        member.setup,
+                                        f.output,
+                                        f.summary,
+                                        f.dofs,
+                                        f.statistics,
+                                        f.quantities,
+                                        f.sampler,
+                                        f.derived,
+                                        f.departures,
+                                    )
+                                    for f in member.further
                                 )
                         couplings.append(
                             {"study": str(study.name), "step": number, **result.report}
@@ -996,6 +1016,7 @@ class FenicsxSolverBackend:
             refuse_constraints(model, [str(setup.label)], "a field broken on contact interfaces")
             if refusal := model.broken_reads_refusal(setup.label):  # the validation too
                 raise SimulationError(refusal)
+            refuse_several_fields(setup, "with contact interfaces")
             _refuse_mixed(model, [str(setup.label)], "with contact interfaces")
             skipped = [
                 str(item.name)
@@ -2534,7 +2555,6 @@ def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None
     """
     for label in labels:
         setup = model.physics_setup(label)
-        refuse_several_fields(setup, where)
         if refusal := setup.mixed_refusal(where):
             raise SimulationError(refusal)
         mixed = getattr(load_formulation(str(setup.interface.name)), "mixed", None)

@@ -15,7 +15,7 @@ import pytest
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.domain.study import SEVERAL_FIELDS_SCHEMES
-from omphys.infrastructure.fenicsx.fields import _check, refuse_several_fields
+from omphys.infrastructure.fenicsx.fields import check_fields, refuse_several_fields
 from omphys.infrastructure.fenicsx.fields_transient import SCHEMES
 from omphys.interfaces.api import validate
 from omphys_flow.domain.laminar_flow import pressure_point_refusal
@@ -112,7 +112,7 @@ def _changed(folder: Path, **attributes: Any) -> SimulationModel:
 
 def _refused_by_the_run(model: SimulationModel, step: Any) -> str:
     with pytest.raises(SimulationError) as error:
-        _check(model, model.physics_setup("flow"), step)
+        check_fields(model, model.physics_setup("flow"), step)
     return str(error.value)
 
 
@@ -271,7 +271,7 @@ def test_what_a_flow_takes_is_not_refused(steps: tuple[str, ...], tmp_path: Path
     report = _validate(tmp_path, *steps)
     assert report.ok, report.problems
     flow = report.model.physics_setup("flow")
-    assert _check(report.model, flow, report.model.studies[0].steps[0])
+    assert check_fields(report.model, flow, report.model.studies[0].steps[0])
 
 
 def test_a_fieldsplit_flow_is_told_one_thing(tmp_path: Path) -> None:
