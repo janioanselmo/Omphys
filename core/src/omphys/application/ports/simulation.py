@@ -64,6 +64,9 @@ class MeshedGeometry:
         Quality of the cells (RF-04): SICN and gamma, overall, per region and
         the worst cells; see :data:`MESH_QUALITY_WARNING`. Empty when not
         measured (1D meshes).
+    shape : Any, optional
+        Engine-specific link to the curved sides of the geometry, for the nodes that
+        ``mesh.adaptive`` adds (ADR 0062); ``None`` without them.
     """
 
     handle: Any
@@ -75,6 +78,7 @@ class MeshedGeometry:
     interface_tags: Mapping[str, int] = field(default_factory=dict)
     base_dir: Path | None = None
     quality: Mapping[str, Any] = field(default_factory=dict)
+    shape: Any = None
 
 
 MESH_QUALITY_WARNING = 0.1

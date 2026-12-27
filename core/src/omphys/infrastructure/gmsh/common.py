@@ -28,6 +28,7 @@ from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.curved import curved_sides, raise_order
+from omphys.infrastructure.gmsh.following import curved_shape
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
 from omphys.infrastructure.gmsh.refinement import apply_refinements
@@ -144,7 +145,12 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
             lambda: safe_mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale),
         )
         meshed = to_dolfinx(gmsh, comm, plan.dimension, region_tags, boundary_tags, report)
-        return replace(meshed, quality=quality or {})
+        shape = (
+            curved_shape(gmsh, comm, plan, meshed.handle.mesh)
+            if model.mesh.adaptive is not None  # ADR 0062
+            else None
+        )
+        return replace(meshed, quality=quality or {}, shape=shape)
     finally:
         gmsh.finalize()
 

@@ -166,7 +166,7 @@ degree, region by region (Zienkiewicz and Zhu 1987):
 
 ## Consequences
 
-- A curved boundary stays the polygon of the first mesh: refinement adds nodes on its
+- (Changed by the note of 2026-12-27.) A curved boundary stays the polygon of the first mesh: refinement adds nodes on its
   straight sides. The estimate does not see that error. Give such a boundary a small
   enough `max_size` or `refinements`. A run on a geometry with curved sides has a note that
   says so, from the curvature Gmsh gives. An STL surface or a mesh file has only flat
@@ -248,6 +248,70 @@ displacement goes with `r^0.544`; `smooth` has rollers, shear tractions and a bo
 The 3D runs have three or four meshes, too few for a rate to be final. Cells of one shape
 along an edge limit the rate to the exponent of its singularity, hence 0.54 for P2. The estimate may now
 be above the true error, by up to 13 % at a Poisson's ratio of 0.3 and 25 % at 0.45, as well as below it.
+
+## Note (2026-12-27): curved sides
+
+Ticket `ADAPTIVE_MESH_EXTRAS`. The polygon of the first mesh was the largest error left: on a
+ring, P2 stopped at 8 % of the solution however many cells were added, with an estimate 30
+times smaller than the error.
+
+**Decision.** A node that a refinement puts in the middle of the chord of a curved side is moved
+to the closest point of that side. When the first mesh is made, each facet gets the curve (2D)
+or surface (3D) of the Gmsh geometry it lies on, between regions too, and its children inherit
+it. A node on the facets of two surfaces is on the edge they share, so the rim of a cylinder
+stays round and its end flat. Gmsh keeps one geometry per process and closes it after meshing,
+so process 0 builds the geometry again for the run; if it is not the same (the file changed),
+the run stops. The rest is as before: same marking, same estimator, same keys.
+
+- **No folded cells.** A move is not made if it would turn a cell inside out, take its SICN
+  below 0.1 while lowering it, or be longer than half of the cell's longest edge. The node stays
+  on the chord and is tried again after the next refinement. It happens where a tetrahedron has
+  its four corners on the same surface, or in a wall thinner than the sagitta of its cells.
+  Interior nodes never move.
+- **Sizes.** Regions with curved sides change size, so the check that names were kept compares
+  the mesh before and after each split, before the nodes move.
+- **What is reported.** `engine.adaptive.curved_sides` has `nodes_moved`, `nodes_left` and
+  `largest_gap_m`, the largest distance found between the last mesh and the curved sides.
+  `geometry.interfaces` still gives the facets and areas of the first mesh.
+- **What is not followed.** STL surfaces and mesh files, whose facets say nothing about the
+  shape they stand for. Geometries with flat sides only give the same numbers as before, to the
+  last digit.
+
+**Measured** by `run_study.py` (`curved_cases.py`): heat conduction between two circles (`ring`),
+the same with two materials that meet on a circle (`layers`), between cylinders with flat ends
+(`pipe`) and between spheres (`shell`). "Chords" leaves the nodes where the split puts them.
+
+| Case | Best rate, p/d | Rate, adaptive | Rate, uniform | Rate, chords | Efficiency | Efficiency on the last mesh, chords |
+| --- | --- | --- | --- | --- | --- | --- |
+| ring, P1 | 0.50 | 0.52 | 0.51 | 0.16 | 0.84 to 1.01 | 0.36 |
+| ring, P2 | 1.00 | 1.11 | 0.77 | 0.01 | 0.47 to 0.79 | 0.03 |
+| layers, P1 | 0.50 | 0.51 | 0.52 | 0.11 | 0.75 to 1.00 | 0.29 |
+| layers, P2 | 1.00 | 1.06 | 0.79 | 0.01 | 0.61 to 0.72 | 0.03 |
+| pipe, 3D, P1 | 0.33 | 0.37 | 0.38 | 0.18 | 0.77 to 0.87 | 0.60 |
+| pipe, 3D, P2 | 0.67 | 0.68 | not measured | 0.09 | 0.59 to 0.67 | 0.32 |
+| shell, 3D, P1 | 0.33 | 0.35 | 0.34 | 0.15 | 0.75 to 0.86 | 0.47 |
+| shell, 3D, P2 | 0.67 | 0.60 | not measured | 0.08 | 0.52 to 0.62 | 0.25 |
+
+The 3D runs have three or four meshes, too few for a rate to be final. In `shell`, P1, 12 nodes
+of 731 stayed on the chord. The cells next to a coarse arc are flattened: the smallest SICN fell
+to 0.10 (`shell`) and 0.14 (`ring`), against 0.60 on flat sides.
+
+**The estimate still does not see the sliver** between a straight cell and the curve. Its share
+of the error falls with `h^1.5`: faster than P1, slower than P2. Uniform P2 meshes therefore lose
+half an order (0.77 instead of 1), and the P2 efficiency is lower than on flat sides, down to 0.47.
+
+**Alternatives left out.**
+
+- **Meshing again with Gmsh from a map of sizes.** It follows the curves, coarsens too and keeps
+  better cells. But each round would mesh and partition everything on one process, mesh files
+  would need the present path anyway, and models with flat sides would change their results.
+- **Curved (second-order) cells.** They would remove the sliver, and P2 would keep its order.
+  dolfinx 0.11 does not refine them.
+- **Exact moves by a formula per primitive.** No second geometry to build, but nothing for CAD.
+- **Moving the interior nodes as well** (smoothing). It would leave fewer nodes behind and better
+  cells. It can come later without changing the model file.
+- **Adding the sliver to the estimate.** It needs the flux of each physics on the boundary, which
+  the weak form does not give.
 
 ## References
 
