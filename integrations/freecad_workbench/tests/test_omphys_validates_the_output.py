@@ -188,6 +188,23 @@ def test_every_solid_option_is_valid(fc: Any, tmp_path: Path, model: str, stress
     assert report.ok, report.problems
 
 
+def test_mechanical_amplitudes_are_valid(fc: Any, tmp_path: Path) -> None:
+    box = fc.Part()
+    loads = _mechanical(fc, box)
+    for load in loads[1:4]:  # displacement, force, pressure
+        load.EnableAmplitude, load.AmplitudeValues = True, ["0, 0", "5, 1"]
+    solver = fc.solver(
+        AnalysisType="Transient",
+        EndTime=fc.Quantity(10.0, "s"),
+        TimeStep=fc.Quantity(1.0, "s"),
+    )
+    members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *loads]
+    translation = translate(members, solver, name="block")
+    assert dump_yaml(translation.model, "test").count("table:") == 4  # y, z, traction, pressure
+    report = _validate(tmp_path, translation)
+    assert report.ok, report.problems
+
+
 def test_an_electric_model_with_a_current_density_is_valid(fc: Any, tmp_path: Path) -> None:
     box = fc.Part()
     feed = fc.current_density("ConstraintCurrentDensity", [(box, ("Face1",))], 1.0e6)
