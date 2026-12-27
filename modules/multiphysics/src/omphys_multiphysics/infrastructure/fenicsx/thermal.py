@@ -28,7 +28,13 @@ formulation documents it), integrated with the measure the solid publishes under
 alpha is zero outside the coupling's regions; in each region it is the
 material's constant, or its table in the temperature (a secant coefficient
 about :math:`T_{ref}`), linearly interpolated and held constant outside the
-table. dolfinx and ufl are imported inside the methods.
+table.
+
+The integrand is evaluated cell by cell, so either field may jump on an interface (ADR
+0020): each side of a ``thermal_contact`` strains with its own temperature. A solid whose
+displacement jumps is asked for once per group of regions, with that group's measure and
+test function, and once as a whole, whose eigenstrain its stresses subtract. dolfinx and
+ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -53,6 +59,9 @@ PLANE_STRESS = "solid_mechanics_plane_stress"
 
 class ThermalExpansionFenicsx:
     """FEniCSx terms of ``thermal_expansion``, published in ``omphys.fenicsx.couplings``."""
+
+    supports_contact = True
+    """The temperature and the displacement may jump on interfaces (module docstring)."""
 
     @staticmethod
     def expansion_coefficient(

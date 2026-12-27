@@ -665,6 +665,20 @@ physics:
   3.3 (P2); distance to perfect contact proportional to `1/k`; two bars lose 1e-10 of the
   displacement at `k = 1e6 E/h` (MUMPS). **Left:** transient steps, the iterative solver
   (near-null space over the groups), couplings (thermal expansion), the monolithic group.
+- **PR 8, fifth part: thermal expansion across the elastic interface (2026-12-27).** A vector
+  field that jumps is now a member of the coupled path too (`BrokenMember`), in stationary
+  steps: one block per group, the coupling asked once per group for its terms and once for the
+  whole field, whose eigenstrain the stresses subtract. It reads other physics, solved in the
+  same step or before, through a coupling whose role declares
+  `CouplingRole.takes_broken_vector` (false by default, so a coupling that says nothing is
+  refused as before); no physics reads it yet. `thermal_expansion` declares it and
+  `supports_contact`, so it also takes a temperature broken by `thermal_contact`, alone or on the
+  same interface, each side with its own value. The check of the supports counts the springs, as
+  for the solid alone. **Measured** (`test_thermal_expansion_joint.py`, serial and
+  `mpirun -n 2`): two bars between fixed supports, force, jump and
+  stresses exact, also with a temperature that jumps by 13 K at the joint, in one step or two;
+  MMS with both jumps, L2 rates 2.03 (P1) and 3.06 (P2). **Left:** transient steps, the iterative solver, a physics that
+  reads the displacement.
 
 ## Verification plan
 

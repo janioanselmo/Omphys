@@ -20,7 +20,8 @@ core. Monolithic strategy: item 3 (done). `thermal_expansion` (2026-12-09), role
 `heat` (`temperature`) and `solid` (`displacement`, reads
 `thermal_expansion_coefficient`), parameter `reference_temperature`: the thermal
 strain α(T − T_ref)**I** in the solid, through the solid's eigenstrain extension
-point (no import of `omphys-solid`).
+point (no import of `omphys-solid`). Either field may jump on an interface (`thermal_contact`,
+`elastic_interface`, ADR 0020): each side expands with its own temperature.
 
 | Coupling | From → to | Status |
 | --- | --- | --- |

@@ -70,6 +70,9 @@ class CouplingRole:
         physics of one model name their fields differently (ADR 0035).
     optional : bool, optional
         Whether a model may leave the role out.
+    takes_broken_vector : bool, optional
+        Whether the terms take a physics of this role whose vector field jumps on an
+        interface (a displacement across an elastic interface, ADR 0020).
 
     Raises
     ------
@@ -87,6 +90,7 @@ class CouplingRole:
     physics_types: tuple[Identifier, ...] = ()
     several: bool = False
     optional: bool = False
+    takes_broken_vector: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

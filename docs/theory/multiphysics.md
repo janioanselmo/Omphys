@@ -379,6 +379,11 @@ Measured serial and with `mpirun -n 2` (same numbers),
 | Transient heat (T uniform, rising linearly), quasi-static plane-stress solid | u = αΔT(t) **x** to 1e-9 at every instant (t = 0 to 2 s, Δt = 0.5 s) |
 | Coupled MMS (plane strain, T and **u** manufactured, sources as expressions) | P1 rate 1.96, P2 rate 3.09 (pointwise, 16 points off the nodes); both strategies identical |
 
+**Joints.** The terms are integrated cell by cell, so the temperature may jump on an interface
+(`thermal_contact`) and so may the displacement (`elastic_interface`, stationary steps), each side
+with its own thermal strain; see
+[elastic interfaces](solid-mechanics.md#elastic-interfaces).
+
 **With inertia.** A solid with `dynamics: dynamic` is a generalized-α member of
 the coupled loop (ADR 0028): its rows are M a_{n+1−α_m} + C v_{n+1−α_f} +
 (1 − α_f) R(u_{n+1}, t_{n+1}) + α_f R(u_n, t_n), R the stationary residual with

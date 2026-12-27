@@ -1089,17 +1089,30 @@ class SimulationModel:
         """Say why the solver does not take a vector field that jumps on an interface (ADR 0020).
 
         Empty for a scalar field, or one without a contact condition. The solver takes such a
-        field alone, in a stationary step, with the direct solver. The validation and the
-        solver both use it.
+        field in a stationary step, with the direct solver. It may read other physics, solved
+        before it in the step or in an earlier one, through a coupling whose role says it takes
+        such a field (:attr:`~omphys.domain.coupling.CouplingRole.takes_broken_vector`); no
+        other physics reads it yet. The validation and the solver both use it.
         """
-        vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
-        if not vector or not any(kind.breaks_field for kind in _condition_kinds(setup)):
+        if not _breaks_vector(setup):
             return ()
         label = setup.label
-        coupled = any(label in c.physics for c in self.couplings) or any(
-            need.physics == label or label in self.solvers_of(need.field)
-            for need in self.field_needs()
-        )
+        needs = self.field_needs()
+        refusing = [
+            str(c.label)
+            for c in self.couplings
+            if any(s.physics == label and not s.role.takes_broken_vector for s in c.slots)
+        ]
+        reads = [
+            f"{need.field} through {need.via}"
+            for need in needs
+            if need.physics == label and need.path[:1] != ("couplings",)
+        ]
+        readers = [
+            f"{need.physics} through {need.via}"
+            for need in needs
+            if need.physics != label and label in self.solvers_of(need.field)
+        ]
         exchanged = self.co_simulation is not None and label in self.co_simulation.physics
         reasons = (
             (not isinstance(step, Stationary), "is solved in stationary steps only"),
@@ -1108,7 +1121,19 @@ class SimulationModel:
                 f"is not solved with linear_solver: {step.solver.linear_solver.value} yet; "
                 "use direct",
             ),
-            (coupled, "is not coupled to other physics yet, nor read by them"),
+            (
+                bool(refusing),
+                f"is not taken by these couplings yet: {', '.join(refusing)}",
+            ),
+            (
+                bool(reads),
+                "reads other physics only through couplings yet, not "
+                f"{'; '.join(dict.fromkeys(reads))}",
+            ),
+            (
+                bool(readers),
+                f"is not read by other physics yet ({'; '.join(dict.fromkeys(readers))})",
+            ),
             (exchanged, "is not co-simulated yet"),
             (bool(self.state_variables_of(label)), "does not take state variables yet"),
         )
@@ -2716,6 +2741,13 @@ def _property_path(label: Identifier | None, name: Identifier | str) -> ProblemP
     property); the line then falls back to the assignment.
     """
     return ("materials", str(label), "properties", str(name)) if label else ()
+
+
+def _breaks_vector(setup: PhysicsSetup) -> bool:
+    """Whether a physics solves a vector field that a condition breaks on an interface."""
+    return any(v.rank is FieldRank.VECTOR for v in setup.interface.variables) and any(
+        kind.breaks_field for kind in _condition_kinds(setup)
+    )
 
 
 def _condition_kinds(

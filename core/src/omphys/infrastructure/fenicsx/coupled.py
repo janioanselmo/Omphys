@@ -199,7 +199,7 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     eliminate_states,
     stand_in,
 )
-from omphys.infrastructure.fenicsx.supports import supports_of_one
+from omphys.infrastructure.fenicsx.supports import RigidMotions, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
 from omphys.infrastructure.fenicsx.user_state import (
@@ -516,6 +516,21 @@ class _Member:
         self.affine = keep_affine(self.newton)
         self._diff = None
         self._size = None
+
+    def supports(self, motions: RigidMotions | None) -> str | None:
+        """Check that the supports stop some motions (:func:`~.supports.require_supports`).
+
+        What the couplings write into the member counts where it depends on its own field.
+        """
+        import ufl
+
+        assert self.forms is not None
+        terms = [
+            ufl.derivative(term, self.u)
+            for term in self.couplings
+            if self.terms is None and self.u in term.coefficients()
+        ]
+        return supports_of_one(self.context, motions, self.forms, self.periodic, terms)
 
     def start(self, previous: Any, previous_velocity: Any = None) -> None:
         """Fill the unknown with the start of the step (see ``backend._set_start``).
@@ -2386,23 +2401,14 @@ def _march_adaptive(
 def _require_supports(member: _Member) -> None:
     """Raise if a rigid motion of a member solved without inertia is free (:mod:`.supports`).
 
-    What the couplings write into the member counts where it depends on the member's own
-    field; a coupling that holds it only through another field would not be seen.
+    See :meth:`_Member.supports`; a coupling that holds the member only through another
+    field would not be seen.
     """
-    import ufl
-
     hook = getattr(member.formulation, "rigid_motions", None)
     if hook is None or not member.quasi_static:
         return
-    assert member.forms is not None
-    terms = [
-        ufl.derivative(term, member.u)
-        for term in member.couplings
-        if member.terms is None and member.u in term.coefficients()
-    ]
     try:
-        motions = hook(member.context, member.setup)
-        warning = supports_of_one(member.context, motions, member.forms, member.periodic, terms)
+        warning = member.supports(hook(member.context, member.setup))
     except SimulationError as error:
         raise SimulationError(f"physics {member.label}: {error}") from error
     if warning is not None:

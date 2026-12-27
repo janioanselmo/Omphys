@@ -42,6 +42,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput
 from omphys.infrastructure.fenicsx.state import state_variables_of
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
+from omphys.infrastructure.fenicsx.supports import Piece, RigidMotions, supports_of_groups
 
 
 class BrokenMember(_Member):
@@ -57,13 +58,16 @@ class BrokenMember(_Member):
         Raises
         ------
         SimulationError
-            For a formulation without ``contact``, a vector field, inertia, state
-            variables, or a contact interface that separates nothing.
+            For a formulation without ``contact``, state variables, a contact interface that
+            separates nothing, or a vector field where
+            :meth:`~omphys.domain.model.SimulationModel.broken_vector_refusals` refuses it.
         """
         import numpy as np
         import ufl
         from dolfinx import fem
 
+        for reason in self.context.model.broken_vector_refusals(self.setup, self.step):
+            raise SimulationError(reason.removeprefix(f"physics {self.label}: "))
         contact = getattr(self.formulation, "contact", None)
         if contact is None:
             msg = (
@@ -83,12 +87,6 @@ class BrokenMember(_Member):
         self._share_fields()
         parts = [self.formulation.stationary(group, self.setup) for group in groups]
         name = parts[0].field_name
-        if self.dynamic or parts[0].space.dofmap.index_map_bs != 1:
-            msg = (
-                "a vector field with a condition that breaks it on an interface is not "
-                "solved yet (ADR 0020)"
-            )
-            raise SimulationError(msg)
         self.spaces = [part.space for part in parts]
         self.solutions = [fem.Function(space, name=name) for space in self.spaces]
         self.old_solutions = [fem.Function(space) for space in self.spaces]
@@ -134,8 +132,9 @@ class BrokenMember(_Member):
             (np.arange(len(parents), dtype=np.int32), parents)
             for parents in self.broken.parent_cells
         ]
-        degree = self.spaces[0].ufl_element().embedded_superdegree
-        whole = fem.functionspace(context.mesh, ("DG", degree))
+        element = self.spaces[0].ufl_element()
+        shape = tuple(element.reference_value_shape)
+        whole = fem.functionspace(context.mesh, ("DG", element.embedded_superdegree, shape))
         self.u = fem.Function(whole, name=name)
         self.previous = fem.Function(whole)
         self.iterate = fem.Function(whole)
@@ -236,6 +235,17 @@ class BrokenMember(_Member):
         self._diff = None
         self._size = None
 
+    def supports(self, motions: RigidMotions | None) -> str | None:
+        """Check the supports of every group, the springs between them counted.
+
+        No coupling writes into a broken field a term that depends on the field itself.
+        """
+        pieces = [
+            Piece(space, bcs, cells=parents)
+            for space, bcs, (_, parents) in zip(self.spaces, self.bcs, self.cells, strict=True)
+        ]
+        return supports_of_groups(self.context, motions, pieces, self.matrix)
+
     def _restrict(self) -> None:
         """Take the groups' functions, at both time levels, from the broken fields."""
         for targets, source in (
@@ -318,7 +328,8 @@ class BrokenMember(_Member):
     @property
     def dofs(self) -> int:
         """Unknowns of every group, over the processes."""
-        return sum(space.dofmap.index_map.size_global for space in self.spaces)
+        maps = [space.dofmap for space in self.spaces]
+        return sum(m.index_map.size_global * m.index_map_bs for m in maps)
 
     def output(self, directory: Path) -> BrokenFieldOutput:
         """Files of the broken field: one per group (XDMF) or on the whole mesh (VTK)."""

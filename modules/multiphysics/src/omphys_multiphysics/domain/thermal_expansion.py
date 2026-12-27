@@ -15,6 +15,10 @@ so the stress is :math:`\mathbf{C} : (\boldsymbol{\varepsilon}(\mathbf{u}) -
 is the temperature at which the body is free of thermal strain. One-way: the
 temperature does not depend on the displacement. alpha may be tabulated in the
 temperature (a secant coefficient about ``reference_temperature``).
+
+Either field may jump on an interface (ADR 0020), the temperature across a
+``thermal_contact`` and the displacement across an ``elastic_interface``: each side then
+expands with its own temperature.
 """
 
 from __future__ import annotations
@@ -51,6 +55,7 @@ THERMAL_EXPANSION = CouplingInterface(
                 ),
             ),
             residual_unit="N/m^3",
+            takes_broken_vector=True,
         ),
     ),
     writes=(SOLID,),

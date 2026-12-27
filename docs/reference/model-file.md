@@ -408,7 +408,8 @@ transient step. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 
 - **Not yet** (refused with a message): a physics with a contact in a monolithic group
-  or in a coupling other than `joule_heating`, and with `events`.
+  or in a coupling that does not take one (`joule_heating`, `reactions` and
+  `thermal_expansion` do), and with `events`.
 
 Example: `examples/electric/busbar_joint`. Theory:
 [electric currents](../theory/electric-currents.md#contact-resistance).
@@ -450,10 +451,13 @@ not modelled.
   `E/h` (`h` the element size): two bars in series lose 1e-10 of the displacement at
   `k = 1e6 E/h`, 1e-8 at `1e8 E/h` and 1e-4 at `1e12 E/h`. Keep `k` below about `1e6 E/h`, and leave the
   condition out for perfect contact.
+- **Thermal stress.** The solid takes the coupling `thermal_expansion`, with the heat physics in
+  the same stationary step or in an earlier one (stationary or transient). With a `thermal_contact` on the same interface the
+  temperature jumps too, and each side expands with its own.
 - **Not yet** (refused by `omphys validate`): transient steps, with or without inertia,
   eigenvalue and buckling steps, `linear_solver: iterative`, hyperelastic models,
-  `formulation: mixed`, couplings (thermal expansion among them) and expressions that read other
-  physics, state variables, co-simulation, periodic constraints and `mesh.adaptive`.
+  `formulation: mixed`, other couplings, another physics that reads the displacement,
+  state variables, co-simulation, periodic constraints and `mesh.adaptive`.
   Region integrals are left out with a note, as for the other contacts.
 
 Theory: [solid mechanics](../theory/solid-mechanics.md#elastic-interfaces).
@@ -2807,6 +2811,10 @@ couplings:
 physics (`solid_mechanics`, `solid_mechanics_plane_stress`) is quasi-static: in a
 transient step of the heat physics it is solved at every instant with that
 instant's temperature.
+
+Either field may jump on an interface: the temperature across a `thermal_contact`, in any step,
+and the displacement across an `elastic_interface`, in stationary steps
+([elastic interface](#elastic-interface)). Each side expands with its own temperature.
 
 `reactions` (module `omphys-chemistry`, ADR 0064) needs `file`, the reaction file that
 `python -m omphys_chemistry ... --reactions` writes, relative to the model file. Every species of the

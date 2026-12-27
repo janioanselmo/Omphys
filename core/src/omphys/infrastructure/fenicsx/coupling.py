@@ -180,7 +180,10 @@ class FenicsxCoupling(Protocol):
     broken field on the whole mesh, with ``u('+')`` and ``u('-')`` on an interface; as a
     role that is written, ``terms`` is called once per continuity group, with that
     group's context and test function (its ``regions()`` tell which side of an interface
-    it has). Without it such a physics is refused.
+    it has), and once with the context of the whole field, whose terms are not used (what it
+    leaves in that context's ``store`` serves the derived fields). Without it such a physics
+    is refused. For a vector field the role says it in the domain too
+    (:attr:`~omphys.domain.coupling.CouplingRole.takes_broken_vector`), for the validation.
     """
 
     def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:
