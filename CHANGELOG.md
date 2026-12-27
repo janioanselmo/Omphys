@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: couplings, constraints, probes, state and global variables, events and parameters are added without YAML; the roles of a coupling are filled where only one physics fits. Conditions, sources and steps move up and down (Alt+Up, Alt+Down). Coordinates are typed with commas (#497).
+- GUI: Enter in the list of names picks all the names selected, as a rectangle on the 3D view does (#497).
 - The geometry preview (`api.preview`) lists the sides of shapes that hold each face (`GeometryPreview.faces`, `FaceSides`): every outer face, named by a boundary or not, the faces between two regions, and the aligned sides that a union merged (ADR 0066, stage 1). The schema of a shape says which primitives take each field (`x-omphys-primitives`).
 - GUI: build the geometry from shapes (ADR 0066, stage 1): add, edit, rename and remove shapes, combine them by union, difference and intersection, and name a boundary by clicking its faces. Everything is written in the model file, one step to undo each. Rename and combine reach every name in the model, the `bodies` of a physics included.
 - Geometry from shapes: a shape takes `rotate` (angle, center and, in 3D, axis), `mirror` (normal, point), `move` and `repeat` (count and step, or count and angle around an axis; a list of two makes a grid), applied in this order. The sides go with the shape: `plate.xmax` of a turned plate is the side that was at the highest x. `hole.outer` of a repeated shape is that side of every copy, and `hole[2].outer` of one. Angles carry their unit. A transformation that takes a 2d_axisymmetric section across the axis is refused at its key (ADR 0066, stage 2).
@@ -71,6 +73,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI accessibility (ADR 0036 §8), now checked by tests: Tab leaves tables and the YAML editor and follows the reading order; every field has a name and a label; the marks of the tree can be read in the dark theme; curves and bars differ by mark and fill, not by colour alone; plots follow the system's letter size (#497).
 - `omphys sweep` skipped finished points after a geometry file (CAD, STL, FreeCAD document, mesh or the HDF5 data of an `.xdmf`) or a library material had changed under the same name. Their content is now compared; `library_materials` in the manifest records the `sha256` of each file. A point whose manifest lacks a hash is solved again, and the output and the `notes` of `sweep.json` say why (#491).
 - `omphys-chemistry`: a transient model with the temperature as a field could fail as its reactions came to rest. The rates now take a temperature field below 100 K as 100 K; at 100 K or more they are the same. Write the fragment again to get it (#438).
 - GUI: a list with a single name (`boundaries: [a]`) is no longer rewritten as `a` when its field only loses the focus (#436).

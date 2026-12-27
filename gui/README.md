@@ -12,8 +12,8 @@ What it does and what it does not do yet:
 | --- | --- |
 | open and save `model.yaml`, keeping its comments and order; undo | a probe at a point typed after the run |
 | forms generated from the installed modules, with units | a signature on the Windows installer (`.exe`) |
-| live validation, problems on the tree, the form and a panel | couplings, probes and events added with a button |
-| materials, physics, conditions, sources, studies and steps added, renamed and removed without YAML | |
+| live validation, problems on the tree, the form and a panel | co-simulation, output and verification added with a button |
+| materials, physics, conditions, sources, studies, steps, couplings, probes, variables, events and parameters added without YAML | |
 | geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, shapes rotated, mirrored, moved, repeated and combined by union, difference and intersection, 3D view, picking by click, rectangle or name, naming faces and interfaces | |
 | runs in the engine (native, WSL or Docker), progress, abort | |
 | results: fields by step or mode, clip, slice, deformed shape, arrows, colour bar with the unit | |
