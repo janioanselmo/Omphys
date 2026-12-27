@@ -20,6 +20,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
 | `omphys-chemistry` | coupling | `reactions`, and a command that reads a mechanism | none of its own | as the physics it couples |
+| `omphys-cosim` | coupling | none: the type `precice` of `co_simulation`, which exchanges the data of a boundary with another program | none of its own | transient |
 | `omphys-battery` | application | none: the type `battery_cell` of `co_simulation`, which heats a region of `heat_transfer` | none of its own | transient |
 
 Common to the physics modules:
@@ -177,7 +178,7 @@ Theory: [Coupled physics and Joule heating](../theory/multiphysics.md).
 
 ## Reaction mechanisms (`omphys-chemistry`)
 
-Not on PyPI yet. The command `python -m omphys_chemistry` reads a mechanism file with
+A preview, on PyPI from the first release after 1.2.0. The command `python -m omphys_chemistry` reads a mechanism file with
 [Cantera](https://cantera.org), once and outside any run, and writes the reactions among the
 species you name into a reaction file. The coupling `reactions` reads that file, binds each species
 to a `species_transport` physics, adds the production of each one and the heat of reaction, and
@@ -197,7 +198,7 @@ Example: `examples/multiphysics/exothermic_slab`. How-to:
 
 ## Battery cells (`omphys-battery`)
 
-Not on PyPI yet. A lithium-ion cell heats a region of a `heat_transfer` model and follows its mean
+A preview, on PyPI from the first release after 1.2.0. A lithium-ion cell heats a region of a `heat_transfer` model and follows its mean
 temperature, step by step: the electrochemistry (single particle models or Doyle-Fuller-Newman, with
 published parameter sets) is solved by [PyBaMM](https://pybamm.org), an optional extra, and the
 conduction and the cooling by Omphys, in the real geometry. The run gives the voltage, the state of
@@ -208,3 +209,14 @@ Example: `examples/multiphysics/battery_discharge`. How-to:
 [Heat a model with a battery cell](../how-to/heat-a-model-with-a-battery-cell.md). Every key:
 [Battery cell](../reference/model-file.md#battery-cell). Reasons and limits:
 [ADR 0065](../adr/0065-battery-cells-with-pybamm.md).
+
+## Co-simulation (`omphys-cosim`)
+
+A preview, on PyPI from the first release after 1.2.0. A transient step is solved together with another
+program, a second Omphys or any solver with an adapter for [preCICE](https://precice.org): the two
+exchange values and flows (temperature and heat flow, displacement and force) on a shared boundary.
+preCICE is optional and comes from conda-forge; `omphys validate` works without it.
+
+Examples: `examples/cosim/two_slabs` and `examples/cosim/stirred_tank`. How-to:
+[Co-simulate with another program](../how-to/co-simulate-with-precice.md). Reasons and limits:
+[ADR 0053](../adr/0053-co-simulation-with-precice.md).

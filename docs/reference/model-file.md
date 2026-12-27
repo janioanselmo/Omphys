@@ -400,8 +400,11 @@ equals `eps_0 eps_l (V_first - V_second) / d`, and the potential jumps.
 
 `charge` through the interface is reported for each side, and `layer_energy` is the energy
 stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` does not
-include. Rules and output as for the contacts above; stationary steps only, and not yet with
-a `floating_potential` or a `terminal`. Theory:
+include. Rules and output as for the contacts above; in a transient step the layer is solved
+at each instant with the `thickness` and `relative_permittivity` of that instant. It goes with
+`floating_potential` (stationary steps, as without a layer) and with `terminal`: the capacitance
+matrix is computed once per step, so a layer that varies in time is refused with it in a
+transient step. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 
 - **Not yet** (refused with a message): a physics with a contact in a monolithic group
@@ -3007,9 +3010,9 @@ physics:
 
 The type `battery_cell` of `co_simulation` heats regions of a `heat_transfer` physics with
 lithium-ion cells whose electrochemistry is solved with the temperature of those regions
-(ADR 0065). It comes from the package `omphys-battery`, not on PyPI yet, and `omphys run` needs
+(ADR 0065). It comes from the package `omphys-battery`, and `omphys run` needs
 [PyBaMM](https://pybamm.org), which its extra installs:
-`pip install -e core -e modules/heat -e "modules/battery[pybamm]"` in a checkout. `omphys validate` works without it.
+`pip install "omphys-battery[pybamm]"`. `omphys validate` works without it.
 How-to: [Heat a model with a battery cell](../how-to/heat-a-model-with-a-battery-cell.md); theory:
 [Battery cells](../theory/battery-cells.md).
 

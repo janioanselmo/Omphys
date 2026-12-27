@@ -19,6 +19,11 @@ It does not implement any physics. Install a module to get one:
 | [`omphys-species`](https://pypi.org/project/omphys-species/) | Transport of a diluted species |
 | [`omphys-multiphysics`](https://pypi.org/project/omphys-multiphysics/) | Couplings (Joule heating) |
 | [`omphys-bio`](https://pypi.org/project/omphys-bio/) | Biomedical: Pennes bioheat, Arrhenius thermal damage (from 1.0.0) |
+| [`omphys-pde`](https://pypi.org/project/omphys-pde/) | Your own equation, in coefficient form |
+| [`omphys-flow`](https://pypi.org/project/omphys-flow/) | Laminar flow, a preview (from 1.1.0) |
+| [`omphys-battery`](https://pypi.org/project/omphys-battery/) | Lithium-ion cells that heat a thermal model, a preview (from the first release after 1.2.0) |
+| [`omphys-chemistry`](https://pypi.org/project/omphys-chemistry/) | Reactions of a published mechanism, a preview (from the first release after 1.2.0) |
+| [`omphys-cosim`](https://pypi.org/project/omphys-cosim/) | Co-simulation with other programs, a preview (from the first release after 1.2.0) |
 
 ## Install
 

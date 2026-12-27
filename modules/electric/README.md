@@ -43,7 +43,7 @@ goes to Newton's residual), source `space_charge_density` (C/m³), conditions
 an unknown constant potential with a given `charge`, 0 C by default; solved by
 superposition with one LU factorisation, stationary steps, linear permittivity), and
 `thin_dielectric_layer` on interfaces (`thickness`, `relative_permittivity`: the potential
-jumps, D_n = ε₀ε_l (V₁ − V₂)/d; its energy is `layer_energy`; stationary steps).
+jumps, D_n = ε₀ε_l (V₁ − V₂)/d; its energy is `layer_energy`).
 Outputs: the consistent `charge` on every boundary (C, C/m, C/m²), derived fields
 `electric_field`, `electric_field_norm`, `electric_displacement`,
 `electric_energy_density`, region quantity `electric_energy` (½∫E·D), and the

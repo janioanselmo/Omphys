@@ -47,6 +47,11 @@ PACKAGES: tuple[str, ...] = (
     "modules/bio",
     # Laminar flow (ADR 0033), a preview: "Development Status :: 3 - Alpha".
     "modules/flow",
+    # Previews too. Their partners are optional, never in the image or the installers: PyBaMM and
+    # Cantera (extras, ADRs 0065 and 0064), preCICE (from conda-forge, ADR 0053).
+    "modules/battery",
+    "modules/chemistry",
+    "modules/cosim",
     # The engine runner of the FreeCAD add-on and the GUI (ADR 0036, section 5): standard
     # library only, it depends on no other package.
     "runner",

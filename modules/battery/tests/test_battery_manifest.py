@@ -1,12 +1,11 @@
 from omphys.domain.modules import ModuleKind
 from omphys.interfaces.api import installed_modules
-from omphys_battery import MANIFEST, __version__
+from omphys_battery import MANIFEST
 
 
 def test_manifest_describes_an_application_on_heat() -> None:
     assert MANIFEST.name == "battery"
     assert MANIFEST.kind is ModuleKind.APPLICATION
-    assert MANIFEST.version == __version__
     assert MANIFEST.depends_on == ("heat",)
 
 

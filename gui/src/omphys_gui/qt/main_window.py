@@ -68,6 +68,7 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.names import names_it
 from omphys_gui.model.nodes import Offer
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
@@ -1245,10 +1246,21 @@ class MainWindow(QMainWindow):
         name = self.ask_new_name(str(path[-1]))
         if not name:
             return False
-        return self._build(
+        done = self._build(
             lambda: nodes.rename(self._document, index, path, name),
             self.tr("Renamed {0} to {1}").format(path[-1], name),
         )
+        study, old = self.study_panel.study, str(path[-1])
+        if (
+            done
+            and name != old
+            and study is not None
+            and names_it(study, self._document, str(path[0]), old)
+        ):  # a file of its own, that Undo does not reach
+            self.log.write(
+                self.tr("The study {0} still names {1}: change it there").format(study.title, old)
+            )
+        return done
 
     def move_selected(self, offset: int) -> bool:
         """Move the selected condition, source or step up or down among the others."""
