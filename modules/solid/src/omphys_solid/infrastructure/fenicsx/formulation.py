@@ -260,6 +260,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
+from omphys.domain.property_needs import models_of, names_read
 from omphys.domain.shared import Identifier, InvariantViolationError, UnknownEntityError
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
@@ -1576,7 +1577,8 @@ def _check_axes(
 def _check_adaptive_mesh(context: FenicsxContext) -> None:
     """Refuse ``mesh.adaptive`` where Poisson's ratio is above what was verified (ADR 0062).
 
-    Towards 0.5 the estimate falls below the true error: half of it at 0.49 with P2.
+    Towards 0.5 the estimate falls below the true error: half of it at 0.49 with P2. The
+    validation has checked every value of the tables, so any one of them will do here.
     """
     import numpy as np
     from dolfinx import fem
@@ -1584,13 +1586,16 @@ def _check_adaptive_mesh(context: FenicsxContext) -> None:
 
     if context.model.mesh.adaptive is None:
         return
+    tables = {
+        name: fem.Constant(context.mesh, 0.0)
+        for _, _, given in models_of(context.model, context.setup, "poissons_ratio")
+        if given is not None
+        for name in names_read(given)
+    }
     space = fem.functionspace(context.mesh, ("DG", 1))
     nu = fem.Function(space)
-    nu.interpolate(
-        fem.Expression(
-            context.material_field("poissons_ratio"), space.element.interpolation_points
-        )
-    )
+    ratio = context.material_expression("poissons_ratio", tables)
+    nu.interpolate(fem.Expression(ratio, space.element.interpolation_points))
     largest = context.mesh.comm.allreduce(float(np.max(nu.x.array, initial=-1.0)), op=MPI.MAX)
     if refusal := adaptive_poisson_refusal(largest):
         msg = f"physics {context.setup.label}: {refusal}"

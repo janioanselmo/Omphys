@@ -97,6 +97,7 @@ JOULE_HEATING = CouplingInterface(
     writes=(HEAT,),
     supports_contact=True,
     model_rules=(contact_needs,),
+    adaptive_mesh=True,
     reads=(RoleField(ELECTRIC, POTENTIAL),),
     parameters=(
         ParameterSpec(

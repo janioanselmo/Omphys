@@ -744,14 +744,24 @@ mesh:
   `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
   stops the run before the target, the run is valid, with a warning, and the manifest has
   `target_reached: false`.
-- It works with one physics (`heat_transfer`, `bioheat`, `electric_currents`,
-  `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` or
-  `solid_mechanics_plane_stress`), on every region or on part of them, in one stationary
+- It works with `heat_transfer`, `bioheat`, `electric_currents`,
+  `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` and
+  `solid_mechanics_plane_stress`, alone or together, on every region or on part of them, in one stationary
   step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under `mpirun`. Curved cells,
   contacts, periodic conditions, state variables, co-simulation and radiation between
   surfaces are refused.
 - Solids: `linear_elastic` only, without `formulation: mixed`, and with a Poisson's ratio of at
-  most 0.45 except in plane stress. Closer to 0.5 the estimate falls well below the error.
+  most 0.45 except in plane stress; a ratio that follows a temperature must be a table. Closer to 0.5 the estimate falls well below the error.
+- **Several physics**, one after the other or coupled both ways, through `joule_heating`,
+  `thermal_expansion`, or data that read another field. Each one is measured against its own
+  solution and has to reach the target; `engine.adaptive` lists them under `physics` in each
+  round, and the target is compared with the worst. The coupling `reactions` is refused.
+- The estimate of a physics leaves out what it inherits from the errors of the fields it reads.
+  With elements of the same degree that is the smaller part. With richer elements than those of
+  the field it reads (a P2 temperature heated by a P1 potential) it may be most of the error,
+  and the run has a note: give both the same `degree`.
+- A solid whose load is only round-off (thermal expansion at the reference temperature
+  everywhere) has no error to compare with, and the run goes on to a limit.
 - With a physics on part of the regions, only cells with the physics are marked, but
   `max_cells` counts the whole mesh.
 - Regions, boundaries and interfaces keep their names, and flat ones their sizes.

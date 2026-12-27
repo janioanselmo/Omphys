@@ -507,6 +507,7 @@ class FenicsxSolverBackend:
                                 nonlinear_storage,
                                 subdomains.entity_maps if crossing else [],
                                 global_values,
+                                estimator,
                             )
                             for member in result.members:
                                 if result.stepping is not None:  # counted per physics

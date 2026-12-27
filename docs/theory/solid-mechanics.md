@@ -163,8 +163,8 @@ Outside a table the end value is held, and the run warns.
 Static steps of the hyperelastic and mixed forms, natural frequencies and buckling take the same
 stiffness. Refused by `omphys validate`: a stiffness that reads the displacement, the time, a state
 or a global variable; one that follows a field with inertia (`dynamics: dynamic`), where the change
-of stiffness does work that the energy balance does not count (`mesh.adaptive` takes one physics
-only, so no other field).
+of stiffness does work that the energy balance does not count. With `mesh.adaptive`, a Poisson's
+ratio that follows a field has to be a table, whose largest value can be checked (ADR 0062).
 
 ### Elastic interfaces
 

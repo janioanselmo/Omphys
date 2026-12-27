@@ -289,6 +289,9 @@ class CouplingInterface:
         says. ``False``: the validation refuses such a physics solved in a coupled group.
         ``None`` (the default), not declared: only the run refuses it, if the terms do not
         take it. A vector field that jumps is refused unless ``True``.
+    adaptive_mesh : bool, optional
+        Whether the error estimate of ``mesh.adaptive`` (ADR 0062) was verified for the
+        physics it couples; ``False`` (the default): an adaptive mesh is refused.
 
     Raises
     ------
@@ -307,6 +310,7 @@ class CouplingInterface:
     rules: tuple[CouplingRule, ...] = ()
     supports_contact: bool | None = None
     model_rules: tuple[CouplingModelRule, ...] = ()
+    adaptive_mesh: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

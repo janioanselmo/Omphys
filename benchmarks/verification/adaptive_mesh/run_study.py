@@ -14,8 +14,10 @@ from __future__ import annotations
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
-from adaptive_cases import solve
+from adaptive_cases import Rounds, solve
+from chain_cases import Chain, solve_chain
 from curved_cases import solve_curved
 from elastic_cases import solve_elastic
 
@@ -53,6 +55,22 @@ CASES = {  # case, physics, degree, largest number of cells
     "pipe-2": ("pipe", "curved", 2, 15000),
     "shell-1": ("shell", "curved", 1, 60000),
     "shell-2": ("shell", "curved", 2, 15000),
+    "decay-1": ("decay", "bioheat", 1, 12000),
+    "filled-decay-1": ("filled-decay", "bioheat", 1, 12000),
+    "filled-decay-2": ("filled-decay", "bioheat", 2, 3000),
+}
+CHAINS = {  # several physics, largest number of cells
+    "joule-1": (Chain("corner"), 12000),
+    "joule-2": (Chain("corner", (2, 2)), 3000),
+    "joule-parts-1": (Chain("parts"), 12000),
+    "expansion-1": (Chain("smooth", (1, 1, 1)), 6000),
+    "expansion-2": (Chain("smooth", (2, 2, 2)), 2500),
+    "both-ways-1": (Chain("corner", both_ways=True), 6000),
+    "both-ways-2": (Chain("corner", (2, 2), both_ways=True), 2500),
+    "richer-heat-2": (Chain("smooth", (1, 2)), 5000),
+    "richer-heat-3": (Chain("smooth", (1, 3)), 5000),
+    "richer-heat-corner-2": (Chain("corner", (1, 2)), 5000),
+    "richer-solid-2": (Chain("smooth", (1, 1, 2)), 5000),
 }
 
 
@@ -60,8 +78,7 @@ def main(chosen: list[str]) -> None:
     """Run the chosen cases (every one by default) and print their rows."""
     print("| Case | Marking | Meshes | N | Error | Rate | Efficiency | SICN, gamma (min) |")
     print("| --- | --- | --- | --- | --- | --- | --- | --- |")
-    for name in chosen or CASES:
-        case, physics, degree, cells = CASES[name]
+    for name in chosen or [*CASES, *CHAINS]:
         for marking in (0.5, 1.0):
             with tempfile.TemporaryDirectory() as folder:
 
@@ -70,11 +87,17 @@ def main(chosen: list[str]) -> None:
                     path.write_text(text, encoding="utf-8")
                     return path
 
-                settings = (
-                    f"target_energy_error: 1e-4, max_cells: {cells}, max_rounds: 40, "
-                    f"marking: {marking}"
-                )
+                limits = "target_energy_error: 1e-4, max_rounds: 40"
                 results = Path(folder) / "results"
+                if name in CHAINS:
+                    chain, cells = CHAINS[name]
+                    settings = f"{limits}, max_cells: {cells}, marking: {marking}"
+                    each, manifest = solve_chain(write, results, chain, 0.5, settings)
+                    for label, found in each.items():
+                        show(f"{name}, {label}", marking, found, manifest)
+                    continue
+                case, physics, degree, cells = CASES[name]
+                settings = f"{limits}, max_cells: {cells}, marking: {marking}"
                 if physics == "elastic":
                     rounds, manifest = solve_elastic(write, results, case, degree, 0.5, settings)
                 elif physics == "curved":
@@ -84,14 +107,19 @@ def main(chosen: list[str]) -> None:
                     )
                 else:
                     rounds, manifest = solve(write, results, case, physics, degree, 0.5, settings)
-            quality = manifest["mesh"]["quality"]
-            print(
-                f"| {name} | {marking} | {len(rounds.errors)} | {rounds.unknowns[-1]} "
-                f"| {rounds.errors[-1]:.3e} | {rounds.rate:.2f} "
-                f"| {min(rounds.efficiency):.2f} to {max(rounds.efficiency):.2f} "
-                f"| {quality['sicn']['min']:.2f}, {quality['gamma']['min']:.2f} |",
-                flush=True,
-            )
+            show(name, marking, rounds, manifest)
+
+
+def show(name: str, marking: float, rounds: Rounds, manifest: dict[str, Any]) -> None:
+    """Print the row of a case, or of one physics of a case."""
+    quality = manifest["mesh"]["quality"]
+    print(
+        f"| {name} | {marking} | {len(rounds.errors)} | {rounds.unknowns[-1]} "
+        f"| {rounds.errors[-1]:.3e} | {rounds.rate:.2f} "
+        f"| {min(rounds.efficiency):.2f} to {max(rounds.efficiency):.2f} "
+        f"| {quality['sicn']['min']:.2f}, {quality['gamma']['min']:.2f} |",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

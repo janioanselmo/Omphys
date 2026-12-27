@@ -254,6 +254,14 @@ def test_two_files_among_the_same_species(check: Check, tmp_path: Path) -> None:
     assert report.ok, [str(p) for p in report.problems]
 
 
+def test_an_adaptive_mesh_was_not_verified_with_reactions(check: Check) -> None:
+    def change(model: dict[str, Any]) -> None:
+        model["mesh"] = {"max_size": "1 mm", "adaptive": {"target_energy_error": 0.1}}
+
+    messages = [str(p) for p in check(change).problems]
+    assert any("the coupling type reactions, whose error estimate was not" in m for m in messages)
+
+
 def test_the_coupling_is_published_and_in_the_schema() -> None:
     assert REACTIONS in installed_interfaces().couplings
     jsonschema = pytest.importorskip("jsonschema")
