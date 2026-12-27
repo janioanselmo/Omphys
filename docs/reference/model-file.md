@@ -979,12 +979,11 @@ ordinary field of the physics' space. The formulations do not change.
   consistent flow through a fixed boundary also leaves out the share of the target nodes
   that follow its corner: measured on an electrode, 1.8 % of the current with 12 cm cells,
   halved with the cell size.
-- **A flow** (`laminar_flow`, stationary or transient, on its own): the velocity and the pressure
+- **A flow** (`laminar_flow`, stationary or transient, on its own or in a segregated group):
+  the velocity and the pressure
   are both periodic, so the mean pressure gradient is not in the pressure; give it as a
-  `body_force` ([periodic flow](../theory/laminar-flow.md#periodic-flow)). A physics that
-  only reads its fields may be in the same stationary step or in a later step; a transient step
-  that solves both is a coupled group. Refused: `antiperiodic`,
-  a flow solved in a coupled group, and sides that do not have the same nodes.
+  `body_force` ([periodic flow](../theory/laminar-flow.md#periodic-flow)). Refused: `antiperiodic`
+  and sides that do not have the same nodes.
 - **Refused with a message, for now:** coupled groups solved `monolithic`,
   mixed formulations, physics with non-local terms, fields
   broken on contact interfaces, and sources, fluxes or coupling terms on an interface inside
@@ -3366,7 +3365,7 @@ more than one step solves it.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events or state variables, with an
-  `antiperiodic` constraint, with any periodic constraint in a coupled group, in a
+  `antiperiodic` constraint, with any periodic constraint in a `monolithic` group, in a
   co-simulation, in a `monolithic` group where another physics reads the pressure, or with a `couplings` entry that writes into it; each message says what to do.
 - In a transient step with such a physics, the others solved together with it have no inertia
   (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
