@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from omphys_freecad import catalog
+from omphys_freecad import ICON_FILE, catalog
 from omphys_freecad.translator import (
     ANALYSIS_TYPES,
     COUPLING_CHOICES,
@@ -186,8 +186,8 @@ class ViewProxy:
         vobj.addExtension("Gui::ViewProviderGroupExtensionPython")
 
     def getIcon(self) -> str:  # noqa: N802 - FreeCAD's name
-        """Use the generic FEM solver icon until the add-on has its own."""
-        return ":/icons/FEM_SolverStandard.svg"
+        """Path of the Omphys icon."""
+        return ICON_FILE
 
     def setEdit(self, vobj: Any, mode: int = 0) -> bool:  # noqa: N802 - FreeCAD's name
         """Open the solver task panel (Check, Prepare, Solve, Results)."""

@@ -91,6 +91,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     newton_options,
 )
 from omphys.infrastructure.fenicsx.regular import LinearCheck, Pins
+from omphys.infrastructure.fenicsx.symmetric import SymmetricFactor
 
 __all__ = ["FieldStepper", "bdf2_weights", "march", "project_fields", "stepping_forms"]
 
@@ -511,6 +512,7 @@ class _LinearSteps:
                 self._reduced.pin(self._kernel[1])
             else:
                 self._pins = Pins(self.problem.A, self._kernel[1])
+        self._factor = SymmetricFactor(self.problem.solver) if forms.symmetric else None
         self._check = LinearCheck(forms.spaces, forms.bcs, str(context.setup.label))
         self._measured = False
         clock = vars(context).get("time")
@@ -523,6 +525,8 @@ class _LinearSteps:
         """Drop the null space and the check; the problem frees its own objects."""
         self._kernel = None
         self._check.release()
+        if self._factor is not None:
+            self._factor.release()
 
     def solve(self, *, reassemble: bool) -> None:
         """Solve into the functions ``u``.
@@ -546,6 +550,8 @@ class _LinearSteps:
                 self._reduced.update()
             elif self._pins is not None:
                 self._pins.add()
+            if self._factor is not None:
+                self._factor.update(problem.A if self._reduced is None else self._reduced.matrix)
             self._measured = False
         with problem.b.localForm() as local:
             local.set(0.0)

@@ -129,13 +129,30 @@ def test_refuses_a_transient_step_of_a_physics_not_verified_there(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = _transient(monkeypatch, adaptive_transient=False)
-    assert "a transient step of the physics type toy_heat" in _refused(data)
+    assert "a transient step with the physics type toy_heat" in _refused(data)
 
 
-def test_refuses_several_physics_in_a_transient_step(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_takes_several_physics_in_a_transient_step(monkeypatch: pytest.MonkeyPatch) -> None:
     data = _transient(monkeypatch)
     data["physics"]["other"] = deepcopy(data["physics"]["heat"])
-    assert "several physics in a transient step" in _refused(data)
+    report = run(data)
+    assert report.ok, messages(report)
+
+
+def test_refuses_the_choices_that_were_not_verified_in_a_transient_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    law = PhysicsOption(
+        Identifier("law"), ("plain", "odd"), "plain", not_adaptive_transient=("odd",)
+    )
+    data = _transient(monkeypatch, options=(law,))
+    report = run(data)
+    assert report.ok, messages(report)
+    data["physics"]["heat"]["options"] = {"law": "odd"}
+    assert "a transient step with law odd, whose error estimate" in _refused(data)
+    data["studies"]["main"]["steps"] = [{"type": "stationary"}]
+    report = run(data)
+    assert report.ok, messages(report)
 
 
 def test_refuses_inertia(monkeypatch: pytest.MonkeyPatch) -> None:

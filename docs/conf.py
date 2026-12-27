@@ -32,4 +32,8 @@ autodoc_member_order = "bysource"
 
 exclude_patterns = ["_build"]
 html_theme = "furo"
+html_logo = "../gui/src/omphys_gui/icons/omphys.svg"
+html_favicon = "../gui/src/omphys_gui/icons/omphys.ico"
+html_static_path = ["_static"]
+html_css_files = ["omphys.css"]
 html_title = f"Omphys {release}"

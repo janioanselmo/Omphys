@@ -818,6 +818,7 @@ SOLID_MECHANICS = PhysicsInterface(
     ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
+    adaptive_transient=True,
     buckling=True,
 )
 
@@ -838,5 +839,6 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     model_rules=(poisson_needs, property_needs),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
+    adaptive_transient=True,
     buckling=True,
 )

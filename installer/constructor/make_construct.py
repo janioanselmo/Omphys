@@ -58,6 +58,7 @@ EXPLICIT_FILE = "explicit.txt"
 LICENCE_FILE = "LICENSE.txt"
 LICENCE_TEXTS = ("GPL-3.0.txt", "LGPL-3.0.txt")
 MENU_FILE = "omphys-gui.json"
+ICON_FILE = "omphys.ico"
 WHEELS_DIR = "share/omphys/wheels"
 """Where the bundled wheels land inside the installed prefix."""
 
@@ -170,6 +171,8 @@ def construct(version: str, wheels: Iterable[str], platform: str = "linux-64") -
             # User names have spaces; nothing installed here minds them.
             "check_path_spaces": False,
             "post_install": "post_install.bat",
+            # Of the installer, the uninstaller and the entry in the list of programs.
+            "icon_image": ICON_FILE,
             # The shortcut is not of a conda package: post_install makes it.
             "menu_packages": [],
             # Leave the user's other Pythons and condas alone.
@@ -180,12 +183,13 @@ def construct(version: str, wheels: Iterable[str], platform: str = "linux-64") -
         data["extra_files"] += [
             {"post_install.py": "share/omphys/post_install.py"},
             {MENU_FILE: f"Menu/{MENU_FILE}"},
+            {ICON_FILE: f"Menu/{ICON_FILE}"},
         ]
     return data
 
 
 CONCLUSION = """Omphys GUI is installed
-Open it from the Start menu: Omphys.
+Open it from the desktop or the Start menu: Omphys.
 
 To run a model it needs the engine, installed apart in WSL by Install-Omphys.ps1. How to:
 https://janioanselmo.github.io/Omphys/how-to/use-on-windows.html
@@ -193,8 +197,22 @@ https://janioanselmo.github.io/Omphys/how-to/use-on-windows.html
 """The last page of the Windows installer: a title and the text."""
 
 
-def menu(version: str) -> dict[str, Any]:
-    """Return the Start menu entry of the GUI, in menuinst's format.
+def gui_version(wheels: Iterable[str], default: str) -> str:
+    """Return the version in the file name of the ``omphys-gui`` wheel, or ``default``.
+
+    An installer built for a pull request has another name (``dev-<commit>``).
+    """
+    for name in wheels:
+        if name.startswith("omphys_gui-"):
+            return name.split("-")[1]
+    return default
+
+
+def menu(version: str, gui: str) -> dict[str, Any]:
+    """Return the Start menu entry and the desktop shortcut of the GUI, in menuinst's format.
+
+    ``gui`` is the version of the ``omphys-gui`` package: the program gives Windows the same
+    identity (``omphys_gui.qt.icon``), so its window belongs to this shortcut in the taskbar.
 
     ``-s`` leaves out the packages the user installed with ``pip install --user`` for another
     Python of the same version, which would come before the installed ones.
@@ -210,7 +228,14 @@ def menu(version: str) -> dict[str, Any]:
                 "activate": False,
                 "terminal": False,
                 "command": ["{{ PREFIX }}/pythonw.exe", "-s", "-m", "omphys_gui"],
-                "platforms": {"win": {"desktop": False, "quicklaunch": False}},
+                "icon": f"{{{{ MENU_DIR }}}}/{ICON_FILE}",
+                "platforms": {
+                    "win": {
+                        "desktop": True,
+                        "quicklaunch": False,
+                        "app_user_model_id": f"Omphys.GUI.{gui}",
+                    }
+                },
             }
         ],
     }
@@ -308,7 +333,8 @@ def prepare(
         script = (HERE / "post_install_windows.bat").read_text(encoding="ascii")
         (output / "post_install.bat").write_text(script, encoding="ascii", newline="\r\n")
         shutil.copy2(HERE / "post_install_windows.py", output / "post_install.py")
-        entry = json.dumps(menu(version), indent=2)
+        shutil.copy2(ROOT / "gui/src/omphys_gui/icons" / ICON_FILE, output / ICON_FILE)
+        entry = json.dumps(menu(version, gui_version(names, version)), indent=2)
         (output / MENU_FILE).write_text(entry + "\n", encoding="utf-8", newline="\n")
     else:
         shutil.copy2(HERE / "post_install.sh", output / "post_install.sh")

@@ -308,6 +308,7 @@ def _superposition_of_a_changing_layer(setup: PhysicsSetup, step: Step) -> Itera
 ELECTROSTATICS = PhysicsInterface(
     name=Identifier("electrostatics"),
     adaptive_mesh=True,
+    adaptive_transient=True,
     description=(
         "Electrostatics in perfect dielectrics: potential from fixed charges and electrodes, "
         "floating conductors, charge, field, displacement and energy."

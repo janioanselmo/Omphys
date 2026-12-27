@@ -130,7 +130,7 @@ class Estimator:
         """Begin the estimate of a transient step at ``start`` (s).
 
         ``spatial`` is the residual without the time derivative, and ``content`` what the
-        derivative is taken of, both at ``uh``.
+        derivative is taken of, both at ``uh``; ``None`` for a quasi-static physics.
         """
         estimate = TimeEstimate(_Estimator(context, forms, spatial, setup, uh), content, start)
         self._found.append(estimate)
@@ -407,6 +407,8 @@ class _Estimator:
             () if shape else tuple(fem.form(f * volume) for f in (uh, fem.Constant(mesh, 1.0)))
         )
         self.load: tuple[Any, Any] | None = None  # the last residual, and its compiled form
+        self.read: list[Any] = []  # what they were assembled with, and what was found
+        self.found: tuple[Any, float, float] | None = None
 
     def _lifted(self, residual: Any) -> Any:
         """Return ``residual`` tested with the richer functions."""
@@ -437,19 +439,26 @@ class _Estimator:
         import numpy as np
         from mpi4py import MPI
 
+        comm = self.context.mesh.comm
         if self.load is None or self.load[0] is not residual:
             self.load = (residual, self._compiled(self._lifted(residual)))
+            self.found = None
+        read = _data_of(self.load[1])
+        same = self.found is not None and all(map(np.array_equal, self.read, read))
+        if comm.allreduce(same, op=MPI.LAND) and self.found is not None:
+            return self.found  # a quasi-static field whose data did not change
+        self.read = read
         loads = _assembled_vector(self.load[1], self.richer)
         shares, squared, trace = self.problems.solve(loads)
         self.deviation.x.array[:] = self.uh.x.array
         if self.integrals:  # the zero of a scale is arbitrary; u_r of an axisymmetric solid is not
             integral, size = map(self._total, self.integrals)
             self.deviation.x.array[:] -= integral / size
-        comm = self.context.mesh.comm
         largest = comm.allreduce(float(np.abs(self.uh.x.array).max(initial=0.0)), op=MPI.MAX)
         if not self.shape and squared <= (ROUND_OFF * largest) ** 2 * (trace + noise):
             shares, squared = 0.0 * shares, 0.0
-        return shares, squared, self._total(self.norm)
+        self.found = shares, squared, self._total(self.norm)
+        return self.found
 
     def content(self, content: Any) -> float:
         """Return the squared error if ``content`` were the residual, over that of ``uh`` = 1."""
@@ -495,7 +504,8 @@ class TimeEstimate:
 
     The difference of two nearly equal fields over a short step is mostly round-off, which
     grows as the step gets shorter: ``content``, what the derivative is taken of, says how large
-    it can be.
+    it can be. A quasi-static physics has none: its residual is that of a stationary problem at
+    every instant, and only the sum over the time is the same.
     """
 
     def __init__(self, estimator: _Estimator, content: Any, start: float) -> None:
@@ -507,12 +517,19 @@ class TimeEstimate:
         self.squared = 0.0
         self.norm_squared = 0.0
 
-    def add(self, at: float, residual: Any, dt: float) -> None:
-        """Add the step just accepted, which ends at ``at``; its last solve was ``dt`` long (s)."""
-        if self.noise is None:
-            self.noise = self.estimator.content(self.content)
-        shares, squared, norm_squared = self.estimator.measure(residual, self.noise / dt**2)
+    def add(self, at: float, residual: Any, dt: float | None) -> None:
+        """Add the step just accepted, which ends at ``at`` (s).
+
+        ``dt`` is the length of its last solve (s), ``None`` for a quasi-static physics. The
+        solution at the start of the span, which no step ends at, does not count.
+        """
         length = at - self.last  # not that of the last solve, which may be half a step
+        if length <= 0.0:
+            return
+        if self.noise is None:
+            self.noise = 0.0 if self.content is None else self.estimator.content(self.content)
+        noise = self.noise / dt**2 if self.noise and dt is not None else 0.0
+        shares, squared, norm_squared = self.estimator.measure(residual, noise)
         self.shares = self.shares + length * shares
         self.squared += length * squared
         self.norm_squared += length * norm_squared
@@ -521,6 +538,15 @@ class TimeEstimate:
     def result(self) -> ErrorEstimate:
         """Return the estimate over the steps added."""
         return self.estimator.summary(self.shares, self.squared, self.norm_squared)
+
+
+def _data_of(form: Any) -> list[Any]:
+    """Return what a compiled form depends on, other than the mesh, as it is now."""
+    from dolfinx import fem
+
+    packed = fem.pack_coefficients(form)
+    coefficients = packed.values() if isinstance(packed, dict) else [packed]
+    return [fem.pack_constants(form), *coefficients]
 
 
 def _on_whole_mesh(shares: Any, context: Any) -> Any:
@@ -661,7 +687,7 @@ class _LocalProblems:
         from mpi4py import MPI
 
         comm = self.space.mesh.comm
-        read = self._read()
+        read = _data_of(self.tangent)
         same = self.read is not None and all(map(np.array_equal, self.read, read))
         if not comm.allreduce(same, op=MPI.LAND):
             matrix = petsc.assemble_matrix(self.tangent)
@@ -692,14 +718,6 @@ class _LocalProblems:
         total = comm.allreduce(float(errors.array[:owned].sum()), op=MPI.SUM)
         errors.scatter_forward()
         return (errors.array[self.mine] / self.around).sum(axis=1), total, trace
-
-    def _read(self) -> list[Any]:
-        """Return what the matrix depends on, other than the mesh, as it is now."""
-        from dolfinx import fem
-
-        packed = fem.pack_coefficients(self.tangent)
-        coefficients = packed.values() if isinstance(packed, dict) else [packed]
-        return [fem.pack_constants(self.tangent), *coefficients]
 
     def _find(self, offsets: Any, columns: Any) -> None:
         """Find the entries of the matrix of each problem; the pattern is always the same."""

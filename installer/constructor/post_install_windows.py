@@ -51,7 +51,7 @@ def copy_licences(prefix: Path) -> None:
 
 
 def make_shortcut(prefix: Path) -> None:
-    """Create the shortcut of ``Menu/omphys-gui.json`` in the Start menu."""
+    """Create the shortcuts of ``Menu/omphys-gui.json``: Start menu and desktop."""
     subprocess.run(
         [str(prefix / "_conda.exe"), "constructor", "--prefix", str(prefix), "--make-menus"],
         check=True,

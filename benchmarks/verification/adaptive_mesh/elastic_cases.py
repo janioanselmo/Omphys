@@ -215,8 +215,30 @@ def solve_elastic(
     ----------
     write, output, degree, size, settings
         As in :func:`adaptive_cases.solve`.
+    case, poisson, plane_stress
+        As in :func:`elastic_model`.
+    """
+    model = elastic_model(case, degree, size, settings, poisson=poisson, plane_stress=plane_stress)
+    return measure(write, output, *model)
+
+
+def elastic_model(
+    case: str,
+    degree: int,
+    size: float,
+    settings: str,
+    *,
+    poisson: float = 0.3,
+    plane_stress: bool = False,
+) -> tuple[str, str, Callable[..., Any]]:
+    """Return the name, the model file and twice the energy of the error of a case.
+
+    Parameters
+    ----------
     case : str
         A case of the module's list.
+    degree, size, settings
+        As in :func:`adaptive_cases.solve`.
     poisson : float
         Poisson's ratio.
     plane_stress : bool
@@ -255,19 +277,19 @@ def solve_elastic(
         "output: {formats: []}",
     ]
 
-    def density(context: Any, uh: Any) -> Any:
+    def density(context: Any, uh: Any, growth: Any = 1.0) -> Any:
         import ufl
 
         x = ufl.SpatialCoordinate(context.mesh)
-        error = ufl.as_vector([to_ufl(text, x) for text in of.exact]) - uh
+        error = growth * ufl.as_vector([to_ufl(text, x) for text in of.exact]) - uh
         strain = ufl.sym(ufl.grad(error))
         stiffness: Any = 1.0
         hoop: Any = 0.0
         if case == "column":
             stiffness = ufl.conditional(ufl.lt(x[1], 1.0), 1.0, 10.0)
         if context.axisymmetric:
-            hoop, stiffness = error[0] / x[0], 2 * math.pi * x[0]
+            hoop = error[0] / x[0]
         trace = ufl.tr(strain) + hoop
         return stiffness * (lam * trace**2 + 2 * mu * (ufl.inner(strain, strain) + hoop**2))
 
-    return measure(write, output, name, "\n".join(lines) + "\n", density)
+    return name, "\n".join(lines) + "\n", density

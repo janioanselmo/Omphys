@@ -1,5 +1,7 @@
 # Omphys
 
+<img src="gui/src/omphys_gui/icons/omphys.svg" alt="Ícone do Omphys: um O cortado por uma onda" width="96" align="right">
+
 **Simulação multifísica aberta e modular para STEM.**
 
 [Read in English](README.md)

@@ -84,8 +84,16 @@ class Physics:
     decay: str = ""
     decay_reaction: float = REACTION
     decay_properties: str = ""
+    storage: str = ""
+    """Properties (or coefficients) that make the capacity 1; empty for a quasi-static physics."""
+    source: str = ""
+    """Source ``f`` of ``du/dt - div(k grad u) = f``, with its unit after it."""
 
 
+HEAT = {
+    "storage": ", density: 1 kg/m^3, heat_capacity: 1 J/(kg*K)",
+    "source": "heat_source, power_density, W/m^3",
+}
 PHYSICS = {
     "heat": Physics(
         "heat_transfer",
@@ -95,6 +103,7 @@ PHYSICS = {
         "thermal_conductivity",
         "W/(m*K)",
         300.0,
+        **HEAT,
     ),
     "bioheat": Physics(
         "bioheat",
@@ -110,6 +119,7 @@ PHYSICS = {
         ),
         decay_reaction=SLOPE**2,
         decay_properties=f", blood_perfusion_rate: {SLOPE**2} 1/s",
+        **HEAT,
     ),
     "currents": Physics(
         "electric_currents",
@@ -139,8 +149,10 @@ PHYSICS = {
             f"      - {{type: advection, velocity_y: {SPEED} m/s}}\n"
             f"      - {{type: reaction, rate_constant: {REACTION} 1/s}}\n"
         ),
+        source="species_source, production_rate, mol/(m^3*s)",
     ),
-    "pde": Physics("pde", "u", "mol/m^3", "dirichlet"),
+    "pde": Physics("pde", "u", "mol/m^3", "dirichlet", source=", source, mol/(m^3*s)"),
+    "pde-quasi-static": Physics("pde", "u", "mol/m^3", "dirichlet"),
 }
 
 L_SHAPE = """\
@@ -201,9 +213,21 @@ BY_REGION = """\
 """
 
 
-def model_text(case: str, physics: str, degree: int, size: float, settings: str) -> str:
-    """Write the model file of a case; ``settings`` go in ``mesh.adaptive``."""
+GROWING = "(0.5 + t/1[s])"
+"""Factor in time of the cases in a transient step; the steps follow it exactly."""
+
+
+def model_text(
+    case: str, physics: str, degree: int, size: float, settings: str, step: str = ""
+) -> str:
+    """Write the model file of a case; ``settings`` go in ``mesh.adaptive``.
+
+    ``step`` is the rest of a transient step, where the field is ``GROWING`` times the exact
+    one (not for ``smooth``); stationary without it.
+    """
     of = PHYSICS[physics]
+    stored = bool(step and of.source)
+    given = f"{GROWING}*{EXACT[case]}" if step else EXACT[case]
     regions = {"first, third": RATIO, "second, fourth": 1.0}
     if case != "quadrants":
         regions = {PART_REGIONS if case in PARTS else "plate": 1.0}
@@ -216,6 +240,7 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
     ]
     if of.coefficient:
         more = of.decay_properties if case.endswith("decay") else ""
+        more += of.storage if stored else ""
         lines.append("materials:")
         lines += [
             f"  m{number}: {{regions: [{names}], "
@@ -225,9 +250,13 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
     lines += ["physics:", "  one:", f"    type: {of.type}"]
     if case in PARTS:
         lines.append(f"    regions: [{PART_REGIONS}]")
-    if physics == "pde":
+    if of.type == "pde":
         terms = f", convection: [0 m/s, {SPEED} m/s], absorption: {REACTION} 1/s"
-        lines.append(PDE.format(more=terms if case.endswith("decay") else "").rstrip())
+        terms = terms if case.endswith("decay") else ""
+        if stored:
+            source = f"1[mol/(m^3*s)]*({EXACT[case]})"
+            terms += f', damping: 1, source: {{expression: "{source}"}}'
+        lines.append(PDE.format(more=terms).rstrip())
         if case == "quadrants":
             lines.append(BY_REGION.format(ratio=RATIO).rstrip())
     if case.endswith("decay") and of.decay:
@@ -238,14 +267,24 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
             "    sources:",
             f'      - {{type: heat_source, power_density: {{expression: "{source}"}}}}',
         ]
-    value = f"{of.offset}[{of.unit}] + 1[{of.unit}]*({EXACT[case]})"
+    kind, key, unit = of.source.split(", ") if stored else ("", "", "")
+    if kind:
+        if not (case.endswith("decay") and "sources:" in of.decay):
+            lines.append("    sources:")
+        source = f"1[{unit}]*({EXACT[case]})"
+        lines.append(f'      - {{type: {kind}, {key}: {{expression: "{source}"}}}}')
+    time = f"transient, {step}" if step else "stationary"
+    value = f"{of.offset}[{of.unit}] + 1[{of.unit}]*({given})"
+    if stored:
+        start = value.replace("t/1[s]", "0")
+        lines.append(f'    initial: {{{of.key}: {{expression: "{start}"}}}}')
     lines += [
         f"    discretization: {{degree: {degree}}}",
         "    boundary_conditions:",
         f"      - type: {of.condition}",
         f"        boundaries: {'[outer, right, top]' if case.startswith('filled') else 'outer'}",
         f'        {of.key}: {{expression: "{value}"}}',
-        "studies: {main: {steps: [{type: stationary}]}}",
+        f"studies: {{main: {{steps: [{{type: {time}}}]}}}}",
         "output: {formats: []}",
     ]
     return "\n".join(lines) + "\n"
@@ -264,7 +303,7 @@ def to_ufl(expression: str, x: Any, **more: Any) -> Any:
     import ufl
 
     text = expression.replace("^", "**").replace("if(", "choose(")
-    text = text.replace("[m]", "").replace("[m**2]", "")
+    text = text.replace("[m]", "").replace("[m**2]", "").replace("[s]", "")
     names = {
         "x": x[0],
         "r": x[0],
@@ -331,7 +370,8 @@ def measure(
     name, text : str
         The model file.
     density : callable
-        ``density(context, uh)``: twice the energy of the error per unit volume, in UFL.
+        ``density(context, uh)``: twice the energy of the error per unit volume (or area
+        of the half plane, without the circumference), in UFL.
 
     Returns
     -------
@@ -350,8 +390,10 @@ def measure(
 
         found = estimate(context, forms, residual, setup, uh)
         dx = ufl.dx(domain=context.mesh, metadata={"quadrature_degree": 8})
+        around = 2 * math.pi * ufl.SpatialCoordinate(context.mesh)[0]
+        energy = (around if context.axisymmetric else 1.0) * density(context, uh)
         squared = context.mesh.comm.allreduce(
-            fem.assemble_scalar(fem.form(density(context, uh) * dx)), op=MPI.SUM
+            fem.assemble_scalar(fem.form(energy * dx)), op=MPI.SUM
         )
         rounds.errors.append(math.sqrt(squared))
         rounds.estimates.append(found.energy)
@@ -391,18 +433,23 @@ def solve(
     Rounds, dict
         The rounds and the run manifest.
     """
+    text = model_text(case, physics, degree, size, settings)
+    return measure(write, output, f"{case}_{physics}_{degree}", text, density_of(case, physics))
+
+
+def density_of(case: str, physics: str) -> Callable[..., Any]:
+    """Return twice the energy of the error of a case per unit volume, in UFL."""
     of = PHYSICS[physics]
 
-    def density(context: Any, uh: Any) -> Any:
+    def density(context: Any, uh: Any, growth: Any = 1.0) -> Any:
         import ufl
 
         x = ufl.SpatialCoordinate(context.mesh)
         coefficient = of.scale
         if case == "quadrants":
             coefficient *= ufl.conditional(ufl.gt(x[0] * x[1], 0), RATIO, 1.0)
-        error = of.offset + exact(case, x) - uh
+        error = of.offset + growth * exact(case, x) - uh
         found = coefficient * ufl.inner(ufl.grad(error), ufl.grad(error))
         return found + of.decay_reaction * error**2 if case.endswith("decay") else found
 
-    text = model_text(case, physics, degree, size, settings)
-    return measure(write, output, f"{case}_{physics}_{degree}", text, density)
+    return density

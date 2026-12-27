@@ -15,6 +15,7 @@ on:
   pull_request:
     paths:
       - "installer/constructor/**"
+      - "gui/src/omphys_gui/icons/**"
       - "docker/licence_inventory.py"
       - "docker/export-requirements.sh"
       - "uv.lock"
@@ -154,6 +155,31 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           & "$env:PREFIX_DIR\python.exe" installer\constructor\smoke_gui.py examples\bio\muscle_slab\model.yaml
+      - name: The icon of the installer, the uninstaller and the shortcut
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $pictures = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk"
+          $ico = (New-Object -ComObject WScript.Shell).CreateShortcut($link).IconLocation -replace ',\d+$'
+          if ((Resolve-Path $ico).Path -ne (Resolve-Path "$env:PREFIX_DIR\Menu\omphys.ico").Path) { throw "the shortcut's icon is $ico" }
+          $files = @{
+            installer = (Resolve-Path "assets\Omphys-GUI-$env:VERSION-Windows-x86_64.exe").Path
+            uninstaller = "$env:PREFIX_DIR\Uninstall-Omphys-GUI.exe"
+            shortcut = $ico
+          }
+          $desktop = "$([Environment]::GetFolderPath('Desktop'))\Omphys $env:VERSION.lnk"
+          if (-not (Test-Path $desktop)) { throw "no $desktop" }
+          $shell = New-Object -ComObject WScript.Shell
+          $same = 'TargetPath', 'Arguments', 'IconLocation'
+          if (Compare-Object $shell.CreateShortcut($link) $shell.CreateShortcut($desktop) -Property $same) { throw 'the shortcuts differ' }
+          foreach ($name in $files.Keys) {
+            $picture = [Drawing.Icon]::ExtractAssociatedIcon($files[$name]).ToBitmap()
+            $picture.Save("$pictures\$name.png")
+            # Above the O there is only the green of the background (0, 128, 117).
+            $pixel = $picture.GetPixel($picture.Width / 2, [int]($picture.Height * 0.12))
+            "${name}: $($picture.Width) px, $pixel"
+            if ([Math]::Abs($pixel.R - 0) + [Math]::Abs($pixel.G - 128) + [Math]::Abs($pixel.B - 117) -gt 30) { throw "$name has another icon" }
+          }
       - name: Open the window from the Start menu
         run: |
           $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk"
@@ -169,8 +195,22 @@ jobs:
           if (-not $window) { throw 'no window after 120 s' }
           "| Window open from the Start menu (not its first start) | $([int]$clock.Elapsed.TotalSeconds) s |" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           "window: $($window.MainWindowTitle)"
+          # A picture of the screen, taskbar included, to look at; not every runner can take it.
+          try {
+            Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+            Start-Sleep -Seconds 3
+            $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+            [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+            $picture.Save("$env:RUNNER_TEMP\pictures\screen.png")
+          } catch { "no picture of the screen: $_" }
           $window.CloseMainWindow() | Out-Null
           if (-not $window.WaitForExit(60000)) { throw 'the window did not close' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-windows-pictures
+          path: ${{ runner.temp }}/pictures/
+          retention-days: 7
       - name: Uninstall silently and look at what is left
         run: |
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
@@ -185,6 +225,7 @@ jobs:
             throw 'the folder is still there'
           }
           if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omphys") { throw 'the shortcut is still there' }
+          if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Omphys*.lnk") { throw 'the desktop shortcut is still there' }
           if (Get-ItemProperty "$key\*" | Where-Object DisplayName -Like 'Omphys*') { throw 'still in the list of programs' }
           $engine = Get-Content -Raw "$env:APPDATA\Omphys\engine.json"
           if ($engine -ne $env:ENGINE_FILE_TEXT) { throw 'the engine file changed' }
@@ -209,7 +250,8 @@ jobs:
           $data = "C:\Users\$name\AppData"
           $folder = "$data\Local\Programs\omphys-gui-$env:VERSION"
           foreach ($file in "$folder\Lib\site-packages\omphys_gui\__init__.py", "$folder\Uninstall-Omphys-GUI.exe",
-                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk") {
+                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk",
+                            "C:\Users\$name\Desktop\Omphys $env:VERSION.lnk") {
             if (-not (Test-Path $file)) { throw "no $file" }
             $file
           }

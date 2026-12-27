@@ -20,7 +20,14 @@ With a harmonic ``h`` that goes from ``-H`` to ``H``, ``T - 300 K = (2/b) log(co
 and ``V`` goes with ``tan(h)``. The square of the voltage is ``sin(H)^2`` of the one at which the
 temperature has no bound (``fraction``).
 
-Used by ``run_study.py`` and by the integration tests of the multiphysics module.
+With ``timed``, the same fields in a transient step (ADR 0071): the voltage grows as
+``sqrt(1/2 + t)``, so the heat, the temperature and the displacement are linear in time, which
+backward Euler and Crank-Nicolson follow exactly. Both ways, ``h`` is linear in time, and the
+error of the time steps is small only if they are. A heat source holds what the heat capacity,
+of 1 J/(m^3 K), takes.
+
+Used by ``run_study.py``, ``run_transient.py`` and by the integration tests of the
+multiphysics module.
 """
 
 from __future__ import annotations
@@ -32,8 +39,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from adaptive_cases import CORNER, FILLED, FLAT, PART_REGIONS, SOLID, Rounds, to_ufl
+from adaptive_cases import CORNER, FILLED, FLAT, GROWING, PART_REGIONS, SOLID, Rounds, to_ufl
 from elastic_cases import CUBE, SQUARE, lame
+from transient_cases import TransientRounds, measure_in_time
 
 SMOOTH = "exp(y/1[m])*cos(x/1[m])"
 POISSON = 0.3
@@ -104,6 +112,8 @@ class Chain:
         ``segregated`` or ``monolithic``.
     fraction : float
         Of ``runaway``: squared voltage over the largest one with a solution.
+    timed : str
+        The rest of a transient step; stationary without it. Not for ``runaway``.
     """
 
     case: str
@@ -115,6 +125,7 @@ class Chain:
     both_ways: bool = False
     strategy: str = "segregated"
     fraction: float = 0.5
+    timed: str = ""
 
     @property
     def rise(self) -> float:
@@ -131,29 +142,41 @@ class Chain:
                 "heat": (f"(300 + {2 / GROWTH!r}*log(cos{h}/{math.cos(end)!r}))",),
             }
         shape = PAIR[self.case]
+        growth = f"{GROWING}*" if self.timed else ""
         if self.both_ways:
             return {
-                "electric": (f"{MIDDLE * math.sqrt(LORENZ)!r}*sin(0.5*{shape})",),
-                "heat": (f"{MIDDLE!r}*cos(0.5*{shape})",),
+                "electric": (f"{MIDDLE * math.sqrt(LORENZ)!r}*sin(0.5*{growth}{shape})",),
+                "heat": (f"{MIDDLE!r}*cos(0.5*{growth}{shape})",),
             }
+        root = f"sqrt({GROWING})*" if self.timed else ""
         found: dict[str, tuple[str, ...]] = {
-            "electric": (f"{self.volts!r}*{shape}",),
-            "heat": (f"(300 - {self.rise / 2!r}*({shape})^2)",),
+            "electric": (f"{self.volts!r}*{root}{shape}",),
+            "heat": (f"(300 - {self.rise / 2!r}*{growth}({shape})^2)",),
         }
         if len(self.degrees) == 3:  # V^2 = exp(2y) (1 + cos(2x))/2 on ``smooth``
             size = -EXPANSION * (1 + POISSON) / (1 - POISSON) * self.rise / 2
-            if names := COMPONENTS.get(self.case):  # phi = size d^2 log(R)
-                found["solid"] = tuple(
-                    f"({size!r})*({shape})^2*({x}/1[m]{f' + {DISTANCE}' if x == 'z' else ''})"
-                    for x in names
-                )
-                return found
-            x, y, wave = "x/1[m]", "y/1[m]", "exp(2*y/1[m])"
-            found["solid"] = (
-                f"({-size / 4!r})*({y})*{wave}*sin(2*{x})",
-                f"({size / 4!r})*{wave}*(1 + cos(2*{x})*({y} + 0.5))",
-            )
+            found["solid"] = tuple(growth + text for text in self._displacement(size))
         return found
+
+    def _displacement(self, size: float) -> tuple[str, ...]:
+        if names := COMPONENTS.get(self.case):  # phi = size d^2 log(R)
+            shape = PAIR[self.case]
+            return tuple(
+                f"({size!r})*({shape})^2*({x}/1[m]{f' + {DISTANCE}' if x == 'z' else ''})"
+                for x in names
+            )
+        x, y, wave = "x/1[m]", "y/1[m]", "exp(2*y/1[m])"
+        return (
+            f"({-size / 4!r})*({y})*{wave}*sin(2*{x})",
+            f"({size / 4!r})*{wave}*(1 + cos(2*{x})*({y} + 0.5))",
+        )
+
+    def stored(self) -> str:
+        """Rate of the temperature of a ``timed`` case, in K/s."""
+        shape = PAIR[self.case]
+        if self.both_ways:
+            return f"{-MIDDLE / 2!r}*{shape}*sin(0.5*{GROWING}*{shape})"
+        return f"{-self.rise / 2!r}*({shape})^2"
 
 
 def chain_text(chain: Chain, size: float, settings: str) -> str:
@@ -184,6 +207,7 @@ def chain_text(chain: Chain, size: float, settings: str) -> str:
         f"      youngs_modulus: {chain.young!r} Pa",
         f"      poissons_ratio: {POISSON}",
         f"      thermal_expansion_coefficient: {EXPANSION} 1/K",
+        *(["      density: 1 kg/m^3", "      heat_capacity: 1 J/(kg*K)"] if chain.timed else []),
         "physics:",
     ]
     kinds = {
@@ -213,6 +237,14 @@ def chain_text(chain: Chain, size: float, settings: str) -> str:
                 for key, text in zip(keys, fields, strict=True)
             ),
         ]
+        if chain.timed and label == "heat":
+            start = fields[0].replace("t/1[s]", "0")
+            lines += [
+                f'    initial: {{temperature: {{expression: "1[K]*{start}"}}}}',
+                "    sources:",
+                "      - type: heat_source",
+                f'        power_density: {{expression: "1[W/m^3]*({chain.stored()})"}}',
+            ]
     lines += [
         "couplings:",
         "  joule: {type: joule_heating, physics: {electric: electric, heat: heat}}",
@@ -228,11 +260,58 @@ def chain_text(chain: Chain, size: float, settings: str) -> str:
         "studies:",
         "  main:",
         "    steps:",
-        "      - type: stationary",
+        f"      - type: {'transient' if chain.timed else 'stationary'}",
+        *(f"        {line}" for line in chain.timed.splitlines()),
         f"        coupling_strategy: {chain.strategy}",
         "output: {formats: []}",
     ]
     return "\n".join(lines) + "\n"
+
+
+def chain_density(chain: Chain) -> Callable[..., Any]:
+    """Return twice the energy of the error of a physics per unit volume, in UFL."""
+    exact = chain.exact()
+    lam, mu = lame(chain.young, POISSON)
+
+    def density(label: str, context: Any, uh: Any, t: Any = 0.0) -> Any:
+        import ufl
+
+        x = ufl.SpatialCoordinate(context.mesh)
+        fields = [to_ufl(text, x, t=t) for text in exact[label]]
+        if label == "solid":
+            error = ufl.as_vector(fields) - uh
+            strain = ufl.sym(ufl.grad(error))
+            hoop = error[0] / x[0] if context.axisymmetric else 0.0
+            energy = 2 * mu * (ufl.inner(strain, strain) + hoop**2)
+            return lam * (ufl.tr(strain) + hoop) ** 2 + energy
+        slope = ufl.grad(fields[0] - uh)
+        if label == "electric":
+            sigma: Any = chain.conductivity
+            if chain.case == "runaway":
+                sigma = ufl.exp(GROWTH * (to_ufl(exact["heat"][0], x, t=t) - 300))
+            if chain.both_ways:
+                sigma = chain.thermal / LORENZ / to_ufl(exact["heat"][0], x, t=t)
+            return sigma * ufl.inner(slope, slope)
+        found = chain.thermal * ufl.inner(slope, slope)
+        if chain.both_ways:  # the source falls as the temperature rises
+            potential, temperature = (to_ufl(exact[k][0], x, t=t) for k in ("electric", "heat"))
+            joule = chain.thermal / LORENZ * ufl.inner(ufl.grad(potential), ufl.grad(potential))
+            found += joule / temperature**2 * (fields[0] - uh) ** 2
+        return found
+
+    return density
+
+
+def solve_chain_in_time(
+    write: Callable[[str, str], Path],
+    output: Path,
+    chain: Chain,
+    size: float = 0.5,
+    settings: str = "target_energy_error: 0.01",
+) -> tuple[dict[str, TransientRounds], dict[str, Any]]:
+    """Run a ``timed`` chain and measure the true error of each physics on each mesh."""
+    text = chain_text(chain, size, settings)
+    return measure_in_time(write, output, "chain", text, chain_density(chain))
 
 
 def solve_chain(
@@ -251,35 +330,8 @@ def solve_chain(
     from omphys.infrastructure.fenicsx import adaptive
     from omphys.interfaces.api import run
 
-    estimate, exact = adaptive.estimate_error, chain.exact()
-    rounds = {label: Rounds() for label in exact}
-    lam, mu = lame(chain.young, POISSON)
-
-    def density(label: str, context: Any, uh: Any) -> Any:
-        import ufl
-
-        x = ufl.SpatialCoordinate(context.mesh)
-        fields = [to_ufl(text, x) for text in exact[label]]
-        if label == "solid":
-            error = ufl.as_vector(fields) - uh
-            strain = ufl.sym(ufl.grad(error))
-            hoop = error[0] / x[0] if context.axisymmetric else 0.0
-            energy = 2 * mu * (ufl.inner(strain, strain) + hoop**2)
-            return lam * (ufl.tr(strain) + hoop) ** 2 + energy
-        slope = ufl.grad(fields[0] - uh)
-        if label == "electric":
-            sigma: Any = chain.conductivity
-            if chain.case == "runaway":
-                sigma = ufl.exp(GROWTH * (to_ufl(exact["heat"][0], x) - 300))
-            if chain.both_ways:
-                sigma = chain.thermal / LORENZ / to_ufl(exact["heat"][0], x)
-            return sigma * ufl.inner(slope, slope)
-        found = chain.thermal * ufl.inner(slope, slope)
-        if chain.both_ways:  # the source falls as the temperature rises
-            potential, temperature = (to_ufl(exact[k][0], x) for k in ("electric", "heat"))
-            joule = chain.thermal / LORENZ * ufl.inner(ufl.grad(potential), ufl.grad(potential))
-            found += joule / temperature**2 * (fields[0] - uh) ** 2
-        return found
+    estimate, density = adaptive.estimate_error, chain_density(chain)
+    rounds = {label: Rounds() for label in chain.exact()}
 
     def measured(context: Any, forms: Any, residual: Any, setup: Any, uh: Any) -> Any:
         import ufl
