@@ -626,6 +626,10 @@ class WarningSolver(Solver):
         warnings = (
             RangeWarning(*where, "extrapolated", (300.0, 350.0), 273.15, 373.15),
             RangeWarning(*where, "outside_valid_for", (280.0, 600.0), 273.15, 373.15),
+            RangeWarning(
+                *("main", 1, "heat", "", "rate_constants", ("rod",), "temperature", "K"),
+                *("extrapolated", (300.0, 350.0), 273.15, 373.15, "kinetics"),
+            ),
         )
         return replace(result, warnings=warnings)
 
@@ -633,7 +637,7 @@ class WarningSolver(Solver):
 def test_manifest_records_the_tables_left(model_file: Path, tmp_path: Path) -> None:
     report = _run(model_file, tmp_path / "out", solver=WarningSolver())
     assert report.ok, [str(p) for p in report.problems]
-    table, valid = report.manifest["warnings"]
+    table, valid, coupled = report.manifest["warnings"]
     common = {
         "study": "main",
         "step": 1,
@@ -647,6 +651,10 @@ def test_manifest_records_the_tables_left(model_file: Path, tmp_path: Path) -> N
     }
     assert table == {**common, "kind": "extrapolated", "range_of_table": [300.0, 350.0]}
     assert valid == {**common, "kind": "outside_valid_for", "valid_for": [280.0, 600.0]}
+    # A table of a coupling: the same entry, with the coupling in place of the material.
+    del common["material"]
+    common |= {"coupling": "kinetics", "property": "rate_constants"}
+    assert coupled == {**common, "kind": "extrapolated", "range_of_table": [300.0, 350.0]}
 
 
 def test_manifest_without_warnings_has_no_warning_section(

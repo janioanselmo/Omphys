@@ -13,15 +13,21 @@ from omphys.interfaces.api import validate_text
 from omphys_gui.model.document import NEW_MODEL, DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.library import library_materials
 from omphys_gui.model.nodes import (
+    BLOCKS,
+    CO_SIMULATION,
     CONDITIONS,
     ENTRIES,
+    INTERFACES,
+    OUTPUT,
     SOURCES,
+    VERIFICATION,
     Catalog,
     Offer,
     add_entry,
     add_item,
     add_material,
     add_parameter,
+    add_part,
     add_physics,
     add_step,
     add_study,
@@ -33,6 +39,7 @@ from omphys_gui.model.nodes import (
     remove,
     rename,
 )
+from omphys_gui.model.outline import BLOCK_GROUPS, find, outline
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.validation import validate
 
@@ -542,3 +549,241 @@ def test_renaming_a_physics_reaches_every_role(index: SchemaIndex, catalog: Cata
     rename(document, index, ("physics", "e"), "reactant")
     assert document.value((*path, "physics", "species")) == {"e": "reactant", "p": "p"}
     assert rename(document, index, path, "kinetics") == ("couplings", "kinetics")
+
+
+# ---------------------------------------------------------------------- output, verification...
+def _parts(catalog: Catalog, document: ModelDocument, block: str) -> dict[str, Offer]:
+    return {offer.name: offer for offer in catalog.parts(document.data, block)}
+
+
+def _messages(document: ModelDocument) -> set[str]:
+    return {f"{f.severity}: {f.message}" for f in validate(document.text, Path.cwd()).findings}
+
+
+def _put(document: ModelDocument, path: KeyPath, old: Any) -> None:
+    """Fill in the fields of a new node, as its form does."""
+    for key, value in old.items():
+        if isinstance(value, dict) and key in BLOCK_GROUPS.get(str(path[0]), ()):
+            continue
+        document.set_value((*path, key), value)
+
+
+def test_the_blocks_are_those_of_the_schema(index: SchemaIndex) -> None:
+    """A section of fixed keys, or a map inside one, that Omphys gains later is not forgotten."""
+    single = {
+        key: index.resolve(rule, {})
+        for key, rule in index.root["properties"].items()
+        if "properties" in index.resolve(rule, {})
+    }
+    assert set(single) == {*BLOCKS, "geometry", "mesh", "sweep"}
+    for block in BLOCKS:
+        maps = tuple(
+            key
+            for key, rule in single[block]["properties"].items()
+            if "properties" in index.deref(index.deref(rule).get("additionalProperties") or {})
+        )
+        assert maps == BLOCK_GROUPS.get(block, ())
+
+
+def test_the_output_is_added_key_by_key(catalog: Catalog) -> None:
+    document = _with_physics(heat="heat_transfer")
+    offers = _parts(catalog, document, OUTPUT)
+    assert list(offers) == [
+        "formats",
+        "acceleration",
+        "region_aggregates",
+        "region_integrals",
+        "boundary_series",
+    ]
+    assert "minimum, maximum and mean" in offers["region_aggregates"].description
+    assert all(offer.description for offer in offers.values())
+    assert add_part(document, catalog, OUTPUT, offers["boundary_series"]) == (OUTPUT,)
+    assert document.value((OUTPUT,)) == {"boundary_series": True}
+    assert _found(document, OUTPUT) == []
+    add_part(document, catalog, OUTPUT, offers["formats"])
+    assert _found(document, OUTPUT) == ["output.formats"]  # empty: [] would write no field
+    document.set_value((OUTPUT, "formats"), ["vtk"])
+    path = add_part(document, catalog, OUTPUT, offers["region_integrals"])
+    assert path == (OUTPUT, "region_integrals", "integral")
+    assert document.value(path) == {"expression": None, "operation": "integral"}
+    assert _found(document, OUTPUT) == ["output.region_integrals.integral.expression"]
+    document.set_value((*path, "expression"), "temperature")
+    assert _found(document, OUTPUT) == []
+    assert list(_parts(catalog, document, OUTPUT)) == [
+        "acceleration",
+        "region_aggregates",
+        "region_integrals",
+    ]
+
+
+def test_an_empty_output_takes_an_integral(catalog: Catalog) -> None:
+    document = _with_physics(a="heat_transfer", b="heat_transfer")
+    document.set_text(document.text + "output:\n")
+    offer = _parts(catalog, document, OUTPUT)["region_integrals"]
+    path = add_part(document, catalog, OUTPUT, offer, "b")
+    assert document.value((*path, "physics")) == "b"  # there are two: the selected one
+    second = add_part(document, catalog, OUTPUT, offer)
+    assert second[-1] == "integral_2" and "physics" not in document.value(second)
+
+
+def test_a_verification_waits_for_its_solution(catalog: Catalog) -> None:
+    empty = ModelDocument(NEW_MODEL)
+    assert _parts(catalog, empty, VERIFICATION) == {}  # there is no field to verify
+    document = _with_physics(heat="heat_transfer")
+    offer = _parts(catalog, document, VERIFICATION)["verification"]
+    assert add_part(document, catalog, VERIFICATION, offer, "heat") == (VERIFICATION,)
+    assert document.value((VERIFICATION,)) == {"solution": None, "levels": 3}
+    assert {place.split(".")[1] for place in _found(document, VERIFICATION)} == {"solution"}
+    assert _parts(catalog, document, VERIFICATION) == {}  # there is one already
+    both = _with_physics(a="heat_transfer", b="heat_transfer")
+    add_part(both, catalog, VERIFICATION, offer)
+    assert both.value((VERIFICATION, "physics"), "none") is None  # which one is not known
+
+
+def test_a_co_simulation_is_offered_where_it_can_be(catalog: Catalog) -> None:
+    pytest.importorskip("omphys_cosim")
+    pytest.importorskip("omphys_battery")
+    document = _with_physics(heat="heat_transfer")
+    assert set(_parts(catalog, document, CO_SIMULATION)) == {"battery_cell", "precice"}
+    swept = ModelDocument(document.text + "parameters: {k: 1}\nsweep: {parameters: {k: [1, 2]}}\n")
+    assert _parts(catalog, swept, CO_SIMULATION) == {}
+    around = ModelDocument(document.text.replace("space: 3d", "space: 2d_axisymmetric"))
+    assert set(_parts(catalog, around, CO_SIMULATION)) == {"battery_cell"}  # only of regions
+    still = _with_physics(heat="heat_transfer")
+    remove(still, ("studies", "s", "steps", 1))
+    assert _parts(catalog, still, CO_SIMULATION) == {}  # no transient step
+    other = _with_physics(heat="heat_transfer", el="electric_currents")
+    other.set_value(("studies", "s", "steps", 1, "physics"), "el")
+    assert catalog.shared_physics(other.data, "precice") == ("el",)
+
+
+def test_a_co_simulation_in_a_model_of_modules_that_are_not_installed() -> None:
+    from omphys.interfaces.api import model_schema
+
+    bare = Catalog(SchemaIndex(model_schema()))  # no physics is known
+    document = ModelDocument("co_simulation: {type: other, interfaces: {i: {physics: p}}}\n")
+    assert [offer.name for offer in bare.parts(document.data, CO_SIMULATION)] == ["interface"]
+
+
+def test_a_new_co_simulation_has_the_keys_of_its_type(catalog: Catalog) -> None:
+    pytest.importorskip("omphys_cosim")
+    document = _with_physics(heat="heat_transfer")
+    path = add_part(
+        document, catalog, CO_SIMULATION, _parts(catalog, document, CO_SIMULATION)["precice"]
+    )
+    assert path == (CO_SIMULATION,)
+    assert document.value(path) == {
+        "type": "precice",
+        "study": "s",
+        "step": 2,  # the transient one
+        "participant": None,
+        "configuration": None,
+        "interfaces": {"interface": {"physics": "heat", "boundaries": [], "mesh": None}},
+    }
+    assert _found(document, CO_SIMULATION) == ["co_simulation"]
+    offers = _parts(catalog, document, CO_SIMULATION)
+    assert list(offers) == ["interface"]
+    second = add_part(document, catalog, CO_SIMULATION, offers["interface"])
+    assert second == (*INTERFACES, "interface_2")
+    remove(document, second)
+    document.set_value((*path, "participant"), "Solid")
+    document.set_value((*path, "configuration"), "precice-config.xml")
+    here = (*INTERFACES, "interface")
+    document.set_value((*here, "mesh"), "Solid-Mesh")
+    document.set_value((*here, "boundaries"), "c")
+    document.set_value((*here, "write"), {"Temperature": {"field": "temperature"}})
+    assert _found(document, CO_SIMULATION) == []
+
+
+def test_the_keys_that_the_check_asks_for_are_offered(catalog: Catalog) -> None:
+    """The battery cell says what it needs one key at a time."""
+    pytest.importorskip("omphys_battery")
+    document = _with_physics(heat="heat_transfer")
+    offers = _parts(catalog, document, CO_SIMULATION)
+    path = add_part(document, catalog, CO_SIMULATION, offers["battery_cell"])
+    assert path == (*INTERFACES, "interface")  # nothing is missing in the block itself
+    assert document.value(path) == {"physics": "heat", "regions": []}
+    document.set_value((*path, "regions"), "a")
+    document.set_value((*path, "read"), {"q": "W/m^3"})
+    for key, value in (("model", "SPM"), ("parameters", "Chen2020"), ("current", "5 A")):
+        offers = _parts(catalog, document, CO_SIMULATION)
+        assert list(offers) == ["interface", key]
+        assert add_part(document, catalog, CO_SIMULATION, offers[key]) == path
+        assert document.value((*path, key), "none") is None
+        assert list(_parts(catalog, document, CO_SIMULATION)) == ["interface"]
+        document.set_value((*path, key), value)
+    assert list(_parts(catalog, document, CO_SIMULATION)) == ["interface"]
+    assert _found(document, CO_SIMULATION) == []
+
+
+def test_the_parts_have_nodes_that_are_renamed_and_removed(index: SchemaIndex) -> None:
+    document = ModelDocument(
+        "output:   # what to write\n  region_integrals:\n"
+        "    held: {expression: c}   # the mass\n"
+        "co_simulation:\n  type: precice\n  interfaces:\n    wet: {physics: p}\n"
+    )
+    held, wet = (OUTPUT, "region_integrals", "held"), (*INTERFACES, "wet")
+    nodes = {node.path: node for root in outline(document.data) for node in root.walk()}
+    assert nodes[held].detail == "c" and wet in nodes
+    for path in (held, wet):
+        assert can_rename(path) and can_remove(path)
+        assert not can_remove(path[:-1]) and not can_rename(path[:1])
+        assert can_remove(path[:1])
+    assert rename(document, index, held, "mass") == (*held[:-1], "mass")
+    rename(document, index, wet, "skin")
+    assert document.value((*INTERFACES, "skin")) == {"physics": "p", "boundaries": "wet"}
+    remove(document, (*held[:-1], "mass"))
+    assert document.value(held[:-1]) == {}
+    found = find(outline(document.data), held[:-1])
+    assert found is not None and found.path == held[:-1]
+    remove(document, (CO_SIMULATION,))
+    remove(document, (OUTPUT,))
+    assert not document.data
+
+
+def _models_with_blocks() -> list[Path]:
+    root = Path(__file__).resolve().parents[2]
+    files = [
+        *root.glob("examples/**/*.yaml"),
+        *root.glob("benchmarks/validation/*/model.yaml"),
+        *root.glob("modules/*/src/*/benchmarks/*.yaml"),
+    ]
+    found = [f for f in files if set(BLOCKS) & set(ModelDocument.open(f).data or ())]
+    return sorted(found)
+
+
+@pytest.mark.parametrize("file", _models_with_blocks(), ids=lambda f: f"{f.parent.name}/{f.stem}")
+def test_a_block_taken_out_and_put_back_is_the_same_to_the_check(
+    file: Path, catalog: Catalog
+) -> None:
+    document = ModelDocument.open(file)
+    before = _messages(document)
+    for block in sorted(set(BLOCKS) & set(document.data)):
+        old = yaml.safe_load(document.text)[block]
+        maps = {key: old[key] for key in BLOCK_GROUPS.get(block, ()) if key in old}
+        remove(document, (block,))
+        assert document.value((block,)) is None
+        if block == OUTPUT:
+            for key in old.keys() - maps.keys():
+                add_part(document, catalog, block, _parts(catalog, document, block)[key])
+        else:
+            kind = old["type"] if block == CO_SIMULATION else block
+            add_part(document, catalog, block, _parts(catalog, document, block)[kind])
+        _put(document, (block,), old)
+        for section, entries in maps.items():
+            for place, (name, entry) in enumerate(entries.items()):
+                path: KeyPath = (block, section, "interface")
+                if block == OUTPUT or place:
+                    offer = section if block == OUTPUT else "interface"
+                    path = add_part(
+                        document, catalog, block, _parts(catalog, document, block)[offer]
+                    )
+                document.rename(path, name)
+                if block == CO_SIMULATION and "boundaries" not in entry:
+                    document.remove((*path[:-1], name, "boundaries"))
+                _put(document, (*path[:-1], name), entry)
+        put = yaml.safe_load(document.text)[block]
+        assert {key: put[key] for key in old.keys() - maps.keys()} == {
+            key: old[key] for key in old.keys() - maps.keys()
+        }
+    assert _messages(document) == before

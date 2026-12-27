@@ -343,6 +343,8 @@ class ProbeSummary:
 class RangeWarning:
     """A solved field left the table or the validity range of a material property.
 
+    Or a table that a coupling reads, such as the rate constants of a mechanism.
+
     The run goes on: outside a table the backend holds the end values
     (``extrapolation: constant``), and a validity range is advice from the
     data source, not a limit of the solver.
@@ -356,11 +358,11 @@ class RangeWarning:
     physics : str
         Label of the physics setup.
     material : str
-        Material whose property was left.
+        Material whose property was left; empty for a table of a coupling.
     property : str
-        Property name (e.g. ``thermal_conductivity``).
+        Property name (e.g. ``thermal_conductivity``), or what the coupling's table gives.
     regions : tuple of str
-        Regions of the physics made of that material.
+        Regions of the physics made of that material, or those of the coupling.
     field : str
         Field the table or range is in (e.g. ``temperature``).
     unit : str
@@ -374,6 +376,8 @@ class RangeWarning:
         Range of the field over the cells of ``regions``: its nodal values over
         the whole step (in a transient, the initial value and every accepted
         time step).
+    coupling : str, optional
+        Label of the coupling that reads the table; empty for a material property.
     """
 
     study: str
@@ -388,6 +392,11 @@ class RangeWarning:
     limits: tuple[float, float]
     minimum: float
     maximum: float
+    coupling: str = ""
+
+    def owner(self) -> str:
+        """Whose table or range it is, for messages: ``material steel``, ``coupling kinetics``."""
+        return f"coupling {self.coupling}" if self.coupling else f"material {self.material}"
 
 
 @dataclass(frozen=True, slots=True)

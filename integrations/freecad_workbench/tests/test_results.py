@@ -239,7 +239,16 @@ MANIFEST = {
             "kind": "extrapolated",
             "unit": "K",
             "range_of_field": [250.0, 900.0],
-        }
+        },
+        {  # a table of a coupling
+            "study": "main",
+            "step": 1,
+            "coupling": "kinetics",
+            "property": "rate_constants",
+            "kind": "extrapolated",
+            "unit": "K",
+            "range_of_field": [250.0, 900.0],
+        },
     ],
 }
 
@@ -256,6 +265,7 @@ def test_the_manifest_summary_lists_fields_flows_probes_and_warnings() -> None:
     assert "heat.temperature at centre: 427.92 K" in text
     assert "heat.temperature at across: 427.92 to 473.15 K (11 points)" in text
     assert "steel.thermal_conductivity: extrapolated (field 250 to 900 K)" in text
+    assert "kinetics.rate_constants: extrapolated (field 250 to 900 K)" in text
     assert text.endswith("Results folder: /x\n")
 
 

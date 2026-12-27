@@ -8,16 +8,24 @@ a run, but the run manifest says when the field went there.
 of each material's regions, for every property the formulation asked for
 (:attr:`FenicsxContext.used_properties`) that is tabulated in that field or has
 a ``valid_for`` range in it. :func:`departures` compares a range with a
-property; it is pure Python. dolfinx is imported inside the methods.
+property; it is pure Python. :class:`CouplingTableMonitor` does the same for the
+tables that a coupling declares (:class:`~.coupling.CouplingTable`). dolfinx is
+imported inside the methods.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from omphys.application.ports.simulation import FieldSummary, SimulationError
+from omphys.domain.coupling import CouplingSetup
 from omphys.domain.materials import Property, TabulatedModel, scalar_parts
+from omphys.domain.model import SimulationModel
+from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTable, load_coupling
 
 EXTRAPOLATED = "extrapolated"
 """Kind of departure: the field went past the first or last point of a table."""
@@ -87,22 +95,24 @@ def watched(prop: Property, variable: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class TableDeparture:
-    """A material property whose table or validity range the solved field left.
+    """A table or validity range that a field left: a material property's or a coupling's.
 
     Parameters
     ----------
     material : str
-        Material name.
+        Material name; empty for a table of a coupling.
     property : str
-        Property name.
+        Property name, or the name the coupling gives its table.
     regions : tuple of str
-        Regions of the physics made of the material.
+        Regions of the physics made of the material, or those of the coupling.
     kind : str
         :data:`EXTRAPOLATED` or :data:`OUTSIDE_VALID_FOR`.
     limits : tuple of float
         First and last table points, or the bounds of ``valid_for``, in SI.
     minimum, maximum : float
         Range of the field over ``regions``, in SI.
+    coupling : str, optional
+        Label of the coupling that reads the table, if it is not a material's.
     """
 
     material: str
@@ -112,19 +122,53 @@ class TableDeparture:
     limits: tuple[float, float]
     minimum: float
     maximum: float
+    coupling: str = ""
+
+
+@dataclass(slots=True, kw_only=True)
+class _Range:
+    """Range of a field at the local degrees of freedom of some regions."""
+
+    dofs: Any = None
+    low: float = float("inf")
+    high: float = float("-inf")
+
+    def widen(self, values: Any) -> None:
+        """Take in the current values of the field, ghost values included."""
+        if self.dofs.size:
+            some = values[self.dofs]
+            self.low = min(self.low, float(some.min()))
+            self.high = max(self.high, float(some.max()))
+
+
+def _dofs_of(space: Any, cells: Sequence[Any]) -> Any:
+    """Local degrees of freedom of a scalar space on the given groups of cells."""
+    import numpy as np
+
+    some = np.concatenate(cells) if cells else np.empty(0, np.int32)
+    return np.unique(space.dofmap.list[some].ravel())
+
+
+def _over_processes(comm: Any, ranges: Sequence[_Range]) -> list[tuple[float, float]]:
+    """Global minimum and maximum of each range, in one reduction (collective)."""
+    import numpy as np
+    from mpi4py import MPI
+
+    local = np.array([r.low for r in ranges] + [-r.high for r in ranges])
+    reduced = np.empty_like(local)
+    comm.Allreduce(local, reduced, op=MPI.MIN)
+    count = len(ranges)
+    return [(float(reduced[i]), -float(reduced[count + i])) for i in range(count)]
 
 
 @dataclass(slots=True)
-class _Watch:
-    """A property of one material and the local degrees of freedom of its regions."""
+class _Watch(_Range):
+    """A property of one material and the cells of its regions."""
 
     material: str
     prop: Property
     regions: list[str]
     cells: list[Any]
-    dofs: Any = None
-    low: float = float("inf")
-    high: float = float("-inf")
 
 
 class TableRangeMonitor:
@@ -162,8 +206,6 @@ class TableRangeMonitor:
 
     def _build(self, space: Any) -> list[_Watch]:
         """One watch per (material, property) tabulated in the field or valid in a range of it."""
-        import numpy as np
-
         context = self.context
         watches: dict[tuple[str, str], _Watch] = {}
         for name in context.used_properties:
@@ -180,10 +222,8 @@ class TableRangeMonitor:
                 watch.cells.append(context.cell_tags.find(context.region_tag(region)))
         if space.dofmap.index_map_bs != 1:  # a vector field: no table is in it
             return []
-        cell_dofs = space.dofmap.list
         for watch in watches.values():
-            cells = np.concatenate(watch.cells) if watch.cells else np.empty(0, np.int32)
-            watch.dofs = np.unique(cell_dofs[cells].ravel())
+            watch.dofs = _dofs_of(space, watch.cells)
         return list(watches.values())
 
     def observe(self, state: Any) -> None:
@@ -193,29 +233,17 @@ class TableRangeMonitor:
         if not self._watches:
             return
         state.x.scatter_forward()  # the ghost values of the regions' nodes
-        values = state.x.array
         for watch in self._watches:
-            if watch.dofs.size:
-                some = values[watch.dofs]
-                watch.low = min(watch.low, float(some.min()))
-                watch.high = max(watch.high, float(some.max()))
+            watch.widen(state.x.array)
 
     def departures(self) -> list[TableDeparture]:
         """Return the tables and validity ranges the field left, on all processes (collective)."""
-        import numpy as np
-        from mpi4py import MPI
-
         watches = self._watches or []
         if not watches:
             return []
-        comm = self.context.mesh.comm
-        local = np.array([w.low for w in watches] + [-w.high for w in watches])
-        reduced = np.empty_like(local)
-        comm.Allreduce(local, reduced, op=MPI.MIN)
-        count = len(watches)
         found: list[TableDeparture] = []
-        for index, watch in enumerate(watches):
-            low, high = float(reduced[index]), -float(reduced[count + index])
+        spans = _over_processes(self.context.mesh.comm, watches)
+        for watch, (low, high) in zip(watches, spans, strict=True):
             if low > high:  # pragma: no cover - a region always has nodes somewhere
                 continue
             for kind, limits in departures(watch.prop, self.variable, self.unit, low, high):
@@ -230,4 +258,115 @@ class TableRangeMonitor:
                         high,
                     )
                 )
+        return found
+
+
+@dataclass(slots=True)
+class _CouplingWatch(_Range):
+    """A table of a coupling and the field it is in."""
+
+    coupling: str
+    table: CouplingTable
+    regions: tuple[str, ...]
+    physics: str
+    field: str
+    unit: str
+    u: Any
+
+
+def _coupling_watch(
+    model: SimulationModel,
+    coupling: CouplingSetup,
+    group: CoupledGroup,
+    table: CouplingTable,
+    regions: Sequence[Identifier],
+) -> _CouplingWatch:
+    """Find the field of a table and its degrees of freedom on the coupling's regions."""
+    part = group[table.role]
+    variable = model.physics_setup(part.label).interface.variables[0]
+    space = part.u.function_space
+    if space.dofmap.index_map_bs != 1:
+        msg = (
+            f"coupling {coupling.label}: the table {table.name} is in {variable.name}, "
+            "which is not a scalar field"
+        )
+        raise SimulationError(msg)
+    context = part.context
+    cells = [context.cell_tags.find(context.region_tag(region)) for region in regions]
+    return _CouplingWatch(
+        str(coupling.label),
+        table,
+        tuple(str(region) for region in regions),
+        part.label,
+        str(variable.name),
+        variable.si_symbol,
+        part.u,
+        dofs=_dofs_of(space, cells),
+    )
+
+
+class CouplingTableMonitor:
+    """Follow the fields in which the couplings of a cluster have tables (ADR 0064).
+
+    A coupling whose FEniCSx terms define ``tables`` (see
+    :class:`~.coupling.FenicsxCoupling`) declares the tables its terms read. The range of
+    each field is that of its nodal values over the coupling's regions, taken at every
+    :meth:`observe`, as :class:`TableRangeMonitor` does for the tables of materials. The field
+    may also be the result of an earlier step.
+
+    Parameters
+    ----------
+    model : SimulationModel
+        The model, for the regions of each coupling.
+    couplings : sequence of (CouplingSetup, CoupledGroup)
+        The couplings of the cluster, with the physics they bind.
+
+    Raises
+    ------
+    SimulationError
+        If a table is in a field that is not a scalar.
+    """
+
+    def __init__(
+        self, model: SimulationModel, couplings: Sequence[tuple[CouplingSetup, CoupledGroup]]
+    ) -> None:
+        """Ask each coupling for its tables."""
+        self._watches: list[_CouplingWatch] = []
+        for coupling, group in couplings:
+            declared = getattr(load_coupling(str(coupling.interface.name)), "tables", None)
+            if declared is None:
+                continue
+            regions = model.coupling_regions(coupling)
+            self._watches.extend(
+                _coupling_watch(model, coupling, group, table, regions)
+                for table in declared(group, coupling)
+            )
+
+    def observe(self) -> None:
+        """Widen the local ranges with the current values of the fields."""
+        for watch in self._watches:
+            watch.u.x.scatter_forward()
+            watch.widen(watch.u.x.array)
+
+    def departures(self) -> list[tuple[FieldSummary, TableDeparture]]:
+        """Return the tables left, each with its field, on all processes (collective)."""
+        if not self._watches:
+            return []
+        comm = self._watches[0].u.function_space.mesh.comm
+        found = []
+        spans = _over_processes(comm, self._watches)
+        for watch, (low, high) in zip(self._watches, spans, strict=True):
+            if low > high or not _outside(low, high, *watch.table.limits):
+                continue
+            left = TableDeparture(
+                "",
+                watch.table.name,
+                watch.regions,
+                EXTRAPOLATED,
+                watch.table.limits,
+                low,
+                high,
+                watch.coupling,
+            )
+            found.append((FieldSummary(watch.physics, watch.field, watch.unit, low, high), left))
         return found
