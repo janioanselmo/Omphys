@@ -183,16 +183,19 @@ class ArrheniusDamageField:
 
 
 def damage_parameters(context: FenicsxContext) -> dict[Any, ArrheniusDamage]:
-    """Return the Arrhenius parameters of each region of the physics that has them.
+    """Return the Arrhenius parameters of each region of the context that has them.
+
+    With a contact interface the context is one continuity group: a group may have none, as
+    long as another region of the physics does.
 
     Raises
     ------
     SimulationError
         If a material gives one of the two properties without the other, tabulates
-        one, or no region has them.
+        one, or no region of the physics has them.
     """
     found: dict[Any, ArrheniusDamage] = {}
-    for region in context.regions():
+    for region in context.model.regions_of(context.setup):
         material = context.model.material_of(region)
         if material is None:
             continue
@@ -222,7 +225,8 @@ def damage_parameters(context: FenicsxContext) -> dict[Any, ArrheniusDamage]:
             f"and {ACTIVATION_ENERGY}"
         )
         raise SimulationError(msg)
-    return found
+    here = set(context.regions())
+    return {region: damage for region, damage in found.items() if region in here}
 
 
 def check_damage(context: FenicsxContext, setup: PhysicsSetup) -> None:
@@ -260,12 +264,11 @@ def arrhenius_damage(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Ar
 
     parameters = damage_parameters(context)
     cellwise = setup.option("damage_field") == "cellwise"
-    space = fem.functionspace(context.mesh, ("DG", 0)) if cellwise else u.function_space
+    space = context.function_space(("DG", 0)) if cellwise else u.function_space
     omega = fem.Function(space, name=NAME)
     parts = []
     for region, damage in parameters.items():
-        cells = context.cell_tags.find(context.region_tag(region))
-        dofs = np.unique(space.dofmap.list[cells].ravel())
+        dofs = np.unique(space.dofmap.list[context.region_cells(region)].ravel())
         parts.append(_Part(dofs, damage.log_frequency_factor, damage.activation_temperature))
     if cellwise:
         at_cells = fem.Function(space)
