@@ -106,7 +106,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
     solve_lagged,
 )
 from omphys.infrastructure.fenicsx.options import options_restored
-from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
+from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import (
     Reactions,
@@ -1028,7 +1028,6 @@ class FenicsxSolverBackend:
         """
         import ufl
         from dolfinx import fem
-        from mpi4py import MPI
 
         own = str(setup.interface.variables[0].name)
         reads = {name: f for name, f in (fields or {}).items() if name != own}
@@ -1605,13 +1604,8 @@ class FenicsxSolverBackend:
             states.pop(label + RATE_KEY, None)  # no first-order rate of change in this step
         if departures is not None:
             departures.extend(monitor.departures())
-        shown = view.of(uh)  # the field, without the auxiliary unknowns of a mixed space
-        owned = shown.function_space.dofmap.index_map.size_local  # nodes; values are unrolled
-        local = shown.x.array[: owned * shown.function_space.dofmap.index_map_bs]
-        # A process may own no degree of freedom (a mesh of a few cells under MPI): the
-        # identities keep the reduction collective instead of raising on that process only.
-        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
-        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
+        # The field, without the auxiliary unknowns of a mixed space.
+        low, high = value_range(view.of(uh))
         index_map = uh.function_space.dofmap.index_map
         dofs = index_map.size_global * uh.function_space.dofmap.index_map_bs
         summary = FieldSummary(label, forms.field_name, variable.si_symbol, low, high, instant)

@@ -390,7 +390,10 @@ class AdaptiveMeshDoc(_Strict):
 
 
 class MeshDoc(_Strict):
-    """Meshing settings: the cell size, and smaller cells in some zones (``refinements``)."""
+    """Meshing settings: the cell size, and smaller cells in some zones (``refinements``).
+
+    ``optimize: true`` improves the worst tetrahedra of a 3D mesh once it is made.
+    """
 
     max_size: QuantityText | None = None
     min_size: QuantityText | None = None
@@ -398,6 +401,7 @@ class MeshDoc(_Strict):
     cell_shape: Literal["simplex", "hypercube"] = "simplex"
     refinements: dict[str, MeshRefinementDoc] = Field(default_factory=dict)
     adaptive: AdaptiveMeshDoc | None = None
+    optimize: bool = False
 
 
 # --------------------------------------------------------------------------- constraints

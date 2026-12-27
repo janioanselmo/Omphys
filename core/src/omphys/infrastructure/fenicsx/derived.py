@@ -54,7 +54,7 @@ from omphys.domain.study import Step
 from omphys.infrastructure.fenicsx.boundary_series import BoundaryHistory
 from omphys.infrastructure.fenicsx.context import DerivedField, FenicsxContext
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
-from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.output import FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints, ProbeSummaryValues
 
 RegionEntry = tuple[str, str | None, str, float, float | None]
@@ -154,8 +154,6 @@ def write_derived_fields(
     SimulationError
         If the formulation fails to derive a field.
     """
-    from mpi4py import MPI
-
     from omphys.infrastructure.fenicsx.backend import RATE_KEY, load_formulation
     from omphys.infrastructure.fenicsx.state import state_key  # state imports this module
 
@@ -217,11 +215,9 @@ def write_derived_fields(
                 sampler.write(function, at)
             result.files.append(sampler.file)
             result.probes.append((item.name, item.unit, sampler.file, sampler.summaries()))
-        space = function.function_space
-        local = function.x.array[: space.dofmap.index_map.size_local * space.dofmap.index_map_bs]
-        comm = space.mesh.comm
-        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
-        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
+        if output.note is not None:
+            result.notes.append(output.note)
+        low, high = value_range(function)
         result.summaries.append(
             FieldSummary(summary.physics, item.name, item.unit, low, high, summary.time)
         )

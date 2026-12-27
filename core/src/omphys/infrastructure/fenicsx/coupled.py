@@ -220,7 +220,7 @@ from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
-from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput
+from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.region_series import CouplingSeries, RegionSeries
 from omphys.infrastructure.fenicsx.state import StateVariableOutput, state_variables_of
@@ -1634,7 +1634,6 @@ def solve_cluster(
         If a member cannot be formulated or solved, or the loop does not converge.
     """
     from dolfinx import default_scalar_type, fem
-    from mpi4py import MPI
 
     from omphys.infrastructure.fenicsx.backend import (
         RATE_KEY,
@@ -2230,13 +2229,7 @@ def solve_cluster(
                     "files": [f for output, _ in rates[label] for f in output.files],
                 }
             )
-        u = member.shown
-        space = u.function_space
-        comm = space.mesh.comm
-        owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
-        local = u.x.array[:owned]
-        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
-        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
+        low, high = value_range(member.shown)
         summary = FieldSummary(
             label, member.field_name, member.variable.si_symbol, low, high, instants[label]
         )
