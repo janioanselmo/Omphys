@@ -58,8 +58,8 @@ python -m omphys_chemistry mechanism.yml --species E --species P --reactions -o 
 ```
 
 Name every species to keep. A reaction with a species outside the list is refused, or left out with
-`--drop-others`; the file lists those left out. Rate laws other than Arrhenius's (falloff, a third
-body `M`, pressure-dependent) are refused by the name of the reaction. The file is data to review:
+`--drop-others`; the file lists those left out. Rate laws that also depend on the pressure or on a
+collision partner `M` need [more options](#rates-that-depend-on-the-pressure). The file is data to review:
 the equations, the rate constants with units and the thermodynamic data. End its name in `.yml`, so
 that it is not taken for a model.
 
@@ -93,6 +93,37 @@ couplings:
 The manifest gives, per region and in total, the rate of each reaction (`reaction_rate_1`, …, in the
 order of the file, with its equation) and the heat released (`reaction_heat`), and records the file
 with its hash. What is left to complete is the same as for the fragment, below.
+
+## Rates that depend on the pressure
+
+In a gas, the rate constant of many reactions depends on the pressure and on the molecules that
+collide with the reactants: a third body `M`, falloff, chemically activated, P-log, Chebyshev. The
+model solves no pressure, so give the one it is at, and the carrier gas that dilutes the species:
+
+```bash
+python -m omphys_chemistry h2o2.yaml -s H2 -s H -s O -s O2 -s OH -s H2O -s HO2 -s H2O2 \
+  --pressure "1 atm" --bath N2=0.79 --bath AR=0.21 --table-range "800 K" "1500 K" \
+  --reactions -o reactions.yml
+```
+
+- **`--bath`** is the composition of the collision partners, in mole fractions (parts are scaled to add
+  up to 1). What the model solves does not change it: this is right for species diluted in the
+  carrier, and wrong if they are a good part of the gas. P-log and Chebyshev rates without a third
+  body do not need it. A carrier named in a reaction, as in `H + O2 + N2 <=> HO2 + N2`, is taken
+  from the bath unless it is among the `--species`. A reaction whose partners are all absent from
+  the bath does not go on: it is left out, and the file says so.
+- **`--table-range`** is where the temperatures of your model lie. A third body only multiplies
+  Arrhenius's law, which stays a formula; the other rate constants become tables of their logarithm.
+  Outside the range they keep the value at the end of the table. `omphys validate` warns of a constant
+  temperature outside it; after a run with a temperature that varies, look at
+  `outside_rate_tables` in the manifest: the volume where it was outside, which should be 0.
+- **`--tolerance`** is the largest relative error of a rate constant between two points, 0.001 unless you
+  say otherwise. `0.01` needs about a third of the points and compiles faster.
+
+The file has the pressure, the bath, the range, the version of Cantera and the interpolation error
+measured. Another pressure or carrier needs another file: a sweep of the pressure is one reaction file
+for each value. A P-log rate at a pressure beyond its first or last one keeps the rate of that end, as
+Cantera does, and its `law` in the file says so; a Chebyshev one is refused there.
 
 ## Or write the fragment
 
@@ -168,6 +199,7 @@ concentrations that matter:
 
 ## Check before you trust it
 
+- **Is the pressure right?** Rates taken at 1 atm say nothing of 10 atm; the file has the pressure.
 - **Does the mechanism hold here?** One fitted for gases at 1500 K runs in water at 300 K without a
   word. The file and the fragment give the temperature range of the thermodynamic data, when the
   file has it; that of the rate constants is in the publication.
@@ -186,7 +218,11 @@ concentrations that matter:
 - *the rates depend on the temperature*: bind `heat` or `temperature`, or give the parameter.
 - *reaction ... does not conserve C*: the two sides have different atoms; the file is wrong, or a
   `composition` is.
-- *rate laws that have no closed form here*: leave the reaction out of the file, if you can justify
-  it, or choose a mechanism with Arrhenius rates only.
+- *rate laws that cannot be taken over ... give the pressure, the bath composition*: see
+  [Rates that depend on the pressure](#rates-that-depend-on-the-pressure). Those with no such hint
+  (explicit orders, Blowers-Masel, linear Burke, plasma) have no equivalent: leave the reaction out
+  of the mechanism, if you can justify it.
+- *an interpolation error of ... needs more than 200 points*: give a shorter `--table-range` or a
+  larger `--tolerance`.
 - *adaptive time step fell below min_step ... at t = 0 s*: a species starts from zero; see
   `absolute_tolerance` above.

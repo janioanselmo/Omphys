@@ -195,8 +195,8 @@ def test_rate_laws_outside_the_slice_are_refused_by_name() -> None:
     with pytest.raises(MechanismError) as error:
         read_mechanism("h2o2.yaml", names)
     text = str(error.value)
-    assert "2 OH (+M) <=> H2O2 (+M) (rate of type falloff-Troe)" in text
-    assert "2 O + M <=> O2 + M (third body M)" in text
+    assert "2 OH (+M) <=> H2O2 (+M) (rate of type falloff-Troe: give the pressure" in text
+    assert "2 O + M <=> O2 + M (third body M: give the pressure" in text
     assert "H + O2 + AR" not in text, "a named partner is an ordinary reaction"
 
 

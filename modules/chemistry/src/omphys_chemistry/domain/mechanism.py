@@ -1,9 +1,11 @@
 r"""A reaction mechanism: species, their thermodynamic data and mass-action reactions.
 
 Everything is in SI, with the mole as the unit of amount: concentrations in mol/m³, energies
-in J/mol. Reactions follow the law of mass action, with a rate constant of modified Arrhenius
-form, :math:`k = A T^b \exp(-E / R T)`; other rate laws are not represented (ADR 0064,
-decision 5). This module is pure Python.
+in J/mol. Reactions follow the law of mass action, with a rate constant that depends on the
+temperature alone: of modified Arrhenius form, :math:`k = A T^b \exp(-E / R T)`, or a table of
+:math:`\ln k`. A rate law that also depends on the pressure or on collision partners is one of
+these two at a fixed pressure and bath composition, its :class:`Conditions` (ADR 0064, decision 5).
+This module is pure Python.
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 
 from omphys.domain.shared import DomainError
 
@@ -21,6 +24,21 @@ BALANCE_TOLERANCE = 1e-4
 """Largest imbalance of an element, relative to its amount in the reactants (Cantera's own)."""
 
 NASA_COEFFICIENTS = 7
+
+BATH_TOLERANCE = 1e-6
+"""How far from 1 the mole fractions of a bath may add up."""
+
+COLDEST = 100.0
+"""Temperature below which the rates stay at their value there, K; no table starts below it.
+
+Near 0 K the exponentials overflow or divide by zero, and Newton's method can pass there. Without
+this limit the stationary manufactured solutions of ``test_reaction_mms.py`` with the coupling
+``reactions`` do not converge (P1 and P2, segregated and monolithic; measured on 2026-12-26); the
+probable cause, not confirmed, is that a stationary step without an initial value starts from 0 K.
+Transient runs that come to rest needed it too, until the solver got a scale of its own for the
+residuals (#492). At 100 K an exponential of a Gibbs energy of reaction up to 580 kJ/mol is still
+finite in double precision.
+"""
 
 
 class MechanismError(DomainError):
@@ -145,6 +163,107 @@ class Arrhenius:
 
 
 @dataclass(frozen=True, slots=True)
+class Tabulated:
+    r"""Rate constant as a table of its logarithm in the temperature.
+
+    Between two points :math:`\ln k` is a straight line in :math:`1/T`, which is Arrhenius' law
+    with constants of that interval; outside the points :math:`k` keeps its end value.
+
+    Parameters
+    ----------
+    temperatures : tuple of float
+        Points, K, increasing, from :data:`COLDEST` up.
+    logarithms : tuple of float
+        :math:`\ln k` at the points, with :math:`k` in the unit of :class:`Arrhenius`' ``factor``.
+    error : float
+        Largest relative difference between ``k`` of the table and that of the rate law,
+        measured between the points.
+    """
+
+    temperatures: tuple[float, ...]
+    logarithms: tuple[float, ...]
+    error: float
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        if len(self.temperatures) != len(self.logarithms) or len(self.temperatures) < 2:
+            msg = (
+                "a table of rate constants needs two points or more, with a value for each; got "
+                f"{len(self.temperatures)} temperatures and {len(self.logarithms)} values"
+            )
+            raise MechanismError(msg)
+        if not all(math.isfinite(v) for v in (*self.temperatures, *self.logarithms)):
+            msg = "the temperatures and values of a table must be finite"
+            raise MechanismError(msg)
+        if any(b <= a for a, b in pairwise(self.temperatures)):
+            msg = "the temperatures of a table must increase"
+            raise MechanismError(msg)
+        if self.temperatures[0] < COLDEST:
+            msg = f"a table starts at {COLDEST:g} K or above, got {self.temperatures[0]:g} K"
+            raise MechanismError(msg)
+        if not (math.isfinite(self.error) and self.error >= 0):
+            msg = f"the interpolation error of a table cannot be {self.error:g}"
+            raise MechanismError(msg)
+
+    @property
+    def lines(self) -> tuple[tuple[float, float], ...]:
+        r"""``(a, s)`` of each interval, where :math:`\ln k = a + s / T`."""
+        found = []
+        points = zip(self.temperatures, self.logarithms, strict=True)
+        for (t0, y0), (t1, y1) in pairwise(points):
+            slope = (y1 - y0) / (1 / t1 - 1 / t0)
+            found.append((y0 - slope / t0, slope))
+        return tuple(found)
+
+    def logarithm(self, temperature: float) -> float:
+        r"""Return :math:`\ln k` at a temperature in kelvin."""
+        if temperature <= self.temperatures[0]:
+            return self.logarithms[0]
+        for limit, (constant, slope) in zip(self.temperatures[1:], self.lines, strict=True):
+            if temperature <= limit:
+                return constant + slope / temperature
+        return self.logarithms[-1]
+
+
+@dataclass(frozen=True, slots=True)
+class Conditions:
+    """Pressure and mixture at which the rate laws that depend on them were taken.
+
+    Parameters
+    ----------
+    pressure : float
+        Pa.
+    bath : tuple of (str, float), optional
+        Mole fractions of the mixture that is the collision partner (the carrier gas), which
+        add up to 1; empty if no reaction needed it.
+    """
+
+    pressure: float
+    bath: tuple[tuple[str, float], ...] = ()
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        if not (math.isfinite(self.pressure) and self.pressure > 0):
+            msg = f"the pressure must be positive, got {self.pressure:g} Pa"
+            raise MechanismError(msg)
+        if len({name for name, _ in self.bath}) != len(self.bath):
+            msg = "the bath names a species twice"
+            raise MechanismError(msg)
+        if not all(math.isfinite(x) and x > 0 for _, x in self.bath):
+            msg = "the mole fractions of the bath must be positive"
+            raise MechanismError(msg)
+        total = math.fsum(x for _, x in self.bath)
+        if self.bath and abs(total - 1) > BATH_TOLERANCE:
+            msg = f"the mole fractions of the bath add up to {total:g}, not 1"
+            raise MechanismError(msg)
+
+    @property
+    def mixture(self) -> str:
+        """The bath in words, or an empty text."""
+        return ", ".join(f"{x:.6g} {name}" for name, x in self.bath)
+
+
+@dataclass(frozen=True, slots=True)
 class Reaction:
     """An irreversible or reversible reaction that follows the law of mass action.
 
@@ -159,17 +278,22 @@ class Reaction:
         Stoichiometric coefficients. Those of a side that sets a rate (the reactants, and the
         products of a reversible reaction) are its orders, and must be at least 1: below it
         the derivative of the rate has no limit when the species runs out.
-    rate : Arrhenius
+    rate : Arrhenius or Tabulated
         Forward rate constant.
     reversible : bool
         Whether the reverse rate follows from the equilibrium constant.
+    law : str, optional
+        Rate law of the mechanism that ``rate`` stands for at the :class:`Conditions` of its file,
+        for one that depends on the pressure or on collision partners. These partners are
+        then in ``rate``, not among the reactants. Empty if ``rate`` is the law itself.
     """
 
     equation: str
     reactants: tuple[tuple[str, float], ...]
     products: tuple[tuple[str, float], ...]
-    rate: Arrhenius
+    rate: Arrhenius | Tabulated
     reversible: bool = False
+    law: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -183,6 +307,8 @@ class Reaction:
             raise self._error("it has no reactants")
         if self.reversible and not self.products:
             raise self._error("it is reversible but has no products")
+        if isinstance(self.rate, Tabulated) and not self.law:
+            raise self._error("a table needs the name of the rate law it was made from")
         ordered = (*self.reactants, *(self.products if self.reversible else ()))
         for name, nu in ordered:
             if nu < 1:
