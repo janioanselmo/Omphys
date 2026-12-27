@@ -169,6 +169,90 @@ def test_rules_check_the_space(
         assert any(problem in m for m in messages), messages
 
 
+SUPPORTS_MODEL = """\
+schema_version: 1
+name: supports
+geometry:
+  space: {space}
+  regions: [body]
+  boundaries: [a, b, c]
+  source: {{primitive: {primitive}, size: {size}, sides: {{a: xmin, b: xmax, c: ymin}}}}
+materials:
+  m:
+    regions: body
+    properties: {{youngs_modulus: 1 GPa, poissons_ratio: 0.3, density: 1000 kg/m^3}}
+physics:
+  solid:
+    type: solid_mechanics
+{settings}
+    boundary_conditions:
+      - {{type: pressure, boundaries: b, pressure: 1 Pa}}
+{conditions}
+studies:
+  main: {{steps: [{step}]}}
+{more}
+"""
+NOTHING = "no condition holds the solid"
+STATIC = "{type: stationary}"
+MARCH = "{type: transient, span: {end: 1 s, step: 0.5 s}}"
+PERIODIC = (
+    "constraints:\n  p: {type: periodic, source: a, target: b, translation: [1 m, 0 m], "
+    "antiperiodic: true}"
+)
+
+
+@pytest.mark.parametrize(
+    ("space", "held", "given", "free"),
+    [
+        ("2d", [], {}, NOTHING),
+        ("2d", ["displacement_x"], {}, "along y, so"),
+        ("3d", ["displacement_x", "displacement_y"], {}, "along z, so"),
+        ("2d_axisymmetric", [], {}, NOTHING),
+        ("2d_axisymmetric", ["displacement_r"], {}, "along z, so"),
+        ("2d_axisymmetric", ["displacement_z"], {}, None),
+        ("2d", ["displacement_x", "displacement_y"], {}, None),
+        ("2d", [], {"step": MARCH}, NOTHING),
+        ("2d", [], {"step": MARCH, "settings": "    dynamics: dynamic"}, None),
+        ("2d", [], {"step": "{type: eigenfrequency, modes: 3}"}, None),
+    ],
+)
+def test_a_component_without_support_is_refused_without_a_mesh(
+    space: str, held: list[str], given: dict[str, str], free: str | None, tmp_path: Path
+) -> None:
+    """Only where a solve without inertia would certainly be singular."""
+    primitive, size = SPACES[space]
+    given_values = "".join(f", {h}: 0 m" for h in held)
+    line = f"      - {{type: prescribed_displacement, boundaries: c{given_values}}}"
+    values = {"step": STATIC, "settings": "", "more": "", **given}
+    path = tmp_path / "model.yaml"
+    path.write_text(
+        SUPPORTS_MODEL.format(
+            space=space, primitive=primitive, size=size, conditions=line if held else "", **values
+        ).replace("\n\n", "\n"),
+        encoding="utf-8",
+    )
+    report = validate(path)
+    messages = [str(p) for p in report.problems]
+    if free is None:
+        assert report.ok, messages
+    else:
+        [message] = messages
+        assert free in message and "the solve is singular" in message
+
+
+def test_an_antiperiodic_solid_needs_no_support(tmp_path: Path) -> None:
+    """The constraint holds it: the rule looks only at physics that stand alone."""
+    path = tmp_path / "model.yaml"
+    text = SUPPORTS_MODEL.format(
+        space="2d", primitive="rectangle", size="[1 m, 1 m]", conditions="", settings="",
+        step=STATIC, more=PERIODIC,
+    )  # fmt: skip
+    text = text.replace("boundaries: b, pressure", "boundaries: c, pressure")
+    path.write_text(text.replace("\n\n", "\n"), encoding="utf-8")
+    report = validate(path)
+    assert report.ok, [str(p) for p in report.problems]
+
+
 ROLLER = "{type: prescribed_displacement, boundaries: b, displacement_y: 0 m}"
 
 

@@ -425,11 +425,15 @@ studies:
 
 
 def test_an_unsupported_body_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path
+    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The eigenvalue step on its own: the step before it, and the validation, refuse it too."""
     import numpy as np
     from dolfinx import fem
 
+    from omphys.domain.model import SimulationModel
+
+    monkeypatch.setattr(SimulationModel, "_stands_alone", lambda *_: False)
     from omphys.application.ports.simulation import SimulationError
     from omphys.infrastructure.fenicsx import FenicsxContext
     from omphys.infrastructure.fenicsx.eigen import solve_modes

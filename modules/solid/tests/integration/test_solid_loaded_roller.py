@@ -177,6 +177,7 @@ physics:
   solid:
     type: solid_mechanics
     boundary_conditions:
+      - {{type: fixed, boundaries: held}}  # the test puts the exact displacement there
       - type: prescribed_displacement
         boundaries: roller
         displacement_y: {{expression: "(cos(pi * x / 1[m]) * sin(2) + x / 1[m]) * 1[m]"}}
@@ -201,6 +202,13 @@ def _exact(x: Any) -> Any:
     )
 
 
+def _anywhere(context: FenicsxContext, found: Any) -> bool:
+    """Whether any process found something."""
+    from mpi4py import MPI
+
+    return bool(context.mesh.comm.allreduce(bool(found.any()), op=MPI.LOR))
+
+
 def _l2_error(path: Path, degree: int) -> float:
     import numpy as np
     import ufl
@@ -218,7 +226,14 @@ def _l2_error(path: Path, degree: int) -> float:
     context = FenicsxContext(model, mesh, setup, step)
     formulation = SolidFenicsxFormulation(degree)
     forms = formulation.stationary(context, setup)  # the roller's u_y and traction
-    assert len(forms.bcs) == 1  # u_y on the roller only
+    size = forms.space.dofmap.index_map_bs
+    [roller] = [
+        bc
+        for bc in forms.bcs
+        if _anywhere(context, bc.dof_indices()[0] % size == 1)
+        and not _anywhere(context, bc.dof_indices()[0] % size == 0)
+    ]  # u_y on the roller only; the other holds both components of ``held``
+    assert len(forms.bcs) == 2
 
     domain = context.mesh
     x = ufl.SpatialCoordinate(domain)
@@ -238,7 +253,7 @@ def _l2_error(path: Path, degree: int) -> float:
     problem = LinearProblem(
         forms.a,
         rhs,
-        bcs=[*forms.bcs, fem.dirichletbc(held, dofs)],
+        bcs=[roller, fem.dirichletbc(held, dofs)],
         petsc_options={
             "ksp_type": "preonly",
             "pc_type": "lu",
