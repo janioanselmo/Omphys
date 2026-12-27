@@ -523,6 +523,13 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
     $c_B = c_0 k_1 / (k_2 - k_1) (e^{-k_1 t} - e^{-k_2 t})$: errors at $t$ = 1 s
     $1.1 \times 10^{-4}$ (A) and $3.4 \times 10^{-5}$ (B) with 0.025 s steps, order
     2.00 to 2.06 in both.
+- **Decay rates with a flow** (`test_species_carried_modes.py`, ADR 0051; first 3 modes):
+  - wash-out of a bar with $c = 0$ at the inlet, an outflow and a first-order reaction at
+    $vL/D = 10$, $\lambda = D (\mu/L)^2 + v^2/(4D) + k$ with
+    $\tan\mu = -2D\mu/(vL)$: rates 2.00 (P1) and 3.99–4.00 (P2), $1.2 \times 10^{-7}$ at
+    most with 80 P2 cells;
+  - a cylinder drawn out along its axis (axisymmetric, $\mathbf{u} = (-qr/2, qz)$), against
+    the two 1D problems it separates into: rates 3.83–3.99 (P2), $4.6 \times 10^{-6}$ at most.
 - **Examples** (`test_species_example.py`): the reactive channel below against its
   plug-flow solution, and `examples/species/consecutive_reactions` (the slab
   above with a catalyst's values) against its closed form.

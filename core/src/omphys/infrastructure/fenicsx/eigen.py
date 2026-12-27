@@ -45,6 +45,10 @@ factor (it holds the initial-displacement stiffness too, ``O(u_0)`` smaller than
 ``K_sigma`` when the strains are small). A tangent must be symmetric (no follower
 loads) for the ``GHEP`` solve.
 
+An ``eigenvalue`` step whose ``K`` is not symmetric, that of a field carried by a flow, is a
+non-symmetric problem (``GNHEP``; :mod:`.eigen_nonsymmetric`), with complex pairs of
+eigenvalues; its symmetry is measured (:func:`asymmetry`).
+
 The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
 masses (:class:`ModalMasses`; ADR 0051, section 6), with the same ``M``.
@@ -60,7 +64,8 @@ infinity (``mu = 0`` when buckling); the modes written have them set from the so
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -71,7 +76,14 @@ from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, FieldVariable, PhysicsSetup, Translation
 from omphys.domain.shared import Quantity
-from omphys.domain.study import Buckling, Eigenfrequency, EigenStep, Normalization, Prestress
+from omphys.domain.study import (
+    Buckling,
+    Eigenfrequency,
+    EigenStep,
+    Eigenvalue,
+    Normalization,
+    Prestress,
+)
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
@@ -97,7 +109,7 @@ RELATIVE_ZERO = 1e-8
 """An eigenvalue below ``RELATIVE_ZERO`` times the largest one returned is also zero."""
 
 SYMMETRY_TOLERANCE = 1e-10
-"""A tangent is symmetric when ``||A - A^T||_F <= SYMMETRY_TOLERANCE ||A||_F``."""
+"""A matrix is symmetric when ``||A - A^T||_F <= SYMMETRY_TOLERANCE ||A||_F``."""
 
 NEARER = 1e-8
 """A mode was missed if it is nearer than the last one found by this relative margin."""
@@ -116,7 +128,8 @@ class SlepcEigenSolver:
     semi-definite). :attr:`EigenProblem.SYMMETRIC_DEFINITE`: shift-and-invert
     at the target, the eigenvalues closest to it. :attr:`EigenProblem.BUCKLING`:
     the transformation ``shift`` at 0 (``B^-1 A``, ``B`` factorised), the
-    eigenvalues of largest magnitude. The request's options are set under its
+    eigenvalues of largest magnitude. :attr:`EigenProblem.NON_SYMMETRIC` is ``GNHEP``
+    (:func:`.eigen_nonsymmetric.solve_nonsymmetric`). The request's options are set under its
     prefix before ``setFromOptions`` and removed after the solve; the command
     line can still override any of them (``-<prefix>eps_...``).
 
@@ -135,52 +148,25 @@ class SlepcEigenSolver:
         """
         try:
             from petsc4py import PETSc
-            from slepc4py import SLEPc
+            from slepc4py import SLEPc  # noqa: F401
         except ImportError as error:  # pragma: no cover - SLEPc ships with dolfinx
             msg = f"eigenvalue steps need slepc4py ({error}); see environment.yml"
             raise SimulationError(msg) from error
 
-        eps = SLEPc.EPS().create(a.getComm())
-        database = PETSc.Options()
-        given = [f"{request.prefix}{name}" for name in request.options]
-        try:
-            for name, value in request.options.items():
-                database.setValue(f"{request.prefix}{name}", value)
-            eps.setOptionsPrefix(request.prefix)
-            eps.setOperators(a, b)
-            eps.setProblemType(SLEPc.EPS.ProblemType.GHEP)
-            eps.setType(SLEPc.EPS.Type.KRYLOVSCHUR)
-            eps.setDimensions(request.count, PETSc.DECIDE, PETSc.DECIDE)
-            eps.setTolerances(request.tolerance, request.max_iterations)
-            transform = eps.getST()
-            if request.problem is EigenProblem.BUCKLING:
-                eps.setWhichEigenpairs(SLEPc.EPS.Which.LARGEST_MAGNITUDE)
-                transform.setType(SLEPc.ST.Type.SHIFT)
-                transform.setShift(0.0)
-            else:
-                eps.setTarget(request.target)
-                eps.setWhichEigenpairs(SLEPc.EPS.Which.TARGET_REAL)
-                transform.setType(SLEPc.ST.Type.SINVERT)
-                transform.setShift(request.target)
-            ksp = transform.getKSP()
-            ksp.setType(PETSc.KSP.Type.PREONLY)
-            pc = ksp.getPC()
-            pc.setType(PETSc.PC.Type.LU)
-            pc.setFactorSolverType("mumps")
+        if request.problem is EigenProblem.NON_SYMMETRIC:
+            from omphys.infrastructure.fenicsx.eigen_nonsymmetric import solve_nonsymmetric
+
+            return solve_nonsymmetric(a, b, request)
+        with configured(a, b, request, request.count) as eps:
             try:
-                eps.setFromOptions()
                 eps.solve()
                 converged = int(eps.getConverged())
                 pairs = [_pair(eps, a, index) for index in range(min(converged, request.count))]
                 if converged >= request.count:
                     _add_missed(eps, a, pairs)
             except (PETSc.Error, SystemError) as error:  # SystemError: raised in a callback
-                msg = f"the eigensolver failed (PETSc error {_petsc_code(error)})"
+                msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
                 raise SimulationError(msg) from error
-        finally:
-            eps.destroy()
-            for name in given:
-                database.delValue(name)
         pairs.sort(key=lambda pair: pair[0])
         residuals = tuple(_residual(a, b, value, x) for value, x in pairs)
         return EigenPairs(
@@ -191,7 +177,60 @@ class SlepcEigenSolver:
         )
 
 
-def _petsc_code(error: BaseException) -> int | None:
+@contextmanager
+def configured(a: Any, b: Any, request: EigenRequest, count: int) -> Iterator[Any]:
+    """Give the ``EPS`` of a request, options applied; it and they go at the end. Collective.
+
+    Raises
+    ------
+    SimulationError
+        If the options are not taken.
+    """
+    from petsc4py import PETSc
+    from slepc4py import SLEPc
+
+    which, types = SLEPc.EPS.Which, SLEPc.EPS.ProblemType
+    eps = SLEPc.EPS().create(a.getComm())
+    database = PETSc.Options()
+    given = [f"{request.prefix}{name}" for name in request.options]
+    try:
+        for name, value in request.options.items():
+            database.setValue(f"{request.prefix}{name}", value)
+        eps.setOptionsPrefix(request.prefix)
+        eps.setOperators(a, b)
+        symmetric = request.problem is not EigenProblem.NON_SYMMETRIC
+        eps.setProblemType(types.GHEP if symmetric else types.GNHEP)
+        eps.setType(SLEPc.EPS.Type.KRYLOVSCHUR)
+        eps.setDimensions(count, PETSc.DECIDE, PETSc.DECIDE)
+        eps.setTolerances(request.tolerance, request.max_iterations)
+        transform = eps.getST()
+        if request.problem is EigenProblem.BUCKLING:
+            eps.setWhichEigenpairs(which.LARGEST_MAGNITUDE)
+            transform.setType(SLEPc.ST.Type.SHIFT)
+            transform.setShift(0.0)
+        else:
+            eps.setTarget(request.target)
+            eps.setWhichEigenpairs(which.TARGET_REAL if symmetric else which.TARGET_MAGNITUDE)
+            transform.setType(SLEPc.ST.Type.SINVERT)
+            transform.setShift(request.target)
+        ksp = transform.getKSP()
+        ksp.setType(PETSc.KSP.Type.PREONLY)
+        pc = ksp.getPC()
+        pc.setType(PETSc.PC.Type.LU)
+        pc.setFactorSolverType("mumps")
+        try:
+            eps.setFromOptions()
+        except (PETSc.Error, SystemError) as error:
+            msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
+            raise SimulationError(msg) from error
+        yield eps
+    finally:
+        eps.destroy()
+        for name in given:
+            database.delValue(name)
+
+
+def petsc_code(error: BaseException) -> int | None:
     """PETSc's code of an error raised by a call or, as its cause, inside a callback."""
     return getattr(error, "ierr", None) or getattr(error.__cause__, "ierr", None)
 
@@ -243,7 +282,7 @@ def _add_missed(eps: Any, a: Any, pairs: list[tuple[float, Any]]) -> None:
         try:
             eps.solve()
         except (PETSc.Error, SystemError) as error:
-            if _petsc_code(error) == NOTHING_LEFT:
+            if petsc_code(error) == NOTHING_LEFT:
                 return
             raise
         if eps.getConverged() < 1:
@@ -374,7 +413,8 @@ def solve_modes(
     SimulationError
         For a physics with non-local terms or a nonlinear stored quantity, with
         nonlinear terms outside a buckling or prestressed step, or whose
-        stiffness or tangent is not symmetric (e.g. convection); a buckling or
+        stiffness or tangent is not symmetric in such a step or an eigenfrequency
+        one (e.g. a follower pressure); a buckling or
         prestressed step of a linear physics without a geometric stiffness,
         without a previous solution, with an antiperiodic constraint, or
         (buckling) of an unsupported body; or if the solver fails.
@@ -485,8 +525,12 @@ def solve_modes(
         a = assembled(stiffness, 1.0)  # K
         m = formulation.mass(context, setup, forms.space)
         b = assembled(m, 0.0)  # M
-    for matrix in (a, b) if buckling else (a,):  # K_sigma and K of a buckling step, else K
-        _require_symmetric(matrix, label, kind)
+    carried = False  # by a flow: a non-symmetric problem
+    if isinstance(step, Eigenvalue):
+        carried = asymmetry(a) > SYMMETRY_TOLERANCE
+    else:
+        for matrix in (a, b) if buckling else (a,):  # K_sigma and K of a buckling step, else K
+            _require_symmetric(matrix, label, kind)
     view = FieldView(forms.space, forms.primary, forms.field_name)
     if view.mixed:  # K and M (or K_sigma) may share a null vector: no shift would help
         fix_free_constant(b if buckling else a, view)
@@ -505,7 +549,8 @@ def solve_modes(
             target = step.target
             if target == 0:
                 target = -SHIFT_FRACTION * ratio
-            problem, count = EigenProblem.SYMMETRIC_DEFINITE, step.modes
+            count = step.modes
+            problem = EigenProblem.NON_SYMMETRIC if carried else EigenProblem.SYMMETRIC_DEFINITE
         request = EigenRequest(
             count,
             target,
@@ -542,10 +587,13 @@ def solve_modes(
             threshold = 0.0
         else:
             found = list(zip(pairs.values, pairs.vectors, pairs.residuals, strict=True))
-            largest = max((abs(v) for v in pairs.values), default=0.0)
+            sizes = [math.hypot(*v) for v in _parts(pairs)]
+            largest = max(sizes, default=0.0)
             threshold = max(RELATIVE_ZERO * largest, ZERO_FRACTION * ratio)
         variable = setup.interface.variable(forms.field_name)
-        mode = fem.Function(forms.space, name=forms.field_name)
+        shapes = [
+            fem.Function(forms.space, name=forms.field_name) for _ in range(2 if carried else 1)
+        ]
         rows = view.space.dofmap.index_map.size_local * view.space.dofmap.index_map_bs
         modal = None
         missing = ""  # why a displacement's natural modes have no modal mass
@@ -565,21 +613,40 @@ def solve_modes(
         with FieldOutput(
             output_dir, stem, view.space, forms.field_name, model.output.formats
         ) as output:
-            for number, (value, vector, residual) in enumerate(found, start=1):
+
+            def shape(vector: Any, into: Any) -> Any:
+                """Return the field to write for a vector of the eigenproblem."""
                 if periodic is None:
-                    vector.copy(mode.x.petsc_vec)
+                    vector.copy(into.x.petsc_vec)
                 else:
                     whole = fem.Function(periodic.space)
                     owned = vector.getLocalSize()
                     whole.x.array[:owned] = vector.array_r
                     whole.x.scatter_forward()
                     periodic.complete(whole, offset=False)  # the targets, from the source
-                    mode.x.array[:owned] = whole.x.array[:owned]
-                mode.x.scatter_forward()
-                shown = view.of(mode)
-                normalise_mode(vector, b, step.normalization, shown.x.array[:rows])
-                shown.x.scatter_forward()
+                    into.x.array[:owned] = whole.x.array[:owned]
+                into.x.scatter_forward()
+                return view.of(into)
+
+            second: Any = None  # the imaginary part of a complex mode, after its real part
+            for number, (value, vector, residual) in enumerate(found, start=1):
+                imaginary = pairs.imaginary[number - 1] if carried else None
+                size = abs(value) if imaginary is None else math.hypot(value, imaginary)
+                if imaginary is not None and imaginary < 0:
+                    shown = second
+                else:
+                    shown = shape(vector, shapes[0])
+                    if imaginary:
+                        other = found[number][1]
+                        second = shape(other, shapes[1])
+                        parts = (shown.x.array[:rows], second.x.array[:rows])
+                        normalise_pair((vector, other), b, step.normalization, parts)
+                        second.x.scatter_forward()
+                    else:
+                        normalise_mode(vector, b, step.normalization, shown.x.array[:rows])
+                    shown.x.scatter_forward()
                 output.write(shown, float(number))
+                off = pairs.errors[number - 1] if carried else math.inf
                 result.modes.append(
                     ModeSummary(
                         where[0],
@@ -590,10 +657,12 @@ def solve_modes(
                         number,
                         value,
                         residual,
-                        abs(value) < threshold,
+                        size < threshold,
                         mode_file(output_dir, stem, model.output.formats),
                         None if modal is None else modal.of(vector),
                         missing,
+                        imaginary,
+                        off if math.isfinite(off) else None,
                     )
                 )
         if modal is not None:
@@ -612,6 +681,19 @@ def solve_modes(
             f"study {where[0]}, step {where[1]}, physics {label}: mode(s) "
             f"{', '.join(str(n) for n in unstable)} unstable under this prestress (negative "
             "omega^2: beyond a buckling load)"
+        )
+    sensitive = [m for m in result.modes if m.flag == "sensitive"]
+    if sensitive:
+        worst = max(
+            math.inf if m.error is None else m.error / math.hypot(m.eigenvalue, m.imaginary or 0)
+            for m in sensitive
+        )
+        spread = f"{100 * worst:.1g} %" if worst < 1 else "100 % or more"
+        result.notes.append(
+            f"study {where[0]}, step {where[1]}, physics {label}: mode(s) "
+            f"{', '.join(str(m.number) for m in sensitive)} sensitive: rounding and the solver's "
+            f"tolerance may move the eigenvalues by up to {spread}, whatever the mesh, because "
+            "the velocity carries the field much farther than it diffuses (ADR 0051)"
         )
     wanted = step.modes
     got = sum(1 for m in result.modes if m.eigenvalue > 0) if buckling else pairs.converged
@@ -686,6 +768,23 @@ def _tangent(
     return ufl.derivative(terms.form, at, trial)
 
 
+def _parts(pairs: EigenPairs) -> list[tuple[float, float]]:
+    """Real and imaginary parts of the eigenvalues."""
+    return list(zip(pairs.values, pairs.imaginary or (0.0,) * len(pairs.values), strict=True))
+
+
+def asymmetry(matrix: Any) -> float:
+    """Return ``||A - A^T||_F / ||A||_F`` (0 for a zero matrix). Collective."""
+    from petsc4py import PETSc
+
+    size = float(matrix.norm(PETSc.NormType.FROBENIUS))
+    transposed = matrix.transpose(PETSc.Mat())
+    transposed.axpy(-1.0, matrix, PETSc.Mat.Structure.DIFFERENT_NONZERO_PATTERN)
+    skew = float(transposed.norm(PETSc.NormType.FROBENIUS))
+    transposed.destroy()
+    return skew / size if skew > 0 else 0.0
+
+
 def _require_symmetric(matrix: Any, label: str, kind: str) -> None:
     """Refuse a non-symmetric matrix (follower loads, convection): ``GHEP`` needs symmetry.
 
@@ -694,16 +793,10 @@ def _require_symmetric(matrix: Any, label: str, kind: str) -> None:
     SimulationError
         If ``||A - A^T||_F > SYMMETRY_TOLERANCE ||A||_F``.
     """
-    from petsc4py import PETSc
-
-    size = float(matrix.norm(PETSc.NormType.FROBENIUS))
-    transposed = matrix.transpose(PETSc.Mat())
-    transposed.axpy(-1.0, matrix, PETSc.Mat.Structure.DIFFERENT_NONZERO_PATTERN)
-    skew = float(transposed.norm(PETSc.NormType.FROBENIUS))
-    transposed.destroy()
-    if skew > SYMMETRY_TOLERANCE * size:
+    skew = asymmetry(matrix)
+    if skew > SYMMETRY_TOLERANCE:
         msg = (
-            f"physics {label}: its tangent is not symmetric (relative {skew / size:.2g}; "
+            f"physics {label}: its tangent is not symmetric (relative {skew:.2g}; "
             "follower loads such as a pressure on the deformed surface, or transport by a "
             f"velocity); {kind} steps need a symmetric one"
         )
@@ -769,6 +862,45 @@ def normalise_mode(
     low = comm.allreduce(float(values.min(initial=math.inf)), op=MPI.MIN)
     if -low > high:
         scale(-1.0)
+
+
+def normalise_pair(
+    vectors: tuple[Any, Any], matrix: Any, normalization: Normalization, shown: tuple[Any, Any]
+) -> None:
+    """Scale a complex mode ``a + i b`` and choose its phase, in place (ADR 0051).
+
+    ``a^T B a + b^T B b = 1``, or the largest ``|a + i b|`` is 1; where that largest value is,
+    the mode is real and positive. ``vectors`` are ``a`` and ``b``, and ``shown`` the
+    arrays of the owned values of what is written, as in :func:`normalise_mode`.
+    """
+    import numpy as np
+
+    first, second = vectors
+    comm = first.getComm().tompi4py()
+    values = shown[0] + 1j * shown[1]
+    peak = complex(values[int(np.abs(values).argmax())]) if values.size else 0j
+    peak = max(comm.allgather(peak), key=abs)
+    if peak == 0:
+        return
+    if normalization is Normalization.MASS:
+        product = matrix.createVecLeft()
+        square = 0.0
+        for vector in vectors:
+            matrix.mult(vector, product)
+            square += float(vector.dot(product))
+        product.destroy()
+        size = math.sqrt(max(square, 0.0))
+    else:
+        size = abs(peak)
+    turn = peak.conjugate() / abs(peak) / size if size > 0 else 1.0 + 0j
+    before = first.copy()
+    first.scale(turn.real)
+    first.axpy(-turn.imag, second)
+    second.scale(turn.real)
+    second.axpy(turn.imag, before)
+    before.destroy()
+    values = turn * values
+    shown[0][:], shown[1][:] = values.real, values.imag
 
 
 MASS_UNITS = {

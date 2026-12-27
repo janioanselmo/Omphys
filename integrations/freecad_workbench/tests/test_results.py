@@ -338,6 +338,14 @@ def test_reactions_currents_and_modes_are_explained_in_the_summary() -> None:
             {"physics": "solid", "mode": 1, "frequency": 0.0, "rigid": True},
             {"physics": "solid", "mode": 2, "frequency": 40.77, "frequency_unit": "Hz"},
             {"physics": "heat", "mode": 1, "decay_rate": 0.5},
+            {
+                "physics": "heat",
+                "mode": 2,
+                "decay_rate": 0.7,
+                "eigenvalue_imaginary": 3.0,
+                "oscillation_frequency": 0.4775,
+                "flag": "sensitive",
+            },
         ],
     }
     lines = manifest_summary(manifest).splitlines()
@@ -349,3 +357,4 @@ def test_reactions_currents_and_modes_are_explained_in_the_summary() -> None:
     assert "  solid mode 1: 0 Hz (rigid-body motion)" in lines
     assert "  solid mode 2: 40.77 Hz" in lines
     assert "  heat mode 1: decay rate 0.5 1/s" in lines
+    assert "  heat mode 2: decay rate 0.7 1/s, oscillation 0.4775 Hz (sensitive)" in lines

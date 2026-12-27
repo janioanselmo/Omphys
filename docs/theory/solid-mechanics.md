@@ -748,6 +748,17 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     against 255.50 Hz (−1.0 %, shear and rotary inertia at L/h = 20);
   - the first mode of the bar is $\sin(\pi x / (2 L))$ to $2.7 \times 10^{-6}$
     (relative L2, P2), with $\boldsymbol{\phi}^T \mathbf{M} \boldsymbol{\phi} = 1$.
+- **Modes under a loaded roller** (`test_solid_loaded_modes.py`), 3D and axisymmetric: one end
+  prescribes the tangential displacement and carries an axial compression $\sigma$, a uniform
+  stress whose geometric stiffness moves $\rho \omega^2$ by $\sum_j \sigma_{jj} k_j^2$, so the modes
+  have exact solutions of the continuum, and the errors of the eigenvalues fall as $h^{2p}$:
+  - prestressed frequencies of a box between sliding walls (standing elastic waves) and of a
+    cylinder in a smooth sleeve ($J_1(q R) = 0$, with the hoop term), first three:
+    P1 1.9–2.3, P2 4.0–4.2, to $3 \times 10^{-5}$ or better in $\omega^2$ (P2);
+  - buckling of a thick plate ($h/L = 0.3$, 3D), whose critical stress is $\rho c^2$ of the
+    antisymmetric Rayleigh–Lamb wave of the same wave number, and of a thick tube
+    ($r_i/r_o = 0.8$, axisymmetric), the same with the Pochhammer–Chree wave: first factor P1
+    2.1 and 2.0, P2 4.8 and 4.0, to $8 \times 10^{-5}$ and $3 \times 10^{-6}$ (P2).
 - **Modal mass** (`test_solid_modal_mass.py`), through `omphys run`:
   - all the modes of small P1 meshes (clamped, free, prestressed, axisymmetric, 3D): the
     effective masses sum to the free mass within $10^{-11}$;

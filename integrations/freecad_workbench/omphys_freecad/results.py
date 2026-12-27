@@ -415,7 +415,10 @@ def _mode(item: Mapping[str, Any]) -> str:
     if "frequency" in item:
         rigid = " (rigid-body motion)" if item.get("rigid") else ""
         return f"{name}: {_number(item['frequency'])} {item.get('frequency_unit', 'Hz')}{rigid}"
-    return f"{name}: decay rate {_number(item.get('decay_rate'))} 1/s"
+    flag = f" ({item['flag']})" if item.get("flag") else ""
+    if item.get("eigenvalue_imaginary"):
+        flag = f", oscillation {_number(item.get('oscillation_frequency'))} Hz{flag}"
+    return f"{name}: decay rate {_number(item.get('decay_rate'))} 1/s{flag}"
 
 
 def _probe(item: Mapping[str, Any]) -> str:
