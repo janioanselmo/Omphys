@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Periodic conditions on every geometry that Gmsh builds (ADR 0052, #532): combined shapes, round primitives, CAD files and FreeCAD documents get matching meshes on the two sides, with several faces per side, holes, curved sides, rotations and two or three directions. `geometry.periodic` in `manifest.json` counts the faces that match.
 - Decay rates of a field carried by a flow: `eigenvalue` steps of `heat_transfer`, `bioheat`, `species_transport` and a `pde` with `convection` solve the non-symmetric problem. Complex pairs are given as two modes with their oscillation frequency; the manifest and the table have an estimate of the solver's error, and modes beyond double precision are flagged `sensitive` (ADR 0051, #530).
 - Verification of the loaded roller, prestressed modes and buckling in 3D and axisymmetry (#530).
 - A flow and the heat or species it is coupled with can be solved together in a **transient** step, both ways (buoyancy, viscosity of the temperature) or one way (the readers follow the flow at every instant), with `backward_euler` or `bdf2`, and with `adaptive` steps for `backward_euler`. `bdf2` is available for the other physics only in such a group. `omphys validate` refuses what the scheme does not advance yet: with `bdf2`, state variables, contact interfaces and adaptive steps; implicitly coupled state variables; inertial solids (ADR 0033, #531).
@@ -83,6 +84,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Periodic sides that are not the image of each other stop the meshing of shapes, CAD files and FreeCAD documents, with the name of a face without a counterpart. Give the translation to seven digits or more (#532).
 - `omphys validate` no longer refuses a velocity in an `eigenvalue` step, only one that depends on time (#530).
 - A solid whose parts touch only at a point or, in 3D, along an edge, and can turn there, is refused before the solve, naming the part, instead of giving an absurd displacement (#528).
 - Where only an elastic interface with a stiffness that varies in time stops a rigid motion, the supports are checked at every instant of a transient step (#528).
@@ -114,6 +116,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A periodic source that reached beyond its target was accepted, and the rest of it was insulated without a word; it is now refused, except for a physics on part of the regions (#532).
+- Corners that several periodic maps bring back to themselves (a hexagon with alternate sources) were left untied without a word (#532).
+- A periodic condition in 1D was refused because of the round-off of a coordinate (#532).
+- Two physics with opposite periodic maps on the same sides left those sides without a mesh (#532).
 - `bioheat` with an `advection` source left the perfusion, the metabolic heat and the SAR out of the streamline stabilisation, so P2 converged at rate 2 instead of 3. Results of such models change (#530).
 - A vector field in a material property or in the rate of a state variable ended the run with an internal error; it is refused with a message (#527).
 - An event, a rate or a region integral that reads a component such as `displacement_x` is told to write `norm(displacement)` (#527).
