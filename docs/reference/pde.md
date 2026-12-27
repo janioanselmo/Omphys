@@ -253,8 +253,30 @@ metre of depth on plane 2D models, [f]·m in 1D).
 - An `eigenfrequency` step uses `mass` (a wave equation, a membrane): with
   `mass: 1 s^2/m^2` and `diffusion: 1` its angular frequencies are the square roots of
   the eigenvalues of `−∇²`. A `mass` that is not zero makes the field second order in time,
-  so an `eigenvalue` step is refused for it, and `damping` or `storage` next to it is
-  refused in an `eigenfrequency` step (damped modes are not solved).
+  so an `eigenvalue` step is refused for it, and `storage` next to it is refused in an
+  `eigenfrequency` step.
+- With `damping` next to `mass`, an `eigenfrequency` step gives the **damped modes**,
+  `(λ² M + λ C + K) u = 0` for the free motion `u e^(λt)`, with
+  `λ = −ζω₀ ± iω₀√(1 − ζ²)` (ADR 0051):
+  - A conjugate pair is one mode. `modes: 6` gives the six of smallest `|λ|`. A mode that
+    does not oscillate has two real `λ`, which are two modes in this count, and the faster
+    one may be beyond the last given. Strong damping gives slow real `λ`, which come before
+    the oscillating modes: ask for more modes then.
+  - Each mode in `manifest.json` and in `<name>_eigenvalues.csv` has `eigenvalue_real` and
+    `eigenvalue_imaginary` (`λ`, in 1/s), `damped_frequency` (`|Im λ|/2π`, Hz), `damping_ratio`
+    (`−Re λ/|λ|`) and `eigenvalue_error` (what rounding and the solver's tolerance may move `λ`,
+    not the error of the mesh). `frequency` is `|λ|/2π` and `eigenvalue` is `|λ|²`: the
+    undamped values only if the damping is proportional (`C = a M + b K`).
+  - Flags: `overdamped` (real `λ`; no `frequency`), `unstable` (it grows: `Re λ > 0`) and
+    `sensitive` (`λ` uncertain by more than 1e-3 of its size, close to critical damping).
+  - The shapes are `a + i b`: `a` in the usual file and `b` in `<file>_imaginary`, at the
+    same mode number. The field is `e^(Re λ t) (a cos ωt − b sin ωt)`, `ω = Im λ`. `max` makes
+    the largest `|a + i b|` 1, `mass` makes `aᵀ M a + bᵀ M b = 1`.
+  - Not taken yet: `around` other than 0, `prestress: previous`, periodic constraints, and a
+    field that nothing holds (no `dirichlet` condition, `absorption` or boundary absorption):
+    its zero eigenvalue may be double, which rounding would turn into a slow oscillation.
+    Without `damping` the step takes all of these. The options of the eigensolver start with
+    `pep_`, not `eps_`.
 - Both need a symmetric operator: `convection` and `conservative_convection` are refused
   in them, unless they cancel. Terms that read the field need a stationary step before and
   `prestress: previous` (small oscillations about that solution); the flux of the general
@@ -316,7 +338,7 @@ unit and `term`, `N` or `L`) and `weak_conditions`:
 | `a` | multiplies the field; assembled once |
 | `L` | right-hand side |
 | `m` | the mass form: `mass` when given and not zero (transient and eigenfrequency steps), else `damping` |
-| `c` | the damping form: `damping` next to `mass`, in transient steps |
+| `c` | the damping form: `damping` next to `mass`, in transient and eigenfrequency steps |
 | `N` | Newton's residual: the coefficient reads the field (or, multiplying it, time) |
 | `storage` | the general form's `storage`, and `damping` with it: differenced in time (ADR 0024) |
 | `none` | not solved: a zero `mass`, or `storage` next to `mass` |

@@ -698,7 +698,10 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
         groups.setdefault((mode.study, mode.step, mode.physics, mode.kind), []).append(mode)
     lines = []
     for (study, step, physics, kind), found in groups.items():
-        if kind == "eigenfrequency":
+        if kind == "eigenfrequency" and any(m.root is not None for m in found):
+            values = ", ".join(_damped(m) for m in found)
+            lines.append(f"{physics}: damped modes (study {study}, step {step}): {values}")
+        elif kind == "eigenfrequency":
             values = ", ".join(
                 "0 (rigid)"
                 if m.zero
@@ -724,6 +727,16 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
             )
             lines.append(f"{physics}: decay rates (study {study}, step {step}): {values} 1/s")
     return lines
+
+
+def _damped(mode: ModeSummary) -> str:
+    """Return the damped frequency and the damping ratio of a mode, or its rate, and its flag."""
+    assert mode.root is not None
+    if mode.root.imag:
+        what = f"{mode.damped_frequency:.6g} Hz (damping ratio {mode.damping_ratio:.4g}"
+    else:
+        what = f"no oscillation ({mode.root.real:.6g} 1/s"
+    return f"{what}{f', {mode.flag}' if mode.flag else ''})"
 
 
 def _carried(mode: ModeSummary) -> str:

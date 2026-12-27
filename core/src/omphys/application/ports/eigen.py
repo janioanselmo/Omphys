@@ -28,12 +28,17 @@ class EigenProblem(Enum):
     INDEFINITE
         ``A`` and ``B`` symmetric, neither definite (buckling of a nonlinear model in a
         mixed formulation): as ``NON_SYMMETRIC``, since complex pairs may appear.
+    QUADRATIC
+        ``(lambda^2 M + lambda C + K) u = 0``, the damped modes of an ``eigenfrequency`` step
+        (ADR 0051, note on damped modes): the eigenvalues of smallest magnitude. Not taken by
+        an :class:`EigenSolver`, which has two matrices.
     """
 
     SYMMETRIC_DEFINITE = "symmetric_definite"
     BUCKLING = "buckling"
     NON_SYMMETRIC = "non_symmetric"
     INDEFINITE = "indefinite"
+    QUADRATIC = "quadratic"
 
 
 @dataclass(frozen=True, slots=True)

@@ -55,6 +55,10 @@ An ``eigenvalue`` step whose ``K`` is not symmetric, that of a field carried by 
 non-symmetric problem (``GNHEP``; :mod:`.eigen_nonsymmetric`), with complex pairs of
 eigenvalues; its symmetry is measured (:func:`asymmetry`).
 
+An ``eigenfrequency`` step of a formulation with a first time derivative next to its inertia
+(``viscous_damping``) gives damped modes, ``(lambda^2 M + lambda C + K) u = 0``
+(:mod:`.eigen_quadratic`).
+
 The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
 masses (:class:`ModalMasses`; ADR 0051, section 6), with the same ``M``.
@@ -101,6 +105,7 @@ from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormula
 from omphys.infrastructure.fenicsx.free_level import fix_free_constant
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
+from omphys.infrastructure.fenicsx.transient import viscous_form
 
 TOLERANCE = DEFAULT_EIGEN_TOLERANCE
 """Relative tolerance of each eigenpair by default (SLEPc's ``eps_tol``); ``solver.tolerance``."""
@@ -428,7 +433,8 @@ def solve_modes(
         For a physics with non-local terms or a nonlinear stored quantity, with
         nonlinear terms outside a buckling or prestressed step, or whose
         stiffness or tangent is not symmetric in such a step or an eigenfrequency
-        one (e.g. a follower pressure); a buckling or
+        one (e.g. a follower pressure); for damped modes of a free body, with periodic
+        constraints, prestress, a mixed element or around a frequency; a buckling or
         prestressed step of a linear physics without a geometric stiffness,
         without a previous solution, with an antiperiodic constraint, or
         (buckling) of an unsupported body; or if the solver fails.
@@ -522,6 +528,15 @@ def solve_modes(
             if prestressed:
                 stiffness = forms.a + geometric
     periodic = periodic_space(model, context, setup, forms, homogeneous=True)  # ADR 0052
+    viscous = None
+    if isinstance(step, Eigenfrequency):
+        viscous = viscous_form(formulation, context, setup, forms.space)
+    if viscous is not None:
+        assert isinstance(step, Eigenfrequency)
+        refused = _undamped_only(step, periodic is not None, forms.primary is not None)
+        if refused:
+            msg = f"physics {label}: damped modes are not solved {refused} yet (ADR 0051)"
+            raise SimulationError(msg)
 
     def assembled(form: Any, diagonal: float) -> Any:
         """Assemble a form; ``diagonal`` on the prescribed rows and those of the targets."""
@@ -561,6 +576,27 @@ def solve_modes(
     if periodic is not None:
         result.constraint = periodic.entry
         result.notes.extend(periodic.notes)
+    variable = setup.interface.variable(forms.field_name)
+    if viscous is not None:
+        from omphys.infrastructure.fenicsx.eigen_quadratic import solve_damped_modes
+
+        assert isinstance(step, Eigenfrequency)
+        c = assembled(viscous, 0.0)
+        try:
+            _require_symmetric(c, label, kind)
+            solve_damped_modes(
+                result, (a, c, b), view, variable, step, model, output_dir, stem, (*where, label)
+            )
+        finally:
+            for matrix in (a, b, c):
+                matrix.destroy()
+        return _described(result, model, forms.space, variable, label)
+    if isinstance(step, Eigenfrequency) and _has_rayleigh(setup):
+        result.notes.append(
+            f"study {where[0]}, step {where[1]}, physics {label}: its Rayleigh damping is not "
+            "used in an eigenfrequency step; the frequencies and modes given are the undamped "
+            "ones (transient steps use it; ADR 0051)"
+        )
     try:
         settings = step.eigensolver
         if buckling:
@@ -624,7 +660,6 @@ def solve_modes(
             sizes = [math.hypot(*v) for v in _parts(pairs)]
             largest = max(sizes, default=0.0)
             threshold = max(RELATIVE_ZERO * largest, ZERO_FRACTION * ratio)
-        variable = setup.interface.variable(forms.field_name)
         shapes = [
             fem.Function(forms.space, name=forms.field_name) for _ in range(2 if carried else 1)
         ]
@@ -736,6 +771,29 @@ def solve_modes(
         result.notes.append(
             f"study {where[0]}, step {where[1]}, physics {label}: {got} of {wanted} {what}"
         )
+    return _described(result, model, forms.space, variable, label)
+
+
+def _undamped_only(step: Eigenfrequency, periodic: bool, mixed: bool) -> str:
+    """Say what of a step damped modes do not take; empty if nothing. The validation too."""
+    if step.around.si_value:
+        return "around a frequency"
+    if step.prestress is Prestress.PREVIOUS:
+        return "with prestress: previous"
+    if periodic:
+        return "with periodic constraints"
+    return "in a mixed formulation" if mixed else ""
+
+
+def _has_rayleigh(setup: PhysicsSetup) -> bool:
+    """Whether a Rayleigh coefficient of the physics is not zero."""
+    return setup.damping is not None and any(setup.damping.coefficients)
+
+
+def _described(
+    result: ModeResult, model: SimulationModel, function_space: Any, variable: Any, label: str
+) -> ModeResult:
+    """Return the result with what the space says of its modes, and the unknowns of the field."""
     space = model.geometry.space
     if space is Space.AXISYMMETRIC:
         result.notes.append(
@@ -744,8 +802,8 @@ def solve_modes(
         )
     elif space is Space.PLANE and variable.rank is FieldRank.VECTOR:
         result.notes.append(f"physics {label}: a plane 2d model has in-plane modes only")
-    index_map = forms.space.dofmap.index_map
-    result.dofs = index_map.size_global * forms.space.dofmap.index_map_bs
+    index_map = function_space.dofmap.index_map
+    result.dofs = index_map.size_global * function_space.dofmap.index_map_bs
     return result
 
 
