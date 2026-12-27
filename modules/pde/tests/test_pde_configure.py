@@ -283,12 +283,84 @@ def test_diff_is_not_offered_in_boundary_conditions(tmp_path: Path) -> None:
     assert "derivatives (diff) are not allowed here" in problem.message
 
 
-def test_a_transient_step_refuses_mass_where_it_is_written(tmp_path: Path) -> None:
-    report = check(tmp_path, GOOD.replace("damping: 1", "mass: 1 s"))
+def test_a_transient_step_takes_mass_with_damping(tmp_path: Path) -> None:
+    body = GOOD.replace("damping: 1\n", "mass: 1 s\n        damping: 1\n").replace(
+        "initial: {concentration: 0 mol/m^3}",
+        "initial: {concentration: 0 mol/m^3, concentration_rate: 1 mol/(m^3*s)}",
+    )
+    report = check(tmp_path, body)
+    assert report.ok, messages(report)
+    form = report.model.physics[0].specification
+    assert form.destination("mass", Quantity.parse("1 s")) == "m"
+    assert form.destination("damping", Quantity.parse("1")) == "c"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said", "where"),
+    [
+        ("damping: 1", "mass: -1 s", "must not be negative", ("coefficients", "mass")),
+        (
+            "        damping: 1\n        diffusion: 2e-10 m^2/s\n        absorption: 1e-4 1/s\n"
+            "      by_region:\n        - regions: [tissue]\n          coefficients:\n",
+            "        diffusion: 2e-10 m^2/s\n        absorption: 1e-4 1/s\n"
+            "      by_region:\n        - regions: [tissue]\n          coefficients:\n"
+            "            mass: 1 s\n",
+            "there is none in gel",
+            (),
+        ),
+    ],
+)
+def test_what_a_transient_step_refuses_with_mass(
+    tmp_path: Path, old: str, new: str, said: str, where: tuple[str, ...]
+) -> None:
+    assert old in GOOD
+    report = check(tmp_path, GOOD.replace(old, new))
     [problem] = report.problems
-    assert problem.message.startswith("physics drug: study s, step 1: a transient step does")
-    assert problem.location == ("physics", "drug", "equation", "coefficients", "mass")
+    assert said in problem.message
+    assert problem.location == ("physics", "drug", "equation", *where)
     assert problem.line is not None
+
+
+@pytest.mark.parametrize(
+    ("diffusion", "more", "symmetric"),
+    [
+        ("2 m^2/s", "", True),
+        ("[[2 m^2/s, 1 m^2/s], [1 m^2/s, 3 m^2/s]]", "", True),
+        ("[[2 m^2/s, 1 m^2/s], [0 m^2/s, 3 m^2/s]]", "", False),
+        ("2 m^2/s", "convection: [1 m/s, 0 m/s]", False),
+        ("2 m^2/s", "convection: [0 m/s, 0 m/s]", True),
+        ("2 m^2/s", "convection: [1 m/s, 0 m/s], conservative_convection: [1 m/s, 0 m/s]", True),
+    ],
+)
+def test_which_equations_keep_an_energy(
+    tmp_path: Path, diffusion: str, more: str, symmetric: bool
+) -> None:
+    more = "".join(f"        {line}\n" for line in more.replace("], c", "]|c").split("|"))
+    body = GOOD.replace("diffusion: 2e-10 m^2/s\n", f"diffusion: {diffusion}\n{more}")
+    report = check(tmp_path, body)
+    assert report.ok, messages(report)
+    assert report.model.physics[0].specification.symmetric is symmetric
+
+
+def test_mass_is_neither_quasi_static_nor_next_to_a_storage(tmp_path: Path) -> None:
+    body = GOOD.replace("damping: 1", "mass: 1 s")
+    report = check(tmp_path, "    dynamics: quasi_static\n" + body)
+    assert any("remove mass (e_a)" in m for m in messages(report))
+    general = """\
+    equation:
+      form: general
+      field: v
+      unit: 1
+      source_unit: 1/s
+      coefficients:
+        mass: 1 s
+        flux: [{expression: "-1[m^2/s]*diff(v, x)"}, {expression: "-1[m^2/s]*diff(v, y)"}]
+        storage: {expression: "v^2"}
+    initial: {v: 0}
+"""
+    [problem] = check(tmp_path, general).problems
+    assert "does not solve storage (S) next to mass" in problem.message
+    assert problem.location == ("physics", "drug", "equation", "coefficients", "storage")
 
 
 def test_mass_makes_the_field_second_order(tmp_path: Path) -> None:

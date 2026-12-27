@@ -100,6 +100,7 @@ from omphys.domain.expressions import (
 )
 from omphys.domain.expressions.nodes import children
 from omphys.domain.geometry import Space
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
@@ -384,6 +385,26 @@ class CoefficientForm:
             for _, name, value in self.values()
         )
 
+    @property
+    def symmetric(self) -> bool:
+        """Whether the spatial terms surely come from an energy, in every region.
+
+        ``diffusion`` is then a symmetric matrix, and ``convection`` and
+        ``conservative_convection`` are the same.
+        """
+        merged = [self.coefficients.merged(entry.coefficients) for entry in self.by_region]
+        for given in (self.coefficients, *merged):
+            matrix = given.get("diffusion")
+            if isinstance(matrix, tuple) and isinstance(matrix[0], tuple):
+                size = range(len(matrix))
+                if any(not _alike(matrix[i][j], matrix[j][i]) for i in size for j in range(i)):
+                    return False
+            one, other = (_flat(given.get(n) or ()) for n in CONVECTIONS)
+            size = range(max(len(one), len(other)))
+            if any(not _alike(*(v[i] if v else None for v in (one, other))) for i in size):
+                return False
+        return True
+
     def separated(self) -> tuple[tuple[str, CoefficientForm], ...]:
         """Return the equation term by term, for ``omphys verify --per-term`` (ADR 0026).
 
@@ -415,12 +436,13 @@ class CoefficientForm:
         Every coefficient as written, with its symbol, its SI unit and the
         form its term goes to: ``a`` (bilinear, assembled once), ``L``
         (right-hand side), ``m`` (the mass form: of ``mass`` when it is
-        given and not zero, else of ``damping``), ``N``
+        given and not zero, else of ``damping``), ``c`` (``damping`` next to
+        ``mass``, in transient steps), ``N``
         (Newton's residual: the coefficient reads the field, or a bilinear
         one reads time), ``storage`` (the stored quantity of the general form,
         and ``damping`` with it: the time scheme differences
         :math:`d_a u + S(u)`, ADR 0024) or ``none`` (a zero ``mass``, or the
-        ``damping`` and ``storage`` of a second-order equation, not solved);
+        ``storage`` of a second-order equation, not solved);
         the same for the terms of the ``flux`` conditions; and whether the
         problem is linear (no ``N`` term).
         """
@@ -491,11 +513,11 @@ class CoefficientForm:
         return record
 
     def destination(self, name: str, value: CoefficientValue) -> str:
-        """Return where its term goes: ``a``, ``L``, ``m``, ``N``, ``storage`` or ``none``."""
+        """Return where its term goes: ``a``, ``L``, ``m``, ``c``, ``N``, ``storage``, ``none``."""
         if name == "mass":
             return "m" if self.inertial else "none"
         if name in ("damping", "storage") and self.inertial:
-            return "none"
+            return "c" if name == "damping" else "none"
         if name == "storage" or (name == "damping" and self.given("storage")):
             return "storage"
         if name == "damping":
@@ -942,6 +964,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
         step_rules=(_second_order_rule, _buckling_rule, symmetry_rule),
+        model_rules=(inertia_rule,),
         residual_unit=form.source_unit,
         holds_level=_absorbs(form),
         buckling=True,  # of an equation that reads its field: _buckling_rule
@@ -1068,9 +1091,8 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
             )
     if form.inertial:
         yield Finding(
-            "mass (e_a) is ignored in stationary steps and used by eigenfrequency steps; a "
-            "transient step refuses it for now (ADR 0026); use damping (d_a) for a "
-            "first-order equation",
+            "mass (e_a) is ignored in stationary steps; transient steps (generalized-alpha, "
+            "ADR 0028) and eigenfrequency steps use it",
             ("equation",),
             Severity.NOTE,
         )
@@ -1092,15 +1114,24 @@ def _well_posed_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
 
 def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse ``mass`` (e_a) in a transient step, and damped modes (ADR 0026, ADR 0051)."""
+    """Refuse what steps do not solve next to ``mass`` (e_a): ADR 0026, ADR 0028, ADR 0051."""
     form = _form(setup)
     if not form.inertial:
         return
     if isinstance(step, Transient):
-        refused: tuple[str, ...] = ("mass",)
+        if setup.quasi_static:
+            yield Finding(
+                "dynamics: quasi_static leaves out damping (d_a) too; remove mass (e_a) from the "
+                "equation instead (ADR 0026)",
+                ("dynamics",),
+            )
+        for path, name, value in form.values():
+            if name == "mass" and isinstance(value, Quantity) and value.si_value < 0:
+                yield Finding("mass (e_a) must not be negative in a transient step", path)
+        refused: tuple[str, ...] = ("storage",)
         message = (
-            "a transient step does not solve mass (e_a), a second-order time derivative, yet "
-            "(ADR 0026); use damping (d_a) for a first-order equation"
+            "a transient step does not solve storage (S) next to mass (e_a) yet (ADR 0026); use "
+            "damping (d_a)"
         )
     elif isinstance(step, Eigenfrequency):
         refused = ("damping", "storage")
@@ -1115,6 +1146,66 @@ def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     }
     for path in sorted(paths, key=str):
         yield Finding(message, path)
+
+
+def inertia_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse the transient steps with ``mass`` that are not solved or not verified yet.
+
+    A region without ``mass`` has no acceleration; Newton's method does not solve a member with
+    inertia in a coupled group (ADR 0028); a co-simulation of one is not verified.
+    """
+    form = _form(setup)
+    if not form.inertial or not isinstance(step, Transient):
+        return
+    base = ("physics", str(setup.label), "equation")
+    massive = {
+        region
+        for path, name, value in form.values()
+        if name == "mass" and not (isinstance(value, Quantity) and value.si_value == 0)
+        for region in form.value_regions(path, model.regions_of(setup))
+    }
+    if without := [str(r) for r in model.regions_of(setup) if r not in massive]:
+        yield Finding(
+            f"a transient step needs mass (e_a) on every region of the physics, and there is none "
+            f"in {', '.join(without)} (ADR 0026)",
+            base,
+        )
+    group = model.solved_with(setup.label, step)
+    if group is not None and _solved_by_newton(model, setup):
+        yield Finding(
+            "an equation with mass (e_a) and a coefficient that reads its own field (or, "
+            "multiplying it, time or a state variable) is not solved in a coupled group yet; "
+            "solve it on its own (ADR 0028)",
+            base,
+        )
+    if model.co_simulation is not None:
+        yield Finding(
+            "a co-simulation of an equation with mass (e_a) is not available yet (ADR 0053)", base
+        )
+
+
+def _solved_by_newton(model: SimulationModel, setup: PhysicsSetup) -> bool:
+    """Whether a term of the equation goes to Newton's residual, as the formulation sorts it."""
+    form = _form(setup)
+    own = str(form.field)
+    changing = {str(s.name) for s in model.state_variables}
+    changing |= {str(g.name) for g in model.global_variables}
+    terms = [
+        (value, name in form.table and form.table[name].per_field)
+        for _, name, value in form.values()
+        if name not in ("mass", "damping", "storage")
+    ]
+    for condition in setup.boundary_conditions:
+        if str(condition.type) in ("flux", "weak_contribution"):
+            terms += [
+                (condition.parameters.value(name), str(name) == "absorption")
+                for name in condition.parameters.names
+            ]
+    return any(
+        destination(value, own, bilinear=bilinear) == "N"
+        or (bilinear and isinstance(value, Expression) and bool(changing & set(value.fields)))
+        for value, bilinear in terms
+    )
 
 
 def _buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
@@ -1142,7 +1233,7 @@ def symmetry_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     if not isinstance(step, (Eigenfrequency, Buckling)):
         return
     form = _form(setup)
-    names = ("convection", "conservative_convection")
+    names = CONVECTIONS
     pieces: list[tuple[ValuePath, Coefficients]] = [
         (("equation", "by_region", index, "coefficients"), entry.coefficients)
         for index, entry in enumerate(form.by_region)
@@ -1164,6 +1255,23 @@ def symmetry_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
             )
 
 
+CONVECTIONS = ("convection", "conservative_convection")
+
+
+def _null(part: object) -> bool:
+    """Whether a scalar is left out or a constant zero."""
+    if isinstance(part, Expression):
+        return is_zero(part)
+    return part is None or (isinstance(part, Quantity) and part.si_value == 0)
+
+
+def _alike(one: object, other: object) -> bool:
+    """Whether two scalars are surely the same."""
+    if isinstance(one, Quantity) and isinstance(other, Quantity):
+        return one.si_value == other.si_value
+    return one == other or (_null(one) and _null(other))
+
+
 def _surely_differ(
     one: CoefficientValue | None, other: CoefficientValue | None, field: str
 ) -> bool:
@@ -1173,17 +1281,12 @@ def _surely_differ(
     def parts(value: CoefficientValue | None) -> list[object]:
         return _flat(value) if value is not None else [None] * size
 
-    def zero(part: object) -> bool:
-        if isinstance(part, Expression):
-            return is_zero(part)
-        return part is None or (isinstance(part, Quantity) and part.si_value == 0)
-
     def differ(a: object, b: object) -> bool:
         if isinstance(a, Quantity) and isinstance(b, Quantity):
             return a.si_value != b.si_value
-        if zero(a) == zero(b):
+        if _null(a) == _null(b):
             return False
-        given = b if zero(a) else a
+        given = b if _null(a) else a
         return not (isinstance(given, Expression) and field in given.fields)
 
     return any(differ(a, b) for a, b in zip(parts(one), parts(other), strict=True))
