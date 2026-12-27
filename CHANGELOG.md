@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-chemistry`: rate constants that depend on the pressure or on collision partners (falloff, chemically activated, P-log, Chebyshev, third bodies), taken by `python -m omphys_chemistry` at one `--pressure` and one `--bath` composition. A third body keeps Arrhenius's law; the others become tables of ln k over a `--table-range`, with the interpolation error measured and written in the reaction file (format 2; format 1 is still read). `omphys validate` warns of a constant temperature outside the tables, and a run reports the volume outside them (`outside_rate_tables`) (#504).
 - GUI: *Rename...* (F2) also renames parameters, state and global variables and probes, wherever the model reads them: `$name` values, expressions (whole names only, not units), tables, the sweep, events, `region_aggregates` and results asked for by name. Comments and layout stay, and one Undo takes it all back (#499).
 - `omphys-battery`, `omphys-chemistry` and `omphys-cosim` are published on PyPI from this release, as previews, and are in the engine image and the installers. The programs they work with stay optional: `pip install "omphys-battery[pybamm]"`, `pip install "omphys-chemistry[cantera]"`, and preCICE from conda-forge (#494).
 - `electrostatics`: `thin_dielectric_layer` in transient steps, solved at each instant with the thickness and permittivity of that instant, and together with `floating_potential` and `terminal` (capacitance matrix) (ADR 0049) (#498).
