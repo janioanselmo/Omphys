@@ -117,3 +117,8 @@ field wait for option 2c.
    option 3b? *Recommendation:* keep; the note gives the degrees that have both.
 3. **`divergence_free` as an attribute of a field in the core?** *Recommendation:* yes; the
    alternative is a switch the user would have to know about.
+
+## Note (2026-12-27)
+
+Decision 2 refused a transient step with a flow and its readers. Such a step is now solved as a
+coupled group, at every instant (#531; ADR 0033, addendum of 2026-12-27).
