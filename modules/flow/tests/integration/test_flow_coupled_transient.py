@@ -15,6 +15,7 @@
 - **A thermal contact** between the fluid and a plate: the same, over a flow between two walls.
 - **Quasi-static member**: a conductor heated by its current, whose fluid stays at rest.
 - **Adaptive steps** (backward Euler) keep the error asked for.
+- **Monolithic** groups give the same orders, the same steady limit and the same fields.
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -22,6 +23,7 @@ Each check holds under ``mpirun -n 2``.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -49,6 +51,17 @@ def _l2(function: Any, exact: Any) -> float:
     e = function - exact
     form = fem.form(ufl.inner(e, e) * ufl.dx(domain=mesh, metadata={"quadrature_degree": 8}))
     return math.sqrt(mesh.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM))
+
+
+def _monolithic(text: str) -> str:
+    """The model solved by the monolithic strategy, which has no use for ``coupling``."""
+    settings = "coupling_strategy: monolithic, solver: {relative_tolerance: 1e-10}"
+    return re.sub(
+        r"^( *)coupling: \{.*\}$|coupling: \{[^}]*\}",
+        lambda m: settings if m[1] is None else m[1] + settings.replace(", ", "\n" + m[1]),
+        text,
+        flags=re.MULTILINE,
+    )
 
 
 def _group(report: RunReport) -> dict[str, Any]:
@@ -157,8 +170,16 @@ IN_TIME = {
 }
 
 
-@pytest.mark.parametrize(("scheme", "order"), [("backward_euler", 1), ("bdf2", 2)])
-def test_order_in_time(scheme: str, order: int, solve: Solve) -> None:
+@pytest.mark.parametrize(
+    ("scheme", "order", "strategy"),
+    [
+        ("backward_euler", 1, "segregated"),
+        ("bdf2", 2, "segregated"),
+        ("backward_euler", 1, "monolithic"),
+        ("bdf2", 2, "monolithic"),
+    ],
+)
+def test_order_in_time(scheme: str, order: int, strategy: str, solve: Solve) -> None:
     import ufl
 
     end, errors, counts = 0.8, [], (16, 32)
@@ -167,6 +188,8 @@ def test_order_in_time(scheme: str, order: int, solve: Solve) -> None:
         text = _filled(
             {**IN_TIME, "SCHEME": scheme, "SIZE": "0.5", "END": str(end), "STEP": f"{end / count}"}
         )
+        if strategy == "monolithic":
+            text = _monolithic(text)
         report, solved = solve(f"time_{scheme}_{count}", text)
         x, y = ufl.SpatialCoordinate(solved["velocity"].function_space.mesh)
         exact = {
@@ -177,7 +200,9 @@ def test_order_in_time(scheme: str, order: int, solve: Solve) -> None:
         errors.append([_l2(solved[name], value) for name, value in exact.items()])
         entry = _group(report)
     rates = np.log2(np.array(errors[:-1]) / np.array(errors[1:]))
-    print(f"{scheme}: rates {rates}, errors {errors}, {entry['iterations'] / entry['solves']:.1f}")
+    assert entry["strategy"] == strategy
+    each = entry["iterations"] / entry["solves"]
+    print(f"{scheme}, {strategy}: rates {rates}, errors {errors}, {each:.1f} iterations")
     assert rates[-1] == pytest.approx([order] * 3, abs=0.2)
     assert max(errors[-1]) < (0.03 if order == 1 else 2e-3)
 
@@ -548,6 +573,24 @@ def test_the_steady_limit_is_the_stationary_solution(
         assert values == pytest.approx([values[0]] * 7, abs=1e-6 * size), stem
 
 
+def test_a_monolithic_step_equals_the_segregated_one(solve: Solve) -> None:
+    """At rest from the first instant, then moving, with fixed and with adaptive steps."""
+    for name, more in (
+        ("bdf2", "scheme: bdf2, span: {end: 0.3 s, step: 0.05 s}"),
+        ("adaptive", "adaptive: {tolerance: 0.02}, span: {end: 0.05 s, step: 0.01 s}"),
+    ):
+        text = BOX.replace("STEPS", f"{{type: transient, {more}, {TIGHT}}}")
+        sweeps, _ = solve(name, text)
+        newton, _ = solve(f"{name}_monolithic", _monolithic(text))
+        first, second = _group(sweeps), _group(newton)
+        print(name, first["iterations"], "sweeps", second["iterations"], "iterations")
+        assert second["strategy"] == "monolithic"
+        assert second["iterations"] < first["iterations"]
+        for field, limits in _ranges(sweeps).items():
+            size = max(map(abs, limits))
+            assert _ranges(newton)[field] == pytest.approx(limits, abs=1e-6 * size), field
+
+
 # -- a quasi-static member -------------------------------------------------------------------
 
 HEATED = f"""\
@@ -603,15 +646,18 @@ output: {{boundary_series: true}}
 """
 
 
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
 def test_a_conductor_heated_by_its_current(
-    solve: Solve, shared_dir: Path, probe_rows: Rows
+    strategy: str, solve: Solve, shared_dir: Path, probe_rows: Rows
 ) -> None:
     """Uniform: T' = 2 (1 + (T - 300) / 2) K/s, so 1 + s = 1 / (1 - dt) at each step.
 
     The fluid stays at rest under the pressure ``5 (T - 299) (y - 1/2)``; the state variable
     is integrated after each step, in the first order of the scheme.
     """
-    report, _ = solve("heated", HEATED)
+    text = HEATED if strategy == "segregated" else _monolithic(HEATED)
+    report, _ = solve("heated", text)
+    assert _group(report)["strategy"] == strategy
     ranges = _ranges(report)
     rise = 2 * ((1 / 0.9) ** 4 - 1)
     assert ranges["temperature"] == pytest.approx((300 + rise,) * 2, abs=1e-8)

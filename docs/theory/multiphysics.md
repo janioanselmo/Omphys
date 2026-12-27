@@ -239,6 +239,9 @@ does the same. As in a single-physics Newton solve, the accuracy is
 relative to the data: with the default 1e-8 a temperature near 300 K is
 converged to about 3e-6 K; lower `relative_tolerance` for tighter answers.
 
+A group with a flow (velocity and pressure) has one row per field and other tests; see
+[laminar flow](laminar-flow.md#a-flow-that-reads-what-it-carries).
+
 Transient steps march exactly as with the segregated strategy (same θ scheme,
 Rannacher start-up, quasi-static rows at the new instant); at the first
 instant the quasi-static members are solved together with the others held at

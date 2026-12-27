@@ -1,0 +1,289 @@
+r"""A monolithic group with a physics of several fields (ADR 0018, ADR 0033).
+
+The flow of a fluid together with the temperature it carries and is driven by: one Newton's
+method for the velocity, the pressure and the temperature. The block system has one row and one
+column per *field*; a physics (:class:`~omphys.infrastructure.fenicsx.coupled._Member`) with
+several fields brings several, and UFL derives every block of the Jacobian, those between a
+field of the flow and the temperature included. The groups without such a physics keep
+:class:`~omphys.infrastructure.fenicsx.coupled._Block`.
+
+**Scale of the rows.** The momentum equations are in newton and the heat equation in watt, and
+the line search of Newton's method measures all of them together: unscaled, the largest unit
+decides which steps are cut. Each physics' rows are therefore divided by a constant, chosen at
+the start of every solve: the size of the terms of its momentum equations for a flow, the
+residual at the start for a physics with one field. That changes neither the solution nor a full
+Newton step. Measured (27/12/2026, a side-heated cavity with 40 cells per side): 8 iterations
+instead of 12 at a Rayleigh number of 1e5, 10 with and without it at 1e6. If the scaled solve
+fails, the second attempt, and the continuation after it, have the rows as they are: at 1e7 the
+continuation reached the solution so (82 pseudo-steps and more than a thousand iterations), and
+not in 100 with the rows scaled, nor with a pseudo-time step of its own for each field.
+
+**Convergence** is that of the segregated loop, tested at each Newton iteration instead of each
+sweep (:class:`_GroupTest`), with ``solver.relative_tolerance``: for every physics,
+
+- the residual of its rows, on the scale of
+  :meth:`~omphys.infrastructure.fenicsx.coupled._Member.judged` (the row alone, in its own unit);
+- and the change of its field over the iteration.
+
+Both, because the scale of a row is not always that of its terms: that of a temperature, from
+its prescribed values, is hundreds of kelvin where the walls differ by one. An algebraic field
+(a pressure) is not judged, as in the loop: its row is linear and holds to round-off after the
+first full step, and the momentum equations contain it.
+
+**A pressure known up to a constant** gives the block matrix the null space of the flow on its
+own, padded with zeros. That needs a pressure that no other physics of
+the group reads: the validation refuses one that does
+(:meth:`~omphys.domain.model.SimulationModel.coupled_fields_refusal`).
+
+The first solve of a stationary step starts from the linear part of the flow (Stokes flow) with
+the other fields as they start; those of a transient step from the last instants. Direct linear
+solver only. dolfinx is imported inside the functions.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
+from typing import Any
+
+from omphys.application.ports.simulation import SimulationError
+from omphys.infrastructure.fenicsx.blocks import block_norms
+from omphys.infrastructure.fenicsx.coupled import (
+    CouplingStatistics,
+    _Block,
+    _data_scales,
+    _Member,
+    _pointwise,
+    _row_scales,
+)
+from omphys.infrastructure.fenicsx.fields import (
+    LOOSE_STEP,
+    attach_constant,
+    relative_step,
+    singular_options,
+)
+from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
+from omphys.infrastructure.fenicsx.state_elimination import StateElimination
+
+STATIONARY_ADVICE = (
+    "a finer mesh, more iterations (solver.max_iterations), or an earlier transient step that "
+    "marches close to the steady state (it may have no stable one)"
+)
+"""What to try when a stationary group does not converge."""
+
+
+class FieldsBlock(_Block):
+    """Members solved as one block system, some with several fields (see the module docstring)."""
+
+    def __init__(
+        self,
+        members: Sequence[_Member],
+        options: Mapping[str, Any],
+        elimination: StateElimination | None = None,
+    ) -> None:
+        """Compile the scaled block residual and its Jacobian."""
+        from dolfinx import default_scalar_type, fem
+
+        self.members = list(members)
+        self.split = None
+        self.weights = [
+            fem.Constant(m.context.mesh, default_scalar_type(1.0)) for m in self.members
+        ]
+        rows, unknowns, bcs = [], [], []
+        for member, weight in zip(self.members, self.weights, strict=True):
+            assert member.forms is not None
+            rows += [weight * row for row in member.rows]
+            unknowns += [function for function, _, _ in member.levels]
+            bcs += member.forms.bcs
+        self.spaces = [u.function_space for u in unknowns]
+        self.test = _GroupTest(self.members, unknowns, self.weights)
+        stems = "_".join(m.stem for m in self.members)
+        self.newton = NewtonSolver(
+            rows,
+            unknowns,
+            bcs,
+            options,
+            f"omphys_{stems}_monolithic_",
+            self.members[0].context.entity_maps,
+            preconditioner=self.test,
+            pointwise=_pointwise(elimination),
+        )
+        if all(m.quasi_static for m in self.members):
+            self.newton.advice = STATIONARY_ADVICE
+
+    def solve(self, rtol: float, atol: float, statistics: CouplingStatistics) -> None:
+        """Solve the group from its current fields, every physics converged on its own scale.
+
+        Raises
+        ------
+        SimulationError
+            If Newton's method and its continuation fail, or stagnate.
+        """
+        for member in self.members:
+            member.warm_up()
+        self.test.begin(rtol, atol)
+        before = self.newton.statistics.iterations
+        try:
+            self._run()
+            self._check_line_search_stop()
+        except SimulationError as error:
+            msg = f"physics {self.labels} (monolithic): {error}"
+            raise SimulationError(msg, error.location) from error
+        for member in self.members:
+            member.settle()
+        iterations = self.newton.statistics.iterations - before
+        statistics.iterations += iterations
+        statistics.largest = max(statistics.largest, iterations)
+        statistics.residuals.update(self.test.residuals)
+        statistics.changes.update(self.test.changes)
+
+    def _run(self) -> None:
+        """Solve with the rows scaled; if that fails, as they are, with the continuation."""
+        if not self.newton.continuation:  # an adaptive step, which is shrunk instead
+            self.newton.solve()
+            return
+        self.newton.continuation = False
+        try:
+            self.newton.solve()  # a failure leaves the fields as they were
+            return
+        except SimulationError:
+            for weight in self.weights:
+                weight.value = 1.0
+        finally:
+            self.newton.continuation = True
+        self.newton.solve()
+
+    def _check_line_search_stop(self) -> None:
+        """Check a solve that the line search ended, not the test: it found no decrease.
+
+        At round-off nothing can fall; that is the solution if every row meets the tolerance
+        and the step left is small for every field.
+        """
+        from petsc4py import PETSc
+
+        snes = self.newton.problem.solver
+        if snes.getConvergedReason() != PETSc.SNES.ConvergedReason.CONVERGED_SNORM_RELATIVE:
+            return
+        moving = self.test.moving()
+        step = relative_step(snes, self.spaces, moving) if moving else 0.0
+        if self.test.solved and step <= LOOSE_STEP:
+            return
+        listing = ", ".join(f"{k} {r:.3g}" for k, r in self.test.residuals.items())
+        msg = (
+            "Newton's method stagnated: the line search found no decrease with a relative step "
+            f"of {step:.2g} still to make (relative residuals: {listing}); try "
+            f"{self.newton.advice}"
+        )
+        raise SimulationError(msg)
+
+
+class _GroupTest:
+    """SNES's convergence test and null space of a :class:`FieldsBlock`.
+
+    A ``ProblemPreconditioner`` of :class:`~.nonlinear.NewtonSolver`, which calls
+    :meth:`configure` on each SNES problem it builds and :meth:`scope` around a solve. It holds
+    the members, not the block's problem, which holds it (no reference cycle: see
+    ``_PseudoTransient``).
+    """
+
+    def __init__(
+        self, members: Sequence[_Member], unknowns: Sequence[Any], weights: Sequence[Any]
+    ) -> None:
+        self.members = list(members)
+        self.unknowns = list(unknowns)
+        self.weights = list(weights)
+        self.spaces = [u.function_space for u in unknowns]
+        self.firsts = []  # the first block of each member
+        count = 0
+        for member in self.members:
+            self.firsts.append(count)
+            count += len(member.levels)
+        self.residuals: dict[str, float] = {}
+        """Relative residual of each member at the last test."""
+        self.changes: dict[str, float] = {}
+        """Relative change of each member over the last iteration."""
+        self.solved = False
+        """Whether every residual met its tolerance at the last test."""
+        self._rtol = self._atol = 0.0
+        self._zero: list[float] = []
+        self._scales: list[float] = []
+        self._judged_by_data = False
+        self._prefixes: list[str] = []
+        self._kept: list[Any] = []
+
+    def begin(self, rtol: float, atol: float) -> None:
+        """Measure the scales at the current fields, for the solve to come, and weight the rows."""
+        self._rtol, self._atol = rtol, atol
+        self._zero = [m.residual_norm(at_zero=True) for m in self.members]
+        start = [m.residual_norm() for m in self.members]
+        self._scales = _row_scales(self._zero, lambda: start)
+        self._judged_by_data = False
+        for member, weight, scale, norm in zip(
+            self.members, self.weights, self._scales, start, strict=True
+        ):
+            size = member.line_search_scale(max(norm, rtol * scale))
+            weight.value = 1.0 / size if math.isfinite(size) and size > 0 else 1.0
+
+    def configure(self, problem: Any) -> None:
+        """Set the test of a problem; the first, the solver's own, has the null space too.
+
+        In the pseudo-transient problem the mass fixes the level of a pressure (see
+        :class:`~omphys.infrastructure.fenicsx.fields.FieldControl`).
+        """
+        problem.solver.setConvergenceTest(self)
+        for first, member in zip(self.firsts, self.members, strict=True):
+            # one at most: two flows in a group would both be read, and a field has one solver
+            if member.constant is not None and not self._kept:
+                self._kept.append(attach_constant(problem.A, self.spaces, first + member.constant))
+                self._prefixes.append(problem.solver.getOptionsPrefix() or "")
+
+    def scope(self) -> AbstractContextManager[None]:
+        """Keep MUMPS's options for a singular matrix in PETSc's database during a solve."""
+        return singular_options(self._prefixes)
+
+    def moving(self) -> list[int]:
+        """Blocks of the evolving fields whose rows are not at round-off."""
+        return [
+            first + i
+            for first, member in zip(self.firsts, self.members, strict=True)
+            if not member.at_rest()
+            for i in member.evolving
+        ]
+
+    def __call__(self, snes: Any, iteration: int, norms: tuple[float, float, float]) -> int:
+        """Return PETSc's reason: positive to stop converged, 0 to go on, negative to fail."""
+        from dolfinx.fem.petsc import assign
+        from petsc4py import PETSc
+
+        reasons = PETSc.SNES.ConvergedReason
+        if not math.isfinite(norms[2]):
+            return int(reasons.DIVERGED_FNORM_NAN)
+        rows = block_norms(snes.getFunction()[0], self.spaces)
+        assign(snes.getSolution(), self.unknowns)
+        own = [
+            math.sqrt(sum(rows[first + i] ** 2 for i in member.evolving)) / abs(float(w.value))
+            for first, member, w in zip(self.firsts, self.members, self.weights, strict=True)
+        ]
+        self.changes = {m.label: m.change() for m in self.members} if iteration else {}
+        for member in self.members:
+            member.keep()
+        agree = bool(self.changes) and all(c <= self._rtol for c in self.changes.values())
+        self._judge(own)
+        if agree and not self.solved and not self._judged_by_data:
+            self._judged_by_data = True  # nothing left to change: judged by the data too
+            self._scales = _data_scales(
+                self._scales,
+                self._zero,
+                lambda: [m.residual_norm(linearised=True) for m in self.members],
+            )
+            self._judge(own)
+        return int(reasons.CONVERGED_FNORM_RELATIVE) if agree and self.solved else 0
+
+    def _judge(self, norms: Sequence[float]) -> None:
+        """Set each residual relative to its scale, and whether all are small enough."""
+        self.solved = True
+        for member, scale, norm in zip(self.members, self._scales, norms, strict=True):
+            size, floor = member.judged(scale, self._atol)
+            self.residuals[member.label] = norm / size
+            self.solved &= norm <= self._rtol * size or norm <= floor
