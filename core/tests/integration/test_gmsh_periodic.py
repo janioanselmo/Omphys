@@ -18,6 +18,7 @@ import pytest
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
+from omphys.infrastructure.gmsh.common import build_mesh
 from omphys.infrastructure.gmsh.mesher import GmshMesher, builder_for
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 from omphys.interfaces.api import validate
@@ -378,44 +379,61 @@ def _apart(meshed: Any, constraint: Any) -> float:
     return float(max(gaps.min(axis=0).max(), gaps.min(axis=1).max()))
 
 
-@pytest.mark.parametrize("case", CELLS)
-def test_the_sides_of_a_cell_have_the_same_nodes(case: str, tmp_path: Path) -> None:
+CURVED = ("spheres in the corners", "sector", "curved sides")
+"""Cells also meshed with curved cells; some of the first one are folded, and repaired."""
+
+
+@pytest.mark.parametrize(("case", "order"), [*((c, 1) for c in CELLS), *((c, 2) for c in CURVED)])
+def test_the_sides_of_a_cell_have_the_same_nodes(case: str, order: int, tmp_path: Path) -> None:
     source, constraints, size, faces = CELLS[case]
-    model = _read(tmp_path, source, constraints, size)
+    model = _read(tmp_path, source, constraints, size, geometric_order=order)
     meshed = GmshMesher().mesh(model, source, tmp_path)
     found = {name: {"faces": n, "matching": n} for name, n in zip(constraints, faces, strict=True)}
     assert meshed.report["periodic"] == found
     apart = [_apart(meshed, constraint) for constraint in model.constraints]
-    print(f"{case}: nodes {max(apart) / size:.1e} of a cell apart")
+    print(f"{case}, order {order}: nodes {max(apart) / size:.1e} of a cell apart")
     assert max(apart) < 1e-7 * size
 
 
-def test_the_sides_of_a_cad_file_have_the_same_nodes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("kind", ["brep", "step", "msh"])
+def test_the_sides_of_a_file_have_the_same_nodes(kind: str, tmp_path: Path) -> None:
+    """CAD files, and a mesh file that brings curved cells with matching sides."""
     import gmsh
     from mpi4py import MPI
 
     folder = Path(MPI.COMM_WORLD.bcast(str(tmp_path), root=0))
     cell = _with(_spheres(0.01), 0.01)
-    model = _read(tmp_path, cell, _cube(0.01), 0.002)
+    model = _read(tmp_path, cell, _cube(0.01), 0.002, geometric_order=2)
     if MPI.COMM_WORLD.rank == 0:
         gmsh.initialize()
         try:
             gmsh.option.setNumber("General.Terminal", 0)
-            builder_for(cell).plan(model, cell, tmp_path).build(gmsh, 0)
-            gmsh.write(str(folder / "cell.brep"))
+            gmsh.option.setString("Geometry.OCCTargetUnit", "M")  # of the numbers written to STEP
+            plan = builder_for(cell).plan(model, cell, tmp_path)
+            if kind == "msh":
+                build_mesh(gmsh, plan, model)
+            else:
+                plan.build(gmsh, 0)
+            gmsh.write(str(folder / f"cell.{kind}"))
         finally:
             gmsh.finalize()
     MPI.COMM_WORLD.barrier()
     planes = {n: {"xyz"[i // 2]: f"{10 * (i % 2)} mm"} for i, n in enumerate(CUBE_SIDES)}
     source = {
-        "cad": str(folder / "cell.brep"),
-        "unit": "m",
+        "cad": str(folder / f"cell.{kind}"),
+        **({"unit": "m"} if kind == "brep" else {}),
         "regions": {"body": {"box": [["0 mm"] * 3, ["10 mm"] * 3]}},
         "boundaries": {name: {"plane": plane} for name, plane in planes.items()},
     }
+    if kind == "msh":
+        source = {"mesh": str(folder / "cell.msh"), "regions": {n: n for n in cell["regions"]}}
+        source["boundaries"] = {name: name for name in CUBE_SIDES}
     model = _read(tmp_path, source, _cube(0.01), 0.002)
     meshed = GmshMesher().mesh(model, source, tmp_path)
-    assert meshed.report["periodic"]["x"] == {"faces": 5, "matching": 5}
+    if kind == "msh":
+        assert meshed.report["geometric_order"] == 2
+    else:
+        assert meshed.report["periodic"]["x"] == {"faces": 5, "matching": 5}
     assert max(_apart(meshed, constraint) for constraint in model.constraints) < 1e-9
 
 

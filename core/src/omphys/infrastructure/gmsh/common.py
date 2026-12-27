@@ -28,6 +28,7 @@ from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.curved import curved_sides, raise_order
+from omphys.infrastructure.gmsh.following import curved_shape
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
 from omphys.infrastructure.gmsh.refinement import apply_refinements
@@ -144,7 +145,12 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
             lambda: safe_mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale),
         )
         meshed = to_dolfinx(gmsh, comm, plan.dimension, region_tags, boundary_tags, report)
-        return replace(meshed, quality=quality or {})
+        shape = (
+            curved_shape(gmsh, comm, plan, meshed.handle.mesh)
+            if model.mesh.adaptive is not None  # ADR 0062
+            else None
+        )
+        return replace(meshed, quality=quality or {}, shape=shape)
     finally:
         gmsh.finalize()
 
@@ -155,24 +161,11 @@ def check_mesh_settings(model: SimulationModel) -> None:
     Raises
     ------
     SimulationError
-        For hypercube cells, or second-order cells with periodic constraints.
+        For hypercube cells.
     """
     if model.mesh.cell_shape is not CellShape.SIMPLEX:
         msg = "only simplex cells are supported for now"
         raise SimulationError(msg, ("mesh", "cell_shape"))
-    if model.mesh.geometric_order != 1:
-        refuse_periodic(model, GEOMETRIC_ORDER)
-
-
-def refuse_periodic(model: SimulationModel, location: Location) -> None:
-    """Raise if a model with second-order cells has constraints.
-
-    The checks and the search that match the two sides of a constraint take
-    the facets as flat.
-    """
-    if model.constraints:
-        msg = "constraints need straight cells (geometric_order: 1) for now"
-        raise SimulationError(msg, location)
 
 
 def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> dict[str, Any]:

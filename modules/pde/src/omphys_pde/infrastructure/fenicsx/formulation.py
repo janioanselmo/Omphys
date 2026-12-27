@@ -94,6 +94,7 @@ from omphys_pde.domain import (
     destination,
     weak_destination,
 )
+from omphys_pde.domain.coefficient_form import symmetry_rule
 
 BILINEAR = ("diffusion", "conservative_convection", "convection", "absorption")
 """Coefficients of terms that multiply the field (those of ``a``)."""
@@ -149,6 +150,9 @@ class PdeFenicsxFormulation:
         from dolfinx import default_scalar_type, fem
 
         form = _form(setup)
+        for finding in symmetry_rule(setup, context.step):  # the validation says it too
+            path = ("physics", str(setup.label), *finding.path)
+            raise SimulationError(f"physics {setup.label}: {finding.message}", path)
         space = context.function_space(("Lagrange", self.element_degree(context)))
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         terms = self._terms(context, setup, u, v, nonlinear=False)

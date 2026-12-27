@@ -739,7 +739,7 @@ mesh:
   the strain weighted by the stiffness. It is relative to the solution, minus its mean for a
   scalar field. The error at one point may be larger.
 - It is an estimate, not a bound. The true error was up to 1.7 times larger in the cases
-  measured, and for solids sometimes smaller, so leave a margin in the target.
+  measured on flat sides, and for solids sometimes smaller, so leave a margin in the target.
 - `manifest.json` lists the cells, unknowns and estimated error of each round under
   `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
   stops the run before the target, the run is valid, with a warning, and the manifest has
@@ -754,10 +754,17 @@ mesh:
   most 0.45 except in plane stress. Closer to 0.5 the estimate falls well below the error.
 - With a physics on part of the regions, only cells with the physics are marked, but
   `max_cells` counts the whole mesh.
-- Regions, boundaries and interfaces keep their names and sizes. A curved boundary keeps
-  the polygon of the first mesh, and the estimate does not see that difference, so give it
-  a small enough cell size from the start. A note reminds you of it, except with STL
-  surfaces and mesh files, where the curved sides cannot be told from flat ones.
+- Regions, boundaries and interfaces keep their names, and flat ones their sizes.
+- **Curved sides** (primitives, `shapes`, CAD files and FreeCAD documents): a node added on a
+  curved boundary, or on a curved face between two regions, is moved onto it, so the mesh gets
+  closer to the geometry as it is refined. The cells stay straight, and the estimate does not
+  see the sliver left between them and the curve: with elements of `degree: 2` or more the true
+  error was up to 2.1 times the estimate. The manifest has the size of that sliver, the nodes
+  moved, and those left on the chord because the move would fold or flatten a cell
+  (`engine.adaptive.curved_sides`: `largest_gap_m`, `nodes_moved`, `nodes_left`). A few cells
+  along each curve in the first mesh are enough; far fewer leave more nodes behind.
+- An STL surface or a mesh file has only flat facets, with nothing about the shape they stand
+  for, so its curved sides keep the facets of the first mesh.
 - With `refinements`, the first mesh has them. A mesh file can be refined too, if its
   cells are straight.
 - `omphys verify` ignores it.
@@ -793,8 +800,9 @@ given: allow about 2 more than on straight cells. A geometry without curves gain
 - The files hold second-order cells (`Triangle_6`, `Tetrahedron_10`): XDMF and VTK
   then keep a P2 field without loss, and only higher degrees need the `.bp` folder.
 - The preview is drawn with straight cells in both cases.
-- Refused, with a message: STL files (their surface is flat triangles),
-  `constraints` and `surface_to_surface` radiation.
+- [Periodic conditions](#periodic-conditions) take them when the two sides have the same nodes.
+- Refused, with a message: STL files (their surface is flat triangles) and
+  `surface_to_surface` radiation.
 
 ## Periodic conditions
 
@@ -869,6 +877,9 @@ constraints:
   says so under `geometry.periodic`: the faces (2D: edges) of each target, and how many of them
   are `matching`.
 - STL and mesh files keep their own facets on the two sides.
+- [Curved cells](#curved-cells) need the same nodes on the two sides: sides that would be
+  interpolated are refused. With a field of degree 3 or more, so is a side with an edge that
+  bulges out of the geometry; when only one side does, make it the target.
 
 `omphys validate` checks the block without the solver package. Solving needs
 `dolfinx_mpc` (in the conda environment, the Docker image and the conda-forge
@@ -1263,7 +1274,9 @@ solved, with `linear_elastic` and with `incompressible_neo_hookean`; the latter 
 With a hyperelastic model the factor is exact when it is 1, and an estimate otherwise: raise
 the reference load until the factor is close to 1 when the strains are not small. Near
 `ν = 0.5` use `incompressible_neo_hookean`: at finite strains the displacement form of
-`neo_hookean` gives spurious negative factors.
+`neo_hookean` gives spurious negative factors. `omphys validate` warns of it from `ν = 0.33`,
+where they came first in the measurements of ADR 0051; a finer mesh brings them out at a lower
+`ν` (0.30 with 100 cells across), so compare a negative first factor with the mixed form.
 
 ### Prestressed modes
 
@@ -3304,8 +3317,16 @@ more than one step solves it.
   `normalization: stiffness`.
 - A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
   `pde` whose equation or conditions read its field).
+- An `eigenfrequency` or `buckling` step of a `pde` takes no `convection` that
+  `conservative_convection` does not equal: the operator would not be symmetric. Where a
+  coefficient reads the field, or both are different expressions, only the run knows.
+- A warning for a `buckling` step of `neo_hookean` in the displacement form with
+  `poissons_ratio` of 0.33 or more ([buckling steps](#buckling-steps)).
 - Physics of an eigenvalue step that read a field of another physics are on the same regions
   as it.
+- State variables (also the immobile concentration of an `immobile_exchange`) read by another
+  physics solved in the same step: both are on the same regions, and in a stationary step the
+  equation does not read a value known only after the solve. A later step reads either.
 - The physics of a co-simulation is one, solved in the step on its own: no coupling into it,
   and no field read from or by another physics of the step.
 - `pressure_point` is not given with an `outlet` or a `pressure`, which fix the pressure
