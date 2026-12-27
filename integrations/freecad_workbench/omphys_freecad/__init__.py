@@ -10,4 +10,9 @@ Modules that need FreeCAD import it inside functions, so that the translator,
 the YAML writer and the command builder can be used and tested without it.
 """
 
+from pathlib import Path
+
 __version__ = "1.3.0"
+
+ICON_FILE = str(Path(__file__).resolve().parent / "icons" / "omphys.svg")
+"""The Omphys icon, a copy of the GUI's (``scripts/make_icons.py``)."""
