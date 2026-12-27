@@ -149,6 +149,17 @@ def _coloured(analysis: Any) -> list[str]:
     return problems
 
 
+def _icon_problems(solver: Any) -> list[str]:
+    """The solver in the tree must show the Omphys icon: green above the O."""
+    picture = solver.ViewObject.Icon.pixmap(64, 64).toImage()
+    if picture.isNull():
+        return ["the solver has no icon"]
+    colour = picture.pixelColor(picture.width() // 2, picture.height() // 8)
+    _say(f"icon of the solver: {picture.width()} px, {colour.name()} above the O")
+    near = abs(colour.red()) + abs(colour.green() - 128) + abs(colour.blue() - 117) < 30
+    return [] if near else [f"the solver shows another icon ({colour.name()} above the O)"]
+
+
 def _check(path: str, case: str, analysis: Any, machine: Any) -> list[str]:
     where = f"{path} {case}"
     if machine.failed:
@@ -176,7 +187,7 @@ def _run_solver(case: str, done: Callable[[list[str]], None]) -> None:
     FreeCAD.ActiveDocument.recompute()  # as FEM_SolverRun does after run_fem_solver
     _wait(
         lambda: _has_results(analysis),
-        lambda: done(_check("runsolver", case, analysis, machine)),
+        lambda: done(_check("runsolver", case, analysis, machine) + _icon_problems(solver)),
         RESULTS_WAIT_S,
     )
 

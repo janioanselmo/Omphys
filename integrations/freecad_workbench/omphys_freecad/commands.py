@@ -8,6 +8,8 @@ follows it in the menu.
 
 from __future__ import annotations
 
+from omphys_freecad import ICON_FILE
+
 COMMAND_NAME = "Omphys_SolverOmphys"
 """FreeCAD command name."""
 
@@ -25,7 +27,7 @@ class AddSolverCommand:
     def GetResources(self) -> dict[str, str]:  # noqa: N802 - FreeCAD's name
         """Icon, menu text and tooltip."""
         return {
-            "Pixmap": ":/icons/FEM_SolverStandard.svg",
+            "Pixmap": ICON_FILE,
             "MenuText": "Solver Omphys",
             "ToolTip": "Creates an Omphys solver (FEniCSx; heat transfer)",
         }
