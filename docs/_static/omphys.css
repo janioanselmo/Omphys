@@ -1,0 +1,4 @@
+/* The icon in the sidebar: small, so that the contents stay in sight. */
+.sidebar-logo {
+  width: 6rem;
+}

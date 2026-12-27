@@ -89,6 +89,7 @@ from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
+from omphys_gui.qt.icon import app_icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
@@ -2321,7 +2322,9 @@ def application() -> QApplication:
     app = QApplication.instance()
     if isinstance(app, QApplication):
         return app
+    identify_to_windows()
     app = QApplication([])
     app.setApplicationName("Omphys")
     app.setOrganizationName("Omphys")
+    app.setWindowIcon(app_icon())
     return app

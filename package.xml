@@ -10,6 +10,7 @@
   <url type="repository" branch="main">https://github.com/janioanselmo/Omphys</url>
   <url type="bugtracker">https://github.com/janioanselmo/Omphys/issues</url>
   <url type="documentation">https://janioanselmo.github.io/Omphys/</url>
+  <icon>integrations/freecad_workbench/omphys_freecad/icons/omphys.svg</icon>
   <freecadmin>26.3.0</freecadmin>
   <pythonmin>3.11</pythonmin>
   <depend>fem</depend>
@@ -22,6 +23,7 @@
       <name>Omphys FEM solver</name>
       <classname>OmphysFemSolver</classname>
       <subdirectory>integrations/freecad_workbench</subdirectory>
+      <icon>omphys_freecad/icons/omphys.svg</icon>
       <freecadmin>26.3.0</freecadmin>
     </workbench>
   </content>
