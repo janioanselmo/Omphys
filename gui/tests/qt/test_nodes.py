@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import NEW_MODEL, KeyPath, ModelDocument
+from omphys_gui.model.exchange_edit import DATA
 from omphys_gui.model.library import library_materials
 from omphys_gui.model.validation import validate
 from omphys_gui.qt.forms import (
@@ -410,7 +411,10 @@ def test_a_co_simulation_without_yaml(window: MainWindow, qtbot: QtBot) -> None:
     assert window.selected_path == here
     _text(window, (*here, "mesh"), "Solid-Mesh")
     _names(window, (*here, "boundaries"), "hot")
-    _yaml(window, (*here, "write"), "Temperature: {field: temperature}")
+    assert window.form is not None
+    window.form.buttons[(*here, "write")].click()
+    qtbot.waitUntil(lambda: window.form.editor((*here, "write", DATA, 0)) is not None)
+    _text(window, (*here, "write", DATA, 0), "Temperature")
     problems = validate(window.document.text).errors
     assert not [f for f in problems if f.path[:1] == block], problems
     assert window.model_panel.remove_button.isEnabled()
