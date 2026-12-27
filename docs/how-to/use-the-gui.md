@@ -14,8 +14,9 @@ What it does now:
   and its indentation; a model nobody edited is saved byte for byte;
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
   study and probe, each boundary condition, source and study step;
-- **adds, renames and removes** materials, physics, boundary conditions, sources, studies and
-  steps, without writing YAML (see [Build the model](#build-the-model));
+- **adds, renames, moves and removes** materials, physics, boundary conditions, sources, studies,
+  steps, couplings, constraints, probes, variables, events and parameters, without writing YAML
+  (see [Build the model](#build-the-model));
 - shows the selected node's **form**, generated from the schema of the installed modules
   (no form is written per physics): every physics, boundary condition, source, material,
   study step, mesh and geometry setting, with help on every field (tooltip);
@@ -68,15 +69,28 @@ free name, its form opens, and the first field that must be filled in has the ke
 - **Study** starts one with a step of the type you choose; **Step** adds one at the end of the
   selected study, or of the only one. A type is offered when a physics of the model can be solved
   in it; if others cannot, the step names those that can.
+- **Coupling:** those whose roles the physics of the model can have, so add the physics first. A
+  role that only one physics can have is filled in; one that several can is left to choose. A role
+  that takes several physics (the species of `reactions`) starts with all that fit, each under its
+  own name: change the names before the colons to those of the reaction file. A role that is
+  optional is left empty.
+- **Constraint** (periodic boundaries), **Probe** (a point, or a line), **State variable** (from its
+  rate, or a maximum over time), **Global variable** and **Event:** what each one is, is in the
+  [model file](../reference/model-file.md). Coordinates are typed with commas:
+  `10 mm, 10 mm, 0 mm`.
+- **Parameter...** asks for a name and a value, `k = 14.9 W/(m*K)`, to be used in the model as `$k`.
 
 Values that the modules give a default for come filled in, with their unit. The others are left
 empty and listed in *Problems*: the interface does not make up a physical value.
 
-- **Rename...** (F2) renames a material, a physics or a study, and the steps, couplings, events and
+- **Move up, Move down** (Alt+Up, Alt+Down, or the arrows beside *Add*) change the place of a
+  condition, a source or a study step. Steps are solved in their order. The comments at its lines
+  go with it.
+- **Rename...** (F2) renames a material, a physics, a study, a coupling, a constraint or an event, and the steps, couplings, events and
   other places that name it. It does not reach the patterns in `sweep.results` nor a study in another
-  file.
-- **Remove** (Delete) also takes couplings, probes, constraints, state and global variables and
-  events. What names a removed physics stays, and *Problems* says where.
+  file. A probe, a variable or a parameter is renamed in the YAML tab, where expressions use its name.
+- **Remove** (Delete) takes out any of these. What names a removed physics or parameter stays, and
+  *Problems* says where.
 
 The buttons work on the shapes, regions and boundaries of the geometry too. Each action is one
 *Undo*, and the comments of the file stay; those inside what is removed go with it.
@@ -101,7 +115,8 @@ from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the vi
 with the place in the file in the *Problems* panel. *Colour by*
 shows the regions, boundaries or interfaces; cells without a name are grey. The list under
 the view has every region, boundary and interface, and the outer faces (2D: edges) without a
-boundary name: selecting a name outlines its cells.
+boundary name: selecting a name outlines its cells, and Enter with several selected (Ctrl or
+Shift) adds them all to the form, as a rectangle on the view does.
 
 **Picking.** A click on the view (without dragging, which rotates) picks the face under the
 mouse; in the list, double-click or Enter does the same. When the form shown has a field of
@@ -395,6 +410,7 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | a transformation of a shape | a group with a box to turn it on and off |
 | names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares |
 | a choice (`options`, degree, scheme) | a list; *default (x)* leaves the key out |
+| coordinates, instants | typed with commas: `10 mm, 0 mm, $h` |
 | `type` of a condition, source or study step | changing it changes the form; keys the new type does not know go away, the others (`boundaries`) stay |
 | a PDE's `equation`, tables, point lists, anything else | a YAML block, read when it loses focus or with *Apply* |
 
@@ -447,9 +463,9 @@ From the repository, with the development environment: `uv sync`, then
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
-- **Building the model:** couplings, probes, constraints, state variables, events and parameters
-  are added in the YAML tab, then edited in their forms. Steps and conditions cannot be moved up or
-  down with a button.
+- **Building the model:** the co-simulation, output and verification blocks are added in the YAML
+  tab, then edited in their forms. Probes, variables and parameters are renamed there too. A role of
+  a coupling that takes several physics is edited as a small YAML block in its form.
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
@@ -466,7 +482,11 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
-- **Installer:** no Windows `.exe` with the GUI yet; it is installed with pip or uv.
+- **Installer:** the Windows `.exe` comes with the first release after 1.2.0, unsigned for now
+  ([how to install it](use-on-windows.md#install-the-desktop-interface)); until then, pip or uv.
+- **Accessibility:** names, labels, the order of the Tab key and the contrast are checked by tests;
+  no one has tried the interface with a screen reader yet. In a plot, the values are read in its
+  *Table*.
 - **Tried on:** Windows 11 and Ubuntu 24.04 in CI (offscreen Qt, no real display). A machine
   without a dedicated GPU (Intel UHD) has OpenGL 4.5 or 4.6, enough for the 3D view; please
   report what you see.
@@ -550,20 +570,35 @@ problem to report.
     condition and press Delete: it goes; Ctrl+Z once and it is back. *Add → Material → From the
     library...* shows the values with their references. Repeat one *Add* with the keyboard alone (Tab
     to *Add*, Space, arrows, Enter).
+    Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → point* and type
+    `5 mm, 5 mm, 5 mm`; *Add → Parameter...*, `k = 2`; remove the coupling and add it again: its two
+    physics come filled in. Select a boundary condition and press Alt+Down: it changes place, with its
+    comments.
 17. **Colour bar:** with a result shown, make the window small and large: the title, the numbers
     and the geometry stay apart.
 18. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
     sideways (say which resolution and scaling you use).
-19. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+19. **Without the mouse:** open a model and go through the window with Tab and Shift+Tab: tree,
+    settings, view, problems. The focus is always seen and leaves every table and the YAML tab. If you can,
+    turn on the Windows Narrator (Ctrl+Win+Enter): it says the name of each field.
+20. **Theme and letters:** in the settings of Windows choose the dark theme, then a text size of
+    150 %: the marks of the tree, the plots and the forms can still be read, and nothing is cut.
+21. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 
 ## Keyboard
 
-The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2 and
-Delete in the tree), the menus open with Alt, the panels can be
-reached with Tab, and every widget has an accessible name. Problems carry an icon and the
-word `error`, `warning` or `note`, never a colour alone.
+The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2,
+Delete, Alt+Up and Alt+Down in the tree), and the menus open with Alt. Tab goes through the window in
+the order it is read: the model tree, the settings, the view, the problems or the log. It also leaves
+tables and texts: inside them, use the arrows. In the YAML tab it leaves the editor too; indent with
+spaces. A tab bar takes the arrows.
+
+Every field has a name for screen readers, and what is wrong with it as its description. Problems
+carry an icon and the word `error`, `warning` or `note`; curves differ by their marks and bars by
+their fill: never by colour alone. The colours follow the light or dark theme, and the letters, those
+of the plots too, the size set in the system.
 
 ## One change a rewrite may make
 

@@ -33,10 +33,17 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model.plots import MAX_CURVES, Plot, Table, write_table
 from omphys_gui.model.units import display_unit
+from omphys_gui.qt.panels import dark, letter_points
 
 LIGHT = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 DARK = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
 """The curves' colours, in a fixed order that colour-blind readers can follow."""
+
+MARKERS = ("o", "s", "^", "D", "v", "P", "X", "*")
+"""The curves' marks, in the same order: each is told from the others without its colour."""
+
+USUAL_LETTERS = 9.0
+"""The size of the system's letters, in points, for which those of the drawings were chosen."""
 
 MARKED = 30
 """Curves of at most this many points show each of them."""
@@ -46,6 +53,16 @@ LONGEST_LABEL = 32
 
 _Index = QModelIndex | QPersistentModelIndex
 _TOP = QModelIndex()
+
+
+def soft_colour(palette: QPalette) -> str:
+    """Return the colour of a drawing's numbers and axes, read on the palette's background."""
+    return "#9c9c9c" if dark(palette) else "#666666"
+
+
+def letter_scale(widget: QWidget) -> float:
+    """Return how many times the usual size the letters of a widget have, set in the system."""
+    return letter_points(widget.font()) / USUAL_LETTERS
 
 
 def prepare_matplotlib() -> None:
@@ -154,6 +171,7 @@ class TablePanel(QWidget):
         """The folder the export proposes."""
         self.table_view = QTableView(self)
         self.table_view.setAccessibleName(name)
+        self.table_view.setTabKeyNavigation(False)  # Tab leaves it, the arrows go through it
         self.table_view.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         header = self.table_view.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -342,48 +360,57 @@ class PlotPanel(TablePanel):
         """Start a drawing: the axes, the series' colours, and those of text, notes and paper."""
         palette = self.palette()
         base = palette.color(QPalette.ColorRole.Base)
-        dark = base.lightness() < 128
+        night = dark(palette)
         ink = palette.color(QPalette.ColorRole.Text).name()
-        soft = "#9c9c9c" if dark else "#666666"
+        soft = soft_colour(palette)
         figure = self._canvas.figure
         figure.clear()
         figure.set_facecolor(base.name())
         axes = self.axes = figure.add_subplot()
         self._cursor = None
         axes.set_facecolor(base.name())
-        axes.tick_params(colors=soft)
-        axes.grid(visible=True, color="#303030" if dark else "#e7e7e7", linewidth=0.8)
+        axes.tick_params(colors=soft, labelsize=self.letters())
+        axes.grid(visible=True, color="#303030" if night else "#e7e7e7", linewidth=0.8)
         axes.set_axisbelow(True)
         for side, spine in axes.spines.items():
             spine.set_visible(side in ("left", "bottom"))
-            spine.set_color("#474747" if dark else "#c2c2c2")
-        return axes, DARK if dark else LIGHT, ink, soft, base.name()
+            spine.set_color("#474747" if night else "#c2c2c2")
+        return axes, DARK if night else LIGHT, ink, soft, base.name()
+
+    def letters(self, points: float = 10.0) -> float:
+        """Return a size of letters, in points, at the scale of the system's."""
+        return points * letter_scale(self)
 
     def _draw(self) -> None:
         plot = self.plot
         assert plot is not None
         axes, colours, ink, soft, paper = self._clean_axes()
-        for curve, colour in zip(plot.curves, colours, strict=False):
+        few = len(plot.x) <= MARKED
+        several = len(plot.curves) > 1
+        for curve, colour, marker in zip(plot.curves, colours, MARKERS, strict=False):
             axes.plot(
                 plot.x,
                 curve.y,
                 color=colour,
                 linewidth=1.8 if plot.joined else 0.0,
-                marker="o" if len(plot.x) <= MARKED or not plot.joined else None,
-                markersize=5 if len(plot.x) <= MARKED else 3,
+                marker=marker if few or several or not plot.joined else None,
+                markevery=1 if few or not plot.joined else len(plot.x) // 10,
+                markersize=5 if few or (several and plot.joined) else 3,
                 label=curve.label,
             )
-        axes.set_title(plot.title, color=ink, fontsize=10)
-        axes.set_xlabel(plot.x_label, color=soft)
+        axes.set_title(plot.title, color=ink, fontsize=self.letters())
+        axes.set_xlabel(plot.x_label, color=soft, fontsize=self.letters())
         long = len(plot.y_label) > LONGEST_LABEL and plot.y_name in plot.title
         unit = f"({display_unit(plot.y_unit)})" if plot.y_unit else ""
-        axes.set_ylabel(unit if long else plot.y_label, color=soft)
+        axes.set_ylabel(unit if long else plot.y_label, color=soft, fontsize=self.letters())
         axes.ticklabel_format(useOffset=False)
         low, high = self.limits or self._ends(plot)
         margin = 0.05 * (high - low)
         axes.set_ylim(low - margin, high + margin)
-        if len(plot.curves) > 1:
-            axes.legend(fontsize="small", labelcolor=ink, facecolor=paper, framealpha=0.8)
+        if several:
+            axes.legend(
+                fontsize=self.letters(8.5), labelcolor=ink, facecolor=paper, framealpha=0.8
+            )
         self._canvas.draw_idle()
 
     @staticmethod
@@ -442,7 +469,8 @@ class PlotPanel(TablePanel):
             self._canvas.draw_idle()
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
-        """Draw again in the colours of a new palette (light or dark)."""
+        """Draw again in the colours of a new palette (light or dark) or with new letters."""
         super().changeEvent(event)
-        if event.type() == QEvent.Type.PaletteChange and getattr(self, "_canvas", None):
+        changed = event.type() in (QEvent.Type.PaletteChange, QEvent.Type.FontChange)
+        if changed and getattr(self, "_canvas", None):
             self._choose()

@@ -75,7 +75,7 @@ class _Section:
 
 
 _SECTIONS = (
-    _Section("parameters", "Parameters", always=False, named=False),
+    _Section("parameters", "Parameters", always=False, named=True),
     _Section("geometry", "Geometry", always=True, named=False),
     _Section("mesh", "Mesh", always=True, named=False),
     _Section("constraints", "Constraints", always=False, named=True),
@@ -190,6 +190,8 @@ def _made_of(block: KeyPath, value: Any) -> str:
 
 def _entry(section: _Section, name: str, value: Any) -> OutlineNode:
     path: KeyPath = (section.key, name)
+    if section.key == "parameters":
+        return OutlineNode(name, path, NodeKind.ENTRY, (), "" if value is None else str(value))
     entry = value if isinstance(value, Mapping) else {}
     groups = tuple(
         _group(path, key, label, entry[key])

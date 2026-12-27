@@ -66,7 +66,8 @@ class GeometryView(QWidget):
     picked(object)
         A :class:`~omphys_gui.model.geometry.Pick`: a click on the view or a name activated.
     area_picked(object)
-        A tuple of picks, one for each face seen wholly inside a rectangle drawn on the view.
+        A tuple of picks: the faces seen wholly inside a rectangle drawn on the view, or
+        several names of the list picked together.
     preview_requested()
         The user asked for the preview to be built again.
     names_requested(object)
@@ -155,7 +156,10 @@ class GeometryView(QWidget):
         self.names.setHeaderLabels([self.tr("Names in the geometry")])
         self.names.setAccessibleName(self.tr("Names in the geometry"))
         self.names.setToolTip(
-            self.tr("Select a name to see it; double-click or Enter to pick it for the form.")
+            self.tr(
+                "Select a name to see it; double-click or Enter to pick it for the form. With "
+                "several selected (Ctrl or Shift), Enter picks them all."
+            )
         )
         self.names.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.names.currentItemChanged.connect(self._name_selected)
@@ -302,11 +306,16 @@ class GeometryView(QWidget):
         """
         if self.preview is None:
             return None
-        if kind == "entity":
-            cells = self.preview.cells_of_entity(int(name), self.preview.dimension - 1)
-        else:
-            cells = self.preview.cells_named(kind, str(name))
+        cells = self._cells_of(kind, name)
         return self.pick_cell(cells[0]) if cells else None
+
+    def _cells_of(self, kind: str, name: str | int) -> tuple[int, ...]:
+        """Return the cells of a name of the list, or of a face without one."""
+        if self.preview is None:
+            return ()
+        if kind == "entity":
+            return tuple(self.preview.cells_of_entity(int(name), self.preview.dimension - 1))
+        return tuple(self.preview.cells_named(kind, str(name)))
 
     def highlight(self, cells: tuple[int, ...] | list[int]) -> None:
         """Outline some cells; none to clear."""
@@ -444,10 +453,27 @@ class GeometryView(QWidget):
 
     def _name_activated(self, item: QTreeWidgetItem, _column: int) -> None:
         found = self._item_cells(item)
-        if found is not None and found[0] == "touching":
+        several = self._selected_cells() if item.isSelected() else []
+        if len(several) > 1:
+            self._pick_together(several)
+        elif found is not None and found[0] == "touching":
             self.interface_requested.emit(int(found[1]))
         elif found is not None:
             self.activate(*found)
+
+    def _selected_cells(self) -> list[tuple[int, ...]]:
+        """Return the cells of each name selected in the list (of pairs that touch, none)."""
+        found = [self._item_cells(item) for item in self.names.selectedItems()]
+        cells = [self._cells_of(*each) for each in found if each and each[0] != "touching"]
+        return [each for each in cells if each]
+
+    def _pick_together(self, several: Sequence[tuple[int, ...]]) -> None:
+        """Do from the list what a rectangle does on the view."""
+        assert self.preview is not None
+        picks = tuple(self.preview.pick(cells[0]) for cells in several)
+        self.highlight([cell for cells in several for cell in cells])
+        self.show_message(self.tr("Picked {0} names of the list").format(len(picks)))
+        self.area_picked.emit(picks)
 
     def close_view(self) -> None:
         """Free the VTK window (when the main window closes)."""

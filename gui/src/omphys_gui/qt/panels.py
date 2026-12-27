@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFrame,
     QLabel,
@@ -24,14 +25,41 @@ from ruamel.yaml import YAML
 
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.outline import OutlineNode
+from omphys_gui.qt.focus import follow_reading_order
 
 SEVERITY_MARKS: Mapping[str, str] = {"error": "✖", "warning": "⚠", "note": "ℹ"}  # noqa: RUF001
 """The sign of each severity, shown with its word: never colour alone (ADR 0036 §8)."""
 
 
+def letter_points(font: QFont) -> float:
+    """Return the size of a font in points, also of one whose size is in pixels."""
+    points = font.pointSizeF()
+    if points > 0:
+        return points
+    return font.pixelSize() * 72.0 / QGuiApplication.primaryScreen().logicalDotsPerInchY()
+
+
 def monospace() -> QFont:
     """Return the system's fixed-width font, at the system's size (ADR 0036 §8)."""
-    return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    font.setPointSizeF(letter_points(QApplication.font()))  # Windows gives another
+    return font
+
+
+def dark(palette: QPalette) -> bool:
+    """Whether lists and texts have a dark background."""
+    return palette.color(QPalette.ColorRole.Base).lightness() < 128
+
+
+def severity_colour(severity: str, palette: QPalette) -> QColor | None:
+    """Return the colour of a problem's text, to be read on the palette's background.
+
+    ``None`` is the colour of any other text (a note). Beside it there is always a sign.
+    """
+    colours = {"error": ("#b00020", "#ff8a80"), "warning": ("#8a5a00", "#ffb74d")}
+    if severity not in colours:
+        return None
+    return QColor(colours[severity][dark(palette)])
 
 
 class CompactBox(QComboBox):
@@ -77,11 +105,13 @@ class SettingsPanel(QWidget):
         self.detail.setWordWrap(True)
         self.fragment = QPlainTextEdit(self)
         self.fragment.setReadOnly(True)
+        self.fragment.setTabChangesFocus(True)
         self.fragment.setFont(monospace())
         self.fragment.setAccessibleName(self.tr("Settings of the selected node (YAML)"))
         self.scroll_area = QScrollArea(self)
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # its fields take the keyboard
         self.scroll_area.setVisible(False)
         self.form: QWidget | None = None
         self.builder: QWidget | None = None
@@ -129,6 +159,7 @@ class SettingsPanel(QWidget):
         self.detail.setText(" - ".join(text for text in (node.detail, help_text) if text))
         if form is not None:
             self.scroll_area.setWidget(form)
+            follow_reading_order(self)
             self.scroll_area.setVisible(True)
             self.fragment.setVisible(False)
             return
@@ -257,6 +288,7 @@ class LogPanel(QPlainTextEdit):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setReadOnly(True)
+        self.setTabChangesFocus(True)
         self.setFont(monospace())
         self.setMaximumBlockCount(20_000)
         self.setAccessibleName(self.tr("Log"))

@@ -40,6 +40,7 @@ from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResult
 from omphys_gui.model.units import display_unit
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
 from omphys_gui.qt.panels import CompactBox
+from omphys_gui.qt.plot import letter_scale
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
@@ -809,7 +810,7 @@ class ResultsView(QWidget):
             plotter = self.canvas.open()
             if plotter is None:
                 return
-            self.scene = ResultsScene(plotter)
+            self.scene = ResultsScene(plotter, text_scale=max(letter_scale(self), 1.0))
         if self.playing and field.modes:
             display = replace(display, arrows=False)  # they do not move with the shape
         self.scene.show(self.mesh, field, display, keep_camera=self._camera_set)

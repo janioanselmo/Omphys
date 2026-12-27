@@ -14,7 +14,7 @@ from pytestqt.qtbot import QtBot
 from omphys_gui.model.document import NEW_MODEL, KeyPath, ModelDocument
 from omphys_gui.model.library import library_materials
 from omphys_gui.model.validation import validate
-from omphys_gui.qt.forms import NamesEditor, QuantityEditor
+from omphys_gui.qt.forms import ListEditor, NamesEditor, QuantityEditor
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.nodes import MaterialDialog
 
@@ -231,3 +231,79 @@ def test_before_the_modules_are_read(qtbot: QtBot) -> None:
     window.model_panel.add_menu.aboutToShow.emit()
     [material, waiting] = window.model_panel.add_menu.actions()
     assert material.isEnabled() and not waiting.isEnabled()
+
+
+def test_a_coupling_a_probe_and_a_parameter_without_yaml(window: MainWindow) -> None:
+    for kind in ("electric_currents", "heat_transfer"):
+        _add(window, "Physics", kind)
+    texts = [window.document.text]
+    _add(window, "Coupling", "joule_heating")
+    assert window.selected_path == ("couplings", "joule_heating")
+    texts.append(window.document.text)
+    _add(window, "Probe", "point")
+    here = ("probes", "probe", "point")
+    assert window.selected_path == here[:-1]
+    texts.append(window.document.text)
+    assert window.form is not None
+    editor = window.form.editor(here)
+    assert isinstance(editor, ListEditor)
+    editor.line.setText("5 mm, 5 mm, 5 mm")
+    editor.line.editingFinished.emit()
+    assert window.document.value(here) == ["5 mm", "5 mm", "5 mm"]
+    window.undo()
+    window.ask_parameter = lambda: "k = 14.9 W/(m*K)"  # type: ignore[method-assign]
+    assert window.add_node("parameters")
+    assert window.selected_path == ("parameters", "k")
+    assert window.form.editor(("parameters", "k")) is not None
+    for text in reversed(texts):
+        window.undo()
+        assert window.document.text == text
+    window.ask_parameter = lambda: None  # type: ignore[method-assign]
+    assert not window.add_node("parameters") and window.document.text == texts[0]
+
+
+@pytest.mark.parametrize(
+    ("kind", "text", "field"),
+    [
+        ("Probe", "line", ("line", "from")),
+        ("Probe", "point", ("point",)),
+        ("State variable", "maximum", ("maximum",)),
+        ("Constraint", "periodic", ("source",)),
+    ],
+)
+def test_the_keyboard_goes_to_what_a_new_entry_misses(
+    window: MainWindow, qtbot: QtBot, kind: str, text: str, field: KeyPath
+) -> None:
+    _add(window, "Physics", "heat_transfer")
+    window.activateWindow()
+    asked: list[QWidget] = []
+    window.settings.keep_in_sight = asked.append  # type: ignore[method-assign]
+    _add(window, kind, text)
+    qtbot.waitUntil(lambda: bool(asked))
+    assert window.form is not None and window.selected_path is not None
+    assert asked[-1] is window.form.widget_of((*window.selected_path, *field))
+
+
+def test_a_condition_moves_with_the_buttons_and_the_keys(window: MainWindow, qtbot: QtBot) -> None:
+    _add(window, "Physics", "heat_transfer")
+    for kind in ("temperature", "convection"):
+        _add(window, "Boundary condition", kind)
+    before = window.document.text
+    block: KeyPath = ("physics", "heat_transfer", "boundary_conditions")
+    panel = window.model_panel
+    assert window.selected_path == (*block, 1)
+    assert panel.up_button.isEnabled() and not panel.down_button.isEnabled()
+    panel.up_button.click()
+    assert window.selected_path == (*block, 0)
+    assert [item["type"] for item in window.document.value(block)] == ["convection", "temperature"]
+    assert not panel.up_button.isEnabled() and panel.down_button.isEnabled()
+    window.undo()
+    assert window.document.text == before
+    window.select_path((*block, 0))
+    window.activateWindow()
+    window.tree.setFocus()
+    qtbot.keyClick(window.tree, Qt.Key.Key_Down, Qt.KeyboardModifier.AltModifier)
+    assert window.selected_path == (*block, 1)
+    window.select_path(("physics", "heat_transfer"))
+    assert not panel.up_action.isEnabled() and not panel.down_action.isEnabled()
+    assert not window.move_selected(1)

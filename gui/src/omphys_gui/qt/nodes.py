@@ -1,4 +1,4 @@
-"""The model tree with its buttons, and the menus that add materials, physics and studies."""
+"""The model tree with its buttons, and the menus that add to the model."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from functools import partial
 from typing import Any
 
 from PySide6.QtCore import QObject, QPoint, Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -29,6 +29,7 @@ from omphys_gui.model.document import KeyPath
 from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.nodes import (
     CONDITIONS,
+    PARAMETERS,
     PHYSICS,
     SOURCES,
     STEPS,
@@ -37,6 +38,7 @@ from omphys_gui.model.nodes import (
     Offer,
     owner,
 )
+from omphys_gui.qt.focus import follow_reading_order
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
 
@@ -57,8 +59,9 @@ class AddMenus(QObject):
     -------
     add_requested(str, object)
         Add a node: ``library``, ``materials``, ``physics``, ``boundary_conditions``,
-        ``sources``, ``studies`` or ``steps``, and the
-        :class:`~omphys_gui.model.nodes.Offer` chosen (``None`` for a material).
+        ``sources``, ``studies``, ``steps``, a section of
+        :data:`~omphys_gui.model.nodes.ENTRIES` or ``parameters``, and the
+        :class:`~omphys_gui.model.nodes.Offer` chosen (``None`` for a material or a parameter).
     """
 
     add_requested = Signal(str, object)
@@ -114,6 +117,19 @@ class AddMenus(QObject):
             lambda: catalog.steps(data),
             on=bool(study),
         )
+        menu.addSeparator()
+        for section, text in (
+            ("couplings", self.tr("&Coupling")),
+            ("constraints", self.tr("Co&nstraint")),
+            ("probes", self.tr("Pr&obe")),
+            ("state_variables", self.tr("State &variable")),
+            ("global_variables", self.tr("&Global variable")),
+            ("events", self.tr("Even&t of the run")),
+        ):
+            self._offers(menu, text, section, partial(catalog.entries, data, section))
+        parameter = QAction(self.tr("P&arameter..."), menu)
+        parameter.triggered.connect(partial(self._chosen, PARAMETERS, None))
+        menu.addAction(parameter)
 
     def _of(self, text: str, name: str, without: str) -> str:
         if not name:
@@ -160,7 +176,7 @@ class AddMenus(QObject):
 
 
 class ModelPanel(QWidget):
-    """The model tree under the buttons that add, rename and remove its nodes.
+    """The model tree under the buttons that add, rename, move and remove its nodes.
 
     Parameters
     ----------
@@ -175,8 +191,11 @@ class ModelPanel(QWidget):
         Rename the selected node.
     remove_requested()
         Remove the selected node.
+    move_requested(int)
+        Move the selected node that many places down among its like (negative: up).
     """
 
+    move_requested = Signal(int)
     rename_requested = Signal()
     remove_requested = Signal()
 
@@ -186,7 +205,10 @@ class ModelPanel(QWidget):
         self.add_button = QToolButton(self)
         self.add_button.setText(self.tr("Add"))
         self.add_button.setToolTip(
-            self.tr("Add a material, a physics, a boundary condition, a source, a study or a step")
+            self.tr(
+                "Add a material, a physics, a boundary condition, a source, a study, a step, "
+                "a coupling, a constraint, a probe, a variable, an event or a parameter"
+            )
         )
         self.add_button.setAccessibleName(self.tr("Add to the model"))
         self.add_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -201,7 +223,13 @@ class ModelPanel(QWidget):
         self.remove_action = QAction(self.tr("Remo&ve"), tree)
         self.remove_action.setShortcut(Qt.Key.Key_Delete)
         self.remove_action.triggered.connect(lambda _checked=False: self.remove_requested.emit())
-        for action in (self.rename_action, self.remove_action):
+        self.up_action = QAction(self.tr("Move &up"), tree)
+        self.up_action.setShortcut(QKeySequence("Alt+Up"))
+        self.up_action.triggered.connect(lambda _checked=False: self.move_requested.emit(-1))
+        self.down_action = QAction(self.tr("Move &down"), tree)
+        self.down_action.setShortcut(QKeySequence("Alt+Down"))
+        self.down_action.triggered.connect(lambda _checked=False: self.move_requested.emit(1))
+        for action in (self.up_action, self.down_action, self.rename_action, self.remove_action):
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
             tree.addAction(action)
         self.rename_button = QPushButton(self.tr("Rename..."), self)
@@ -210,21 +238,46 @@ class ModelPanel(QWidget):
         self.remove_button = QPushButton(self.tr("Remove"), self)
         self.remove_button.setToolTip(self.tr("Remove it; what names it is marked"))
         self.remove_button.clicked.connect(self.remove_action.trigger)
-        row = QHBoxLayout()
-        row.setSpacing(3)
-        for button in (self.add_button, self.rename_button, self.remove_button):
+        above, below = QHBoxLayout(), QHBoxLayout()
+        for row in (above, below):
+            row.setSpacing(3)
+        above.addWidget(self.add_button, 1)
+        for button in (self.rename_button, self.remove_button):
             button.setMinimumWidth(30)
-            row.addWidget(button, 1)
+            below.addWidget(button, 1)
+        self.up_button = self._mover(Qt.ArrowType.UpArrow, self.up_action)
+        self.down_button = self._mover(Qt.ArrowType.DownArrow, self.down_action)
+        above.addWidget(self.up_button)
+        above.addWidget(self.down_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(row)
+        layout.addLayout(above)
+        layout.addLayout(below)
         layout.addWidget(tree)
         tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         tree.customContextMenuRequested.connect(self._context)
         self._tree = tree
 
-    def enable(self, *, rename: bool, remove: bool) -> None:
+    def _mover(self, arrow: Qt.ArrowType, action: QAction) -> QToolButton:
+        button = QToolButton(self)
+        button.setArrowType(arrow)
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        name = action.text().replace("&", "")
+        button.setAccessibleName(name)
+        button.setToolTip(
+            self.tr("{0} the selected condition, source or step ({1})").format(
+                name, action.shortcut().toString()
+            )
+        )
+        button.clicked.connect(action.trigger)
+        return button
+
+    def enable(self, *, rename: bool, remove: bool, up: bool = False, down: bool = False) -> None:
         """Say what can be done with the selected node."""
+        self.up_action.setEnabled(up)
+        self.up_button.setEnabled(up)
+        self.down_action.setEnabled(down)
+        self.down_button.setEnabled(down)
         self.rename_action.setEnabled(rename)
         self.rename_button.setEnabled(rename)
         self.remove_action.setEnabled(remove)
@@ -235,6 +288,7 @@ class ModelPanel(QWidget):
         menu.clear()
         self._menus.fill(menu)
         menu.addSeparator()
+        menu.addActions([self.up_action, self.down_action])
         menu.addActions([self.rename_action, self.remove_action])
 
     def _fill(self) -> None:
@@ -290,6 +344,7 @@ class MaterialDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(splitter)
         layout.addWidget(self.buttons)
+        follow_reading_order(self)
         self.resize(720, 420)
         self.list.setCurrentRow(0)
 

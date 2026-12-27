@@ -777,6 +777,14 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   **Removing** leaves the references, which the check marks, as the builder of ADR 0066 does.
   **Colour bar:** its height follows its letters, not the window, and the geometry is fitted and
   centred in what is left.
+- **M3 PR 15, accessibility, and the other nodes (2026-12-26):** **Accessibility (§8)** is checked by
+  tests that walk the widgets, so that a new control is checked too: names, labels, Tab forwards and
+  backwards, contrast (4.5 to 1), letters of the system. They found tables and the YAML editor that kept the Tab key,
+  forms that came last in its order, labels that led to no field, marks too dark for a dark theme,
+  and curves and bars told apart by colour alone. No screen reader was tried. **Other nodes:** couplings,
+  constraints, probes, variables and events are offered by the same means (schema, then
+  `api.validate_text` on a sample). The check tells which physics can have each role of a coupling
+  and which key an entry without a type must have (a point or a line).
 
 ## References
 
