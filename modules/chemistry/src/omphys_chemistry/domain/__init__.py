@@ -3,11 +3,13 @@
 from omphys_chemistry.domain.mechanism import (
     GAS_CONSTANT,
     Arrhenius,
+    Conditions,
     Mechanism,
     MechanismError,
     NasaPolynomial,
     Reaction,
     Species,
+    Tabulated,
 )
 from omphys_chemistry.domain.rates import (
     Variables,
@@ -22,19 +24,25 @@ from omphys_chemistry.domain.reaction_file import (
     cautions,
     reaction_data,
     read_reactions,
+    table_range,
 )
 from omphys_chemistry.domain.reactions import REACTIONS, reactions_of
+from omphys_chemistry.domain.tabulation import DEFAULT_ERROR, ERROR_LIMITS, tabulate
 
 __all__ = [
+    "DEFAULT_ERROR",
+    "ERROR_LIMITS",
     "GAS_CONSTANT",
     "REACTIONS",
     "Arrhenius",
+    "Conditions",
     "Mechanism",
     "MechanismError",
     "MechanismFile",
     "NasaPolynomial",
     "Reaction",
     "Species",
+    "Tabulated",
     "Variables",
     "cautions",
     "enthalpy_of_reaction",
@@ -45,4 +53,6 @@ __all__ = [
     "reaction_rate",
     "reactions_of",
     "read_reactions",
+    "table_range",
+    "tabulate",
 ]

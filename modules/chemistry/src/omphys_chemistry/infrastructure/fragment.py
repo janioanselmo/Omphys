@@ -15,6 +15,7 @@ from omphys.domain.expressions import Expression
 from omphys_chemistry.domain import (
     MechanismFile,
     Reaction,
+    Tabulated,
     Variables,
     cautions,
     heat_source,
@@ -39,10 +40,19 @@ def _wrapped(text: str, indent: str = "") -> list[str]:
 
 def _described(number: int, reaction: Reaction) -> list[str]:
     rate = reaction.rate
-    text = (
-        f"R{number}: {reaction.equation}   A = {rate.factor:.6g}, b = {rate.exponent:.6g}, "
-        f"E = {rate.activation_energy:.6g} J/mol"
-    )
+    if isinstance(rate, Tabulated):
+        low, high = rate.temperatures[0], rate.temperatures[-1]
+        constant = (
+            f"table of {len(rate.temperatures)} points, {low:g} K to {high:g} K, "
+            f"error {rate.error:.2g}"
+        )
+    else:
+        constant = (
+            f"A = {rate.factor:.6g}, b = {rate.exponent:.6g}, "
+            f"E = {rate.activation_energy:.6g} J/mol"
+        )
+    law = f" ({reaction.law})" if reaction.law else ""
+    text = f"R{number}: {reaction.equation}   {constant}{law}"
     return _wrapped(text, indent="      ")
 
 
@@ -76,12 +86,13 @@ def _header(source: MechanismFile, command: str, *, heat: bool) -> list[str]:
     ]
     for number, reaction in enumerate(mechanism.reactions, start=1):
         lines += _described(number, reaction)
-    if source.dropped:
-        lines += [
-            "#",
-            *_wrapped("DROPPED, because they have species outside the list:"),
-        ]
-        for equation in source.dropped:
+    for why, equations in (
+        ("they have species outside the list", source.dropped),
+        ("the bath has none of their collision partners", source.idle),
+    ):
+        if equations:
+            lines += ["#", *_wrapped(f"DROPPED, because {why}:")]
+        for equation in equations:
             lines += _wrapped(f"  {equation}", indent="    ")
     lines += ["#", *_notes(source, heat=heat)]
     return lines
@@ -89,7 +100,7 @@ def _header(source: MechanismFile, command: str, *, heat: bool) -> list[str]:
 
 def _notes(source: MechanismFile, *, heat: bool) -> list[str]:
     mechanism = source.mechanism
-    lines = [line for text in cautions(mechanism, heat=heat) for line in _wrapped(text)]
+    lines = [line for text in cautions(source, heat=heat) for line in _wrapped(text)]
     changed = {name for r in mechanism.reactions for name in r.net}
     unchanged = [s.name for s in mechanism.species if s.name not in changed]
     if unchanged:
@@ -173,7 +184,15 @@ def reaction_file(source: MechanismFile, *, command: str = "") -> str:
             "Rate constants are k = A T^b exp(-E/RT), T in K. 'low' and 'high' are the NASA "
             "polynomials of 7 coefficients below and above 'middle', for T in K."
         ),
-        *(line for text in cautions(source.mechanism, heat=heat) for line in _wrapped(text)),
+        *(
+            _wrapped(
+                "Between two points of a table ln(k) is linear in 1/T. A rate constant with a "
+                "'law' holds at the 'conditions' and has the collision partners of the bath in it."
+            )
+            if source.conditions is not None
+            else ()
+        ),
+        *(line for text in cautions(source, heat=heat) for line in _wrapped(text)),
     ]
     if unused := [s.name for s in source.mechanism.species if s.name not in names]:
         lines += _wrapped(f"No reaction names {', '.join(unused)}: not in this file.")

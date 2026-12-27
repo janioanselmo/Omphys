@@ -19,6 +19,21 @@ mechanism and back; reading and writing the text is done elsewhere. For example:
       reversible: true
       rate: {A: 2000000 1/s, b: 0, E: 60000 J/mol}
 
+A rate constant that holds only at one pressure and bath composition says which rate law of the
+mechanism it stands for, and the file has these conditions (format 2, written only then)::
+
+    conditions: {pressure: 101325 Pa, bath: {N2: 1}}
+    reactions:
+    - equation: A + M => B + M
+      ...
+      rate: {law: three-body-Arrhenius, A: 12.2 1/s, b: -1, E: 0 J/mol}
+    - equation: A (+M) => B (+M)
+      ...
+      rate: {law: falloff-Troe, unit: 1/s, temperatures_K: [...], ln_k: [...], error: 0.0008}
+
+The second is a :class:`Tabulated`: ``ln_k`` is the logarithm of the rate constant in ``unit``.
+The collision partners are in the rate constants, not among the reactants.
+
 ``thermo`` has the NASA polynomials of :class:`NasaPolynomial`, for a temperature in kelvin, up to
 ``middle`` (``low``) and above it (``high``, left out if it is the same), with the limits ``min``
 and ``max`` of the data when they are known.
@@ -27,7 +42,7 @@ and ``max`` of the data when they are known.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,15 +50,21 @@ from omphys.domain.physics import SettingsError
 from omphys.domain.shared import DomainError, Quantity, did_you_mean
 from omphys_chemistry.domain.mechanism import (
     Arrhenius,
+    Conditions,
     Mechanism,
+    MechanismError,
     NasaPolynomial,
     Reaction,
     Species,
+    Tabulated,
 )
 from omphys_chemistry.domain.rates import factor_unit
 
-SCHEMA_VERSION = 1
-"""Version of the format of the reaction file."""
+PLAIN_VERSION = 1
+"""Format of a file whose rate constants are all Arrhenius' law of the mechanism itself."""
+
+SCHEMA_VERSION = 2
+"""Newest format: adds rate constants that hold at the file's ``conditions``. Both are read."""
 
 REVERSIBLE_ARROW = "<=>"
 """How the equation of a reversible reaction is written, as Cantera does."""
@@ -71,6 +92,10 @@ class MechanismFile:
         Reactions left out because of species outside the list.
     other_files : tuple of str
         Mechanism files this one takes data from; the hash does not cover them.
+    conditions : Conditions or None, optional
+        Where the rate constants of the reactions with a ``law`` hold; needed if there is one.
+    idle : tuple of str, optional
+        Reactions left out because the bath has none of their collision partners.
     """
 
     mechanism: Mechanism
@@ -80,6 +105,18 @@ class MechanismFile:
     reader: str
     dropped: tuple[str, ...] = ()
     other_files: tuple[str, ...] = ()
+    conditions: Conditions | None = None
+    idle: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        conditional = [r.equation for r in self.mechanism.reactions if r.law]
+        if conditional and self.conditions is None:
+            msg = (
+                f"the rate constant of {conditional[0]!r} depends on the pressure or on the "
+                "bath: give the conditions where it holds"
+            )
+            raise MechanismError(msg)
 
     @property
     def reacting(self) -> tuple[Species, ...]:
@@ -89,15 +126,56 @@ class MechanismFile:
 
     def record(self) -> dict[str, object]:
         """Describe the reactions for the manifest of a run: their origin and equations."""
-        return {
-            "mechanism": _origin(self),
-            "reactions": [reaction.equation for reaction in self.mechanism.reactions],
-        }
+        found: dict[str, object] = {"mechanism": _origin(self)}
+        if self.conditions is not None:
+            found["conditions"] = _conditions_data(self.conditions)
+        if span := table_range(self.mechanism):
+            found["tables"] = {
+                "temperatures_K": list(span),
+                "interpolation_error": largest_error(self.mechanism),
+            }
+        found["reactions"] = [reaction.equation for reaction in self.mechanism.reactions]
+        return found
 
 
-def cautions(mechanism: Mechanism, *, heat: bool) -> tuple[str, ...]:
+def table_range(mechanism: Mechanism) -> tuple[float, float] | None:
+    """Temperatures, K, that every table of the mechanism covers; ``None`` without tables."""
+    tables = [r.rate for r in mechanism.reactions if isinstance(r.rate, Tabulated)]
+    if not tables:
+        return None
+    return max(t.temperatures[0] for t in tables), min(t.temperatures[-1] for t in tables)
+
+
+def largest_error(mechanism: Mechanism) -> float:
+    """Largest relative interpolation error of the tables of the mechanism."""
+    errors = (r.rate.error for r in mechanism.reactions if isinstance(r.rate, Tabulated))
+    return max(errors, default=0.0)
+
+
+def _conditional(source: MechanismFile) -> Iterator[str]:
+    """Say what the rate constants at fixed conditions assume."""
+    reactions = source.mechanism.reactions
+    if source.conditions is not None and (count := sum(1 for r in reactions if r.law)):
+        mixture = source.conditions.mixture
+        yield (
+            f"{count} of {len(reactions)} rate constants hold only at "
+            f"{source.conditions.pressure:.6g} Pa"
+            + (f" with collision partners of a fixed composition ({mixture})" if mixture else "")
+            + ": the concentrations that the model solves do not change them, which is right for "
+            "species diluted in that gas."
+        )
+    if span := table_range(source.mechanism):
+        yield (
+            f"The tables of rate constants go from {span[0]:g} K to {span[1]:g} K, with an "
+            f"interpolation error of at most {largest_error(source.mechanism):.2g}; outside, a "
+            "rate constant keeps its value at the end of the table."
+        )
+
+
+def cautions(source: MechanismFile, *, heat: bool) -> tuple[str, ...]:
     """Say what a user must know of the rates before trusting them, one sentence or two each."""
-    found = []
+    mechanism = source.mechanism
+    found = list(_conditional(source))
     used = [r for r in mechanism.reactions if heat or r.reversible]
     names = {name for r in used for name in r.net}
     data = [s.thermo for s in mechanism.species if s.name in names and s.thermo is not None]
@@ -138,6 +216,8 @@ def _origin(source: MechanismFile) -> dict[str, object]:
         found["dropped"] = list(source.dropped)
     if source.other_files:
         found["other_files"] = list(source.other_files)
+    if source.idle:
+        found["idle"] = list(source.idle)
     return found
 
 
@@ -149,6 +229,30 @@ def _rounded(value: float) -> float | int:
 
 def _with_unit(value: float, unit: str) -> str:
     return f"{value:.15g} {unit}"
+
+
+def _conditions_data(conditions: Conditions) -> dict[str, object]:
+    data: dict[str, object] = {"pressure": _with_unit(conditions.pressure, "Pa")}
+    if conditions.bath:
+        data["bath"] = {name: _rounded(x) for name, x in conditions.bath}
+    return data
+
+
+def _rate_data(reaction: Reaction) -> dict[str, object]:
+    rate, unit = reaction.rate, factor_unit(reaction.order)
+    data: dict[str, object] = {"law": reaction.law} if reaction.law else {}
+    if isinstance(rate, Tabulated):
+        return data | {
+            "unit": unit,
+            "temperatures_K": [_rounded(t) for t in rate.temperatures],
+            "ln_k": [_rounded(y) for y in rate.logarithms],
+            "error": float(f"{rate.error:.3g}"),
+        }
+    return data | {
+        "A": _with_unit(rate.factor, unit),
+        "b": _rounded(rate.exponent),
+        "E": _with_unit(rate.activation_energy, "J/mol"),
+    }
 
 
 def _thermo_data(thermo: NasaPolynomial) -> dict[str, object]:
@@ -185,18 +289,15 @@ def reaction_data(source: MechanismFile) -> dict[str, object]:
         }
         if reaction.reversible:
             entry["reversible"] = True
-        entry["rate"] = {
-            "A": _with_unit(reaction.rate.factor, factor_unit(reaction.order)),
-            "b": _rounded(reaction.rate.exponent),
-            "E": _with_unit(reaction.rate.activation_energy, "J/mol"),
-        }
+        entry["rate"] = _rate_data(reaction)
         reactions.append(entry)
-    return {
-        "schema_version": SCHEMA_VERSION,
+    data: dict[str, object] = {
+        "schema_version": PLAIN_VERSION if source.conditions is None else SCHEMA_VERSION,
         "mechanism": _origin(source),
-        "species": species,
-        "reactions": reactions,
     }
+    if source.conditions is not None:
+        data["conditions"] = _conditions_data(source.conditions)
+    return data | {"species": species, "reactions": reactions}
 
 
 # --------------------------------------------------------------------------- reading
@@ -305,7 +406,55 @@ def _read_species(name: str, raw: Any) -> Species:
     return Species(name, _numbers(data["composition"], (*path, "composition")), thermo)
 
 
-def _read_reaction(raw: Any, index: int) -> Reaction:
+def _read_conditions(raw: Any) -> Conditions:
+    path: Path = ("conditions",)
+    data = _mapping(raw, path, ("pressure",), ("bath",))
+    pressure = _quantity(data["pressure"], "Pa", (*path, "pressure"))
+    bath = _numbers(data["bath"], (*path, "bath")) if "bath" in data else ()
+    try:
+        return Conditions(pressure, bath)
+    except DomainError as error:
+        raise SettingsError(str(error), path) from error
+
+
+def _read_rate(raw: Any, unit: str, path: Path, version: int) -> tuple[Arrhenius | Tabulated, str]:
+    """Read a rate constant, in ``unit``, and the name of the rate law it stands for."""
+    tabulated = version > PLAIN_VERSION and isinstance(raw, Mapping) and "ln_k" in raw
+    if tabulated:
+        data = _mapping(raw, path, ("law", "unit", "temperatures_K", "ln_k", "error"))
+    else:
+        laws = ("law",) if version > PLAIN_VERSION else ()
+        data = _mapping(raw, path, ("A",), ("b", "E", *laws))
+    law = _text(data["law"], (*path, "law")) if "law" in data else ""
+    if not tabulated:
+        return (
+            Arrhenius(
+                _quantity(data["A"], unit, (*path, "A")),
+                _number(data.get("b", 0), (*path, "b")),
+                _quantity(data.get("E", "0 J/mol"), "J/mol", (*path, "E")),
+            ),
+            law,
+        )
+
+    def column(key: str) -> tuple[float, ...]:
+        here = (*path, key)
+        return tuple(_number(v, (*here, i)) for i, v in enumerate(_list(data[key], here)))
+
+    written = _text(data["unit"], (*path, "unit"))
+    scale = _quantity(f"1 {written}", unit, (*path, "unit"))
+    if not scale > 0:
+        raise SettingsError(f"{written!r} is not a unit", (*path, "unit"))
+    values = tuple(y + math.log(scale) if scale != 1 else y for y in column("ln_k"))
+    error = _number(data["error"], (*path, "error"))
+    try:
+        return Tabulated(column("temperatures_K"), values, error), law
+    except SettingsError:
+        raise
+    except DomainError as problem:
+        raise SettingsError(str(problem), path) from problem
+
+
+def _read_reaction(raw: Any, index: int, version: int) -> Reaction:
     path: Path = ("reactions", index)
     data = _mapping(raw, path, ("equation", "reactants", "products", "rate"), ("reversible",))
     reversible = data.get("reversible", False)
@@ -321,19 +470,16 @@ def _read_reaction(raw: Any, index: int) -> Reaction:
         raise SettingsError(msg, path)
     reactants = _numbers(data["reactants"], (*path, "reactants"))
     at = (*path, "rate")
-    rate = _mapping(data["rate"], at, ("A",), ("b", "E"))
     unit = factor_unit(math.fsum(nu for _, nu in reactants))
     try:
+        rate, law = _read_rate(data["rate"], unit, at, version)
         return Reaction(
             equation,
             reactants,
             _numbers(data["products"], (*path, "products")),
-            Arrhenius(
-                _quantity(rate["A"], unit, (*at, "A")),
-                _number(rate.get("b", 0), (*at, "b")),
-                _quantity(rate.get("E", "0 J/mol"), "J/mol", (*at, "E")),
-            ),
+            rate,
             reversible,
+            law,
         )
     except SettingsError:
         raise
@@ -350,35 +496,48 @@ def read_reactions(raw: object) -> MechanismFile:
         If something is missing, unknown, without the right unit or inconsistent, with its
         path in the file.
     """
-    data = _mapping(raw, (), ("schema_version", "mechanism", "species", "reactions"))
-    if data["schema_version"] != SCHEMA_VERSION:
-        msg = f"this version reads the format {SCHEMA_VERSION}, got {data['schema_version']!r}"
+    data = _mapping(
+        raw, (), ("schema_version", "mechanism", "species", "reactions"), ("conditions",)
+    )
+    version = data["schema_version"]
+    if isinstance(version, bool) or version not in (PLAIN_VERSION, SCHEMA_VERSION):
+        msg = (
+            f"this version reads the formats {PLAIN_VERSION} and {SCHEMA_VERSION}, got {version!r}"
+        )
         raise SettingsError(msg, ("schema_version",))
+    if "conditions" in data and version == PLAIN_VERSION:
+        msg = f"conditions need schema_version: {SCHEMA_VERSION}"
+        raise SettingsError(msg, ("conditions",))
+    conditions = _read_conditions(data["conditions"]) if "conditions" in data else None
     at: Path = ("mechanism",)
     keys = ("file", "phase", "sha256", "read_with")
-    origin = _mapping(data["mechanism"], at, keys, ("dropped", "other_files"))
+    origin = _mapping(data["mechanism"], at, keys, ("dropped", "other_files", "idle"))
     file, phase, sha256, reader = (_text(origin[key], (*at, key)) for key in keys)
     species = tuple(
         _read_species(name, item) for name, item in _mapping(data["species"], ("species",)).items()
     )
     reactions = tuple(
-        _read_reaction(item, i) for i, item in enumerate(_list(data["reactions"], ("reactions",)))
+        _read_reaction(item, i, version)
+        for i, item in enumerate(_list(data["reactions"], ("reactions",)))
     )
     if not reactions:
         raise SettingsError("there is no reaction", ("reactions",))
     try:
-        mechanism = Mechanism(species, reactions)
+        found = MechanismFile(
+            Mechanism(species, reactions),
+            file,
+            phase,
+            sha256,
+            reader,
+            _texts(origin.get("dropped", []), (*at, "dropped")),
+            _texts(origin.get("other_files", []), (*at, "other_files")),
+            conditions,
+            _texts(origin.get("idle", []), (*at, "idle")),
+        )
+    except SettingsError:
+        raise
     except DomainError as error:
         raise SettingsError(str(error), ("reactions",)) from error
-    found = MechanismFile(
-        mechanism,
-        file,
-        phase,
-        sha256,
-        reader,
-        _texts(origin.get("dropped", []), (*at, "dropped")),
-        _texts(origin.get("other_files", []), (*at, "other_files")),
-    )
     if len(found.reacting) != len(species):
         unused = [s.name for s in species if s not in found.reacting]
         raise SettingsError(f"no reaction names {', '.join(unused)}", ("species", unused[0]))

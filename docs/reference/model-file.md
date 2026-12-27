@@ -2813,7 +2813,9 @@ file is bound to one physics, and no other. The temperature of the rates comes f
 physics of the role `heat`, which also receives the heat of reaction; that of the role
 `temperature`, which receives nothing; or the parameter `temperature` (K or °C, a value or an
 expression in x and t). The run does not need Cantera, and the manifest records the file, its
-SHA-256 and the reactions (`coupling_data`).
+SHA-256 and the reactions (`coupling_data`). Rate constants that depend on the pressure are
+in the file at one pressure and one carrier gas, some as tables in the temperature; the manifest then
+reports the volume where the temperature was outside them (`outside_rate_tables`).
 
 ```yaml
 couplings:
