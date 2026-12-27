@@ -80,7 +80,6 @@ from omphys.infrastructure.fenicsx.fields import (
     FieldForms,
     accept_line_search_stop,
     attach_constant,
-    singular_options,
     stationary_residuals,
     term_scales,
 )
@@ -90,6 +89,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonStatistics,
     newton_options,
 )
+from omphys.infrastructure.fenicsx.regular import LinearCheck, Pins
 
 __all__ = ["FieldStepper", "bdf2_weights", "march", "project_fields", "stepping_forms"]
 
@@ -493,12 +493,14 @@ class _LinearSteps:
             kind="mpi",
         )
         self._kernel = None
-        self._prefixes: list[str] = []
+        self._pins: Pins | None = None
         if forms.constant is not None:
             self._kernel = attach_constant(
                 self.problem.A, forms.spaces, forms.constant, forms.constant_parts
             )
-            self._prefixes.append(prefix)
+            self._pins = Pins(self.problem.A, self._kernel[1])
+        self._check = LinearCheck(forms.spaces, forms.bcs, str(context.setup.label))
+        self._measured = False
         clock = vars(context).get("time")
         self.varies = any(
             c is clock for row in forms.a for block in row if block is not None
@@ -506,8 +508,9 @@ class _LinearSteps:
         )  # fmt: skip
 
     def close(self) -> None:
-        """Drop the null space; the problem frees its own objects."""
+        """Drop the null space and the check; the problem frees its own objects."""
         self._kernel = None
+        self._check.release()
 
     def solve(self, *, reassemble: bool) -> None:
         """Solve into the functions ``u``.
@@ -515,7 +518,7 @@ class _LinearSteps:
         Raises
         ------
         SimulationError
-            If the linear solver fails.
+            If the linear solver fails, or its solution does not satisfy the equations.
         """
         import numpy as np
         from dolfinx.fem import bcs_by_block, extract_function_spaces, petsc
@@ -527,6 +530,9 @@ class _LinearSteps:
             problem.A.zeroEntries()
             petsc.assemble_matrix(problem.A, problem.a, bcs=self.forms.bcs)
             problem.A.assemble()
+            if self._pins is not None:
+                self._pins.add()
+            self._measured = False
         with problem.b.localForm() as local:
             local.set(0.0)
         petsc.assemble_vector(problem.b, problem.L)
@@ -535,10 +541,10 @@ class _LinearSteps:
         problem.b.ghostUpdate(PETSc.InsertMode.ADD, PETSc.ScatterMode.REVERSE)
         rows = bcs_by_block(extract_function_spaces(problem.L), self.forms.bcs)
         petsc.set_bc(problem.b, rows)
-        with singular_options(self._prefixes):
-            problem.solver.solve(problem.b, problem.x)
-        problem.x.ghostUpdate(PETSc.InsertMode.INSERT, PETSc.ScatterMode.FORWARD)
-        petsc.assign(problem.x, self.u)
+        x = problem.x
+        problem.solver.solve(problem.b, x)
+        x.ghostUpdate(PETSc.InsertMode.INSERT, PETSc.ScatterMode.FORWARD)
+        petsc.assign(x, self.u)
         reason = problem.solver.getConvergedReason()
         finite = all(bool(np.isfinite(f.x.array).all()) for f in self.u)
         finite = self.context.mesh.comm.allreduce(finite, op=MPI.LAND)
@@ -548,6 +554,10 @@ class _LinearSteps:
                 "singular: check the boundary conditions"
             )
             raise SimulationError(msg)
+        if not self._measured:
+            self._check.measure(problem.A, [] if self._pins is None else self._pins.rows)
+            self._measured = True
+        self._check(x, problem.b)
 
 
 def march(
