@@ -64,6 +64,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses, before the mesh is made, what only the run refused of a physics with a condition that breaks its field on an interface (thermal and electrical contacts, thin layers, `partition`): an eigenvalue step, the co-simulated step, a `monolithic` coupled group, and reading the field of a physics solved before it (in an earlier step, or a flow solved first in the same stationary step) (#506).
 - A static solid without enough supports no longer runs, even if its loads balance: add supports that only stop the free motions, which then carry no force (#502).
 - `omphys sweep` and `omphys uq` say which finished points they kept from another version or commit of Omphys or of a module the model uses, in the output, the `warning` event and the `notes` of `sweep.json`; `--restart` solves them again (#496).
 - `omphys validate` refuses, at the line at fault, what only the run refused: a `buckling` step of a physics without a geometric stiffness, `formulation: mixed` of a solid that is coupled, periodic or co-simulated, the buckling of `incompressible_neo_hookean`, a co-simulation of a coupled group or of several physics, modes that read a field of other regions, and `pressure_point` next to an `outlet` or a `pressure`. A flow with `linear_solver: fieldsplit` gets one advice instead of two that disagree. Modules declare `PhysicsInterface.buckling` and `PhysicsOption.mixed`; a third-party physics that buckles must now say `buckling=True` (#493).
