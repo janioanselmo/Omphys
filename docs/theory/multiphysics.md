@@ -425,7 +425,7 @@ must declare the unit of its residual (W/m³ for heat), and a term is added to
 the residual, so a source enters with a minus sign. A coupling module imports
 no physics module: roles bind by fields.
 
-Three things are optional (ADR 0064):
+Four things are optional (ADR 0064):
 
 - **A role of several physics** (`CouplingRole(several=True)`): one field, matched by its dimension
   whatever its name; the model gives a mapping from the coupling's own names to physics. The setup has
@@ -434,5 +434,13 @@ Three things are optional (ADR 0064):
 - **A data file** (`CouplingDataFile`): the key of the model that names it and the function that turns
   its content into the coupling's own object, `setup.data.content`. The manifest records its SHA-256
   and what the object's `record()` returns.
+- **Tables** (`tables(group, setup)` of the FEniCSx terms): the tables the terms read in a field of a
+  bound physics, as `CouplingTable(name, role, limits)`. The run warns if the field left one, as it
+  does for the tables of materials.
 - **Rules** (`rules`): functions of the setup that return findings, the errors and notes of
   `omphys validate` that only the coupling can know.
+
+A coupling whose terms take a field that jumps on an interface (a contact, ADR 0020) says so in both
+places: `supports_contact = True` on the FEniCSx terms and on the `CouplingInterface`. With `False`
+on the interface `omphys validate` refuses such a physics solved in a coupled group; left out, only
+the run does.

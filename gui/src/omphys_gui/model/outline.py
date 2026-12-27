@@ -93,15 +93,34 @@ _SECTIONS = (
     _Section("state_variables", "State variables", always=False, named=True),
     _Section("global_variables", "Global variables", always=False, named=True),
     _Section("events", "Events", always=False, named=True),
-    _Section("co_simulation", "Co-simulation", always=False, named=False),
+    _Section(
+        "co_simulation",
+        "Co-simulation",
+        always=False,
+        named=False,
+        groups=(("interfaces", "Interfaces"),),
+    ),
     _Section("sweep", "Sweep", always=True, named=False),
-    _Section("output", "Output", always=False, named=False),
+    _Section(
+        "output",
+        "Output",
+        always=False,
+        named=False,
+        groups=(("region_integrals", "Region integrals"),),
+    ),
     _Section("verification", "Verification", always=False, named=False),
 )
 """The sections in the order of a model file; ``always``: shown even when the file has none."""
 
 SECTION_KEYS = tuple(section.key for section in _SECTIONS)
 """The top-level keys the tree knows, in its order."""
+
+BLOCK_GROUPS = {
+    section.key: tuple(key for key, _ in section.groups)
+    for section in _SECTIONS
+    if section.groups and not section.named
+}
+"""The maps of named entries that a section of fixed keys holds: nodes, not fields of its form."""
 
 
 def outline(data: Any) -> tuple[OutlineNode, ...]:
@@ -151,12 +170,28 @@ def _section(section: _Section, value: Any) -> OutlineNode:
     path: KeyPath = (section.key,)
     if section.key == "geometry":
         return OutlineNode(section.label, path, NodeKind.SECTION, _shapes(value))
-    if not section.named or not isinstance(value, Mapping):
+    if not isinstance(value, Mapping):
         return OutlineNode(section.label, path, NodeKind.SECTION)
+    if not section.named:
+        groups = tuple(
+            _named_group((*path, key), label, value[key])
+            for key, label in section.groups
+            if isinstance(value.get(key), Mapping)
+        )
+        return OutlineNode(section.label, path, NodeKind.SECTION, groups)
     entries = tuple(
         _entry(section, str(name), entry) for name, entry in value.items() if name is not None
     )
     return OutlineNode(section.label, path, NodeKind.SECTION, entries)
+
+
+def _named_group(path: KeyPath, label: str, entries: Mapping[Any, Any]) -> OutlineNode:
+    children = []
+    for name, value in entries.items():
+        entry = value if isinstance(value, Mapping) else {}
+        detail = str(entry.get("expression") or _entry_detail(entry))
+        children.append(OutlineNode(str(name), (*path, str(name)), NodeKind.ENTRY, (), detail))
+    return OutlineNode(label, path, NodeKind.GROUP, tuple(children))
 
 
 def _shapes(geometry: Any) -> tuple[OutlineNode, ...]:

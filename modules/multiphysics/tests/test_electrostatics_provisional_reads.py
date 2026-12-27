@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from omphys.interfaces.api import validate
-from omphys_electric.domain.electrostatics import provisional_reads
 
 MODEL = """\
 schema_version: 1
@@ -45,15 +44,19 @@ studies:
 PERMITTIVITY = ("materials", "a", "properties", "relative_permittivity")
 
 
-def _paths(tmp_path: Path, text: str, study: int, step: int) -> list[tuple[str | int, ...]]:
+def _paths(tmp_path: Path, text: str, study: str) -> list[tuple[str | int, ...]]:
+    """Validate the model with one of its studies; return where it is refused."""
     path = tmp_path / "model.yaml"
-    path.write_text(text, encoding="utf-8")
+    other = "  apart:" if study == "together" else "  together:"
+    kept = [line for line in text.splitlines() if not line.startswith(other)]
+    path.write_text("\n".join(kept), encoding="utf-8")
     report = validate(path)
-    assert report.model is not None, [str(p) for p in report.problems]
-    model = report.model
-    found = provisional_reads(model, model.physics_setup("es"), model.studies[study].steps[step])
-    assert all("solve ht in an earlier step" in f.message for f in found)
-    return [f.path for f in found]
+    assert report.ok is not bool(report.problems)
+    for problem in report.problems:
+        assert problem.message.startswith("physics es: study together, step 1: ")
+        assert "solve ht in an earlier step" in problem.message
+        assert problem.line is not None
+    return [p.location for p in report.problems]
 
 
 @pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
@@ -63,14 +66,16 @@ def test_a_floating_conductor_reads_no_field_of_its_own_step(
     text = MODEL.replace(
         "[{type: stationary}]}", f"[{{type: stationary}}], coupling_strategy: {strategy}}}"
     )
-    charge, permittivity = sorted(_paths(tmp_path, text, 0, 0), key=lambda p: p[0] != "physics")
+    charge, permittivity = sorted(
+        _paths(tmp_path, text, "together"), key=lambda p: p[0] != "physics"
+    )
     assert charge[:4] == ("physics", "es", "sources", 0)
     assert permittivity == PERMITTIVITY
-    assert _paths(tmp_path, text, 1, 1) == []
+    assert _paths(tmp_path, text, "apart") == []
 
 
 def test_the_capacitance_matrix_reads_the_permittivity_only(tmp_path: Path) -> None:
     grounded = MODEL.replace("floating_potential, boundaries: left", "ground, boundaries: left")
-    assert _paths(tmp_path, grounded, 0, 0) == []
+    assert _paths(tmp_path, grounded, "together") == []
     named = grounded.replace("boundaries: right}", "boundaries: right, terminal: b}")
-    assert _paths(tmp_path, named, 0, 0) == [PERMITTIVITY]
+    assert _paths(tmp_path, named, "together") == [PERMITTIVITY]

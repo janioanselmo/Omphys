@@ -815,7 +815,7 @@ def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
 
 
 def _range_lines(warnings: Iterable[RangeWarning]) -> list[str]:
-    """Lines with each material table or validity range a field left; the step when it matters."""
+    """Lines with each table or validity range a field left; the step when it matters."""
     warnings = tuple(warnings)
     steps = {(w.study, w.step) for w in warnings}
     lines = []
@@ -828,7 +828,7 @@ def _range_lines(warnings: Iterable[RangeWarning]) -> list[str]:
             what = f"left the table of {w.property} ({limits}); end values held"
         else:
             what = f"left the valid_for range of {w.property} ({limits})"
-        lines.append(f"{field} in material {w.material} (regions {regions}) {what}{where}")
+        lines.append(f"{field} in {w.owner()} (regions {regions}) {what}{where}")
     return lines
 
 

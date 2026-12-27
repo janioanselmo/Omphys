@@ -543,6 +543,10 @@ class FenicsxSolverBackend:
                             for entry in result.constraints
                         )
                         notes.extend(note for note in result.notes if note not in notes)
+                        warnings.extend(
+                            _range_warning(str(study.name), number, field, left)
+                            for field, left in result.departures
+                        )
                         for label, report in result.matrices:
                             written_to = write_matrix(
                                 report, output_dir, f"{where}_{label}", comm.rank
@@ -1602,12 +1606,8 @@ class FenicsxSolverBackend:
         from dolfinx import fem
 
         label = str(setup.label)
-        if model.state_variables_of(label):
-            msg = (
-                f"physics {label}: state variables (ADR 0042) are not available on a field "
-                "broken on contact interfaces yet"
-            )
-            raise SimulationError(msg)
+        if refusal := model.broken_states_refusal(label):  # the validation too
+            raise SimulationError(refusal)
         formulation = load_formulation(str(setup.interface.name))
         coupling_of = getattr(formulation, "contact", None)
         if coupling_of is None:
@@ -2371,7 +2371,7 @@ _Integral = tuple[str, str, str, float, float | None, tuple[str, str] | None]
 def _range_warning(
     study: str, step: int, summary: FieldSummary, departure: TableDeparture
 ) -> RangeWarning:
-    """Label a departure of a field from a material table with its study, step and field."""
+    """Label a departure of a field from a table with its study, step and field."""
     return RangeWarning(
         study,
         step,
@@ -2385,6 +2385,7 @@ def _range_warning(
         departure.limits,
         departure.minimum,
         departure.maximum,
+        departure.coupling,
     )
 
 

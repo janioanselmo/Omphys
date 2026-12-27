@@ -132,6 +132,9 @@ DEGREES = (1, 2, 3)
 SOLID_DEGREES = (1, 2)
 """Element degrees Omphys offers for solid mechanics."""
 
+INCOMPRESSIBLE_MODEL = "incompressible_neo_hookean"
+"""The solid's ``material_model`` that is solved in the mixed formulation only (ADR 0037)."""
+
 MATERIAL_PROPERTIES = {
     "ThermalConductivity": "thermal_conductivity",
     "Density": "density",
@@ -365,6 +368,7 @@ class _Translator:
     bioheat_regions: set[str] | None = None
     pdes: list[Any] = field(default_factory=list)
     needs_sar_density: bool = False
+    solid_options: dict[str, str] = field(default_factory=dict)
 
     # ------------------------------------------------------------------ entry
 
@@ -425,6 +429,7 @@ class _Translator:
         model["studies"] = {STUDY_NAME: study}
         model["output"] = {"formats": list(OUTPUT_FORMATS)}
         extra = self.merge_extra(model)
+        self.check_solid_formulation(model)
         groups = tuple(
             PhysicalGroup(r.name, 3, tuple(sorted(r.solids)), r.remaining) for r in self.regions
         )
@@ -616,7 +621,9 @@ class _Translator:
                     "; a transient analysis needs it",
                 )
         if "solid" in self.active:
-            take(SOLID_PROPERTIES, ("YoungsModulus", "PoissonRatio"))
+            model = self.solid_options.get("material_model")
+            why = f"; MaterialModel {model} needs it" if model else ""
+            take(SOLID_PROPERTIES, ("YoungsModulus", "PoissonRatio"), why)
             if self.needs_density:
                 why = " and ".join(self.needs_density)
                 take({"Density": "density"}, ("Density",), f"; {why} needs it")
@@ -954,6 +961,10 @@ class _Translator:
         if self.eigen:
             self.needs_density.append("an Eigenfrequency analysis")
         physics: dict[str, Any] = {"type": PHYSICS_TYPES["solid"]}
+        for setting in catalog.solver_options(PHYSICS_TYPES["solid"]):
+            self.solid_options.update(self.option(self.solver, setting))
+        if self.solid_options:
+            physics["options"] = dict(self.solid_options)
         if conditions:
             physics["boundary_conditions"] = conditions
         if sources:
@@ -967,6 +978,26 @@ class _Translator:
                 "motions at 0 Hz."
             )
         return physics
+
+    def check_solid_formulation(self, model: dict[str, Any]) -> None:
+        """Say how to get the mixed formulation an incompressible material needs (ADR 0037).
+
+        Read from the finished model: the solver has no property for ``formulation``, so it
+        comes from ``ExtraYaml``.
+        """
+        label = self.labels["solid"]
+        document = (model.get("physics") or {}).get(label)
+        options = document.get("options") if isinstance(document, dict) else None
+        if (
+            isinstance(options, dict)
+            and options.get("material_model") == INCOMPRESSIBLE_MODEL
+            and options.get("formulation") != "mixed"
+        ):
+            self.errors.append(
+                f"MaterialModel {INCOMPRESSIBLE_MODEL} needs the mixed formulation, which has no "
+                "property on the solver: set ElementDegree to 2 and add to ExtraYaml the line "
+                f"physics: {{{label}: {{options: {{formulation: mixed}}}}}}"
+            )
 
     def fixed(self, obj: Any) -> list[dict[str, Any]]:
         name = self.boundary(obj)
@@ -1190,6 +1221,16 @@ class _Translator:
         """Return the model value of an *Omphys physics* property (``None``: unset)."""
         return self.text_value(obj, setting.property)
 
+    def option(self, obj: Any, setting: catalog.Setting) -> dict[str, str]:
+        """Return ``{key: choice}`` of an option property; empty when it is the default."""
+        choice = str(getattr(obj, setting.property, setting.default) or setting.default)
+        if choice not in setting.choices:
+            self.errors.append(
+                f"{_label(obj)}.{setting.property} {choice!r} is not one of {setting.choices}."
+            )
+            return {}
+        return {} if choice == setting.default else {setting.key: choice}
+
     def text_value(self, obj: Any, prop: str) -> Any:
         value = setting_value(str(getattr(obj, prop, "") or ""))
         if isinstance(value, str) and value.startswith("{"):
@@ -1233,14 +1274,7 @@ class _Translator:
                         f"({setting.description} Unit: {setting.unit})."
                     )
             elif setting.place == "option":
-                choice = str(getattr(obj, setting.property, setting.default) or setting.default)
-                if choice not in setting.choices:
-                    self.errors.append(
-                        f"{_label(obj)}.{setting.property} {choice!r} is not one of "
-                        f"{setting.choices}."
-                    )
-                elif choice != setting.default:
-                    options[setting.key] = choice
+                options.update(self.option(obj, setting))
             elif setting.place == "source":
                 value = self.setting(obj, setting)
                 if value is None:
@@ -1546,8 +1580,8 @@ def translate(
     solver : Any
         The Omphys solver object, with ``AnalysisType``, ``EndTime``,
         ``TimeStep``, ``TimeScheme``, ``OutputEvery``, ``ElementDegree``,
-        ``EigenmodesCount``, ``Physics``, ``Coupling`` and
-        ``CouplingStrategy``; missing properties take their defaults
+        ``EigenmodesCount``, ``Physics``, ``Coupling``, ``CouplingStrategy``,
+        ``MaterialModel`` and ``StressField``; missing properties take their defaults
         (stationary, degree 1, physics and couplings from the constraints).
     name : str, optional
         The analysis label; becomes the model ``name`` (made a valid name).
