@@ -107,7 +107,7 @@ from collections.abc import Iterator
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.geometry import Space
-from omphys.domain.materials import ConstantModel, TabulatedModel
+from omphys.domain.materials import ConstantModel, PropertyModel, TabulatedModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
@@ -578,6 +578,39 @@ def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
         )
 
 
+BUCKLING_POISSON = 0.33
+"""Poisson's ratio from which :func:`compressible_buckling` warns (measured, ADR 0051)."""
+
+
+def compressible_buckling(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Warn of false negative load factors of ``neo_hookean`` in the displacement form.
+
+    Its volumetric stiffness, extrapolated in the load, turns negative before the shape
+    buckles when the strains of the reference load are finite. Of the constants and of the
+    tables, as :func:`poisson_needs`.
+    """
+    if (
+        not isinstance(step, Buckling)
+        or setup.mixed
+        or setup.option("material_model") != "neo_hookean"
+    ):
+        return
+    for region, material, given in models_of(model, setup, "poissons_ratio"):
+        largest = _largest(given)
+        if largest is not None and BUCKLING_POISSON * (1 - 1e-12) <= largest < 0.5:
+            yield Finding(
+                f"material {material.id}: buckling of material_model neo_hookean with "
+                f"poissons_ratio {largest:g} may give false negative load factors ahead of the "
+                "physical one at finite strains, the more so on fine meshes; compare it with "
+                "options: {material_model: incompressible_neo_hookean, formulation: mixed} and "
+                "discretization: {degree: 2} (ADR 0051)",
+                model.property_path(region, "poissons_ratio"),
+                Severity.WARNING,
+            )
+
+
 ADAPTIVE_POISSON = 0.45
 """Largest Poisson's ratio of ``mesh.adaptive``, except in plane stress (ADR 0062)."""
 
@@ -639,6 +672,15 @@ def _solved_elsewhere(model: SimulationModel, setup: PhysicsSetup, name: str) ->
     return bool(solvers) and setup.label not in solvers
 
 
+def _largest(given: PropertyModel | None) -> float | None:
+    """Return the largest value of a constant or a table; ``None`` for an expression."""
+    if isinstance(given, ConstantModel):
+        return given.value.si_value
+    if isinstance(given, TabulatedModel):
+        return max(value.si_value for value in given.values)
+    return None
+
+
 def poisson_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse a Poisson's ratio that reaches 0.5 without the mixed formulation (ADR 0037).
 
@@ -648,11 +690,8 @@ def poisson_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> It
     mixable = any(option.mixed for option in setup.interface.options)  # not in plane stress
     adaptive = mixable and model.mesh.adaptive is not None
     for region, material, given in models_of(model, setup, "poissons_ratio"):
-        if isinstance(given, ConstantModel):
-            largest = given.value.si_value
-        elif isinstance(given, TabulatedModel):
-            largest = max(value.si_value for value in given.values)
-        else:
+        largest = _largest(given)
+        if largest is None:
             continue
         path = model.property_path(region, "poissons_ratio")
         if largest >= 0.5 and not setup.mixed:
@@ -733,6 +772,7 @@ SOLID_MECHANICS = PhysicsInterface(
         poisson_needs,
         property_needs,
         hyperelastic_inertia,
+        compressible_buckling,
         mixed_hyperelastic_group,
     ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),

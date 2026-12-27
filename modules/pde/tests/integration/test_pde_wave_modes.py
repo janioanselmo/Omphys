@@ -174,7 +174,7 @@ def test_convection_in_an_eigenfrequency_step_is_refused(
         "mass: 1 s^2/m^2, diffusion: 1, convection: [5 1/m, 0 1/m]",
     )
     assert not report.ok
-    assert "not symmetric" in report.problems[0].message
+    assert "needs a symmetric operator" in report.problems[0].message
 
 
 def test_decay_rates_with_convection(

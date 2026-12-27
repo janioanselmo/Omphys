@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from adaptive_cases import solve
+from curved_cases import solve_curved
 from elastic_cases import solve_elastic
 
 CASES = {  # case, physics, degree, largest number of cells
@@ -44,6 +45,14 @@ CASES = {  # case, physics, degree, largest number of cells
     "elastic-smooth-3d-1": ("smooth-3d", "elastic", 1, 12000),
     "elastic-corner-3d-1": ("corner-3d", "elastic", 1, 12000),
     "elastic-corner-3d-2": ("corner-3d", "elastic", 2, 3000),
+    "ring-1": ("ring", "curved", 1, 12000),
+    "ring-2": ("ring", "curved", 2, 5000),
+    "layers-1": ("layers", "curved", 1, 12000),
+    "layers-2": ("layers", "curved", 2, 5000),
+    "pipe-1": ("pipe", "curved", 1, 60000),
+    "pipe-2": ("pipe", "curved", 2, 15000),
+    "shell-1": ("shell", "curved", 1, 60000),
+    "shell-2": ("shell", "curved", 2, 15000),
 }
 
 
@@ -68,6 +77,11 @@ def main(chosen: list[str]) -> None:
                 results = Path(folder) / "results"
                 if physics == "elastic":
                     rounds, manifest = solve_elastic(write, results, case, degree, 0.5, settings)
+                elif physics == "curved":
+                    size = 0.4 if case in ("pipe", "shell") else 0.5
+                    rounds, manifest, _ = solve_curved(
+                        write, results, case, degree, size, settings
+                    )
                 else:
                     rounds, manifest = solve(write, results, case, physics, degree, 0.5, settings)
             quality = manifest["mesh"]["quality"]

@@ -1479,6 +1479,8 @@ def solve_cluster(
             [label for group in groups if len(group) > 1 for label in group],
             "a monolithic coupled group (use coupling_strategy: segregated)",
         )
+    for refusal, location in model.state_reads_across_meshes(step, labels):
+        raise SimulationError(refusal, location)  # the validation says it too
     transient = isinstance(step, Transient)
     start_time = step.span.start.si_value if isinstance(step, Transient) else now
     # Constants may sit on any mesh of the family when the forms carry the entity maps.

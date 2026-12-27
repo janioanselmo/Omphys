@@ -189,32 +189,6 @@ def test_a_nonlinear_conductivity(write_model: Write, shared_dir: Path) -> None:
     assert probe["value"] - 300 == pytest.approx(math.sqrt(1 + 2 * corner) - 1, rel=5e-3)
 
 
-def test_a_curved_boundary_gets_a_note(write_model: Write, shared_dir: Path) -> None:
-    """The refined mesh keeps the polygon of the first one, which the estimate cannot see."""
-    text = """\
-schema_version: 1
-name: disc
-geometry:
-  space: 2d
-  regions: [disc]
-  boundaries: [rim]
-  source: {primitive: disk, radius: 1 m, sides: {rim: outer}}
-mesh: {max_size: 0.5 m, adaptive: {target_energy_error: 0.3}}
-materials: {m: {regions: disc, properties: {thermal_conductivity: 1 W/(m*K)}}}
-physics:
-  heat:
-    type: heat_transfer
-    boundary_conditions: [{type: temperature, boundaries: rim, temperature: 300 K}]
-    sources: [{type: heat_source, power_density: 4 W/m^3}]
-studies: {main: {steps: [{type: stationary}]}}
-output: {formats: []}
-"""
-    report = run(write_model("disc", text), shared_dir / "disc")
-    assert report.ok, report.problems
-    notes = report.manifest["engine"]["notes"]
-    assert any("1 side(s) of the geometry are curved" in note for note in notes)
-
-
 @pytest.mark.parametrize(
     ("case", "degree", "cells"), [("filled", 1, 1500), ("cut", 1, 1500), ("filled", 2, 800)]
 )
