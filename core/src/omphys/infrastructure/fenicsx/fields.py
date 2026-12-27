@@ -41,12 +41,12 @@ sets the level of the field. The formulation must return a compatible right-hand
 side (its rows of that field add up to zero at the prescribed values).
 
 Transient steps are those of :mod:`~omphys.infrastructure.fenicsx.fields_transient`, and a
-coupled group takes such a physics in a stationary step
-(:mod:`~omphys.infrastructure.fenicsx.fields_member`).
+coupled group takes such a physics as a member
+(:mod:`~omphys.infrastructure.fenicsx.fields_member`,
+:mod:`~omphys.infrastructure.fenicsx.fields_block`).
 
-Not yet: eigenvalue steps, events, transient and monolithic coupled groups, periodic
-constraints, state variables, contact interfaces, co-simulation and iterative solvers; each
-is refused with a message.
+Not yet: eigenvalue steps, events, periodic constraints, state variables, contact interfaces,
+co-simulation and iterative solvers; each is refused with a message.
 dolfinx is imported inside the functions.
 """
 

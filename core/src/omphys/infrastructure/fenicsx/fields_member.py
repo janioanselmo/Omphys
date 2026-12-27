@@ -31,16 +31,19 @@ evolving fields, every other term at the new instant, and a start made consisten
 (:meth:`FieldsMember.make_consistent`, :meth:`FieldsMember.keep_algebraic`). The size of the
 terms of a row, the scale of its residual, then includes those of the time derivative.
 
-Only segregated groups
-(:meth:`~omphys.domain.model.SimulationModel.coupled_fields_refusal`, and
-:meth:`~omphys.domain.model.SimulationModel.shared_step_refusals` for a transient step).
+**In a monolithic group** the same measures judge the fields at each iteration of one Newton's
+method for all the members (:mod:`~omphys.infrastructure.fenicsx.fields_block`).
+
+What a group does not take:
+:meth:`~omphys.domain.model.SimulationModel.coupled_fields_refusal`, and
+:meth:`~omphys.domain.model.SimulationModel.shared_step_refusals` for a transient step.
 dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -283,21 +286,62 @@ class FieldsMember(_Member):
                 bc.set(function.x.array)
             function.x.scatter_forward()
 
+    @property
+    def evolving(self) -> Sequence[int]:  # type: ignore[override]
+        """The fields judged (see :class:`~omphys.infrastructure.fenicsx.fields.FieldControl`)."""
+        return self.control.evolving
+
+    @property
+    def constant(self) -> int | None:  # type: ignore[override]
+        """The field known up to a constant, if any."""
+        return self.system.constant
+
+    @property
+    def rows(self) -> list[Any]:
+        """The residual of each field's equations."""
+        return list(self.residual)
+
+    def warm_up(self) -> None:
+        """Start the first solve of a stationary step from the linear part, the others held."""
+        if self._warm:
+            return
+        prefix = f"omphys_{self.stem}_linear_"
+        options = self.linear_options
+        solve_linear_part(self.context, self.system, self.functions, options, prefix)
+        self._warm = True
+
+    def keep(self) -> None:
+        """Keep the present fields, for :meth:`change` and the relaxation."""
+        for kept, function in zip(self.iterates, self.functions, strict=True):
+            kept.x.array[:] = function.x.array
+
+    def settle(self) -> None:
+        """Set the level of a pressure known up to a constant."""
+        if self.system.settle is not None:
+            self.system.settle(self.functions)
+
+    def at_rest(self) -> bool:
+        """Whether the evolving rows are round-off of their terms: a fluid at rest."""
+        return self.residual_norm() <= ROUND_OFF * self._size_of_terms()
+
+    def line_search_scale(self, start: float) -> float:
+        """Size of the terms of the evolving rows; ``start`` where they are nothing."""
+        return self._size_of_terms() or start
+
+    def _size_of_terms(self) -> float:
+        """Size of the terms of the evolving rows."""
+        terms = self._terms()
+        return math.sqrt(sum(terms[i] ** 2 for i in self.control.evolving))
+
     def solve(self, relaxation: float) -> None:
         """Solve the fields from their current values, the others frozen; relax the result."""
         assert self.newton is not None
-        for kept, function in zip(self.iterates, self.functions, strict=True):
-            kept.x.array[:] = function.x.array
-        if not self._warm:
-            prefix = f"omphys_{self.stem}_linear_"
-            options = self.linear_options
-            solve_linear_part(self.context, self.system, self.functions, options, prefix)
-            self._warm = True
+        self.keep()
+        self.warm_up()
         self.control.rescale(self._terms())
         self.newton.solve()
         accept_line_search_stop(self.newton, self.system, self.control)
-        if self.system.settle is not None:
-            self.system.settle(self.functions)
+        self.settle()
         if relaxation != 1.0:
             for kept, function in zip(self.iterates, self.functions, strict=True):
                 function.x.array[:] = (
@@ -328,8 +372,7 @@ class FieldsMember(_Member):
     def judged(self, scale: float, floor: float) -> tuple[float, float]:
         """Size of the terms of the evolving rows, and the absolute tolerance if given."""
         del floor
-        terms = self._terms()
-        size = math.sqrt(sum(terms[i] ** 2 for i in self.control.evolving))
+        size = self._size_of_terms()
         return size if size > 0 else scale, self.settings.absolute_tolerance or 0.0
 
     def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:

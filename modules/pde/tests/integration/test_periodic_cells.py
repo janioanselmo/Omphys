@@ -8,12 +8,14 @@ regions, so each has several faces. Against:
 2. the square array of circular cylinders of Y. A. Godin, "The effective conductivity of a
    periodic lattice of circular inclusions", eq. 76, https://arxiv.org/abs/1201.1419 (with
    the terms of Rayleigh, 1892), with the cylinder in the middle of the cell and in its
-   corners, which is the same array;
-3. a manufactured solution with a flux through the sides, on the cell with cylinders in its
-   corners;
-4. a hexagon whose sources are not next to each other: its corners form closed chains.
+   corners, which is the same array: order 2 with straight cells, 4 with curved ones;
+3. manufactured solutions with a flux through the sides, on the cell with cylinders in its
+   corners and, with curved cells, between two curved sides and two curved cuts of a sector;
+4. a hexagon whose sources are not next to each other: its corners form closed chains;
+5. a physics on a region that reaches one side only in part: the same medium, cut elsewhere.
 
-And the sides that do not face each other whole, which are refused. Serial and ``mpirun -n 2``.
+And the sides that do not face each other whole, or, with curved cells, node to node, which are
+refused. Serial and ``mpirun -n 2``.
 """
 
 from __future__ import annotations
@@ -83,6 +85,7 @@ def _model(
     *,
     along: int = 0,
     degree: int = 2,
+    order: int = 1,
     constraints: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Model of the periodic part ``w`` under a mean gradient along an axis."""
@@ -113,7 +116,7 @@ def _model(
             "boundaries": list(source["boundaries"]),
             "source": source,
         },
-        "mesh": {"max_size": f"{size!r} m"},
+        "mesh": {"max_size": f"{size!r} m", "geometric_order": order},
         "constraints": constraints or _unit_cell(dimension),
         "physics": {
             "cell": {
@@ -203,35 +206,34 @@ CORNERS = {
 CENTRE = {"primitive": "disk", "radius": "0.25 m", "center": ["0.5 m", "0.5 m"]}
 
 
+@pytest.mark.parametrize("order", [1, 2])
 @pytest.mark.parametrize("place", ["centre", "corners"])
-def test_an_array_of_cylinders(place: str, shared_dir: Path) -> None:
-    """The error left is that of the straight cells along the circle, of second order."""
+def test_an_array_of_cylinders(place: str, order: int, shared_dir: Path) -> None:
+    """Straight cells along the circle leave an error of order 2; P2 on curved ones has order 4."""
     exact = _godin(math.pi * 0.25**2)
     source = _two_phases(2, {"centre": CENTRE, "corners": CORNERS}[place])
     errors = []
     for size in (0.1, 0.05, 0.025):
-        found, manifest = _solve(shared_dir, _model(2, source, size))
+        found, manifest = _solve(shared_dir, _model(2, source, size, order=order))
         assert manifest["engine"]["constraints"][0]["masters"] == "matching"
         errors.append(abs(found / exact - 1))
     rate = math.log2(errors[0] / errors[-1]) / 2
-    print(f"cylinders, {place}: {exact:.6f}, relative errors {errors}, rate {rate:.2f}")
-    assert errors[-1] < 5e-4
-    assert rate == pytest.approx(2.0, abs=0.3)
+    print(f"cylinders, {place}, order {order}: relative errors {errors}, rate {rate:.2f}")
+    assert errors[-1] < {1: 5e-4, 2: 1e-6}[order]
+    assert rate == pytest.approx(2.0 * order, abs=0.3)
 
 
-@pytest.mark.parametrize("degree", [1, 2])
-def test_mms_with_a_flux_through_divided_sides(degree: int, shared_dir: Path) -> None:
-    """``w = sin 2 pi x + cos 2 pi x sin 2 pi y``, with the same conductivity in both regions."""
+def _mms_rates(
+    folder: Path, models: list[dict[str, Any]], load: str, exact: Any, degree: int
+) -> list[float]:
+    """Rates in L2 and H1 of ``-Lap(w) + w = load``, with the exact ``w`` as UFL of ``x``."""
     import numpy as np
     import ufl
     from dolfinx import fem
     from mpi4py import MPI
 
-    a, b = "2*pi*x/1[m]", "2*pi*y/1[m]"
-    load = f"1[W/m^3]*((4*pi^2 + 1)*sin({a}) + (8*pi^2 + 1)*cos({a})*sin({b}))"  # -Lap(w) + w
     results = []
-    for size in (0.1, 0.05, 0.025):
-        model = _model(2, _two_phases(2, CORNERS), size, degree=degree)
+    for model in models:
         model["physics"]["cell"]["equation"] = {
             "form": "coefficient",
             "field": "w",
@@ -243,25 +245,23 @@ def test_mms_with_a_flux_through_divided_sides(degree: int, shared_dir: Path) ->
                 "source": {"expression": load},
             },
         }
-        path = _write(shared_dir, model)
+        path = _write(folder, model)
         report = validate(path)
         assert report.model is not None, [str(p) for p in report.problems]
-        mesh = GmshMesher().mesh(report.model, model["geometry"]["source"], shared_dir)
+        mesh = GmshMesher().mesh(report.model, model["geometry"]["source"], folder)
         states: dict[str, Any] = {}
         FenicsxSolverBackend()._solve_one(
             report.model,
             mesh,
             report.model.physics[0],
             report.model.studies[0].steps[0],
-            shared_dir / "out",
+            folder / "out",
             "mms",
             states,
         )
         uh = states["cell"]
         domain = uh.function_space.mesh
-        x = ufl.SpatialCoordinate(domain)
-        p, q = 2 * ufl.pi * x[0], 2 * ufl.pi * x[1]
-        error = uh - (ufl.sin(p) + ufl.cos(p) * ufl.sin(q))
+        error = uh - exact(ufl.SpatialCoordinate(domain))
         dx = ufl.dx(domain=domain, metadata={"quadrature_degree": 2 * degree + 4})
         squares = [
             domain.comm.allreduce(fem.assemble_scalar(fem.form(form * dx)), op=MPI.SUM)
@@ -269,11 +269,124 @@ def test_mms_with_a_flux_through_divided_sides(degree: int, shared_dir: Path) ->
         ]
         nodes = uh.function_space.dofmap.index_map.size_global
         results.append([math.log(nodes) / 2, *(math.log(s) / 2 for s in squares)])
-    size_, l2, h1 = np.array(results).T
-    rates = [-float(np.polyfit(size_, e, 1)[0]) for e in (l2, h1)]
+    size, l2, h1 = np.array(results).T
+    return [-float(np.polyfit(size, e, 1)[0]) for e in (l2, h1)]
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_mms_with_a_flux_through_divided_sides(degree: int, shared_dir: Path) -> None:
+    """``w = sin 2 pi x + cos 2 pi x sin 2 pi y``, with the same conductivity in both regions."""
+    import ufl
+
+    a, b = "2*pi*x/1[m]", "2*pi*y/1[m]"
+    load = f"1[W/m^3]*((4*pi^2 + 1)*sin({a}) + (8*pi^2 + 1)*cos({a})*sin({b}))"
+
+    def exact(x: Any) -> Any:
+        p, q = 2 * ufl.pi * x[0], 2 * ufl.pi * x[1]
+        return ufl.sin(p) + ufl.cos(p) * ufl.sin(q)
+
+    source = _two_phases(2, CORNERS)
+    models = [_model(2, source, size, degree=degree) for size in (0.1, 0.05, 0.025)]
+    rates = _mms_rates(shared_dir, models, load, exact, degree)
     print(f"MMS on a divided cell, P{degree}: L2 {rates[0]:.2f}, H1 {rates[1]:.2f}")
     assert rates[0] == pytest.approx(degree + 1, abs=0.2)
     assert rates[1] == pytest.approx(degree, abs=0.2)
+
+
+def _wavy() -> tuple[dict[str, Any], dict[str, Any]]:
+    """A cell of 1 m between two arcs, and the constraint from the one that bulges out."""
+    source = {
+        "shapes": {
+            "cell": {
+                "primitive": "profile",
+                "start": ["0 m", "0 m"],
+                "segments": [
+                    {"to": ["1 m", "0 m"]},
+                    {"to": ["1 m", "1 m"], "through": ["1.2 m", "0.5 m"], "name": "right"},
+                    {"to": ["0 m", "1 m"]},
+                    {"to": ["0 m", "0 m"], "through": ["0.2 m", "0.5 m"], "name": "left"},
+                ],
+            }
+        },
+        "regions": {"matrix": "cell"},
+        "boundaries": {"left": "cell.left", "right": "cell.right"},
+    }
+    return source, {"cell_x": _periodic("right", "left", -1.0, 0.0)}
+
+
+def test_mms_between_curved_sides(shared_dir: Path) -> None:
+    """``w = (sin 2 pi x + cos 2 pi x) cos pi y``, P2 on curved cells."""
+    import ufl
+
+    a = "2*pi*x/1[m]"
+    load = f"1[W/m^3]*(5*pi^2 + 1)*(sin({a}) + cos({a}))*cos(pi*y/1[m])"
+
+    def exact(x: Any) -> Any:
+        p = 2 * ufl.pi * x[0]
+        return (ufl.sin(p) + ufl.cos(p)) * ufl.cos(ufl.pi * x[1])
+
+    source, pair = _wavy()
+    models = [_model(2, source, h, order=2, constraints=pair) for h in (0.05, 0.025, 0.0125)]
+    rates = _mms_rates(shared_dir, models, load, exact, 2)
+    print(f"MMS between curved sides, P2: L2 {rates[0]:.2f}, H1 {rates[1]:.2f}")
+    assert rates == pytest.approx([3, 2], abs=0.2)
+
+
+def test_mms_between_the_curved_cuts_of_a_sector(shared_dir: Path) -> None:
+    """``w = Re z^3``, which a turn of 120 degrees leaves as it is, P2 on curved cells.
+
+    The cuts are arcs from the axis to the rim, where ``w`` is prescribed.
+    """
+
+    def at(radius: float, angle: float) -> list[str]:
+        a = math.radians(angle)
+        return [f"{radius * math.cos(a)!r} m", f"{radius * math.sin(a)!r} m"]
+
+    source = {
+        "shapes": {
+            "blade": {
+                "primitive": "profile",
+                "start": ["0 m", "0 m"],
+                "segments": [
+                    {"to": at(1, 10), "through": at(0.5, 25), "name": "first"},
+                    {"to": at(1, 130), "through": at(1, 70), "name": "rim"},
+                    {"to": ["0 m", "0 m"], "through": at(0.5, 145), "name": "second"},
+                ],
+            }
+        },
+        "regions": {"matrix": "blade"},
+        "boundaries": {name: f"blade.{name}" for name in ("first", "rim", "second")},
+    }
+    turn = {"angle": "120 deg", "center": ["0 m", "0 m"]}
+    pair = {"turn": {"type": "periodic", "source": "first", "target": "second", "rotation": turn}}
+    models = []
+    for size in (0.1, 0.05, 0.025):
+        model = _model(2, source, size, order=2, constraints=pair)
+        held = {"expression": "1[K/m^3]*(x^3 - 3*x*y^2)"}
+        model["physics"]["cell"]["boundary_conditions"] = [
+            {"type": "dirichlet", "boundaries": "rim", "w": held}
+        ]
+        models.append(model)
+    load = "1[W/m^6]*(x^3 - 3*x*y^2)"
+    rates = _mms_rates(
+        shared_dir, models, load, lambda x: x[0] ** 3 - 3 * x[0] * x[1] ** 2, degree=2
+    )
+    print(f"MMS on a sector with curved cuts, P2: L2 {rates[0]:.2f}, H1 {rates[1]:.2f}")
+    assert rates == pytest.approx([3, 2], abs=0.2)
+
+
+def test_curved_cells_need_the_same_nodes_on_both_sides(shared_dir: Path) -> None:
+    """The inclusion touches one side only; and P3 has nodes that the search does not find."""
+    size = ["0.3 m", "0.4 m"]
+    part = {"primitive": "rectangle", "size": size, "origin": ["0 m", "0.33 m"]}
+    pair = {"cell_x": _periodic("left", "right", 1.0, 0.0)}
+    apart = _model(2, _two_phases(2, part), 0.2, order=2, constraints=pair)
+    source, pair = _wavy()
+    cubic = _model(2, source, 0.2, degree=3, order=2, constraints=pair)
+    for model, more in ((apart, ""), (cubic, ", and a side with an edge that bulges out")):
+        report = run(_write(shared_dir, model), output_dir=shared_dir / "out")
+        [problem] = [str(p) for p in report.problems]
+        assert "the two sides need the same mesh" + more in problem
 
 
 def test_the_corners_of_a_closed_chain_are_tied(shared_dir: Path) -> None:
@@ -346,6 +459,35 @@ def test_a_source_beyond_the_target_is_refused(shared_dir: Path) -> None:
     [problem] = [str(p) for p in report.problems]
     assert "constraint cell_x: the translation does not map left onto right" in problem
     assert "part of left has no counterpart on right" in problem
+
+
+def test_a_physics_on_a_region_that_reaches_the_target_in_part(shared_dir: Path) -> None:
+    """Strips joined by blocks: cut at the end of a block, the source is longer than the target.
+
+    The rest of the source faces the other region, where the physics is not solved, and is
+    insulated. Cut through the middle of the gap between blocks, both sides are alike.
+    """
+
+    def flux(*origins: float) -> float:
+        cell = _two_phases(
+            2,
+            {
+                "primitive": "rectangle",
+                "size": ["0.5 m", "0.5 m"],
+                "origin": [f"{origins[0]!r} m", "0.5 m"],
+                "repeat": {"count": 2, "step": ["1 m", "0 m"]},
+            },
+        )
+        pair = {"cell_x": _periodic("left", "right", 1.0, 0.0)}
+        model = _model(2, cell, 0.025, constraints=pair)
+        physics = model["physics"]["cell"]
+        physics["regions"] = ["matrix"]
+        del physics["equation"]["by_region"]
+        return _solve(shared_dir, model)[0]
+
+    whole, cut = flux(-0.25), flux(-0.5)
+    print(f"strips joined by blocks: {whole} and {cut}")
+    assert cut == pytest.approx(whole, rel=1e-3)
 
 
 def test_an_interval_away_from_the_origin(shared_dir: Path) -> None:
