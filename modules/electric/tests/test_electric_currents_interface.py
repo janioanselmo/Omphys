@@ -62,6 +62,7 @@ def test_quasi_static_unless_electroquasistatic() -> None:
     assert option.choices == ("quasi_static", "electroquasistatic")
     assert option.default == "quasi_static"
     assert option.time_dependent == ("electroquasistatic",)
+    assert option.not_adaptive_transient == ("electroquasistatic",)  # ADR 0071
     plain = PhysicsSetup(Identifier("e"), ELECTRIC_CURRENTS)
     assert plain.quasi_static and not electroquasistatic(plain)
     eqs = PhysicsSetup(

@@ -52,6 +52,9 @@ class PhysicsOption:
     not_adaptive : tuple of str, optional
         Choices for which the error estimate of ``mesh.adaptive`` (ADR 0062) was not
         verified, in a physics that says ``adaptive_mesh=True``; each one of ``choices``.
+    not_adaptive_transient : tuple of str, optional
+        Further choices for which it was not verified in a transient step (ADR 0071), in a
+        physics that says ``adaptive_transient=True``; each one of ``choices``.
     mixed : tuple of str, optional
         Choices under which the formulation solves the field together with auxiliary
         unknowns in one mixed space (ADR 0037); each one of ``choices``. The model then
@@ -63,8 +66,8 @@ class PhysicsOption:
     ------
     InvariantViolationError
         If there is no choice, one repeats or is not a lowercase name, the
-        default is not among them, or a ``time_dependent``, ``not_adaptive`` or
-        ``mixed`` choice is not one of them.
+        default is not among them, or a ``time_dependent``, ``not_adaptive``,
+        ``not_adaptive_transient`` or ``mixed`` choice is not one of them.
     """
 
     name: Identifier
@@ -73,6 +76,7 @@ class PhysicsOption:
     description: str = ""
     time_dependent: tuple[str, ...] = ()
     not_adaptive: tuple[str, ...] = ()
+    not_adaptive_transient: tuple[str, ...] = ()
     mixed: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -80,8 +84,9 @@ class PhysicsOption:
         object.__setattr__(self, "choices", tuple(self.choices))
         object.__setattr__(self, "time_dependent", tuple(self.time_dependent))
         object.__setattr__(self, "not_adaptive", tuple(self.not_adaptive))
+        object.__setattr__(self, "not_adaptive_transient", tuple(self.not_adaptive_transient))
         object.__setattr__(self, "mixed", tuple(self.mixed))
-        for key in ("time_dependent", "not_adaptive", "mixed"):
+        for key in ("time_dependent", "not_adaptive", "not_adaptive_transient", "mixed"):
             if unknown := [c for c in getattr(self, key) if c not in self.choices]:
                 msg = (
                     f"option {self.name}: {key} choices {', '.join(unknown)} are not "

@@ -2562,9 +2562,9 @@ class SimulationModel:
     def _check_adaptive(self) -> list[Located]:
         """Check that the mesh can be refined for this model (ADR 0062).
 
-        One stationary step, or a transient one of a single first-order physics verified for
-        it (ADR 0071), in 2D or 3D, with no periodic condition, state variable, event or
-        co-simulation; each physics as :meth:`_not_adaptive` says.
+        One stationary step, or a transient one (ADR 0071), in 2D or 3D, with no periodic
+        condition, state variable, event or co-simulation; each physics as
+        :meth:`_not_adaptive` and, in time, :meth:`_not_adaptive_in_time` say.
         """
         if self.mesh.adaptive is None or not self.physics:
             return []
@@ -2587,16 +2587,7 @@ class SimulationModel:
         ]
         refused += [reason for setup in self.physics for reason in self._not_adaptive(setup)]
         if any(isinstance(step, Transient) for step in steps):
-            if len(self.physics) > 1:
-                refused.append("several physics in a transient step")
-            for setup in self.physics:
-                if setup.inertial:
-                    refused.append("inertia (a second-order time derivative)")
-                elif setup.interface.adaptive_mesh and not setup.interface.adaptive_transient:
-                    refused.append(
-                        f"a transient step of the physics type {setup.interface.name}, whose "
-                        "error estimate was not verified there,"
-                    )
+            refused += [r for setup in self.physics for r in self._not_adaptive_in_time(setup)]
         refused += [
             f"the coupling type {c.interface.name}, whose error estimate was not verified,"
             for c in self.couplings
@@ -2605,6 +2596,24 @@ class SimulationModel:
         return [
             (f"mesh adaptive does not support {reason} yet (ADR 0062)", ("mesh", "adaptive"))
             for reason in dict.fromkeys(refused)
+        ]
+
+    @staticmethod
+    def _not_adaptive_in_time(setup: PhysicsSetup) -> list[str]:
+        """Say why the error of a physics is not estimated in a transient step (ADR 0071)."""
+        if setup.inertial:
+            return ["inertia (a second-order time derivative)"]
+        interface = setup.interface
+        unverified = [
+            f"{option.name} {setup.option(option.name)}"
+            for option in interface.options
+            if setup.option(option.name) in option.not_adaptive_transient
+        ]
+        if interface.adaptive_mesh and not interface.adaptive_transient:
+            unverified = [f"the physics type {interface.name}"]
+        return [
+            f"a transient step with {what}, whose error estimate was not verified there,"
+            for what in unverified
         ]
 
     @staticmethod

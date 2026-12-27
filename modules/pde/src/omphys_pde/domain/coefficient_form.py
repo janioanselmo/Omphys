@@ -911,6 +911,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
     return PhysicsInterface(
         name=NAME,
         adaptive_mesh=True,
+        adaptive_transient=True,
         description=f"PDE in {form.form} form for {field} [{form.unit}].",
         variables=(
             FieldVariable(

@@ -166,6 +166,7 @@ PERFUSION_DAMAGE = PhysicsOption(
     "Thermal damage feeding back into the blood perfusion (vascular stasis; needs "
     "thermal_damage: arrhenius): none: the perfusion ignores the damage; exponential: "
     "omega_b = omega_b0 exp(-Omega); stasis: omega_b = 0 where Omega >= stasis_damage.",
+    not_adaptive_transient=tuple(m for m in PERFUSION_DAMAGE_MODELS if m != NO_FEEDBACK),
 )
 STASIS_DAMAGE = ParameterSpec(
     Identifier("stasis_damage"),
