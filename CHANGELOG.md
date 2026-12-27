@@ -46,6 +46,7 @@ All notable changes to this project are documented here. The format follows
 - `species_transport`: a boundary `concentration` or `molar_flux` may read the field of another physics (Sieverts' law at a computed temperature), and `molar_flux` the concentration itself (recombination) (#479).
 - `species_transport`: a diffusivity of zero where every step is transient and no region diffuses (#479).
 - `species_transport`: `partition` on an interface between materials with different solubilities: the flux is continuous and `c_first = K c_second`, or the sides exchange at a finite `transfer_coefficient`; both may read a computed temperature (ADR 0070, #483).
+- Electrical contacts (`electrical_contact`, `thin_resistive_layer`) in transient steps of `electric_currents` solved on its own: the potential is solved at each instant with the data of that instant, including a contact resistance that varies in time (#489).
 - Installer for macOS with Apple silicon, `Omphys-<version>-MacOSX-arm64.sh`, tried in the CI (#480).
 - GUI: add, rename and remove materials (from the library or with their own properties), physics, boundary conditions, sources, studies and steps without writing YAML, from the model tree, the *Model* menu or the keyboard; what is offered follows the installed modules and the space of the model (#486).
 - The material library comes inside the `omphys` package: `library: metals/copper` works after `pip install`, in the commands and in the interface. A file of the same id in `materials/`, beside the model, still wins, and `manifest.json` names the file each material was read from (`library_materials`) (#490).
@@ -77,6 +78,7 @@ All notable changes to this project are documented here. The format follows
 - A BREP file with a `unit` other than the metre gave volumes and areas with an error of up to 1 % in `omphys cad` and in the report of the run, as its curved faces became splines; the scale is now applied on import. The shape itself was right (#466).
 - Releases: the modules that are not on PyPI yet (`omphys-battery`, `omphys-chemistry`, `omphys-cosim`) get the new minimum of the core too; they accepted a core without what they use (#471).
 - Parameters of a coupling accept expressions in the coordinates, as the reference said of `duty_factor`; they were refused (#485).
+- Events of a physics with a contact condition, solved on its own, were ignored without a message; the validation now refuses them (#489).
 - Periodic sides with matching meshes in cells of micrometres were taken as interpolated, because of round-off in the weights (#482).
 - GUI: the colour bar of the results no longer covers the geometry, nor its title the numbers, in small windows and on scaled screens (#486).
 - GUI: removing the last entry of a section keeps the YAML valid and its comments (#486).
