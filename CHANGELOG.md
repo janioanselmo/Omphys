@@ -56,6 +56,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses, at the line at fault, what only the run refused: a `buckling` step of a physics without a geometric stiffness, `formulation: mixed` of a solid that is coupled, periodic or co-simulated, the buckling of `incompressible_neo_hookean`, a co-simulation of a coupled group or of several physics, modes that read a field of other regions, and `pressure_point` next to an `outlet` or a `pressure`. A flow with `linear_solver: fieldsplit` gets one advice instead of two that disagree. Modules declare `PhysicsInterface.buckling` and `PhysicsOption.mixed`; a third-party physics that buckles must now say `buckling=True` (#493).
 - In the interface, a material file that cannot be read hides the one of the same name in the folders searched after it, as in `omphys validate` (#490).
 - GUI: renaming or removing a shape also reaches the names of its copies in the boundaries (#436).
 - A shape of `geometry.source.shapes` that no region uses is a warning, no longer an error. The run goes on without it, and the preview and the GUI show it apart (`GeometryPreview.unused`).
