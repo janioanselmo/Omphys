@@ -4,9 +4,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="electric",
-    version="1.2.0",
+    version="1.3.0",
     kind=ModuleKind.PHYSICS,
-    core_compatibility=">=1.2,<2",
+    core_compatibility=">=1.3,<2",
     summary=(
         "Electric currents in conductors (stationary, quasi-static, electroquasistatic) "
         "and electrostatics in dielectrics"

@@ -534,7 +534,7 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
-- **Installer:** the Windows `.exe` comes with the first release after 1.2.0, unsigned for now
+- **Installer:** the Windows `.exe` comes with 1.3.0, unsigned for now
   ([how to install it](use-on-windows.md#install-the-desktop-interface)); until then, pip or uv.
 - **Accessibility:** names, labels, the order of the Tab key and the contrast are checked by tests;
   no one has tried the interface with a screen reader yet. In a plot, the values are read in its
