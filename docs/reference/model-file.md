@@ -1552,6 +1552,19 @@ discontinuous derived field (the current density) keeps its jumps: XDMF holds it
 as cell values (and, above degree 0, also in the lossless `.bp` folder), VTK as a
 discontinuous field, each cell with its own nodal values.
 
+None of the formats takes a field of edge or face elements (Nédélec, Raviart-Thomas), of
+which only the tangential or the normal component is continuous. Such a field is written as
+a discontinuous one of its own degree, so its jumps between materials stay:
+
+| File | What it holds of such a field, on a mesh of straight cells |
+|---|---|
+| `.xdmf` | its value at the middle of each cell |
+| `.bp` (VTX, with `xdmf`) | the whole field, exactly |
+| `.pvd` (VTK) | its values at the vertices of each cell: exact for degree 1; a higher degree loses what it adds between them |
+
+On [curved cells](#curved-cells) the field is not a polynomial and is interpolated in each
+cell, with a note in the run. Probes and integrals read the field itself in every case.
+
 `output.region_aggregates` (ADR 0040) lists scalar fields, solved or derived, or
 `all` for every one: for each, the run records in `manifest.json`
 (`region_quantities`) and prints `<field>_min`, `<field>_max` and `<field>_mean`
