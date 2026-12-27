@@ -76,7 +76,8 @@ def parts_by_facets(mesh: Any) -> tuple[Any, int]:
     topology, dim = mesh.topology, mesh.topology.dim
     topology.create_connectivity(dim, dim - 1)
     facets = topology.connectivity(dim, dim - 1)
-    cells = np.asarray(facets.array).reshape(facets.num_nodes, -1)
+    count = facets.num_nodes  # none, on a process without cells of a sub-mesh
+    cells = np.asarray(facets.array).reshape(count, len(facets.array) // count if count else 1)
     labels, count = _connected(cells, topology.index_map(dim - 1), mesh.comm)
     return labels[cells[:, 0]], count
 
