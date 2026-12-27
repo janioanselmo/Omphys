@@ -45,7 +45,8 @@ def _labels(manifest: Mapping[str, Any], detailed: bool) -> dict[str, str]:
     """Label of each package by its name, the core first; without ``detailed``, only the core."""
     provenance = manifest["provenance"] if detailed else {}
     core = provenance.get("core")
-    entries = [dict(core) if isinstance(core, Mapping) else {}]
-    entries[0] |= {"distribution": "omphys", "version": manifest.get("omphys_version")}
+    first = dict(core) if isinstance(core, Mapping) else {}
+    first |= {"distribution": "omphys", "version": manifest.get("omphys_version")}
+    entries: list[Mapping[str, Any]] = [first]
     entries += [m for m in provenance.get("modules") or () if isinstance(m, Mapping)]
     return {str(e.get("distribution")): package_label(e) for e in entries if e.get("version")}
