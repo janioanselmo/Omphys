@@ -129,7 +129,7 @@ from omphys.infrastructure.fenicsx.submesh import (
 from omphys.infrastructure.fenicsx.supports import (
     Piece,
     RigidMotions,
-    require_supports,
+    supports_of_groups,
     supports_of_one,
 )
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
@@ -1689,14 +1689,7 @@ class FenicsxSolverBackend:
                 for part, parents in zip(forms, broken.parent_cells, strict=True)
             ]
             try:
-                warning = require_supports(
-                    context,
-                    motions,
-                    pieces,
-                    lambda u, v: add_forms(
-                        *(ufl.action(r, w) for r, w in zip(block_action(a, u), v, strict=True))
-                    ),
-                )
+                warning = supports_of_groups(context, motions, pieces, a)
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if warning is not None and accumulated is not None:

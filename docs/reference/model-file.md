@@ -327,9 +327,8 @@ physics:
   reading the field of a physics solved before: in an earlier step, or a flow solved first in
   the same stationary step. Solved in the same step, segregated, the physics reads the others
   and they read it; a later step may read its field too. `events` are refused too, and so are
-  state variables of the physics, a `thermal_expansion` coupling solved in the same step (solve
-  the temperature alone in an earlier one), `surface_to_surface` radiation of a temperature that
-  jumps and the `thermal_damage` of `bioheat` in a transient step. A coupling of another package
+  state variables of the physics, `surface_to_surface` radiation of a temperature that jumps
+  and the `thermal_damage` of `bioheat` in a transient step. A coupling of another package
   that does not declare whether it takes such a field is refused by the run only.
 - **Small `R_c`.** The contact adds `1/R_c` to the matrix next to `k/h` (`h`
   the element size), so the matrix gets ill-conditioned when `R_c` is much
@@ -458,10 +457,13 @@ not modelled.
   `E/h` (`h` the element size): two bars in series lose 1e-10 of the displacement at
   `k = 1e6 E/h`, 1e-8 at `1e8 E/h` and 1e-4 at `1e12 E/h`. Keep `k` below about `1e6 E/h`, and leave the
   condition out for perfect contact.
+- **Thermal stress.** The solid takes the coupling `thermal_expansion`, with the heat physics in
+  the same stationary step or in an earlier one (stationary or transient). With a `thermal_contact` on the same interface the
+  temperature jumps too, and each side expands with its own.
 - **Not yet** (refused by `omphys validate`): transient steps, with or without inertia,
   eigenvalue and buckling steps, `linear_solver: iterative`, hyperelastic models,
-  `formulation: mixed`, couplings (thermal expansion among them) and expressions that read other
-  physics, state variables, co-simulation, periodic constraints and `mesh.adaptive`.
+  `formulation: mixed`, other couplings, another physics that reads the displacement,
+  state variables, co-simulation, periodic constraints and `mesh.adaptive`.
   Region integrals are left out with a note, as for the other contacts.
 
 Theory: [solid mechanics](../theory/solid-mechanics.md#elastic-interfaces).
@@ -2818,6 +2820,10 @@ couplings:
 physics (`solid_mechanics`, `solid_mechanics_plane_stress`) is quasi-static: in a
 transient step of the heat physics it is solved at every instant with that
 instant's temperature.
+
+Either field may jump on an interface: the temperature across a `thermal_contact`, in any step,
+and the displacement across an `elastic_interface`, in stationary steps
+([elastic interface](#elastic-interface)). Each side expands with its own temperature.
 
 `reactions` (module `omphys-chemistry`, ADR 0064) needs `file`, the reaction file that
 `python -m omphys_chemistry ... --reactions` writes, relative to the model file. Every species of the
