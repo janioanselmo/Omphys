@@ -25,6 +25,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `bodies` and `options: {maxwell_force: conductors}` of `electrostatics` with `mesh.adaptive`: the run stopped with an error after the first refinement (1.1.0 to 1.3.0) (#566).
+- Floating conductor in a co-simulated transient step: the note of its potential at the first instant was the one for external data equal to zero. The solution was right (1.3.0) (#566).
 - GUI: clearing the last optional key of a block no longer drops the blank lines and comments after the block (#565).
 - Co-simulation with inertia and adaptive steps: a rejected step left its work, dissipation and internal work in the energies of the manifest. The fields were right (#560).
 - A step repeated for an implicit state variable of a quasi-static physics did not put back the velocity, acceleration and work of the fields with inertia in the same group; the coupling could fail to converge (#560).
