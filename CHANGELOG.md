@@ -79,6 +79,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `omphys-heat`: the note on the largest cell Péclet number of an advection whose velocity or material reads another field is evaluated after the solve. For a field solved in the same coupled step it used that field's provisional zero: the number was wrong and the warning that the solution may oscillate without SUPG could be missing. The solution was not affected (#503).
+- `omphys`: an error raised by a formulation keeps its place in the model file when the backend adds the physics' name or the time, so `omphys run` names the line, also for coupled physics (#503).
 - `electrostatics`: a `floating_potential` or a `terminal` whose permittivity (or, for the floating conductor, space charge) reads a field solved in the same step gave a wrong potential or capacitance matrix without a message; the run now refuses it and asks for the other physics in an earlier step. Affects 1.0.0 to 1.2.0 (the matrix from 1.0.1) (#500).
 - The notes and matrices left by the formulation of a physics with a contact condition, solved alone, are no longer dropped (#498).
 - Coupled transients no longer stop with an error as they come to rest when a rate has no value at 0 K (`exp(H/T)`, `1/T`) or a field has no data of its own: with both strategies and with fixed or adaptive steps, such a row is now also measured against its residual linearised at the zero of its own field (#492).
