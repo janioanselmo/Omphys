@@ -6,6 +6,7 @@ from importlib.metadata import entry_points
 
 import pytest
 
+from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryCondition,
@@ -38,7 +39,7 @@ from omphys_electric.infrastructure.fenicsx.maxwell_force import FORCE_UNITS
 
 
 def _condition(
-    kind: str, boundaries: tuple[str, ...], **values: Quantity | Identifier
+    kind: str, boundaries: tuple[str, ...], **values: Quantity | Identifier | Expression
 ) -> BoundaryCondition:
     return BoundaryCondition(
         Identifier(kind),
@@ -130,32 +131,26 @@ def test_floating_conductor_only_in_stationary_steps() -> None:
     assert finding.path == ("boundary_conditions", 0, "type")
 
 
-def test_thin_layer_without_floating_conductors_terminals_or_time() -> None:
-    layer = _condition(
-        "thin_dielectric_layer",
-        ("film",),
-        thickness=Quantity.of(1, "um"),
-        relative_permittivity=Quantity.dimensionless(3.9),
-    )
-    rule, step_rule = ELECTROSTATICS.rules[1], ELECTROSTATICS.step_rules[1]
-    alone = _setup(_condition("ground", ("shield",)), layer)
-    assert not list(rule(alone, Space.SOLID))
-    assert not list(step_rule(alone, Stationary()))
+def test_capacitance_matrix_of_a_thin_layer_that_varies_in_time() -> None:
+    def layer(thickness: Quantity | Expression) -> BoundaryCondition:
+        return _condition(
+            "thin_dielectric_layer",
+            ("film",),
+            thickness=thickness,
+            relative_permittivity=Quantity.dimensionless(3.9),
+        )
+
+    [rule] = ELECTROSTATICS.step_rules[1:]
     step = Transient(TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s")))
-    [finding] = step_rule(alone, step)
-    assert "stationary steps only" in finding.message
-    assert finding.path == ("boundary_conditions", 1, "type")
-    mixed = _setup(
-        layer,
-        _condition("ground", ("shield",), terminal=Identifier("a")),
-        _condition("floating_potential", ("plate",)),
-    )
-    terminal, floating = rule(mixed, Space.SOLID)
-    assert "a terminal" in terminal.message
-    assert terminal.path == ("boundary_conditions", 1, "terminal")
-    assert "a floating_potential" in floating.message
-    without = _setup(_condition("floating_potential", ("plate",)))
-    assert not list(rule(without, Space.SOLID))
+    terminal = _condition("ground", ("shield",), terminal=Identifier("a"))
+    fixed, growing = layer(Quantity.of(1, "um")), layer(Expression.parse("1[um]*(1 + t/1[s])"))
+    for setup in (_setup(terminal, fixed), _setup(_condition("ground", ("shield",)), growing)):
+        assert not list(rule(setup, step))
+    setup = _setup(terminal, growing)
+    assert not list(rule(setup, Stationary()))
+    [finding] = rule(setup, step)
+    assert "computed once per step" in finding.message
+    assert finding.path == ("boundary_conditions", 1, "thickness")
 
 
 def test_formulation_units_and_defaults() -> None:
