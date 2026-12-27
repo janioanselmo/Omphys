@@ -3,8 +3,8 @@
 # FEM's solver machine (Check, Prepare, Solve, Results) and the result pipeline read back,
 # with the Omphys engine (the locked environment) on the PATH; then FreeCAD with its GUI (under
 # xvfb) runs tests/freecad_gui_smoke.py: the solver run as FEM's "Run solver" and the task
-# panel run it (the Results step froze the GUI until 10/12/2026), for the heat, thermal stress
-# and current-density cases (each a check of its own result). FreeCAD from conda-forge is
+# panel run it (the Results step froze the GUI until 10/12/2026), for the heat, thermal stress,
+# current-density and load-ramp cases (each a check of its own result). FreeCAD from conda-forge is
 # large (about 4.4 GB, 7 to 8 min to install), so this job runs weekly, by hand and on PRs
 # that touch the add-on or the FreeCAD documents, and it is not a required check.
 # It also runs the tests of the cells of a document (ADR 0067 §2), which call this FreeCADCmd.
