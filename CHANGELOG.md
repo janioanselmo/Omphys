@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A linear solve of a flow with periodic sides checks its residual as the other flows do, field by field and relative to the terms of the equations (#561).
 - A `.msh` file of the format 4.2, which Gmsh 5 writes by default and the Gmsh 4 of Omphys does not read, is refused by `omphys validate`, the run and `omphys cad` with the way to save it again (#559).
 - The reaction forces of a solid with inertia, and the flows of a `pde` with `mass`, are those the time step balanced, at the instant given with them (α_f Δt before the end of the step) (#556).
 - `mesh.adaptive` with several physics was measured in 3D and axisymmetric models, and close to a thermal runaway, where the estimate on a coarse mesh may be far below the error; the reference says so. The warning of a run that stops at a limit says when the solution has no positive energy to compare with (ADR 0062, #553).
