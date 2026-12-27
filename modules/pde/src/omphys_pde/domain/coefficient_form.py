@@ -96,6 +96,7 @@ from omphys.domain.expressions import (
     Expression,
     Node,
     Variable,
+    is_zero,
 )
 from omphys.domain.expressions.nodes import children
 from omphys.domain.geometry import Space
@@ -940,7 +941,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         degrees=DEGREES,
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
-        step_rules=(_second_order_rule, _buckling_rule),
+        step_rules=(_second_order_rule, _buckling_rule, symmetry_rule),
         residual_unit=form.source_unit,
         holds_level=_absorbs(form),
         buckling=True,  # of an equation that reads its field: _buckling_rule
@@ -1129,6 +1130,63 @@ def _buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
             f"or condition reads {form.field} (ADR 0051)",
             ("equation",),
         )
+
+
+def symmetry_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse convection where the operator must be symmetric (ADR 0051).
+
+    ``-alpha u . grad v`` and ``beta . grad u v`` are symmetric together only when ``alpha``
+    and ``beta`` are equal. Said when they surely differ; the solver measures the assembled
+    matrix for the rest (a coefficient that reads the field, two different expressions).
+    """
+    if not isinstance(step, (Eigenfrequency, Buckling)):
+        return
+    form = _form(setup)
+    names = ("convection", "conservative_convection")
+    pieces: list[tuple[ValuePath, Coefficients]] = [
+        (("equation", "by_region", index, "coefficients"), entry.coefficients)
+        for index, entry in enumerate(form.by_region)
+        if any(name in entry.coefficients for name in names)
+    ]
+    if not pieces:  # else the entries may replace the equation's own values everywhere
+        pieces = [(("equation", "coefficients"), form.coefficients)]
+    kind = "a buckling" if isinstance(step, Buckling) else "an eigenfrequency"
+    for base, coefficients in pieces:
+        merged = form.coefficients.merged(coefficients)
+        beta, alpha = (merged.get(name) for name in names)
+        if _surely_differ(beta, alpha, str(form.field)):
+            given = next((n for n in names if n in coefficients), names[0])
+            yield Finding(
+                f"{kind} step needs a symmetric operator, and it is not symmetric with a "
+                "convection that conservative_convection does not equal (ADR 0051); an "
+                "eigenvalue step takes it (decay rates)",
+                (*base, given),
+            )
+
+
+def _surely_differ(
+    one: CoefficientValue | None, other: CoefficientValue | None, field: str
+) -> bool:
+    """Whether two vectors differ in a component whatever their variables are."""
+    size = max(len(_flat(one or ())), len(_flat(other or ())))
+
+    def parts(value: CoefficientValue | None) -> list[object]:
+        return _flat(value) if value is not None else [None] * size
+
+    def zero(part: object) -> bool:
+        if isinstance(part, Expression):
+            return is_zero(part)
+        return part is None or (isinstance(part, Quantity) and part.si_value == 0)
+
+    def differ(a: object, b: object) -> bool:
+        if isinstance(a, Quantity) and isinstance(b, Quantity):
+            return a.si_value != b.si_value
+        if zero(a) == zero(b):
+            return False
+        given = b if zero(a) else a
+        return not (isinstance(given, Expression) and field in given.fields)
+
+    return any(differ(a, b) for a, b in zip(parts(one), parts(other), strict=True))
 
 
 def _general_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
