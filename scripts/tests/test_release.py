@@ -59,18 +59,26 @@ def test_a_release_that_accepts_older_packages_is_refused(copy: Path) -> None:
     assert any("core_compatibility must be '>=1.0.2,<2'" in p for p in problems)
 
 
-def test_the_unpublished_modules_require_the_new_core(copy: Path) -> None:
+def test_the_unpublished_modules_require_the_new_core(
+    copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """They may use what the core gained since the last release: that one must not satisfy them."""
+    # Every module is published now: take one out, as a new one will be.
+    published = tuple(f for f in release.PACKAGES if f != "modules/battery")
+    monkeypatch.setattr(release, "PACKAGES", published)
+    path = copy / "modules/battery/pyproject.toml"
+    text = path.read_text(encoding="utf-8")
+    private = f'classifiers = [\n    "{release.PRIVATE_CLASSIFIER}",'
+    path.write_text(text.replace("classifiers = [", private), encoding="utf-8")
     # The FreeCAD add-on, also unpublished, follows the version of the packages.
     modules = [p.folder for p in release.unpublished() if p.folder.startswith("modules/")]
     versions = {folder: release.load(folder).version for folder in modules}
-    assert "modules/battery" in versions
+    assert list(versions) == ["modules/battery"]
     release.bump("1.9.0")
     for package in map(release.load, modules):
         assert package.version == versions[package.folder]
         assert "omphys>=1.9,<2" in package.project["dependencies"]
         assert 'core_compatibility=">=1.9,<2"' in package.manifest.read_text(encoding="utf-8")
-    path = copy / "modules/battery/pyproject.toml"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace('"omphys>=1.9,<2"', '"omphys>=1.2,<2"'), encoding="utf-8")
     [problem] = release.check("v1.9.0")

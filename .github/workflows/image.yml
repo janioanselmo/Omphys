@@ -107,7 +107,16 @@ jobs:
           test "$(docker run --rm omphys:test id -un)" = omphys
           docker run --rm omphys:test omphys --version
           docker run --rm omphys:test gmsh --version
-          docker run --rm omphys:test omphys modules
+          docker run --rm omphys:test omphys modules | tee "$RUNNER_TEMP/modules.txt"
+          if grep -qE '^ *ERR' "$RUNNER_TEMP/modules.txt"; then exit 1; fi
+          # Modules whose partners stay out (ADRs 0053, 0064, 0065): they load and validate without.
+          for model in multiphysics/battery_discharge multiphysics/exothermic_slab cosim/two_slabs/steel; do
+            docker run --rm -v "$PWD":/src:ro -w /src omphys:test omphys validate "examples/$model/model.yaml"
+          done
+          docker run --rm omphys:test python -m omphys_chemistry --help
+          docker run --rm omphys:test python -c 'from importlib.util import find_spec
+          here = [m for m in ("cantera", "casadi", "precice", "pybamm") if find_spec(m)]
+          assert not here, here'
           # The optional tools it carries: CoolProp (ADR 0059), SALib (ADR 0058), h5py (ADR 0060).
           docker run --rm omphys:test python -c 'import CoolProp.CoolProp, SALib, gmsh, h5py, scipy'
           # The desktop GUI and Qt stay out (Jânio, 24/12/2026); what reads and plots results is in.
@@ -199,7 +208,7 @@ jobs:
       # Modules of the repository that the image does not hold, because no release has them yet
       # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
       # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
-      NOT_IN_IMAGE: modules/cosim modules/chemistry modules/battery
+      NOT_IN_IMAGE: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

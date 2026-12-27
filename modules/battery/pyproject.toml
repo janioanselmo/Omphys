@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "omphys-battery"
 version = "1.2.0"
-description = "Omphys application module: lithium-ion cells that heat regions of a thermal model."
+description = "Omphys application module (preview): lithium-ion cells that heat regions of a thermal model."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -19,12 +19,11 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "battery", "lithium-ion", "thermal management"]
 classifiers = [
+    # A preview: released in lockstep with the engine (scripts/release.py).
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
-    # Not on PyPI yet: the author registers the name first (docs/how-to/make-a-release.md).
-    "Private :: Do Not Upload",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
@@ -33,8 +32,6 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-# The interfaces of regions (ADR 0065) entered the core after 1.2.0. `scripts/release.py bump` raises
-# these at the next release; until then the core comes from the same checkout (README.md).
 dependencies = ["omphys>=1.2,<2", "omphys-heat>=1.2,<2"]
 
 # The solver of the cell, needed by `omphys run` and not by `omphys validate` (ADR 0065). PyBaMM is
