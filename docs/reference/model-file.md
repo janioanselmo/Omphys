@@ -793,8 +793,9 @@ given: allow about 2 more than on straight cells. A geometry without curves gain
 - The files hold second-order cells (`Triangle_6`, `Tetrahedron_10`): XDMF and VTK
   then keep a P2 field without loss, and only higher degrees need the `.bp` folder.
 - The preview is drawn with straight cells in both cases.
-- Refused, with a message: STL files (their surface is flat triangles),
-  `constraints` and `surface_to_surface` radiation.
+- [Periodic conditions](#periodic-conditions) take them when the two sides have the same nodes.
+- Refused, with a message: STL files (their surface is flat triangles) and
+  `surface_to_surface` radiation.
 
 ## Periodic conditions
 
@@ -869,6 +870,9 @@ constraints:
   says so under `geometry.periodic`: the faces (2D: edges) of each target, and how many of them
   are `matching`.
 - STL and mesh files keep their own facets on the two sides.
+- [Curved cells](#curved-cells) need the same nodes on the two sides: sides that would be
+  interpolated are refused. With a field of degree 3 or more, so is a side with an edge that
+  bulges out of the geometry; when only one side does, make it the target.
 
 `omphys validate` checks the block without the solver package. Solving needs
 `dolfinx_mpc` (in the conda environment, the Docker image and the conda-forge
