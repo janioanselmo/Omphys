@@ -132,8 +132,10 @@ jobs:
             without: modules/multiphysics/tests/integration/test_thermal_*.py modules/electric/tests/integration/test_electrostatics_*.py
           - part: thermal expansion, electrostatics
             folders: modules/multiphysics/tests/integration/test_thermal_*.py modules/electric/tests/integration/test_electrostatics_*.py
-          - part: flow, pde, species
-            folders: modules/flow/tests modules/pde/tests modules/species/tests
+          - part: flow
+            folders: modules/flow/tests
+          - part: pde, species
+            folders: modules/pde/tests modules/species/tests
           - part: rest
             folders: ""
     env:
