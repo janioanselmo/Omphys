@@ -391,7 +391,6 @@ def test_mass_makes_the_field_second_order(tmp_path: Path) -> None:
     [
         ("damping: 1", "around: 10 Hz", "smallest |lambda|", ("equation",)),
         ("damping: 1", "solver: {options: {eps_ncv: 40}}", "start with pep_", ("equation",)),
-        ("damping: 1", "prestress: previous", "do not take prestress", ("equation",)),
         ("damping: -1", "modes: 2", "damping (d_a) must not be negative",
          ("equation", "coefficients", "damping")),
     ],
@@ -410,6 +409,30 @@ def test_what_damped_modes_do_not_take(
         tmp_path, linear.replace("damping: 1", "mass: 1 s"), f"eigenfrequency, {step}"
     )
     assert not any(message in p.message for p in undamped.problems)
+
+
+def test_damped_modes_take_no_prestress_constraint_nor_rayleigh(tmp_path: Path) -> None:
+    linear = GOOD.replace(
+        '{expression: "1e-4[1/s] + 2e-5[1/s]*(concentration/1[mol/m^3])"}', "2e-4 1/s"
+    ).replace(FLUX_T, "0 mol/(m^2*s)")
+    model = linear.replace("damping: 1", "damping: 1\n        mass: 1 s")
+    about = "stationary}, {type: eigenfrequency, prestress: previous"
+    [message] = messages(check(tmp_path, model, about))
+    assert "damped modes do not take prestress: previous" in message
+
+    rayleigh = "    damping: {rayleigh: {mass: 1 1/s}}\n"
+    [message] = messages(check(tmp_path, model + rayleigh, "eigenfrequency, modes: 2"))
+    assert "not a Rayleigh damping" in message
+
+    check(tmp_path, model, "eigenfrequency, modes: 2")
+    path = tmp_path / "m.yaml"
+    periodic = (
+        "constraints:\n  tie: {type: periodic, source: coating, target: outer, "
+        "translation: [1 m, 0 m]}\n"
+    )
+    before, _, rest = path.read_text(encoding="utf-8").partition("    boundary_conditions:")
+    path.write_text(before + rest[rest.index("    initial:") :] + periodic, encoding="utf-8")
+    assert any("do not take periodic constraints" in m for m in messages(validate(path)))
 
 
 def test_the_record_gives_each_term_as_written_with_its_unit_and_form(tmp_path: Path) -> None:

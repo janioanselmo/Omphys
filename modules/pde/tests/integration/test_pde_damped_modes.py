@@ -63,7 +63,7 @@ HELD = """\
 @pytest.fixture
 def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Callable[..., Any]:
     def _solve(name: str, coefficients: str, step: str = "modes: 4", **more: Any) -> Any:
-        options = {"h": 0.05, "degree": 2, "more": "", "conditions": HELD, **more}
+        options = {"h": 0.025, "degree": 2, "more": "", "conditions": HELD, **more}
         text = MODEL.format(name=name, coefficients=coefficients, step=step, **options)
         report = run(write_model(name, text), shared_dir / name)
         assert report.ok, [str(p) for p in report.problems]
