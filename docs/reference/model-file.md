@@ -414,15 +414,33 @@ equals `eps_0 eps_l (V_first - V_second) / d`, and the potential jumps.
 stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` does not
 include. Rules and output as for the contacts above; in a transient step the layer is solved
 at each instant with the `thickness` and `relative_permittivity` of that instant. It goes with
-`floating_potential` (stationary steps, as without a layer) and with `terminal`: the capacitance
-matrix is computed once per step, so a layer that varies in time is refused with it in a
-transient step. Theory:
+`floating_potential` and with `terminal`; both use one matrix per step, so a layer that varies in
+time is refused with them in a transient step. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 
 - **Not yet:** what [contact resistance](#contact-resistance) lists.
 
 Example: `examples/electric/busbar_joint`. Theory:
 [electric currents](../theory/electric-currents.md#contact-resistance).
+
+### Floating conductor
+
+For `electrostatics`, the boundaries of a `floating_potential` are one conductor at an unknown
+potential, with a given total `charge` (C; C/m in plane 2D, C/m² in 1D; 0 when omitted):
+
+```yaml
+      - {type: floating_potential, boundaries: [face_1, face_2],
+         charge: {expression: "2[nC]*sin(2*pi*50[Hz]*t)"}}
+```
+
+`charge` may be an expression or a table of the time. In a transient step the potential is solved
+at each instant, the first included; the run's notes give it at the start and at the end, and a
+[probe](#probes) on the conductor's surface at every instant. `omphys validate` refuses, at the
+value: a permittivity that reads the potential, the time, a state or a global variable; a space
+charge that reads the potential or, in a transient step, a state variable of the physics; a value
+that reads a field solved in the same step; a `thin_dielectric_layer` that varies in time in a
+transient step; and periodic sides. Theory:
+[Electrostatics](../theory/electrostatics.md#floating-conductors).
 
 ### Elastic interface
 

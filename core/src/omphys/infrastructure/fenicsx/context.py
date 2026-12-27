@@ -914,6 +914,7 @@ class FenicsxContext:
         """
         self._updates: list[tuple[Any, Any]] = []  # (function, compiled expression) in time
         self._clocks: list[Any] = []  # time constants of sub-meshes, set by :meth:`update`
+        self._followers: list[Callable[[], None]] = []  # called last by :meth:`update`
         self._field_conditions: list[FieldCondition] = []  # essential values that read fields
         self._used_properties: list[str] = []  # material properties the forms asked for
         self.entity_maps: list[Any] = []
@@ -1462,15 +1463,26 @@ class FenicsxContext:
     @property
     def time_dependent_conditions(self) -> bool:
         """Whether some essential condition depends on time (see :meth:`update`)."""
-        return bool(self._updates)
+        return bool(self._updates or self._followers)
+
+    def follow(self, follower: Callable[[], None]) -> None:
+        """Have ``follower`` called by :meth:`update`, after the conditions given by values.
+
+        For an essential condition whose value a formulation computes itself at each time,
+        such as the potential of a floating conductor (ADR 0049): it writes the values into
+        the function of its condition. Collective.
+        """
+        self._followers.append(follower)
 
     def update(self) -> None:
-        """Interpolate the time-dependent essential conditions again at the current time."""
+        """Compute the time-dependent essential conditions again at the current time."""
         for clock in self._clocks:
             clock.value = self.time.value
         for prescribed, compiled in self._updates:
             prescribed.interpolate(compiled)
             prescribed.x.scatter_forward()
+        for follower in self._followers:
+            follower()
 
     def refresh_conditions(self, *, start: bool = False) -> bool:
         """Evaluate the essential conditions that read other physics' fields, as these are now.

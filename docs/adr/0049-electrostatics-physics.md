@@ -416,3 +416,34 @@ only the model; the validation does not call it, since no rule of a physics is g
 
 **2026-12-27.** `omphys validate` now calls it, through the rules that are given the model
 (`PhysicsInterface.model_rules`, ADR 0026), and refuses at the value that reads the field.
+
+## Addendum (2026-12-27): floating conductors in transient steps
+
+Implemented in the ticket `ELECTROSTATICS_EXTRAS`; it lifts item 3 of the first addendum of
+2026-12-26 for the floating conductors.
+
+1. **Why it was refused.** The superposition runs while the forms are built, once per step, and
+   its potentials entered as constants. Nothing in the physics is against it: electrostatics has
+   no time derivative, so each instant is a stationary problem and the given `Q(t)` is the whole
+   balance of the conductor. There is no storage term, unlike in EQS.
+2. **What is done.** `C` is the same at every instant, and `Q₀(t)` follows by reciprocity from the
+   unit solutions, `Q₀,k = (A ψ_k)·g(t) − ψ_k·L(t)` (theory page): one load vector per instant
+   and no solve. The unit solves are done at the start and freed there; what is kept is vectors
+   of numbers, with no PETSc object to destroy at the end of the step. Solving `V₀` again
+   at each instant gives the same, but needs the factorised matrix during the step and a place to
+   free it on every process, which the context of a formulation does not have; a constraint in the
+   system (decision 4) needs a global unknown in the core.
+3. **In the core**, `FenicsxContext.follow` takes a function that `update` calls after the
+   time-dependent conditions, so that a formulation can compute the value of a condition itself. It
+   works in the three paths (alone, broken field, coupled group) without a change to them.
+4. **`charge` may vary in time**, as an expression or a table; before, only a constant. No change
+   to the schema version: every file that was valid is.
+5. **Refused, now by `omphys validate` too** (`linear_superposition`): a permittivity that reads the
+   potential, the time, a state variable of the physics or a global variable, and a space charge that
+   reads the potential, both refused before only by the run; a space charge that reads a state
+   variable of the physics in a transient step, which may be solved with the potential (ADR 0042);
+   a thin layer that varies in time in a transient step, as for the capacitance matrix.
+6. **A correction.** Periodic sides (ADR 0052) were accepted with a floating conductor or a terminal,
+   and the superposition left them out without a word: on a square with a permittivity that
+   varies in both directions, the uncharged conductor ended with 0.2 % of the charge of the
+   model. Now refused.

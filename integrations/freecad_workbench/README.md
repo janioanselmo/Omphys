@@ -199,7 +199,7 @@ Results panel and `SolverOmphys_Output` say so in a line under the flows.
 | Check | translates the analysis; warnings and errors in the task panel |
 | Prepare | writes `model.yaml`; exports the mesh object's shape as `shape.brep` (at its global placement) and writes `mesh.geo` (one physical group per region and boundary, FreeCAD's `SolidN`/`FaceN` numbers, the settings of the Gmsh mesh object: sizes, 2D/3D algorithms, optimisers); runs the engine's `gmsh mesh.geo -parse_and_exit` → `mesh.msh` (format 4.1, first order); runs `omphys validate model.yaml` |
 | Solve | runs `omphys run model.yaml -o results --progress jsonl` (an old `manifest.json` is removed first); the events become lines in the task panel and a bar in FreeCAD's status bar (`progress.py`). An engine that refuses `--progress` is run again without it |
-| Results | copies each `results/<stem>.pvd` with its `.pvtu`/`.vtu` files to `results/freecad/`, coordinates × 1000 (Omphys writes m, FreeCAD draws mm), and loads it into a `Fem::FemPostPipeline` named `<solver>_<stem>` (field shown: its own, `temperature`, `displacement`, `von_mises_stress`, `electric_potential`, `current_density`); writes the manifest summary (field ranges, heat flows, reactions, currents and their signs, natural frequencies, probes, warnings) into the text document `<solver>_Output`. A new run reuses both, unless FEM's *Keep results on rerun* is set |
+| Results | copies each `results/<stem>.pvd` with its `.pvtu`/`.vtu` files to `results/freecad/`, coordinates × 1000 (Omphys writes m, FreeCAD draws mm), and loads it into a `Fem::FemPostPipeline` named `<solver>_<stem>` (a transient one at its last instant, with the colour scale of that instant; field shown: its own, `temperature`, `displacement`, `von_mises_stress`, `electric_potential`, `current_density`); writes the manifest summary (field ranges, heat flows, reactions, currents and their signs, natural frequencies, probes, warnings) into the text document `<solver>_Output`. A new run reuses both, unless FEM's *Keep results on rerun* is set |
 
 Every external program goes through `process.run_process`: its output streams
 to the task panel line by line (`PYTHONUNBUFFERED=1`), *Abort* terminates it
@@ -252,7 +252,7 @@ integrations/freecad_workbench/
     ├── test_analytic_cases.py  # integration: one closed form per constraint, real runs
     ├── test_omphys_objects.py  # bioheat, pde, ExtraYaml, the engine's modules (ADR 0039)
     ├── freecad_smoke.py        # FreeCADCmd: heat, solid, hyperelastic, incompressible, mixed_elastic,
-    │                           #   saint_venant_kirchhoff, joule, thermal_stress, current, bioheat, pde
+    │                           #   saint_venant_kirchhoff, ramp, joule, thermal_stress, current, bioheat, pde
     └── freecad_gui_smoke.py    # FreeCAD's GUI: Run solver and the task panel (heat by default)
 ```
 

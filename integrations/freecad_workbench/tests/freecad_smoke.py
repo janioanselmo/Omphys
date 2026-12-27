@@ -36,6 +36,9 @@ then reads the result pipelines back:
   in one step: the lateral strain is -nu 0.05 and the von Mises stress E 0.05;
 - **saint_venant_kirchhoff**: the steel stretched by 1.3 in one step: the Green strains
   are E_x = (1.3^2 - 1) / 2 and -nu E_x, the axial second Piola-Kirchhoff stress E E_x;
+- **ramp**: the bar of **solid** in a Transient analysis, its force growing with an
+  amplitude to 40 kN in 2 s, and a pressure on y = 20 mm of 50 MPa times 0, 2 and 1 at 0, 1
+  and 2 s: the plane stress state of each instant, the last one shown first;
 - **joule**: 1 V across the bar (sigma = 1e6 S/m) and 300 K on the faces y = 0
   and y = 20 mm: q = sigma (V / L)^2 = 1e8 W/m^3, 400 K in the middle (P2);
 - **thermal_stress**: the rollers of **solid** plus one on x = 100 mm (the bar
@@ -61,7 +64,7 @@ scratch folder to keep your own FreeCAD settings untouched.
 
 Prints ``SMOKE OK`` and exits 0, or prints what failed and exits 1. Pass case
 names as arguments to run only some (``heat solid hyperelastic incompressible mixed_elastic
-saint_venant_kirchhoff joule thermal_stress current bioheat pde``).
+saint_venant_kirchhoff ramp joule thermal_stress current bioheat pde``).
 """
 
 from __future__ import annotations
@@ -159,6 +162,24 @@ def _build_solid(document: Any) -> tuple[Any, Any]:
     force.Force = "40000 N"
     analysis.addObject(force)
     return analysis, _finish(document, analysis, box)
+
+
+def _build_ramp(document: Any) -> tuple[Any, Any]:
+    analysis, solver = _build_solid(document)
+    force = next(o for o in analysis.Group if o.Name == "ConstraintForce")
+    box = force.References[0][0]
+    press = ObjectsFem.makeConstraintPressure(document, "Press")
+    press.References = [(box, "Face4")]
+    press.Pressure = "50 MPa"
+    analysis.addObject(press)
+    force.AmplitudeValues = ["0, 0", "2, 1"]
+    press.AmplitudeValues = ["0, 0", "1, 2", "2, 1"]
+    force.EnableAmplitude = press.EnableAmplitude = True
+    solver.AnalysisType = "Transient"
+    solver.EndTime = "2 s"
+    solver.TimeStep = "1 s"
+    document.recompute()
+    return analysis, solver
 
 
 def _build_joule(document: Any) -> tuple[Any, Any]:
@@ -373,15 +394,6 @@ def _range(pipeline: Any, field: str, component: int = -1) -> tuple[float, float
     return float(low), float(high)
 
 
-def _last_frame(pipeline: Any) -> None:
-    """Show the last instant of a transient result (a new pipeline shows the first)."""
-    frames = pipeline.getEnumerationsOfProperty("Frame") or []
-    print(f"{pipeline.Name}: frames {frames}")
-    if len(frames) > 1:
-        pipeline.Frame = frames[-1]
-        pipeline.Document.recompute()
-
-
 def _check_heat(analysis: Any) -> list[str]:
     pipelines = _pipelines(analysis)
     if len(pipelines) != 1 or not _note(analysis):
@@ -427,6 +439,29 @@ def _check_solid(analysis: Any) -> list[str]:
     return problems
 
 
+def _check_ramp(analysis: Any) -> list[str]:
+    pipeline = next((p for n, p in _pipelines(analysis).items() if n.endswith("main_solid")), None)
+    if pipeline is None:
+        return ["ramp: no displacement pipeline"]
+    frames = pipeline.getEnumerationsOfProperty("Frame")
+    print(f"ramp: shows {pipeline.Frame} of {frames}")
+    if len(frames) != 3 or pipeline.Frame != frames[-1]:
+        return [f"ramp: shows {pipeline.Frame} of {frames}, expected the last of three"]
+    problems = []
+    for index, pull, push in ((2, 100e6, 50e6), (1, 50e6, 100e6)):  # Pa, along x and -y
+        pipeline.Frame = index
+        pipeline.recompute()
+        x = (pull + 0.3 * push) / 200e9 * 0.1  # m, u_x at x = L
+        y = -(push + 0.3 * pull) / 200e9 * 0.02  # m, u_y at y = W
+        found_x = _range(pipeline, "displacement", 0)[1]
+        found_y = _range(pipeline, "displacement", 1)[0]
+        print(f"ramp: at {frames[index]} u_x {found_x:.6g} m (expected {x:.6g}); "
+              f"u_y {found_y:.6g} m (expected {y:.6g})")  # fmt: skip
+        if abs(found_x - x) > 1e-6 * x or abs(found_y - y) > -1e-6 * y:
+            problems.append(f"ramp: at {frames[index]} u {found_x}, {found_y} m, not {x}, {y}")
+    return problems
+
+
 def _check_stretched(name: str, analysis: Any, b: float, von_mises: float) -> list[str]:
     """Compare with the lateral stretch ``b`` and the von Mises stress of the closed form."""
     pipelines = _pipelines(analysis)
@@ -434,8 +469,6 @@ def _check_stretched(name: str, analysis: Any, b: float, von_mises: float) -> li
     stress = next((p for n, p in pipelines.items() if n.endswith("von_mises_stress")), None)
     if displacement is None or stress is None:
         return [f"{name}: expected displacement and stress pipelines, got {sorted(pipelines)}"]
-    for pipeline in (displacement, stress):
-        _last_frame(pipeline)
     lateral = (b - 1.0) * 0.02  # m, u_y at y = W
     uy_low, _ = _range(displacement, "displacement", 1)
     vm_low, vm_high = _range(stress, "von_mises_stress")
@@ -598,6 +631,7 @@ CASES: dict[str, tuple[Callable[[Any], tuple[Any, Any]], Callable[[Any], list[st
     "incompressible": (_build_incompressible, _check_incompressible),
     "mixed_elastic": (_build_mixed_elastic, _check_mixed_elastic),
     "saint_venant_kirchhoff": (_build_saint_venant_kirchhoff, _check_saint_venant_kirchhoff),
+    "ramp": (_build_ramp, _check_ramp),
     "joule": (_build_joule, _check_joule),
     "thermal_stress": (_build_thermal_stress, _check_thermal_stress),
     "current": (_build_current, _check_current),
