@@ -125,8 +125,23 @@ physics. PR #166 (field-split preconditioner) is changing the block machinery.
 - *Enclosed body at ν = 0.5.* The mean expansion must match the volume given, else an error; a
   mean thermal strain below 1e-9 is error of the temperature.
 - *Still refused:* a monolithic group with other physics that read each other (the block would
-  need the same scales by row), `incompressible_neo_hookean` in a coupled group (`F = F_e F_θ`
-  gives `J = J_θ (1 − p/K)`; a nonlinear member needs its own globalisation), and inertia.
+  need the same scales by row), `incompressible_neo_hookean` in a coupled group (next note), and
+  inertia.
+
+**2026-12-27.** Thermal expansion of `incompressible_neo_hookean`.
+
+- *Form.* `F = F_e F_θ` with the `F_θ = (1 + αΔT) I` of `neo_hookean`, the energy per unit of
+  reference volume `J_θ [ψ_iso(F_e) − p (J_e − 1) − p²/(2K)]` (Kadapa et al. 2021, eqs. 27–32,
+  their `p` of the opposite sign), so `J = J_θ (1 − p/K)`; `p` stays minus the mean Cauchy stress.
+- *Newton.* Full steps with the test by kind of row, then the pseudo-transient continuation the
+  backend already has. With a side fixed and αΔT from −0.2 to 0.6 in one step: 5 to 8
+  iterations; at 0.8 and −0.4 it stops with an error, and a transient ramp in 25 steps reaches 0.8
+  and −0.6, 4 to 5 iterations a step. So no other globalisation. The round-off of a row counts
+  the coordinates `F = I + ∇u` adds to the displacement: with no load yet, no residual is small
+  against its own terms.
+- *Enclosed body in a loop.* What does not fit is spread in every sweep and refused only with the
+  final fields: before, the first sweep could refuse a body whose converged temperature fits.
+- *Still refused:* the monolithic group and inertia.
 
 ## References
 
@@ -144,5 +159,8 @@ physics. PR #166 (field-split preconditioner) is changing the block machinery.
 - D. Boffi, F. Brezzi, M. Fortin, *Mixed Finite Element Methods and Applications*,
   Springer, 2013, ch. 8 (Taylor–Hood, nearly incompressible elasticity).
   <https://doi.org/10.1007/978-3-642-36519-5>
+- C. Kadapa, Z. Li, M. Hossain, J. Wang, "On the advantages of mixed formulation and
+  higher-order elements for computational morphoelasticity", *J. Mech. Phys. Solids*
+  148:104289, 2021. <https://doi.org/10.1016/j.jmps.2020.104289>
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

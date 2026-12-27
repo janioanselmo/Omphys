@@ -168,10 +168,15 @@ class NonlinearTerms:
     guess : float
         Uniform starting value of the field, in SI units, for Newton's method
         when neither a previous step nor an initial condition gives one.
+    size : float
+        Size, in the unit of the field, of what the terms add the field to (the coordinates,
+        for the displacement in a deformation gradient): their round-off is that of a field of
+        this size, however small the field itself.
     """
 
     form: Any
     guess: float
+    size: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)

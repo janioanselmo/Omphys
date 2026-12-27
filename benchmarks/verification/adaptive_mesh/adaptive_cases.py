@@ -260,15 +260,19 @@ def to_ufl(expression: str, x: Any) -> Any:
     """Read an expression of a model file, with lengths in m, at the coordinates ``x``."""
     import ufl
 
-    text = expression.replace("^", "**").replace("[m]", "").replace("if(", "choose(")
+    text = expression.replace("^", "**").replace("if(", "choose(")
+    text = text.replace("[m]", "").replace("[m**2]", "")
     names = {
         "x": x[0],
         "r": x[0],
         "y": x[1],
+        "z": x[len(x) - 1],
         "pi": math.pi,
         "sqrt": ufl.sqrt,
         "sin": ufl.sin,
         "cos": ufl.cos,
+        "tan": ufl.tan,
+        "log": ufl.ln,
         "exp": ufl.exp,
         "atan2": ufl.atan2,
         "choose": ufl.conditional,

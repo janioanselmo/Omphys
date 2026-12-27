@@ -760,6 +760,10 @@ mesh:
   With elements of the same degree that is the smaller part. With richer elements than those of
   the field it reads (a P2 temperature heated by a P1 potential) it may be most of the error,
   and the run has a note: give both the same `degree`.
+- With physics coupled both ways, the estimate does not see how much the coupling amplifies the
+  errors. Far from an instability that is little. Close to a thermal runaway (a conductivity
+  that grows with the temperature, at a fixed voltage) a coarse mesh may report 30 % when the
+  temperature is wrong by more than its own rise: refine more and compare the temperatures.
 - A solid whose load is only round-off (thermal expansion at the reference temperature
   everywhere) has no error to compare with, and the run goes on to a limit.
 - With a physics on part of the regions, only cells with the physics are marked, but
@@ -1989,10 +1993,8 @@ with a note; displacements that change its volume are refused (see the
 [theory page](../theory/solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
 Eigenvalue steps take it too
 (ADR 0051): the pressure has no inertia, and the mode files hold the displacement only.
-With `linear_elastic` it takes `thermal_expansion`, also at `poissons_ratio: 0.5`, and is
-solved with other physics in segregated groups. It is refused, for now, with
-`dynamics: dynamic`, in a monolithic group with physics that read each other, in a coupled
-group with `incompressible_neo_hookean`, with periodic constraints and with contact interfaces.
+It takes `thermal_expansion`, also at `poissons_ratio: 0.5`, and is solved with other physics in segregated groups. It is refused, for now, with
+`dynamics: dynamic`, in a monolithic group with physics that read each other, with periodic constraints and with contact interfaces.
 
 ## Physics parameters
 
@@ -3338,8 +3340,7 @@ more than one step solves it.
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not solved in a monolithic group with physics that read
-  each other, periodic or co-simulated; with `incompressible_neo_hookean` it is not coupled to
-  other physics, and a `buckling` step takes no `normalization: stiffness`.
+  each other, periodic or co-simulated; with `incompressible_neo_hookean` a `buckling` step takes no `normalization: stiffness`.
 - A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
   `pde` whose equation or conditions read its field).
 - An `eigenfrequency` or `buckling` step of a `pde` takes no `convection` that

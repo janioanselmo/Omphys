@@ -208,6 +208,12 @@ def solve_adaptively(
             f"{rounds[-1]['estimated_relative_energy_error']:.3g}"
             f"{_worst(rounds[-1])}, and the target is {settings.target_energy_error:g}"
         )
+        if rounds[-1]["estimated_relative_energy_error"] == float("inf"):
+            warning += (
+                ". The solution has no positive energy to compare with: it is uniform on this "
+                "mesh, or its source grows with it, as near a thermal runaway, where the "
+                "estimate may be far below the error"
+            )
         info["adaptive"]["warning"] = warning
         events.emit("warning", message=warning)
     if several := _reads_coarser(model):

@@ -392,7 +392,7 @@ transient ones without inertia), each side with its own thermal strain; see
 thermal strain is then multiplied by the stiffness of the same temperature. See
 [a stiffness that follows the temperature](solid-mechanics.md#a-stiffness-that-follows-the-temperature).
 
-**Incompressible solids.** A linear solid with `formulation: mixed` takes the thermal strain in
+**Incompressible solids.** A solid with `formulation: mixed` takes the thermal strain in
 the equation of its pressure, up to $\nu = 0.5$
 ([theory](solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
 Measured (`test_thermal_expansion_mixed.py`; same with `mpirun -n 2`), P2-P1:
@@ -402,6 +402,9 @@ Measured (`test_thermal_expansion_mixed.py`; same with `mpirun -n 2`), P2-P1:
 | Thick cylinder above, cells of 10 and 5 mm, ν = 0.3, 0.499, 0.5 | L2 errors at ν = 0.5: **u** 1.3e-5 and 1.9e-6, p 6.7e-4 and 1.8e-4 (0.3: 1.5e-6 and 1.7e-4); axial force 1.2e-8; von Mises at the bore 6e-4 |
 | MMS, plane strain (ν = 0.499, 0.5) and 3D (0.5), T from its source | L2 rates: **u** 3.01, p 2.09 in 2D; **u** 2.80, p 2.06 between the finer 3D meshes (1/6, 1/12) |
 | Free expansion, ν = 0.5: 3D, axisymmetric; plane strain (1.5 αΔT **x**, σ_zz = −EαΔT) | displacement to 1e-9, stresses below 1e-9 EαΔT |
+| `incompressible_neo_hookean`, stretch 1.1, ν = 0.5: free (3D, axisymmetric, plane strain); bar held at both ends (3D; also ν = 0.3, 0.499); two materials in a row | displacement to 1e-9, stresses and reaction to 1e-8 of the closed forms |
+| The same, MMS: plane strain (ν = 0.49, 0.5) and 3D (0.5), 2.5 % displacements | L2 rates: **u** 3.34 and 3.36, p 2.05 in 2D; **u** 3.15, p 1.97 between the finer 3D meshes (1/6, 1/12) |
+| The same, ν = 0.3, bar held in x, αΔT = 1e-3 and 1e-4: against the linear mixed form and `neo_hookean` in displacement | 2.2e-3 and 2.2e-4; 6.6e-4 and 6.6e-5 (first order in the strain: another law) |
 
 **With inertia.** A solid with `dynamics: dynamic` is a generalized-α member of
 the coupled loop (ADR 0028): its rows are M a_{n+1−α_m} + C v_{n+1−α_f} +

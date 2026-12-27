@@ -3,11 +3,12 @@
 Does `mesh.adaptive` (ADR 0062) recover the best rate at a singularity, and how close is
 its estimated error to the true one?
 
-`adaptive_cases.py` has the scalar models and their exact solutions, some with the physics on
-part of the regions, `elastic_cases.py` those of linear elasticity, `chain_cases.py` several physics (Joule heating
-and thermal expansion, one way and both ways) and `curved_cases.py` heat
-conduction between circles, cylinders and spheres, where the new nodes follow the walls; the
-integration tests use short versions of them. `run_study.py` runs the whole study, by hand:
+`adaptive_cases.py` has the scalar models and their exact solutions, some with the physics
+on part of the regions, `elastic_cases.py` those of linear elasticity, `chain_cases.py`
+several physics (Joule heating and thermal expansion, one way and both ways, in 2D, 3D and
+axisymmetric, and close to a thermal runaway) and `curved_cases.py` heat conduction between
+circles, cylinders and spheres, where the new nodes follow the walls; the integration tests
+use short versions of them. `run_study.py` runs the whole study, by hand:
 
 ```bash
 python benchmarks/verification/adaptive_mesh/run_study.py            # every case

@@ -597,7 +597,7 @@ $\mathbf{F}_{e2} = \mathbf{F}_2 / (1 + \alpha \Delta T)$ and the written
 von Mises stress and the reactions include the thermal stretch; Newton's Jacobian
 is again UFL's derivative (in a monolithic coupling, also with respect to the
 temperature). One `thermal_expansion` coupling per hyperelastic solid; the mixed
-form takes it with `linear_elastic` only (next section).
+form `incompressible_neo_hookean` takes the same split (next section).
 
 ## Nearly incompressible and incompressible solids (mixed form)
 
@@ -654,9 +654,9 @@ $\nu = 0.5$), for all test functions $(\mathbf{v}, q)$:
   the linear form above. Newton's method uses the exact Jacobian of both
   equations; loads and load increments as for the other hyperelastic models.
 
-**Thermal expansion** (coupling [`thermal_expansion`](multiphysics.md), `linear_elastic`). The
-elastic strain is $\boldsymbol{\varepsilon} - \alpha \Delta T \, \mathbf{I}$, whose deviator is
-that of $\boldsymbol{\varepsilon}$, so the temperature enters the second equation alone:
+**Thermal expansion** (coupling [`thermal_expansion`](multiphysics.md)). With
+`linear_elastic`, the elastic strain is $\boldsymbol{\varepsilon} - \alpha \Delta T \,
+\mathbf{I}$, whose deviator is that of $\boldsymbol{\varepsilon}$, so the temperature enters the second equation alone:
 
 $$
 -\int_\Omega q \left(\operatorname{tr} \boldsymbol{\varepsilon}(\mathbf{u}) +
@@ -664,7 +664,24 @@ $$
 $$
 
 and at $\nu = 0.5$ the volume follows the temperature, $\nabla \cdot \mathbf{u} = 3 \alpha
-\Delta T$, whatever the stress. The temperature may come from an earlier step, the same step or a
+\Delta T$, whatever the stress.
+
+`incompressible_neo_hookean` takes the split of the other hyperelastic models (above),
+$\mathbf{F} = \mathbf{F}_e \mathbf{F}_\theta$ with $\mathbf{F}_\theta = (1 + \alpha \Delta T)
+\mathbf{I}$ and $J_\theta = (1 + \alpha \Delta T)^3$. Its energy per unit of reference volume is
+$J_\theta \, [\tfrac{\mu}{2} (\bar I_1(\mathbf{F}_e) - 3) - p (J_e - 1) - p^2 / (2 K)]$ (Kadapa
+et al. 2021, for growth and with $p$ of the opposite sign), hence
+
+$$
+\mathbf{P} = J_\theta \, \mathbf{P}_{iso}(\mathbf{F}_e) \, \mathbf{F}_\theta^{-T}
+- p J \mathbf{F}^{-T}, \qquad
+-\int_{\Omega_0} q \left(J - J_\theta \left(1 - \frac{p}{K}\right)\right) dX = 0 .
+$$
+
+At $\nu = 0.5$, $J = J_\theta$. The strain measure is that of `neo_hookean`; the two laws are
+not the same, so below $\nu = 0.5$ their stresses agree to first order in the strain only.
+
+The temperature may come from an earlier step, the same step or a
 segregated group in which it depends on the displacement.
 
 The pressure is **positive in compression** (minus the mean normal stress) and is
@@ -698,7 +715,9 @@ depend on it.
   uniformly over the body.
 - With thermal expansion the volume given must be that of the heated material,
   $\int_\Gamma \mathbf{u} \cdot \mathbf{n} \, ds = \int_\Omega 3 \alpha \Delta T \, dx$: a body
-  held all around cannot be heated, and the run says by how much the volumes differ.
+  held all around cannot be heated, and the run says by how much the volumes differ. For
+  `incompressible_neo_hookean` the condition is $\int_\Omega (J - J_\theta) \, dX = 0$. In a
+  segregated loop the final temperature decides: the first sweeps may not fit.
 
 - **Choosing.** Use `mixed` from $\nu \approx 0.45$ up, and always at
   $\nu = 0.5$; the pressure adds about 12 % to the unknowns of P2 displacement in
@@ -723,11 +742,12 @@ depend on it.
   with the interior still at the previous state; a P2 cell next to a boundary moved
   by more than about a third of its size starts inverted ($J < 0$, where
   $J^{-2/3}$ is undefined). Apply large displacements in increments (a transient
-  step with a load growing with `t`).
+  step with a load growing with `t`). The same goes for a temperature: with a side fixed,
+  $\alpha \Delta T$ from $-0.2$ to $0.6$ was solved in one step, $0.8$ and $-0.6$ in a ramp.
 - **Not available yet** (refused with a message): `formulation: mixed` with
   `saint_venant_kirchhoff` or `neo_hookean`, with degree 1 (P1-P1 is not stable),
   with inertia (`dynamics: dynamic`), in a monolithic group with physics that read each
-  other, with `incompressible_neo_hookean` in a coupled group (`thermal_expansion`), periodic constraints and contact interfaces; plane stress (no locking there:
+  other, periodic constraints and contact interfaces; plane stress (no locking there:
   $\sigma_{zz} = 0$ frees the thickness).
 
 ## Verification
@@ -1052,5 +1072,8 @@ compressed by 10 %, incompressible neo-Hookean, axisymmetric; see its README).
   Appl. Mech. Eng.* 51:177–208, 1985. <https://doi.org/10.1016/0045-7825(85)90033-7>
 - D. Boffi, F. Brezzi, M. Fortin, *Mixed Finite Element Methods and Applications*,
   Springer, 2013, chapter 8. <https://doi.org/10.1007/978-3-642-36519-5>
+- C. Kadapa, Z. Li, M. Hossain, J. Wang, "On the advantages of mixed formulation and
+  higher-order elements for computational morphoelasticity", *J. Mech. Phys. Solids*
+  148:104289, 2021. <https://doi.org/10.1016/j.jmps.2020.104289>
 - A. N. Gent, P. B. Lindley, "The compression of bonded rubber blocks", *Proc. Inst.
   Mech. Eng.* 173(1):111–122, 1959.
