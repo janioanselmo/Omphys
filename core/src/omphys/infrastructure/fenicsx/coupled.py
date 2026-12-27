@@ -200,7 +200,11 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     stand_in,
 )
 from omphys.infrastructure.fenicsx.supports import supports_of_one
-from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
+from omphys.infrastructure.fenicsx.table_range import (
+    CouplingTableMonitor,
+    TableDeparture,
+    TableRangeMonitor,
+)
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
 from omphys.infrastructure.fenicsx.user_state import (
     SHARED_KEY,
@@ -294,6 +298,8 @@ class ClusterResult:
     """What the members' formulations left in :attr:`FenicsxContext.matrices`, by label."""
     constraints: list[dict[str, Any]] = field(default_factory=list)
     """Manifest entry of each member with periodic conditions (ADR 0052)."""
+    departures: list[tuple[FieldSummary, TableDeparture]] = field(default_factory=list)
+    """The tables of the couplings that a field left (ADR 0064), with that field."""
 
 
 class _Member:
@@ -1434,6 +1440,7 @@ def solve_cluster(
         label: TableRangeMonitor(m.context, m.field_name, m.variable.si_unit)
         for label, m in members.items()
     }
+    coupling_tables = CouplingTableMonitor(model, couplings)
     instants: dict[str, float | None] = dict.fromkeys(labels)
     stepping: StepStatistics | None = None  # adaptive time steps (ADR 0023)
     history: list[float] = []  # accepted adaptive steps, in s
@@ -1590,6 +1597,7 @@ def solve_cluster(
 
         def observe() -> None:
             measure(float(clock.value))
+            coupling_tables.observe()
             for label, member in members.items():
                 monitors[label].observe(member.u)
                 if label in tracked:
@@ -1882,6 +1890,7 @@ def solve_cluster(
         list(dict.fromkeys(notes)),
         matrices,
         constraints,
+        coupling_tables.departures(),
     )
 
 

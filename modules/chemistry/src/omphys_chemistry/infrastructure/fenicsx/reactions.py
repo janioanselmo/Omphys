@@ -18,7 +18,9 @@ After the solve the coupling reports, per region and in total, :math:`\int r_j \
 reaction (``reaction_rate_1``, ..., in the order of the file, with its equation) and the heat
 released, :math:`-\int \sum_j \Delta h_j r_j \, dx` (``reaction_heat``). If the file has tables of
 rate constants and the temperature is not a constant, it also reports the volume where the
-temperature is outside them (``outside_rate_tables``), where the end values are held.
+temperature is outside them (``outside_rate_tables``), where the end values are held. That is at
+the output instants; a temperature that some physics solves is also followed at every time step
+(:meth:`ReactionsFenicsx.tables`), and the run warns if it left them.
 
 ufl is imported inside the functions.
 """
@@ -34,6 +36,7 @@ from omphys.domain.expressions import Expression
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.coupling import (
     CoupledGroup,
+    CouplingTable,
     CouplingTerm,
     RegionIntegrand,
     RolePart,
@@ -163,6 +166,17 @@ class ReactionsFenicsx:
                     CouplingTerm(slot.name, -source * part.test * part.context.dx(regions))
                 )
         return found
+
+    def tables(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTable]:
+        """Return the temperatures that every table of rate constants covers, as one table.
+
+        Nothing without tables, or if no physics solves the temperature.
+        """
+        span = table_range(reactions_of(setup).mechanism)
+        role = next((name for name in ("heat", T) if name in group.roles), None)
+        if span is None or role is None:
+            return []
+        return [CouplingTable("rate_constants", role, span)]
 
     def region_quantities(
         self, group: CoupledGroup, setup: CouplingSetup
