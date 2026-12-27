@@ -97,7 +97,7 @@
 
 | id | origem | item | estado | custo | prova |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `CI_INTEGRATION_SPLIT` | Sessão, 25/12/2026 (relatório do #438 e do #440) | A parte `rest` da integração no CI levou 37 min no #438 e 40 min no #440, com limite de 45. **Feito (25/12/2026):** #446, parte nova `flow, pde, species` (CI e imagem): `rest` em 16 min e a mais lenta em 19; Cantera 3.2.0 na parte `rest`, e o teste do hidrogênio rodou em série e com MPI, sem teste da química pulado. **Falta:** dividir a parte `rest` no `ci.yml`; depois, pôr o Cantera no job, para o teste do hidrogênio do `omphys-chemistry` rodar em algum job (Jânio, 25/12/2026: *"aceito as escolhas da química"*). | `FECHADO` | pequeno | #446 |
+| `CI_INTEGRATION_SPLIT` | Sessão, 25/12/2026 (relatório do #438 e do #440) | A parte `rest` da integração no CI levou 37 min no #438 e 40 min no #440, com limite de 45. **Feito (25/12/2026):** #446, parte nova `flow, pde, species` (CI e imagem): `rest` em 16 min e a mais lenta em 19; Cantera 3.2.0 na parte `rest`, e o teste do hidrogênio rodou em série e com MPI, sem teste da química pulado. **Falta:** dividir a parte `rest` no `ci.yml`; depois, pôr o Cantera no job, para o teste do hidrogênio do `omphys-chemistry` rodar em algum job (Jânio, 25/12/2026: *"aceito as escolhas da química"*). | `FECHADO` | pequeno | #446; em 27/12/2026 a parte `flow, pde, species` (21 a 34 min) dividida em `flow` (8,6) e `pde, species` (20,9), mesmos 2813 testes (#574); `solid, bio` é a próxima candidata, olhar os tempos depois de umas cinco rodadas |
 
 ### Fechados em 24/12/2026
 
