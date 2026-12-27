@@ -161,6 +161,7 @@ def test_the_windows_installer_is_the_gui_for_one_user(tmp_path: Path) -> None:
     assert placed["Menu/omphys.ico"].read_bytes() == icon
     assert (output / data["icon_image"]).read_bytes() == icon
     assert item["platforms"]["win"]["app_user_model_id"] == "Omphys.GUI.1.2.3"
+    assert item["platforms"]["win"]["desktop"] is True
     assert item["command"][-2:] == ["-m", "omphys_gui"]
     for name in (data["post_install"], data["license_file"]):  # Windows line ends
         text = (output / name).read_bytes()

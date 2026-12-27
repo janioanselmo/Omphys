@@ -167,6 +167,11 @@ jobs:
             uninstaller = "$env:PREFIX_DIR\Uninstall-Omphys-GUI.exe"
             shortcut = $ico
           }
+          $desktop = "$([Environment]::GetFolderPath('Desktop'))\Omphys $env:VERSION.lnk"
+          if (-not (Test-Path $desktop)) { throw "no $desktop" }
+          $shell = New-Object -ComObject WScript.Shell
+          $same = 'TargetPath', 'Arguments', 'IconLocation'
+          if (Compare-Object $shell.CreateShortcut($link) $shell.CreateShortcut($desktop) -Property $same) { throw 'the shortcuts differ' }
           foreach ($name in $files.Keys) {
             $picture = [Drawing.Icon]::ExtractAssociatedIcon($files[$name]).ToBitmap()
             $picture.Save("$pictures\$name.png")
@@ -220,6 +225,7 @@ jobs:
             throw 'the folder is still there'
           }
           if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omphys") { throw 'the shortcut is still there' }
+          if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Omphys*.lnk") { throw 'the desktop shortcut is still there' }
           if (Get-ItemProperty "$key\*" | Where-Object DisplayName -Like 'Omphys*') { throw 'still in the list of programs' }
           $engine = Get-Content -Raw "$env:APPDATA\Omphys\engine.json"
           if ($engine -ne $env:ENGINE_FILE_TEXT) { throw 'the engine file changed' }
@@ -244,7 +250,8 @@ jobs:
           $data = "C:\Users\$name\AppData"
           $folder = "$data\Local\Programs\omphys-gui-$env:VERSION"
           foreach ($file in "$folder\Lib\site-packages\omphys_gui\__init__.py", "$folder\Uninstall-Omphys-GUI.exe",
-                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk") {
+                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk",
+                            "C:\Users\$name\Desktop\Omphys $env:VERSION.lnk") {
             if (-not (Test-Path $file)) { throw "no $file" }
             $file
           }
