@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The Windows installer of the interface also puts a shortcut on the desktop; the uninstaller removes it (#576).
+- `mesh.adaptive` in a transient step (ADR 0071) takes `bioheat`, `species_transport`, `pde` (first order in time or quasi-static), `electric_currents`, `electrostatics` and the quasi-static linear solids, alone or together, also through `joule_heating` and `thermal_expansion`, one way and both ways. Each physics has its own error and has to reach the target. `formulation: electroquasistatic` and `perfusion_damage` are refused there (#577).
+- Omphys has its own icon, an O crossed by a wave: on the windows of the GUI and in the taskbar of Windows (which showed Python's icon), on the Start menu shortcut, the installer and the uninstaller, in the documentation, and on the solver of the FreeCAD add-on (#573).
+- For module authors: forms with a real and an imaginary part (`ComplexPair`, `complex_blocks`) solved as two real fields, and `FieldForms(symmetric=True)`, which factorises a symmetric block matrix as LDL^T without its stored zeros (898 to 376 MB of factors in an H(curl) case with 41 060 complex unknowns). For the high-frequency module of ADR 0072 (#575).
+- Fields in H(curl) and H(div) (Nédélec and Raviart-Thomas elements) are written to XDMF, VTX and VTK through a discontinuous Lagrange copy of their degree, exact on straight cells; on curved ones a note says that it is interpolated. No physics uses them yet: they are for the high-frequency module of ADR 0072 (#572).
+- A flow with periodic sides is solved in a segregated coupled group with the heat or the species it carries, stationary or transient (buoyancy or one way). A `monolithic` group with periodic constraints is still refused (ADR 0052, #569).
+- `mesh.optimize: true` improves the worst tetrahedra of a 3D mesh once it is made, with the Netgen optimiser that comes in Gmsh. The surface mesh does not change, so boundaries, interfaces and periodic sides stay as they were. Off by default: meshing takes 3 to 6 times the CPU, and the number of cells may change. 1D and 2D models and ready-made meshes are refused. The `poor mesh` warning names the key where it would act (#570).
+- GUI: what an interface of a co-simulation reads and writes, and the details of an implicit `exchange`, have fields of their own, with buttons to add and remove data; no YAML is needed (#565).
 - Energy balance: `prescribed_work_J` (`prescribed_work` in a `pde`), the work of the prescribed values that move, and `work_of`, what the work counts, in `engine.dynamics` of the manifest (#560).
 - Adaptive mesh in a transient step (ADR 0071, proposed): `mesh.adaptive` takes a model with one transient step of `heat_transfer`. One mesh serves the whole step, refined where the error of the mesh, summed over the time, is. The error of the time steps is not estimated, and `omphys validate`, the run and `manifest.json` say so. It pays for layers, corners and sources that stay in place; a source that moves gains little or nothing. Example: `examples/thermal/oscillating_wall` (#564).
 - A hyperelastic solid with inertia (with `thermal_expansion`) and a `pde` with `mass` and terms nonlinear in its own field are solved in a coupled group, `segregated` or `monolithic` (ADR 0028). The manifest says `nonlinear` and `energy_conserving` for coupled members too (#556).
@@ -24,14 +32,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `bodies` and `options: {maxwell_force: conductors}` of `electrostatics` with `mesh.adaptive`: the run stopped with an error after the first refinement (1.1.0 to 1.3.0) (#566).
+- Floating conductor in a co-simulated transient step: the note of its potential at the first instant was the one for external data equal to zero. The solution was right (1.3.0) (#566).
+- GUI: clearing the last optional key of a block no longer drops the blank lines and comments after the block (#565).
 - Co-simulation with inertia and adaptive steps: a rejected step left its work, dissipation and internal work in the energies of the manifest. The fields were right (#560).
-- A step repeated for an implicit state variable of a quasi-static physics did not put back the velocity, acceleration and work of the fields with inertia in the same group; the coupling could fail to converge (#560).
 - `manifest.json`, `sweep.json` and `uq.json` are standard JSON: a number that is not finite (the relative error of an adaptive mesh whose solution has no energy) is `null`, no longer `Infinity` or `NaN`. A sweep's table leaves such a result out, and the GUI, the report and the FreeCAD summary read it (#558).
 - The reaction forces of a solid with inertia solved alone left out the inertia and the damping (up to 0.4 % of the peak in a shaken bar) (#556).
 - Adaptive steps with `spectral_radius: 1` and a prescribed value that moves in time no longer shrink without end (#556).
 - `joule_heating` into `bioheat` no longer stops after solving when a heated material has no constant `density`: the output `specific_absorption_rate` is left out, with a note that names the regions (#553).
 - Notes that a physics leaves while computing its derived fields reach the manifest (#553).
 - An incompressible body held all around, in a segregated loop, is refused only if its thermal expansion does not fit at the final temperature, not at the first sweep; affects 1.3.0 (#555).
+
+## [1.3.1] - 2026-12-27
+
+### Fixed
+
+- In a coupled group with inertia (`dynamics: dynamic`, or a `pde` with `mass`), a step solved more than once for a state variable with `coupling: implicit` on a physics without a time derivative started again from the velocity, acceleration, work and dissipation of the previous solve, not from those of the start of the step. The motion was wrong, without a warning: up to 3.3 times the displacement and 4.8 times the kinetic energy in the measured case. Affects 1.0.1 to 1.3.0; `coupling: explicit` was right (#560).
 
 ## [1.3.0] - 2026-12-27
 
@@ -1716,7 +1732,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...v1.1.0

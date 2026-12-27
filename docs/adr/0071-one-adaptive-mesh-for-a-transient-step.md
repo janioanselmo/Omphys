@@ -1,6 +1,6 @@
 # ADR 0071: One adaptive mesh for a transient step
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-27)
 - **Date:** 2026-12-27
 
 ## Context
