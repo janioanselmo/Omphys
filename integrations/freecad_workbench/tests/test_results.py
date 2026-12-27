@@ -299,6 +299,11 @@ def test_vector_probes_are_listed_by_component() -> None:
     assert "[" not in text
 
 
+def test_a_number_the_run_could_not_give_is_said() -> None:
+    field = {"physics": "heat", "name": "temperature", "unit": "K", "min": 300.0, "max": None}
+    assert "heat.temperature: 300 to n/a K" in manifest_summary({"fields": [field]})
+
+
 def test_an_empty_manifest_still_gives_a_summary() -> None:
     text = manifest_summary({})
     assert text.startswith("Omphys ?: model ?")

@@ -443,6 +443,9 @@ def test_modal_mass_has_its_own_table_with_the_cumulative_share() -> None:
     )
     assert masses.rows == (("1", "-3", "9", "36.00"), ("2", "2", "4", "52.00"))
     assert "total mass 25 kg, free to move: y 24.5 kg" in masses.title
+    unknown = {**mode(1, -3.0), "effective_mass_y": None}  # null in the file: not finite
+    masses = _results_section({"modes": [unknown, mode(2, 2.0)]}).tables[1]
+    assert masses.rows == (("1", "-3", "-", "-"), ("2", "2", "4", "16.00"))
     decay = {"study": "s", "step": 1, "physics": "heat", "mode": 1, "decay_rate": 0.5}
     assert len(_results_section({"modes": [decay]}).tables) == 1
 

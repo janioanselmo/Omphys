@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from omphys.infrastructure.io.plain_json import json_text
+
 
 def _rank() -> int:
     try:
@@ -28,6 +30,8 @@ def _barrier() -> None:
 class JsonManifestWriter:
     """Write the run manifest as indented JSON (only on MPI rank 0).
 
+    A number that is not finite is written as ``null``: JSON has no other way to say it.
+
     Every process waits until the file is written, so it exists for all of
     them when ``write`` returns.
     """
@@ -36,7 +40,7 @@ class JsonManifestWriter:
         """Write ``manifest`` to ``path``, creating the folder if needed."""
         if _rank() == 0:
             path.parent.mkdir(parents=True, exist_ok=True)
-            text = json.dumps(manifest, indent=2, default=str) + "\n"
+            text = json_text(manifest, indent=2) + "\n"
             path.write_text(text, encoding="utf-8")
         _barrier()
 

@@ -84,7 +84,8 @@ Without `adaptive` nothing changes. The run stops at the first of: the target re
 the next mesh above `max_cells`, or `max_rounds` refinements. When a limit stops it, the
 run is still valid, with a warning that gives the error reached and the target.
 `manifest.json` has the cells, unknowns and estimated error of each round
-(`engine.adaptive`), and its `mesh` is the last one. The files are those of the last round.
+(`engine.adaptive`; a relative error that is not finite is `null`), and its `mesh` is the
+last one. The files are those of the last round.
 
 ### Refused
 

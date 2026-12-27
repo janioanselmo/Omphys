@@ -497,7 +497,7 @@ def _indices(name: str, item: Mapping[str, Any]) -> ResultIndices:
                 str(i["index"]),
                 str(i["parameter"]),
                 str(i.get("with") or ""),
-                float(i["value"]),
+                math.nan if i["value"] is None else float(i["value"]),
                 None if i.get("half_width") is None else float(i["half_width"]),
             )
             for i in item.get("indices") or ()
