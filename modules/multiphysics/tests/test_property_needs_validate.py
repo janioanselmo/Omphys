@@ -268,6 +268,28 @@ def test_adaptive_mesh_with_a_nearly_incompressible_solid() -> None:
     )
 
 
+def test_adaptive_mesh_with_several_physics() -> None:
+    mesh = {"max_size": "0.5 m", "adaptive": {"target_energy_error": 0.1}}
+    chain = {"electric": physics("electric_currents"), "heat": HEAT, "solid": SOLID}
+    bound = {"electric": "electric", "heat": "heat"}
+    joule = {"joule": {"type": "joule_heating", "physics": bound}}
+    couplings = {"couplings": {**joule, **EXPANSION["couplings"]}}
+    assert not problems(chain, mesh=mesh, **couplings)
+    flow = {**chain, "flow": physics("laminar_flow")}
+    found = problems(flow, mesh=mesh, **couplings)
+    refused(found, "mesh.adaptive", "does not support the physics type laminar_flow")
+
+    field = "materials.m.properties.poissons_ratio"
+    softer = {"poissons_ratio": table("0.3", "0.4")}
+    assert not problems(chain, mesh=mesh, material=softer, **couplings)
+    near = {"poissons_ratio": table("0.3", "0.48")}
+    refused(problems(chain, mesh=mesh, material=near, **couplings), field, "at most 0.45")
+    follows = {"poissons_ratio": of("0.3*temperature/300[K]")}
+    found = problems(chain, mesh=mesh, material=follows, **couplings)
+    refused(found, field, "cannot be checked of an expression of temperature")
+    assert not problems(chain, material=follows, **couplings)
+
+
 def test_inertia_with_states_events_and_hyperelasticity_in_a_group() -> None:
     step = "studies.main.steps[0].physics"
     moving = {**SOLID, "dynamics": "dynamic"}

@@ -691,9 +691,16 @@ def poisson_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> It
     adaptive = mixable and model.mesh.adaptive is not None
     for region, material, given in models_of(model, setup, "poissons_ratio"):
         largest = _largest(given)
-        if largest is None:
-            continue
         path = model.property_path(region, "poissons_ratio")
+        if largest is None:
+            reads = ", ".join(sorted(names_read(given))) if given is not None else ""
+            if adaptive and reads:
+                msg = (
+                    f"mesh.adaptive takes a poissons_ratio of at most {ADAPTIVE_POISSON:g}, which "
+                    f"cannot be checked of an expression of {reads}; use a table (ADR 0062)"
+                )
+                yield Finding(f"material {material.id}: {msg}", path)
+            continue
         if largest >= 0.5 and not setup.mixed:
             advice = (
                 "needs the mixed formulation: options: {formulation: mixed} and "

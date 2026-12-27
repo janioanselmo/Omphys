@@ -12,6 +12,7 @@
 - ``cut``: the same with ``r^(2/3) cos(2 phi/3)``, whose flux into the notch is zero;
   no condition, and no name, there.
 - ``filled-edge``: ``filled``, extruded.
+- ``filled-decay``: ``decay`` in the regions of ``filled``.
 
 Used by ``run_study.py`` and by the integration tests of the core.
 """
@@ -59,6 +60,7 @@ EXACT = {
     "quadrants": _quadrants(),
     "smooth": "sin(pi*x/1[m])*exp(y/1[m])",
     "decay": "exp(2.5*y/1[m])",
+    "filled-decay": "exp(2.5*y/1[m])",
 }
 """The exact field, as the model file has it, times one unit of the field."""
 
@@ -184,7 +186,7 @@ FILLED_SOLID = (
     .replace("-1 m, 1 m]}", "-1 m, 0 m]}")
     .replace("c.ymin]", "c.ymin, a.zmin, a.zmax, b.zmin, b.zmax, c.zmin, c.zmax]")
 )
-PARTS = {"cut": CUT, "filled": FILLED, "filled-edge": FILLED_SOLID}
+PARTS = {"cut": CUT, "filled": FILLED, "filled-decay": FILLED, "filled-edge": FILLED_SOLID}
 PDE = """\
     equation:
       form: coefficient
@@ -213,7 +215,7 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
         f"mesh: {{max_size: {size} m, adaptive: {{{settings}}}}}",
     ]
     if of.coefficient:
-        more = of.decay_properties if case == "decay" else ""
+        more = of.decay_properties if case.endswith("decay") else ""
         lines.append("materials:")
         lines += [
             f"  m{number}: {{regions: [{names}], "
@@ -225,10 +227,10 @@ def model_text(case: str, physics: str, degree: int, size: float, settings: str)
         lines.append(f"    regions: [{PART_REGIONS}]")
     if physics == "pde":
         terms = f", convection: [0 m/s, {SPEED} m/s], absorption: {REACTION} 1/s"
-        lines.append(PDE.format(more=terms if case == "decay" else "").rstrip())
+        lines.append(PDE.format(more=terms if case.endswith("decay") else "").rstrip())
         if case == "quadrants":
             lines.append(BY_REGION.format(ratio=RATIO).rstrip())
-    if case == "decay" and of.decay:
+    if case.endswith("decay") and of.decay:
         lines.append(of.decay.rstrip())
     if case == "smooth":
         source = f"(pi^2 - 1)*1[W/m^3]*({EXACT['smooth']})"
@@ -392,7 +394,7 @@ def solve(
             coefficient *= ufl.conditional(ufl.gt(x[0] * x[1], 0), RATIO, 1.0)
         error = of.offset + exact(case, x) - uh
         found = coefficient * ufl.inner(ufl.grad(error), ufl.grad(error))
-        return found + of.decay_reaction * error**2 if case == "decay" else found
+        return found + of.decay_reaction * error**2 if case.endswith("decay") else found
 
     text = model_text(case, physics, degree, size, settings)
     return measure(write, output, f"{case}_{physics}_{degree}", text, density)

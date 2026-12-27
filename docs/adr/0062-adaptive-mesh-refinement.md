@@ -88,7 +88,7 @@ run is still valid, with a warning that gives the error reached and the target.
 
 ### Refused
 
-(The note of 2026-12-24 lifts two of these.) With a message, when the model is validated where possible: a physics whose estimate has not
+(The notes of 2026-12-24 and 2026-12-27 lift some of these.) With a message, when the model is validated where possible: a physics whose estimate has not
 been verified (below), 1D, curved cells and quadrilaterals or hexahedra, contacts,
 periodic conditions, state variables, more than one physics, fields that are not a single scalar, a physics on part of the regions, anything
 but one stationary step, co-simulation and non-local terms (radiation between surfaces).
@@ -181,7 +181,7 @@ degree, region by region (Zienkiewicz and Zhu 1987):
 - Under MPI the cells stay on the process of their parent, so a refined corner loads one
   process more than the others. The result is right; the speed-up is not the best.
 - Later, one PR each: vector fields and physics on part of the regions (done, see the note
-  of 2026-12-24), several physics, and transient steps, which need the fields to be carried from mesh to mesh.
+  of 2026-12-24), several physics (done, see the second note of 2026-12-27), and transient steps, which need the fields to be carried from mesh to mesh.
 
 ## Note (2026-12-24): part of the regions, and vector fields
 
@@ -312,6 +312,95 @@ half an order (0.77 instead of 1), and the P2 efficiency is lower than on flat s
   cells. It can come later without changing the model file.
 - **Adding the sliver to the estimate.** It needs the flux of each physics on the boundary, which
   the weak form does not give.
+
+## Note (2026-12-27): several physics
+
+Ticket `ADAPTIVE_MESH_EXTRAS`. A stationary step may have several physics, in a chain (electric
+currents, heat, deformation) or coupled both ways, segregated or monolithic.
+
+**Decision.** After the coupled solution, each physics is estimated as if it were alone: its own
+residual, with the coupling terms, and its own derivative, with the other fields held.
+
+- **Marking.** The energies have different units, so the shares of each physics are divided by
+  the squared energy norm of its own solution, then summed. A physics that has reached the
+  target stays in the sum, because the ones that read it inherit its error.
+- **Target.** Every physics has to reach it.
+- **Manifest.** Only additions. With several physics each round has `physics`, with the unknowns,
+  energy error and relative error of each; `estimated_relative_energy_error` is the largest and
+  `unknowns` the sum; `estimated_energy_error` is left out, since the sum has no meaning. With
+  one physics nothing changes, and the results are the same to the last digit.
+- **Couplings.** A coupling takes it only after a check, like a physics
+  (`CouplingInterface.adaptive_mesh`): `joule_heating` and `thermal_expansion`. `reactions` is
+  refused.
+- **Uniform fields.** A scalar field whose error is below 1e-12 of its value is uniform, and its
+  error counts as zero. Before, round-off was divided by round-off and no mesh was enough. A
+  displacement has no such scale, so a solid loaded only by round-off still runs to a limit.
+- **Poisson's ratio.** One that follows a field has to be a table, so that the limit of 0.45 can
+  be checked before the solve.
+
+**The inherited error is not in the estimate.** The heat equation takes the computed potential as
+exact, so its estimate cannot see that the Joule source is wrong. The true errors below include
+it. With the same degree in both, the inherited part is small: with a potential computed much
+better (P3) on the same uniform meshes, the error of the temperature falls by 4 % or less (P1)
+and, on `corner` with P2, by 25 %; on `smooth` it does not change. With richer elements than
+those of the field that is read, it is the larger part and does not go away with refinement:
+
+| Case | Elements | Efficiency of the last physics |
+| --- | --- | --- |
+| V to T, smooth | P1, P2 | 0.58 to 0.71 |
+| V to T, smooth | P1, P3 | 0.31 falling to 0.05 |
+| V to T, corner | P1, P2 | 0.23 to 0.50 |
+| V to T to u, smooth | P1, P1, P2 | 0.70 to 0.82 |
+
+In these runs the field that is read has the larger relative error, so it is the one that
+decides when to stop, and in the P1, P3 case the true relative error of the temperature was less
+than a tenth of the estimated one of the potential. The run has a note when a physics reads a
+field of lower degree.
+
+**Measured** by `run_study.py` (`chain_cases.py`), as in the first table, with `marking` 0.5 and 1
+for the uniform meshes. `joule` has the potential of `corner`, whose singularity the temperature
+does not share; `expansion` is smooth, in plane strain; `parts` has the potential in four regions
+and the temperature in three; `both ways` has `sigma = k/(L T)`, with `sigma` varying by 24 %
+over the plate. `filled-decay` is `bioheat` with perfusion on part of the regions.
+
+| Case | Field | Best rate, p/d | Rate, adaptive | Rate, uniform | Efficiency, adaptive |
+| --- | --- | --- | --- | --- | --- |
+| joule, P1 | V | 0.50 | 0.53 | 0.34 | 0.83 to 1.01 |
+| | T | 0.50 | 0.51 | 0.51 | 0.72 to 0.85 |
+| joule, P2 | V | 1.00 | 1.04 | 0.34 | 0.80 to 0.97 |
+| | T | 1.00 | 1.05 | 0.67 | 0.83 to 0.94 |
+| joule, parts, P1 | V | 0.50 | 0.50 | 0.51 | 0.96 to 1.04 |
+| | T | 0.50 | 0.51 | 0.52 | 0.93 to 1.03 |
+| expansion, P1 | V | 0.50 | 0.52 | 0.52 | 0.81 to 1.01 |
+| | T | 0.50 | 0.52 | 0.52 | 0.77 to 0.98 |
+| | u | 0.50 | 0.53 | 0.52 | 0.95 to 1.05 |
+| expansion, P2 | V | 1.00 | 1.00 | 1.03 | 0.95 to 1.02 |
+| | T | 1.00 | 0.99 | 1.02 | 0.87 to 0.99 |
+| | u | 1.00 | 0.99 | 1.02 | 0.99 to 1.06 |
+| both ways, P1 | V | 0.50 | 0.53 | 0.34 | 0.83 to 1.02 |
+| | T | 0.50 | 0.52 | 0.52 | 0.71 to 0.85 |
+| both ways, P2 | V | 1.00 | 1.04 | 0.34 | 0.80 to 0.97 |
+| | T | 1.00 | 1.05 | 0.67 | 0.83 to 0.93 |
+| bioheat, filled-decay, P1 | T | 0.50 | 0.51 | 0.51 | 0.65 to 0.88 |
+| bioheat, filled-decay, P2 | T | 1.00 | 1.04 | 1.01 | 0.55 to 0.84 |
+
+With `sigma` 1e7 times larger, `k` 100 times smaller and 1000 V instead of 1 V, the energies change
+by 13 and 28 orders of magnitude, and the meshes and relative errors are the same.
+
+**Limits.** All of these are in 2D. The estimate of a group coupled both ways leaves out how much
+the coupling amplifies the errors: near a thermal runaway it may be far below the true error.
+
+**Alternatives left out.**
+
+- **One energy for the whole system** (the derivative of all the equations). It would see the
+  inherited error, but the matrix is not symmetric, has no energy, and mixes units.
+- **The largest share instead of the sum.** Similar, and a cell with a moderate error in every
+  physics would be left behind.
+- **One more linear solve for the inherited part.** The local problems do not see it, so it needs
+  a global system per physics and round, and a rebuilt field as the better source. The note and
+  equal degrees cover the case at no cost.
+- **A mesh or a target per physics.** More keys, and fields carried between meshes. It can come
+  later without changing these.
 
 ## References
 

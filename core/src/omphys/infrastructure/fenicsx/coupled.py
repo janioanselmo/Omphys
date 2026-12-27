@@ -1382,6 +1382,7 @@ def solve_cluster(
     nonlinear_storage: list[str],
     entity_maps: Sequence[Any] = (),
     global_values: GlobalValues | None = None,
+    estimator: Callable[[Any, Any, Any, PhysicsSetup, Any], None] | None = None,
 ) -> ClusterResult:
     """Solve the physics of a cluster together over a step (see the module docstring).
 
@@ -1423,6 +1424,8 @@ def solve_cluster(
         compiled with them (ADR 0025, PR 3).
     global_values : GlobalValues or None, optional
         The study's global variables (ADR 0043), which the forms and rates may read.
+    estimator : callable or None, optional
+        Called for each member once a stationary step is solved (``mesh.adaptive``, ADR 0062).
 
     Raises
     ------
@@ -1803,6 +1806,9 @@ def solve_cluster(
                 member.start(states.get(member.label), states.get(member.label + VELOCITY_KEY))
             if not isinstance(step, Transient):
                 solve_instant()
+                if estimator is not None:
+                    for m in members.values():
+                        estimator(m.context, m.forms, m.residual, m.setup, m.u)
                 observe()
                 for label, member in members.items():
                     outputs[label].write(member.written)

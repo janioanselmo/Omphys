@@ -2529,13 +2529,40 @@ class SimulationModel:
     def _check_adaptive(self) -> list[Located]:
         """Check that the mesh can be refined for this model (ADR 0062).
 
-        One physics with one field, scalar or vector, in one stationary step, in 2D
-        or 3D, with no contact, periodic condition, state variable or co-simulation.
+        One stationary step, in 2D or 3D, with no periodic condition, state variable or
+        co-simulation; each physics as :meth:`_not_adaptive` says.
         """
         if self.mesh.adaptive is None or not self.physics:
             return []
-        setup = self.physics[0]
         steps = [step for study in self.studies for step in study.steps]
+        refused = [
+            reason
+            for present, reason in (
+                (self.geometry.space.dimension < 2, "a 1d model"),
+                (
+                    len(steps) != 1 or not isinstance(steps[0], Stationary),
+                    "anything but one stationary step",
+                ),
+                (bool(self.constraints), "periodic constraints"),
+                (bool(self.state_variables or self.global_variables), "state variables"),
+                (self.co_simulation is not None, "co-simulation"),
+            )
+            if present
+        ]
+        refused += [reason for setup in self.physics for reason in self._not_adaptive(setup)]
+        refused += [
+            f"the coupling type {c.interface.name}, whose error estimate was not verified,"
+            for c in self.couplings
+            if not c.interface.adaptive_mesh
+        ]
+        return [
+            (f"mesh adaptive does not support {reason} yet (ADR 0062)", ("mesh", "adaptive"))
+            for reason in dict.fromkeys(refused)
+        ]
+
+    @staticmethod
+    def _not_adaptive(setup: PhysicsSetup) -> list[str]:
+        """Say why the error of a physics is not estimated: it takes one field, with no contact."""
         kinds = [
             setup.interface.boundary_condition_type(c.type).kind for c in setup.boundary_conditions
         ]
@@ -2544,11 +2571,9 @@ class SimulationModel:
             for option in setup.interface.options
             if setup.option(option.name) in option.not_adaptive
         ]
-        refused = [
+        return [
             reason
             for present, reason in (
-                (self.geometry.space.dimension < 2, "a 1d model"),
-                (len(self.physics) > 1 or bool(self.couplings), "several physics"),
                 (len(setup.interface.variables) > 1, "a physics that solves several fields"),
                 (
                     not setup.interface.adaptive_mesh,
@@ -2560,19 +2585,8 @@ class SimulationModel:
                     f"{' and '.join(unverified)}, whose error estimate was not verified,",
                 ),
                 (any(kind.breaks_field for kind in kinds), "a contact condition"),
-                (
-                    len(steps) != 1 or not isinstance(steps[0], Stationary),
-                    "anything but one stationary step",
-                ),
-                (bool(self.constraints), "periodic constraints"),
-                (bool(self.state_variables or self.global_variables), "state variables"),
-                (self.co_simulation is not None, "co-simulation"),
             )
             if present
-        ]
-        return [
-            (f"mesh adaptive does not support {reason} yet (ADR 0062)", ("mesh", "adaptive"))
-            for reason in refused
         ]
 
     def _check_probes(self) -> list[Located]:

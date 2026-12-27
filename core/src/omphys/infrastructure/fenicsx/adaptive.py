@@ -1,4 +1,4 @@
-r"""Adaptive mesh refinement of a stationary physics with one field (ADR 0062).
+r"""Adaptive mesh refinement of stationary physics with one field each (ADR 0062).
 
 Solve, estimate, mark, refine, until the target is reached or a limit stops it.
 
@@ -22,6 +22,11 @@ in the 3D cases measured.
 A vector field has all its components in each local problem, without those that are
 prescribed there (a roller). A physics on part of the regions (ADR 0025) is estimated on
 the sub-mesh of its regions; the refined mesh is always the whole one.
+
+**Several physics.** Their energies have different units, so the shares of each physics are
+divided by the squared energy norm of its own solution before they are summed to mark the
+cells, and each physics has to reach the target. The estimate of a physics takes the fields it
+reads as exact: what it inherits from their errors is not in it.
 
 **Tags.** A child cell takes the region of its parent, and a facet that lies on
 a facet of the parent takes its boundary or interface. The measures of every
@@ -53,6 +58,9 @@ from omphys.infrastructure.fenicsx.curved_sides import follow_sides, largest_gap
 MEASURE_TOLERANCE = 1e-9
 """Largest relative change of the measure of a region or boundary over the refinements."""
 
+ROUND_OFF = 1e-12
+"""Error of a scalar field, over its largest value, that is only round-off: a uniform field."""
+
 TIE_TOLERANCE = 1e-9
 """Cells whose indicators are this close (relative) to the last one marked are marked too."""
 
@@ -73,12 +81,23 @@ class ErrorEstimate:
         zero outside the regions of the physics.
     unknowns : int
         Unknowns of the solution (all processes).
+    label : str
+        The physics.
     """
 
     energy: float
     relative: float
     cells: Any
     unknowns: int
+    label: str
+
+    def weighted(self) -> Any:
+        """Shares of the cells without their unit, to be summed with those of other physics."""
+        if self.relative == 0.0:
+            return 0.0 * self.cells
+        if self.relative == float("inf"):  # no solution to compare with: all of it is error
+            return self.cells / self.energy**2
+        return self.cells * (self.relative / self.energy) ** 2
 
 
 Estimator = Callable[[Any, Any, Any, PhysicsSetup, Any], None]
@@ -135,23 +154,24 @@ def solve_adaptively(
         while True:
             started = time.perf_counter()
             result = solve(model, mesh, output_dir, estimator)
-            estimate = found.pop()
+            estimates = found.copy()
+            found.clear()
+            relative = max(e.relative for e in estimates)
             rounds.append(
-                {
-                    "cells": mesh.cells,
-                    "vertices": mesh.vertices,
-                    "unknowns": estimate.unknowns,
-                    "estimated_energy_error": estimate.energy,
-                    "estimated_relative_energy_error": estimate.relative,
-                }
+                {"cells": mesh.cells, "vertices": mesh.vertices, **_round_entry(estimates)}
             )
             stopped = ""
-            if estimate.relative <= settings.target_energy_error:
+            if relative <= settings.target_energy_error:
                 stopped = "target_energy_error"
             elif len(rounds) > settings.max_rounds:
                 stopped = "max_rounds"
             else:
-                marked = mark_cells(estimate.cells, settings.marking, comm)
+                shares = (
+                    estimates[0].cells
+                    if len(estimates) == 1
+                    else sum(e.weighted() for e in estimates)
+                )
+                marked = mark_cells(shares, settings.marking, comm)
                 finer = refine_mesh(mesh, marked)
                 if finer.cells > settings.max_cells:
                     stopped = "max_cells"
@@ -185,11 +205,13 @@ def solve_adaptively(
         warning = (
             f"mesh.adaptive did not reach its target: it stopped at {stopped} ({limit}) with an "
             "estimated relative error in the energy norm of "
-            f"{rounds[-1]['estimated_relative_energy_error']:.3g}, and the target is "
-            f"{settings.target_energy_error:g}"
+            f"{rounds[-1]['estimated_relative_energy_error']:.3g}"
+            f"{_worst(rounds[-1])}, and the target is {settings.target_energy_error:g}"
         )
         info["adaptive"]["warning"] = warning
         events.emit("warning", message=warning)
+    if several := _reads_coarser(model):
+        info["notes"] = [*info.get("notes", []), *several]
     if mesh.shape is not None:
         info["adaptive"]["curved_sides"] = {
             "nodes_moved": moved,
@@ -208,6 +230,56 @@ def solve_adaptively(
             )
         info["notes"] = [*info.get("notes", []), note]
     return replace(result, info=info, mesh=mesh)
+
+
+def _round_entry(estimates: list[ErrorEstimate]) -> dict[str, Any]:
+    """Unknowns and errors of a round; per physics too when there are several.
+
+    The energies of several physics cannot be summed, so only the largest relative error is
+    given for the round.
+    """
+    each = [
+        {
+            "unknowns": e.unknowns,
+            "estimated_energy_error": e.energy,
+            "estimated_relative_energy_error": e.relative,
+        }
+        for e in estimates
+    ]
+    if len(each) == 1:
+        return each[0]
+    return {
+        "unknowns": sum(e.unknowns for e in estimates),
+        "estimated_relative_energy_error": max(e.relative for e in estimates),
+        "physics": {e.label: entry for e, entry in zip(estimates, each, strict=True)},
+    }
+
+
+def _reads_coarser(model: SimulationModel) -> list[str]:
+    """Note the physics whose elements are of a higher degree than those of what they read.
+
+    What a physics inherits is of a higher order than the error of the physics it reads, but
+    not than its own when its elements are richer.
+    """
+    [(study, step)] = [(study, step) for study in model.studies for step in study.steps]
+    degree = {p.label: p.discretization.degree for p in model.physics}
+    return [
+        f"mesh.adaptive: the estimated error of physics {label} does not include what it inherits "
+        f"from physics {other}, which may be the larger part: its elements are of degree "
+        f"{degree[label]}, and those of {other} of degree {degree[other]}"
+        for label, needed in model.solve_plan(study, step).needs
+        for other in needed
+        if degree[label] > degree[other]
+    ]
+
+
+def _worst(entry: dict[str, Any]) -> str:
+    """Name the physics with the largest relative error of a round, when there are several."""
+    if "physics" not in entry:
+        return ""
+    key = "estimated_relative_energy_error"
+    label = max(entry["physics"], key=lambda name: entry["physics"][name][key])
+    return f" (physics {label})"
 
 
 # ------------------------------------------------------------------------------------ estimate
@@ -263,7 +335,7 @@ def estimate_error(
     tangent = expand(ufl.derivative(lifted, uh, trial))
     loads = _assembled_vector(lifted, richer, context)
     fixed = _prescribed(context, forms, setup, richer)
-    shares, energy_squared = _local_problems(richer, tangent, loads, fixed, context)
+    shares, energy_squared, trace = _local_problems(richer, tangent, loads, fixed, context)
 
     deviation = fem.Function(space)
     deviation.x.array[:] = uh.x.array
@@ -282,14 +354,16 @@ def estimate_error(
         fem.assemble_scalar(fem.form(quadratic, entity_maps=context.entity_maps)), op=MPI.SUM
     )
     energy = float(np.sqrt(energy_squared))
-    if energy == 0.0:
+    largest = comm.allreduce(float(np.abs(uh.x.array).max(initial=0.0)), op=MPI.MAX)
+    if energy == 0.0 or (not shape and energy_squared <= (ROUND_OFF * largest) ** 2 * trace):
         relative = 0.0
     elif norm_squared > 0.0:
         relative = energy / float(np.sqrt(norm_squared))
     else:
         relative = float("inf")
     unknowns = space.dofmap.index_map.size_global * space.dofmap.index_map_bs
-    return ErrorEstimate(energy, relative, _on_whole_mesh(shares, context), unknowns)
+    label = str(setup.label)
+    return ErrorEstimate(energy, relative, _on_whole_mesh(shares, context), unknowns, label)
 
 
 def _on_whole_mesh(shares: Any, context: Any) -> Any:
@@ -375,8 +449,11 @@ def _prescribed(context: Any, forms: Any, setup: PhysicsSetup, richer: Any) -> A
 
 def _local_problems(
     space: Any, tangent: Any, loads: Any, fixed: Any, context: Any
-) -> tuple[Any, float]:
-    """Solve the problem of each edge, face and cell; return the cells' shares and the total."""
+) -> tuple[Any, float, float]:
+    """Solve the problem of each edge, face and cell.
+
+    Returns the cells' shares, the total and the trace of the matrix.
+    """
     import numpy as np
     from dolfinx import fem, la
     from dolfinx.fem import petsc
@@ -402,6 +479,7 @@ def _local_problems(
     start = index_map.local_range[0] * components
     width = index_map.size_global * components
     rows = np.repeat(np.arange(owned * components, dtype=np.int64), np.diff(offsets))
+    trace = comm.allreduce(float(values[rows + start == columns].sum()), op=MPI.SUM)
     keys = rows * width + columns
     order = np.argsort(keys, kind="stable")
     keys, values = keys[order], values[order]
@@ -453,7 +531,7 @@ def _local_problems(
     around.scatter_reverse(la.InsertMode.add)
     around.scatter_forward()
     mine = cells[:owned_cells][:, interior]
-    return (errors.array[mine] / around.array[mine]).sum(axis=1), total
+    return (errors.array[mine] / around.array[mine]).sum(axis=1), total, trace
 
 
 # --------------------------------------------------------------------------- mark and refine
