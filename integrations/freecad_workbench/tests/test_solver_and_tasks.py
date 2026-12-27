@@ -572,6 +572,117 @@ def test_results_go_into_a_pipeline_and_a_text_document(
     assert len(pipeline.read_files) == 2
 
 
+class _View:
+    """Records the fields set, with the instant shown then (its colour scale)."""
+
+    def __init__(self, pipeline: Any) -> None:
+        object.__setattr__(self, "scaled_at", [])
+        object.__setattr__(self, "pipeline", pipeline)
+        self.__dict__["Field"] = "None"
+
+    def getEnumerationsOfProperty(self, name: str) -> list[str]:  # noqa: N802
+        return ["None", "temperature"]
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "Field":
+            self.scaled_at.append((value, self.pipeline.shown))
+        self.__dict__[name] = value
+
+
+class _Pipeline(_DocObject):
+    """A pipeline with ``frames``: a new instant shows after ``recompute``, as in FreeCAD."""
+
+    def __init__(self, frames: list[str]) -> None:
+        super().__init__(TypeId="Fem::FemPostPipeline", Name="", Frame=0, shown=0)
+        self.frames = frames
+        self.ViewObject = _View(self)
+
+    def read(self, path: str) -> None:
+        pass
+
+    def getEnumerationsOfProperty(self, name: str) -> list[str]:  # noqa: N802
+        return self.frames
+
+    def recompute(self) -> None:
+        self.shown = self.Frame
+
+
+@pytest.mark.parametrize(
+    ("frames", "outcome", "shown"),
+    [
+        (["0.00", "0.00", "0.00"], {"engine": {"time_steps": 2}}, 2),  # equal texts: by index
+        (["2.00"], {"engine": {"time_steps": 2}}, 0),
+        (["0.00"], {"engine": {}}, 0),
+        (["1.00", "2.00"], {"engine": {}, "modes": [{"mode": 1}]}, 0),
+        (["1.00", "2.00"], {"engine": {"time_steps": 2}, "modes": [{"mode": 1}]}, 0),
+    ],
+    ids=["transient", "one instant", "stationary", "modes", "transient then modes"],
+)
+def test_a_transient_result_opens_at_its_last_instant(
+    fc: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    frames: list[str],
+    outcome: dict[str, Any],
+    shown: int,
+) -> None:
+    _fake_freecad(monkeypatch)
+    sys.modules["FreeCAD"].GuiUp = True  # type: ignore[attr-defined]
+    monkeypatch.setattr(gui_thread, "call_in_gui_thread", lambda function: function())
+    _write_results(tmp_path)
+    path = tmp_path / "results" / "manifest.json"
+    path.write_text(json.dumps(json.loads(path.read_text("utf-8")) | outcome), encoding="utf-8")
+    _, solver, document = _analysis_in_a_document(fc)
+    pipeline = _Pipeline(frames)
+    note = _DocObject(TypeId="App::TextDocument", Name="", Text="")
+
+    def add(type_id: str, name: str) -> Any:
+        obj: Any = pipeline if type_id == pipeline.TypeId else note
+        obj.Name = name
+        return obj
+
+    monkeypatch.setattr(document, "addObject", add)
+    task = _task(tasks.Results, solver, tmp_path)
+    task.run()
+    assert not task.failed, task.status
+    assert pipeline.shown == shown
+    scaled = pipeline.ViewObject.scaled_at
+    assert scaled == [("temperature", shown)]  # the colour scale is that of the instant shown
+    # Another run shows its last instant again, whatever was chosen meanwhile.
+    pipeline.Frame = pipeline.shown = 0
+    task.run()
+    assert pipeline.shown == shown
+    assert len(scaled) == 1  # the field the user chose stays
+
+
+def test_opening_a_document_shows_the_saved_frames() -> None:
+    # FreeCAD 1.1.4 restores Frame but shows the first one until the pipeline is recomputed.
+    calls: list[str] = []
+
+    def pipeline(name: str, frames: list[str], type_id: str = "Fem::FemPostPipeline") -> Any:
+        obj = _DocObject(TypeId=type_id, Name=name)
+        obj.getEnumerationsOfProperty = lambda _: frames
+        obj.recompute = lambda: calls.append(name)
+        obj.purgeTouched = lambda: calls.append("purge")
+        return obj
+
+    solver: Any = _FakeObject()
+    proxy = solver_module.Proxy(solver)
+    solver.Name = "SolverOmphys"
+    proxy.onDocumentRestored(solver)  # outside an analysis: nothing to show
+    group = [
+        solver,
+        pipeline("SolverOmphys_main_heat", ["0.00", "1.00"]),
+        pipeline("SolverOmphys_main_solid", ["0.00"]),
+        pipeline("SolverOmphys_Output", [], "App::TextDocument"),
+        pipeline("CalculiX_Results", ["0.00", "1.00"]),
+    ]
+    solver.isDerivedFrom = lambda _: False
+    solver.getParentGroup = lambda: SimpleNamespace(Group=group)
+    proxy.onDocumentRestored(solver)
+    assert calls == ["SolverOmphys_main_heat", "purge"]
+
+
 def test_without_the_gui_the_call_runs_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_freecad(monkeypatch)
     calls: list[int] = []

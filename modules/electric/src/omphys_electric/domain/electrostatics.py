@@ -36,9 +36,9 @@ Forces (ADR 0049): on the conductors with the option ``maxwell_force``, and on e
 dielectric body, a group of regions that the setup names under ``bodies``.
 
 The physics has no time derivative (``quasi_static``): a transient step solves
-it at each instant with the data of that instant. Floating conductors are solved
-in stationary steps only, and with a permittivity that does not read the
-potential (the problem must be linear). The usual region set holds the
+it at each instant with the data of that instant, the charge of the floating
+conductors included. Floating conductors need a permittivity that does not read
+the potential or the time (one linear problem per step). The usual region set holds the
 dielectrics only (ADR 0025): conductors are left out, and their surfaces are
 boundaries with a potential or a floating condition.
 
@@ -57,6 +57,7 @@ from collections.abc import Iterator
 
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
+from omphys.domain.materials import ExpressionModel, scalar_parts
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
@@ -105,6 +106,7 @@ def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec
     return ParameterSpec(Identifier(name), unit, description=description, **kw)  # type: ignore[arg-type]
 
 
+TIME_ONLY = frozenset({Dependence.TIME})
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 SPACE_TIME_FIELD = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
 
@@ -200,32 +202,84 @@ def _floating_needs_a_reference(setup: PhysicsSetup, space: Space) -> Iterator[F
         )
 
 
-def _floating_in_stationary_steps(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Floating conductors are solved in stationary steps only (ADR 0049, v1)."""
-    if isinstance(step, Stationary):
-        return
-    for index, condition in enumerate(setup.boundary_conditions):
-        if str(condition.type) == FLOATING:
-            yield Finding(
-                "floating_potential is solved in stationary steps only (ADR 0049); "
-                "use one stationary step per instant",
-                ("boundary_conditions", index, "type"),
+def linear_superposition(model: SimulationModel, setup: PhysicsSetup, step: Step) -> list[Finding]:
+    """Refuse what the superposition's one matrix and one set of solves cannot hold (ADR 0049).
+
+    The permittivity may not read the potential, the time, a state variable of the physics or
+    a global variable; with a floating conductor, the space charge may not read the potential
+    nor, in a transient step, a state variable of the physics (which may be solved together
+    with the potential). Periodic sides (ADR 0052) are not in the superposition's matrix.
+    """
+    floating = bool(floating_conductors(setup))
+    if not floating and not terminals(setup):
+        return []
+    what = "a floating_potential" if floating else "the capacitance matrix (terminal)"
+    potential = {str(v.name) for v in setup.interface.variables}
+    states = {str(s.name) for s in model.state_variables_of(setup.label)}
+    moving = potential | states | {str(g.name) for g in model.global_variables}
+    found = []
+    for assignment in model.materials:
+        name = "relative_permittivity"
+        if not set(assignment.regions) & set(model.regions_of(setup)):
+            continue
+        if not assignment.material.has_property(name):
+            continue
+        reads: set[str] = set()
+        for part in scalar_parts(assignment.material.get_property(name).model):
+            reads |= {str(v) for v in part.variables} & moving
+            if isinstance(part, ExpressionModel) and (
+                Dependence.TIME in part.expression.depends_on()
+            ):
+                reads.add("the time")
+        if reads:
+            found.append(
+                Finding(
+                    f"{what} needs a linear problem, with one matrix for the whole step "
+                    f"(ADR 0049): the {name} of material {assignment.label} may not read "
+                    f"{', '.join(sorted(reads))}",
+                    ("materials", str(assignment.label), "properties", name),
+                )
             )
+    refused = potential if isinstance(step, Stationary) else potential | states
+    for index, source in enumerate(setup.sources if floating else ()):
+        for name_, value in source.parameters.items:
+            if isinstance(value, Expression) and (reads := refused & set(value.fields)):
+                found.append(
+                    Finding(
+                        f"{what} needs a linear problem, with charges known before it is solved "
+                        f"(ADR 0049): the {name_} may not read {', '.join(sorted(reads))}",
+                        ("physics", str(setup.label), "sources", index, str(name_)),
+                    )
+                )
+    if constraints := model.constraints_of(setup.label):
+        found.append(
+            Finding(
+                f"{what} is solved without the periodic constraint {constraints[0].name} "
+                "(ADR 0049, ADR 0052); model the whole geometry instead",
+                ("constraints", str(constraints[0].name)),
+            )
+        )
+    return found
 
 
-def _matrix_of_a_changing_layer(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse the capacitance matrix, computed once per step, of a layer that changes in it."""
-    if isinstance(step, Stationary) or not terminals(setup):
+def _superposition_of_a_changing_layer(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse the superposition, on one matrix per step, with a layer that changes in it."""
+    floating = bool(floating_conductors(setup))
+    if isinstance(step, Stationary) or not (floating or terminals(setup)):
         return
+    what = (
+        "a floating_potential is solved with one matrix for the whole step"
+        if floating
+        else "the capacitance matrix (terminal) is computed once per step"
+    )
     for index, condition in enumerate(setup.boundary_conditions):
         if str(condition.type) != LAYER:
             continue
         for name, value in condition.parameters.items:
             if isinstance(value, Expression) and Dependence.TIME in value.depends_on():
                 yield Finding(
-                    f"the capacitance matrix (terminal) is computed once per step, and the {name} "
-                    f"of this {LAYER} varies in time (ADR 0049); use one stationary step per "
-                    "instant",
+                    f"{what}, and the {name} of this {LAYER} varies in time (ADR 0049); use one "
+                    "stationary step per instant",
                     ("boundary_conditions", index, str(name)),
                 )
 
@@ -296,9 +350,10 @@ ELECTROSTATICS = PhysicsInterface(
                     "charge",
                     "C",
                     "Total charge Q of the floating conductor (C; C/m per unit depth in plane "
-                    "2D, C/m^2 per unit area in 1D).",
+                    "2D, C/m^2 per unit area in 1D); it may vary in time.",
                     required=False,
                     default=Quantity.of(0, "C"),
+                    varies_in=TIME_ONLY,
                 ),
                 _terminal_spec(),
             ),
@@ -370,6 +425,6 @@ ELECTROSTATICS = PhysicsInterface(
         "(maxwell_force_x, _y, _z)."
     ),
     rules=(_floating_needs_a_reference,),
-    step_rules=(_floating_in_stationary_steps, _matrix_of_a_changing_layer),
-    model_rules=(provisional_reads,),
+    step_rules=(_superposition_of_a_changing_layer,),
+    model_rules=(provisional_reads, linear_superposition),
 )
