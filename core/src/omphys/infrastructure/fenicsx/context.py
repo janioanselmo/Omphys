@@ -1680,6 +1680,7 @@ class FenicsxContext:
         for region, material, model in self._property_models(name):
             cells = self.cell_tags.find(self.region_tag(region))
             if isinstance(model, ExpressionModel) and beyond_space(model) is None:
+                values.x.array[cells] = 0  # not the default: the expression is added
                 expression = expression + self._region_indicator(cells) * self._expression_ufl(
                     model, {}
                 )

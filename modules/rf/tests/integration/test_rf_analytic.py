@@ -74,7 +74,7 @@ geometry:
     shapes:
       first: {primitive: box, size: [4 cm, 1 cm, 1 cm]}
       second: {primitive: box, size: [6 cm, 1 cm, 1 cm], origin: [4 cm, 0 cm, 0 cm]}
-    regions: {air: {union: [first]}, block: {union: [second]}}
+    regions: {air: first, block: second}
     boundaries:
       metal: [first.xmin, first.ymin, first.ymax, second.ymin, second.ymax]
       open: [second.xmax, first.zmin, first.zmax, second.zmin, second.zmax]

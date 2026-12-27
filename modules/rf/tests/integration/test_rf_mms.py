@@ -71,7 +71,7 @@ def _exact(x: Any) -> ComplexPair:
     cx, half = ufl.cos(ufl.pi * x[0]), ufl.sin(ufl.pi * x[0] / 2)
     return ComplexPair(
         ufl.as_vector([sy * sz, half * sz, sx * sy]),
-        ufl.as_vector([cx * sy * sz, 0, half * sy * (1 + x[1])]),
+        ufl.as_vector([cx * sy * sz, half * sz * x[1], half * sy * (1 + x[1])]),
     )
 
 
