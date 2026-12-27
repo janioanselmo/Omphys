@@ -35,7 +35,7 @@ from omphys.infrastructure.fenicsx.blocks import (
     split_blocks,
 )
 from omphys.infrastructure.fenicsx.context import LinearForms
-from omphys.infrastructure.fenicsx.coupled import _Member, _pointwise
+from omphys.infrastructure.fenicsx.coupled import _Member, _pointwise, linearised_zero_norms
 from omphys.infrastructure.fenicsx.coupling import RolePart
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
@@ -293,8 +293,8 @@ class BrokenMember(_Member):
                 self.iterate.x.array
             )
 
-    def residual_norm(self, at_zero: bool = False) -> float:
-        """Norm of the residual of every group at the current fields, or at zero."""
+    def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
+        """Norm of the residual of every group (see :meth:`_Member.residual_norm`)."""
         from dolfinx.fem.petsc import assign
 
         assert self.newton is not None
@@ -305,6 +305,8 @@ class BrokenMember(_Member):
         residual = x.duplicate()
         try:
             assign(self.solutions, x)
+            if linearised:
+                return linearised_zero_norms(problem, x, [x.getLocalSize()])[0]
             if at_zero:
                 x.set(0.0)
             problem.solver.computeFunction(x, residual)
