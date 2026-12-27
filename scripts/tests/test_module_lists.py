@@ -6,9 +6,11 @@ whole tree is collected in an environment that does not hold it.
 
 import re
 import tomllib
+from collections import Counter
 from pathlib import Path
 
 import pytest
+import yaml
 
 from omphys.domain.physics import PhysicsInterface
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
@@ -56,13 +58,41 @@ def test_image_leaves_out_exactly_the_unreleased_modules() -> None:
     assert set(found.group(1).strip('"').split()) == unreleased
 
 
-@pytest.mark.parametrize("file", ["ci.yml", "image.yml"])
-def test_no_integration_test_falls_between_the_parts(file: str) -> None:
-    """`rest` leaves out ELSEWHERE, so it must be exactly what the other parts run."""
+def _files(paths: str) -> set[Path]:
+    """Test files that pytest collects from the folders and patterns of a part."""
+    found: set[Path] = set()
+    for path in paths.split():
+        matches = list(ROOT.glob(path))
+        assert matches, f"{path} matches nothing"
+        for match in matches:
+            found.update(match.rglob("test_*.py") if match.is_dir() else [match])
+    return found
+
+
+@pytest.mark.parametrize(("file", "job"), [("ci.yml", "integration"), ("image.yml", "tests")])
+def test_every_integration_test_runs_in_one_part(file: str, job: str) -> None:
     text = (ROOT / ".github/workflows" / file).read_text(encoding="utf-8")
-    parts = [f for line in re.findall(r"^ +folders: (.*)$", text, re.MULTILINE)
-             for f in line.strip('"').split()]  # fmt: skip
-    (elsewhere,) = re.findall(r"^ +ELSEWHERE: (.*)$", text, re.MULTILINE)
-    assert parts
-    assert sorted(parts) == sorted(elsewhere.split())
-    assert all((ROOT / folder).is_dir() for folder in parts)
+    settings = yaml.safe_load(text)["jobs"][job]
+    parts = {p["part"]: p for p in settings["strategy"]["matrix"]["include"]}
+    elsewhere = settings["env"]["ELSEWHERE"]
+    everything = "core/tests modules/*/tests integrations/freecad_workbench/tests"
+    assert [name for name, p in parts.items() if not p["folders"]] == ["rest"]
+
+    runs = {"rest": _files(everything) - _files(elsewhere)}
+    for name, part in parts.items():
+        if part["folders"]:
+            runs[name] = _files(part["folders"]) - _files(part.get("without", ""))
+    times = Counter(path for files in runs.values() for path in files)
+    assert {str(path.relative_to(ROOT)): n for path, n in times.items() if n != 1} == {}
+    assert set(times) == _files(everything)
+    assert all(runs.values())
+
+
+def test_the_image_runs_the_same_parts() -> None:
+    parts = [
+        yaml.safe_load((ROOT / ".github/workflows" / file).read_text(encoding="utf-8"))["jobs"][
+            job
+        ]["strategy"]["matrix"]
+        for file, job in (("ci.yml", "integration"), ("image.yml", "tests"))
+    ]
+    assert parts[0] == parts[1]
