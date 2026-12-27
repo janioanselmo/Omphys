@@ -7,7 +7,7 @@ schema_version: 1
 
 context:
   name: omphys-gui
-  version: "1.3.0"
+  version: "1.3.1"
   python_min: "3.12"
 
 package:
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_gui-${{ version }}.tar.gz
-  sha256: 54aa1e56b52275cc3e5b7b79d71575348e18ee5d2b402a491ce803a57e64e53d
+  sha256: f20de538311e5f1ba19dc37cc6de29ac14583e173c10b73cde47466ddf2189c4
 
 build:
   noarch: python
@@ -36,8 +36,8 @@ requirements:
     - python >=${{ python_min }}
     - matplotlib >=3.9
     - python-gmsh >=4.13,<5
-    - omphys >=1.3,<2
-    - omphys-runner >=1.3,<2
+    - omphys >=1.3.1,<2
+    - omphys-runner >=1.3.1,<2
     - pint >=0.24
     - pyside6 >=6.8
     - pyvista >=0.44

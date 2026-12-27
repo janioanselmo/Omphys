@@ -4,9 +4,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="chemistry",
-    version="1.3.0",
+    version="1.3.1",
     kind=ModuleKind.COUPLING,
-    core_compatibility=">=1.3,<2",
+    core_compatibility=">=1.3.1,<2",
     summary="Reactions of a published mechanism among diluted species, with their heat",
     couplings=("reactions",),
     depends_on=("species", "heat"),
