@@ -217,7 +217,7 @@ from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
-from omphys.infrastructure.fenicsx.mixed import FieldView
+from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
@@ -648,8 +648,7 @@ class _Member:
                 self.mass, self.forms.a, self.u, spatial, to_old, nonlinear
             )
             stored = [] if self.inertia.nonlinear else self.stored
-            loads = [-self.forms.L]
-            loads += [t for t in self.couplings if not any(t is s for s in stored)]
+            loads = self.working(stored)
             self.inertia.balance(
                 self.forms.a,
                 self.u,
@@ -660,10 +659,11 @@ class _Member:
                 self.context.entity_maps or None,
                 None if self.terms is None else self.terms.loads,
             )
+            mixed = self.inertia.mixed
             self.inertia.reactions = ReactionWork(
                 residual,
                 self.forms.space,
-                self.forms.bcs,
+                self.forms.bcs if mixed is None else mixed.conditions(self.forms.bcs),
                 self.periodic,
                 self.context.entity_maps or None,
             )
@@ -717,6 +717,28 @@ class _Member:
         self._diff = None
         self._size = None
 
+    def working(self, stored: Sequence[Any]) -> list[Any]:
+        """Return the residual's terms that do work: the loads and the couplings not stored."""
+        assert self.forms is not None
+        coupled = [t for t in self.couplings if not any(t is s for s in stored)]
+        return [-self.forms.L, *coupled]
+
+    def start_motion(self, options: Mapping[str, Any]) -> None:
+        """Find the initial acceleration of a member with inertia (:meth:`_Inertia.start`)."""
+        assert self.forms is not None and self.inertia is not None
+        self.inertia.start(
+            self.forms.bcs,
+            options,
+            f"omphys_{self.stem}_initial_",
+            self.context.entity_maps or None,
+            self.periodic,
+        )
+
+    def measured(self, values: Any) -> Any:
+        """Return the values of the field this process owns, of an array of the member's."""
+        dofmap = self.u.function_space.dofmap
+        return values[: dofmap.index_map.size_local * dofmap.index_map_bs]
+
     def over_time(self, estimator: Estimator, start: float) -> TimeEstimate:
         """Begin the estimate of the error of the mesh in a transient step (ADR 0071)."""
         import ufl
@@ -757,7 +779,7 @@ class _Member:
         step, and an electroquasistatic potential switched on at the first instant
         must start uncharged (ADR 0044). The first step puts the values in.
         """
-        from omphys.infrastructure.fenicsx.backend import _apply_initial, _set_start
+        from omphys.infrastructure.fenicsx.backend import _set_start, set_rate
 
         guess: float | None = None
         if self.quasi_static or self.dynamic:
@@ -769,9 +791,9 @@ class _Member:
         if self.inertia is not None:
             velocity = self.inertia.velocity
             if previous is not None and previous_velocity is not None:
-                velocity.interpolate(previous_velocity)
+                carry(previous_velocity, velocity)
             elif previous is None:
-                _apply_initial(velocity, self.context, self.field_name, rate=True)
+                set_rate(velocity, self.context, self.start_view() or FieldView.whole(self.u))
             velocity.x.scatter_forward()
 
     def fix(self) -> None:
@@ -904,6 +926,8 @@ class _Inertia:
     every field and the time at :math:`(1 - \alpha_f) (\cdot)_{n+1} + \alpha_f (\cdot)_n`, and,
     with :math:`\rho_\infty = 1`, the ``gradient`` of the formulation in place of its own
     nonlinear terms. The known parts live in two functions, refreshed by :meth:`prepare`.
+    In a ``mixed`` space (ADR 0037) the constraint is taken at :math:`t_{n+1}`
+    (:class:`~.mixed.MixedSteps`).
     """
 
     def __init__(
@@ -920,6 +944,8 @@ class _Inertia:
         self.alpha_m, self.alpha_f, self.beta, self.gamma = alpha_parameters(spectral_radius)
         self.rayleigh = (float(rayleigh[0]), float(rayleigh[1]))
         self.viscous = viscous
+        self.mixed: MixedSteps | None = None
+        self.unknown: Any = None
         self.energy: Any = None
         """Energy ``E(u)`` of the nonlinear terms (:class:`~.context.StoredEnergy`), if given."""
         self.gradient: Any = None
@@ -982,6 +1008,7 @@ class _Inertia:
         from dolfinx import fem
 
         self.mass = mass
+        self.unknown = u
         a_f = self.alpha_f
         if nonlinear is not None:
             self.nonlinear = True
@@ -1010,6 +1037,8 @@ class _Inertia:
             residual += (1 - a_f) * spatial
         if a_f and nonlinear is None:
             residual += a_f * ufl.replace(spatial, dict(to_old))
+        if self.mixed is not None:
+            residual = self.mixed.split(residual, (1 - a_f) * spatial)
         self.forms = (mass, -spatial if damping is None else -spatial - damping)
         return residual
 
@@ -1037,6 +1066,10 @@ class _Inertia:
 
         assert self.forms is not None
         mass, start = self.forms
+        if self.mixed is not None:
+            functions = (self.unknown, self.velocity, self.acceleration)
+            self.mixed.start(mass, start, *functions, bcs, options, prefix, self.beta, maps)
+            return
         space = self.acceleration.function_space
         mass_form = fem.form(mass, entity_maps=maps)
         load = fem.form(start, entity_maps=maps)
@@ -1142,6 +1175,9 @@ class _Inertia:
         self.mean = fem.Function(space)  # (u_n + u_{n+1}) / 2
         self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
         a_f = self.alpha_f
+        if self.mixed is not None:  # the constraint does no work
+            loads = [self.mixed.field_rows(load) for load in loads]
+            self._force = None if self._force is None else self.mixed.field_rows(self._force)
         terms: list[tuple[float, Any]] = []  # (weight, form) of a step's work
         if self.nonlinear:
             middle_of = self._middle(to_old)
@@ -1203,6 +1239,8 @@ class _Inertia:
         a[:] = c0 * (u.x.array - previous.x.array) - c1 * v0 - c2 * a0
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        if self.mixed is not None:
+            self.mixed.clear(self.acceleration, self.velocity)
         self.increment.x.array[:] = u.x.array - previous.x.array
         self.mean.x.array[:] = 0.5 * (u.x.array + previous.x.array)
         self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
@@ -1804,7 +1842,7 @@ def solve_cluster(
                 member.fix()  # a member integrated with theta keeps its start (see start)
 
     outputs: dict[str, FieldOutput | BrokenFieldOutput] = {}
-    rates: dict[str, list[tuple[FieldOutput, str]]] = {}  # velocity, acceleration
+    rates: dict[str, list[tuple[FieldOutput, FieldView]]] = {}  # velocity, acceleration
     energies: dict[str, list[dict[str, float]]] = {}
     samplers: dict[str, ProbeOutput] = {}
     monitors = {
@@ -1876,18 +1914,19 @@ def solve_cluster(
             stack.enter_context(written)
             if member.inertia is not None:
                 kinds = ["velocity", *(["acceleration"] if model.output.acceleration else [])]
+                space, primary = member.forms.space, member.forms.primary
                 rates[label] = [
                     (
                         stack.enter_context(
                             FieldOutput(
                                 output_dir,
                                 f"{stems[label]}_{kind}",
-                                member.forms.space,
+                                (rate_view := FieldView(space, primary, kind)).space,
                                 kind,
                                 model.output.formats,
                             )
                         ),
-                        kind,
+                        rate_view,
                     )
                     for kind in kinds
                 ]
@@ -1945,8 +1984,8 @@ def solve_cluster(
                 if label in histories:
                     histories[label].record(at)
                 if member.inertia is not None:
-                    for output, kind in rates[label]:
-                        output.write(getattr(member.inertia, kind), at)
+                    for output, view in rates[label]:
+                        output.write(view.of(getattr(member.inertia, view.name)), at)
                     inertia = member.inertia
                     unit = energy_unit(member.context, member.setup)
                     energies[label].append(energy_entry(at, inertia, unit, inertia.energies()))
@@ -2033,14 +2072,7 @@ def solve_cluster(
                 solve_instant(lambda m: m.quasi_static)  # the others hold their initial values
                 for member in members.values():
                     if member.inertia is not None:
-                        assert member.forms is not None
-                        member.inertia.start(
-                            member.forms.bcs,
-                            petsc_options(step.solver),
-                            f"omphys_{member.stem}_initial_",
-                            member.context.entity_maps or None,
-                            member.periodic,
-                        )
+                        member.start_motion(petsc_options(step.solver))
                 for label, member in members.items():
                     variables = state_variables_of(
                         member.formulation, member.context, member.setup, member.shown
@@ -2717,8 +2749,8 @@ def _march_adaptive(
             result += [
                 np.max(np.abs(change), initial=0.0),
                 max(
-                    np.max(np.abs(member.u.x.array[:n]), initial=0.0),
-                    np.max(np.abs(fields[member.label][0][:n]), initial=0.0),
+                    np.max(np.abs(member.measured(member.u.x.array)), initial=0.0),
+                    np.max(np.abs(member.measured(fields[member.label][0])), initial=0.0),
                 ),
             ]
         return result
