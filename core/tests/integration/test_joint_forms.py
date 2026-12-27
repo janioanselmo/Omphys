@@ -88,3 +88,22 @@ def test_a_row_is_one_module_and_nothing_is_compiled_twice(
     assert asked == [2, 3, 3, 2]
     joint_forms.compile_residual(rows, unknowns, [])
     assert len(asked) == 4
+
+
+def test_a_long_row_is_split(
+    system: tuple[list[Any], list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import numpy as np
+    from dolfinx import fem
+
+    from omphys.infrastructure.fenicsx import joint_forms
+
+    rows, unknowns = system
+    _, whole = joint_forms.compile_residual(rows, unknowns, [])
+    monkeypatch.setattr(joint_forms, "_LOADED", {})
+    monkeypatch.setattr(joint_forms, "MAX_FORMS", 2)
+    _, split = joint_forms.compile_residual(rows, unknowns, [])
+    modules = {id(module) for _, module in joint_forms._LOADED.values()}
+    assert len(modules) == 6  # of 2 + 1, 2 + 1 and 2 + 2 forms; the last row is as the third
+    for a, b in zip(whole[3], split[3], strict=True):
+        assert np.array_equal(fem.assemble_matrix(a).to_dense(), fem.assemble_matrix(b).to_dense())
