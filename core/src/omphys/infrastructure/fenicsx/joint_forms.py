@@ -87,12 +87,13 @@ def compile_form(form: Any, entity_maps: Sequence[Any]) -> Any:
 
 
 def compile_together(forms: Sequence[Any], entity_maps: Sequence[Any]) -> list[Any]:
-    """Return the dolfinx forms of ``forms`` (zero forms too), compiling the new ones together.
+    """Return the dolfinx forms of ``forms`` (zero ones too, after a first that is not).
+
+    The new ones are compiled together.
 
     A form this process already compiled here is not compiled again, whatever module it is in.
     """
     import ufl
-    from dolfinx import fem
 
     new = {
         _key(form): form
@@ -106,9 +107,32 @@ def compile_together(forms: Sequence[Any], entity_maps: Sequence[Any]) -> list[A
         for form, item in zip(part, compiled, strict=True):
             _LOADED[_key(form)] = (item, module)
     return [
-        _bind(form, entity_maps) if isinstance(form, ufl.Form) else fem.form(form)
+        _bind(form, entity_maps)
+        if isinstance(form, ufl.Form)
+        else _zero(form, _mesh(forms[0]), entity_maps)
         for form in forms
     ]
+
+
+def _zero(form: Any, mesh: Any, entity_maps: Sequence[Any]) -> Any:
+    """Return the dolfinx form of a zero one, on the (C++) ``mesh`` of the others of its row.
+
+    ``dolfinx.fem.form`` takes the mesh of the test function and no entity maps, so it refuses a
+    block between two sub-meshes: that of two groups of a broken field that share no interface.
+    """
+    from dolfinx import default_scalar_type, fem
+
+    return fem.Form(
+        fem.form_cpp_class(default_scalar_type)(
+            spaces=[a.ufl_function_space()._cpp_object for a in form.arguments()],
+            integrals={},
+            coefficients=[],
+            constants=[],
+            need_permutation_data=False,
+            entity_maps=[entity_map._cpp_object for entity_map in entity_maps],
+            mesh=mesh,
+        )
+    )
 
 
 def _mesh(form: Any) -> Any:

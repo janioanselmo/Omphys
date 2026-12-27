@@ -380,8 +380,8 @@ Measured serial and with `mpirun -n 2` (same numbers),
 | Coupled MMS (plane strain, T and **u** manufactured, sources as expressions) | P1 rate 1.96, P2 rate 3.09 (pointwise, 16 points off the nodes); both strategies identical |
 
 **Joints.** The terms are integrated cell by cell, so the temperature may jump on an interface
-(`thermal_contact`) and so may the displacement (`elastic_interface`, stationary steps), each side
-with its own thermal strain; see
+(`thermal_contact`) and so may the displacement (`elastic_interface`, in stationary steps and in
+transient ones without inertia), each side with its own thermal strain; see
 [elastic interfaces](solid-mechanics.md#elastic-interfaces).
 
 **With inertia.** A solid with `dynamics: dynamic` is a generalized-α member of
