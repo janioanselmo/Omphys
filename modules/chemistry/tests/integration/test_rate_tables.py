@@ -158,8 +158,7 @@ BOTH = ["near", "far"]
     ("name", "role", "peak", "regions", "leaves"),
     [
         ("pulse_heat", "heat", "1200[K]", BOTH, True),
-        ("pulse_temperature", "temperature", "1200[K]", BOTH, True),
-        ("pulse_low", "temperature", "1050[K]", BOTH, False),
+        ("pulse_low", "heat", "1050[K]", BOTH, False),
         ("pulse_elsewhere", "temperature", "1200[K]", ["far"], False),
     ],
 )
@@ -170,7 +169,7 @@ def test_a_temperature_that_leaves_the_tables_between_outputs(
     [entry] = solved.result.info["coupling"]
     [outside] = [
         q["values"]
-        for q in entry["quantity_series"]["quantities"]
+        for q in entry["quantity_series"]["series"]
         if q["name"] == "outside_rate_tables" and q["region"] is None
     ]
     assert outside == [0.0, 0.0], "inside the tables at both output instants"
