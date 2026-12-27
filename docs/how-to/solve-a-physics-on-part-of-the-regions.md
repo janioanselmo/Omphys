@@ -93,8 +93,8 @@ records the regions, cells, unknowns, cut area and one-sided interfaces under
   region, cannot read each other's field yet: put one of them on every region.
 - Contact resistance (a condition that breaks the field on an interface) works
   inside a physics on part of the regions: the continuity groups are made of
-  its regions only. Such a physics cannot be coupled to others yet (as on the
-  whole mesh).
+  its regions only. Its limits are those of the whole mesh
+  ([contact resistance](../reference/model-file.md#contact-resistance)).
 - Surface-to-surface radiation works on a sub-domain.
 
 See [Physics on part of the regions](../reference/model-file.md#physics-on-part-of-the-regions)
