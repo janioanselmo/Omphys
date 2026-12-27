@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-27
+
+### Fixed
+
+- In a coupled group with inertia (`dynamics: dynamic`, or a `pde` with `mass`), a step solved more than once for a state variable with `coupling: implicit` on a physics without a time derivative started again from the velocity, acceleration, work and dissipation of the previous solve, not from those of the start of the step. The motion was wrong, without a warning: up to 3.3 times the displacement and 4.8 times the kinetic energy in the measured case. Affects 1.0.1 to 1.3.0; `coupling: explicit` was right (#560).
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
@@ -1689,7 +1695,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...v1.1.0
