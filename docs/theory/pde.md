@@ -17,8 +17,10 @@ d_a \frac{\partial u}{\partial t} + \nabla\cdot\Gamma + \beta\cdot\nabla u + a u
 $$
 
 with every term in the unit $[f]$ of the equation (the coefficient form,
-without the second-order term $e_a\,\partial^2 u/\partial t^2$, solved in eigenfrequency
-steps only: $\mathbf{K}\phi = \omega^2 \mathbf{M}\phi$ with $M_{ij} = \int e_a \phi_i \phi_j$). $c$ is a scalar or a matrix; $\alpha$, $\beta$, $\gamma$
+without the second-order term $e_a\,\partial^2 u/\partial t^2$; in eigenfrequency
+steps, $\mathbf{K}\phi = \omega^2 \mathbf{M}\phi$ with $M_{ij} = \int e_a \phi_i \phi_j$, and with
+damping $(\lambda^2 \mathbf{M} + \lambda \mathbf{C} + \mathbf{K})\,u = 0$ with
+$C_{ij} = \int d_a \phi_i \phi_j$). $c$ is a scalar or a matrix; $\alpha$, $\beta$, $\gamma$
 are vectors. Units: $[d_a] = [f]\,\mathrm{s}/[u]$, $[c] = [f]\,\mathrm{m}^2/[u]$,
 $[\alpha] = [\beta] = [f]\,\mathrm{m}/[u]$, $[\gamma] = [f]\,\mathrm{m}$,
 $[a] = [f]/[u]$.
@@ -133,13 +135,18 @@ made zero, inertia and damping included, at $t_{n+1-\alpha_f}$.
   gradients (ADR 0018; ADR 0026, item 7). No off-diagonal time terms.
 - No stabilisation: a cell Péclet number $|\beta| h / (2c)$ above 1 gives
   oscillations; `omphys run` notes the largest one when it exceeds 1.
-- `damping` and `mass` may vary in space only. `mass` is refused with `storage`, with `damping`
-  in eigenfrequency steps, and in a transient step where a region has none.
+- `damping` and `mass` may vary in space only. `mass` is refused with `storage`, and
+  in a transient step where a region has none.
 - `storage` may vary in space and with the physics' own field only (not in
   time, not with `diff`, not with other physics' fields).
 
 ## Verification
 
+- **Damped modes** (`test_pde_damped_modes.py`, ADR 0051): an oscillator,
+  $e_a\lambda^2 + d_a\lambda + a = 0$, to 1e-9; a bar with uniform damping, below and above the
+  critical one, at rate 2 (P1) and 4 (P2); damping, or mass, on one half of the bar, against
+  $k_1\coth(k_1/2) + k_2\coth(k_2/2) = 0$, $k^2 = (e_a\lambda^2 + d_a\lambda)/c$; a growing mode;
+  the solver itself against a dense one (`test_eigen_quadratic.py`).
 - **Second-order modes** (`test_pde_wave_modes.py`, ADR 0051), serial and `mpirun -n 2`:
   membrane $\omega = \pi \sqrt{(m^2 + n^2)\,c / e_a}$ on the unit square, $\omega^2$ at rate 2
   (P1) and 4 (P2) with the repeated pair; a string of two densities,

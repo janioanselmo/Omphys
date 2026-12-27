@@ -127,7 +127,7 @@ from omphys.domain.shared import (
     did_you_mean,
     si_symbol,
 )
-from omphys.domain.study import Buckling, Eigenfrequency, Step, Transient
+from omphys.domain.study import Buckling, Eigenfrequency, Prestress, Step, Transient
 
 NAME = Identifier("pde")
 """Physics type of the module."""
@@ -969,7 +969,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
         step_rules=(_second_order_rule, _buckling_rule, symmetry_rule),
-        model_rules=(inertia_rule,),
+        model_rules=(inertia_rule, damped_modes_rule),
         residual_unit=form.source_unit,
         holds_level=_absorbs(form),
         buckling=True,  # of an equation that reads its field: _buckling_rule
@@ -1139,10 +1139,10 @@ def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
             "damping (d_a)"
         )
     elif isinstance(step, Eigenfrequency):
-        refused = ("damping", "storage")
+        refused = ("storage",)
         message = (
-            "an eigenfrequency step gives undamped modes: it does not take a first time "
-            "derivative (damping, storage) next to mass (e_a) (ADR 0051); remove it"
+            "an eigenfrequency step does not take storage (S) next to mass (e_a) (ADR 0051); use "
+            "damping (d_a)"
         )
     else:
         return
@@ -1151,6 +1151,49 @@ def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     }
     for path in sorted(paths, key=str):
         yield Finding(message, path)
+
+
+def damped_modes_rule(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse what the damped modes of ``mass`` with ``damping`` do not take (ADR 0051).
+
+    What needs the assembled matrices (a field that nothing holds) is refused by the solver.
+    """
+    form = _form(setup)
+    if not (isinstance(step, Eigenfrequency) and form.inertial and form.given("damping")):
+        return
+    base: ValuePath = ("physics", str(setup.label), "equation")
+    without = "; without damping (d_a) the step gives the undamped modes and takes it (ADR 0051)"
+    if step.around.si_value:
+        yield Finding(
+            "damped modes are those of smallest |lambda|, and around is not available for them"
+            + without,
+            base,
+        )
+    if step.prestress is Prestress.PREVIOUS:
+        yield Finding(f"damped modes do not take prestress: previous yet{without}", base)
+    if model.constraints_of(str(setup.label)):
+        yield Finding(f"damped modes do not take periodic constraints yet{without}", base)
+    if setup.damping is not None:
+        yield Finding(
+            "damped modes take the damping coefficient (d_a) only, not a Rayleigh damping next "
+            "to it; write it all in the coefficient (ADR 0051)",
+            ("physics", str(setup.label), "damping"),
+        )
+    if names := [name for name, _ in step.eigensolver.options if name.startswith("eps_")]:
+        yield Finding(
+            f"damped modes are solved by SLEPc's PEP, which has no option {', '.join(names)}; "
+            "its options start with pep_ (ADR 0051)",
+            base,
+        )
+    for path, name, value in form.values():
+        if name in ("mass", "damping") and isinstance(value, Quantity) and value.si_value < 0:
+            symbol = "e_a" if name == "mass" else "d_a"
+            yield Finding(
+                f"{name} ({symbol}) must not be negative in a step of damped modes (ADR 0051)",
+                ("physics", str(setup.label), *path),
+            )
 
 
 def inertia_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:

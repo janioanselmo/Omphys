@@ -79,7 +79,6 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.physics import ParameterValue, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
-from omphys.domain.study import EigenStep
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -184,15 +183,13 @@ class PdeFenicsxFormulation:
         Raises
         ------
         SimulationError
-            With ``mass`` and ``storage``, or, in an eigenvalue step, ``damping`` (damped
-            modes, ADR 0051).
+            With ``mass`` and ``storage`` (ADR 0051).
         """
         form = _form(setup)
-        damped = form.given("damping") and isinstance(context.step, EigenStep)
-        if form.inertial and (damped or form.given("storage")):
+        if form.inertial and form.given("storage"):
             msg = (
-                f"physics {setup.label}: mass (e_a) together with a first time derivative "
-                "(damping in an eigenvalue step, storage) is not solved yet (ADR 0051)"
+                f"physics {setup.label}: mass (e_a) together with storage (S) is not solved yet "
+                "(ADR 0051)"
             )
             raise SimulationError(msg)
         return self._density(context, form, "mass" if form.inertial else "damping", space)
