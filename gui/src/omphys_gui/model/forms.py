@@ -20,6 +20,10 @@ Kinds, from the schema keywords:
 - an object with named keys: a group of fields;
 - the maps of a FreeCAD source: a group with a field for each region, boundary, interface and
   cell (:mod:`omphys_gui.model.freecad`);
+- what an interface of a co-simulation reads and writes: a group for each entry, with buttons
+  that add and remove them (:mod:`omphys_gui.model.exchange_edit`);
+- one of some words that may be written as a map with its details (``exchange``): a group with
+  the word and, where it is not the default, the details;
 - anything else (a list of points, a table, a PDE's ``equation``, a section read by code):
   a YAML text, checked like the rest of the model.
 
@@ -32,11 +36,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from omphys_gui.model import freecad
+from omphys_gui.model import exchange_edit, freecad
 from omphys_gui.model.builder import (
     BOUNDARIES,
     PRIMITIVES_KEY,
@@ -44,7 +49,7 @@ from omphys_gui.model.builder import (
     SHAPES,
     split_list,
 )
-from omphys_gui.model.document import KeyPath, ModelDocument
+from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for, source_kind
 from omphys_gui.model.outline import BLOCK_GROUPS, SECTION_KEYS
 from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
@@ -63,6 +68,7 @@ from omphys_gui.model.transforms import (
     starting,
     way_of,
 )
+from omphys_gui.model.units import COMMON_UNITS
 
 if TYPE_CHECKING:
     from omphys.interfaces.api import DocumentReport
@@ -113,6 +119,28 @@ class DocumentEdit:
     reshapes: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class EntryButton:
+    """A button of a group that adds or removes an entry.
+
+    Parameters
+    ----------
+    text : str
+        What it says.
+    name : str
+        What it does, with the entry or the group it is about, for its help.
+    path : KeyPath
+        The field, or the group, that has the keyboard afterwards.
+    edit : DocumentEdit
+        The change.
+    """
+
+    text: str
+    name: str
+    path: KeyPath
+    edit: DocumentEdit
+
+
 class FieldKind(StrEnum):
     """How a field is edited."""
 
@@ -121,6 +149,7 @@ class FieldKind(StrEnum):
     INTEGER = "integer"
     BOOLEAN = "boolean"
     CHOICE = "choice"
+    SUGGESTION = "suggestion"
     NAMES = "names"
     LIST = "list"
     DIRECTION = "direction"
@@ -152,7 +181,7 @@ class FieldSpec:
     default : Any, optional
         The value used when the field is left out (shown as a placeholder).
     choices : tuple, optional
-        The values of a choice.
+        The values of a choice, or those a ``SUGGESTION`` offers besides any other text.
     unit : str, optional
         The SI unit of a quantity (pint notation), ``""`` for dimensionless.
     dimension : str, optional
@@ -182,6 +211,8 @@ class FieldSpec:
         The value of a field that is no key of the model, but says how one is written.
     holds : tuple of KeyPath, optional
         The keys of the model that such a field edits: their problems are shown at it.
+    buttons : tuple of EntryButton, optional
+        For a ``GROUP`` of entries, the one that adds one; for an entry, the one that removes it.
     """
 
     key: str
@@ -206,6 +237,7 @@ class FieldSpec:
     plain: bool = False
     shown: Any = None
     holds: tuple[KeyPath, ...] = ()
+    buttons: tuple[EntryButton, ...] = ()
 
     @property
     def is_variant(self) -> bool:
@@ -245,12 +277,16 @@ class FormSpec:
         return tuple(found)
 
     def find(self, path: KeyPath) -> FieldSpec | None:
-        """Return the field whose path is the longest start of ``path`` (where a problem shows)."""
+        """Return the field whose path is the longest start of ``path`` (where a problem shows).
+
+        Of a group and a field in it that holds the same place, it is the field.
+        """
         best: FieldSpec | None = None
+        longest = -1
         for spec in self.walk():
-            here = any(path[: len(place)] == place for place in (spec.path, *spec.holds))
-            if here and (best is None or len(spec.path) > len(best.path)):
-                best = spec
+            for place in (spec.path, *spec.holds):
+                if path[: len(place)] == place and len(place) >= longest:
+                    best, longest = spec, len(place)
         return best
 
 
@@ -305,6 +341,8 @@ def form_at(
         )
         if read_table(value, data.get("parameters")) is not None:
             specs = _with_table(specs, path, turned=value.get("primitive") == "revolve")
+    if path[:-1] == exchange_edit.INTERFACES:
+        specs = tuple(_data(index, spec, value, data) for spec in specs)
     if variants:
         specs = tuple(
             _variant_field(spec, tuple(variants)) if spec.key == "type" else spec for spec in specs
@@ -375,6 +413,8 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
         value.run(document)
         return value.reshapes
     switched = path[:-2] == SHAPES and path[-1] in SWITCHED
+    if path[:1] == ("co_simulation",) and _apply_exchange(document, index, path, value):
+        return True
     if value is REMOVE:
         if switched and document.value(path) is not None:
             document.cut(path)  # maybe a block, with comments after it
@@ -404,6 +444,52 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
         return True
     document.set_value(path, yaml_value(value))
     return switched or _names_in_document(document, path)
+
+
+def _apply_exchange(
+    document: ModelDocument, index: SchemaIndex, path: KeyPath, value: Any
+) -> bool:
+    """Write an edit of a co-simulation whose field is not written as it is shown.
+
+    Returns
+    -------
+    bool
+        Whether it was one, and it is written: the form is built again.
+    """
+    if exchange_edit.is_data(path):
+        if path[-2] in (exchange_edit.DATA, exchange_edit.SENDS, exchange_edit.GIVEN):
+            if value is REMOVE:
+                raise DocumentError("the data need the name they have in the other program")
+            exchange_edit.set_field(document, path, value)
+            return True
+        if value is False and len(path) == 6:  # a flag is written when it is on
+            document.remove(path)
+            return True
+        return False
+    block, key = path[:-1], path[-1]
+    if len(path) < 2:
+        return False
+    word = _word_of(index, index.raw_at(document.data, block)[0])
+    if not word:
+        return False
+    written = document.value(block)
+    if value is REMOVE and key == word:  # the details are of the word
+        document.remove(block)
+    elif not isinstance(written, Mapping):
+        whole = value if key == word else {word: written, key: value}
+        if value is not REMOVE:
+            document.set_value(block, yaml_value(whole))
+    elif value is not REMOVE:
+        document.set_value(path, yaml_value(value))
+    elif set(written) <= {word, key} and _on_one_line(written):
+        document.set_value(block, written.get(word))
+    else:
+        document.remove(path)
+    return True
+
+
+def _on_one_line(value: Any) -> bool:
+    return isinstance(value, CommentedMap) and bool(value.fa.flow_style())
 
 
 def _names_in_document(document: ModelDocument, path: KeyPath) -> bool:
@@ -702,6 +788,9 @@ def _field(
     }
     if path == SWEEP_PATH:
         return FieldSpec(kind=FieldKind.SWEEP, **common)
+    if path[:1] == ("co_simulation",) and (word := _word_of(index, rule)):
+        whole = FieldSpec(kind=FieldKind.GROUP, **common)
+        return _with_details(index, whole, index.deref(rule), word, value)
     if schema.get("x-omphys-kind") == "quantity" or "x-omphys-unit" in schema:
         return FieldSpec(
             kind=FieldKind.QUANTITY,
@@ -739,6 +828,242 @@ def _field(
         group = _fields(index, schema, value, path, frozenset(), kinds)
         return FieldSpec(kind=FieldKind.GROUP, fields=group, **common)
     return FieldSpec(kind=FieldKind.YAML, **common)
+
+
+def _word_of(index: SchemaIndex, rule: Mapping[str, Any]) -> str:
+    """Return the key of a map of details that holds what may be written alone, if it is one."""
+    options = [index.deref(option) for option in index.deref(rule).get("anyOf", ())]
+    words = next((o["enum"] for o in options if "enum" in o), None)
+    maps = [option for option in options if is_object(option)]
+    if words is None or len(maps) != 1 or len(options) != 2:
+        return ""
+    found = (
+        str(key)
+        for key, each in maps[0].get("properties", {}).items()
+        if index.deref(each).get("enum") == words
+    )
+    return next(found, "")
+
+
+def _with_details(
+    index: SchemaIndex, spec: FieldSpec, schema: Schema, word: str, value: Any
+) -> FieldSpec:
+    """Return a word and its details as a group, however they are written."""
+    options = [index.deref(option) for option in schema["anyOf"]]
+    details = next(option for option in options if is_object(option))
+    written = value if isinstance(value, Mapping) else {word: value}
+    chosen = written.get(word)
+    fields = []
+    for each in _fields(index, details, written, spec.path, frozenset(), frozenset()):
+        if each.key == word:
+            text = each.description or spec.description
+            fields.append(
+                replace(
+                    each,
+                    description=text,
+                    required=False,
+                    default=schema.get("default"),
+                    shown=chosen,
+                    holds=(spec.path,),
+                )
+            )
+        elif each.key in written or chosen not in (None, schema.get("default")):
+            fields.append(each)
+    return replace(spec, kind=FieldKind.GROUP, default=None, fields=tuple(fields))
+
+
+# ---------------------------------------------------------------------- co-simulation
+_DATA_HELP: Mapping[str, str] = {
+    exchange_edit.READ: "What the other program gives. A value of the model reads it by its name, "
+    "as an expression.",
+    exchange_edit.WRITE: "What is given to the other program.",
+    exchange_edit.DATA: "The name the data have in the other program.",
+    exchange_edit.SENDS: "field: the values of the field that the physics solves. flux: a flow "
+    "through the boundaries, positive outwards.",
+    exchange_edit.GIVEN: "density: per unit of area, for a consistent mapping. nodal: what leaves "
+    "through each node, for a conservative one.",
+    exchange_edit.FIELD: "The field that the physics of the interface solves.",
+    exchange_edit.FLUX: "A flow that the physics reports for its boundaries, such as heat_flow, "
+    "or reaction_force for the force of a solid.",
+    "name": "The name that the expressions of the model read.",
+    "unit": "The unit of the values, for the check of the expressions; what is exchanged is in "
+    "SI.",
+    "vector": "One field for each coordinate: t gives t_x, t_y (and t_z).",
+}
+
+
+def _data(index: SchemaIndex, spec: FieldSpec, interface: Any, model: Any) -> FieldSpec:
+    """Return the ``read`` or the ``write`` of an interface as a group of its entries."""
+    if spec.key not in (exchange_edit.READ, exchange_edit.WRITE):
+        return spec
+    kind = str(model["co_simulation"].get("type"))
+    keys = exchange_edit.TYPES.get(kind)
+    written = interface.get(spec.key) if isinstance(interface, Mapping) else None
+    readable = written is None or isinstance(written, Mapping)
+    if not readable or (spec.key == exchange_edit.WRITE and keys is None):
+        return spec
+    solved = _solved(index, model, interface)
+    path, only = spec.path, solved[0] if len(solved) == 1 else ""
+    groups = []
+    for place, (name, entry) in enumerate((written or {}).items()):
+        if spec.key == exchange_edit.READ:
+            fields = _read_fields(index, spec, str(name), entry, interface, keys)
+        else:
+            forms = keys.forms if keys is not None else ()
+            fields = _write_fields(index, (*path, str(name)), place, entry, solved, forms)
+        title = FieldSpec(
+            exchange_edit.DATA,
+            (*path, exchange_edit.DATA, place),
+            FieldKind.TEXT,
+            "Name" if exchange_edit.is_short(entry, interface) else "Data",
+            _DATA_HELP["name" if exchange_edit.is_short(entry, interface) else exchange_edit.DATA],
+            required=True,
+            shown=str(name),
+        )
+        if not any((*path, str(name)) in (f.path, *f.holds) for f in fields):
+            title = replace(title, holds=((*path, str(name)),))
+        away = DocumentEdit(partial(exchange_edit.remove_entry, block=path, name=str(name)), True)
+        button = EntryButton("Remove", f"Remove {name} from {spec.key}", path, away)
+        groups.append(
+            FieldSpec(
+                str(name),
+                (*path, str(name)),
+                FieldKind.GROUP,
+                str(name),
+                _DATA_HELP[spec.key],
+                fields=(title, *fields),
+                buttons=(button,),
+            )
+        )
+    more = DocumentEdit(partial(exchange_edit.add_entry, block=path, field=only), True)
+    last = (*path, exchange_edit.DATA, len(groups))
+    button = EntryButton("Add", f"Add data to {spec.key}", last, more)
+    return replace(
+        spec,
+        kind=FieldKind.GROUP,
+        description=_DATA_HELP[spec.key],
+        fields=tuple(groups),
+        buttons=(button,),
+    )
+
+
+def _read_fields(
+    index: SchemaIndex,
+    block: FieldSpec,
+    name: str,
+    entry: Any,
+    interface: Any,
+    keys: exchange_edit.DataKeys | None,
+) -> tuple[FieldSpec, ...]:
+    path = (*block.path, name)
+    unit = FieldSpec(
+        "unit",
+        path,
+        FieldKind.SUGGESTION,
+        "Unit",
+        _DATA_HELP["unit"],
+        required=True,
+        choices=COMMON_UNITS,
+    )
+    if exchange_edit.is_short(entry, interface):
+        return (unit,)
+    if not isinstance(entry, Mapping):
+        return (FieldSpec(name, path, FieldKind.YAML, "Value", _DATA_HELP["name"]),)
+    schema = _entry_schema(index, block.path)
+    fields = []
+    for spec in _fields(index, schema, entry, path, frozenset(), frozenset()):
+        if spec.key == "vector" and spec.key not in entry and exchange_edit.on_regions(interface):
+            continue
+        if keys is not None and spec.key in keys.read:
+            continue
+        spec = replace(spec, description=_DATA_HELP.get(spec.key, spec.description))
+        fields.append(replace(unit, path=spec.path) if spec.key == "unit" else spec)
+    for key, text in (keys.read if keys is not None else {}).items():
+        title = key.capitalize()
+        fields.append(FieldSpec(key, (*path, key), FieldKind.BOOLEAN, title, text, default=False))
+    return tuple(fields)
+
+
+def _entry_schema(index: SchemaIndex, block: KeyPath) -> Schema:
+    """Return the schema of an entry of ``read`` that is a map."""
+    model: Any = {
+        "co_simulation": {"interfaces": {str(block[2]): {exchange_edit.READ: {"n": {}}}}}
+    }
+    raw, _ = index.raw_at(model, (*block, "n"))
+    options = [index.deref(option) for option in raw.get("anyOf", (raw,))]
+    return next((option for option in options if is_object(option)), {})
+
+
+def _write_fields(
+    index: SchemaIndex,
+    path: KeyPath,
+    place: int,
+    entry: Any,
+    solved: tuple[str, ...],
+    forms: tuple[str, ...],
+) -> tuple[FieldSpec, ...]:
+    """Return the fields of an entry of ``write``, or its YAML where it is something else."""
+    keys: Mapping[str, Any] = {} if entry is None else entry
+    readable = isinstance(keys, Mapping)
+    sources = [key for key in exchange_edit.SOURCES if readable and key in keys]
+    if not readable or len(sources) > 1:
+        text = _DATA_HELP[exchange_edit.WRITE]
+        return (FieldSpec(str(path[-1]), path, FieldKind.YAML, "Value", text),)
+    source = sources[0] if sources else None
+    given = [form for form in forms if keys.get(form)]
+    lacking = "" if source is None or keys.get(source) else source
+    if source == exchange_edit.FLUX and len(given) != 1:
+        lacking = exchange_edit.GIVEN
+    block = path[:-1]
+
+    def choice(key: str, title: str, choices: tuple[str, ...], shown: Any) -> FieldSpec:
+        """Return a field that says how the entry is written, not a key of it."""
+        held = [(*path, form) for form in forms if key == exchange_edit.GIVEN]
+        if lacking == key or (source is None and key == exchange_edit.SENDS):
+            held.append(path)
+        return FieldSpec(
+            key,
+            (*block, key, place),
+            FieldKind.CHOICE,
+            title,
+            _DATA_HELP[key],
+            required=True,
+            choices=choices,
+            shown=shown,
+            holds=tuple(held),
+        )
+
+    fields = [choice(exchange_edit.SENDS, "Sends", exchange_edit.SOURCES, source)]
+    if source is not None:
+        offered = solved if source == exchange_edit.FIELD else ()
+        fields.append(
+            FieldSpec(
+                source,
+                (*path, source),
+                FieldKind.SUGGESTION if offered else FieldKind.TEXT,
+                source.capitalize(),
+                _DATA_HELP[source],
+                required=True,
+                choices=offered,
+                holds=(path,) if lacking == source else (),
+            )
+        )
+    if source == exchange_edit.FLUX:
+        shown = given[0] if len(given) == 1 else None
+        fields.append(choice(exchange_edit.GIVEN, "Given as", forms, shown))
+    known = {*exchange_edit.SOURCES, *(forms if source == exchange_edit.FLUX else ())}
+    rest = {key: value for key, value in keys.items() if key not in known}
+    fields.extend(_fields(index, {}, rest, path, frozenset(), frozenset()))
+    return tuple(fields)
+
+
+def _solved(index: SchemaIndex, model: Any, interface: Any) -> tuple[str, ...]:
+    """Return the fields that the physics of an interface solves, as the schema names them."""
+    physics = interface.get("physics") if isinstance(interface, Mapping) else None
+    if physics not in known_names(model, "physics"):
+        return ()
+    schema = index.at(model, ("physics", str(physics), "initial"))
+    return tuple(map(str, schema.get("properties", ())))
 
 
 def _written_form(index: SchemaIndex, schema: Schema, value: Any) -> Schema:

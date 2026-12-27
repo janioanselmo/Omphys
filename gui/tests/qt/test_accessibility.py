@@ -88,7 +88,9 @@ INTERACTIVE = (
 MODELS = (
     "bio/electroporation_needles",
     "cosim/two_slabs/steel",
+    "cosim/stirred_tank",
     "electric/busbar_joint",
+    "multiphysics/battery_discharge",
     "multiphysics/thermal_stress_bar",
     "pde/boundary_layer",
     "pde/manufactured",
@@ -328,6 +330,7 @@ def _areas(window: MainWindow) -> list[QWidget]:
         ("bio/electroporation_needles", ("state_variables", "peak_field")),
         ("multiphysics/thermal_stress_bar", ("couplings", "expansion")),
         ("pde/boundary_layer", ("physics",)),
+        ("cosim/stirred_tank", ("co_simulation", "interfaces", "wet")),
     ],
 )
 def test_the_tab_key_goes_through_the_window_and_back(
