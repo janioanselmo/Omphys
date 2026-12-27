@@ -30,6 +30,10 @@ the projected stresses are continuous by default, so they smear a jump at an int
 the displacement), keeping the jump; the mixed form's pressure stays continuous (theory page,
 "Several materials").
 
+`youngs_modulus` and `poissons_ratio` may be tables or expressions of the temperature (or another
+scalar field) that another physics solves, in the same step or before; not with inertia
+(theory page, "A stiffness that follows the temperature").
+
 Thermal stress comes from the coupling `thermal_expansion` of the module
 `omphys-multiphysics` (PR #111): the temperature of heat transfer enters this
 physics as a thermal strain (`thermal_expansion_coefficient`, `reference_temperature`).

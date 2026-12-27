@@ -36,7 +36,7 @@ $$
 | Symbol | Meaning | SI unit | Model file name |
 | --- | --- | --- | --- |
 | $\mathbf{u}$ | displacement (the unknown, a vector) | m | `displacement` (field variable) |
-| $E$ | Young's modulus | Pa | `youngs_modulus` (material, $E > 0$) |
+| $E$ | Young's modulus | Pa | `youngs_modulus` (material, $E > 0$; may follow the temperature, [below](#a-stiffness-that-follows-the-temperature)) |
 | $\nu$ | Poisson's ratio | 1 | `poissons_ratio` (material, $-1 < \nu < 0.5$) |
 | $\rho$ | density, for gravity | kg/m³ | `density` (material, optional) |
 | $\mathbf{f}$ | body force per unit volume | N/m³ | source `body_force` (`force_density_*`), or $\rho \mathbf{g}$ with source `gravity` (`acceleration_*`) |
@@ -134,6 +134,37 @@ form is continuous too (Taylor-Hood), so where the exact pressure jumps (materia
 of different stiffness side by side, loaded along the interface) it is only
 approximate near the interface (1.4 % in the reaction of two layers in parallel,
 cells of 0.1 m): refine there or use the displacement form where $\nu$ allows.
+
+### A stiffness that follows the temperature
+
+$E$ and $\nu$ may be tables or expressions of a field that another physics solves, in general
+the temperature, solved in the same step or in an earlier one, with or without
+[`thermal_expansion`](multiphysics.md). The equation is then
+
+$$
+-\nabla \cdot \left[ \mathbb{C}\big(E(T), \nu(T)\big) :
+\left( \boldsymbol{\varepsilon}(\mathbf{u}) - \boldsymbol{\varepsilon}_\theta \right) \right]
+= \mathbf{f} , \qquad
+\boldsymbol{\varepsilon}_\theta = \alpha(T) \, (T - T_\text{ref}) \, \mathbf{I} ,
+$$
+
+elasticity with the stiffness of the **current** temperature: the stress depends on the strain
+and the temperature of the instant, not on the path to them. In a transient step (quasi-static)
+a part that softens under a load moves on, and goes back when it cools. $\alpha$ is the secant
+coefficient from $T_\text{ref}$. Plasticity, creep, and parts that solidify or are bonded while
+hot, whose stress depends on the history, are not modelled.
+
+The temperature is a coefficient of the solid's problem, which stays linear, and the solid gives
+nothing back to the heat equation. The stiffness is evaluated at the quadrature points, with
+degree $2p + 2$ for elements of degree $p$ (unless `quadrature_degree` is given): the integrands
+are not polynomials. The same holds for the thermal strain and for the projected stresses.
+Outside a table the end value is held, and the run warns.
+
+Static steps of the hyperelastic and mixed forms, natural frequencies and buckling take the same
+stiffness. Refused by `omphys validate`: a stiffness that reads the displacement, the time, a state
+or a global variable; one that follows a field with inertia (`dynamics: dynamic`), where the change
+of stiffness does work that the energy balance does not count (`mesh.adaptive` takes one physics
+only, so no other field).
 
 ### Elastic interfaces
 
@@ -849,6 +880,15 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     is exactly the two layers' values, to 1e-12 (linear P1 and P2, neo-Hookean and
     Saint Venant-Kirchhoff P1); the continuous projection of the same runs overshoots
     both by about 13 % (linear P1: 594 to 3306 Pa for 977 and 2930 Pa).
+- **Stiffness that follows the temperature** (`test_stiffness_of_temperature.py` in
+  `omphys-multiphysics`), $E$ from 200 to 80 GPa and $\nu$ from 0.2 to 0.4 between 300 K and 500 K:
+  bar between supports with $T$ linear, against $\int dx / E$ in closed form, 2e-8 (in the same step
+  and after it); bar softening under a load at every instant of a transient step, 1e-9; slab
+  held in its plane, against quadrature, 5e-6 in the reaction (3D and plane strain); thick
+  cylinder, against the radial equation integrated by Runge-Kutta, 6e-8 in the axial force,
+  5e-7 in the outer displacement and 5e-5 at the bore (1e-5 with half the mesh size); MMS with
+  $E(T)$, $\nu(T)$ and the thermal strain, L2 rates 1.99 (P1) and 3.04 (P2) in plane strain and plane
+  stress. $E(T(x))$ gives the displacement, modes and buckling load of the same $E(x)$.
 - **Elastic interfaces** (`test_solid_elastic_interface.py`):
   - two bars in series, pulled and pushed, in plane strain, plane stress, axisymmetric and 3D,
     and turned by 30 degrees: $\delta = F (L_1/(E_1 A) + 1/(k_n A) + L_2/(E_2 A))$ to

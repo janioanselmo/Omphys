@@ -107,7 +107,7 @@ from collections.abc import Iterator
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.geometry import Space
-from omphys.domain.materials import ConstantModel
+from omphys.domain.materials import ConstantModel, TabulatedModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
@@ -126,7 +126,13 @@ from omphys.domain.physics import (
     Source,
     SourceType,
 )
-from omphys.domain.property_needs import missing_properties, models_of, space_only
+from omphys.domain.property_needs import (
+    TIME_READ,
+    missing_properties,
+    models_of,
+    names_read,
+    space_only,
+)
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
 from omphys.domain.study import Buckling, Eigenfrequency, Eigenvalue, Step, Transient
 
@@ -576,16 +582,66 @@ def adaptive_poisson_refusal(largest: float) -> str | None:
     )
 
 
+ELASTIC_CONSTANTS = ("youngs_modulus", "poissons_ratio")
+"""The material properties of the stiffness."""
+
+
+def stiffness_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a stiffness that reads more than the coordinates and the fields of other physics.
+
+    A temperature solved before or in the same step is a coefficient of the linear problem; the
+    displacement, the time, a state variable or a global variable is not solved with. A
+    stiffness that follows a field is not taken with inertia. The validation and the solver both
+    use it.
+    """
+    taken = "the stiffness may vary in space and with the fields of other physics"
+    for name in ELASTIC_CONSTANTS:
+        for region, material, given in models_of(model, setup, name):
+            reads = names_read(given) if given is not None else frozenset()
+            if not reads:
+                continue
+            path = model.property_path(region, name)
+            what = f"material {material.id}: {name} reads"
+            others = [
+                r for r in sorted(reads) if r != TIME_READ and _solved_elsewhere(model, setup, r)
+            ]
+            refused = [r for r in sorted(reads) if r not in others]
+            if refused:
+                listed = ", ".join("the time" if r == TIME_READ else r for r in refused)
+                yield Finding(f"{what} {listed}; {taken} only", path)
+            elif isinstance(step, Transient) and setup.inertial:
+                yield Finding(
+                    f"{what} {', '.join(others)}, and a stiffness that follows a field is not "
+                    "solved with inertia yet; use dynamics: quasi_static",
+                    path,
+                )
+
+
+def _solved_elsewhere(model: SimulationModel, setup: PhysicsSetup, name: str) -> bool:
+    """Whether only physics other than ``setup`` solve a field."""
+    if any(str(state.name) == name for state in model.state_variables):
+        return False
+    solvers = model.solvers_of(name)
+    return bool(solvers) and setup.label not in solvers
+
+
 def poisson_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse a constant Poisson's ratio of 0.5 without the mixed formulation (ADR 0037)."""
+    """Refuse a Poisson's ratio that reaches 0.5 without the mixed formulation (ADR 0037).
+
+    Of the constants and of the tables; the values of an expression are not known before.
+    """
     del step
     mixable = any(option.mixed for option in setup.interface.options)  # not in plane stress
     adaptive = mixable and model.mesh.adaptive is not None
     for region, material, given in models_of(model, setup, "poissons_ratio"):
-        if not isinstance(given, ConstantModel):
+        if isinstance(given, ConstantModel):
+            largest = given.value.si_value
+        elif isinstance(given, TabulatedModel):
+            largest = max(value.si_value for value in given.values)
+        else:
             continue
         path = model.property_path(region, "poissons_ratio")
-        if given.value.si_value >= 0.5 and not setup.mixed:
+        if largest >= 0.5 and not setup.mixed:
             advice = (
                 "needs the mixed formulation: options: {formulation: mixed} and "
                 "discretization: {degree: 2}"
@@ -595,17 +651,17 @@ def poisson_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> It
             yield Finding(
                 f"material {material.id}: poissons_ratio 0.5 (incompressible) {advice}", path
             )
-        elif adaptive and (refusal := adaptive_poisson_refusal(given.value.si_value)):
+        elif adaptive and (refusal := adaptive_poisson_refusal(largest)):
             yield Finding(refusal, path)
 
 
 def property_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse properties the step needs that are missing, or vary with more than space.
 
-    The stiffness in every step; the density with gravity (on every region of the physics),
-    with inertia and for the natural modes.
+    The stiffness in every step (:func:`stiffness_needs`); the density with gravity (on every
+    region of the physics), with inertia and for the natural modes.
     """
-    yield from space_only(model, setup, ("youngs_modulus", "poissons_ratio"))
+    yield from stiffness_needs(model, setup, step)
     gravity = any(str(source.type) == "gravity" for source in setup.sources)
     if gravity:
         yield from missing_properties(model, setup, ("density",), "gravity")

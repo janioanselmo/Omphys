@@ -1320,10 +1320,10 @@ class SimulationModel:
 
         Empty for a scalar field, or one without a contact condition. The solver takes such a
         field without inertia, in a stationary step or at every instant of a transient one,
-        with the direct solver. It may read other physics, solved
-        before it in the step or in an earlier one, through a coupling that declares that it takes
-        such a field (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`); no
-        other physics reads it yet. The validation and the solver both use it.
+        with the direct solver. It may read other physics, solved before it in the step or in an
+        earlier one, in its materials and through a coupling that declares that it takes such a
+        field (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`); no other
+        physics reads it yet. The validation and the solver both use it.
         """
         if not setup.solves_vector or not setup.breaking_conditions:
             return ()
@@ -1337,7 +1337,7 @@ class SimulationModel:
         reads = [
             f"{need.field} through {need.via}"
             for need in needs
-            if need.physics == label and need.path[:1] != ("couplings",)
+            if need.physics == label and need.path[:1] not in (("couplings",), ("materials",))
         ]
         readers = [
             f"{need.physics} through {need.via}"
@@ -1365,7 +1365,7 @@ class SimulationModel:
             ),
             (
                 bool(reads),
-                "reads other physics only through couplings yet, not "
+                "reads other physics only through couplings and materials yet, not "
                 f"{'; '.join(dict.fromkeys(reads))}",
             ),
             (
