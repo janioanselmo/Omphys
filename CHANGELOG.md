@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A flow with periodic sides is solved in a segregated coupled group with the heat or the species it carries, stationary or transient (buoyancy or one way). A `monolithic` group with periodic constraints is still refused (ADR 0052, #569).
+- `mesh.optimize: true` improves the worst tetrahedra of a 3D mesh once it is made, with the Netgen optimiser that comes in Gmsh. The surface mesh does not change, so boundaries, interfaces and periodic sides stay as they were. Off by default: meshing takes 3 to 6 times the CPU, and the number of cells may change. 1D and 2D models and ready-made meshes are refused. The `poor mesh` warning names the key where it would act (#570).
 - GUI: what an interface of a co-simulation reads and writes, and the details of an implicit `exchange`, have fields of their own, with buttons to add and remove data; no YAML is needed (#565).
 - Energy balance: `prescribed_work_J` (`prescribed_work` in a `pde`), the work of the prescribed values that move, and `work_of`, what the work counts, in `engine.dynamics` of the manifest (#560).
 - Adaptive mesh in a transient step (ADR 0071, proposed): `mesh.adaptive` takes a model with one transient step of `heat_transfer`. One mesh serves the whole step, refined where the error of the mesh, summed over the time, is. The error of the time steps is not estimated, and `omphys validate`, the run and `manifest.json` say so. It pays for layers, corners and sources that stay in place; a source that moves gains little or nothing. Example: `examples/thermal/oscillating_wall` (#564).
