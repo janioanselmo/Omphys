@@ -318,12 +318,13 @@ def test_a_pressure_point_next_to_a_boundary_without_a_condition(
     text = head + POINT + "  heat:\n    type" + tail + "studies: {main: {steps: [%s, %s]}}\n"
     text = text % ("{type: stationary}", "{type: stationary}")
     if space != "2d":
-        for old, new in (("space: 2d", f"space: {space}"), ("point_x", "point_r")):
+        for old, new in (
+            ("space: 2d", f"space: {space}"),
+            ("point_x", "point_r"),
+            ("point_y", "point_z"),
+            ("inlet: xmin, outlet: xmax", "inlet: xmax, outlet: xmin"),
+        ):
             text = text.replace(old, new)
-        text = text.replace("point_y", "point_z").replace("inlet: xmin, outlet: xmax", "SIDES")
-        text = text.replace("SIDES", "inlet: outer, outlet: axis").replace(
-            "ymin, ymax", "bottom, top"
-        )
     path.write_text(text, encoding="utf-8")
     report = validate(path)
     if space != "2d":
