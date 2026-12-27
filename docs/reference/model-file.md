@@ -805,6 +805,8 @@ with most of it are split, and the step is solved again from its start.
 - The estimate is made after every time step, on every mesh, and takes most of the time of a
   round. Against a uniform mesh with the same error, small 2D models ran 2 to 2.5 times faster
   with elements of `degree: 1`, and no faster with `degree: 2`.
+  Joule heating over a re-entrant corner ran about twice as fast for an error of 2 % or less,
+  and slower for 3 %.
 - With an `advection` source that dominates over conduction in a cell, the estimate is larger
   than the error (3.3 times in the coarsest case measured), and the mesh finer than needed.
 - Make the first mesh fine enough to see the initial field and the sources: what falls between

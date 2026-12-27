@@ -183,16 +183,17 @@ assembled and inverted again only when a coefficient changes; assembling them at
 enough to make these runs 1.6 to 2.7 times longer. With a conductivity that follows the
 temperature both are done at every step (not timed).
 
-Joule heating over a re-entrant corner, one way, on a computer with other work running (these
-times are good to some tens of percent):
+Joule heating over a re-entrant corner, one way, on a computer with other work running;
+where there are two numbers, they are two series of three runs, the best of each:
 
 | Case | Adaptive (s) | Uniform (s) |
 | --- | --- | --- |
-| P1, error 0.032 | @A1@ | @U1@ |
-| P1, error 0.020 | @A2@ | @U2@ |
+| P1, error 0.032 | 19, 21 | 10, 15 |
+| P1, error 0.020 | 17, 26 | 31, 68 |
 | P2, error 0.013 | 10 | 22 |
 
-**There is a gain only for small errors.** Both ways, the benchmark itself (with the measurement of
+**There is a gain only for small errors**: 1.8 to 2.6 times, and none at 0.032, where the uniform
+mesh is faster. Both ways, the benchmark itself (with the measurement of
 the true error in it) took 133 s for all the meshes down to an error of 0.026, and 256 s on the
 uniform mesh with 0.033. There the solution takes most of the time and not the estimate, about
 77 % and 7 % of a short run.
