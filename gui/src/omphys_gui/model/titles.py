@@ -13,6 +13,7 @@ from typing import Any
 
 _AXIS = re.compile(r"(.+)_([xyzr])")
 _VOWELS = frozenset("aeiouy")
+_SHORT_WORD = re.compile(r"[^aeiouy][aeiouy][^aeiouy]")
 
 
 def in_words(name: str) -> str:
@@ -42,20 +43,21 @@ def in_words(name: str) -> str:
 def choice_text(value: Any) -> str:
     """Return a value of a list of choices in words.
 
-    One of up to three letters is most often an abbreviation (``lu``, ``amg``), so it stays; a
-    flag reads yes or no.
+    One of up to three letters is most often an abbreviation (``lu``, ``amg``), so it stays,
+    unless a vowel between two consonants makes it a word (``box``). A flag reads yes or no.
 
     Examples
     --------
-    >>> [choice_text(value) for value in ("quasi_static", "2d", "lu", True, 2, None)]
-    ['Quasi static', '2D', 'lu', 'Yes', '2', '']
+    >>> [choice_text(value) for value in ("quasi_static", "2d", "lu", "box", True, 2, None)]
+    ['Quasi static', '2D', 'lu', 'Box', 'Yes', '2', '']
     """
     if value is None:
         return ""
     text = str(value)
     if text.lower() in ("true", "false"):
         return "Yes" if text.lower() == "true" else "No"
-    return text if len(text) <= 3 and text.isalpha() else in_words(text)
+    short = len(text) <= 3 and text.isalpha() and not _SHORT_WORD.fullmatch(text)
+    return text if short else in_words(text)
 
 
 def field_title(key: str, schema: Mapping[str, Any]) -> str:

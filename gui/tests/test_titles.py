@@ -39,6 +39,7 @@ def test_names_in_words(name: str, words: str) -> None:
 
 def test_short_choices_stay() -> None:
     assert [choice_text(v) for v in ("lu", "amg", "pde", "2d")] == ["lu", "amg", "pde", "2D"]
+    assert [choice_text(v) for v in ("box", "max", "zip")] == ["Box", "Max", "Zip"]
 
 
 def test_a_title_the_schema_wrote_is_kept_and_a_generated_one_is_not() -> None:

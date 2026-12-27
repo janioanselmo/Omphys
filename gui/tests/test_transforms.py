@@ -265,7 +265,7 @@ def test_one_copy_is_taken_out_of_them_all() -> None:
 
 def test_the_outline_says_how_many_copies() -> None:
     [shapes, *_] = outline(ModelDocument(HOLES).data)[1].children
-    assert [n.detail for n in shapes.children] == ["box", "cylinder \N{MULTIPLICATION SIGN}4"]
+    assert [n.detail for n in shapes.children] == ["Box", "Cylinder \N{MULTIPLICATION SIGN}4"]
 
 
 def _edges(sides: list[list[str]], regions: list[list[str]], **more: Any) -> Preview:
