@@ -12,7 +12,7 @@ What it does and what it does not do yet:
 | --- | --- |
 | open and save `model.yaml`, keeping its comments and order; undo | a probe at a point typed after the run |
 | forms generated from the installed modules, with units | a signature on the Windows installer (`.exe`) |
-| live validation, problems on the tree, the form and a panel | optional keys of a co-simulation type added without YAML |
+| live validation, problems on the tree, the form and a panel | what a co-simulation reads and writes, and the details of its `exchange`, edited without YAML |
 | materials, physics, conditions, sources, studies, steps, couplings, probes, variables, events and parameters added without YAML | |
 | geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, shapes rotated, mirrored, moved, repeated and combined by union, difference and intersection, 3D view, picking by click, rectangle or name, naming faces and interfaces | |
 | runs in the engine (native, WSL or Docker), progress, abort | |
