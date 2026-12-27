@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: what an interface of a co-simulation reads and writes, and the details of an implicit `exchange`, have fields of their own, with buttons to add and remove data; no YAML is needed (#565).
 - Energy balance: `prescribed_work_J` (`prescribed_work` in a `pde`), the work of the prescribed values that move, and `work_of`, what the work counts, in `engine.dynamics` of the manifest (#560).
 - Adaptive mesh in a transient step (ADR 0071, proposed): `mesh.adaptive` takes a model with one transient step of `heat_transfer`. One mesh serves the whole step, refined where the error of the mesh, summed over the time, is. The error of the time steps is not estimated, and `omphys validate`, the run and `manifest.json` say so. It pays for layers, corners and sources that stay in place; a source that moves gains little or nothing. Example: `examples/thermal/oscillating_wall` (#564).
 - A hyperelastic solid with inertia (with `thermal_expansion`) and a `pde` with `mass` and terms nonlinear in its own field are solved in a coupled group, `segregated` or `monolithic` (ADR 0028). The manifest says `nonlinear` and `energy_conserving` for coupled members too (#556).
@@ -24,6 +25,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: clearing the last optional key of a block no longer drops the blank lines and comments after the block (#565).
 - Co-simulation with inertia and adaptive steps: a rejected step left its work, dissipation and internal work in the energies of the manifest. The fields were right (#560).
 - A step repeated for an implicit state variable of a quasi-static physics did not put back the velocity, acceleration and work of the fields with inertia in the same group; the coupling could fail to converge (#560).
 - `manifest.json`, `sweep.json` and `uq.json` are standard JSON: a number that is not finite (the relative error of an adaptive mesh whose solution has no energy) is `null`, no longer `Infinity` or `NaN`. A sweep's table leaves such a result out, and the GUI, the report and the FreeCAD summary read it (#558).
