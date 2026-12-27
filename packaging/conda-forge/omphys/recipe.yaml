@@ -48,7 +48,7 @@ requirements:
     - petsc4py
     - slepc4py
     - numpy >=2.1
-    - python-gmsh
+    - python-gmsh <5
     - threadpoolctl
     # Periodic constraints (ADR 0052): dolfinx_mpc by the dolfinx minor release. conda-forge
     # has no win-64 build of it, so the noarch package comes in two variants, chosen by
