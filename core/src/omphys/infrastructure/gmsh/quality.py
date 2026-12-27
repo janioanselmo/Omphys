@@ -61,6 +61,7 @@ def mesh_quality(
     *,
     scale: float = 1.0,
     threshold: float = MESH_QUALITY_WARNING,
+    optimized: bool | None = None,
 ) -> dict[str, Any]:
     """Quality report of the cells of the meshed regions of the current Gmsh model.
 
@@ -77,6 +78,8 @@ def mesh_quality(
     threshold : float, optional
         SICN under which a cell counts in ``below_threshold`` (default
         :data:`MESH_QUALITY_WARNING`).
+    optimized : bool, optional
+        Whether ``mesh.optimize`` was on, for the report; ``None`` where it does not apply.
 
     Returns
     -------
@@ -86,7 +89,7 @@ def mesh_quality(
         ``p50``), ``below_threshold`` and ``inverted`` (SICN <= 0) counts, the
         same per region under ``regions``, ``threshold`` and ``worst``: the
         :data:`WORST` cells of lowest SICN with ``element`` (Gmsh tag),
-        ``region``, ``sicn``, ``gamma`` and ``centroid`` (m).
+        ``region``, ``sicn``, ``gamma`` and ``centroid`` (m); and ``optimized``, if given.
     """
     import numpy as np
 
@@ -114,7 +117,7 @@ def mesh_quality(
         key: np.asarray(gmsh.model.mesh.getElementQualities(every.tolist(), gmsh_name))
         for key, gmsh_name in MEASURES.items()
     }
-    return quality_report(
+    report = quality_report(
         values["sicn"],
         values["gamma"],
         owner,
@@ -123,6 +126,7 @@ def mesh_quality(
         lambda i: cell_centroid(gmsh, int(every[i]), scale),
         threshold,
     )
+    return report if optimized is None else {**report, "optimized": optimized}
 
 
 def quality_report(
@@ -173,10 +177,15 @@ def quality_report(
 
 
 def safe_mesh_quality(
-    gmsh: Any, dimension: int, region_tags: Mapping[str, int], *, scale: float = 1.0
+    gmsh: Any,
+    dimension: int,
+    region_tags: Mapping[str, int],
+    *,
+    scale: float = 1.0,
+    optimized: bool | None = None,
 ) -> dict[str, Any]:
     """:func:`mesh_quality`, or ``{"error": ...}`` when Gmsh cannot measure: never stops a run."""
     try:
-        return mesh_quality(gmsh, dimension, region_tags, scale=scale)
+        return mesh_quality(gmsh, dimension, region_tags, scale=scale, optimized=optimized)
     except Exception as error:  # noqa: BLE001 - Gmsh raises plain Exception; quality is a report
         return {"error": f"mesh quality not measured: {error}"}

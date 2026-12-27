@@ -52,7 +52,7 @@ coupled group takes such a physics as a member
 of freedom from the assembled system (:mod:`~omphys.infrastructure.fenicsx.elimination`).
 
 Not yet: eigenvalue steps, events, state variables, contact interfaces, co-simulation, iterative
-solvers, and periodic constraints in a coupled group; each is refused with a message.
+solvers, and periodic constraints in a monolithic group; each is refused with a message.
 dolfinx is imported inside the functions.
 """
 

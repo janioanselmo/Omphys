@@ -96,6 +96,13 @@ def test_summary_and_warning_of_a_poor_mesh() -> None:
     assert lines[-1].startswith("warning: poor mesh")
 
 
+def test_the_warning_suggests_the_optimiser_where_it_would_run() -> None:
+    advice = "set mesh.optimize: true, or refine or repair the geometry there"
+    assert advice in str(quality_warning({**POOR, "optimized": False}))
+    for quality in (POOR, {**POOR, "optimized": True}):  # 2D and mesh files; already on
+        assert "optimize" not in str(quality_warning(quality))
+
+
 def test_a_good_mesh_has_no_warning() -> None:
     assert quality_warning(GOOD) is None
     assert not any(line.startswith("warning") for line in quality_lines(GOOD))

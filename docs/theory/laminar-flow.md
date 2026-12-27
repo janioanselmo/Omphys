@@ -203,9 +203,16 @@ physics:
   forces have to turn too.
 - **The same nodes on both sides**, as Omphys meshes them unless one is divided differently.
   Interpolated values would not keep the volume of the fluid, and a constant pressure would push it.
-- Not in a coupled group, which a transient step that solves another physics with the flow is
-  too, and not `antiperiodic`. A physics of a later step, or of the same stationary one, may read
-  the fields.
+- **Heat and species in the same cell.** The flow may be in a segregated coupled group (buoyancy,
+  a viscosity of the temperature) and in a transient step with what it carries; a `monolithic`
+  group does not take periodic sides yet, and `antiperiodic` is refused. The temperature and the
+  concentration repeat themselves too. Where they grow along the cell, as between walls that
+  heat the fluid all along, write $T = \mathbf{\Gamma} \cdot \mathbf{x} + \theta$ and solve
+  $\theta$, with the heat $-\rho c_p \, \mathbf{\Gamma} \cdot \mathbf{u}$ as a `heat_source` that
+  reads the velocity.
+- **Level of the temperature.** In a stationary step some boundary outside the periodic sides must
+  hold it (a fixed value or a convection): with fluxes only it is known up to a constant, and the
+  model is refused. A transient step keeps the level of its start.
 
 The unknowns of the target follow those of the source, $\mathbf{x} = P \mathbf{y} + \mathbf{g}$, and
 the system solved is $P^T A P \, \mathbf{y} = P^T (\mathbf{b} - A \mathbf{g})$ (ADR 0052).
@@ -444,6 +451,20 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 - the balances of the table above, and a uniform concentration that stays uniform with SUPG on;
 - a slab heated on one side and cooled by the flow on the other (flow on one region,
   temperature on both): equal to the one with the given velocity to $10^{-9}$.
+
+**Periodic sides in a coupled group** (`test_flow_periodic_coupled.py`, serial and two processes):
+
+- convection between two walls in a stable stratification, periodic along them, against its closed
+  form (J. W. Elder, *J. Fluid Mech.* 23, 77-98, 1965,
+  [doi](https://doi.org/10.1017/S0022112065001246)): P3 velocity and P2 temperature, 16 cells
+  across: $L^2$ errors 3·10⁻⁵ and 3·10⁻⁴, heat of the walls 1.5·10⁻⁵. From 16 to 32 cells the rates
+  are 3.9 and 2.9, and with open ends the errors of the temperature are the same;
+- transient rolls between a warm floor and a cold ceiling: the heat stored is that of the two
+  plates, and the mass of a species that nothing holds stays, both to round-off;
+- the steady rolls (Prandtl number 0.71, critical wavelength): Nusselt numbers 1.4717, 2.1102 and
+  2.6525 at Ra 2500, 5000 and 10⁴, equal to a spectral solution to 10⁻⁵ and 0.2 to 0.3 % below
+  those of Clever and Busse (1974). By hand, about 20 min:
+  `benchmarks/verification/periodic_convection`.
 
 **A flow that reads what it carries** (`test_flow_coupled.py`, stationary):
 
