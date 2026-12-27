@@ -588,15 +588,21 @@ def _problem(
         )
     from dolfinx.fem.petsc import NonlinearProblem
 
+    from omphys.infrastructure.fenicsx.joint_forms import compile_residual
+
     blocked = isinstance(residual, list | tuple)
+    unknowns = list(parts(u)) if blocked else u
+    form, jacobian = compile_residual(
+        list(residual) if blocked else residual, unknowns, entity_maps
+    )
     return NonlinearProblem(
-        list(residual) if blocked else residual,
-        list(parts(u)) if blocked else u,
+        form,
+        unknowns,
+        J=jacobian,
         bcs=bcs,
         petsc_options=dict(options),
         petsc_options_prefix=prefix,
         kind="mpi" if blocked else None,
-        entity_maps=list(entity_maps) or None,
     )
 
 

@@ -1,0 +1,161 @@
+"""Forms that are always used together, compiled as one module.
+
+dolfinx compiles each form of a list on its own, and starting the C compiler costs far more than
+the code of a small form: a monolithic group of *n* fields has up to *n*² Jacobian blocks, each a
+start of the compiler. FFCx also accepts a list of forms and writes them in one module. Here a
+residual and its Jacobian, or one row of a block system, are one module, looked up in dolfinx's own
+cache with dolfinx's own options and, with MPI, compiled by the first process only.
+
+One module for a row, not for the whole system: a change in one equation compiles that row again
+and leaves the others in the cache.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+MAX_FORMS = 16
+"""Most forms in one module: the rows of large systems are split.
+
+Another run that needs a module being compiled waits for it 10 s at most (``timeout`` of the JIT
+options). One of 29 forms took up to 10 s on a busy 4-core notebook (2026-12-26).
+"""
+
+_LOADED: dict[tuple[int, str], tuple[Any, Any]] = {}
+"""Forms compiled here in this process: (compiled form, module) by :func:`_key`.
+
+A member of a monolithic group has its own solver, so its residual and its diagonal block are asked
+for again by the block system. Every process of a parallel run compiles the same forms in the same
+order, so what is left to compile is the same on all of them.
+"""
+
+
+def compile_residual(residual: Any, u: Any, entity_maps: Sequence[Any]) -> tuple[Any, Any]:
+    """Compile ``F(u; v) = 0`` and its Jacobian; return both as dolfinx forms.
+
+    Parameters
+    ----------
+    residual : ufl.Form or list of ufl.Form
+        The residual, or one per row of a block system.
+    u : dolfinx.fem.Function or list of dolfinx.fem.Function
+        The unknown, or one per row.
+    entity_maps : sequence of dolfinx.mesh.EntityMap
+        Those of the sub-meshes the forms read.
+
+    Returns
+    -------
+    tuple
+        The residual and the Jacobian, as ``dolfinx.fem.petsc.NonlinearProblem`` takes them: a
+        form each, or a list and a list of lists.
+    """
+    import ufl
+    from dolfinx.fem.forms import derivative_block
+
+    jacobian = derivative_block(residual, u)
+    if not isinstance(residual, list):
+        return tuple(compile_together([residual, jacobian], entity_maps))
+    rows = []
+    for row, blocks in zip(residual, jacobian, strict=True):
+        read = set(row.coefficients())
+        rows.append(
+            compile_together(
+                [
+                    row,
+                    *(
+                        block if field in read else ufl.ZeroBaseForm(block.arguments())
+                        for field, block in zip(u, blocks, strict=True)
+                    ),
+                ],
+                entity_maps,
+            )
+        )
+    return [row[0] for row in rows], [row[1:] for row in rows]
+
+
+def compile_together(forms: Sequence[Any], entity_maps: Sequence[Any]) -> list[Any]:
+    """Return the dolfinx forms of ``forms`` (zero forms too), compiling the new ones together.
+
+    A form this process already compiled here is not compiled again, whatever module it is in.
+    """
+    import ufl
+    from dolfinx import fem
+
+    new = {
+        _key(form): form
+        for form in forms
+        if isinstance(form, ufl.Form) and _key(form) not in _LOADED
+    }
+    pending = list(new.values())
+    for start in range(0, len(pending), MAX_FORMS):
+        part = pending[start : start + MAX_FORMS]
+        compiled, module = _jit(_mesh(part[0]).comm, part)
+        for form, item in zip(part, compiled, strict=True):
+            _LOADED[_key(form)] = (item, module)
+    return [
+        _bind(form, entity_maps) if isinstance(form, ufl.Form) else fem.form(form)
+        for form in forms
+    ]
+
+
+def _mesh(form: Any) -> Any:
+    """Return the (C++) mesh a form is integrated on."""
+    [domain] = form.subdomain_data()
+    return domain.ufl_cargo()
+
+
+def _key(form: Any) -> tuple[int, str]:
+    """Return how many processes compile the form, and its signature.
+
+    What one process compiled alone must not count as loaded when all of them compile together:
+    the others would wait for it.
+    """
+    return _mesh(form).comm.size, form.signature()
+
+
+def _jit(comm: Any, forms: list[Any]) -> tuple[Any, Any]:
+    """Compile ``forms`` as one module, or load it from the cache: ``dolfinx.jit`` for a list."""
+    import ffcx
+    import ffcx.codegeneration.jit
+    from dolfinx import default_scalar_type, jit
+
+    @jit.mpi_jit_decorator  # type: ignore[untyped-decorator]
+    def compile_list(forms: list[Any]) -> tuple[Any, Any]:
+        options = ffcx.get_options({"scalar_type": default_scalar_type})
+        compiled, module, _ = ffcx.codegeneration.jit.compile_forms(
+            forms, options=options, **jit.get_options()
+        )
+        return compiled, module
+
+    result: tuple[Any, Any] = compile_list(comm, forms)
+    return result
+
+
+def _bind(form: Any, entity_maps: Sequence[Any]) -> Any:
+    """Return the dolfinx form of a compiled one, as ``dolfinx.fem.form`` builds it."""
+    from dolfinx import default_scalar_type, fem
+    from dolfinx.fem.forms import get_integration_domains
+
+    compiled, module = _LOADED[_key(form)]
+    [data] = form.subdomain_data().values()  # one integration mesh, as dolfinx assumes
+    offsets, ids = compiled.form_integral_offsets, compiled.form_integral_ids
+    subdomains = {}
+    for position in range(len(fem.IntegralType)):
+        kind = fem.IntegralType(position)
+        if (tags := data.get(kind.name)) is None:
+            continue
+        assert all(t is tags[0] for t in tags if t is not None)
+        wanted = [ids[i] for i in range(offsets[position], offsets[position + 1])]
+        subdomains[kind] = get_integration_domains(kind, tags[0], wanted)
+    fields = form.coefficients()
+    positions = compiled.original_coefficient_positions
+    bound = fem.form_cpp_class(default_scalar_type)(
+        [module.ffi.cast("uintptr_t", module.ffi.addressof(compiled))],
+        [argument.ufl_function_space()._cpp_object for argument in form.arguments()],
+        [fields[positions[i]]._cpp_object for i in range(compiled.num_coefficients)],
+        [constant._cpp_object for constant in form.constants()],
+        subdomains,
+        [entity_map._cpp_object for entity_map in entity_maps],
+        _mesh(form),
+    )
+    return fem.Form(bound, compiled, None, module)

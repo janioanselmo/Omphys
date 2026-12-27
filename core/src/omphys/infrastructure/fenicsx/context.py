@@ -1173,10 +1173,11 @@ class FenicsxContext:
         return fem.functionspace(self.mesh, element)
 
     def form(self, form: Any) -> Any:
-        """Compile a UFL form with dolfinx, passing the sub-meshes' entity maps if any."""
-        from dolfinx import fem
+        """Compile a UFL form, unless its solver did, with the sub-meshes' entity maps if any."""
+        from omphys.infrastructure.fenicsx.joint_forms import compile_together
 
-        return fem.form(form, entity_maps=self.entity_maps or None)
+        [compiled] = compile_together([form], self.entity_maps)
+        return compiled
 
     def outer_faces(self) -> tuple[Identifier, ...]:
         """Outer faces of the physics, in model order, for the quantities reported per boundary.

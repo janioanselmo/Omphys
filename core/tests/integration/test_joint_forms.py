@@ -1,0 +1,90 @@
+"""Forms compiled as one module are those dolfinx compiles one by one, in fewer modules."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+pytestmark = pytest.mark.integration
+
+FIELDS = 4
+
+
+@pytest.fixture
+def system() -> tuple[list[Any], list[Any]]:
+    """A block system with cells of two regions, tagged facets, a zero block and equal blocks."""
+    import numpy as np
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    square = mesh.create_unit_square(MPI.COMM_WORLD, 6, 6)
+    space = fem.functionspace(square, ("Lagrange", 1))
+    cells = np.arange(square.topology.index_map(2).size_local, dtype=np.int32)
+    halves = mesh.meshtags(square, 2, cells, 1 + cells % 2)
+    sides = mesh.locate_entities_boundary(square, 1, lambda x: np.isclose(x[0], 0.0))
+    dx = ufl.Measure("dx", domain=square, subdomain_data=halves)
+    ds = ufl.Measure(
+        "ds", domain=square, subdomain_data=mesh.meshtags(square, 1, np.sort(sides), 3)
+    )
+    unknowns = [fem.Function(space) for _ in range(FIELDS)]
+    for i, u in enumerate(unknowns):
+        u.interpolate(lambda x, i=i: 1 + 0.3 * x[0] ** (i + 1) + 0.1 * x[1])
+    v = ufl.TestFunction(space)
+    rate = fem.Constant(square, 2.5)
+    product = unknowns[0] * unknowns[1] ** 2
+    rows = [
+        ufl.inner(ufl.grad(u), ufl.grad(v)) * dx + rate * product * v * dx(1) + (u - 1) * v * ds(3)
+        for u in unknowns
+    ]
+    return rows, unknowns
+
+
+def test_same_matrix_and_residual_as_forms_compiled_one_by_one(
+    system: tuple[list[Any], list[Any]],
+) -> None:
+    import numpy as np
+    from dolfinx import fem
+
+    from omphys.infrastructure.fenicsx.joint_forms import compile_residual
+
+    rows, unknowns = system
+    residual, jacobian = compile_residual(rows, unknowns, [])
+    alone = fem.form(rows)
+    blocks = fem.form(fem.forms.derivative_block(rows, unknowns))
+    for i in range(FIELDS):
+        found = fem.assemble_vector(residual[i]).array
+        assert np.array_equal(found, fem.assemble_vector(alone[i]).array)
+        assert np.abs(found).max() > 0
+        for j in range(FIELDS):
+            matrix = fem.assemble_matrix(jacobian[i][j])
+            expected = fem.assemble_matrix(blocks[i][j])
+            assert np.array_equal(matrix.to_dense(), expected.to_dense())
+    assert not jacobian[0][3].integral_types  # u3 is not in the first equation
+    assert jacobian[0][0].integral_types
+
+
+def test_a_row_is_one_module_and_nothing_is_compiled_twice(
+    system: tuple[list[Any], list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from omphys.infrastructure.fenicsx import joint_forms
+
+    asked: list[int] = []
+    compile_list = joint_forms._jit
+
+    def counted(comm: Any, forms: list[Any]) -> Any:
+        asked.append(len(forms))
+        return compile_list(comm, forms)
+
+    monkeypatch.setattr(joint_forms, "_LOADED", {})
+    monkeypatch.setattr(joint_forms, "_jit", counted)
+    rows, unknowns = system
+    joint_forms.compile_residual(rows[2], unknowns[2], [])  # the member's own solver
+    assert asked == [2]
+    joint_forms.compile_residual(rows, unknowns, [])
+    # A residual and the blocks of the fields it reads, u0 and u1 among them; the row of u2
+    # lacks only the blocks of these two, and that of u3 is the same but for its field.
+    assert asked == [2, 3, 3, 2]
+    joint_forms.compile_residual(rows, unknowns, [])
+    assert len(asked) == 4
