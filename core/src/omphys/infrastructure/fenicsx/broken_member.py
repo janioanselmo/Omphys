@@ -35,7 +35,7 @@ from omphys.infrastructure.fenicsx.blocks import (
     split_blocks,
 )
 from omphys.infrastructure.fenicsx.context import LinearForms
-from omphys.infrastructure.fenicsx.coupled import _Member, _pointwise, linearised_zero_norms
+from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Member, _pointwise, linearised_zero_norms
 from omphys.infrastructure.fenicsx.coupling import RolePart
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
@@ -187,14 +187,17 @@ class BrokenMember(_Member):
         theta: Any,
         options: Mapping[str, Any],
         elimination: StateElimination | None = None,
+        bdf2: _Bdf2 | None = None,
     ) -> None:
         """Build the residual of every group (as :meth:`_Member.compile`) and the block solver.
 
-        The member carries no state variable, but its forms may read one that is eliminated
-        in another physics of the cluster (``elimination``, ADR 0042).
+        BDF2 is refused before (``SimulationModel.shared_step_refusals``). The member
+        carries no state variable, but its forms may read one that is eliminated in another
+        physics of the cluster (``elimination``, ADR 0042).
         """
         import ufl
 
+        assert bdf2 is None
         self._share_fields()  # the functions solved, no longer placeholders
         before = dict(zip(self.solutions, self.old_solutions, strict=True))
         levels = {**old, **before, self.context.time: old_time}

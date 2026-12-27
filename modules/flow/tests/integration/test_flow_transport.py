@@ -500,11 +500,11 @@ def test_a_species_with_the_flow_on_part_of_its_regions(
             "uses a vector, a number is needed; read a component (velocity_x, velocity_y)",
         ),
         (
-            {"steps": "{type: transient, span: {end: 2 s, step: 1 s}}"},
-            "a later step may read its fields",
+            {"steps": "{type: transient, scheme: crank_nicolson, span: {end: 2 s, step: 1 s}}"},
+            "choose backward_euler or bdf2",
         ),
     ],
-    ids=["whole_vector", "vector_in_a_sum", "one_transient_step"],
+    ids=["whole_vector", "vector_in_a_sum", "averaged_pressure"],
 )
 def test_refusals(
     changes: dict[str, str], message: str, write_model: Writer, shared_dir: Path

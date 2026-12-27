@@ -792,12 +792,18 @@ def _march(
     if stepping is not None and counts is not None:
         stepping.add(counts)
     if notes is not None and stepper.moved > MOVED:
-        evolving = " and ".join(stepper.forms.names[i] for i in stepper.evolving)
-        notes.append(
-            f"physics {stepper.context.setup.label}: the initial {evolving} did not satisfy the "
-            "constraint and the conditions at the start; the step starts from the nearest one "
-            f"that does (changed by {100 * stepper.moved:.3g} %)"
-        )
+        notes.append(start_note(stepper.context.setup, stepper.forms, stepper.moved))
+
+
+def start_note(setup: PhysicsSetup, forms: FieldForms, moved: float) -> str:
+    """Say that the fields given at the start of a transient step were ``moved``, and by what."""
+    masses = zip(forms.names, forms.mass or [], strict=False)
+    evolving = " and ".join(name for name, mass in masses if mass is not None)
+    return (
+        f"physics {setup.label}: the initial {evolving} did not satisfy the constraint and the "
+        "conditions at the start; the step starts from the nearest one that does (changed by "
+        f"{100 * moved:.3g} %)"
+    )
 
 
 class FieldRecord:

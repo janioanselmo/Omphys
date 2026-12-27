@@ -9,7 +9,7 @@ fit together and reports every problem at once (RNF-11).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
@@ -65,6 +65,7 @@ from omphys.domain.physics import (
     Placement,
     Rotation,
     Severity,
+    StateCoupling,
     StateVariableSpec,
     ValuedSpecification,
     components_read,
@@ -992,8 +993,8 @@ class SimulationModel:
         solved one after the other, each reading the results before it (ADR 0063); so
         a cluster where a physics of several fields (a velocity and a pressure) is alone in
         its group is split into its groups. One that depends on its readers too (buoyancy)
-        stays with them. A transient step keeps the cluster: the readers would see only the
-        last instant.
+        stays with them. A transient step keeps the cluster, whose groups are solved in
+        order at every instant: apart, the readers would see only the last one.
         """
         found: list[tuple[tuple[Identifier, ...], ...]] = []
         for cluster in plan.clusters:
@@ -1267,12 +1268,11 @@ class SimulationModel:
 
         For one solved on the coupled path (:meth:`solved_coupled`), whose ``groups`` are those
         of its cluster. ``None`` for a physics with one field, and where the solver takes it:
-        a stationary step, segregated, without a coupling that writes into it. The validation
-        and the solver both use it.
+        segregated, without a coupling that writes into it. What a transient step does not
+        advance with it: :meth:`shared_step_refusals`. The validation and the solver both
+        use it.
         """
         setup = self.physics_setup(label)
-        if isinstance(step, Transient):
-            return setup.several_fields_refusal("coupled to other physics in a transient step")
         if writing := self.couplings_into(label):
             return setup.several_fields_refusal(
                 f"with a coupling that writes into it ({_listing(c.label for c in writing)})"
@@ -1283,6 +1283,63 @@ class SimulationModel:
                 "in a monolithic group", "use coupling_strategy: segregated (ADR 0018, ADR 0033)"
             )
         return None
+
+    def shared_step_refusals(
+        self, step: Step, labels: Sequence[Identifier | str]
+    ) -> tuple[str, ...]:
+        """Say what a transient step does not advance with a physics of several fields (ADR 0033).
+
+        ``labels`` are the physics of a cluster solved on the coupled path
+        (:meth:`solved_coupled`). They advance with one scheme, so that each keeps the order it
+        has on its own: ``bdf2`` needs of every physics what only a plain time derivative gives
+        yet. Empty for a stationary step, or without a physics of several fields in the
+        cluster. The validation and the solver both use it.
+        """
+        setups = [self.physics_setup(label) for label in labels]
+        several = [setup for setup in setups if setup.several_fields]
+        if not several or not isinstance(step, Transient):
+            return ()
+        first = several[0]
+        names = ", ".join(str(v.name) for v in first.interface.variables)
+        group = f"solved together with {first.label}, a physics with several fields ({names})"
+        bdf2 = step.scheme is TimeScheme.BDF2
+        found = []
+        if bdf2 and step.adaptive is not None:
+            found.append(
+                f"physics {first.label}: adaptive steps with scheme bdf2 are not available in a "
+                "group of physics solved together yet; use a fixed step, or scheme "
+                "backward_euler (ADR 0033)"
+            )
+        for setup in setups:
+            states = self.state_variables_of(setup.label)
+            held = [
+                s for s in states if s.maximum is not None or s.coupling is StateCoupling.IMPLICIT
+            ]
+            if setup.inertial:
+                found.append(
+                    f"physics {setup.label}: inertia (dynamics: dynamic) is not available "
+                    f"{group} yet; use dynamics: quasi_static, or solve it in a later step "
+                    "(ADR 0028, ADR 0033)"
+                )
+            if bdf2 and setup.breaking_conditions:
+                found.append(
+                    f"physics {setup.label}: scheme bdf2 is not available for a field with a "
+                    "condition that breaks it on an interface yet; choose backward_euler "
+                    "(ADR 0020, ADR 0033)"
+                )
+            if bdf2 and states:
+                found.append(
+                    f"physics {setup.label}: state variables "
+                    f"({', '.join(str(s.name) for s in states)}) are not advanced by scheme "
+                    "bdf2 yet; choose backward_euler (ADR 0033, ADR 0042)"
+                )
+            elif held:
+                found.append(
+                    f"physics {setup.label}: state variables with coupling: implicit or that "
+                    f"keep a maximum ({', '.join(str(s.name) for s in held)}) are not available "
+                    f"{group} yet; use coupling: explicit (ADR 0033, ADR 0042)"
+                )
+        return tuple(found)
 
     # ------------------------------------------------------------ checks
 
@@ -1479,7 +1536,17 @@ class SimulationModel:
                 ) or setup.mixed_refusal(where)
                 if found:
                     refusals.append(found)
+            refusals.extend(self.shared_step_refusals(step, labels))
         return refusals
+
+    def _with_several_fields(self, study: Study, step: Step) -> set[Identifier]:
+        """Physics that a step solves together with one of several fields, that one included."""
+        found: set[Identifier] = set()
+        for cluster in self.solve_order(step, self.solve_plan(study, step)):
+            labels = {label for group in cluster for label in group}
+            if any(self.physics_setup(label).several_fields for label in labels):
+                found |= labels
+        return found
 
     def _assignment_of(self, region: Identifier) -> Identifier | None:
         """Label of the (first) material assignment of a region."""
@@ -1849,7 +1916,10 @@ class SimulationModel:
                         for message in _check_initial_values(where, in_step, solved)
                     )
                     problems.extend(
-                        (message, path) for message in _second_order(where, step, in_step)
+                        (message, path)
+                        for message in _second_order(
+                            where, step, in_step, self._with_several_fields(study, step)
+                        )
                     )
                     problems.extend(self._check_transient_properties(where, in_step, reported))
                     problems.extend(_check_absolute_tolerance(where, step, in_step, path))
@@ -3663,13 +3733,19 @@ def _check_initial_values(
     return problems
 
 
-def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> list[str]:
+def _second_order(
+    where: str,
+    step: Transient,
+    in_step: list[PhysicsSetup],
+    with_several: Container[Identifier],
+) -> list[str]:
     """Check a transient step against the time order of its fields (ADR 0028).
 
     Fields with a second time derivative (a displacement with inertia) use the
     generalized-alpha scheme whatever the step's ``scheme``; the step's scheme is
     for the first-order fields, so ``generalized_alpha`` is refused on a step that
-    solves one.
+    solves one. ``bdf2`` is for a physics with several fields and those solved together with
+    it, ``with_several``.
     """
     problems = []
     first = [
@@ -3686,11 +3762,12 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
             "backward_euler or crank_nicolson (second-order fields always use "
             "generalized-alpha)"
         )
-    if step.scheme is TimeScheme.BDF2 and first:
+    apart = [s.label for s in first if s.label not in with_several]
+    if step.scheme is TimeScheme.BDF2 and apart:
         problems.append(
-            f"{where}: scheme bdf2 is not available for physics "
-            f"{_listing(s.label for s in first)} yet, only for a flow (ADR 0033): choose "
-            "backward_euler or crank_nicolson"
+            f"{where}: scheme bdf2 is not available for physics {_listing(apart)} yet, only for "
+            "a flow and the physics solved together with it (ADR 0033): choose backward_euler "
+            "or crank_nicolson"
         )
     return problems
 
