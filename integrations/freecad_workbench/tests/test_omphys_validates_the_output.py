@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from omphys_freecad import catalog
 from omphys_freecad.translator import Translation, translate
 from omphys_freecad.yamlio import dump_yaml
 
@@ -166,6 +167,24 @@ def test_a_solid_model_with_every_mechanical_constraint_is_valid(
     box = fc.Part()
     members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *_mechanical(fc, box)]
     solver = fc.solver(AnalysisType=analysis, ElementDegree="2")
+    report = _validate(tmp_path, translate(members, solver, name="block"))
+    assert report.ok, report.problems
+
+
+@pytest.mark.parametrize("stress", ["continuous", "discontinuous"])
+@pytest.mark.parametrize(
+    "model", next(o.choices for o in catalog.solver_options("solid_mechanics"))
+)
+def test_every_solid_option_is_valid(fc: Any, tmp_path: Path, model: str, stress: str) -> None:
+    box = fc.Part()
+    members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *_mechanical(fc, box)]
+    extra = "physics: {solid: {options: {formulation: mixed}}}"
+    solver = fc.solver(
+        MaterialModel=model,
+        StressField=stress,
+        ElementDegree="2",
+        ExtraYaml=[extra] if model.startswith("incompressible") else [],
+    )
     report = _validate(tmp_path, translate(members, solver, name="block"))
     assert report.ok, report.problems
 
