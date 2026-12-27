@@ -668,7 +668,7 @@ def solve_fields(
                     record.observe()
                     record.write(now, stationary=True)
     except SimulationError as error:
-        raise SimulationError(f"physics {label}: {error}") from error
+        raise SimulationError(f"physics {label}: {error}", error.location) from error
     results = [record.result(instant) for record in written]
     results[0].statistics = statistics
     results[0].quantities = values(None, instant, instant)

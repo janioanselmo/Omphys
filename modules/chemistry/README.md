@@ -47,6 +47,10 @@ verification and cost: [Reaction kinetics](https://janioanselmo.github.io/Omphys
 
 ## What it accepts
 
+- Rate constants that also depend on the pressure or on a collision partner `M` (falloff, chemically
+  activated, P-log, Chebyshev, third bodies), at one `--pressure` and one `--bath` composition given to
+  the command and written in the file: a third body keeps Arrhenius's law, the others become tables
+  of `ln k` over a `--table-range`, with the interpolation error measured.
 - Irreversible and reversible reactions that follow the law of mass action, with a modified
   Arrhenius rate `A T^b exp(-E/RT)`; a named collision partner or a catalyst is a species like
   the others. Every stoichiometric coefficient that sets a rate is at least 1.
@@ -56,13 +60,14 @@ verification and cost: [Reaction kinetics](https://janioanselmo.github.io/Omphys
   for a liquid or a solid can be written as such a phase; the equilibrium constants are then those
   of ideal gases at the standard pressure, which matters if the number of moles changes.
 
-Anything else (falloff, pressure-dependent rates, a third body `M`, explicit orders, surfaces) is
-refused, with the name of the reaction. A reaction with a species outside the list is refused too,
+Anything else (explicit orders, surfaces, other rate laws) is refused, with the name of the reaction. A reaction with a species outside the list is refused too,
 or left out with `--drop-others`; the file or the fragment lists those left out.
 
 ## Limits
 
-The species are diluted: one diffusivity each, and the density and heat capacity are the
+Rates of pressure hold at the pressure and the carrier gas of the file, whatever the model solves.
+Outside a table the rate constant keeps its end value, and the manifest gives the volume where that
+happened (`outside_rate_tables`). The species are diluted: one diffusivity each, and the density and heat capacity are the
 material's. This is not a model of combustion. Below 100 K a temperature field counts as 100 K. A
 mechanism says nothing about where it holds: one for gases at 1500 K used in water at 300 K runs
 without a warning.

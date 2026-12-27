@@ -185,7 +185,7 @@ def write_derived_fields(
         try:
             items = derive(context, setup, solution)
         except SimulationError as error:
-            raise SimulationError(f"physics {setup.label}: {error}") from error
+            raise SimulationError(f"physics {setup.label}: {error}", error.location) from error
     if integrands_of is not None:
         result.quantities.extend(
             region_integrals(context, integrands_of(context, setup, solution), summary.time)
@@ -195,7 +195,7 @@ def write_derived_fields(
         try:
             found = scalars_of(context, setup, solution)
         except SimulationError as error:
-            raise SimulationError(f"physics {setup.label}: {error}") from error
+            raise SimulationError(f"physics {setup.label}: {error}", error.location) from error
         result.quantities.extend((q.name, q.region, q.unit, q.value, summary.time) for q in found)
         result.notes.extend(context.notes[before:])
     at = summary.time if summary.time is not None else 0.0

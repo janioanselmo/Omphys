@@ -1686,7 +1686,7 @@ class FenicsxContext:
                     value = self._expression_ufl(model, fields)
                 except SimulationError as error:
                     msg = f"material {material.id}: {name}: {error}"
-                    raise SimulationError(msg) from error
+                    raise SimulationError(msg, error.location) from error
                 expression = expression + self._region_indicator(cells) * value
                 continue
             self._check_table(material, name, model, fields)
@@ -1840,7 +1840,7 @@ class FenicsxContext:
                 return self._expression_ufl(model, fields or {})
             except SimulationError as error:
                 msg = f"material {material.id}: {name}: {error}"
-                raise SimulationError(msg) from error
+                raise SimulationError(msg, error.location) from error
         assert fields is not None
         self._check_table(material, name, model, fields)
         return interpolate_table(model, fields[str(model.variable)])

@@ -18,10 +18,12 @@ from omphys_chemistry.domain import (
     NasaPolynomial,
     Reaction,
     Species,
+    Tabulated,
     Variables,
     field_name,
     heat_source,
     production_rates,
+    tabulate,
 )
 
 Evaluate = Callable[[Expression, Mapping[str, complex]], complex]
@@ -106,7 +108,7 @@ def test_the_derivative_at_zero_is_that_of_a_positive_concentration(evaluate: Ev
 
 
 def test_rates_are_finite_where_every_field_is_zero(evaluate: Evaluate) -> None:
-    """The solver takes the scale of each equation from there; without one no run comes to rest."""
+    """Newton's method may pass there; a stationary step without initial values starts there."""
     zero = dict.fromkeys(STATE, 0.0)
     for expression in (
         *production_rates(MECHANISM, VARIABLES).values(),
@@ -123,6 +125,39 @@ def test_a_constant_temperature_gives_the_same_values(evaluate: Evaluate) -> Non
         assert "temperature" not in rate.variables
         expected = evaluate(production_rates(MECHANISM, VARIABLES)[species], STATE)
         assert evaluate(rate, STATE) == pytest.approx(expected, rel=1e-13)
+
+
+def test_a_table_is_arrhenius_law_between_its_points(evaluate: Evaluate) -> None:
+    table = Tabulated((400.0, 500.0, 1000.0), (1.0, 3.0, 2.0), 0.0)
+    reaction = Reaction("B => B", (("B", 1.0),), (("AB", 1.0),), table, law="falloff-Troe")
+    mechanism = Mechanism((B, replace(B, name="AB")), (reaction,))
+    rate = production_rates(mechanism, VARIABLES)["AB"]
+    for temperature in (50.0, 300.0, 400.0, 437.0, 500.0, 501.0, 800.0, 1000.0, 3000.0):
+        state = {"c_b": 2.0, "temperature": temperature}
+        expected = 2 * math.exp(table.logarithm(temperature))
+        assert evaluate(rate, state) == pytest.approx(expected, rel=1e-12)
+    # The straight line in 1/T, by hand.
+    part = (1 / 437 - 1 / 400) / (1 / 500 - 1 / 400)
+    assert table.logarithm(437.0) == pytest.approx(1 + 2 * part)
+    assert table.logarithm(50.0) == 1.0
+    assert table.logarithm(3000.0) == 2.0
+    slope = evaluate(rate, {"c_b": 2.0, "temperature": 437 + 1e-30j}).imag / 1e-30
+    by_hand = 2 * math.exp(table.logarithm(437.0)) * -table.lines[0][1] / 437**2
+    assert slope == pytest.approx(by_hand, rel=1e-12)
+
+
+def test_a_table_has_the_error_it_says() -> None:
+    def law(t: float) -> float:
+        return 3.0 * t**1.5 * math.exp(-5e3 / t)
+
+    table = tabulate(law, 300.0, 2000.0, 1e-3)
+    places = [300 + 1700 * n / 9973 for n in range(9974)]
+    measured = max(abs(math.exp(table.logarithm(t)) / law(t) - 1) for t in places)
+    assert measured <= 1.01 * table.error
+    assert 0.2e-3 < table.error <= 1e-3
+    assert len(tabulate(lambda t: math.exp(-9e3 / t), 300.0, 2000.0, 1e-6).temperatures) == 5
+    with pytest.raises(MechanismError, match="which has no logarithm"):
+        tabulate(lambda t: 500 - t, 300.0, 2000.0, 1e-3)
 
 
 def test_a_catalyst_sets_the_rate_and_has_no_source(evaluate: Evaluate) -> None:

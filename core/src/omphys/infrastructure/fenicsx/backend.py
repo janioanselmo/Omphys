@@ -1072,7 +1072,7 @@ class FenicsxSolverBackend:
         try:
             extra = _nonlocal_terms(formulation, context, setup, unknown, terms)
         except SimulationError as error:
-            raise SimulationError(f"physics {label}: {error}") from error
+            raise SimulationError(f"physics {label}: {error}", error.location) from error
         if periodic is not None and extra:
             refuse_constraints(model, [label], "a physics with non-local terms")
         if periodic is not None and constrained is not None:
@@ -1145,7 +1145,7 @@ class FenicsxSolverBackend:
                 try:
                     flows, inner = reactions[0][1](item.component)
                 except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
+                    raise SimulationError(f"physics {label}: {error}", error.location) from error
                 quantities.extend(
                     (item.name, b, item.unit, sign * v + 0.0, flow_at, None)
                     for b, v in flows
@@ -1508,7 +1508,7 @@ class FenicsxSolverBackend:
                             _nonlocal_report(label, term, None, exact) for term in extra
                         )
             except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}") from error
+                raise SimulationError(f"physics {label}: {error}", error.location) from error
             if estimator is not None:
                 if extra:
                     msg = f"physics {label}: mesh.adaptive does not support non-local terms yet"
@@ -1523,7 +1523,7 @@ class FenicsxSolverBackend:
                 try:
                     settled = settle_steady(context, shown, [residual])  # ADR 0061
                 except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
+                    raise SimulationError(f"physics {label}: {error}", error.location) from error
                 if accumulated is not None:
                     accumulated.extend(
                         StateVariableOutput(
@@ -1637,7 +1637,7 @@ class FenicsxSolverBackend:
         try:
             broken = BrokenField(context, contact_interfaces(setup))
         except SimulationError as error:
-            raise SimulationError(f"physics {label}: {error}") from error
+            raise SimulationError(f"physics {label}: {error}", error.location) from error
         groups = broken.contexts
         forms = [formulation.stationary(group, setup) for group in groups]
         field_name = forms[0].field_name
@@ -1662,7 +1662,7 @@ class FenicsxSolverBackend:
                         formulation, group, setup, u, "with a field broken on an interface"
                     )
                 except SimulationError as error:
-                    raise SimulationError(f"physics {label}: {error}") from error
+                    raise SimulationError(f"physics {label}: {error}", error.location) from error
         spaces = {
             region: part.space
             for group, part in zip(groups, forms, strict=True)
@@ -1756,7 +1756,7 @@ class FenicsxSolverBackend:
                     flow_at,
                 )
             except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}") from error
+                raise SimulationError(f"physics {label}: {error}", error.location) from error
 
         history = _boundary_series(
             model, step, output_dir, stem, boundary_values, context.mesh.comm.rank
@@ -1881,7 +1881,7 @@ class FenicsxSolverBackend:
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}") from error
+                raise SimulationError(f"physics {label}: {error}", error.location) from error
             for solution in solutions:
                 solution.name = field_name
             gather(solutions)
@@ -1975,7 +1975,7 @@ class _Subdomains:
             except SimulationError as error:
                 if str(error).startswith("physics "):
                     raise
-                raise SimulationError(f"physics {setup.label}: {error}") from error
+                raise SimulationError(f"physics {setup.label}: {error}", error.location) from error
 
     def _view(self, setup: PhysicsSetup) -> SubMeshView:
         """Return the view of a physics' regions (built once per set of regions)."""

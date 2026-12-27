@@ -8,7 +8,8 @@ its command writes into the model file. Decision record:
 [Use a reaction mechanism](../how-to/use-a-reaction-mechanism.md). Code:
 
 - the mechanism and its checks: `modules/chemistry/src/omphys_chemistry/domain/mechanism.py`;
-- the rates as expressions: `modules/chemistry/src/omphys_chemistry/domain/rates.py`;
+- the rates as expressions: `modules/chemistry/src/omphys_chemistry/domain/rates.py`; the tables of
+  rate constants: `modules/chemistry/src/omphys_chemistry/domain/tabulation.py`;
 - the coupling and its checks: `modules/chemistry/src/omphys_chemistry/domain/reactions.py`; its
   weak forms: `modules/chemistry/src/omphys_chemistry/infrastructure/fenicsx/reactions.py`.
 
@@ -61,11 +62,47 @@ Two details of the expressions:
 - $c^+$ keeps a small negative concentration, an error of the discretisation, from reacting, and its
   derivative at zero is that of a positive concentration. Every order that sets a rate is at least
   1, so that derivative is finite.
-- $T$ enters as $\max(T, 100\ \mathrm{K})$. The solver measures the residual of each equation
-  against its value for fields that are zero everywhere, where $e^{-E/RT}$ and $1/K_j$ have none.
-  Without a finite value the scale would be the residual at the start of each step, which vanishes
-  as the system comes to rest: with the default settings a closed box then failed at the time where
-  its reactions had almost stopped, and with the limit it runs on.
+- $T$ enters as $\max(T, 100\ \mathrm{K})$, because $e^{-E/RT}$ and $1/K_j$ have no value at 0 K and
+  Newton's method can pass there. Without the limit, stationary problems do not converge: the
+  manufactured solutions below fail in space with the coupling, for P1 and P2 and both strategies
+  (measured on 2026-12-26). The probable cause, not confirmed, is that a stationary step without an
+  initial value starts from 0 K.
+
+### Rate constants that depend on the pressure
+
+Some rate constants depend on the pressure $p$ and on the concentration of the collision partners,
+$[M] = \sum_i \varepsilon_i c_i$ with an efficiency $\varepsilon_i$ for each species. The model has no
+pressure, and its species are diluted, so both are fixed when the mechanism is read: $p$, and the mole
+fractions $x_i$ of the carrier, the bath. For an ideal gas,
+
+$$
+[M] = \frac{p}{R T} \sum_i \varepsilon_i x_i ,
+$$
+
+and every rate constant is a function of $T$ alone:
+
+| Rate law | Depends on | In the reaction file |
+| --- | --- | --- |
+| Third body, $k [M]$ | $T$, bath | Arrhenius, exact: $A \, \frac{p}{R} \sum_i \varepsilon_i x_i$ and $b - 1$ |
+| Falloff (Lindemann, Troe, SRI, Tsang): $k_\infty \frac{P_r}{1 + P_r} F$, $P_r = k_0 [M] / k_\infty$ | $T$, bath | table |
+| Chemically activated: $k_0 \frac{1}{1 + P_r} F$ | $T$, bath | table |
+| P-log: $\ln k$ linear in $\ln p$ between Arrhenius laws | $T$, $p$ | table |
+| Chebyshev: $\log_{10} k$ a polynomial in $1/T$ and $\log_{10} p$ | $T$, $p$ | table |
+
+The values of a table come from Cantera. Between two points $T_1 < T < T_2$,
+
+$$
+\ln k = \ln k_1 + (\ln k_2 - \ln k_1) \, \frac{1/T - 1/T_1}{1/T_2 - 1/T_1},
+$$
+
+which is Arrhenius's law with constants of that interval. Intervals are halved until the relative
+error of $k$, measured at 15 points inside each, is below the tolerance (0.001 by default). $k$ is
+continuous and $dk/dT$ jumps at the points, as with any table. Outside the table $k$ keeps its end
+value; $K_j(T)$ still follows the temperature, so the equilibrium stays right. The run reports the
+volume where the temperature was outside (`outside_rate_tables`).
+
+The reverse rate is $k_j / K_j$ with the same $k_j$, so the equilibrium does not depend on the error
+of the table.
 
 ## Weak form and reported quantities
 
@@ -152,11 +189,15 @@ temperature at run time; the second run costs the same (measured on 2026-12-26, 
 
 - **Diluted species.** One diffusivity each, no density of the mixture, no sum of fractions, no
   pressure. $\rho c_p$ is that of the material. A flame is outside.
-- **Mass action with Arrhenius constants.** Falloff, third bodies `M`, rates that depend on the
-  pressure, explicit orders and surface reactions are refused when the mechanism is read.
+- **Mass action.** Explicit orders, surface reactions, and rate constants that depend on something
+  other than the temperature, the pressure and collision partners are refused when the mechanism is
+  read.
+- **One pressure and one bath.** Rate constants that depend on them hold at those of the reaction file.
+  A species that reacts is not counted as a collision partner, unless the bath has it, so its mole
+  fraction must be small: the error of $[M]$ is of the order of $\varepsilon_i x_i$.
 - **Heat carried by the diffusing species** ($\sum_i \mathbf{N}_i \cdot \nabla h_i$) is left out. It
   vanishes at a uniform temperature.
-- The rate constants and the polynomials are used at any temperature, without a warning.
+- Arrhenius's law and the polynomials are used at any temperature, without a warning.
 
 ## Verification
 
@@ -177,6 +218,32 @@ In `modules/chemistry/tests`; the simulations are in `integration/` and also run
   | H₂/O₂, 10 species, 23 reactions, 1500 K | backward Euler | 40 | 1.7e-4, 8.0e-5, 3.9e-5 | 1.04 |
   | | Crank-Nicolson | 40 | 5.1e-5, 1.4e-5, 3.3e-6 | 2.05 |
 
+- **Rate constants of pressure and collision partners** (`test_pressure_rates.py`), against Cantera at
+  the same temperature, pressure and bath. Every rate constant of `h2o2.yaml`, `gri30.yaml` and
+  `ammonia-CO-H2-Alzueta-2023.yaml`, which come with Cantera, at 1 kPa, 1 atm and 100 atm and 97
+  temperatures from 300 K to 2500 K (measured on 2026-12-26; the test has the first and the last one
+  at 1 atm):
+
+  | Rate law | Largest relative difference |
+  | --- | --- |
+  | Arrhenius and third body (formula) | 4.4e-14 |
+  | Falloff (Lindemann, Troe), P-log (tables, tolerance 1e-3) | 1.0e-3 |
+
+  The tables had 7 to 121 points. A mechanism written for the test adds SRI, chemically activated and
+  Chebyshev rates: production rates and heat within the tolerance asked for, 1e-3 and 1e-4.
+- **Closed box at fixed pressure against Cantera's reactor** (`test_closed_box.py`), with
+  `IdealGasConstPressureReactor` at constant temperature, the species diluted to mole fractions of
+  about 1e-6 and tables with a tolerance of 1e-5:
+
+  | Mechanism | Scheme | N | Differences | Last rate |
+  | --- | --- | --- | --- | --- |
+  | Test mechanism, one reaction of each law, 1000 K, 1 atm | backward Euler | 40 | 7.9e-3, 4.0e-3, 2.0e-3 | 1.00 |
+  | | Crank-Nicolson | 40 | 2.0e-4, 5.2e-5, 1.4e-5 | 1.91 |
+  | `h2o2.yaml`, 5 species, falloff and third bodies, 900 K, 10 atm | Crank-Nicolson | 20 | 3.8e-4, 9.9e-5, 2.5e-5 | 1.97 |
+  | Ammonia, 5 species, three P-log rates, 1000 K, 1 atm | Crank-Nicolson | 20 | 5.0e-5, 1.3e-5, 3.2e-6 | 1.96 |
+
+- **A temperature that leaves the tables** (`test_rate_tables.py`): the length reported is the exact one,
+  and the fragment and the coupling give the same solution.
 - **Manufactured solution** (`test_reaction_mms.py`): 2 A ⇌ B and the temperature, with $K(T)$ and
   $\Delta h(T)$; the forcing is written by hand from van 't Hoff's integrated equation, not from the
   code under test. Both strategies agree to 6 digits or more.

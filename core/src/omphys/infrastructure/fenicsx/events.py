@@ -152,7 +152,7 @@ class EventRunner:
                 driver = fem.Function(u.function_space)
                 ufl_value = context.value(event.value, {**current, own: driver})
             except SimulationError as error:
-                raise SimulationError(f"event {name}: {error}") from error
+                raise SimulationError(f"event {name}: {error}", error.location) from error
             import ufl
 
             zero = context.constant(Quantity.dimensionless(0))

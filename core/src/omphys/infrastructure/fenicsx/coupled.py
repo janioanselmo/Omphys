@@ -1033,7 +1033,7 @@ class _Block:
                 except SimulationError as error:
                     if not retry:
                         msg = f"physics {self.labels} (monolithic): {error}"
-                        raise SimulationError(msg) from error
+                        raise SimulationError(msg, error.location) from error
                     stuck = True  # the accepted fields are left as they were
                 norms = self.row_norms()
                 relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
@@ -1346,7 +1346,7 @@ def solve_cluster(
         try:
             member.build()
         except SimulationError as error:
-            raise SimulationError(f"physics {member.label}: {error}") from error
+            raise SimulationError(f"physics {member.label}: {error}", error.location) from error
     real = {m.field_name: m.u for m in members.values()}
     mapping = {m.placeholder: m.u for m in members.values()}
     if elimination is not None:
@@ -1460,7 +1460,7 @@ def solve_cluster(
             try:
                 return member.quantities(at, flow_at)
             except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}") from error
+                raise SimulationError(f"physics {label}: {error}", error.location) from error
         report = getattr(member.formulation, "boundary_quantities", None)
         items: list[BoundaryIntegrand | BoundaryReaction] = (
             [] if report is None else report(member.context, member.setup, member.u)
@@ -1477,7 +1477,7 @@ def solve_cluster(
             try:
                 flows, inner = reactions[label](item.component)
             except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}") from error
+                raise SimulationError(f"physics {label}: {error}", error.location) from error
             quantities.extend(
                 (item.name, b, item.unit, sign * v + 0.0, flow_at, None)
                 for b, v in flows
@@ -1691,7 +1691,9 @@ def solve_cluster(
                     try:
                         solve_instant()
                     except SimulationError as error:
-                        raise SimulationError(f"at t = {new:g} s: {error}") from error
+                        raise SimulationError(
+                            f"at t = {new:g} s: {error}", error.location
+                        ) from error
                     for member in members.values():
                         if member.inertia is not None:
                             member.inertia.finish(member.previous, member.u, dt)
@@ -1714,7 +1716,9 @@ def solve_cluster(
                         try:  # from the last solution, u^n kept in previous
                             solve_instant()
                         except SimulationError as error:
-                            raise SimulationError(f"at t = {new:g} s: {error}") from error
+                            raise SimulationError(
+                                f"at t = {new:g} s: {error}", error.location
+                            ) from error
 
                     implicit.solve(new, lambda: advance(new, dt, weight), again)
 
@@ -1771,7 +1775,9 @@ def solve_cluster(
                     kept.files.extend(found.files)
                     kept.quantities.extend(found.keep(instants[label]))
         except SimulationError as error:
-            raise SimulationError(f"coupled physics {', '.join(labels)}: {error}") from error
+            raise SimulationError(
+                f"coupled physics {', '.join(labels)}: {error}", error.location
+            ) from error
     results: list[MemberResult] = []
     # A block's Newton iterations count once, with its first member.
     block_statistics: dict[str, NewtonStatistics] = {}
@@ -1944,7 +1950,7 @@ def _solve_member(member: _Member, relaxation: float) -> None:
     try:
         member.solve(relaxation)
     except SimulationError as error:
-        raise SimulationError(f"physics {member.label}: {error}") from error
+        raise SimulationError(f"physics {member.label}: {error}", error.location) from error
 
 
 def _iterate(
@@ -2317,7 +2323,7 @@ def _march_adaptive(
                             f"adaptive time step fell below min_step ({controller.min_step:g} s) "
                             f"at t = {now:g} s after a failed solve: {error}"
                         )
-                        raise SimulationError(msg) from error
+                        raise SimulationError(msg, error.location) from error
                     continue
                 if rescue:
                     rescue = False
@@ -2512,7 +2518,9 @@ def _add_coupling_terms(
             try:
                 placed = _terms_by_row(terms_of, group, coupling, members)
             except SimulationError as error:
-                raise SimulationError(f"coupling {coupling.label}: {error}") from error
+                raise SimulationError(
+                    f"coupling {coupling.label}: {error}", error.location
+                ) from error
             # A physics held at the result of an earlier step has no equation here.
             placed = [(t, row) for t, row in placed if str(coupling.physics_of(t.role)) in members]
             terms = [term for term, _ in placed]

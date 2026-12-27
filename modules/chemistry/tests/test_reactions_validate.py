@@ -104,6 +104,32 @@ def test_the_temperature_from_elsewhere(space: str, check: Check) -> None:
     assert sorted(map(str, group)) == ["c_e", "c_p", "c_q"]
 
 
+def test_rates_of_pressure_say_what_they_assume(tmp_path: Path) -> None:
+    (tmp_path / "gas.yml").write_bytes((LIQUID.parent / "gas_reactions.yml").read_bytes())
+    model = yaml.safe_load(MODEL)
+    entry = _coupling(model)
+    entry["file"] = "gas.yml"
+    entry["physics"] = {"species": {"A": "c_e", "B": "c_p", "D": "c_q"}}
+
+    def reported(temperature: str) -> tuple[str, str]:
+        entry["temperature"] = temperature
+        path = tmp_path / "model.yaml"
+        path.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
+        report = validate(path)
+        assert report.ok, [str(p) for p in report.problems]
+        notes, warnings = (
+            " ".join(f.message for f in found) for found in (report.notes, report.warnings)
+        )
+        return notes, warnings
+
+    notes, warnings = reported("1000 K")
+    assert "8 of 8 rate constants hold only at 101325 Pa" in notes
+    assert "from 900 K to 1100 K, with an interpolation error of at most" in notes
+    assert "outside the tables" not in warnings
+    _, warnings = reported("77 degC")
+    assert "350.15 K is outside the tables of rate constants, from 900 K to 1100 K" in warnings
+
+
 Change = Callable[[dict[str, Any]], object]
 
 REFUSED: dict[str, tuple[Change, str, str]] = {

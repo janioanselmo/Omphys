@@ -581,7 +581,7 @@ class NewtonThetaStepper:
         try:
             self.iterations += self.newton.solve()
         except SimulationError as error:
-            raise SimulationError(f"at t = {new_time:g} s: {error}") from error
+            raise SimulationError(f"at t = {new_time:g} s: {error}", error.location) from error
         copy_field(self.state, self.unknown)
         return self.state
 
@@ -1105,7 +1105,7 @@ def _march_adaptive(
                         f"adaptive time step fell below min_step ({controller.min_step:g} s) "
                         f"at t = {now:g} s after a failed solve: {error}"
                     )
-                    raise SimulationError(msg) from error
+                    raise SimulationError(msg, error.location) from error
                 continue
             fine = values()
             local = np.array(
@@ -1947,7 +1947,7 @@ class NewtonAlphaStepper:
             self.newton.solve()
         except SimulationError as error:
             self.state.x.array[:] = u0
-            raise SimulationError(f"at t = {new_time:g} s: {error}") from error
+            raise SimulationError(f"at t = {new_time:g} s: {error}", error.location) from error
         if self.unknown is not self.state:
             copy_field(self.state, self.unknown)
         u = self.state.x.array
@@ -2200,7 +2200,7 @@ def _march_second_order(
                         f"adaptive time step fell below min_step ({controller.min_step:g} s) "
                         f"at t = {now:g} s after a failed solve: {error}"
                     )
-                    raise SimulationError(msg) from error
+                    raise SimulationError(msg, error.location) from error
                 continue
             change = stepper.acceleration.x.array[:owned] - start[2][:owned]
             local = np.array(
