@@ -80,6 +80,15 @@ def test_part_of_the_regions(
     assert all(0.7 < value < 1.15 for value in rounds.efficiency)
 
 
+def test_a_perfusion_in_part_of_the_regions(
+    write: Callable[[str, str], Path], folder: Path
+) -> None:
+    settings = "target_energy_error: 1e-3, max_cells: 1200"
+    rounds, _ = solve(write, folder / "out", "filled-decay", "bioheat", settings=settings)
+    assert rounds.rate > 0.45
+    assert all(0.65 < value < 1.2 for value in rounds.efficiency)
+
+
 def test_every_physics_that_takes_it_has_a_case_here() -> None:
     """Refused unless verified: the flag and the cases go together.
 

@@ -49,10 +49,18 @@ def test_refuses_1d() -> None:
     assert "a 1d model" in _refused(data)
 
 
-def test_refuses_several_physics() -> None:
+def test_takes_several_physics() -> None:
     data = adaptive()
     data["physics"]["other"] = deepcopy(data["physics"]["heat"])
-    assert "several physics" in _refused(data)
+    report = run(data)
+    assert report.ok, messages(report)
+
+
+def test_checks_every_physics_and_says_a_reason_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(toys, "TOY", replace(toys.TOY, adaptive_mesh=False))
+    data = adaptive()
+    data["physics"]["other"] = deepcopy(data["physics"]["heat"])
+    assert "the physics type toy_heat, whose error estimate was not verified" in _refused(data)
 
 
 def test_takes_a_physics_on_part_of_the_regions() -> None:

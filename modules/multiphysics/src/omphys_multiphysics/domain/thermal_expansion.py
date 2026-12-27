@@ -92,6 +92,7 @@ THERMAL_EXPANSION = CouplingInterface(
     writes=(SOLID,),
     supports_contact=True,
     model_rules=(expansion_needs,),
+    adaptive_mesh=True,
     reads=(RoleField(HEAT, TEMPERATURE),),
     parameters=(
         ParameterSpec(
