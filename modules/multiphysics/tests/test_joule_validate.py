@@ -21,7 +21,10 @@ geometry:
   space: 1d
   regions: [wire, air]
   boundaries: [terminal, ground_end]
-  source: {{primitive: interval, size: [10 cm], sides: {{terminal: xmin, ground_end: xmax}}}}
+  source:
+    primitive: interval
+    layers: {{wire: 5 cm, air: 5 cm}}
+    sides: {{terminal: xmin, ground_end: xmax}}
 materials:
   m:
     regions: [wire, air]

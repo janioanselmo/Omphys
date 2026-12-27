@@ -69,6 +69,7 @@ from omphys.infrastructure.gmsh.cad import (
 from omphys.infrastructure.gmsh.common import (
     GEOMETRIC_ORDER,
     GmshPlan,
+    MissingFileError,
     apply_mesh_settings,
     check_mesh_settings,
     mesh_plan,
@@ -184,7 +185,7 @@ def parse_stl_source(
             path = base_dir / path
         if not path.is_file():
             msg = f"geometry.source.cad: file not found: {path}"
-            raise SimulationError(msg, in_source(source, "cad", index))
+            raise MissingFileError(msg, in_source(source, "cad", index))
         paths.append(path)
     for what, declared, given in (
         ("regions", model.geometry.region_names, spec.regions),

@@ -1222,9 +1222,8 @@ class FenicsxSolverBackend:
                         )
                 elif isinstance(step, Transient) and _dynamic(setup):
                     refuse_state_variables(formulation, context, setup, unknown, "with inertia")
-                    if model.events_of(label):
-                        msg = "events (ADR 0043) are not available with inertia yet"
-                        raise SimulationError(msg)
+                    for refusal in model.transient_refusals(label):  # the validation says it too
+                        raise SimulationError(refusal)
                     if extra:
                         msg = (
                             "non-local terms are not solved with inertia yet (ADR 0022, ADR 0028)"
@@ -2571,7 +2570,7 @@ def _report_windows(
 
 def _dynamic(setup: PhysicsSetup) -> bool:
     """Whether a transient step solves the physics with inertia (generalized-alpha, ADR 0028)."""
-    return not setup.quasi_static and any(v.time_order == 2 for v in setup.interface.variables)
+    return setup.inertial
 
 
 def _set_start(

@@ -58,7 +58,7 @@ geometry:
     space: 2d
     regions: [plate]
     boundaries: [left, right]
-    source: {primitive: rectangle, size: [L, L], sides: {left: xmin, right: xmax}}
+    source: {primitive: rectangle, size: [$L, $L], sides: {left: xmin, right: xmax}}
 
 materials:
     steel: {regions: plate, properties: {thermal_conductivity: 16 W/(m*K)}}  # typical

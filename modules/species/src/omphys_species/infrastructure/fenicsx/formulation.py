@@ -186,6 +186,8 @@ from omphys_species.domain.species_transport import (
     HIGH_DEGREE,
     NONLINEAR_REACTIONS,
     PARTITION,
+    eigen_needs,
+    stabilised_storage,
 )
 
 FIELD = "concentration"
@@ -275,6 +277,8 @@ class SpeciesFenicsxFormulation:
         import ufl
         from dolfinx import default_scalar_type, fem
 
+        for finding in eigen_needs(context.model, setup, context.step):  # the validation too
+            raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
         space = context.function_space(("Lagrange", self.element_degree(context)))
         c, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
@@ -380,12 +384,8 @@ class SpeciesFenicsxFormulation:
         advection = self._advection(context, setup)
         test = self._streamline_test(context, setup, advection, v)
         if advection is not None and test is not None:
-            if advection.timed:
-                msg = (
-                    f"physics {setup.label}: SUPG (streamline_stabilization) in a transient "
-                    "step needs a velocity that does not depend on time"
-                )
-                raise SimulationError(msg)
+            for finding in stabilised_storage(setup, context.step):  # the validation too
+                raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
             form = form + test.tested(context, c, advection.regions)
             form = test.shared(context, form)
         return form
