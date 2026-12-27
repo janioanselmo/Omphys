@@ -297,6 +297,11 @@ class FieldsMember(_Member):
         return self.system.constant
 
     @property
+    def constant_parts(self) -> Sequence[Any]:  # type: ignore[override]
+        """The parts of that field with a constant of their own; empty for one constant."""
+        return self.system.constant_parts
+
+    @property
     def rows(self) -> list[Any]:
         """The residual of each field's equations."""
         return list(self.residual)

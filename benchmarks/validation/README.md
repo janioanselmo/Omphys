@@ -23,6 +23,7 @@ check are skipped without them.
 | [`hydrogen_permeation_reference`](hydrogen_permeation_reference/README.md) | Series and FESTIM (open, below) | Downstream flow of hydrogen through a slab, with and without a trap (`species_transport`, trapped hydrogen as a second species) |
 | [`hydrogen_thermal_diffusivity_reference`](hydrogen_thermal_diffusivity_reference/README.md) | Manufactured solution and FESTIM's published error (open, below) | Hydrogen diffusion with an Arrhenius diffusivity in a temperature gradient solved by `heat_transfer` |
 | [`cylinder_vortex_shedding`](cylinder_vortex_shedding/README.md) | FeatFlow's published values and the DFG intervals (public) | Drag, lift, Strouhal number and pressure difference of a cylinder in a channel at Re 100 (DFG 2D-2, `laminar_flow`, BDF2) |
+| [`heated_cube`](heated_cube/README.md) | Published Nusselt numbers (Lo, Young and Murugesan 2005, public) | Natural convection of air in a cube at Ra 1e3 to 1e5, stationary and from rest: a flow coupled with the temperature in 3D, segregated and monolithic |
 | [`microstructure_conductivity`](microstructure_conductivity/README.md) | Published effective conductivities (DaRUS-5120, CC BY 4.0, public) | Effective conductivity tensor of four segmented images with periodic sides, at four contrasts (`pde`, meshes made from the pixels) |
 
 ## Open references (ADR 0054)

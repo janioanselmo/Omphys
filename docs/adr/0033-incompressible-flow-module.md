@@ -403,6 +403,8 @@ writes; only a refusal is lifted.
   only if nobody else in the group reads the pressure, so a group where one does is refused by the
   validation, also where an `outlet` fixes the level: which one it is is known only once the system
   is assembled. The segregated loop takes it.
+  Where the fluid is in separate parts, each closed one has a null vector, a level and a balance of
+  its own, in every strategy (before, the levels came from the round-off of the solver).
 - *Report.* The entry of the group is that of any monolithic one (Newton's iterations, the residual
   of each physics, the linear solver), with the last changes as well.
 

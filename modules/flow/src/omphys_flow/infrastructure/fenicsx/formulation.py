@@ -64,7 +64,8 @@ with zero mean, or with the value of ``pressure_point``. The prescribed velociti
 must then carry no net flow :math:`Q`. What the interpolation of the data leaves of it,
 below :data:`NET_FLOW_TOLERANCE` of the flow through the boundaries, is spread as a
 uniform source :math:`Q / |\Omega|` in the continuity equation, so that the discrete
-system has a solution; a larger one is an error.
+system has a solution; a larger one is an error. A fluid in separate parts, with a solid
+between them, has a constant, a level and a balance for each part.
 
 **Boundary quantities.** ``volumetric_flow``, :math:`\int \mathbf{u} \cdot \mathbf{n} \,
 ds` (positive leaving), and ``force_<axis>``, the force the fluid exerts on the
@@ -93,6 +94,7 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.fields import FieldForms
+from omphys.infrastructure.fenicsx.free_level import bodies, regions_of
 from omphys.infrastructure.fenicsx.nonlinear import MAX_PSEUDO_STEPS
 from omphys_flow.domain import components
 from omphys_flow.domain.laminar_flow import (
@@ -467,75 +469,39 @@ class FlowFenicsxFormulation:
         point = next(
             (c for c in setup.boundary_conditions if str(c.type) == "pressure_point"), None
         )
-        if not _constant_pressure_is_free(context, forms):
-            if point is not None:
+        parts = _FluidParts(context, setup, forms)
+        held = None  # the part that has the point
+        if point is not None:
+            p = point.parameters
+            if parts.free.any():
+                where = tuple(p.value(f"point_{a}") for a in self.axes(context))
+                located = _locate(context, setup, where)
+                held = parts.at(located)
+            if held is None or not parts.free[held]:
                 for finding in free_boundary_rule(context.model, setup, context.step):
                     raise SimulationError(finding.message, finding.path)
                 fixed_by = "a boundary (an outlet, a pressure, or one without a condition)"
                 msg = f"physics {setup.label}: {pressure_point_refusal(fixed_by)}"
                 raise SimulationError(msg)
+        if not parts.free.any():
             return None
-        balance = self._balance(context, setup, forms)
+        parts.balance()
         forms.constant = 1
-        if point is None:
-            forms.settle = lambda u: _shift(u[1], -_mean(context, u[1]))
-            context.notes.append(
-                f"physics {setup.label}: every boundary prescribes the velocity, so the "
-                "pressure is known up to a constant: it is given with zero mean (set its "
-                "level with pressure_point)"
-            )
-            return balance
-        axes = self.axes(context)
-        p = point.parameters
-        where = tuple(p.value(f"point_{a}") for a in axes)
+        if len(parts.free) > 1:
+            forms.constant_parts = parts.unknowns()
+        note = parts.note(held)
+        if note:
+            context.notes.append(f"physics {setup.label}: {note}")
+        if held is None:
+            forms.settle = lambda u: parts.settle(u[1])
+            return parts.balance
         level = p.value(PRESSURE).si_value if PRESSURE in p else 0.0  # type: ignore[union-attr]
-        located = _locate(context, setup, where)
-        forms.settle = lambda u: _shift(u[1], level - float(located.evaluate(u[1])[0, 0]))
-        return balance
 
-    @staticmethod
-    def _balance(
-        context: FenicsxContext, setup: PhysicsSetup, forms: FieldForms
-    ) -> Callable[[], None]:
-        """Spread the round-off and interpolation net flow of the data over the domain.
+        def settle(u: list[Any]) -> None:
+            parts.settle(u[1], held, level - float(located.evaluate(u[1])[0, 0]))
 
-        Returns the function that does it again for the data of another time.
-        """
-        import ufl
-        from dolfinx import default_scalar_type, fem
-
-        V, Q = forms.spaces  # noqa: N806
-        lift, one = fem.Function(V), fem.Function(Q)
-        one.x.array[:] = 1.0
-        n = ufl.FacetNormal(context.mesh)
-        ds = context.ds(context.outer_faces())
-        integrands = (
-            ufl.action(ufl.action(forms.a[1][0], lift), one),
-            abs(ufl.dot(lift, n)) * ds,
-            ufl.sqrt(ufl.dot(lift, lift)) * ds,  # with the tangential walls
-        )
-        flows = [context.form(f) for f in integrands]
-        volume = _integral(context, one * context.dx())
-        source = fem.Constant(context.mesh, default_scalar_type(0.0))
-        forms.L[1] = source * ufl.TestFunction(Q) * context.dx()
-
-        def balance() -> None:
-            for bc in forms.bcs:
-                bc.set(lift.x.array)
-            lift.x.scatter_forward()
-            net, through, along = (_total(context, form) for form in flows)
-            if abs(net) > NET_FLOW_TOLERANCE * through + KERNEL * along:
-                unit = FLOW_UNITS[context.boundary_measure_unit]
-                msg = (
-                    f"physics {setup.label}: every boundary prescribes the velocity, and "
-                    f"together they leave a net flow of {net:.6g} {unit} out of an "
-                    "incompressible fluid; make them balance or give an outlet"
-                )
-                raise SimulationError(msg)
-            source.value = net / volume
-
-        balance()
-        return balance
+        forms.settle = settle
+        return parts.balance
 
     @staticmethod
     def _note_straight_cells(
@@ -671,43 +637,160 @@ def _curved_off_axis(context: FenicsxContext, name: Identifier) -> bool:
     return abs(off) > FLAT * _integral(context, ufl.dot(n, n) * ds)
 
 
-def _mean(context: FenicsxContext, function: Any) -> float:
-    """Mean of a scalar field over the physics' regions."""
-    from omphys.domain.shared import Quantity
+class _FluidParts:
+    """The separate parts of the fluid, and those whose pressure is known up to a constant.
 
-    one = context.constant(Quantity.dimensionless(1))
-    dx = context.dx()
-    return _integral(context, function * dx) / _integral(context, one * dx)
+    A part is made of the cells joined by shared unknowns of the pressure
+    (:func:`~omphys.infrastructure.fenicsx.free_level.bodies`). Its pressure is *free* when a
+    constant one has no gradient in any free row of the momentum equations of the part.
 
+    Parameters
+    ----------
+    context, setup, forms
+        The assembled flow; a source is added to the continuity equation, ``forms.L[1]``,
+        if the pressure of some part is free.
 
-def _shift(function: Any, by: float) -> None:
-    """Add a constant to a scalar field."""
-    function.x.array[:] += by
+    Attributes
+    ----------
+    free : array of bool
+        The parts whose pressure is free. Every process has the same.
+    """
 
+    def __init__(self, context: FenicsxContext, setup: PhysicsSetup, forms: FieldForms) -> None:
+        import numpy as np
+        import ufl
+        from dolfinx import fem, la
+        from mpi4py import MPI
 
-def _constant_pressure_is_free(context: FenicsxContext, forms: FieldForms) -> bool:
-    """Whether a constant pressure has no gradient in any free row of the momentum equations."""
-    import numpy as np
-    import ufl
-    from dolfinx import fem, la
-    from mpi4py import MPI
+        self._context, self._label, self._bcs = context, setup.label, forms.bcs
+        V, Q = forms.spaces  # noqa: N806
+        self._labels, count = bodies(Q)
+        self._cells = self._labels[Q.dofmap.list[:, 0]]
+        self._chosen = fem.Function(Q)  # 1 on a part, 0 on the others
+        self._chosen.x.array[:] = 1.0
+        vector = fem.assemble_vector(context.form(ufl.action(forms.a[0][1], self._chosen)))
+        vector.scatter_reverse(la.InsertMode.add)
+        fixed = fem.Function(V)
+        for bc in forms.bcs:
+            fixed.x.array[bc.dof_indices()[0]] = 1.0
+        fixed.x.scatter_reverse(la.InsertMode.add)
+        size = V.dofmap.index_map_bs
+        owned = V.dofmap.index_map.size_local * size
+        of_node = np.zeros(len(fixed.x.array) // size, dtype=np.int64)  # the part of each
+        of_node[V.dofmap.list] = self._cells[:, None]
+        of_row = np.repeat(of_node, size)[:owned]
+        values = np.abs(vector.array[:owned])
+        largest, left = np.zeros(count), np.zeros(count)
+        np.maximum.at(largest, of_row, values)
+        unknown = fixed.x.array[:owned] == 0
+        np.maximum.at(left, of_row[unknown], values[unknown])
+        for found in (largest, left):
+            context.mesh.comm.Allreduce(MPI.IN_PLACE, found, op=MPI.MAX)
+        self.free = left <= KERNEL * largest
+        if not self.free.any():
+            return
+        self._lift, self._source = fem.Function(V), fem.Function(Q)
+        n = ufl.FacetNormal(context.mesh)
+        ds = context.ds(context.outer_faces())
+        integrands = (
+            ufl.action(ufl.action(forms.a[1][0], self._lift), self._chosen),
+            abs(ufl.dot(self._lift, n)) * self._chosen * ds,
+            ufl.sqrt(ufl.dot(self._lift, self._lift)) * self._chosen * ds,  # tangential too
+        )
+        self._flows = [context.form(f) for f in integrands]
+        self._volumes = self._over_parts([context.form(self._chosen * context.dx())])[:, 0]
+        self._pressure = fem.Function(Q)
+        self._level = [context.form(self._pressure * self._chosen * context.dx())]
+        forms.L[1] = self._source * ufl.TestFunction(Q) * context.dx()
 
-    V, Q = forms.spaces  # noqa: N806
-    one = fem.Function(Q)
-    one.x.array[:] = 1.0
-    vector = fem.assemble_vector(context.form(ufl.action(forms.a[0][1], one)))
-    vector.scatter_reverse(la.InsertMode.add)
-    fixed = fem.Function(V)
-    for bc in forms.bcs:
-        fixed.x.array[bc.dof_indices()[0]] = 1.0
-    fixed.x.scatter_reverse(la.InsertMode.add)
-    owned = V.dofmap.index_map.size_local * V.dofmap.index_map_bs
-    values = np.abs(vector.array[:owned])
-    free = values[fixed.x.array[:owned] == 0]
-    comm = context.mesh.comm
-    largest = comm.allreduce(float(values.max(initial=0.0)), op=MPI.MAX)
-    left = comm.allreduce(float(free.max(initial=0.0)), op=MPI.MAX)
-    return bool(left <= KERNEL * largest)
+    def _over_parts(self, compiled: list[Any]) -> Any:
+        """Return the integrals of compiled forms over each free part: (part, form)."""
+        import numpy as np
+
+        found = np.zeros((len(self.free), len(compiled)))
+        for part in np.flatnonzero(self.free):
+            self._chosen.x.array[:] = self._labels == part
+            found[part] = [_total(self._context, form) for form in compiled]
+        return found
+
+    def at(self, located: Any) -> int:
+        """Return the part that has a located point."""
+        self._chosen.x.array[:] = self._labels
+        return round(float(located.evaluate(self._chosen)[0, 0]))
+
+    def unknowns(self) -> list[Any]:
+        """Return the local unknowns of the pressure in each free part."""
+        import numpy as np
+
+        return [np.flatnonzero(self._labels == part) for part in np.flatnonzero(self.free)]
+
+    def balance(self) -> None:
+        """Spread the round-off and interpolation net flow of the data over each free part.
+
+        Raises
+        ------
+        SimulationError
+            If the velocities prescribed around a part have a net flow.
+        """
+        for bc in self._bcs:
+            bc.set(self._lift.x.array)
+        self._lift.x.scatter_forward()
+        self._source.x.array[:] = 0.0
+        for part, (net, through, along) in enumerate(self._over_parts(self._flows)):
+            if not self.free[part]:
+                continue
+            if abs(net) > NET_FLOW_TOLERANCE * through + KERNEL * along:
+                unit = FLOW_UNITS[self._context.boundary_measure_unit]
+                where = f" of one part of the fluid ({self._names(part)})" if self._several else ""
+                msg = (
+                    f"physics {self._label}: every boundary{where} prescribes the velocity, and "
+                    f"together they leave a net flow of {net:.6g} {unit} out of an "
+                    "incompressible fluid; make them balance or give an outlet"
+                )
+                raise SimulationError(msg)
+            self._source.x.array[self._labels == part] = net / self._volumes[part]
+
+    def settle(self, pressure: Any, held: int | None = None, by: float = 0.0) -> None:
+        """Give each free part zero mean; add ``by`` instead to the part ``held``."""
+        self._pressure.x.array[:] = pressure.x.array
+        integrals = self._over_parts(self._level)[:, 0]
+        for part, integral in enumerate(integrals):
+            if self.free[part]:
+                shift = by if part == held else -integral / self._volumes[part]
+                pressure.x.array[self._labels == part] += shift
+
+    @property
+    def _several(self) -> bool:
+        return len(self.free) > 1
+
+    def _names(self, part: int) -> str:
+        """Return the regions of a part."""
+        return ", ".join(regions_of(self._context, self._cells == part))
+
+    def note(self, held: int | None) -> str:
+        """Say which pressures have an arbitrary level; empty if there is none."""
+        import numpy as np
+
+        if not self._several:
+            return (
+                ""
+                if held is not None
+                else (
+                    "every boundary prescribes the velocity, so the "
+                    "pressure is known up to a constant: it is given with zero mean (set its "
+                    "level with pressure_point)"
+                )
+            )
+        zero = [int(part) for part in np.flatnonzero(self.free) if part != held]
+        if not zero:
+            return ""
+        names = "; ".join(sorted([self._names(part) for part in zero]))
+        return (
+            f"the fluid is in {len(self.free)} separate parts, and in {len(zero)} of them "
+            f"({names}) every boundary prescribes the velocity, so the pressure is known up to a "
+            "constant of its own: it is given with zero mean over the part (pressure_point sets "
+            "the level of one)"
+        )
 
 
 def _locate(context: FenicsxContext, setup: PhysicsSetup, where: tuple[Any, ...]) -> Any:

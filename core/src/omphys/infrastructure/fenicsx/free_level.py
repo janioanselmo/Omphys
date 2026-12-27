@@ -82,6 +82,19 @@ def parts_by_facets(mesh: Any) -> tuple[Any, int]:
     return labels[cells[:, 0]], count
 
 
+def regions_of(context: FenicsxContext, cells: Any) -> tuple[str, ...]:
+    """Return the regions of the local cells marked in ``cells``, in the model's order.
+
+    Collective.
+    """
+    import numpy as np
+
+    tags = context.cell_tags
+    values = np.unique(tags.values[cells[tags.indices]]).tolist()
+    found = set().union(*context.mesh.comm.allgather(values))
+    return tuple(str(r) for r in context.regions() if context.region_tag(r) in found)
+
+
 def _connected(groups: Any, index_map: Any, comm: Any) -> tuple[Any, int]:
     """Label the local items that the rows of ``groups`` join, across processes. Collective."""
     import numpy as np
@@ -389,13 +402,9 @@ class FreeLevel:
         """
         import numpy as np
 
-        tags = self.context.cell_tags
         chosen = self.free if body is None else np.arange(len(self.free)) == body
-        values = np.unique(tags.values[chosen[self._cells[tags.indices]]]).tolist()
-        found = set().union(*self.context.mesh.comm.allgather(values))
-        every = self.context.regions()
-        named = tuple(str(r) for r in every if self.context.region_tag(r) in found)
-        return () if len(named) == len(every) else named
+        named = regions_of(self.context, chosen[self._cells])
+        return () if len(named) == len(self.context.regions()) else named
 
     def _sums(self, rows: Any) -> Any:
         """Add up auxiliary rows (all the owned rows are given) over each body."""
