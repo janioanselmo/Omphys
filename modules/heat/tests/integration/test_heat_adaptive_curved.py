@@ -141,6 +141,42 @@ def test_curved_cells_in_a_transient_step(write_model: Write, shared_dir: Path) 
     assert rounds.errors[1] < 0.35 * rounds.errors[0]
 
 
+def test_flat_sides_give_the_same_with_either_order(write_model: Write, shared_dir: Path) -> None:
+    text = """\
+schema_version: 1
+name: flat
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [wall]
+  source: {primitive: rectangle, size: [1 m, 1 m], sides: {wall: [xmin, xmax, ymin, ymax]}}
+mesh: {max_size: 0.5 m, geometric_order: 1, adaptive: {target_energy_error: 0.02}}
+materials: {m: {regions: body, properties: {thermal_conductivity: 1 W/(m*K)}}}
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions: [{type: temperature, boundaries: wall, temperature: 300 K}]
+    sources: [{type: heat_source, power_density: 1 W/m^3}]
+studies: {main: {steps: [{type: stationary}]}}
+output: {formats: []}
+"""
+    found = []
+    for order in (1, 2):
+        chosen = text.replace("geometric_order: 1", f"geometric_order: {order}")
+        report = run(write_model(f"flat_{order}", chosen), shared_dir / f"out{order}")
+        assert report.ok, report.problems
+        engine = report.manifest["engine"]
+        assert "curved_sides" not in engine["adaptive"]
+        rounds = [
+            (r["cells"], r["estimated_relative_energy_error"])
+            for r in engine["adaptive"]["rounds"]
+        ]
+        found.append((rounds, report.manifest["mesh"]["cells"]))
+    assert found[0] == found[1]
+    assert len(found[0][0]) > 1
+
+
 def test_the_heat_is_conserved_on_curved_cells(write_model: Write, shared_dir: Path) -> None:
     """Insulated walls: what the source gives stays, on the mesh of every round."""
     text = """\
