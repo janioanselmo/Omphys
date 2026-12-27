@@ -863,7 +863,23 @@ are to be checked against the reference code in the verification PRs.
   time and mesh together, linear and neo-Hookean, ρ∞ 1 and 0.5; the forces on every boundary
   against the rate of momentum plus the mass damping, 1e-10 to 3e-10 of the largest force (the
   round-off of integrating the momentum in the test), linear, neo-Hookean and Saint
-  Venant–Kirchhoff, and in a coupled group (thermal expansion), 2e-9 to 3e-9; plane-strain elasticity as two `pde` against
-  `solid_mechanics`, the support's force to 1e-10 (segregated) and 1e-14 (monolithic).
+  Venant–Kirchhoff, and in a coupled group (thermal expansion), 2e-9 to 3e-9; plane-strain
+  elasticity as two `pde` against `solid_mechanics`, the support's force to 1e-10 (segregated)
+  and 1e-14 (monolithic).
+- 2026-12-27 (nonlinear terms with inertia in a coupled group; author's request, details chosen
+  by the implementation): a hyperelastic solid and a nonlinear `pde` with `mass` are members of
+  a group, both strategies; the loop is the same. Such a member is balanced as when alone, by
+  the generalized midpoint rule: its terms and those of the couplings once, with every field and
+  the time at `1 − α_f` of the new level and `α_f` of the old one; with ρ∞ = 1 the discrete
+  gradient of the solid replaces its internal force. Linear members keep their trapezoid, so
+  their results do not change. The thermal strain of a hyperelastic solid counts as a load: its
+  work is in `work_J` and `strain_J` is `∫ψ(C)dX` of the total deformation.
+  Measured (`test_thermal_expansion_dynamic.py`, `test_pde_inertia.py`): a bar
+  stretched by up to 30 % while heated by 100 K (thermal stretch 1.1) with a known motion, order
+  in time 2.06 and 1.94 (neo-Hookean and Saint Venant–Kirchhoff, ρ∞ = 1), 2.15 and 1.89 (0.5);
+  the energy balance of a bar with a thermal stretch of up to 1.3 and stiffness damping, 2e-13 and
+  1e-15 of the work with ρ∞ = 1; at the reference temperature, the motion, reactions and energies
+  of the solid alone; a cubic `pde` beside another field, as alone to 5e-11; two that pull each
+  other, order 2.00, and in adaptive steps the error of one alone.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

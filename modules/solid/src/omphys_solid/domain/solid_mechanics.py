@@ -743,21 +743,6 @@ def property_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> I
         yield from space_only(model, setup, ("density",))
 
 
-def hyperelastic_inertia(
-    model: SimulationModel, setup: PhysicsSetup, step: Step
-) -> Iterator[Finding]:
-    """Refuse a hyperelastic solid with inertia in a coupled group (ADR 0028)."""
-    material = setup.option("material_model")
-    if material == "linear_elastic" or not isinstance(step, Transient) or not setup.inertial:
-        return
-    if model.solved_with(setup.label, step) is not None:
-        yield Finding(
-            f"material_model {material} with inertia is not solved in a coupled group yet; "
-            "solve it on its own, or without inertia (ADR 0028)",
-            ("physics", str(setup.label), "options", "material_model"),
-        )
-
-
 def mixed_hyperelastic_group(
     model: SimulationModel, setup: PhysicsSetup, step: Step
 ) -> Iterator[Finding]:
@@ -791,7 +776,6 @@ SOLID_MECHANICS = PhysicsInterface(
     model_rules=(
         poisson_needs,
         property_needs,
-        hyperelastic_inertia,
         compressible_buckling,
         mixed_hyperelastic_group,
     ),
@@ -814,7 +798,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     quasi_static=True,
     rules=(solid_rules, elastic_interface_rules),
     static_rules=(support_rules,),
-    model_rules=(poisson_needs, property_needs, hyperelastic_inertia),
+    model_rules=(poisson_needs, property_needs),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
     buckling=True,

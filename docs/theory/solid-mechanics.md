@@ -426,8 +426,10 @@ conserves the energy of a free body to Newton's tolerance: the
 plain midpoint rule does not, and on a large-amplitude swinging cantilever its energy grew
 every period until it blew up. The manifest's `strain_J` is then $\int \psi \, dX$ and its
 entry says `nonlinear: true` and `energy_conserving`. Rayleigh stiffness damping uses the
-tangent stiffness of the undeformed body. Not yet: a hyperelastic solid with inertia in a
-coupled group (`thermal_expansion`), the mixed formulation with inertia.
+tangent stiffness of the undeformed body. In a coupled group (`thermal_expansion`) the step is
+the same, with the temperature of the same instant as the displacement; the thermal strain is
+then a load, whose work `work_J` counts, and `strain_J` is of the whole deformation. Not yet:
+the mixed formulation with inertia.
 
 ## Large deformations (hyperelasticity)
 
@@ -510,8 +512,8 @@ $$
   with `prestress: previous` (the tangent `K_T(u₀)` as stiffness) or a `buckling` step
   (`K = K_T(0)`, `K_σ = K_T(u₀) − K_T(0)`); see the model file reference.
 - **Not available** (refused with a message): natural modes of a hyperelastic solid
-  without prestress, a follower pressure in an eigenvalue step (non-symmetric
-  tangent), and its inertia in a coupled group. Incompressible materials: see
+  without prestress and a follower pressure in an eigenvalue step (non-symmetric
+  tangent). Incompressible materials: see
   the next section.
 
 ### Hyperelastic plane stress (thin plates)

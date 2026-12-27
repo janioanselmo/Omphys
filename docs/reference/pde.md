@@ -266,9 +266,8 @@ metre of depth on plane 2D models, [f]·m in 1D).
   `damping` and the Rayleigh damping of the physics add up. The consistent `flow` balances the
   inertia and the damping too, at the instant given with it (α_f Δt before the end of the step). Stationary steps ignore `mass`, with a note.
 - Refused with `mass` in a transient step, in `omphys validate`: a region without `mass`;
-  `storage`; `dynamics: quasi_static` (remove `mass` instead); in a coupled group, a
-  coefficient that reads the own field, the flux of the general form and weak
-  contributions that read it; co-simulation; state variables and events (ADR 0028).
+  `storage`; `dynamics: quasi_static` (remove `mass` instead); co-simulation;
+  state variables and events (ADR 0028).
 
 ```yaml
 physics:

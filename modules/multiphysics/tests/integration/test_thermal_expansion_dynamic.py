@@ -13,13 +13,14 @@ generalized-alpha member of the coupled loop; both coupling strategies. Also und
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from omphys.interfaces.api import run
+from omphys.interfaces.api import RunReport, run
 
 pytestmark = pytest.mark.integration
 
@@ -268,3 +269,194 @@ output:
     print(f"support, {strategy}, rho {radius}: largest gap {gap:.1e} of the largest force")
     assert gap < 1e-7
     assert series.times[-1] == pytest.approx(PERIOD - alpha_f * step)
+
+
+SOFT = """\
+schema_version: 1
+name: @NAME@
+geometry:
+  space: 2d
+  regions: [bar]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [1 m, 0.25 m]
+    sides: {left: xmin, right: xmax, bottom: ymin, top: ymax}
+mesh: {max_size: 0.25 m}
+materials:
+  soft:
+    regions: bar
+    properties:
+      youngs_modulus: 4 Pa
+      poissons_ratio: 0
+      density: 1 kg/m^3
+      thermal_expansion_coefficient: 1e-3 1/K
+      thermal_conductivity: 1 W/(m*K)
+      heat_capacity: 1 J/(kg*K)
+physics:
+  heat:
+    type: heat_transfer
+    initial: {temperature: 300 K}
+    sources: [{type: heat_source, regions: bar, power_density: @POWER@ W/m^3}]
+  solid:
+    type: solid_mechanics_plane_stress
+    options: {material_model: @MODEL@}
+    discretization: {degree: 2}
+    dynamics: dynamic
+    @EXTRA@
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: left, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: [bottom, top], displacement_y: 0 m}
+      @LOADS@
+couplings:
+  expansion:
+    type: thermal_expansion
+    physics: {heat: heat, solid: solid}
+    reference_temperature: 300 K
+studies:
+  main:
+    coupling_strategy: @STRATEGY@
+    steps:
+      - type: transient
+        span: {end: 1 s, step: @STEP@ s}
+        spectral_radius: @RADIUS@
+        solver: {relative_tolerance: 1e-11}
+output:
+  formats: []
+  boundary_series: true
+  region_integrals:
+    moved: {expression: "norm(displacement)", physics: solid}
+    error: {expression: "(norm(displacement) - @EXACT@)^2", physics: solid}
+"""
+
+
+def _soft(write: Callable[[str, str], Path], out: Path, name: str, **given: object) -> RunReport:
+    values: dict[str, object] = {"POWER": 100, "EXTRA": "", "LOADS": "", "RADIUS": 1}
+    values |= {"EXACT": "0[m]", "NAME": name, **given}
+    text = SOFT
+    for key, value in values.items():
+        text = text.replace(f"@{key}@", str(value))
+    report = run(write(name, text), out / name)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    return report
+
+
+@pytest.mark.parametrize("radius", [1, 0.5])
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+@pytest.mark.parametrize("model", ["neo_hookean", "saint_venant_kirchhoff"])
+def test_a_large_stretch_while_heated(
+    model: str,
+    strategy: str,
+    radius: float,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """``u_x = g(t) x`` with ``g = 0.15 (1 - cos 3t)``, heated by 100 K in 1 s: exact in space.
+
+    With ``nu = 0`` the axes are free of each other: the nominal stress is ``theta^2 P_e(l /
+    theta)`` of the stretch ``l = 1 + g`` and the thermal one ``theta = 1 + 0.1 t``, held by the
+    traction at the end; the body force is ``rho g'' x``.
+    """
+    stretch, theta = "(1 + 0.15*(1 - cos(3[1/s]*t)))", "(1 + 0.1[1/s]*t)"
+    elastic = f"({stretch}/{theta})"
+    stress = {
+        "neo_hookean": f"2[Pa]*({elastic} - 1/{elastic})",
+        "saint_venant_kirchhoff": f"2[Pa]*{elastic}*({elastic}^2 - 1)",
+    }[model]
+    push = f'{{expression: "{theta}^2*{stress}"}}'
+    force = '{expression: "1.35[N/m^4]*cos(3[1/s]*t)*x"}'
+    errors = []
+    for count in (10, 20, 40):
+        report = _soft(
+            write_model,
+            shared_dir,
+            f"stretch_{model}_{strategy}_{radius}_{count}",
+            MODEL=model,
+            STRATEGY=strategy,
+            RADIUS=radius,
+            STEP=1 / count,
+            LOADS=f"- {{type: traction, boundaries: right, traction_x: {push}}}",
+            EXACT="0.15*(1 - cos(3[1/s]*t))*x",
+            EXTRA=f"sources: [{{type: body_force, regions: bar, force_density_x: {force}}}]",
+        )
+        assert report.result is not None
+        found = {q.name: q.value for q in report.result.region_quantities}
+        errors.append(math.sqrt(found["error"]))
+    rates = [math.log2(a / b) for a, b in itertools.pairwise(errors)]
+    print(f"stretch, {model}, {strategy}, rho {radius}: errors {errors}, rates {rates}")
+    assert rates[-1] == pytest.approx(2, abs=0.2)
+
+
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+@pytest.mark.parametrize("model", ["neo_hookean", "saint_venant_kirchhoff"])
+def test_energy_of_a_hot_soft_bar(
+    model: str,
+    strategy: str,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """The work of the heating and the damping close the balance; the support holds the rest."""
+    report = _soft(
+        write_model,
+        shared_dir,
+        f"hot_{model}_{strategy}",
+        MODEL=model,
+        STRATEGY=strategy,
+        STEP=0.02,
+        POWER=300,
+        EXTRA="damping: {rayleigh: {stiffness: 0.01 s}}",
+    )
+    [entry] = report.manifest["engine"]["dynamics"]
+    assert entry["nonlinear"]
+    assert entry["energy_conserving"]
+    energies = entry["energies"]
+    totals = [e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] - e["work_J"] for e in energies]
+    size = max(abs(e["work_J"]) for e in energies)
+    drift = max(abs(t - totals[0]) for t in totals) / size
+    print(f"hot bar, {model}, {strategy}: drift {drift:.1e} of the work, end {energies[-1]}")
+    assert energies[-1]["dissipated_J"] > 1e-3 * size
+    assert drift < 1e-9
+
+
+@pytest.mark.parametrize("radius", [1, 0.5])
+def test_a_group_at_the_reference_temperature_moves_as_the_solid_alone(
+    radius: float, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """No thermal strain: the same swing, reactions and energies, damping included."""
+    given = {
+        "MODEL": "neo_hookean",
+        "RADIUS": radius,
+        "STEP": 0.05,
+        "POWER": 0,
+        "STRATEGY": "segregated",
+        "EXTRA": "damping: {rayleigh: {stiffness: 0.01 s, mass: 0.2 1/s}}",
+        "LOADS": "- {type: traction, boundaries: right, traction_x: 0.8 Pa}",
+    }
+    together = _soft(write_model, shared_dir, f"cold_{radius}", **given)
+    text = SOFT
+    for key, value in {"NAME": f"alone_{radius}", "EXACT": "0[m]", **given}.items():
+        text = text.replace(f"@{key}@", str(value))
+    before, rest = text.split("couplings:\n")
+    text = before + rest[rest.index("studies:\n") :]
+    start, solid = text.split("  heat:\n")
+    text = start + solid[solid.index("  solid:\n") :]
+    text = text.replace("    coupling_strategy: segregated\n", "")
+    alone = run(write_model(f"alone_{radius}", text), shared_dir / f"alone_{radius}")
+    assert alone.ok, [str(p) for p in alone.problems]
+    ends = []
+    for report in (together, alone):
+        assert report.result is not None
+        [entry] = report.manifest["engine"]["dynamics"]
+        end = dict(entry["energies"][-1])
+        end |= {q.name: q.value for q in report.result.region_quantities if q.name == "moved"}
+        end |= {
+            f"{s.name} {s.boundary}": s.values[-1]
+            for s in report.result.boundary_series
+            if s.name == "reaction_force_x"
+        }
+        ends.append(end)
+    print(f"cold group and alone, rho {radius}: {ends}")
+    assert ends[0]["moved"] > 0.01
+    for key, value in ends[1].items():
+        assert ends[0][key] == pytest.approx(value, rel=1e-8, abs=1e-10), key

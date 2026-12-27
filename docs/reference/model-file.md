@@ -1081,8 +1081,8 @@ too), in the `energy_unit` of the entry: its `source_unit` times its `unit` time
 with a coefficient that reads the field, the general or the weak form, `strain` counts from the
 start of the step. The work counts the loads
 (tractions, pressures, body forces), not the reactions of a moving prescribed
-displacement. In a coupled group only the kinetic and `½ uᵀKu` energies are listed (with a
-thermal strain the latter is not the stored elastic energy). A later dynamic step of the
+displacement. In a coupled group the couplings count as loads, except the thermal strain of a
+linear solid, whose energy is part of `strain_J`. A later dynamic step of the
 same physics starts from both the displacement and the velocity; any other step in between
 starts it at rest.
 
@@ -3349,8 +3349,7 @@ more than one step solves it.
   `poissons_ratio` of 0.33 or more, or of `saint_venant_kirchhoff` with 0.40 or more
   ([buckling steps](#buckling-steps)).
 - A transient step of a `pde` with `mass` needs it on every region of the physics, and takes no
-  `storage`; in a coupled group its equation is linear (no coefficient that reads its own
-  field); it takes neither `dynamics: quasi_static` nor co-simulation.
+  `storage`; it takes neither `dynamics: quasi_static` nor co-simulation.
 - Physics of an eigenvalue step that read a field of another physics are on the same regions
   as it.
 - State variables (also the immobile concentration of an `immobile_exchange`) read by another

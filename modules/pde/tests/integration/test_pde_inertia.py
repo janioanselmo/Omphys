@@ -18,6 +18,7 @@ Each check also holds under ``mpirun -n 2``.
 
 from __future__ import annotations
 
+import csv
 import itertools
 import math
 from collections.abc import Callable
@@ -26,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from omphys.interfaces.api import run, validate
+from omphys.interfaces.api import run
 
 pytestmark = pytest.mark.integration
 
@@ -116,6 +117,13 @@ def _run(write: Write, out: Path, name: str, coefficients: str, **given: Any) ->
 def _error(report: Any) -> float:
     """L2 norm of the error at the end."""
     return math.sqrt(_at_the_end(report)["error"])
+
+
+def _largest_error(out: Path) -> float:
+    """Largest L2 norm of the error over the steps."""
+    with (out / "main_eq_regions.csv").open(encoding="utf-8") as file:
+        rows = [row for row in csv.DictReader(file) if row["quantity"] == "error"]
+    return math.sqrt(max(float(row["value"]) for row in rows))
 
 
 def _at_the_end(report: Any) -> dict[str, float]:
@@ -842,17 +850,8 @@ def test_elasticity_as_two_equations(write_model: Write, shared_dir: Path, strat
         assert other[name] == pytest.approx(one[name], rel=1e-9)
 
 
-def test_a_cubic_term_in_a_group_is_refused(write_model: Write) -> None:
-    """What the group does not solve is said by the validation."""
-    text = _model(
-        "group",
-        f"mass: 1 s^2/m^2, diffusion: 1, absorption: {_text('1[1/m^2]*(u^2 + w)')}",
-        exact="0",
-        end=1.0,
-        step=0.1,
-    )
-    other = """\
-  other:
+WITNESS = """\
+  witness:
     type: pde
     equation:
       form: coefficient
@@ -864,5 +863,109 @@ def test_a_cubic_term_in_a_group_is_refused(write_model: Write) -> None:
     boundary_conditions: [{type: dirichlet, boundaries: [left, right], w: 0}]
 studies:
 """
-    report = validate(write_model("group", text.replace("studies:\n", other, 1)))
-    assert any("not solved in a coupled group yet" in p.message for p in report.problems)
+
+
+@pytest.mark.parametrize("radius", [1, 0.5])
+def test_a_cubic_term_in_a_group_moves_as_alone(
+    write_model: Write, shared_dir: Path, radius: float
+) -> None:
+    """The manufactured cubic problem beside a physics that reads it and hardly acts on it."""
+    shape = "1 + x/1[m] + (x/1[m])^2"
+    cube = f"{A}[1/m^2]*(({SWING[0]})*({shape}))^2"
+    own = f"{A}[1/m^2]*u^2"
+    given = _manufactured(shape, "(1 + 2*x/1[m])/1[m]", "2/1[m^2]", SWING, absorption=("@", cube))
+    tight = "\n        solver: {relative_tolerance: 1e-12}"
+    data = {"degree": 2, "end": 1.0, "step": 1 / 20, "radius": radius}
+    coefficients = given.pop("coefficients")
+    alone = _run(
+        write_model,
+        shared_dir,
+        f"cubic_alone_{radius}",
+        coefficients.replace("@", _text(own)),
+        adaptive=tight,
+        **data,
+        **given,
+    )
+    for strategy in ("segregated", "monolithic"):
+        name = f"cubic_group_{strategy}_{radius}"
+        closer = "\n        coupling: {tolerance: 1.0e-11, max_iterations: 100}"
+        solver = tight + (closer if strategy == "segregated" else "")
+        text = _model(
+            name,
+            coefficients.replace("@", _text(f"{own} + 1e-14[1/m^2]*w")),
+            adaptive=solver,
+            **data,
+            **given,
+        )
+        text = text.replace("studies:\n", WITNESS, 1).replace(
+            "  main:\n", f"  main:\n    coupling_strategy: {strategy}\n"
+        )
+        together = run(write_model(name, text), shared_dir / name)
+        assert together.ok, [str(p) for p in together.problems]
+        [entry] = together.manifest["engine"]["dynamics"]
+        assert entry["nonlinear"]
+        assert not entry["energy_conserving"]
+        gap = _error(together) / _error(alone) - 1
+        ends = [_energies(r)[-1] for r in (alone, together)]
+        print(f"cubic in a group, {strategy}, rho {radius}: error {gap:.1e}, energies {ends}")
+        assert abs(gap) < 1e-6
+        for key, value in ends[0].items():
+            assert ends[1][key] == pytest.approx(value, rel=1e-8, abs=1e-8), key
+
+
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+def test_twins_with_a_cubic_term(write_model: Write, shared_dir: Path, strategy: str) -> None:
+    """Two fields pull each other and each has its own cubic term; both follow one exact motion."""
+    shape = "1 + x/1[m] + (x/1[m])^2"
+    pull = 20.0
+    motion = ("(1.5 + sin(3[1/s]*t))", *SWING[1:])
+    cube = f"{A}[1/m^2]*(({motion[0]})*({shape}))^2"
+    data = _manufactured(shape, "(1 + 2*x/1[m])/1[m]", "2/1[m^2]", motion, absorption=("@", cube))
+    first = data.pop("coefficients")
+
+    def member(own: str, other: str) -> str:
+        """The equation of ``own``, with ``pull * (own - other)`` more."""
+        text = first.replace("@", _text(f"{A}[1/m^2]*{own}^2 + {pull}[1/m^2]"))
+        head, tail = text.rsplit('"', 1)
+        return f'{head} + {pull}[1/m^2]*{other}"{tail}'
+
+    def error(name: str, step: float, adaptive: str = "") -> float:
+        text = _model(
+            name, member("u", "w"), degree=2, end=1.0, step=step, adaptive=adaptive, **data
+        )
+        conditions = data["conditions"].replace(", u: ", ", w: ")
+        twin = (
+            "  twin:\n    type: pde\n    discretization: {degree: 2}\n    equation:\n"
+            "      form: coefficient\n      field: w\n      unit: 1\n      source_unit: 1/m^2\n"
+            f"      coefficients: {{{member('w', 'u')}}}\n"
+            f"    initial: {{w: {data['start']}, w_rate: {data['rate']}}}\n"
+            f"    boundary_conditions: [{conditions}]\nstudies:\n"
+        )
+        text = text.replace("studies:\n", twin, 1).replace(
+            "  main:\n", f"  main:\n    coupling_strategy: {strategy}\n"
+        )
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        return _largest_error(shared_dir / name)
+
+    errors = [error(f"cubic_twins_{strategy}_{count}", 1 / count) for count in (20, 40, 80)]
+    print(f"cubic twins, {strategy}: errors {errors}, rates {_rates(errors)}")
+    assert _rates(errors)[-1] == pytest.approx(2, abs=0.15)
+    adaptive = "\n        adaptive: {tolerance: 1e-4}"
+    together = error(f"cubic_twins_{strategy}_adaptive", 0.1, adaptive)
+    name = f"cubic_twins_{strategy}_alone"
+    own = first.replace("@", _text(f"{A}[1/m^2]*u^2"))
+    _run(
+        write_model,
+        shared_dir,
+        name,
+        own,
+        degree=2,
+        end=1.0,
+        step=0.1,
+        adaptive=adaptive,
+        **data,
+    )
+    alone = _largest_error(shared_dir / name)
+    print(f"cubic twins, {strategy}, adaptive: error {together}, alone {alone}")
+    assert together == pytest.approx(alone, rel=1e-6)  # the same steps
