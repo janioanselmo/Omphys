@@ -230,7 +230,11 @@ of its start and its value at zero, as every Newton solve in Omphys); the rows
 of different physics have different units (A and W for Joule heating), so each
 member's rows must then also satisfy ‖R_i‖ ≤ `relative_tolerance` ‖R_i(0)‖
 (or be below `absolute_tolerance`, 1e-10 when not given), or Newton's method runs again (at most
-three more times). As in a single-physics Newton solve, the accuracy is
+three more times). When R_i(0) is zero, or has no value (a rate with exp(H/T) or 1/T at
+0 K), the row is measured against its residual at the start of the solve or, since that one
+vanishes as a transient comes to rest, against ‖R_i(u) − J_ii(u) u_i‖ if larger: the
+residual at the zero of its own field, linearised at the present state. The segregated loop
+does the same. As in a single-physics Newton solve, the accuracy is
 relative to the data: with the default 1e-8 a temperature near 300 K is
 converged to about 3e-6 K; lower `relative_tolerance` for tighter answers.
 

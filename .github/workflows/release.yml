@@ -82,6 +82,9 @@ jobs:
           - { package: omphys-multiphysics, prefix: omphys_multiphysics-, environment: pypi-omphys-multiphysics }
           - { package: omphys-bio, prefix: omphys_bio-, environment: pypi-omphys-bio }
           - { package: omphys-flow, prefix: omphys_flow-, environment: pypi-omphys-flow }
+          - { package: omphys-battery, prefix: omphys_battery-, environment: pypi-omphys-battery }
+          - { package: omphys-chemistry, prefix: omphys_chemistry-, environment: pypi-omphys-chemistry }
+          - { package: omphys-cosim, prefix: omphys_cosim-, environment: pypi-omphys-cosim }
           - { package: omphys-runner, prefix: omphys_runner-, environment: pypi-omphys-runner }
           - { package: omphys-gui, prefix: omphys_gui-, environment: pypi-omphys-gui }
     environment:

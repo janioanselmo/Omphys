@@ -22,7 +22,8 @@ preCICE is optional and does not come with Omphys. In the engine's environment (
 micromamba install -n omphys -c conda-forge --freeze-installed "precice=3.4" "pyprecice=3.4"
 ```
 
-The module `omphys-cosim` must be installed too; `omphys modules` lists it. `omphys validate`
+The module must be installed too, `pip install omphys-cosim` (on PyPI from the first release after 1.2.0;
+before that, `pip install -e core -e modules/cosim` in a checkout); `omphys modules` lists it. `omphys validate`
 does not need preCICE.
 
 ## Choose which side takes what

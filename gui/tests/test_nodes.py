@@ -318,8 +318,9 @@ def test_what_names_a_removed_physics_is_a_problem() -> None:
 
 def test_what_can_be_renamed_and_removed() -> None:
     assert can_rename(("physics", "heat")) and can_remove(("physics", "heat"))
-    assert can_remove(("probes", "centre")) and not can_rename(("probes", "centre"))
+    assert can_remove(("probes", "centre")) and can_rename(("probes", "centre"))
     assert can_rename(("couplings", "joule")) and can_remove(("parameters", "k"))
+    assert can_rename(("parameters", "k")) and not can_rename(("probes", "centre", "point"))
     for path in (("physics", "heat", SOURCES, 0), ("studies", "steady", "steps", 0)):
         assert can_remove(path) and not can_rename(path)
     for path in ((), ("physics",), ("mesh", "max_size"), ("physics", "heat", SOURCES)):

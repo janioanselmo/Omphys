@@ -111,6 +111,16 @@ pip install omphys-species      # transport of a diluted species
 pip install omphys-pde          # your own equation, written in the model file
 pip install omphys-multiphysics # couplings: Joule heating, thermal expansion
 pip install omphys-bio          # Pennes bioheat, thermal damage (from release 1.0.0 on)
+pip install omphys-flow         # laminar flow, a preview (from release 1.1.0 on)
+```
+
+Three more previews are on PyPI from the first release after 1.2.0. The program each one works with is
+optional:
+
+```bash
+pip install "omphys-battery[pybamm]"     # battery cells, solved by PyBaMM
+pip install "omphys-chemistry[cantera]"  # reaction mechanisms, read by Cantera
+pip install omphys-cosim                 # co-simulation; preCICE itself comes from conda-forge
 ```
 
 From a clone of the repository, the same packages install in editable mode:
@@ -118,7 +128,8 @@ From a clone of the repository, the same packages install in editable mode:
 ```bash
 pip install -e ./core -e ./modules/heat -e ./modules/electric \
             -e ./modules/solid -e ./modules/species -e ./modules/pde \
-            -e ./modules/multiphysics -e ./modules/bio
+            -e ./modules/multiphysics -e ./modules/bio -e ./modules/flow \
+            -e ./modules/battery -e ./modules/chemistry -e ./modules/cosim
 ```
 
 For development (tests, linters, documentation) use `uv sync` instead; see the

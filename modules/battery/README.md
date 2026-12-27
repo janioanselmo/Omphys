@@ -1,8 +1,12 @@
-# omphys-battery
+# omphys-battery (preview)
 
-Application module (`ModuleKind.APPLICATION`, ADR 0065): lithium-ion cells heat regions of a
+Application module of [Omphys](https://github.com/janioanselmo/Omphys)
+(`ModuleKind.APPLICATION`, ADR 0065): lithium-ion cells heat regions of a
 heat transfer model. Each cell takes the mean temperature of its regions and gives its heat, at
 every time step; conduction, heat capacity and cooling are those of the thermal model.
+
+**This is a preview:** what is below is verified, but options and defaults may still change between
+minor versions.
 
 The electrochemistry is solved by [PyBaMM](https://pybamm.org) (BSD-3-Clause), which this
 package does not install by itself. It brings CasADi and SuiteSparse's KLU, which are LGPL:
@@ -11,8 +15,6 @@ package does not install by itself. It brings CasADi and SuiteSparse's KLU, whic
 pip install "omphys-battery[pybamm]"
 ```
 
-The package is not on PyPI yet, and it needs what the core gained after 1.2.0. From a checkout, install
-both: `pip install -e core -e modules/heat -e "modules/battery[pybamm]"`.
 `omphys validate` works without PyBaMM; `omphys run` says what to install. PyBaMM can send usage
 data to its developers: this module turns that off before importing it.
 
@@ -40,9 +42,14 @@ co_simulation:
 
 A time window is a step of the study. The cells have no electrical connection. `2d_axisymmetric`
 or `3d` with the whole cell in the model, and `scheme: backward_euler` (the default). Every key and
-result: `docs/reference/model-file.md`. How-to: `docs/how-to/heat-a-model-with-a-battery-cell.md`;
-equations and verification: `docs/theory/battery-cells.md`; example:
-`examples/multiphysics/battery_discharge`.
+result: [reference](https://janioanselmo.github.io/Omphys/reference/model-file.html#battery-cell). Step by step:
+[Heat a model with a battery cell](https://janioanselmo.github.io/Omphys/how-to/heat-a-model-with-a-battery-cell.html).
+Equations and verification: [Battery cells](https://janioanselmo.github.io/Omphys/theory/battery-cells.html). A whole model:
+[`examples/multiphysics/battery_discharge`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/battery_discharge).
+
+`omphys run` also needs the FEM engine (FEniCSx): on Linux from conda-forge, on Windows in WSL or
+Docker ([Getting started](https://janioanselmo.github.io/Omphys/tutorials/getting-started.html)). The engine image and the
+installers of the same version hold this module, without PyBaMM.
 
 ## Layout (ADR 0008)
 

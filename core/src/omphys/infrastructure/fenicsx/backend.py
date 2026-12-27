@@ -1024,6 +1024,8 @@ class FenicsxSolverBackend:
                 nonlinear_storage,
                 departures,
                 accumulated,
+                notes,
+                matrices,
             )
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
@@ -1565,6 +1567,8 @@ class FenicsxSolverBackend:
         nonlinear_storage: list[str] | None,
         departures: list[TableDeparture] | None,
         accumulated: DerivedOutput | None = None,
+        notes: list[str] | None = None,
+        matrices: list[MatrixReport] | None = None,
     ) -> tuple[
         BrokenFieldOutput,
         FieldSummary,
@@ -1575,7 +1579,10 @@ class FenicsxSolverBackend:
     ]:
         """Solve one physics whose field jumps across contact interfaces (ADR 0020, J2).
 
-        Takes and returns the same as :meth:`_solve_one`. Stationary and
+        Takes and returns the same as :meth:`_solve_one`. A vector field is solved in
+        linear stationary steps
+        (:meth:`~omphys.domain.model.SimulationModel.broken_vector_refusals`), a scalar one
+        in all of these. Stationary and
         transient steps, linear or with nonlinear terms (Newton's method on the
         block system, with the same settings and continuation as a continuous
         field) and nonlinear storage; a quasi-static physics is solved at each
@@ -1608,6 +1615,8 @@ class FenicsxSolverBackend:
                 "break the field on an interface"
             )
             raise SimulationError(msg)
+        for reason in model.broken_vector_refusals(setup, step):  # the validation's rule
+            raise SimulationError(reason)
         transient = isinstance(step, Transient)
         context = FenicsxContext(model, mesh, setup, step)
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
@@ -1618,12 +1627,6 @@ class FenicsxSolverBackend:
         groups = broken.contexts
         forms = [formulation.stationary(group, setup) for group in groups]
         field_name = forms[0].field_name
-        if forms[0].space.dofmap.index_map_bs != 1:
-            msg = (
-                f"physics {label}: a vector field with a condition that breaks it on an "
-                "interface is not solved yet (ADR 0020)"
-            )
-            raise SimulationError(msg)
         for part in forms:
             _refuse_time_in_bilinear_form(context, part)
         unknowns = [fem.Function(part.space, name=field_name) for part in forms]
@@ -1691,17 +1694,16 @@ class FenicsxSolverBackend:
         instant: float | None = None
         flow_instant: float | None = None
         residuals: list[Any] = []
-        degree = forms[0].space.ufl_element().embedded_superdegree
-        field = fem.Function(fem.functionspace(context.mesh, ("DG", degree)), name=field_name)
+        element = forms[0].space.ufl_element()
+        whole = ("DG", element.embedded_superdegree, tuple(element.reference_value_shape))
+        field = fem.Function(fem.functionspace(context.mesh, whole), name=field_name)
         cells = [
             (np.arange(len(parents), dtype=np.int32), parents) for parents in broken.parent_cells
         ]
 
         def gather(solutions: list[Any]) -> Any:
             """Return the broken field on the whole mesh (discontinuous Lagrange, lossless)."""
-            for solution, (own, parents) in zip(solutions, cells, strict=True):
-                field.interpolate(solution, cells0=own, cells1=parents)
-            return field
+            return broken.gather(solutions, field)
 
         def boundary_values(
             residuals: Any, flow_at: float | None, at: float | None
@@ -1864,6 +1866,11 @@ class FenicsxSolverBackend:
             for s in solutions
         )
         quantities = boundary_values(residuals, flow_instant, instant)
+        for left in (context, *groups):  # by the formulation, on the physics or on a group
+            if notes is not None:
+                notes.extend(note for note in left.notes if note not in notes)
+            if matrices is not None:
+                matrices.extend(left.matrices)
         if accumulated is not None and history is not None:
             accumulated.files.append(history.file)
             accumulated.histories.extend((history.file, h) for h in history.histories)
@@ -2275,8 +2282,7 @@ def _broken_reactions(
     it; a contact interface gets the coupling terms of the residual, for each
     side (:func:`~omphys.infrastructure.fenicsx.blocks.contact_flows`).
     ``instant`` is the time the flows refer to (``None`` in a stationary step).
-    The item's ``component`` and ``inward`` apply as for a continuous field
-    (broken fields are scalar for now).
+    The item's ``component`` and ``inward`` apply as for a continuous field.
     """
     sign = -1.0 if item.inward else 1.0
     outer: dict[str, float] = {}
@@ -2289,7 +2295,7 @@ def _broken_reactions(
             group, residual, bcs[index], item.component
         ):
             inner.setdefault(b, []).append((leaves, enters, sign * v))
-    for b, leaves, enters, v in contact_flows(broken, residuals, tests):
+    for b, leaves, enters, v in contact_flows(broken, residuals, tests, item.component):
         inner.setdefault(b, []).append((leaves, enters, sign * v))
     quantities: list[_Integral] = [
         (item.name, b, item.unit, v, instant, None) for b, v in outer.items()

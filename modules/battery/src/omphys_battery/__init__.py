@@ -2,6 +2,4 @@
 
 from omphys_battery.manifest import MANIFEST
 
-__version__ = "1.2.0"
-
-__all__ = ["MANIFEST", "__version__"]
+__all__ = ["MANIFEST"]

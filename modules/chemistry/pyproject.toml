@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-chemistry"
-version = "1.1.0"
-description = "Omphys coupling module: reaction mechanisms written as species and heat sources."
+version = "1.2.0"
+description = "Omphys coupling module (preview): the reactions of a published mechanism among species, with their heat."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
@@ -19,12 +19,11 @@ authors = [
 ]
 keywords = ["multiphysics", "finite elements", "fenicsx", "simulation", "chemistry", "chemical kinetics", "reaction mechanism"]
 classifiers = [
+    # A preview: released in lockstep with the engine (scripts/release.py).
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
-    # Not on PyPI yet: the author registers the name first (docs/how-to/make-a-release.md).
-    "Private :: Do Not Upload",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",

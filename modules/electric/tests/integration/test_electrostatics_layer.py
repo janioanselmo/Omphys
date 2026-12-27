@@ -14,16 +14,26 @@ r"""Thin dielectric layers in electrostatics: a potential that jumps on an inter
   ``-20 eps_0 / pi`` C/m and the layer's energy to ``25 eps_0 / 2`` J/m.
 - **Axisymmetric**: concentric spheres with a layer between two dielectric shells, against the
   resistances in series (``d / (eps_l 4 pi R^2)`` for the layer).
-- Refused with a message: a transient step, a floating conductor or a terminal next to a
-  layer, a surface charge on the layer itself.
+- **Transient steps** (quasi-static): the 1D series with the potential ramped in time, solved
+  at each instant with the thickness and the permittivity of that instant: charge on every
+  cut and energies at every output instant, the first included; P1 and P2, each scheme.
+- **Floating conductors and terminals**, on the block system: a metal plate between a
+  dielectric with a layer and one without (1D), its potential from its charge and the series
+  capacitances, and the closed-form 3 x 3 capacitance matrix, symmetric, rows adding up to
+  zero; plates that touch both sides of the layer (2D), whose charge is the sum over the
+  sides; concentric spheres with a charged inner one.
+- Refused with a message: a surface charge on the layer itself, a floating conductor in a
+  transient step, the capacitance matrix of a layer that varies within the step.
 
 Each check holds under ``mpirun -n 2``.
 """
 
 from __future__ import annotations
 
+import csv
 import itertools
 import math
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -395,6 +405,282 @@ def test_concentric_spheres_with_a_layer(
     assert charges["outer", None] == pytest.approx(-charges["inner", None], rel=1e-8)
 
 
+# --------------------------------------------------------------- transient steps
+TIMES = (0.0, 0.25, 0.5, 0.75, 1.0)  # s
+GROWING = (
+    '{expression: "50[um]*(1 + 2*t/1[s])"}',
+    '{expression: "3 + t/1[s]"}',
+)
+
+
+def _ramp(t: float) -> float:
+    """Potential of the electrode, in V, at t in s."""
+    return 2.0 + 8.0 * t
+
+
+def _transient(name: str, degree: int, more: str = "", growing: bool = False) -> str:
+    text = SERIES.format(name=name, between="first, second", degree=degree)
+    changes = {
+        "electric_potential: 10 V}": 'electric_potential: {expression: "2[V] + 8[V/s]*t"}}',
+        "{type: stationary}": f"{{type: transient, span: {{end: 1 s, step: 0.25 s}}{more}}}",
+        "probes:": "output: {boundary_series: true}\nprobes:",
+    }
+    if growing:
+        changes["thickness: 50 um"] = f"thickness: {GROWING[0]}"
+        changes["relative_permittivity: 3}\n"] = f"relative_permittivity: {GROWING[1]}}}\n"
+    for old, new in changes.items():
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return text
+
+
+def _series(path: Path) -> dict[tuple[str, str, str], dict[float, float]]:
+    """Boundary series of a run: values by instant, for each quantity, boundary and ``from``."""
+    from mpi4py import MPI
+
+    comm = MPI.COMM_WORLD
+    rows = None
+    if comm.rank == 0:
+        with path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+    found: dict[tuple[str, str, str], dict[float, float]] = {}
+    for row in comm.bcast(rows, root=0):
+        key = (row["quantity"], row["boundary"], row["from"])
+        found.setdefault(key, {})[float(row["time [s]"])] = float(row["value"])
+    return found
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize(
+    ("more", "growing"),
+    [
+        (", scheme: backward_euler", False),
+        (", scheme: crank_nicolson", False),
+        (", adaptive: {tolerance: 0.001}", False),
+        (", solver: {relative_tolerance: 1e-12}", True),
+    ],
+    ids=["backward_euler", "crank_nicolson", "adaptive", "growing"],
+)
+def test_a_transient_step_follows_the_series_at_every_instant(
+    more: str,
+    growing: bool,
+    degree: int,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    out = shared_dir / "ramped_out"
+    result = _run(write_model("ramped", _transient("ramped", degree, more, growing)), out)
+
+    def layer(t: float) -> float:
+        """``d / (eps0 eps_l)`` at t, in m^2/F."""
+        return FILM * (1 + 2 * t) / (EPS0 * (3 + t)) if growing else FILM / (EPS0 * E_FILM)
+
+    def charge(t: float) -> float:
+        return _ramp(t) / (D1 / (EPS0 * E1) + layer(t) + D2 / (EPS0 * E2))
+
+    found = _series(out / "main_es_boundaries.csv")
+    expected: dict[tuple[str, str, str], Callable[[float], float]] = {
+        ("charge", "left", ""): charge,
+        ("charge", "right", ""): lambda t: -charge(t),
+        ("charge", "joint", "first"): lambda t: -charge(t),
+        ("charge", "joint", "second"): charge,
+        ("layer_energy", "joint", "first"): lambda t: charge(t) ** 2 * layer(t) / 2,
+    }
+    worst = 0.0
+    for key, exact in expected.items():
+        assert sorted(found[key]) == pytest.approx(TIMES)
+        worst = max(worst, *(abs(v / exact(t) - 1) for t, v in found[key].items()))
+    print(f"P{degree}{more}: largest relative error of charge and layer energy {worst:.2e}")
+    assert worst < 1e-9
+    rows = probe_rows(out / "main_es_probes.csv")
+    assert {float(r["time [s]"]) for r in rows} == set(TIMES)
+    for row in rows:
+        t = float(row["time [s]"])
+        q = charge(t)
+        in_first = row["probe"] == "before"
+        exact_v = _ramp(t) - q * 1.999e-3 / (EPS0 * E1) if in_first else q * 2.999e-3 / EPS0 / E2
+        assert float(row["electric_potential [V]"]) == pytest.approx(exact_v, rel=1e-9)
+    energy = _energy(result)  # at the end of the step
+    assert energy[None] + charge(1.0) ** 2 * layer(1.0) / 2 == pytest.approx(
+        charge(1.0) * _ramp(1.0) / 2, rel=1e-9
+    )
+
+
+# -------------------------------------------------- floating conductors and terminals
+PLATE = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 1d
+  regions: [first, second, metal, third]
+  boundaries: [left, right]
+  interfaces:
+    joint: {{between: [{between}]}}
+    face_1: {{between: [second, metal]}}
+    face_2: {{between: [metal, third]}}
+  source:
+    primitive: interval
+    layers: {{first: 2 mm, second: 3 mm, metal: 1 mm, third: 4 mm}}
+    sides: {{left: xmin, right: xmax}}
+mesh: {{max_size: 0.5 mm}}
+materials:
+  a: {{regions: first, properties: {{relative_permittivity: 2}}}}
+  b: {{regions: second, properties: {{relative_permittivity: 5}}}}
+  c: {{regions: third, properties: {{relative_permittivity: 4}}}}
+physics:
+  es:
+    type: electrostatics
+    regions: [first, second, third]
+    discretization: {{degree: {degree}}}
+    boundary_conditions:
+      - {{type: electric_potential, boundaries: left, electric_potential: 10 V{left}}}
+      - {{type: ground, boundaries: right{right}}}
+      - {{type: floating_potential, boundaries: [face_1, face_2]{plate}}}
+      - {{type: thin_dielectric_layer, boundaries: joint, thickness: 50 um,
+          relative_permittivity: 3}}
+studies:
+  main: {{steps: [{{type: {step}}}]}}
+"""
+C_1 = EPS0 / (D1 / E1 + FILM / E_FILM + D2 / E2)  # F/m^2, first + layer + second
+C_2 = EPS0 * 4.0 / 4e-3  # F/m^2, third
+
+
+def _plate(name: str, degree: int = 1, between: str = "first, second", **more: str) -> str:
+    given = {"left": "", "right": "", "plate": "", "step": "stationary", **more}
+    return PLATE.format(name=name, degree=degree, between=between, **given)
+
+
+def _floating(result: Any) -> list[float]:
+    """Potentials of the floating conductors, from the run's notes, in V."""
+    pattern = re.compile(r"floating conductor \(.*\) at (\S+) V")
+    return [float(m.group(1)) for n in result.info["notes"] if (m := pattern.search(n))]
+
+
+def _matrix(result: Any) -> dict[str, Any]:
+    [entry] = [m for m in result.info["matrices"] if m["name"] == "capacitance_matrix"]
+    assert entry["symmetry_error"] < 1e-12
+    return entry
+
+
+def _close(found: list[list[float]], expected: list[list[float]], rel: float) -> None:
+    scale = max(abs(x) for row in expected for x in row)
+    worst = max(
+        abs(got - want) / scale
+        for rows in zip(found, expected, strict=True)
+        for got, want in zip(*rows, strict=True)
+    )
+    print(f"capacitance matrix: largest error {worst:.2e} of the largest entry")
+    assert worst < rel
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+@pytest.mark.parametrize("charge", [0.0, 3e-8])
+@pytest.mark.parametrize("between", ["first, second", "second, first"])
+def test_floating_plate_next_to_a_thin_layer(
+    between: str,
+    charge: float,
+    degree: int,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """``C1 (V_f - U) + C2 V_f = Q``, ``C1`` with the layer in series."""
+    plate = f", charge: {charge} C" if charge else ""
+    path = write_model("plate", _plate("plate", degree, between, plate=plate))
+    result = _run(path, shared_dir / "plate_out")
+    exact = (C_1 * U + charge) / (C_1 + C_2)
+    [potential] = _floating(result)
+    print(f"floating plate Q={charge}: V_f/exact - 1 = {potential / exact - 1:.2e}")
+    assert potential == pytest.approx(exact, rel=1e-10)
+    charges = _boundary(result, "charge")
+    q_1, q_2 = C_1 * (U - exact), C_2 * exact  # C/m^2 through each dielectric
+    assert charges["left", None] == pytest.approx(q_1, rel=1e-9)
+    assert charges["right", None] == pytest.approx(-q_2, rel=1e-9)
+    assert charges["joint", "second"] == pytest.approx(q_1, rel=1e-9)
+    on_plate = sum(v for (b, _), v in charges.items() if b in ("face_1", "face_2"))
+    assert on_plate == pytest.approx(charge, abs=1e-10 * abs(q_2))
+    [stored] = _boundary(result, "layer_energy").values()
+    assert stored == pytest.approx(q_1**2 * FILM / (2 * EPS0 * E_FILM), rel=1e-9)
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_capacitance_matrix_with_a_thin_layer(
+    degree: int, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    text = _plate("three", degree, left=", terminal: a", right=", terminal: b")
+    result = _run(write_model("two", text), shared_dir / "two_out")  # the plate floats
+    series = C_1 * C_2 / (C_1 + C_2)
+    entry = _matrix(result)
+    assert entry["unit"] == "F/m^2"
+    _close(entry["values"], [[series, -series], [-series, series]], 1e-10)
+    assert entry["two_terminal_capacitance"] == pytest.approx(series, rel=1e-10)
+    assert _floating(result) == [pytest.approx(C_1 * U / (C_1 + C_2), rel=1e-10)]
+    text = _plate(
+        "three", degree, left=", terminal: a", right=", terminal: b", plate=", terminal: m"
+    )
+    out = shared_dir / "three_out"
+    entry = _matrix(_run(write_model("three", text), out))
+    assert entry["rows"] == ["a", "b", "m"]
+    exact = [[C_1, 0.0, -C_1], [0.0, C_2, -C_2], [-C_1, -C_2, C_1 + C_2]]
+    _close(entry["values"], exact, 1e-10)
+    assert entry["ground_capacitance"] == pytest.approx([0, 0, 0], abs=1e-10 * C_1)
+    assert Path(entry["file"]) == out / "main_es_capacitance_matrix.csv"
+
+
+def test_a_transient_step_reports_the_capacitance_matrix(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    text = _transient("ramped_matrix", 1).replace('t"}}', 't"}, terminal: a}')
+    assert "terminal: a" in text
+    result = _run(write_model("ramped_matrix", text), shared_dir / "ramped_matrix_out")
+    assert _matrix(result)["values"] == [[pytest.approx(C_1, rel=1e-10)]]
+    assert _boundary(result, "charge")["left", None] == pytest.approx(C_1 * U, rel=1e-10)
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_plates_that_touch_both_sides_of_a_layer(
+    degree: int, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """2D: ``C = eps0 (1 + 3)`` F/m; the potential is ``V_f y`` in both squares, no jump."""
+    charge = 2e-10  # C/m
+    conditions = [
+        "{type: floating_potential, boundaries: north, terminal: top, charge: 2e-10 C}",
+        "{type: ground, boundaries: south, terminal: bottom}",
+        "{type: thin_dielectric_layer, boundaries: joint, thickness: 1 mm, "
+        "relative_permittivity: 2e-3}",
+    ]
+    text = _squares("shared", degree, 0.2, conditions, (1.0, 3.0))
+    result = _run(write_model("shared", text), shared_dir / "shared_out")
+    c = 4 * EPS0
+    entry = _matrix(result)
+    assert entry["unit"] == "F/m"
+    _close(entry["values"], [[c, -c], [-c, c]], 1e-10)
+    assert _floating(result) == [pytest.approx(charge / c, rel=1e-10)]
+    charges = _boundary(result, "charge")
+    assert charges["north", None] == pytest.approx(charge, rel=1e-10)
+    assert charges["south", None] == pytest.approx(-charge, rel=1e-10)
+    assert charges["joint", "left"] == pytest.approx(0.0, abs=1e-10 * charge)
+
+
+def test_charged_floating_sphere_with_a_layer(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    held = "{type: electric_potential, boundaries: inner, electric_potential: 10 V}"
+    floating = "{type: floating_potential, boundaries: inner, charge: 1e-12 C, terminal: a}"
+    assert held in SPHERES
+    text = SPHERES.replace(held, floating)
+    result = _run(write_model("spheres_floating", text), shared_dir / "spheres_floating")
+    r1, r2, r3, d = 1e-3, 2e-3, 4e-3, 1e-4
+    elastance = (1 / r1 - 1 / r2) / 2.0 + d / r2**2 + (1 / r2 - 1 / r3) / 5.0  # 1/m
+    capacitance = 4 * math.pi * EPS0 / elastance
+    [potential] = _floating(result)
+    [[found]] = _matrix(result)["values"]
+    print(f"floating sphere: V_f/exact - 1 = {potential * capacitance / 1e-12 - 1:.2e}")
+    assert found == pytest.approx(capacitance, rel=1e-3)
+    assert potential == pytest.approx(1e-12 / found, rel=1e-10)
+    assert _boundary(result, "charge")["inner", None] == pytest.approx(1e-12, rel=1e-9)
+
+
 def _problems(path: Path) -> str:
     return " ".join(str(p) for p in validate(path).problems)
 
@@ -402,17 +688,20 @@ def _problems(path: Path) -> str:
 def test_what_a_thin_layer_refuses(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
+    floating = _plate("floating", step="transient, span: {end: 1 s, step: 0.5 s}")
+    assert "stationary steps only" in _problems(write_model("layer_floating", floating))
+    growing = _transient("growing", 1, growing=True)
+    terminal = growing.replace("boundaries: right}", "boundaries: right, terminal: t}")
+    path = write_model("layer_terminal", terminal)
+    assert "computed once per step" in _problems(path)
+    assert not run(path, shared_dir / "layer_terminal").ok
+    tabulated = _plate("nonlinear").replace(
+        "relative_permittivity: 5}",
+        'relative_permittivity: {expression: "5 + electric_potential/1[V]"}}',
+    )
+    report = run(write_model("layer_nonlinear", tabulated), shared_dir / "layer_nonlinear")
+    assert "needs a linear problem" in " ".join(str(p) for p in report.problems)
     text = SERIES.format(name="refused", between="first, second", degree=1)
-    transient = "{type: transient, span: {end: 1 s, step: 0.5 s}}"
-    assert "stationary steps only" in _problems(
-        write_model("layer_transient", text.replace("{type: stationary}", transient))
-    )
-    floating = text.replace(
-        "{type: ground, boundaries: right}", "{type: floating_potential, boundaries: right}"
-    )
-    assert "not solved together" in _problems(write_model("layer_floating", floating))
-    terminal = text.replace("boundaries: right}", "boundaries: right, terminal: t}")
-    assert "not solved together" in _problems(write_model("layer_terminal", terminal))
     charged = text.replace(
         "      - {type: ground, boundaries: right}\n",
         "      - {type: ground, boundaries: right}\n"

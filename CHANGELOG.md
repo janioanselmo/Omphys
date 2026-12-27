@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-battery`, `omphys-chemistry` and `omphys-cosim` are published on PyPI from this release, as previews, and are in the engine image and the installers. The programs they work with stay optional: `pip install "omphys-battery[pybamm]"`, `pip install "omphys-chemistry[cantera]"`, and preCICE from conda-forge (#494).
+- `electrostatics`: `thin_dielectric_layer` in transient steps, solved at each instant with the thickness and permittivity of that instant, and together with `floating_potential` and `terminal` (capacitance matrix) (ADR 0049) (#498).
+- `omphys-solid`: `elastic_interface` joins two regions by linear springs (`normal_stiffness`, `tangential_stiffness`, N/m³), so the displacement jumps at the interface: a bonded joint that resists tension as it does compression and never opens. Linear elasticity, stationary steps, plane strain, plane stress, axisymmetric and 3D. The core now solves vector fields that a contact condition breaks (ADR 0020) (#495).
+- GUI: couplings, constraints, probes, state and global variables, events and parameters are added without YAML; the roles of a coupling are filled where only one physics fits. Conditions, sources and steps move up and down (Alt+Up, Alt+Down). Coordinates are typed with commas (#497).
+- GUI: Enter in the list of names picks all the names selected, as a rectangle on the 3D view does (#497).
 - The geometry preview (`api.preview`) lists the sides of shapes that hold each face (`GeometryPreview.faces`, `FaceSides`): every outer face, named by a boundary or not, the faces between two regions, and the aligned sides that a union merged (ADR 0066, stage 1). The schema of a shape says which primitives take each field (`x-omphys-primitives`).
 - GUI: build the geometry from shapes (ADR 0066, stage 1): add, edit, rename and remove shapes, combine them by union, difference and intersection, and name a boundary by clicking its faces. Everything is written in the model file, one step to undo each. Rename and combine reach every name in the model, the `bodies` of a physics included.
 - Geometry from shapes: a shape takes `rotate` (angle, center and, in 3D, axis), `mirror` (normal, point), `move` and `repeat` (count and step, or count and angle around an axis; a list of two makes a grid), applied in this order. The sides go with the shape: `plate.xmax` of a turned plate is the side that was at the highest x. `hole.outer` of a repeated shape is that side of every copy, and `hole[2].outer` of one. Angles carry their unit. A transformation that takes a 2d_axisymmetric section across the axis is refused at its key (ADR 0066, stage 2).
@@ -46,13 +51,19 @@ All notable changes to this project are documented here. The format follows
 - `species_transport`: a boundary `concentration` or `molar_flux` may read the field of another physics (Sieverts' law at a computed temperature), and `molar_flux` the concentration itself (recombination) (#479).
 - `species_transport`: a diffusivity of zero where every step is transient and no region diffuses (#479).
 - `species_transport`: `partition` on an interface between materials with different solubilities: the flux is continuous and `c_first = K c_second`, or the sides exchange at a finite `transfer_coefficient`; both may read a computed temperature (ADR 0070, #483).
+- Electrical contacts (`electrical_contact`, `thin_resistive_layer`) in transient steps of `electric_currents` solved on its own: the potential is solved at each instant with the data of that instant, including a contact resistance that varies in time (#489).
+- Windows installer of the desktop interface, `Omphys-GUI-<version>-Windows-x86_64.exe`: per user, without administrator rights, with a Start menu entry and an uninstaller; the engine is still installed in WSL by `Install-Omphys.ps1` (ADR 0036). Not signed yet (#487).
 - Installer for macOS with Apple silicon, `Omphys-<version>-MacOSX-arm64.sh`, tried in the CI (#480).
 - GUI: add, rename and remove materials (from the library or with their own properties), physics, boundary conditions, sources, studies and steps without writing YAML, from the model tree, the *Model* menu or the keyboard; what is offered follows the installed modules and the space of the model (#486).
+- The material library comes inside the `omphys` package: `library: metals/copper` works after `pip install`, in the commands and in the interface. A file of the same id in `materials/`, beside the model, still wins, and `manifest.json` names the file each material was read from (`library_materials`) (#490).
 - Tutorial of the first model in the desktop interface, built with clicks and forms (#484, #486).
 - A `pde` physics with an `absorption` may have all its sides periodic, without a Dirichlet or Robin condition (#482).
 
 ### Changed
 
+- `omphys sweep` and `omphys uq` say which finished points they kept from another version or commit of Omphys or of a module the model uses, in the output, the `warning` event and the `notes` of `sweep.json`; `--restart` solves them again (#496).
+- `omphys validate` refuses, at the line at fault, what only the run refused: a `buckling` step of a physics without a geometric stiffness, `formulation: mixed` of a solid that is coupled, periodic or co-simulated, the buckling of `incompressible_neo_hookean`, a co-simulation of a coupled group or of several physics, modes that read a field of other regions, and `pressure_point` next to an `outlet` or a `pressure`. A flow with `linear_solver: fieldsplit` gets one advice instead of two that disagree. Modules declare `PhysicsInterface.buckling` and `PhysicsOption.mixed`; a third-party physics that buckles must now say `buckling=True` (#493).
+- In the interface, a material file that cannot be read hides the one of the same name in the folders searched after it, as in `omphys validate` (#490).
 - GUI: renaming or removing a shape also reaches the names of its copies in the boundaries (#436).
 - A shape of `geometry.source.shapes` that no region uses is a warning, no longer an error. The run goes on without it, and the preview and the GUI show it apart (`GeometryPreview.unused`).
 - `omphys validate` refuses, at the step, a physics with several fields (`laminar_flow`) coupled to others: a transient step with the flow and its readers, a flow that depends on what it carries, or one that reads a field solved on another part of the regions. So far only the run refused them.
@@ -66,6 +77,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The notes and matrices left by the formulation of a physics with a contact condition, solved alone, are no longer dropped (#498).
+- Coupled transients no longer stop with an error as they come to rest when a rate has no value at 0 K (`exp(H/T)`, `1/T`) or a field has no data of its own: with both strategies and with fixed or adaptive steps, such a row is now also measured against its residual linearised at the zero of its own field (#492).
+- GUI accessibility (ADR 0036 §8), now checked by tests: Tab leaves tables and the YAML editor and follows the reading order; every field has a name and a label; the marks of the tree can be read in the dark theme; curves and bars differ by mark and fill, not by colour alone; plots follow the system's letter size (#497).
+- `omphys sweep` skipped finished points after a geometry file (CAD, STL, FreeCAD document, mesh or the HDF5 data of an `.xdmf`) or a library material had changed under the same name. Their content is now compared; `library_materials` in the manifest records the `sha256` of each file. A point whose manifest lacks a hash is solved again, and the output and the `notes` of `sweep.json` say why (#491).
 - `omphys-chemistry`: a transient model with the temperature as a field could fail as its reactions came to rest. The rates now take a temperature field below 100 K as 100 K; at 100 K or more they are the same. Write the fragment again to get it (#438).
 - GUI: a list with a single name (`boundaries: [a]`) is no longer rewritten as `a` when its field only loses the focus (#436).
 - A parameter that is an angle is written into the model with its unit (`rad`); it lost it, so a key that asks for an angle with its unit could not take a parameter.
@@ -75,6 +90,8 @@ All notable changes to this project are documented here. The format follows
 - A BREP file with a `unit` other than the metre gave volumes and areas with an error of up to 1 % in `omphys cad` and in the report of the run, as its curved faces became splines; the scale is now applied on import. The shape itself was right (#466).
 - Releases: the modules that are not on PyPI yet (`omphys-battery`, `omphys-chemistry`, `omphys-cosim`) get the new minimum of the core too; they accepted a core without what they use (#471).
 - Parameters of a coupling accept expressions in the coordinates, as the reference said of `duty_factor`; they were refused (#485).
+- Events of a physics with a contact condition, solved on its own, were ignored without a message; the validation now refuses them (#489).
+- The Linux and macOS installers now carry the texts of the LGPL and GPL 3, which the wheels of Qt for Python leave out (#487).
 - Periodic sides with matching meshes in cells of micrometres were taken as interpolated, because of round-off in the weights (#482).
 - GUI: the colour bar of the results no longer covers the geometry, nor its title the numbers, in small windows and on scaled screens (#486).
 - GUI: removing the last entry of a section keeps the YAML valid and its comments (#486).
