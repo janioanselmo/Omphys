@@ -213,6 +213,7 @@ from omphys.infrastructure.fenicsx.coupling import (
     load_coupling,
 )
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
@@ -1099,6 +1100,7 @@ class _Inertia:
         for key in options:
             del settings[f"{prefix}{key}"]
         solver.setOperators(matrix)
+        retry_with_more_memory(solver)
         try:
             solver.solve(vector, solution)
             if solver.getConvergedReason() < 0:
