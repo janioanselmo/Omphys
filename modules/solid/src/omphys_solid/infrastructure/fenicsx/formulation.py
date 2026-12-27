@@ -272,7 +272,12 @@ from omphys.infrastructure.fenicsx.context import WeightedMeasure
 from omphys.infrastructure.fenicsx.near_nullspace import Mode
 from omphys.infrastructure.fenicsx.supports import RigidMotions
 from omphys_solid.domain import ELASTIC_INTERFACE, components
-from omphys_solid.domain.solid_mechanics import adaptive_poisson_refusal, poisson_needs
+from omphys_solid.domain.solid_mechanics import (
+    ELASTIC_CONSTANTS,
+    adaptive_poisson_refusal,
+    poisson_needs,
+    stiffness_needs,
+)
 
 FIELD = "displacement"
 EIGENSTRAIN_KEY = "solid.eigenstrain"
@@ -372,6 +377,44 @@ class SolidFenicsxFormulation:
             raise SimulationError(msg)
         return names
 
+    def follows_fields(self, context: FenicsxContext) -> bool:
+        """Whether E or nu read a field of another physics (module docstring)."""
+        return any(context.material_reads(name) for name in ELASTIC_CONSTANTS)
+
+    def elastic_constants(self, context: FenicsxContext) -> tuple[Any, Any]:
+        """Return Young's modulus, in Pa, and Poisson's ratio.
+
+        Cell-wise fields, or UFL expressions of the fields of other physics that the materials
+        read, with their current values: at every iterate of a coupled group, and the last
+        ones of a physics solved before.
+
+        Raises
+        ------
+        SimulationError
+            If a material lacks a property, or gives it as what the validation refuses
+            (:func:`~omphys_solid.domain.solid_mechanics.stiffness_needs`).
+        """
+        for finding in stiffness_needs(context.model, context.setup, context.step):
+            raise SimulationError(finding.message, finding.path)
+        young, nu = (
+            context.material_expression(name, {})
+            if context.material_reads(name)
+            else context.material_field(name)
+            for name in ELASTIC_CONSTANTS
+        )
+        return young, nu
+
+    def volume(self, context: FenicsxContext, regions: tuple[Identifier, ...] = ()) -> Any:
+        """Volume measure of the linear forms.
+
+        Where E or nu read a field, with the quadrature of :data:`QUADRATURE_EXTRA` unless the
+        model fixes one: UFL's estimate grows with every factor of lambda and mu.
+        """
+        dx = context.dx(regions)
+        if context.quadrature or not self.follows_fields(context):
+            return dx
+        return with_degree(dx, 2 * self.element_degree(context) + QUADRATURE_EXTRA)
+
     def lame(self, context: FenicsxContext, *, reduced: bool = True) -> tuple[Any, Any]:
         """Return the Lamé parameters (lambda, or lambda* in plane stress, and mu), in Pa.
 
@@ -383,8 +426,7 @@ class SolidFenicsxFormulation:
         SimulationError
             If a material lacks a property, tabulates it, or has nu = 0.5.
         """
-        young = context.material_field("youngs_modulus")
-        nu = context.material_field("poissons_ratio")
+        young, nu = self.elastic_constants(context)
         for finding in poisson_needs(context.model, context.setup, context.step):
             raise SimulationError(finding.message, finding.path)  # the validation says it too
         mu = young / (2 * (1 + nu))
@@ -426,8 +468,7 @@ class SolidFenicsxFormulation:
         The compliance is zero at nu = 0.5 (exact incompressibility), where the
         Lamé lambda is infinite: the mixed form never uses lambda.
         """
-        young = context.material_field("youngs_modulus")
-        nu = context.material_field("poissons_ratio")
+        young, nu = self.elastic_constants(context)
         return young / (2 * (1 + nu)), 3 * (1 - 2 * nu) / young
 
     def strain_3d(self, context: FenicsxContext, u: Any) -> Any:
@@ -709,10 +750,11 @@ class SolidFenicsxFormulation:
 
         def measure(regions: tuple[Identifier, ...]) -> Any:
             """Volume measure of the integrand of ``add`` over ``regions``."""
-            dx = context.dx(regions)
             if self.hyperelastic(context.setup) and not self.mixed(context.setup):
-                return with_degree(dx, 2 * self.element_degree(context) + QUADRATURE_EXTRA)
-            return dx
+                return with_degree(
+                    context.dx(regions), 2 * self.element_degree(context) + QUADRATURE_EXTRA
+                )
+            return self.volume(context, regions)
 
         context.store[EIGENSTRAIN_KEY] = add
         context.store[MEASURE_KEY] = measure
@@ -818,12 +860,13 @@ class SolidFenicsxFormulation:
                 - p * ufl.tr(ev)
                 - q * ufl.tr(eu)
                 - compliance * p * q
-            ) * dx
+            ) * self.volume(context)
         else:
             if not self.plane_stress:  # lambda* stays finite as nu goes to 0.5
                 _check_adaptive_mesh(context)
             lam, mu = self.lame(context)
-            a = ufl.inner(self.stress(context, u, lam, mu), self.strain(context, v)) * dx
+            strained = ufl.inner(self.stress(context, u, lam, mu), self.strain(context, v))
+            a = strained * self.volume(context)
         rhs: Any = zero * v[0] * dx
         bcs = []
         held = []  # boundaries and components of each essential condition (ADR 0062)
@@ -981,7 +1024,7 @@ class SolidFenicsxFormulation:
             sigma = self.stress_3d(context, state, lam, mu)
         u, v = self._displacements(setup, space)
         gu, gv = self.gradient_3d(context, u), self.gradient_3d(context, v)
-        return ufl.inner(sigma, gu.T * gv) * context.dx()
+        return ufl.inner(sigma, gu.T * gv) * self.volume(context)
 
     def _displacements(self, setup: PhysicsSetup, space: Any) -> tuple[Any, Any]:
         """Trial and test displacements on ``space`` (their part of a mixed one)."""
@@ -1279,14 +1322,15 @@ class SolidFenicsxFormulation:
             else:
                 sigma = self.stress_3d(context, u, lam, mu)
             pressure = None
-        quadrature = 2 * degree + QUADRATURE_EXTRA if hyperelastic else None
+        fixed = hyperelastic or self.follows_fields(context)
+        quadrature = 2 * degree + QUADRATURE_EXTRA if fixed else None
         element = self.stress_element(setup, degree)
         deviator = ufl.dev(sigma)
         von_mises = ufl.sqrt(1.5 * ufl.inner(deviator, deviator))
         prefix = f"omphys_vm_{setup.label}_"
         joints = contact_interfaces(setup)
         if joints and not self.discontinuous(setup):
-            stress = project_by_group(context, joints, von_mises, degree, prefix)
+            stress = project_by_group(context, joints, von_mises, degree, prefix, quadrature)
         else:
             stress = project(context, von_mises, element, prefix, quadrature)
         derived.append(DerivedField("von_mises_stress", "Pa", stress))
@@ -1432,7 +1476,12 @@ def project(
     dx = ufl.dx(domain=context.mesh)
     rhs_dx = dx if quadrature_degree is None else dx(degree=quadrature_degree)
     return _solve_projection(
-        fem.functionspace(context.mesh, element), expression, dx, rhs_dx, prefix
+        fem.functionspace(context.mesh, element),
+        expression,
+        dx,
+        rhs_dx,
+        prefix,
+        context.entity_maps or None,
     )
 
 
@@ -1442,6 +1491,7 @@ def project_by_group(
     expression: Any,
     degree: int,
     prefix: str,
+    quadrature_degree: int | None = None,
 ) -> Any:
     """L2 projection that is continuous except across ``interfaces`` (ADR 0020).
 
@@ -1458,8 +1508,11 @@ def project_by_group(
     for index, group in enumerate(broken.contexts):
         dx = cells(tuple(context.region_tag(r) for r in group.regions()))
         space = group.function_space(("Lagrange", degree))
+        rhs_dx = dx if quadrature_degree is None else dx(degree=quadrature_degree)
         parts.append(
-            _solve_projection(space, expression, dx, dx, f"{prefix}{index}_", context.entity_maps)
+            _solve_projection(
+                space, expression, dx, rhs_dx, f"{prefix}{index}_", context.entity_maps
+            )
         )
     return broken.gather(parts, whole)
 
