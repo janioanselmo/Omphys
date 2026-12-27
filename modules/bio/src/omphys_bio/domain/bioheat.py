@@ -52,6 +52,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 
 from omphys.domain.expressions import Dependence
+from omphys.domain.materials import ConstantModel, TabulatedModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     Finding,
@@ -60,10 +61,12 @@ from omphys.domain.physics import (
     PhysicsSetup,
     SourceType,
 )
+from omphys.domain.property_needs import constant_only, follows_solution, models_of, space_only
 from omphys.domain.shared import Identifier, Quantity
-from omphys.domain.study import Step, Transient
+from omphys.domain.study import EigenStep, Step, Transient
 from omphys_bio.domain.damage import NO_FEEDBACK, PERFUSION_DAMAGE_MODELS
 from omphys_heat.domain import HEAT_TRANSFER
+from omphys_heat.domain.needs import nonlinear_here, reads_field
 
 PERFUSION = ParameterSpec(
     Identifier("blood_perfusion_rate"),
@@ -197,6 +200,105 @@ def damage_across_contacts(
         )
 
 
+def damage_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse the thermal damage without its two constants, or its feedback without the damage.
+
+    A material gives both or none (its regions then have no damage), and at least one gives
+    them. In every step: the solver reads them before the solve (ADR 0032).
+    """
+    del step
+    here = ("physics", str(setup.label), "options")
+    feedback = setup.option("perfusion_damage")
+    if setup.option("thermal_damage") == "none":
+        if feedback != NO_FEEDBACK:
+            yield Finding(
+                f"perfusion_damage: {feedback} needs the option thermal_damage: arrhenius",
+                (*here, "perfusion_damage"),
+            )
+        return
+    names = [str(p.name) for p in (DAMAGE_FREQUENCY_FACTOR, DAMAGE_ACTIVATION_ENERGY)]
+    both = " and ".join(names)
+    some = False
+    for region in model.regions_of(setup):
+        material = model.material_of(region)
+        given = [n for n in names if material is not None and material.has_property(n)]
+        if material is None or not given:
+            continue
+        some = True
+        if len(given) < len(names):
+            yield Finding(
+                f"material {material.id}: thermal_damage needs both {both}",
+                model.property_path(region, given[0]),
+            )
+        for name in given:
+            if not isinstance(material.get_property(name).model, ConstantModel):
+                yield Finding(
+                    f"material {material.id}: {name} varies; thermal_damage needs it constant",
+                    model.property_path(region, name),
+                )
+    if not some:
+        yield Finding(
+            f"thermal_damage: arrhenius, but no material of the physics gives {both}",
+            (*here, "thermal_damage"),
+        )
+
+
+def tissue_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a perfusion, a metabolic heat or a density of the SAR that varies too much.
+
+    A perfusion given by expressions only varies in space (a table may follow a field); the
+    metabolic heat is constant, and so is the density where a ``specific_absorption_rate``
+    applies.
+    """
+    del step
+    perfusion = str(PERFUSION.name)
+    if not any(isinstance(m, TabulatedModel) for _, _, m in models_of(model, setup, perfusion)):
+        yield from space_only(model, setup, (perfusion,))
+    name = str(METABOLIC_HEAT.name)
+    for region, material in constant_only(model, setup, name):
+        yield Finding(
+            f"material {material.id}: {name} varies; the bioheat physics needs it constant",
+            model.property_path(region, name),
+        )
+    for source in setup.sources:
+        if source.type != SAR_SOURCE.name:
+            continue
+        regions = source.regions or model.regions_of(setup)
+        for region, _, given in models_of(model, setup, "density"):
+            if given is None and region in regions:
+                yield Finding(
+                    f"region {region}: {source.type} needs the density of its material",
+                    model.property_path(region, "density"),
+                )
+        for region, material in constant_only(model, setup, "density", regions):
+            yield Finding(
+                f"material {material.id}: {source.type} needs a constant density",
+                model.property_path(region, "density"),
+            )
+
+
+def tissue_modes(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a perfusion or a SAR that depends on the temperature, in an eigenvalue step."""
+    if not isinstance(step, EigenStep):
+        return
+    label = str(setup.label)
+    perfusion = str(PERFUSION.name)
+    if region := follows_solution(model, setup, perfusion):
+        yield nonlinear_here(
+            f"{perfusion} that depends on the solution", model.property_path(region, perfusion)
+        )
+    if (feedback := setup.option("perfusion_damage")) != NO_FEEDBACK:
+        path = ("physics", label, "options", "perfusion_damage")
+        yield nonlinear_here(f"perfusion_damage: {feedback}", path)
+    for index, source in enumerate(setup.sources):
+        if source.type == SAR_SOURCE.name and reads_field(
+            source.parameters.value(str(SAR_SOURCE.name))
+        ):
+            yield nonlinear_here(
+                f"{source.type} that depends on a field", ("physics", label, "sources", index)
+            )
+
+
 BIOHEAT = replace(
     HEAT_TRANSFER,
     name=Identifier("bioheat"),
@@ -214,6 +316,12 @@ BIOHEAT = replace(
     source_types=(*HEAT_TRANSFER.source_types, SAR_SOURCE),
     parameters=(BLOOD_DENSITY, BLOOD_HEAT_CAPACITY, ARTERIAL_TEMPERATURE, STASIS_DAMAGE),
     options=(*HEAT_TRANSFER.options, THERMAL_DAMAGE, DAMAGE_FIELD, PERFUSION_DAMAGE),
-    model_rules=(*HEAT_TRANSFER.model_rules, damage_across_contacts),
+    model_rules=(
+        *HEAT_TRANSFER.model_rules,
+        damage_across_contacts,
+        damage_needs,
+        tissue_needs,
+        tissue_modes,
+    ),
 )
 """The ``bioheat`` physics, published in the ``omphys.physics`` entry-point group."""

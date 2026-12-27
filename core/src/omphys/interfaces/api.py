@@ -56,9 +56,9 @@ from omphys.infrastructure.freecad.errors import FreeCadError
 from omphys.infrastructure.freecad.report import DocumentReport as DocumentReport  # for the GUI
 from omphys.infrastructure.freecad.report import report_document
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
-from omphys.infrastructure.gmsh.csg import parse_csg_source
+from omphys.infrastructure.gmsh.common import MissingFileError, check_mesh_settings
 from omphys.infrastructure.gmsh.freecad import CELLS, changes_cells, parse_freecad_source
-from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector
+from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector, builder_for
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
 from omphys.infrastructure.gmsh.preview import GmshPreviewer
@@ -160,7 +160,7 @@ def validate(
         EntryPointCouplingCatalog(folder=model_file.parent),
         parameter_overrides(parameters),
     )
-    return _with_shapes(_with_freecad_document(report, model_file.parent))
+    return _with_geometry(_with_freecad_document(report, model_file.parent), model_file.parent)
 
 
 def validate_text(
@@ -220,7 +220,7 @@ def validate_text(
         EntryPointCouplingCatalog(folder=folder),
         parameter_overrides(parameters),
     )
-    return _with_shapes(_with_freecad_document(report, folder))
+    return _with_geometry(_with_freecad_document(report, folder), folder)
 
 
 def _with_freecad_document(report: ValidationReport, folder: Path) -> ValidationReport:
@@ -235,6 +235,7 @@ def _with_freecad_document(report: ValidationReport, folder: Path) -> Validation
         return report
     try:
         file = parse_freecad_source(report.model, source, folder)
+        check_mesh_settings(report.model)
     except SimulationError as error:
         return replace(report, problems=(report.failure(error, "geometry"),))
     if file.changes:
@@ -260,18 +261,24 @@ def _cells_at(source: Any, overrides: Mapping[str, Quantity]) -> Mapping[str, st
     return cells
 
 
-def _with_shapes(report: ValidationReport) -> ValidationReport:
-    """Check the shapes of a valid model too: sizes, outlines, sides and names (ADR 0066).
+def _with_geometry(report: ValidationReport, folder: Path) -> ValidationReport:
+    """Check ``geometry.source`` of a valid model too: sizes, sides, names and files.
 
-    What needs the solids themselves, such as regions that overlap, waits for Gmsh.
+    The adapter that builds the geometry says it, without Gmsh. What needs the solids or the
+    cells themselves, such as regions that overlap, waits for the run. A model without a
+    source, or whose file is not there yet, stays valid: the rest of it can be checked before
+    the geometry exists.
     """
     if not report.ok or report.model is None or report.document is None:
         return report
     source = report.document.geometry.source
-    if not source or "shapes" not in source:
+    if not source or "freecad" in source:  # a FreeCAD document was checked already
         return report
     try:
-        parse_csg_source(report.model, source)
+        try:
+            builder_for(source).plan(report.model, source, folder)
+        except MissingFileError:  # a script may write it before the run
+            check_mesh_settings(report.model)
     except SimulationError as error:
         return replace(report, problems=(report.failure(error, "geometry"),))
     return report

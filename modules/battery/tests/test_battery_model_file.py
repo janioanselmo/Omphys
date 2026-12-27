@@ -185,6 +185,12 @@ TWO = (
         "    regions: jelly_roll\n    properties",
         "    regions: [jelly_roll, other]\n    properties",
     ),
+    (
+        "{primitive: rectangle, size: [10 mm, 70 mm], sides: {side: xmax}}",
+        "{shapes: {a: {primitive: rectangle, size: [10 mm, 35 mm]}, "
+        "b: {primitive: rectangle, size: [10 mm, 35 mm], origin: [0 mm, 35 mm]}}, "
+        "regions: {jelly_roll: a, other: b}, boundaries: {side: [a.xmax, b.xmax]}}",
+    ),
 )
 SECOND = """\
     second:

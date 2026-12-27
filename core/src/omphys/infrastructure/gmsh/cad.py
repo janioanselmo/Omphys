@@ -65,6 +65,7 @@ from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
     GmshPlan,
+    MissingFileError,
     apply_mesh_settings,
     check_mesh_settings,
     mesh_plan,
@@ -170,7 +171,7 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
         raise SimulationError(msg, (*SOURCE, "cad"))
     if not path.is_file():
         msg = f"geometry.source.cad: file not found: {path}"
-        raise SimulationError(msg, (*SOURCE, "cad"))
+        raise MissingFileError(msg, (*SOURCE, "cad"))
     scale = 1.0
     if kind == "brep":
         if spec.unit is None:

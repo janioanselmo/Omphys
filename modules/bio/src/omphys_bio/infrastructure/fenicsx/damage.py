@@ -59,7 +59,7 @@ from omphys.domain.materials import ConstantModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.infrastructure.fenicsx import FenicsxContext, StateQuantity
 from omphys.infrastructure.fenicsx.context import WeightedMeasure
-from omphys_bio.domain.bioheat import damage_across_contacts
+from omphys_bio.domain.bioheat import damage_across_contacts, damage_needs
 from omphys_bio.domain.damage import ArrheniusDamage
 
 NAME = "thermal_damage"
@@ -194,37 +194,19 @@ def damage_parameters(context: FenicsxContext) -> dict[Any, ArrheniusDamage]:
         If a material gives one of the two properties without the other, tabulates
         one, or no region of the physics has them.
     """
+    for finding in damage_needs(context.model, context.setup, context.step):
+        raise SimulationError(finding.message, finding.path)
     found: dict[Any, ArrheniusDamage] = {}
     for region in context.model.regions_of(context.setup):
         material = context.model.material_of(region)
-        if material is None:
+        if material is None or not material.has_property(FREQUENCY_FACTOR):
             continue
-        given = [material.has_property(n) for n in (FREQUENCY_FACTOR, ACTIVATION_ENERGY)]
-        if not any(given):
-            continue
-        if not all(given):
-            msg = (
-                f"material {material.id}: thermal_damage needs both {FREQUENCY_FACTOR} and "
-                f"{ACTIVATION_ENERGY}"
-            )
-            raise SimulationError(msg)
-        values = []
-        for name in (FREQUENCY_FACTOR, ACTIVATION_ENERGY):
-            model = material.get_property(name).model
-            if not isinstance(model, ConstantModel):
-                msg = (
-                    f"material {material.id}: {name} is tabulated; thermal_damage needs it "
-                    "constant"
-                )
-                raise SimulationError(msg)
-            values.append(model.value)
-        found[region] = ArrheniusDamage(values[0], values[1])
-    if not found:
-        msg = (
-            f"thermal_damage: arrhenius, but no material of the physics gives {FREQUENCY_FACTOR} "
-            f"and {ACTIVATION_ENERGY}"
+        a, energy = (
+            material.get_property(name).model for name in (FREQUENCY_FACTOR, ACTIVATION_ENERGY)
         )
-        raise SimulationError(msg)
+        assert isinstance(a, ConstantModel)
+        assert isinstance(energy, ConstantModel)
+        found[region] = ArrheniusDamage(a.value, energy.value)
     here = set(context.regions())
     return {region: damage for region, damage in found.items() if region in here}
 
