@@ -29,8 +29,7 @@ def identify_to_windows() -> None:
 
     Without it the taskbar takes the program to be ``pythonw.exe``, and shows Python's icon.
     """
-    if sys.platform != "win32":
-        return
-    import ctypes
+    if sys.platform == "win32":
+        import ctypes
 
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
