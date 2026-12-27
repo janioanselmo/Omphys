@@ -861,6 +861,8 @@ class _Converter:
                 "used as it is: refine it in the program that made it"
             )
             self.problems.append(Problem(msg, ("mesh", "refinements")))
+        if doc.optimize and (why := _not_optimized(geometry)):
+            self.problems.append(Problem(why, ("mesh", "optimize")))
         refinements = [
             self.mesh_refinement(name, refinement, max_size, min_size)
             for name, refinement in doc.refinements.items()
@@ -877,6 +879,7 @@ class _Converter:
                 CellShape(doc.cell_shape),
                 tuple(r for r in refinements if r is not None),
                 adaptive,
+                doc.optimize,
             ),
         )
 
@@ -1577,6 +1580,18 @@ def _interface(base: Geometry, name: str, doc: InterfaceDoc, restricted: bool) -
     )
     Geometry(base.space, base.regions, (interface,))  # the domain's checks, for this entry
     return interface
+
+
+def _not_optimized(geometry: GeometryDoc) -> str | None:
+    """Why ``mesh.optimize`` does not apply to this geometry; ``None`` if it does."""
+    if geometry.space != "3d":
+        return f"optimize improves tetrahedra, and a {geometry.space} model has none: leave it out"
+    if "mesh" in (geometry.source or {}):
+        return (
+            "optimize does not apply to a ready-made mesh (geometry.source.mesh), which is used "
+            "as it is: improve it in the program that made it"
+        )
+    return None
 
 
 def _global_variable(name: str, doc: GlobalVariableDoc) -> GlobalVariable:
