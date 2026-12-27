@@ -455,7 +455,12 @@ Displacement and pressure are of second order for any $\nu$ up to 0.5
 - **Start of a motion.** Where the volume prescribed starts to change with an acceleration (a
   support that moves, a body that heats), the pressure of the first steps is off by an amount that
   falls slowly with the step, or not at all in a coupled group. It is damped by
-  $\rho_\infty < 1$ in some tens of steps at 0.8, fewer at 0.5; the displacement is not affected.
+  $\rho_\infty < 1$ in some tens of steps at 0.8, fewer at 0.5. The normal stresses and the
+  reaction forces of those steps are off with it; the displacement and the von Mises stress are
+  not. Measured at $\nu = 0.5$ and 0.8, of the largest value: pressure 16, 8 and 4 % with 20, 40
+  and 80 steps in a support that moves, 19 % with each in a body that heats; reaction force up to
+  4 %. Steps that follow the pressure waves across the body have no such error ($\nu = 0.3$ in the
+  same bodies). `omphys validate` warns of it, and the manifest says it in its notes.
 - **$\rho_\infty = 1$** damps nothing: where the constraint changes in time, the pressure
   alternates from step to step by an amount that does not fall with the step, while the
   displacement stays right. It is refused with a prescribed displacement that changes in time,

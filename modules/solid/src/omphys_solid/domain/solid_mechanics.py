@@ -598,27 +598,65 @@ def mixed_inertia_needs(
         )
     if step.spectral_radius != 1:
         return
-    why = ""
+    why = moving_volume(model, setup)
     if setup.option("material_model") != "linear_elastic":
         why = f"material_model {setup.option('material_model')}"
-    elif any(
-        str(condition.type) == "prescribed_displacement"
-        and any(_moves(value) for _, value in condition.parameters.items)
-        for condition in setup.boundary_conditions
-    ):
-        why = "a prescribed_displacement that changes in time"
-    else:
-        for coupling in model.couplings:
-            written = {str(coupling.physics_of(role)) for role in coupling.interface.writes}
-            if str(setup.label) in written:
-                why = f"the coupling {coupling.label}"
-                break
     if why:
         yield Finding(
             f"formulation mixed with inertia does not take spectral_radius: 1 with {why}: the "
             "pressure would alternate from step to step, undamped; use a smaller one, "
             f"at most {MIXED_RADIUS:g} (0.8 is the default)",
             ("physics", str(setup.label), "options", "formulation"),
+        )
+
+
+def moving_volume(model: SimulationModel, setup: PhysicsSetup) -> str:
+    """Say what may change in time the volume a mixed solid has to fit; empty if nothing.
+
+    A prescribed displacement that moves, or a coupling that writes in the solid.
+    """
+    if any(
+        str(condition.type) == "prescribed_displacement"
+        and any(_moves(value) for _, value in condition.parameters.items)
+        for condition in setup.boundary_conditions
+    ):
+        return "a prescribed_displacement that changes in time"
+    for coupling in model.couplings:
+        written = {str(coupling.physics_of(role)) for role in coupling.interface.writes}
+        if str(setup.label) in written:
+            return f"the coupling {coupling.label}"
+    return ""
+
+
+def pressure_start_warning(model: SimulationModel, setup: PhysicsSetup, step: Step) -> str | None:
+    """Return the warning on the first pressures of a mixed form with inertia (ADR 0037).
+
+    The validation says it and the run writes it to the manifest. ``None`` where the pressure
+    is right from the first step, as with loads only, and where the step is refused.
+    """
+    if not (isinstance(step, Transient) and setup.inertial and setup.mixed):
+        return None
+    why = moving_volume(model, setup)
+    if not why or step.spectral_radius == 1:
+        return None
+    return (
+        f"formulation mixed with inertia and {why}: the pressure of the first steps may be "
+        "wrong, and with it the normal stresses and the reaction forces, where the time step "
+        "is long for the pressure waves; the displacement and the von Mises stress are right. "
+        "It fades in some tens of steps with spectral_radius 0.8, sooner with 0.5, later "
+        "towards 1 (ADR 0037)"
+    )
+
+
+def mixed_start_needs(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Warn of the first pressures of a mixed form (:func:`pressure_start_warning`)."""
+    if text := pressure_start_warning(model, setup, step):
+        yield Finding(
+            text,
+            ("physics", str(setup.label), "options", "formulation"),
+            Severity.WARNING,
         )
 
 
@@ -816,6 +854,7 @@ SOLID_MECHANICS = PhysicsInterface(
         property_needs,
         compressible_buckling,
         mixed_inertia_needs,
+        mixed_start_needs,
     ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,

@@ -212,6 +212,8 @@ def test_adaptive_steps(write_model: Callable[[str, str], Path], shared_dir: Pat
     report = run(write_model("adaptive", text), shared_dir / "adaptive")
     assert report.ok, [str(p) for p in report.problems]
     [field] = [f for f in report.result.fields if f.name == "displacement"]
+    notes = report.manifest["engine"]["notes"]
+    assert any("pressure of the first steps" in note for note in notes), notes
     count = report.manifest["engine"]["time_steps"]
     print(f"adaptive: {count} steps, largest displacement {field.maximum / exact - 1:+.1e}")
     assert field.maximum == pytest.approx(exact, rel=0.02)

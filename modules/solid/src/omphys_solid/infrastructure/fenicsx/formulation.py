@@ -304,6 +304,7 @@ from omphys_solid.domain.solid_mechanics import (
     ELASTIC_CONSTANTS,
     adaptive_poisson_refusal,
     poisson_needs,
+    pressure_start_warning,
     stiffness_needs,
 )
 
@@ -905,6 +906,8 @@ class SolidFenicsxFormulation:
         self._publish_eigenstrain(context)
         mixed = self.mixed(setup)
         if mixed:  # displacement and pressure on one Taylor-Hood space (ADR 0037)
+            if warning := pressure_start_warning(context.model, setup, context.step):
+                context.notes.append(f"physics {setup.label}: {warning}")
             space = context.function_space(self.taylor_hood(context, size))
             displacements = space.sub(0)
             trial, test = ufl.TrialFunction(space), ufl.TestFunction(space)

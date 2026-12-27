@@ -280,7 +280,9 @@ def test_order_in_time(
         steps.clear()
         name = f"order_{nu}_{radius}_{moving}_{count}"
         text = _text(name, body, NU=nu, RADIUS=radius, END=2, STEP=2 / count)
-        _run(write_model, shared_dir, name, text)
+        report = _run(write_model, shared_dir, name, text)
+        notes = report.manifest["engine"].get("notes", [])
+        assert any("pressure of the first steps" in note for note in notes) is moving
         assert len(steps) == count + 1
         found = _errors(steps, exact)
         errors.append(

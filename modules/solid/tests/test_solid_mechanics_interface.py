@@ -615,6 +615,52 @@ def test_mixed_formulation_with_inertia(
         assert any(problem in m for m in messages), messages
 
 
+MOVED = SHAKEN.format("t")
+
+
+@pytest.mark.parametrize(
+    ("options", "settings", "support", "radius", "warned"),
+    [
+        ("{formulation: mixed}", SWING, MOVED, 0.8, True),
+        ("{formulation: mixed}", SWING, MOVED, 0.5, True),
+        (
+            "{material_model: incompressible_neo_hookean, formulation: mixed}",
+            SWING,
+            MOVED,
+            0.8,
+            True,
+        ),
+        ("{formulation: mixed}", SWING, "", 0.8, False),  # loads only
+        (
+            "{material_model: incompressible_neo_hookean, formulation: mixed}",
+            SWING,
+            "",
+            0.8,
+            False,
+        ),
+        ("{formulation: mixed}", SWING, SHAKEN.format("x*1[s/m]"), 0.8, False),
+        ("{formulation: mixed}", "", MOVED, 0.8, False),
+        ("{}", SWING, MOVED, 0.8, False),
+        ("{formulation: mixed}", SWING, MOVED, 1, False),  # refused
+    ],
+)
+def test_the_first_pressures_of_a_mixed_form_with_inertia_are_warned_of(
+    options: str, settings: str, support: str, radius: float, warned: bool, tmp_path: Path
+) -> None:
+    text = MIXED_MODEL.format(options=options, degree=2, nu=0.4, dynamics=settings)
+    text = text.replace("poissons_ratio: 0.4", "poissons_ratio: 0.4, density: 1 kg/m^3")
+    text = text.replace("studies:\n", support + "studies:\n")
+    step = f"{{type: transient, span: {{end: 1 s, step: 0.1 s}}, spectral_radius: {radius}}}"
+    path = tmp_path / "model.yaml"
+    path.write_text(text.replace("{type: stationary}", step), encoding="utf-8")
+    report = validate(path)
+    assert report.ok is (radius < 1 or not settings), [str(p) for p in report.problems]
+    found = [str(w) for w in report.warnings if "pressure of the first steps" in str(w)]
+    assert len(found) == warned, found
+    if warned:
+        assert "a prescribed_displacement that changes in time" in found[0]
+
+
 ABSORBED = "the whole load goes into the reaction"
 FIXED = "{type: fixed, boundaries: b}\n      - "
 
