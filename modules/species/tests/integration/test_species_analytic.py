@@ -476,4 +476,4 @@ def test_velocity_component_outside_the_space_is_refused(
     )
     report = run(write_model("component", text), shared_dir / "component")
     assert not report.ok
-    assert any("velocity_y not in the model's space" in str(p) for p in report.problems)
+    assert any("velocity_y is not a coordinate" in str(p) for p in report.problems)
