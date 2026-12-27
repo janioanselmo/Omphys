@@ -24,7 +24,7 @@ Only the command that reads the mechanism needs Cantera; reading and running the
 pip install "omphys-chemistry[cantera]"
 ```
 
-The module is on PyPI from the first release after 1.2.0; before that, install it from a checkout:
+The module is on PyPI from 1.3.0; before that, install it from a checkout:
 `pip install -e core -e modules/heat -e modules/species -e "modules/chemistry[cantera]"`.
 
 ## Write the mechanism
