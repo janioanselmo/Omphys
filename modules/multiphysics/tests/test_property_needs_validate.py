@@ -691,39 +691,15 @@ def advected(kind: str, velocity: Any, *more: Block) -> Block:
 
 
 @pytest.mark.parametrize("kind", ["heat_transfer", "bioheat", "species_transport"])
-def test_modes_do_not_take_a_transport_by_a_velocity(kind: str) -> None:
-    found = problems(advected(kind, "1e-3 m/s"), MODES)
-    refused(found, "physics.p.sources[0]", "eigenvalue step needs it symmetric")
-    for nothing in ("0 m/s", of("0[m/s]*x/1[m]"), "1e-15 m/s"):
-        assert not problems(advected(kind, nothing), MODES)
+def test_the_modes_of_a_field_carried_by_a_flow(kind: str) -> None:
+    """Any velocity constant in time is solved; one that depends on time has no modes."""
+    for velocity in ("0 m/s", "1e-3 m/s", of("1e-3[m/s]*x/1[m]")):
+        assert not problems(advected(kind, velocity), MODES)
+    timed = {"p": physics(kind, sources=(TIMED,))}
+    assert not problems(timed, TRANSIENT)
+    where = "physics.p.sources[0].velocity_y"
+    refused(problems(timed, TRANSIENT, MODES), where, "velocity constant in time")
     assert not problems(advected(kind, "1e-3 m/s"), STATIONARY)
-
-
-def test_a_velocity_whose_size_is_not_known_is_a_warning() -> None:
-    def warnings(solved: Block, **mesh: Any) -> list[str]:
-        model = {
-            "schema_version": 1,
-            "name": "modes",
-            "geometry": GEOMETRY,
-            **mesh,
-            "materials": {"m": {"regions": ["lower", "upper"], "properties": PROPERTIES}},
-            "physics": solved,
-            "studies": {"main": {"steps": [MODES]}},
-        }
-        report = validate_text(json.dumps(model))
-        assert report.ok, report.problems
-        return [w.message for w in report.warnings if "unless its velocity is zero" in w.message]
-
-    size = {"mesh": {"max_size": "0.5 m"}}
-    varying = of("1e-3[m/s]*x/1[m]")
-    assert len(warnings(advected("heat_transfer", varying), **size)) == 1
-    assert len(warnings(advected("heat_transfer", "1e-3 m/s"))) == 1  # cells of any size
-    assert not warnings(advected("heat_transfer", "0 m/s"), **size)
-    more = {"type": "diffusion", "diffusivity": "1e9 m^2/s"}
-    assert len(warnings(advected("species_transport", "1e-3 m/s", more), **size)) == 1
-
-
-# ------------------------------------------------------------------- immobile exchange
 
 
 def test_a_stationary_step_does_not_read_a_value_it_gives_after_the_solve() -> None:

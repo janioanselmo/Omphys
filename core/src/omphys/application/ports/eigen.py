@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 
 class EigenProblem(Enum):
-    """Kind of the generalized symmetric problem ``A x = lambda B x`` (ADR 0051, section 2).
+    """Kind of the generalized problem ``A x = lambda B x`` (ADR 0051, section 2).
 
     Attributes
     ----------
@@ -21,10 +21,15 @@ class EigenProblem(Enum):
         ``A`` symmetric indefinite (a geometric stiffness), ``B`` symmetric
         positive definite (a supported stiffness): the eigenvalues of largest
         magnitude, with ``B`` factorised once (ADR 0051, section 3).
+    NON_SYMMETRIC
+        ``A`` and ``B`` real, not symmetric (transport by a velocity): the
+        eigenvalues, some in complex pairs, closest to the target in the complex
+        plane (ADR 0051, note of 2026-12-27).
     """
 
     SYMMETRIC_DEFINITE = "symmetric_definite"
     BUCKLING = "buckling"
+    NON_SYMMETRIC = "non_symmetric"
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +72,7 @@ class EigenPairs:
     Parameters
     ----------
     values : tuple of float
-        Eigenvalues, ascending.
+        Eigenvalues, ascending; their real parts for a non-symmetric problem.
     vectors : tuple of Any
         Eigenvectors, one per value, as engine objects (PETSc vectors for the
         FEniCSx adapter), not normalised.
@@ -77,12 +82,24 @@ class EigenPairs:
     converged : int
         Number of pairs the solver reported as converged; may be fewer than
         requested (then ``values`` holds only those).
+    imaginary : tuple of float, optional
+        Imaginary parts of the eigenvalues of a non-symmetric problem, empty for the
+        others. A complex pair takes two places, one after the other: the first has the
+        positive imaginary part, and its vector is the real part of the eigenvector of
+        that eigenvalue; the vector of the second is the imaginary part. Such a pair is
+        never split, so there may be one more than requested.
+    errors : tuple of float, optional
+        Estimated error of each eigenvalue of a non-symmetric problem, in its unit: what
+        the residual moves it by, to first order, or how far the closest eigenvalue of the
+        transposed problem is, if that is more. Empty for the others.
     """
 
     values: tuple[float, ...]
     vectors: tuple[Any, ...]
     residuals: tuple[float, ...]
     converged: int
+    imaginary: tuple[float, ...] = ()
+    errors: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,12 +150,12 @@ class EigenSolver(Protocol):
     """Solves ``A x = lambda B x`` for the eigenvalues a request asks for."""
 
     def solve(self, a: Any, b: Any, request: EigenRequest) -> EigenPairs:
-        """Solve the generalized symmetric problem.
+        """Solve the generalized problem.
 
         Parameters
         ----------
         a, b : Any
-            Engine matrices (assembled, symmetric; ``b`` positive
+            Engine matrices (assembled; symmetric, with ``b`` positive
             semi-definite for :attr:`EigenProblem.SYMMETRIC_DEFINITE`, positive
             definite for :attr:`EigenProblem.BUCKLING`).
         request : EigenRequest

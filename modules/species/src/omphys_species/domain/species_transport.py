@@ -301,8 +301,8 @@ def eigen_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iter
 
 
 def advected_modes(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterable[Finding]:
-    """Refuse an advection in an eigenvalue step, or warn of it (:func:`transport_in_modes`)."""
-    return transport_in_modes(model, setup, step, "diffusivity")
+    """Refuse a velocity that depends on time in an eigenvalue step."""
+    return transport_in_modes(setup, step)
 
 
 def _partly_read(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:

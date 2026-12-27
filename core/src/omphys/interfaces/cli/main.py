@@ -719,9 +719,19 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
                 f"{physics}: buckling load factors (study {study}, step {step}): {values}"
             )
         else:
-            values = ", ".join("0" if m.zero else f"{m.eigenvalue:.6g}" for m in found)
+            values = ", ".join(
+                "0" if m.zero else f"{m.eigenvalue:.6g}{_carried(m)}" for m in found
+            )
             lines.append(f"{physics}: decay rates (study {study}, step {step}): {values} 1/s")
     return lines
+
+
+def _carried(mode: ModeSummary) -> str:
+    """Return what to add to the decay rate of a mode of a field carried by a flow."""
+    what = [f"oscillates at {mode.oscillation_frequency:.4g} Hz"] if mode.imaginary else []
+    if mode.flag == "sensitive":
+        what.append("sensitive")
+    return f" ({', '.join(what)})" if what else ""
 
 
 def _modal_mass_lines(
