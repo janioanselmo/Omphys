@@ -1,10 +1,10 @@
-"""Add, rename and remove the materials, physics, conditions, sources and studies of a model.
+"""Add, rename, move and remove what a model is made of: materials, physics, studies, probes...
 
 What can be added comes from the model schema: the types a physics declares, where a condition
-goes (``x-omphys-placement``) and the types of a study step. What the schema cannot tell, whether
-a type has a place in the model's space or a physics can be solved in a kind of step, is asked of
-the check of Omphys on a small model of its own (:class:`Catalog`), so no rule of a physics is
-repeated here.
+goes (``x-omphys-placement``), the types of a study step and the entries of the other sections.
+What the schema cannot tell, whether a type has a place in the model's space, a physics can be
+solved in a kind of step or have a role of a coupling, is asked of the check of Omphys on a small
+model of its own (:class:`Catalog`), so no rule of a physics or a coupling is repeated here.
 
 A new node has the keys it needs and the defaults of the schema, with their units. A value
 without a default is left out: the check says that it is missing.
@@ -16,6 +16,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import islice, permutations
 from typing import Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
@@ -24,6 +25,7 @@ from omphys_gui.model.builder import refer, replace_names
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, unused_name
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
+from omphys_gui.model.sweep_edit import declare
 
 MATERIALS: KeyPath = ("materials",)
 PHYSICS: KeyPath = ("physics",)
@@ -33,10 +35,19 @@ CONDITIONS = "boundary_conditions"
 SOURCES = "sources"
 STEPS = "steps"
 
-RENAMED = (MATERIALS, PHYSICS, STUDIES)
-"""The sections whose entries can have another name."""
+ENTRIES = ("couplings", "constraints", "probes", "state_variables", "global_variables", "events")
+"""The sections whose entries are added by :func:`add_entry`, as the schema describes them."""
+
+PARAMETERS = "parameters"
+
+MOST_BINDINGS = 200
+"""How many ways to give the physics of a model to the roles of a coupling are checked."""
+
+RENAMED = (MATERIALS, PHYSICS, STUDIES, ("couplings",), ("constraints",), ("events",))
+"""The sections whose entries can have another name: nothing in a model names the last three."""
 
 NAMED = (
+    "parameters",
     "constraints",
     "materials",
     "physics",
@@ -70,8 +81,8 @@ class Offer:
     description : str, optional
         What it is, in one line.
     needs : tuple of str, optional
-        Parameters it must have that the form does not show by itself (those of a physics
-        configured by the model): they are written empty.
+        Keys it must have that the schema does not ask for (the parameters of a physics
+        configured by the model, or the one chosen of several): they are written empty.
     """
 
     name: str
@@ -165,7 +176,146 @@ class Catalog:
             item[key] = None
         return item
 
+    def entries(self, data: Any, section: str) -> tuple[Offer, ...]:
+        """Return what a section of :data:`ENTRIES` can take.
+
+        They are the types it has; for a coupling, those whose roles the physics of the model
+        can have. Where the entries have no type but need one of some keys (a probe is a point
+        or a line), there is an offer for each key.
+        """
+        schema = self._entry_schema(section)
+        kind = schema.get("properties", {}).get("type", {})
+        types = [
+            str(name) for name in kind.get("enum", [kind["const"]] if "const" in kind else ())
+        ]
+        if types:
+            found = [(name, self._entry_schema(section, name)) for name in types]
+            return tuple(
+                Offer(name, _line(each))
+                for name, each in found
+                if not self._roles(each) or self._bindings(data, section, each)
+            )
+        sample = self._sample(schema)
+        plain = (Offer(_one_of(section), _line(schema)),)
+        if self._complete(data, section, sample):
+            return plain
+        chosen = tuple(
+            Offer(key, _line(rule), (key,))
+            for key, rule in schema.get("properties", {}).items()
+            if key not in sample
+            and rule.get("default") is None
+            and self._complete(data, section, {**sample, key: self._value(rule)})
+        )
+        return chosen or plain
+
+    def new_entry(self, data: Any, section: str, offer: Offer) -> CommentedMap:
+        """Return a new entry of a section: the defaults, and the physics where only one fits."""
+        schema = self._entry_schema(section, offer.name)
+        rules = schema.get("properties", {})
+        typed = "type" in rules
+        entry = CommentedMap({"type": offer.name} if typed else {})
+        required = schema.get("required", ())
+        for key, rule in rules.items():
+            if key == "type":
+                continue
+            if self._roles(schema) and key == "physics":
+                entry[key] = self._bound(data, section, schema)
+            elif key in required and rule.get("x-omphys-picks") == ["physics"]:
+                names = _names(data, PHYSICS)
+                if len(names) == 1:
+                    entry[key] = names[0]
+            elif key in required and rule.get("x-omphys-picks"):
+                entry[key] = flow([])
+            elif key in offer.needs:
+                entry[key] = self._empty(rule)
+            elif rule.get("default") is not None:
+                entry[key] = rule["default"]
+        for key in self._refused(data, section, schema, entry, offer):
+            del entry[key]
+        return entry
+
+    def _refused(
+        self, data: Any, section: str, schema: Schema, entry: Mapping[str, Any], offer: Offer
+    ) -> list[str]:
+        """Return the defaults that do not go with the key chosen (a maximum has no scheme)."""
+        rules = schema.get("properties", {})
+        filled = {**self._sample(schema), **{k: v for k, v in entry.items() if v is not None}}
+        names = _names(data, PHYSICS)
+        if names and rules.get("physics", {}).get("x-omphys-picks") and "physics" not in entry:
+            filled["physics"] = names[0]
+        for key in offer.needs:
+            value = self._value(rules[key])
+            filled[key] = "1" if isinstance(value, str) else value
+        problems = self._check(self._entry_model(data, section, filled)).problems
+        places = [p.location for p in problems if p.location[:2] == (section, "n")]
+        found = {place[2] for place in places if len(place) == 3}
+        optional = set(entry) - set(schema.get("required", ())) - set(offer.needs)
+        return [key for key in entry if key in optional and key in found]
+
+    # ------------------------------------------------------------------ roles of a coupling
+    @staticmethod
+    def _roles(schema: Schema) -> dict[str, Schema]:
+        """Return the roles that the physics of the model have in an entry, if it has any."""
+        return dict(schema.get("properties", {}).get("physics", {}).get("properties", {}))
+
+    def _bindings(self, data: Any, section: str, schema: Schema) -> list[dict[str, Any]]:
+        """Return the ways to fill the required roles that the check accepts."""
+        roles = self._roles(schema)
+        required = [r for r in schema["properties"]["physics"].get("required", ()) if r in roles]
+        kinds = {name: _entry(data, PHYSICS, name).get("type") for name in _names(data, PHYSICS)}
+
+        def able(rule: Mapping[str, Any]) -> list[str]:
+            types = rule.get("x-omphys-physics-types")
+            return [name for name, kind in kinds.items() if types is None or kind in types]
+
+        several = {
+            role: able(rule)
+            for role in required
+            if isinstance(rule := roles[role].get("additionalProperties"), Mapping)
+        }
+        single = [role for role in required if role not in several]
+        allowed = {role: able(roles[role]) for role in single}
+        found = []
+        for names in islice(permutations(kinds, len(single)), MOST_BINDINGS):
+            binding: dict[str, Any] = dict(zip(single, names, strict=True))
+            if any(name not in allowed[role] for role, name in binding.items()):
+                continue
+            for role, fitting in several.items():
+                binding[role] = {name: name for name in fitting if name not in names}
+            if all(binding.values()) and self._accepts(data, section, schema, binding):
+                found.append(binding)
+        return found
+
+    def _accepts(
+        self, data: Any, section: str, schema: Schema, binding: Mapping[str, Any]
+    ) -> bool:
+        place = (section, "n", "physics")
+        model = self._entry_model(data, section, {**self._sample(schema), "physics": binding})
+        return not any(p.location[:3] == place for p in self._check(model).problems)
+
+    def _bound(self, data: Any, section: str, schema: Schema) -> CommentedMap:
+        """Return the physics of each required role; a role that several could have is empty."""
+        found = self._bindings(data, section, schema)
+        bound = CommentedMap()
+        for role in schema["properties"]["physics"].get("required", ()):
+            values = [binding[role] for binding in found]
+            same = values and all(value == values[0] for value in values)
+            bound[role] = _written(values[0]) if same else None
+        return bound
+
     # ------------------------------------------------------------------ schema
+    def _entry_schema(self, section: str, kind: str = "") -> Schema:
+        value = {"type": kind} if kind else {}
+        return self._index.at({section: {"n": value}}, (section, "n"))
+
+    def _empty(self, rule: Schema) -> Any:
+        """Return the empty value of a key: a map or a list to fill in, or nothing."""
+        shapes = [self._index.deref(each) for each in rule.get("anyOf", (rule,))]
+        kinds = {each.get("type") for each in shapes}
+        if "object" in kinds:
+            return CommentedMap()
+        return flow([]) if "array" in kinds else None
+
     def _variants(self, kind: str, block: str) -> dict[str, Schema]:
         model = {"physics": {"x": {"type": kind}}}
         schema, _ = self._index.raw_at(model, (*PHYSICS, "x", block, 0))
@@ -202,9 +352,44 @@ class Catalog:
             return self._sample(rule)
         if "x-omphys-unit" in rule:
             return f"0.5 {rule['x-omphys-unit']}".strip()
+        shapes = [self._index.deref(each) for each in rule.get("anyOf", (rule,))]
+        shape = next((each for each in shapes if each.get("type") != "null"), {})
+        if "enum" in shape:
+            return shape["enum"][0]
+        if {each.get("type") for each in shapes} <= {"integer", "number", "null"}:
+            return 1
+        if shape.get("type") == "array":
+            return ["1 s"]
+        if "properties" in shape:
+            return self._sample(shape)
         return "n" if rule.get("x-omphys-kind") == "identifier" else "1 s"
 
     # ------------------------------------------------------------------ the check
+    def _complete(self, data: Any, section: str, entry: Mapping[str, Any]) -> bool:
+        """Whether the check asks for no other key of an entry."""
+        problems = self._check(self._entry_model(data, section, entry)).problems
+        return not any(p.location == (section, "n") for p in problems)
+
+    def _entry_model(self, data: Any, section: str, entry: Mapping[str, Any]) -> dict[str, Any]:
+        """Return a small model with an entry of a section and the physics of the model."""
+        kept = ("equation", "options", "dynamics")
+        every = {}
+        for name in _names(data, PHYSICS):
+            of_model = _entry(data, PHYSICS, name)
+            if isinstance(of_model.get("type"), str):
+                every[name] = {
+                    **self._setup(of_model["type"]),
+                    **{key: of_model[key] for key in kept if key in of_model},
+                }
+        model = _sample_model(_space(data) or "3d", {}, [{"type": "stationary"}])
+        if not every:
+            rule = self._index.at({"physics": {"x": {}}}, (*PHYSICS, "x", "type"))
+            every = {"x": self._setup(str(next(iter(rule.get("enum", ())), "")))}
+        model["physics"] = every
+        model["parameters"] = _part(data, "parameters")
+        model[section] = {"n": dict(entry)}
+        return model
+
     def _fits(self, space: str, physics: Mapping[str, Any]) -> bool:
         """Whether the check finds in this space only what it finds in every space.
 
@@ -338,6 +523,24 @@ def add_step(document: ModelDocument, catalog: Catalog, study: str, step: str) -
     return _append(document, (*STUDIES, study, STEPS), _new_step(document, catalog, step))
 
 
+def add_entry(document: ModelDocument, catalog: Catalog, section: str, offer: Offer) -> KeyPath:
+    """Add an entry to a section of :data:`ENTRIES`, named after its type or its section."""
+    entry = catalog.new_entry(document.data, section, offer)
+    base = offer.name if "type" in entry else _one_of(section)
+    return _add(document, (section,), base, entry)
+
+
+def add_parameter(document: ModelDocument, text: str) -> KeyPath:
+    """Declare a parameter written ``name = value unit``.
+
+    Raises
+    ------
+    DocumentError
+        If the text is not one, or the name is taken.
+    """
+    return (PARAMETERS, declare(document, text))
+
+
 def _new_step(document: ModelDocument, catalog: Catalog, step: str) -> CommentedMap:
     """Return a new step, of the physics that can be solved in it when others cannot."""
     new = CommentedMap({"type": step})
@@ -367,9 +570,9 @@ def _append(document: ModelDocument, block: KeyPath, item: CommentedMap) -> KeyP
     return (*block, 0)
 
 
-# ---------------------------------------------------------------------- renaming, removing
+# ---------------------------------------------------------------------- renaming, moving, removing
 def can_rename(path: KeyPath) -> bool:
-    """Whether a node is a material, a physics or a study."""
+    """Whether a node is an entry of a section of :data:`RENAMED`."""
     return path[:-1] in RENAMED
 
 
@@ -380,8 +583,23 @@ def can_remove(path: KeyPath) -> bool:
     return len(path) == 4 and path[2] in _LISTS.get(str(path[0]), ())
 
 
+def can_move(data: Any, path: KeyPath, offset: int) -> bool:
+    """Whether a condition, a source or a step has a place that many places down (or up)."""
+    if len(path) != 4 or not can_remove(path) or not isinstance(path[3], int):
+        return False
+    items = _entry(data, path[:1], str(path[1])).get(str(path[2]))
+    return isinstance(items, Sequence) and 0 <= path[3] + offset < len(items)
+
+
+def move(document: ModelDocument, path: KeyPath, offset: int) -> KeyPath:
+    """Move a condition, a source or a step among the others; return its new place."""
+    if not can_move(document.data, path, offset) or not document.move(path, offset):
+        return path
+    return (*path[:-1], int(path[-1]) + offset)
+
+
 def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str) -> KeyPath:
-    """Rename a material, a physics or a study, and what in the model names it.
+    """Rename an entry of a section of :data:`RENAMED`, and what in the model names it.
 
     Raises
     ------
@@ -422,6 +640,15 @@ def owner(data: Any, section: KeyPath, selected: KeyPath) -> str:
     if selected[:1] == section and len(selected) > 1:
         return str(selected[1]) if selected[1] in names else ""
     return names[0] if len(names) == 1 else ""
+
+
+def _one_of(section: str) -> str:
+    """Return the name of one entry of a section: ``probe`` of ``probes``."""
+    return section.removesuffix("s")
+
+
+def _written(value: Any) -> Any:
+    return CommentedMap(value) if isinstance(value, Mapping) else value
 
 
 def _part(value: Any, key: str) -> Mapping[str, Any]:

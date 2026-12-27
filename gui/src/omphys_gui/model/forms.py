@@ -265,6 +265,9 @@ def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
     """
     if path[:-1] in (REGIONS, BOUNDARIES):
         return _part(path)
+    if path[:1] == ("parameters",) and len(path) == 2:
+        whole = form_at(index, data, path[:1])
+        return replace(whole, path=path, fields=tuple(s for s in whole.fields if s.path == path))
     raw, value = index.raw_at(data, path)
     schema = index.resolve(raw, value)
     variants = index.variants(raw)
@@ -630,6 +633,8 @@ def _field(
     choices = _choices(index, schema)
     if choices:
         return FieldSpec(kind=FieldKind.CHOICE, choices=choices, **common)
+    if types == {"array"} and _plain_items(index, schema):
+        return FieldSpec(kind=FieldKind.LIST, **common)
     if types == {"string", "array"} and _string_items(index, schema):
         return FieldSpec(kind=FieldKind.NAMES, **common)
     if types == {"boolean"}:
@@ -691,6 +696,13 @@ def _types(index: SchemaIndex, schema: Schema) -> set[str]:
             kinds.add(str(kind) if isinstance(kind, str) else "unknown")
     kinds.discard("null")
     return kinds
+
+
+def _plain_items(index: SchemaIndex, schema: Schema) -> bool:
+    """Whether a list holds only texts and numbers (coordinates, instants): it fits in a line."""
+    options = [index.deref(a) for a in schema.get("anyOf", (schema,))]
+    items = [index.deref(o.get("items", {})) for o in options if o.get("type") == "array"]
+    return all(_types(index, item) <= {"string", "number", "integer"} for item in items)
 
 
 def _string_items(index: SchemaIndex, schema: Schema) -> bool:

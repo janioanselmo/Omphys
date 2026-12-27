@@ -221,6 +221,7 @@ class OutlineEditor(FieldEditor):
 
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setAccessibleName(self.tr("Corners of the outline"))
+        self.table.setTabKeyNavigation(False)  # Tab leaves it; the arrows go through the cells
         self.table.setHorizontalHeaderLabels([x, y, self.tr("Arc through"), self.tr("Side name")])
         for column, text in enumerate(
             (
@@ -269,6 +270,7 @@ class OutlineEditor(FieldEditor):
         layout.addLayout(buttons)
         layout.addWidget(self.drawing)
         layout.addWidget(self.message)
+        self.set_main(self.table)
 
     # ------------------------------------------------------------------ what it shows
     @property

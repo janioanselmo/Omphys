@@ -65,10 +65,34 @@ class FieldEditor(QWidget):
     def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.spec = spec
+        self.main: QWidget | None = None
+        """The part that has the keyboard first."""
+        self._label: QLabel | None = None
         self._value: Any = None
         self.setToolTip(spec.description)
         self.setAccessibleName(spec.title)
         self.setAccessibleDescription(spec.description)
+
+    def set_main(self, widget: QWidget) -> None:
+        """Say which part of the editor has the keyboard first: the label leads to it.
+
+        It is no focus proxy, which Qt would stop at a second time.
+        """
+        self.main = widget
+        self.explain(self.accessibleDescription())
+        if self._label is not None:
+            self._label.setBuddy(widget)
+
+    def set_label(self, label: QLabel) -> None:
+        """Take the label of the field."""
+        self._label = label
+        label.setBuddy(self.main or self)
+
+    def explain(self, text: str) -> None:
+        """Tell assistive tools about the field: its help, or what is wrong with it."""
+        self.setAccessibleDescription(text)
+        if self.main is not None:  # the part that has the keyboard is the one read out
+            self.main.setAccessibleDescription(text)
 
     @property
     def value(self) -> Any:
@@ -281,6 +305,7 @@ class NamesEditor(FieldEditor):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.line, 1)
         layout.addWidget(self.pick)
+        self.set_main(self.line)
 
     def set_value(self, value: Any) -> None:  # noqa: D102
         super().set_value(value)
@@ -415,6 +440,8 @@ class QuantityEditor(FieldEditor):
         self.unit.setVisible(mode == self.VALUE)
         self.expression.setVisible(mode == self.EXPRESSION)
         self.yaml.setVisible(mode == self.YAML_TEXT)
+        parts = {self.EXPRESSION: self.expression, self.YAML_TEXT: self.yaml.text}
+        self.set_main(parts.get(mode, self.number))
 
     def _mode_changed(self, _index: int) -> None:
         self._show_mode(self.current_mode())
@@ -467,6 +494,7 @@ class YamlEditor(FieldEditor):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(row)
         layout.addWidget(self.error)
+        self.set_main(self.text)
 
     def set_value(self, value: Any) -> None:  # noqa: D102
         super().set_value(value)
@@ -552,7 +580,7 @@ class FormWidget(QWidget):
         editor = self.editors.get(path)
         if editor is None:
             return self.switches.get(path)
-        return editor.combo if isinstance(editor, ChoiceEditor) else editor
+        return editor.main or editor
 
     @property
     def marked(self) -> dict[KeyPath, tuple[Finding, ...]]:
@@ -576,7 +604,7 @@ class FormWidget(QWidget):
             label.setText(f"{SEVERITY_MARKS[severity]} {title}" if severity else title)
             messages = "\n".join(f"{item.severity}: {item.message}" for item in group)
             label.setToolTip("\n".join(text for text in (messages, spec.description) if text))
-            self.editors[path].setAccessibleDescription(messages or spec.description)
+            self.editors[path].explain(messages or spec.description)
             self.editors[path].show_findings(group)
         self._marked = by_field
         rest = [item for item in here if id(item) not in placed]
@@ -644,7 +672,7 @@ class FormWidget(QWidget):
             editor.committed.connect(lambda value, path=spec.path: self.edited.emit(path, value))
             label = QLabel(spec.title + (" *" if spec.required else ""), self)
             label.setToolTip(spec.description)
-            label.setBuddy(editor)
+            editor.set_label(label)
             self.editors[spec.path] = editor
             self._labels[spec.path] = label
             if spec.kind in (
@@ -695,10 +723,11 @@ class FormWidget(QWidget):
         return YamlEditor(spec, self)
 
 
-def _single(owner: QWidget, widget: QWidget) -> None:
+def _single(owner: FieldEditor, widget: QWidget) -> None:
     layout = QHBoxLayout(owner)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.addWidget(widget)
+    owner.set_main(widget)
 
 
 def _same(a: Any, b: Any) -> bool:

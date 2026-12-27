@@ -97,8 +97,12 @@ class VideoDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
 
-        steps = self._row(self.first_box, QLabel(self.tr("to"), self), self.last_box)
-        size = self._row(self.width_box, QLabel("\u00d7", self), self.height_box)
+        to, by = QLabel(self.tr("to"), self), QLabel("\u00d7", self)
+        to.setBuddy(self.last_box)
+        by.setBuddy(self.height_box)
+        steps = self._row(self.first_box, to, self.last_box)
+        size = self._row(self.width_box, by, self.height_box)
+        file = self._row(self.path_edit, self.browse_button)
         form = QFormLayout()
         form.addRow(self.tr("&Format"), self.format_box)
         if not field.modes:
@@ -106,7 +110,15 @@ class VideoDialog(QDialog):
             form.addRow(self.tr("One &in each"), self.every_box)
         form.addRow(self.tr("&Pictures per second"), self.rate_box)
         form.addRow(self.tr("Size (pixels)"), size)
-        form.addRow(self.tr("Fi&le"), self._row(self.path_edit, self.browse_button))
+        form.addRow(self.tr("Fi&le"), file)
+        for row, first in (
+            (steps, self.first_box),
+            (size, self.width_box),
+            (file, self.path_edit),
+        ):
+            label = form.labelForField(row)
+            if isinstance(label, QLabel):
+                label.setBuddy(first)
         steps.setVisible(not field.modes)
         self.every_box.setVisible(not field.modes)
         layout = QVBoxLayout(self)
