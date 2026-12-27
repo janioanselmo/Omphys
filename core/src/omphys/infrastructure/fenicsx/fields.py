@@ -94,7 +94,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonStatistics,
     newton_options,
 )
-from omphys.infrastructure.fenicsx.output import FieldOutput
+from omphys.infrastructure.fenicsx.output import FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import Reactions
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
@@ -182,6 +182,14 @@ class FieldForms:
     advice : str, optional
         What to try when a stationary solve does not converge, in the words of the
         physics; it completes "try ...".
+    symmetric : bool
+        The block matrix is symmetric, definite or not: a direct solver factorises it as such
+        (:mod:`~omphys.infrastructure.fenicsx.symmetric`). For a stationary linear system.
+
+    Raises
+    ------
+    SimulationError
+        If a ``symmetric`` system has a ``mass`` or ``nonlinear`` terms.
     """
 
     names: tuple[str, ...]
@@ -197,6 +205,13 @@ class FieldForms:
     update: Callable[[], None] | None = None
     constraint: BlockElimination | None = None
     advice: str = STATIONARY_ADVICE
+    symmetric: bool = False
+
+    def __post_init__(self) -> None:
+        """Refuse what no test covers with a symmetric matrix."""
+        if self.symmetric and (self.nonlinear is not None or self.mass is not None):
+            msg = "a symmetric block system takes no nonlinear terms and no mass"
+            raise SimulationError(msg)
 
 
 class SeveralFields(Protocol):
@@ -867,17 +882,12 @@ class FieldRecord:
 
     def result(self, instant: float | None) -> FieldResult:
         """Summarise the field at the end of the step (``instant`` s; ``None``: stationary)."""
-        from mpi4py import MPI
-
         derived = DerivedOutput()
         if self.series:
             derived.files.extend(self.series.files)
             derived.quantities.extend(self.series.keep(instant))
         dofmap = self.function.function_space.dofmap
-        local = self.function.x.array[: dofmap.index_map.size_local * dofmap.index_map_bs]
-        comm = self.function.function_space.mesh.comm
-        low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
-        high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
+        low, high = value_range(self.function)
         return FieldResult(
             self.output,
             FieldSummary(self.label, self.name, self.unit, low, high, instant),
