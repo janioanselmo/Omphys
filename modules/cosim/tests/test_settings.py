@@ -16,7 +16,11 @@ from omphys.domain.modules.manifest import ModuleKind
 from omphys.interfaces.api import model_schema, validate
 from omphys_cosim.domain import InterfaceSettings, PreciceSettings, ReadData, WrittenData
 from omphys_cosim.infrastructure.configuration import read_configuration
-from omphys_cosim.infrastructure.fenicsx.participant import library_version, load_precice
+from omphys_cosim.infrastructure.fenicsx.participant import (
+    PreciceParticipant,
+    library_version,
+    load_precice,
+)
 from omphys_cosim.manifest import MANIFEST
 
 MODEL = """\
@@ -261,6 +265,57 @@ def test_refuses_a_missing_or_broken_configuration(tmp_path: Path) -> None:
     path.write_text("<a><b></a>", encoding="utf-8")
     with pytest.raises(SimulationError, match="not valid XML"):
         read_configuration(path, _settings())
+
+
+def test_the_validation_reads_the_configuration_without_the_library(tmp_path: Path) -> None:
+    [warning] = _validate(tmp_path).warnings
+    assert warning.field == "co_simulation.configuration"
+    assert "is not there" in warning.message
+    path = tmp_path / "precice-config.xml"
+    path.write_text(CONFIGURATION, encoding="utf-8")
+    good = _validate(tmp_path)
+    assert good.ok and not good.warnings
+    for old, new, message in (
+        ('"Left-Mesh" />', '"Solid-Mesh" />', "provides no mesh 'Left-Mesh'"),
+        ('max-time value="40"', 'max-time value="60"', "the co-simulated step lasts 40 s"),
+        ('max-time value="40"', 'max-time value="forty"', "is not a number"),
+        ("</precice-configuration>", "", "not valid XML"),
+    ):
+        path.write_text(CONFIGURATION.replace(old, new, 1), encoding="utf-8")
+        [problem] = _validate(tmp_path).problems
+        assert problem.field == "co_simulation.configuration"
+        assert message in problem.message
+        assert problem.line == warning.line
+
+
+def test_the_run_refuses_a_configuration_with_the_words_of_the_validation(tmp_path: Path) -> None:
+    path = tmp_path / "precice-config.xml"
+    path.write_text(CONFIGURATION, encoding="utf-8")
+    model = _validate(tmp_path).model
+    path.write_text(CONFIGURATION.replace('value="40"', 'value="60"'), encoding="utf-8")
+    [problem] = _validate(tmp_path).problems
+    participant = PreciceParticipant(model, library=lambda: None)
+    context: Any = SimpleNamespace(base_dir=tmp_path, step=model.studies[0].steps[0], notes=[])
+    with pytest.raises(SimulationError) as refused:
+        participant._configuration(context, 0.0)
+    assert str(refused.value) == problem.message
+
+
+def test_events_need_an_explicit_scheme(tmp_path: Path) -> None:
+    path = tmp_path / "precice-config.xml"
+    event = """global_variables: {peak: {unit: K, initial: 300 K}}
+events:
+  sample:
+    {physics: heat, at: {times: [10 s]}, set: peak, value: temperature, region: a, aggregate: max}
+co_simulation:
+"""
+    path.write_text(CONFIGURATION, encoding="utf-8")
+    report = _validate(tmp_path, ("co_simulation:\n", event))
+    assert report.ok, report.problems
+    path.write_text(CONFIGURATION.replace("serial-explicit", "serial-implicit"), encoding="utf-8")
+    assert _validate(tmp_path).ok
+    [problem] = _validate(tmp_path, ("co_simulation:\n", event)).problems
+    assert "events (ADR 0043) are not available with an implicit" in problem.message
 
 
 def test_says_how_to_install_the_library(monkeypatch: pytest.MonkeyPatch) -> None:

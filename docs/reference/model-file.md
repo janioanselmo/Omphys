@@ -1440,7 +1440,8 @@ output:
 ```
 
 - `expression` reads coordinates, `t`, the field of every physics and its
-  gradient (`grad`, `diff`, `norm`); it must be a scalar.
+  gradient (`grad`, `diff`, `norm`); it must be a scalar. A vector field is read whole,
+  not by component: `norm(displacement)`, not `displacement` or `displacement_x`.
 - `operation: integral` (default) gives ∫f dx in the unit of f times m³ (3D and
   axisymmetric, weighted by 2πr), m² (plane 2D, per metre of depth) or m (1D);
   `mean` gives ∫f dx / ∫dx in the unit of f; `max` and `min` give the largest and
@@ -1984,8 +1985,9 @@ per body. For `electrostatics`, the permittivity follows the rules of `maxwell_f
 
 `geometry.source` tells `omphys run` how to build the geometry. `omphys
 validate` checks what does not need the solids or the cells: names, sizes, sides,
-units and file formats. It accepts a model without a source, and one whose CAD or mesh
-file is not there yet (a script may write it), which the run refuses.
+units and file formats. It accepts a model without a source, with a note, and one whose
+CAD or mesh file is not there yet (a script may write it), with a warning; the run refuses
+both.
 It is one Gmsh primitive (below), Gmsh shapes
 combined by booleans ([Shapes and booleans](#shapes-and-booleans)), a CAD file,
 STL files, a FreeCAD document or a Gmsh mesh file. A primitive is the model's single region

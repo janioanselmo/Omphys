@@ -362,3 +362,12 @@ class SourceState:
     def name(self, given: str | None, field: str) -> Identifier:
         """Name of the variable of a source: the one ``given``, or else the default."""
         return Identifier(given if given is not None else f"{field}_{self.suffix}")
+
+
+def unknown_until_solved(name: Identifier | str, what: str) -> str:
+    """Refuse a read, in a stationary step, of a variable that has a steady value (ADR 0061)."""
+    return (
+        f"state variable {name}: {what} in a stationary step, where such "
+        "a value is known only after the solve; write the steady value there in terms of "
+        "the field, or use a transient step (ADR 0061)"
+    )

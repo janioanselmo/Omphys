@@ -112,7 +112,7 @@ from omphys.domain.physics import (
     SourceType,
     components_read,
 )
-from omphys.domain.property_needs import follows_solution
+from omphys.domain.property_needs import follows_solution, transport_in_modes
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import EigenStep, Step, Transient
 from omphys_species.domain.immobile_exchange import (
@@ -298,6 +298,11 @@ def eigen_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iter
             "step's solution come later (ADR 0028, section 5)",
             where,
         )
+
+
+def advected_modes(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterable[Finding]:
+    """Refuse an advection in an eigenvalue step, or warn of it (:func:`transport_in_modes`)."""
+    return transport_in_modes(model, setup, step, "diffusivity")
 
 
 def _partly_read(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
@@ -621,5 +626,5 @@ SPECIES_TRANSPORT = PhysicsInterface(
         immobile_exchange_rules,
     ),
     step_rules=(stabilised_storage,),
-    model_rules=(eigen_needs,),
+    model_rules=(eigen_needs, advected_modes),
 )

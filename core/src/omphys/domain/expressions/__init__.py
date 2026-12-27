@@ -43,6 +43,7 @@ from omphys.domain.expressions.parser import (
     MAX_NESTING,
     parse,
 )
+from omphys.domain.expressions.shapes import fields_in_effect, is_zero, vector_use
 
 __all__ = [
     "CHAIN_LIMIT",
@@ -79,5 +80,8 @@ __all__ = [
     "constant_value",
     "dependence_of",
     "excerpt",
+    "fields_in_effect",
+    "is_zero",
     "parse",
+    "vector_use",
 ]

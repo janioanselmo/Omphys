@@ -63,7 +63,7 @@ from omphys.domain.physics import (
     components_read,
 )
 from omphys.domain.shared import Identifier, Quantity
-from omphys_heat.domain.needs import advection_needs, eigen_needs, storage_needs
+from omphys_heat.domain.needs import advected_modes, advection_needs, eigen_needs, storage_needs
 from omphys_heat.domain.surface_to_surface import (
     CONDITION,
     radiation_across_contacts,
@@ -396,5 +396,6 @@ HEAT_TRANSFER = PhysicsInterface(
         advection_needs,
         storage_needs,
         eigen_needs,
+        advected_modes,
     ),
 )
