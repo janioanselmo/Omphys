@@ -70,6 +70,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `omphys sweep` skipped finished points after a geometry file (CAD, STL, FreeCAD document, mesh or the HDF5 data of an `.xdmf`) or a library material had changed under the same name. Their content is now compared; `library_materials` in the manifest records the `sha256` of each file. A point whose manifest lacks a hash is solved again, and the output and the `notes` of `sweep.json` say why (#491).
 - `omphys-chemistry`: a transient model with the temperature as a field could fail as its reactions came to rest. The rates now take a temperature field below 100 K as 100 K; at 100 K or more they are the same. Write the fragment again to get it (#438).
 - GUI: a list with a single name (`boundaries: [a]`) is no longer rewritten as `a` when its field only loses the focus (#436).
 - A parameter that is an angle is written into the model with its unit (`rad`); it lost it, so a key that asks for an angle with its unit could not take a parameter.
