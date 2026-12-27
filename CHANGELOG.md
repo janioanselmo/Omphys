@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- For modules: `PhysicsInterface.model_rules`, rules that are given the whole model, the setup and the step, and `CouplingInterface.supports_contact`, which declares whether the terms take a field that jumps on an interface. Both are optional; a module that declares neither works as before (#510).
 - GUI: the output, verification and co-simulation blocks are added without YAML: each key of `output` and any number of region integrals, the manufactured solution to verify, and the types of co-simulation that fit the model, with an interface and the keys the type needs. Region integrals and interfaces are nodes of the tree, renamed and removed like the others (#509).
 - A run warns when a field leaves a table that a coupling reads, at the start or at any accepted time step, as it does for the tables of materials. The FEniCSx terms of a coupling declare them with the optional method `tables` (`CouplingTable`), and the entry in `warnings` of the manifest has `coupling` in place of `material`. `reactions` declares its tables of rate constants (ADR 0024, ADR 0064; #507).
 - FreeCAD add-on: the solver object offers the solid's `MaterialModel` (linear elastic, Saint Venant-Kirchhoff, neo-Hookean, incompressible neo-Hookean) and `StressField` (continuous, discontinuous), with the choices the solid module declares; neither is written when it is the default, so older documents give the same model (#508).
@@ -67,6 +68,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses, at the line of the file, what only the run refused: a floating conductor or a capacitance matrix that reads a field solved in its own step and, with a condition that breaks the field on an interface, state variables, `surface_to_surface` radiation, the `thermal_damage` of `bioheat` in a transient step, and a coupling that declares it does not take such a field (#510).
 - The first run of coupled models compiles much faster: a residual and its Jacobian blocks are now compiled as one module instead of one per form, and blocks of fields an equation does not read are not compiled. A `monolithic` group of 10 reacting species went from 200 s to 79 s, and one of 30, which had not finished in 50 minutes on a finer mesh, takes 4 to 7 (busy notebook, coarse mesh). Results are unchanged. The forms of nonlinear solves are compiled once more after updating (#505).
 - `omphys validate` refuses, before the mesh is made, what only the run refused of a physics with a condition that breaks its field on an interface (thermal and electrical contacts, thin layers, `partition`): an eigenvalue step, the co-simulated step, a `monolithic` coupled group, and reading the field of a physics solved before it (in an earlier step, or a flow solved first in the same stationary step) (#506).
 - A static solid without enough supports no longer runs, even if its loads balance: add supports that only stop the free motions, which then carry no force (#502).
