@@ -23,6 +23,10 @@ then reads the result pipelines back:
   face x = 100 mm, along its ``DirectionVector`` (the outward normal by default):
   uniaxial stress F / A = 100 MPa, so u_x = 0.05 mm at the end (E = 200 GPa) and
   a von Mises stress of 100 MPa;
+- **hyperelastic**: the rollers of **solid** and x = 100 mm moved by 30 mm, with the
+  solver's ``MaterialModel`` ``neo_hookean`` and ``StressField`` ``discontinuous``: a
+  uniaxial stretch of 1.3, whose lateral stretch and von Mises stress follow from a
+  traction-free side (one scalar equation);
 - **joule**: 1 V across the bar (sigma = 1e6 S/m) and 300 K on the faces y = 0
   and y = 20 mm: q = sigma (V / L)^2 = 1e8 W/m^3, 400 K in the middle (P2);
 - **thermal_stress**: the rollers of **solid** plus one on x = 100 mm (the bar
@@ -47,8 +51,8 @@ The ``bioheat`` case needs an engine with the ``bio`` module (Omphys 1.0.0 or la
 scratch folder to keep your own FreeCAD settings untouched.
 
 Prints ``SMOKE OK`` and exits 0, or prints what failed and exits 1. Pass case
-names as arguments to run only some (``heat solid joule thermal_stress current
-bioheat pde``).
+names as arguments to run only some (``heat solid hyperelastic joule thermal_stress
+current bioheat pde``).
 """
 
 from __future__ import annotations
@@ -179,6 +183,24 @@ def _rollers(document: Any, analysis: Any, box: Any, faces: dict[str, tuple[str,
         setattr(roller, f"{axis}Free", False)
         setattr(roller, f"{axis}Displacement", 0.0)
         analysis.addObject(roller)
+
+
+STRETCH = 1.3
+"""Axial stretch of the **hyperelastic** case."""
+
+
+def _build_hyperelastic(document: Any) -> tuple[Any, Any]:
+    box, analysis = _analysis(document)
+    _rollers(document, analysis, box, ROLLERS)
+    pull = ObjectsFem.makeConstraintDisplacement(document, "Pull")
+    pull.References = [(box, "Face2")]
+    pull.xFree = False
+    pull.xDisplacement = f"{(STRETCH - 1.0) * 100.0} mm"
+    analysis.addObject(pull)
+    solver = _finish(document, analysis, box)
+    solver.MaterialModel = "neo_hookean"
+    solver.StressField = "discontinuous"
+    return analysis, solver
 
 
 def _build_thermal_stress(document: Any) -> tuple[Any, Any]:
@@ -344,6 +366,37 @@ def _check_solid(analysis: Any) -> list[str]:
     return problems
 
 
+def _check_hyperelastic(analysis: Any) -> list[str]:
+    import math
+
+    pipelines = _pipelines(analysis)
+    displacement = next((p for n, p in pipelines.items() if n.endswith("main_solid")), None)
+    stress = next((p for n, p in pipelines.items() if n.endswith("von_mises_stress")), None)
+    if displacement is None or stress is None:
+        return [f"hyperelastic: expected two pipelines, got {sorted(pipelines)}"]
+    mu, lam = 200e9 / 2.6, 200e9 * 0.3 / (1.3 * 0.4)
+    # Side free of traction: mu (b^2 - 1) + lam ln(STRETCH b^2) = 0, increasing in b.
+    below, above = 0.5, 1.0
+    for _ in range(60):
+        b = (below + above) / 2.0
+        if mu * (b**2 - 1.0) + lam * math.log(STRETCH * b**2) > 0.0:
+            above = b
+        else:
+            below = b
+    lateral = (b - 1.0) * 0.02  # m, u_y at y = W
+    von_mises = mu * (STRETCH**2 - b**2) / (STRETCH * b**2)
+    uy_low, _ = _range(displacement, "displacement", 1)
+    vm_low, vm_high = _range(stress, "von_mises_stress")
+    print(f"hyperelastic: u_y down to {uy_low:.6g} m (expected {lateral:.6g}); von Mises "
+          f"{vm_low:.6g} to {vm_high:.6g} Pa (expected {von_mises:.6g})")  # fmt: skip
+    problems = []
+    if abs(uy_low - lateral) > 1e-6 * abs(lateral):
+        problems.append(f"hyperelastic: u_y {uy_low} m, expected {lateral} m")
+    if max(abs(vm_low - von_mises), abs(vm_high - von_mises)) > 1e-6 * von_mises:
+        problems.append(f"hyperelastic: von Mises {vm_low} to {vm_high}, expected {von_mises}")
+    return problems
+
+
 def _check_joule(analysis: Any) -> list[str]:
     pipelines = _pipelines(analysis)
     heat = next((p for n, p in pipelines.items() if n.endswith("main_heat")), None)
@@ -454,6 +507,7 @@ def _check_pde(analysis: Any) -> list[str]:
 CASES: dict[str, tuple[Callable[[Any], tuple[Any, Any]], Callable[[Any], list[str]]]] = {
     "heat": (_build_heat, _check_heat),
     "solid": (_build_solid, _check_solid),
+    "hyperelastic": (_build_hyperelastic, _check_hyperelastic),
     "joule": (_build_joule, _check_joule),
     "thermal_stress": (_build_thermal_stress, _check_thermal_stress),
     "current": (_build_current, _check_current),

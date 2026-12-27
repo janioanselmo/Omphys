@@ -13,12 +13,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from omphys_freecad import catalog
 from omphys_freecad.translator import (
     ANALYSIS_TYPES,
     COUPLING_CHOICES,
     COUPLING_STRATEGIES,
     DEGREES,
     PHYSICS_CHOICES,
+    PHYSICS_TYPES,
     TIME_SCHEMES,
 )
 
@@ -57,6 +59,15 @@ PROPERTIES: tuple[tuple[str, str, str, Any], ...] = (
         "CouplingStrategy",
         "How coupled physics are solved: one after the other to a fixed point, or together",
         COUPLING_STRATEGIES,
+    ),
+    *(
+        (
+            "App::PropertyEnumeration",
+            option.property,
+            f"Solid mechanics only. {option.description}",
+            (option.default, *(c for c in option.choices if c != option.default)),
+        )
+        for option in catalog.solver_options(PHYSICS_TYPES["solid"])
     ),
     (
         "App::PropertyStringList",
