@@ -13,7 +13,7 @@ from __future__ import annotations
 import copy
 import io
 import re
-from collections.abc import Iterator, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,7 @@ from typing import Any
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.error import YAMLError
+from ruamel.yaml.nodes import MappingNode, ScalarNode, SequenceNode
 from ruamel.yaml.tokens import CommentToken
 
 KeyPath = tuple[str | int, ...]
@@ -45,6 +46,9 @@ physics: {}
 studies: {}
 """
 """The text of File > New: the sections every model has, to be filled in."""
+
+_HEAD = re.compile(r"(?:[&!]\S*\s+)+")
+"""The anchor and the tag before a value."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +79,25 @@ class _Style:
     mapping: int = 2
     sequence: int = 4
     offset: int = 2
+
+
+@dataclass(frozen=True, slots=True)
+class ScalarEdit:
+    """A change of one name or text of a model, for :meth:`ModelDocument.edit_scalars`.
+
+    Parameters
+    ----------
+    path : KeyPath
+        Where it is.
+    change : callable
+        Gives the new text from the one of the file, quotes and line breaks included.
+    key : bool, optional
+        Change the key of the entry, not its value.
+    """
+
+    path: KeyPath
+    change: Callable[[str], str]
+    key: bool = False
 
 
 class ModelDocument:
@@ -284,6 +307,33 @@ class ModelDocument:
             parent.ca.items[name] = comment
         self._write()
 
+    def edit_scalars(self, edits: Iterable[ScalarEdit]) -> None:
+        """Change names or texts where they are written; the rest of the text stays as it is.
+
+        A value with an anchor is changed once, for all its aliases.
+
+        Raises
+        ------
+        DocumentError
+            If the text cannot be read or one of the places is not in it.
+        """
+        root = _yaml().compose(self._text) if self._data is not None else None
+        pieces: dict[int, tuple[int, str]] = {}
+        for edit in edits:
+            node = _node_at(root, edit.path, key=edit.key)
+            if node is None:
+                raise DocumentError(f"nothing at {_dotted(edit.path)}")
+            end = node.end_mark.index
+            head = _HEAD.match(self._text, node.start_mark.index, end)
+            start = node.start_mark.index if head is None else head.end()
+            if node.style in ("|", ">"):  # the text starts on the next line
+                start = self._text.index("\n", start, end) + 1
+            pieces[start] = (end, edit.change(self._text[start:end]))
+        text = self._text
+        for start, (end, new) in sorted(pieces.items(), reverse=True):
+            text = text[:start] + new + text[end:]
+        self.set_text(text)
+
     def move(self, path: KeyPath, offset: int) -> bool:
         """Move a map's key or a list's item among its siblings, with its comments.
 
@@ -443,6 +493,32 @@ def _child(node: Any, key: str | int) -> Any:
     if isinstance(node, Sequence) and not isinstance(node, str) and isinstance(key, int):
         return node[key] if -len(node) <= key < len(node) else _MISSING
     return _MISSING
+
+
+def _node_at(node: Any, path: KeyPath, *, key: bool) -> Any:
+    """Return the scalar of the composed YAML at a path, or that of its key; else nothing."""
+    for depth, part in enumerate(path, start=1):
+        if isinstance(node, SequenceNode) and isinstance(part, int):
+            node = node.value[part]
+            continue
+        pair = _pair_at(node, str(part))
+        if pair is None:
+            return None
+        node = pair[0] if key and depth == len(path) else pair[1]
+    return node if isinstance(node, ScalarNode) else None
+
+
+def _pair_at(node: Any, name: str) -> tuple[Any, Any] | None:
+    """Return the key and value nodes of an entry of a map, its merged maps (``<<``) included."""
+    if not isinstance(node, MappingNode):
+        return None
+    merged: list[Any] = []
+    for key, value in node.value:
+        if key.value == name:
+            return key, value
+        if key.value == "<<":
+            merged += value.value if isinstance(value, SequenceNode) else [value]
+    return next((pair for each in merged if (pair := _pair_at(each, name))), None)
 
 
 def _take_trailing_lines(node: Any) -> CommentToken | None:

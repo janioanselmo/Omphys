@@ -86,9 +86,17 @@ empty and listed in *Problems*: the interface does not make up a physical value.
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows beside *Add*) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
-- **Rename...** (F2) renames a material, a physics, a study, a coupling, a constraint or an event, and the steps, couplings, events and
-  other places that name it. It does not reach the patterns in `sweep.results` nor a study in another
-  file. A probe, a variable or a parameter is renamed in the YAML tab, where expressions use its name.
+- **Rename...** (F2) renames a material, a physics, a study, a coupling, a constraint or an event,
+  and the steps, couplings, events and other places that name it, but not the patterns in
+  `sweep.results`. It also renames a **parameter**, a **state** or **global variable** and a
+  **probe**, wherever the model reads them: `$k` and `$(k*L)`, expressions, tables, the sweep,
+  events, `region_aggregates` and results asked for by name (`probe.tip.*`). In an expression only
+  the whole name changes, not a unit (`5[m]`) or a longer name. A name is refused, and nothing
+  changes, when it is taken, when expressions give it a meaning (`x`, `t`, `pi`, `sin`...), when the
+  model already reads something else by it, or when the check finds a problem that was not there.
+  What stays as it is: comments and descriptions, a pattern that holds only part of a name
+  (`probe.ti*`), and other files, such as a sensitivity study (the log says if the open one names
+  it) or a material of the library.
 - **Remove** (Delete) takes out any of these. What names a removed physics or parameter stays, and
   *Problems* says where.
 
@@ -464,8 +472,8 @@ From the repository, with the development environment: `uv sync`, then
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
 - **Building the model:** the co-simulation, output and verification blocks are added in the YAML
-  tab, then edited in their forms. Probes, variables and parameters are renamed there too. A role of
-  a coupling that takes several physics is edited as a small YAML block in its form.
+  tab, then edited in their forms. A role of a coupling that takes several physics is edited as
+  a small YAML block in its form.
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
@@ -573,7 +581,8 @@ problem to report.
     Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → point* and type
     `5 mm, 5 mm, 5 mm`; *Add → Parameter...*, `k = 2`; remove the coupling and add it again: its two
     physics come filled in. Select a boundary condition and press Alt+Down: it changes place, with its
-    comments.
+    comments. Open `examples/thermal/fin_sweep/model.yaml`, select the parameter `h` and press F2: the
+    sweep and the convection have the new name, and one Ctrl+Z brings the old one back everywhere.
 17. **Colour bar:** with a result shown, make the window small and large: the title, the numbers
     and the geometry stay apart.
 18. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
