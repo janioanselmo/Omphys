@@ -82,7 +82,13 @@ def test_the_solid_needs_youngs_modulus_and_poisson_ratio(fc: Any, key: str) -> 
 
 def test_solid_options_are_written_only_when_not_the_default(fc: Any) -> None:
     old = _run(fc, _fixed(fc))  # a document made before the properties existed
-    defaults = _run(fc, _fixed(fc), MaterialModel="linear_elastic", StressField="continuous")
+    defaults = _run(
+        fc,
+        _fixed(fc),
+        MaterialModel="linear_elastic",
+        Formulation="displacement",
+        StressField="continuous",
+    )
     assert defaults.model == old.model
     assert "options" not in old.model["physics"]["solid"]
     chosen = _run(fc, _fixed(fc), MaterialModel="neo_hookean", StressField="discontinuous")
@@ -108,17 +114,24 @@ def test_a_hyperelastic_material_says_what_its_card_lacks(fc: Any, key: str) -> 
 
 
 def test_an_incompressible_material_asks_for_the_mixed_formulation(fc: Any) -> None:
-    solver = {"MaterialModel": "incompressible_neo_hookean", "ElementDegree": "2"}
-    refused = _run(fc, _fixed(fc), **solver)
-    (error,) = refused.errors
-    line = "physics: {solid: {options: {formulation: mixed}}}"
-    assert error.endswith(line)  # the message gives the line that works
-    result = _run(fc, _fixed(fc), ExtraYaml=[line], **solver)
+    model = {"MaterialModel": "incompressible_neo_hookean"}
+    (error,) = _run(fc, _fixed(fc), ElementDegree="2", **model).errors
+    assert "set the solver's Formulation to mixed and its ElementDegree to 2" in error
+    (error,) = _run(fc, _fixed(fc), Formulation="mixed", **model).errors
+    assert "set the solver's ElementDegree to 2" in error
+    result = _run(fc, _fixed(fc), Formulation="mixed", ElementDegree="2", **model)
     assert result.ok, result.errors
     assert result.model["physics"]["solid"]["options"] == {
         "material_model": "incompressible_neo_hookean",
         "formulation": "mixed",
     }
+
+
+def test_extra_yaml_may_still_choose_the_mixed_formulation(fc: Any) -> None:
+    line = "physics: {solid: {options: {formulation: mixed}, discretization: {degree: 2}}}"
+    result = _run(fc, _fixed(fc), MaterialModel="incompressible_neo_hookean", ExtraYaml=[line])
+    assert result.ok, result.errors
+    assert result.model["physics"]["solid"]["options"]["formulation"] == "mixed"
 
 
 def test_solid_options_do_not_reach_the_other_physics(fc: Any) -> None:
