@@ -11,7 +11,8 @@ r"""Specific absorption rate in ``bioheat`` (ADR 0032 item 5.3), through ``omphy
 - **SAR of Joule heating.** A slab between 10 V and ground, constant
   :math:`\sigma`: :math:`V` is linear, so the derived field
   ``specific_absorption_rate`` is :math:`\sigma (V_0/L)^2 / \rho` exactly, and
-  :math:`\int \rho\,SAR\,dx` equals the coupling's ``joule_power``.
+  :math:`\int \rho\,SAR\,dx` equals the coupling's ``joule_power``. Without a constant
+  density the field is left out, with a note, and the temperature is the same.
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -159,11 +160,7 @@ def test_sar_is_rho_times_a_power_density(
     assert worst < 1e-9
 
 
-def test_sar_of_joule_heating(
-    write_model: Callable[[str, str], Path],
-    shared_dir: Path,
-) -> None:
-    extra = """\
+JOULE = """\
   electric:
     type: electric_currents
     boundary_conditions:
@@ -174,11 +171,17 @@ couplings:
     type: joule_heating
     physics: {electric: electric, heat: tissue}
 """
+
+
+def test_sar_of_joule_heating(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
     out, report = _run(
         write_model,
         shared_dir,
         "sar_joule",
-        MODEL.format(name="sar_joule", sources="", extra=extra),
+        MODEL.format(name="sar_joule", sources="", extra=JOULE),
     )
     exact = SIGMA * (V_0 / LENGTH) ** 2 / RHO  # W/kg
     [entry] = [e for e in report.manifest["fields"] if e["name"] == "specific_absorption_rate"]
@@ -190,3 +193,25 @@ couplings:
     [coupling] = report.result.info["coupling"]
     power = {q["region"]: q["value"] for q in coupling["quantities"] if q["name"] == "joule_power"}
     assert power[None] == pytest.approx(RHO * exact * LENGTH, rel=1e-9)  # W/m^2 in 1D
+
+
+@pytest.mark.parametrize(
+    "density", [None, '{expression: "1090[kg/m^3]*(1 + x/1[m])"}'], ids=["none", "varies"]
+)
+def test_joule_heating_does_not_need_the_density(
+    density: str | None,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    text = MODEL.format(name="sar_density", sources="", extra=JOULE)
+    given = "      density: 1090 kg/m^3\n"
+    assert given in text
+    other = text.replace(given, f"      density: {density}\n" if density else "")
+    reference, _ = _run(write_model, shared_dir, "sar_reference", text)
+    out, report = _run(write_model, shared_dir, "sar_density", other)
+    assert "specific_absorption_rate" not in {f["name"] for f in report.manifest["fields"]}
+    [note] = [n for n in report.manifest["engine"]["notes"] if "specific_absorption_rate" in n]
+    assert "constant density" in note
+    assert note.endswith("there is none in muscle")
+    assert _profile(probe_rows, out) == _profile(probe_rows, reference)
