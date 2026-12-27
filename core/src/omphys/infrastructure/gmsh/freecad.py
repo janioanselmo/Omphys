@@ -30,6 +30,7 @@ from __future__ import annotations
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -363,8 +364,10 @@ class GmshFreeCadMesher:
         check_mesh_settings(model)
         region_tags, boundary_tags, interface_tags = model_tags(model)
 
+        once = cache(lambda: recomputed(file))  # mesh.adaptive may build again (ADR 0062)
+
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
-            ready = recomputed(file)  # here, so on rank 0 only
+            ready = once()  # here, so on rank 0 only
             gmsh.model.add(str(model.name))
             with located(FILE):  # what is wrong is in the document
                 entities, named = _import(gmsh, ready)

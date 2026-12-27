@@ -27,6 +27,10 @@ the sub-mesh of its regions; the refined mesh is always the whole one.
 a facet of the parent takes its boundary or interface. The measures of every
 region, boundary and interface are compared with those of the first mesh.
 
+**Curved sides.** The nodes that a refinement puts on the chord of a curved side are moved
+onto it (:mod:`~omphys.infrastructure.fenicsx.curved_sides`). The measures then change, so
+they are compared across each refinement, before the nodes move.
+
 dolfinx, ufl and numpy are imported inside the functions (infrastructure rule).
 """
 
@@ -34,6 +38,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -43,6 +48,7 @@ from omphys.domain.geometry import AdaptiveRefinement
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import BoundaryConditionKind, PhysicsSetup
 from omphys.infrastructure.fenicsx import progress as events
+from omphys.infrastructure.fenicsx.curved_sides import follow_sides, largest_gap
 
 MEASURE_TOLERANCE = 1e-9
 """Largest relative change of the measure of a region or boundary over the refinements."""
@@ -118,40 +124,51 @@ def solve_adaptively(
     first = _measures(mesh)
     rounds: list[dict[str, Any]] = []
     found: list[ErrorEstimate] = []
+    moved = left = 0
+    gap = 0.0
 
     def estimator(context: Any, forms: Any, residual: Any, setup: PhysicsSetup, uh: Any) -> None:
         found.append(estimate_error(context, forms, residual, setup, uh))
 
-    while True:
-        started = time.perf_counter()
-        result = solve(model, mesh, output_dir, estimator)
-        estimate = found.pop()
-        rounds.append(
-            {
-                "cells": mesh.cells,
-                "vertices": mesh.vertices,
-                "unknowns": estimate.unknowns,
-                "estimated_energy_error": estimate.energy,
-                "estimated_relative_energy_error": estimate.relative,
-            }
-        )
-        stopped = ""
-        if estimate.relative <= settings.target_energy_error:
-            stopped = "target_energy_error"
-        elif len(rounds) > settings.max_rounds:
-            stopped = "max_rounds"
-        else:
-            marked = mark_cells(estimate.cells, settings.marking, mesh.handle.mesh.comm)
-            finer = refine_mesh(mesh, marked)
-            if finer.cells > settings.max_cells:
-                stopped = "max_cells"
-        rounds[-1]["elapsed_s"] = round(time.perf_counter() - started, 3)
-        if stopped:
-            break
-        mesh = finer
-        events.emit("mesh_end", cells=mesh.cells, vertices=mesh.vertices)
+    comm = mesh.handle.mesh.comm
+    with nullcontext() if mesh.shape is None else mesh.shape.projector(comm) as projector:
+        while True:
+            started = time.perf_counter()
+            result = solve(model, mesh, output_dir, estimator)
+            estimate = found.pop()
+            rounds.append(
+                {
+                    "cells": mesh.cells,
+                    "vertices": mesh.vertices,
+                    "unknowns": estimate.unknowns,
+                    "estimated_energy_error": estimate.energy,
+                    "estimated_relative_energy_error": estimate.relative,
+                }
+            )
+            stopped = ""
+            if estimate.relative <= settings.target_energy_error:
+                stopped = "target_energy_error"
+            elif len(rounds) > settings.max_rounds:
+                stopped = "max_rounds"
+            else:
+                marked = mark_cells(estimate.cells, settings.marking, comm)
+                finer = refine_mesh(mesh, marked)
+                if finer.cells > settings.max_cells:
+                    stopped = "max_cells"
+                elif finer.shape is not None:
+                    _check_measures(_measures(mesh), _measures(finer))
+                    count, left = follow_sides(finer, projector)
+                    moved += count
+            rounds[-1]["elapsed_s"] = round(time.perf_counter() - started, 3)
+            if stopped:
+                break
+            mesh = finer
+            events.emit("mesh_end", cells=mesh.cells, vertices=mesh.vertices)
+        if mesh.shape is not None:
+            gap = largest_gap(mesh, projector)
     if len(rounds) > 1:
-        _check_measures(first, _measures(mesh))
+        if mesh.shape is None:
+            _check_measures(first, _measures(mesh))
         mesh = replace(mesh, quality=refined_quality(mesh))
     info = dict(result.info)
     info["adaptive"] = {
@@ -173,11 +190,22 @@ def solve_adaptively(
         )
         info["adaptive"]["warning"] = warning
         events.emit("warning", message=warning)
-    if curved := mesh.report.get("curved_sides"):
+    if mesh.shape is not None:
+        info["adaptive"]["curved_sides"] = {
+            "nodes_moved": moved,
+            "nodes_left": left,
+            "largest_gap_m": gap,
+        }
         note = (
-            f"mesh.adaptive: {curved} side(s) of the geometry are curved and stay the straight "
-            "sides of the first mesh; the estimated error does not include that difference"
+            "mesh.adaptive: the nodes added on the curved sides of the geometry were moved onto "
+            f"them, but the cells are straight, and up to {gap:.3g} m away between the nodes; "
+            "the estimated error does not include that difference"
         )
+        if left:
+            note += (
+                f". {left} node(s) stay off their side, where moving them would fold or flatten a "
+                "cell: a smaller mesh.max_size, or mesh.refinements there, avoids it"
+            )
         info["notes"] = [*info.get("notes", []), note]
     return replace(result, info=info, mesh=mesh)
 
@@ -468,8 +496,13 @@ def refine_mesh(meshed: MeshedGeometry, marked: Any) -> MeshedGeometry:
     fine, parents, parent_facets = dmesh.refine(
         coarse, edges, option=dmesh.RefinementOption.parent_cell_and_facet
     )
-    regions, facets = _inherited(
-        data, fine, np.asarray(parents), np.asarray(parent_facets, dtype=np.int64)
+    shape = meshed.shape
+    regions, facets, *sides = _inherited(
+        data,
+        fine,
+        np.asarray(parents),
+        np.asarray(parent_facets, dtype=np.int64),
+        [data.facet_tags, *([] if shape is None else [shape.sides])],
     )
     handle = data._replace(
         mesh=fine, cell_tags=regions, facet_tags=facets, ridge_tags=None, peak_tags=None
@@ -477,13 +510,16 @@ def refine_mesh(meshed: MeshedGeometry, marked: Any) -> MeshedGeometry:
     return replace(
         meshed,
         handle=handle,
+        shape=None if shape is None else shape.refined(*sides),
         cells=fine.topology.index_map(tdim).size_global,
         vertices=fine.topology.index_map(0).size_global,
     )
 
 
-def _inherited(data: Any, fine: Any, parents: Any, parent_facets: Any) -> tuple[Any, Any]:
-    """Cell and facet tags of a refined mesh, from those of its parent mesh.
+def _inherited(
+    data: Any, fine: Any, parents: Any, parent_facets: Any, facet_tags: list[Any]
+) -> list[Any]:
+    """Cell tags of a refined mesh and each of its facet tags, from those of its parent mesh.
 
     ``parents`` and ``parent_facets`` list the children as this process made
     them; the refined mesh numbers its cells anew, and
@@ -530,20 +566,21 @@ def _inherited(data: Any, fine: Any, parents: Any, parent_facets: Any) -> tuple[
     old_facets = old.connectivity(tdim, tdim - 1).array.reshape(-1, sides)[parents]
     new_facets = new.connectivity(tdim, tdim - 1).array.reshape(-1, sides)[:owned]
     kept = parent_facets >= 0
-    tags = by_entity(data.facet_tags, tdim - 1)
-    inherited = np.where(
-        kept, tags[np.take_along_axis(old_facets, np.maximum(parent_facets, 0), 1)], 0
-    )
-    values, times = (la.vector(facet_map, dtype=np.int32) for _ in range(2))
-    np.maximum.at(values.array, new_facets.ravel(), inherited.ravel())
-    times.array[:] = values.array > 0
-    for vector in (values, times):  # a facet between two processes gets it from one or both
-        vector.scatter_reverse(la.InsertMode.add)
-        vector.scatter_forward()
-    return (
-        tagged(region.array, tdim),
-        tagged(values.array // np.maximum(times.array, 1), tdim - 1),
-    )
+    places = np.take_along_axis(old_facets, np.maximum(parent_facets, 0), 1)
+
+    def on_facets(tags: Any) -> Any:
+        if tags is None:  # a model that names no boundary and no interface
+            return None
+        inherited = np.where(kept, by_entity(tags, tdim - 1)[places], 0)
+        values, times = (la.vector(facet_map, dtype=np.int32) for _ in range(2))
+        np.maximum.at(values.array, new_facets.ravel(), inherited.ravel())
+        times.array[:] = values.array > 0
+        for vector in (values, times):  # a facet between two processes gets it from one or both
+            vector.scatter_reverse(la.InsertMode.add)
+            vector.scatter_forward()
+        return tagged(values.array // np.maximum(times.array, 1), tdim - 1)
+
+    return [tagged(region.array, tdim), *map(on_facets, facet_tags)]
 
 
 # ------------------------------------------------------------------------- measures and quality
