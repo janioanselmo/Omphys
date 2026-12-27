@@ -2,6 +2,8 @@
 
 What can be added comes from the model schema: the types a physics declares, where a condition
 goes (``x-omphys-placement``), the types of a study step and the entries of the other sections.
+The blocks of fixed keys (``output``, ``verification``, ``co_simulation``) are added by parts:
+the block itself, one of its keys or an entry of a map inside it.
 What the schema cannot tell, whether a type has a place in the model's space, a physics can be
 solved in a kind of step or have a role of a coupling, is asked of the check of Omphys on a small
 model of its own (:class:`Catalog`), so no rule of a physics or a coupling is repeated here.
@@ -16,6 +18,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from importlib.metadata import entry_points
 from itertools import islice, permutations
 from typing import Any
 
@@ -26,6 +29,7 @@ from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, unused_name
 from omphys_gui.model.names import SECTIONS as READ_BY_NAME
 from omphys_gui.model.names import rename as rename_read
+from omphys_gui.model.outline import BLOCK_GROUPS
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
 
@@ -42,15 +46,34 @@ ENTRIES = ("couplings", "constraints", "probes", "state_variables", "global_vari
 
 PARAMETERS = "parameters"
 
+OUTPUT = "output"
+VERIFICATION = "verification"
+CO_SIMULATION = "co_simulation"
+
+BLOCKS = (OUTPUT, VERIFICATION, CO_SIMULATION)
+"""The optional sections of fixed keys, whose parts are added by :func:`add_part`."""
+
+INTEGRALS: KeyPath = (OUTPUT, *BLOCK_GROUPS[OUTPUT])
+INTERFACES: KeyPath = (CO_SIMULATION, *BLOCK_GROUPS[CO_SIMULATION])
+
+CO_SIMULATION_TYPES = "omphys.cosimulation"
+"""The entry-point group where modules publish the types of co-simulation (ADR 0053): the schema
+does not list them."""
+
+SHARED_STEP = "transient"
+"""The type of step that a co-simulation shares with the other program (ADR 0053)."""
+
 MOST_BINDINGS = 200
 """How many ways to give the physics of a model to the roles of a coupling are checked."""
 
 RENAMED = (
     *(MATERIALS, PHYSICS, STUDIES, ("couplings",), ("constraints",), ("events",)),
+    *(INTEGRALS, INTERFACES),
     *((section,) for section in READ_BY_NAME),
 )
 """The sections whose entries can have another name: nothing in a model names a coupling, a
-constraint or an event, and :mod:`~omphys_gui.model.names` follows what expressions read."""
+constraint, an event, an integral or an interface of a co-simulation, and
+:mod:`~omphys_gui.model.names` follows what expressions read."""
 
 NAMED = (
     "parameters",
@@ -74,6 +97,9 @@ _ALSO_NAMED: Mapping[KeyPath, tuple[KeyPath, ...]] = {
 """Places that hold a name of these sections and that the schema does not mark as such."""
 
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
+_ASKED = re.compile(r"needs '(\w+)'")
+"""How the check names a key that a type of co-simulation cannot be without: the schema has none
+of these keys. A key not found so is only not offered; the check still asks for it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,11 +115,14 @@ class Offer:
     needs : tuple of str, optional
         Keys it must have that the schema does not ask for (the parameters of a physics
         configured by the model, or the one chosen of several): they are written empty.
+    place : KeyPath, optional
+        The map that gets it, for a key the check asks for in a map that exists.
     """
 
     name: str
     description: str = ""
     needs: tuple[str, ...] = ()
+    place: KeyPath = ()
 
 
 class Catalog:
@@ -239,6 +268,172 @@ class Catalog:
         for key in self._refused(data, section, schema, entry, offer):
             del entry[key]
         return entry
+
+    # ------------------------------------------------------------------ blocks of fixed keys
+    def parts(self, data: Any, block: str) -> tuple[Offer, ...]:
+        """Return what a block of :data:`BLOCKS` can take in the model as it is.
+
+        For ``output``, the keys it does not have and an entry of its map of integrals; for
+        ``verification``, the block, once; for ``co_simulation``, the types of the installed
+        modules that the model can have or, once it has one, an interface and the keys that
+        the check asks for.
+        """
+        if block == CO_SIMULATION:
+            return self._co_simulation_parts(data)
+        schema = self._index.at({block: {}}, (block,))
+        if block == VERIFICATION:
+            needs = tuple(schema.get("required", ()))
+            new = _part(data, "physics") and not _written_in(data, block)
+            return (Offer(block, _line(schema), needs),) if new else ()
+        present = _part(data, block)
+        return tuple(
+            Offer(key, _sentence(schema, key), () if key in BLOCK_GROUPS[block] else (key,))
+            for key in schema.get("properties", {})
+            if key in BLOCK_GROUPS[block] or key not in present
+        )
+
+    def new_part(self, block: str, key: str) -> Any:
+        """Return the value of a key added to a block: a flag turned on, or empty."""
+        rule = self._index.at({block: {}}, (block, key))
+        return True if rule.get("type") == "boolean" else None
+
+    def new_map(self, place: KeyPath, needs: Sequence[str] = ()) -> CommentedMap:
+        """Return a new block, or an entry of a map in one: what it needs, empty, and defaults."""
+        schema = self._index.at({}, place)
+        entry = CommentedMap()
+        for key, rule in schema.get("properties", {}).items():
+            if key in schema.get("required", ()) or key in needs:
+                entry[key] = flow([]) if _picks_several(rule) else None
+            elif rule.get("default") is not None:
+                entry[key] = rule["default"]
+        entry.update({key: None for key in needs if key not in entry})
+        return entry
+
+    def shared_steps(self, data: Any, physics: str = "") -> tuple[tuple[str, int], ...]:
+        """Return the steps (study, number from 1) that a co-simulation can share.
+
+        Parameters
+        ----------
+        data : Any
+            The model.
+        physics : str, optional
+            Only the steps that solve this physics.
+        """
+        found = []
+        for study in _names(data, STUDIES):
+            steps = _entry(data, STUDIES, study).get(STEPS)
+            for number, step in enumerate(steps if isinstance(steps, Sequence) else (), 1):
+                if not isinstance(step, Mapping) or step.get("type") != SHARED_STEP:
+                    continue
+                solved = tuple(_listed(step.get("physics")))
+                if not physics or not solved or physics in solved:
+                    found.append((study, number))
+        return tuple(found)
+
+    def shared_physics(self, data: Any, kind: str) -> tuple[str, ...]:
+        """Return the physics of the model that a type of co-simulation can take."""
+        usual = self._usual_problems(kind)
+        sweep = {"sweep": data["sweep"]} if _written_in(data, "sweep") else {}
+        found = []
+        for name in _names(data, PHYSICS):
+            if not self.shared_steps(data, name):
+                continue
+            model = self._entry_model(data, CO_SIMULATION, {}) | sweep
+            sample = self._shared_sample(kind, name)[0]
+            if self._shared_problems(model, sample) <= usual:
+                found.append(name)
+        return tuple(found)
+
+    def shared_needs(self, kind: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Return what a type of co-simulation asks for: keys of the block, and of an interface.
+
+        The place of an interface, boundaries or regions, is among the latter.
+        """
+        _, block, interface = self._shared_sample(kind, "x")
+        return block, interface
+
+    def _co_simulation_parts(self, data: Any) -> tuple[Offer, ...]:
+        if not _written_in(data, CO_SIMULATION):
+            kinds = sorted({point.name for point in entry_points(group=CO_SIMULATION_TYPES)})
+            return tuple(
+                Offer(kind, "", (*block, *interface))
+                for kind in kinds
+                if self.shared_physics(data, kind)
+                for block, interface in (self.shared_needs(kind),)
+            )
+        schema = self._index.at({}, (*INTERFACES, "n"))
+        kind = str(_part(data, CO_SIMULATION).get("type"))
+        needs = ("physics", *self.shared_needs(kind)[1])
+        offers = [Offer(_one_of(str(INTERFACES[-1])), _line(schema), needs)]
+        for problem in self._check(data).problems:
+            offers.extend(
+                Offer(key, problem.message, (key,), place)
+                for place, key in self._asked(data, problem)
+            )
+        return tuple(offers)
+
+    @staticmethod
+    def _asked(data: Any, problem: Any) -> list[tuple[KeyPath, str]]:
+        """Return the key that a problem of the co-simulation asks for, and the map it goes in."""
+        place = tuple(problem.location)
+        if place[:1] != (CO_SIMULATION,):
+            return []
+        holder = data
+        for part in place:
+            holder = _part(holder, str(part))
+        return [(place, key) for key in _ASKED.findall(problem.message) if key not in holder]
+
+    def _shared_sample(
+        self, kind: str, physics: str
+    ) -> tuple[dict[str, Any], tuple[str, ...], tuple[str, ...]]:
+        """Return a co-simulation as complete as the check says how to make it, and its needs."""
+        rules = self._index.at({}, (*INTERFACES, "n")).get("properties", {})
+        sides = [key for key, rule in rules.items() if _picks_several(rule)]
+        block: dict[str, Any] = {}
+        needs: dict[KeyPath, list[str]] = {}
+        reference = self._reference_models()[0]
+        for side in sides:
+            entry = {
+                "physics": "x",
+                side: self._value(rules[side]),
+                "read": {"n": {"name": "n", "unit": "1"}},
+            }
+            block = {"type": kind, "study": "s", "step": 1, "interfaces": {"n": entry}}
+            needs = {(CO_SIMULATION,): [], (*INTERFACES, "n"): [side]}
+            asked = True
+            while asked:
+                model = {**reference, CO_SIMULATION: block}
+                problems = self._check(model).problems
+                asked = False
+                for place, key in (a for p in problems for a in self._asked(model, p)):
+                    if place in needs and key not in needs[place]:
+                        (block if len(place) == 1 else entry)[key] = "x"
+                        needs[place].append(key)
+                        asked = True
+            if not any(p.location == (*INTERFACES, "n", side) for p in problems):
+                break  # else it is another side that this type exchanges through
+        block["interfaces"]["n"]["physics"] = physics
+        return block, tuple(needs[(CO_SIMULATION,)]), tuple(needs[(*INTERFACES, "n")])
+
+    def _shared_problems(self, model: Mapping[str, Any], block: Mapping[str, Any]) -> set[Any]:
+        """Return the places of the problems of a co-simulation in a small model."""
+        shared = {**model, CO_SIMULATION: block}
+        shared["studies"] = {"s": {"steps": [self._sample(self._step_schemas()[SHARED_STEP])]}}
+        problems = self._check(shared).problems
+        return {p.location for p in problems if p.location[:1] == (CO_SIMULATION,)}
+
+    def _usual_problems(self, kind: str) -> set[Any]:
+        """Return the problems that the sample of a type has with every physics: what it lacks."""
+        block = self._shared_sample(kind, "x")[0]
+        return set.intersection(
+            *(self._shared_problems(model, block) for model in self._reference_models())
+        )
+
+    def _reference_models(self) -> list[dict[str, Any]]:
+        """Return a small model in space of each installed physics."""
+        rule = self._index.at({"physics": {"x": {}}}, (*PHYSICS, "x", "type"))
+        step = self._sample(self._step_schemas()[SHARED_STEP])
+        return [_sample_model("3d", self._setup(str(k)), [step]) for k in rule.get("enum", ())]
 
     def _refused(
         self, data: Any, section: str, schema: Schema, entry: Mapping[str, Any], offer: Offer
@@ -536,6 +731,77 @@ def add_entry(document: ModelDocument, catalog: Catalog, section: str, offer: Of
     return _add(document, (section,), base, entry)
 
 
+def add_part(
+    document: ModelDocument, catalog: Catalog, block: str, offer: Offer, physics: str = ""
+) -> KeyPath:
+    """Add what :meth:`Catalog.parts` offers to a block; return the node to show.
+
+    Parameters
+    ----------
+    document : ModelDocument
+        The model.
+    catalog : Catalog
+        What can be added.
+    block : str
+        One of :data:`BLOCKS`.
+    offer : Offer
+        What to add.
+    physics : str, optional
+        The physics it is about, where one is named (see :func:`owner`).
+    """
+    if offer.place:  # a key the check asks for
+        document.set_value((*offer.place, offer.name), None)
+        return offer.place
+    if block == CO_SIMULATION:
+        return _add_exchange(document, catalog, offer, physics)
+    several = len(_names(document.data, PHYSICS)) > 1
+    if offer.name in BLOCK_GROUPS.get(block, ()):
+        section = (block, offer.name)
+        entry = catalog.new_map((*section, "n"))
+        if several and physics:
+            entry["physics"] = physics
+        return _add(document, section, _one_of(offer.name).rsplit("_", 1)[-1], entry)
+    if block == VERIFICATION:
+        entry = catalog.new_map((block,), offer.needs)
+        if several:
+            entry["physics"] = physics or None
+        document.set_value((block,), entry)
+        return (block,)
+    value = catalog.new_part(block, offer.name)
+    if document.value((block,)):
+        document.set_value((block, offer.name), value)
+    else:
+        document.set_value((block,), CommentedMap({offer.name: value}))
+    return (block,)
+
+
+def _add_exchange(
+    document: ModelDocument, catalog: Catalog, offer: Offer, physics: str
+) -> KeyPath:
+    """Add a co-simulation with an interface, or an interface to the one there is."""
+    data = document.data
+    new = not _written_in(data, CO_SIMULATION)
+    kind = offer.name if new else str(_part(data, CO_SIMULATION).get("type"))
+    block_needs, interface_needs = catalog.shared_needs(kind)
+    fitting = catalog.shared_physics(data, kind)
+    if physics not in fitting:
+        physics = fitting[0] if len(fitting) == 1 else ""
+    entry = catalog.new_map((*INTERFACES, "n"), interface_needs)
+    entry["physics"] = physics or None
+    if not new:
+        return _add(document, INTERFACES, _one_of(str(INTERFACES[-1])), entry)
+    steps = catalog.shared_steps(data, physics)
+    studies = {study for study, _ in steps}
+    block = CommentedMap({"type": kind, "study": steps[0][0] if len(studies) == 1 else None})
+    if len(steps) == 1:
+        block["step"] = steps[0][1]
+    block.update({key: None for key in block_needs})
+    block[str(INTERFACES[-1])] = CommentedMap({_one_of(str(INTERFACES[-1])): entry})
+    document.set_value((CO_SIMULATION,), block)
+    left = any(value is None for value in block.values())
+    return (CO_SIMULATION,) if left else (*INTERFACES, _one_of(str(INTERFACES[-1])))
+
+
 def add_parameter(document: ModelDocument, text: str) -> KeyPath:
     """Declare a parameter written ``name = value unit``.
 
@@ -559,6 +825,8 @@ def _new_step(document: ModelDocument, catalog: Catalog, step: str) -> Commented
 def _add(document: ModelDocument, section: KeyPath, base: str, entry: CommentedMap) -> KeyPath:
     entries = document.value(section)
     name = unused_name(_names(document.data, section), base)
+    if len(section) > 1 and not document.value(section[:1]):  # ``output:`` alone
+        document.set_value(section[:1], CommentedMap())
     if entries:
         document.set_value((*section, name), entry)
     else:
@@ -583,9 +851,17 @@ def can_rename(path: KeyPath) -> bool:
 
 
 def can_remove(path: KeyPath) -> bool:
-    """Whether a node is an entry of a section of names, or a condition, source or step."""
+    """Whether a node can be removed.
+
+    It is an entry of a section of names, a condition, source or step, a block of
+    :data:`BLOCKS` or an entry of the maps inside them.
+    """
+    if len(path) == 1:
+        return path[0] in BLOCKS
     if len(path) == 2:
         return path[0] in NAMED
+    if len(path) == 3:
+        return path[:-1] in (INTEGRALS, INTERFACES)
     return len(path) == 4 and path[2] in _LISTS.get(str(path[0]), ())
 
 
@@ -623,6 +899,10 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
         )
     if name in _names(document.data, section):
         raise DocumentError(f"the name {name} is taken")
+    if section == INTERFACES and not any(
+        document.value((*path, side)) for side in ("boundaries", "regions")
+    ):  # its name was that of its boundary
+        document.set_value((*path, "boundaries"), old)
     document.rename(path, name)
     if section == PHYSICS:
         refer(document, index, "physics", old, name)
@@ -664,12 +944,22 @@ def _part(value: Any, key: str) -> Mapping[str, Any]:
     return part if isinstance(part, Mapping) else {}
 
 
+def _written_in(data: Any, key: str) -> bool:
+    return isinstance(data, Mapping) and data.get(key) is not None
+
+
+def _section(data: Any, section: KeyPath) -> Mapping[str, Any]:
+    for key in section:
+        data = _part(data, str(key))
+    return data if isinstance(data, Mapping) else {}
+
+
 def _names(data: Any, section: KeyPath) -> tuple[str, ...]:
-    return tuple(str(name) for name in _part(data, str(section[0])))
+    return tuple(str(name) for name in _section(data, section))
 
 
 def _entry(data: Any, section: KeyPath, name: str) -> Mapping[str, Any]:
-    return _part(_part(data, str(section[0])), name)
+    return _part(_section(data, section), name)
 
 
 def _space(data: Any) -> str:
@@ -680,6 +970,19 @@ def _listed(value: Any) -> Iterable[str]:
     if isinstance(value, str):
         return (value,)
     return tuple(map(str, value)) if isinstance(value, Sequence) else ()
+
+
+def _picks_several(rule: Mapping[str, Any]) -> bool:
+    """Whether a key takes several names of the geometry."""
+    lists = any(each.get("type") == "array" for each in rule.get("anyOf", ()))
+    return lists and bool(rule.get("x-omphys-picks"))
+
+
+def _sentence(schema: Mapping[str, Any], key: str) -> str:
+    """Return what the description of a map says of one of its keys."""
+    text = " ".join(str(schema.get("description", "")).split())
+    parts = re.split(r"(?<=[.;]) ", text)
+    return next((part.rstrip(";") for part in parts if f"``{key}" in part), "")
 
 
 def _line(schema: Mapping[str, Any]) -> str:

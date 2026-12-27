@@ -1166,7 +1166,8 @@ class MainWindow(QMainWindow):
         block : str
             Where it goes: ``library`` and ``materials`` (a material, of the library or with its
             own properties), ``physics``, ``boundary_conditions``, ``sources``, ``studies``,
-            ``steps``, a section of :data:`~omphys_gui.model.nodes.ENTRIES` or ``parameters``.
+            ``steps``, a section of :data:`~omphys_gui.model.nodes.ENTRIES` or of
+            :data:`~omphys_gui.model.nodes.BLOCKS`, or ``parameters``.
         offer : Offer, optional
             Its type, from :class:`~omphys_gui.model.nodes.Catalog`; none for a material or a
             parameter. A study starts with a step of the type.
@@ -1207,6 +1208,8 @@ class MainWindow(QMainWindow):
                 study = nodes.owner(document.data, nodes.STUDIES, selected)
                 return nodes.add_step(document, catalog, study, offer.name)
             physics = nodes.owner(document.data, nodes.PHYSICS, selected)
+            if block in nodes.BLOCKS:
+                return nodes.add_part(document, catalog, block, offer, physics)
             return nodes.add_item(document, catalog, physics, block, offer)
 
         name = offer.name if offer is not None else library or parameter
