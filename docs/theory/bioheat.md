@@ -339,7 +339,8 @@ time; skin's needs about five months at 37 °C and 12 minutes at 50 °C.
   elsewhere), written next to the temperature in discontinuous Lagrange
   elements of degree $2(p_V - 1)$, exact cell by cell for a conductivity
   constant in each cell. Not written when the potential lives on another mesh
-  (ADR 0025). Microwave heating, where the quasi-static approximation fails,
+  (ADR 0025), nor when a heated region has no constant `density`: the equation does not
+  need one, so the run goes on, with a note that names the region. Microwave heating, where the quasi-static approximation fails,
   needs an electromagnetic-waves module (out of scope, ADR 0032).
 
 **Conductivity that depends on temperature, $\sigma(T)$.** The tissue
