@@ -592,7 +592,7 @@ def test_a_stiffness_that_vanishes_during_the_step(
     _blocks(shared_dir / "fades.msh", 0.25)
     conditions = ["{type: fixed, boundaries: start}", _joint(k_t=k_t)]
     if held:
-        conditions.append("{type: prescribed_displacement, boundaries: end, displacement_y: 0 m}")
+        conditions.append("{type: fixed, boundaries: end}")
     text = MODEL.format(
         name="fades",
         space="2d",
