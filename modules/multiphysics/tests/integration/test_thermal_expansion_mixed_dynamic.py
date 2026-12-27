@@ -4,6 +4,8 @@ A free unit square in plane strain, heated evenly: ``T = T_ref + 1 - cos(2 t)``.
 ``u = 3/2 alpha (T - T_ref) (x, y) + C h(t) (-x^2 / 2, y^2)`` under body forces and tractions
 that also hold the pressure ``p = h(t) (x - 2 y)``, with ``C = 1/K``. The elements hold both, so
 only the error in time is seen: order 2, the pressure once the first steps have damped its start.
+The incompressible neo-Hookean swells by ``J = q^3``, ``q = 1 + alpha (T - T_ref)``: the
+in-plane stretch is ``L = q^(3/2)``.
 """
 
 from __future__ import annotations
@@ -103,6 +105,35 @@ def _model(name: str, nu: float, radius: float, count: int) -> str:
         "TOP": ("Pa", across),
         "BOTTOM": ("Pa", f"-({across})"),
     }
+    return _filled(name, values, nu, radius, count)
+
+
+def _rubber(name: str, nu: float, radius: float, count: int) -> str:
+    """The incompressible neo-Hookean, 5 times as stiff: dead loads must not make it unstable."""
+    q = f"(1 + {ALPHA!r}*(1 - cos(2[1/s]*t)))"
+    rate, second = f"({ALPHA!r}*2*sin(2[1/s]*t))", f"({ALPHA!r}*4*cos(2[1/s]*t))"
+    stretch = f"{q}^1.5"
+    faster = f"1.5*(0.5*{rate}^2/{q}^0.5 + {q}^0.5*{second})"
+    shear = 5 * YOUNG / 3
+    stress = f"{shear!r}*{q}^2*({q}^0.5 - (2*{q} + 1/{q}^2)/3/{q}^0.5)"
+    stress = f"{stress} - ({X} - 2*{Y})*{H}*{stretch}"
+    values = {
+        "HEAT": ("W/m^3", "2*sin(2[1/s]*t)"),
+        **{key: ("m", "0") for key in ("UX", "UY")},
+        **{key: ("m/s", "0") for key in ("VX", "VY")},
+        "FX": ("N/m^3", f"{X}*{faster} + {H}*{stretch}"),
+        "FY": ("N/m^3", f"{Y}*{faster} - 2*{H}*{stretch}"),
+        **{key: ("Pa", stress) for key in ("RIGHT", "TOP")},
+        **{key: ("Pa", f"-({stress})") for key in ("LEFT", "BOTTOM")},
+    }
+    text = _filled(name, values, nu, radius, count)
+    text = text.replace("linear_elastic", "incompressible_neo_hookean")
+    return text.replace(f"youngs_modulus: {YOUNG} Pa", f"youngs_modulus: {5 * YOUNG} Pa")
+
+
+def _filled(
+    name: str, values: dict[str, tuple[str, str]], nu: float, radius: float, count: int
+) -> str:
     text = MODEL
     for key, (unit, value) in values.items():
         text = text.replace(f"@{key}@", f'{{expression: "1[{unit}]*({value})"}}')
@@ -112,13 +143,18 @@ def _model(name: str, nu: float, radius: float, count: int) -> str:
     return text
 
 
-@pytest.mark.parametrize(("nu", "radius"), [(0.5, 0.8), (0.5, 0.5), (0.3, 0.8)])
+@pytest.mark.parametrize(
+    ("nu", "radius", "model"),
+    [(0.5, 0.8, _model), (0.5, 0.5, _model), (0.3, 0.8, _model), (0.5, 0.8, _rubber)],
+    ids=["incompressible", "damped", "compressible", "rubber"],
+)
 def test_order_in_time(
     write_model: Callable[[str, str], Path],
     shared_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     nu: float,
     radius: float,
+    model: Callable[[str, float, float, int], str],
 ) -> None:
     import numpy as np
     from mpi4py import MPI
@@ -135,6 +171,8 @@ def test_order_in_time(
         t, space = step[0], u.function_space
         h = math.cos(2 * t) + 0.5 * math.sin(5 * t)
         s = 1.5 * ALPHA * (1 - math.cos(2 * t))
+        if model is _rubber:
+            s = (1 + ALPHA * (1 - math.cos(2 * t))) ** 1.5 - 1
         gaps = []
         for index, size in ((0, 2), (1, 1)):
             part, dofs = space.sub(index).collapse()
@@ -152,20 +190,20 @@ def test_order_in_time(
     for count in (40, 80):
         errors.clear()
         step[0] = 0.0
-        name = f"swells_{nu}_{radius}_{count}"
-        report = run(write_model(name, _model(name, nu, radius, count)), shared_dir / name)
+        name = f"swells_{nu}_{radius}_{model.__name__}_{count}"
+        report = run(write_model(name, model(name, nu, radius, count)), shared_dir / name)
         assert report.ok, [str(p) for p in report.problems]
         assert len(errors) == count + 2  # two half steps to start Crank-Nicolson, twice
         found.append((max(e[0] for e in errors), max(e[1] for e in errors[count // 2 :])))
     rates = [math.log2(a / b) for a, b in zip(*found, strict=True)]
-    print(f"swelling, nu {nu}, rho {radius}: errors {found}, rates {rates}")
+    print(f"swelling, {model.__name__}, nu {nu}, rho {radius}: errors {found}, rates {rates}")
     assert rates[0] == pytest.approx(2, abs=0.15)
     assert rates[1] > 1.8
 
 
 def test_adaptive_steps(write_model: Callable[[str, str], Path], shared_dir: Path) -> None:
-    """The largest displacement at the end, of a corner: ``3/2 alpha (T - T_ref) sqrt(2)``."""
-    exact = 1.5 * ALPHA * (1 - math.cos(4)) * math.sqrt(2)
+    """The largest component of the displacement at the end: ``3/2 alpha (T - T_ref) 1 m``."""
+    exact = 1.5 * ALPHA * (1 - math.cos(4))
     text = _model("adaptive", 0.5, 0.8, 40).replace(
         "        scheme:",
         "        adaptive: {tolerance: 1e-3, absolute_tolerance: 1e-4 m}\n        scheme:",
