@@ -304,3 +304,35 @@ def test_decay_rates_of_a_perfused_tissue_that_moves(
     print(f"moving tissue: {found}, exact {exact}")
     assert found == pytest.approx(exact, rel=1e-5)
     assert all(m.imaginary == 0 for m in report.result.modes)
+
+
+def test_moving_tissue_with_terms_that_read_the_temperature(
+    write_model: Callable[[str, str], Path],
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+    shared_dir: Path,
+) -> None:
+    """A perfusion table and a SAR in T, both flat, give the constants' result with SUPG."""
+    moving = "      - {type: advection, velocity_x: 1e-4 m/s}\n"
+    absorbed = "      - {type: specific_absorption_rate, specific_absorption_rate: %s}\n"
+    text = _model(
+        "moving",
+        0.03,
+        conditions=("{type: temperature, boundaries: [skin, core], temperature: 34 degC}",),
+    )
+    table = (
+        "blood_perfusion_rate:\n        table:\n          temperature: [200 K, 400 K]\n"
+        "          value: [5e-4 1/s, 5e-4 1/s]"
+    )
+    found = {}
+    for name, rate in (
+        ("flat", "1 W/kg"),
+        ("read", '{expression: "1[W/kg] + 0[W/kg/K]*temperature"}'),
+    ):
+        sources = f"    sources:\n{moving}{absorbed % rate}studies:"
+        model = text.replace("name: moving", f"name: {name}").replace("studies:", sources)
+        if name == "read":
+            model = model.replace("blood_perfusion_rate: 5e-4 1/s", table)
+        report = run(write_model(name, model), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        found[name] = _probe(probe_rows(shared_dir / name / "main_tissue_probes.csv"), "across")
+    assert max(abs(a[1] - b[1]) for a, b in zip(found["flat"], found["read"], strict=True)) < 1e-8
