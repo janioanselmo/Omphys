@@ -684,8 +684,10 @@ def _pairs(
         weight[kept],
     )
     total = np.bincount(pairs.of, weights=pairs.weight, minlength=len(node))
-    owned = space.dofmap.index_map.size_local
-    lost = _targets_without(space, tags, node[(np.abs(total - 1.0) < 1e-6) & (node < owned)])
+    found = (np.abs(total - 1.0) < 1e-6) & (node < space.dofmap.index_map.size_local)
+    if domain.geometry.cmaps[0].degree > 1:
+        _require_same_nodes(where, space, tags, node[found & (count == 1)])
+    lost = _targets_without(space, tags, node[found])
     if lost:
         msg = (
             f"{where}: {lost} target nodes have no source point at their image; the mesh of the "
@@ -693,6 +695,31 @@ def _pairs(
         )
         raise SimulationError(msg)
     return pairs
+
+
+def _require_same_nodes(where: str, space: Any, tags: Any, paired: Any) -> None:
+    """Refuse curved cells whose two sides do not have the same nodes (collective).
+
+    ``dolfinx`` looks for the cell that holds a point with the convex hull of the nodes of each
+    cell, which is not the curved cell. A node of the mesh is always found; any other point may
+    be in the hull of a cell it is not in, whose weights are then wrong and still add up to one, or
+    in none, as the nodes of degree 3 or more along an edge that bulges out.
+
+    Raises
+    ------
+    SimulationError
+        If an owned target node is not in ``paired``, those that follow one source node.
+    """
+    alone = _targets_without(space, tags, paired)
+    if not alone:
+        return
+    msg = (
+        f"{where}: with curved cells (geometric_order: 2) each target node needs a source node at "
+        f"its image, and {alone} have none that could be found: the two sides need the same mesh"
+    )
+    if space.element.basix_element.degree > 2:
+        msg += ", and a side with an edge that bulges out of the geometry a field of degree 1 or 2"
+    raise SimulationError(msg)
 
 
 def _targets_without(space: Any, tags: Any, found: Any) -> int:

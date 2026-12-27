@@ -58,7 +58,6 @@ from omphys.infrastructure.gmsh.common import (
     mesh_plan,
     model_tags,
     outer_boundary_names,
-    refuse_periodic,
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.curved import refuse_folded, region_cells
@@ -320,8 +319,7 @@ def _check_elements(gmsh: Any, dimension: int, spec: MeshFile, model: Simulation
     Raises
     ------
     SimulationError
-        For other elements, orders above 2 or mixed, or second-order cells
-        with periodic constraints.
+        For other elements, or orders above 2 or mixed.
     """
     types = gmsh.model.mesh.getElementTypes(dimension)
     if not len(types):
@@ -348,8 +346,6 @@ def _check_elements(gmsh: Any, dimension: int, spec: MeshFile, model: Simulation
             "as it is: write it with second-order cells or leave geometric_order out"
         )
         raise SimulationError(msg, GEOMETRIC_ORDER)
-    if found > 1:
-        refuse_periodic(model, (*SOURCE, "mesh"))
     return found
 
 
