@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-cosim"
-version = "1.2.0"
+version = "1.3.0"
 description = "Omphys coupling module (preview): co-simulation with other programs through a coupling library."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -34,7 +34,7 @@ classifiers = [
 ]
 # The coupling library (preCICE, LGPL-3.0-or-later) and its Python bindings are installed by
 # the user, from conda-forge: see the README and ADR 0053.
-dependencies = ["omphys>=1.2,<2"]
+dependencies = ["omphys>=1.3,<2"]
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]

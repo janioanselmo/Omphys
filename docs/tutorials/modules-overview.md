@@ -178,7 +178,7 @@ Theory: [Coupled physics and Joule heating](../theory/multiphysics.md).
 
 ## Reaction mechanisms (`omphys-chemistry`)
 
-A preview, on PyPI from the first release after 1.2.0. The command `python -m omphys_chemistry` reads a mechanism file with
+A preview, on PyPI from 1.3.0. The command `python -m omphys_chemistry` reads a mechanism file with
 [Cantera](https://cantera.org), once and outside any run, and writes the reactions among the
 species you name into a reaction file. The coupling `reactions` reads that file, binds each species
 to a `species_transport` physics, adds the production of each one and the heat of reaction, and
@@ -198,7 +198,7 @@ Example: `examples/multiphysics/exothermic_slab`. How-to:
 
 ## Battery cells (`omphys-battery`)
 
-A preview, on PyPI from the first release after 1.2.0. A lithium-ion cell heats a region of a `heat_transfer` model and follows its mean
+A preview, on PyPI from 1.3.0. A lithium-ion cell heats a region of a `heat_transfer` model and follows its mean
 temperature, step by step: the electrochemistry (single particle models or Doyle-Fuller-Newman, with
 published parameter sets) is solved by [PyBaMM](https://pybamm.org), an optional extra, and the
 conduction and the cooling by Omphys, in the real geometry. The run gives the voltage, the state of
@@ -212,7 +212,7 @@ Example: `examples/multiphysics/battery_discharge`. How-to:
 
 ## Co-simulation (`omphys-cosim`)
 
-A preview, on PyPI from the first release after 1.2.0. A transient step is solved together with another
+A preview, on PyPI from 1.3.0. A transient step is solved together with another
 program, a second Omphys or any solver with an adapter for [preCICE](https://precice.org): the two
 exchange values and flows (temperature and heat flow, displacement and force) on a shared boundary.
 preCICE is optional and comes from conda-forge; `omphys validate` works without it.
