@@ -1,0 +1,82 @@
+{% extends "site/base.html" %}
+{% block page %}features{% endblock %}
+{% block title %}{{ t("Features: Omphys", "Recursos: Omphys") }}{% endblock %}
+{% block description %}{{ t("Physics, couplings, studies, geometry and checks in Omphys, and what is still a preview.", "Físicas, acoplamentos, estudos, geometria e conferências do Omphys, e o que ainda é prévia.") }}{% endblock %}
+{% block main %}
+<section class="head">
+  <div class="head-text">
+    <h1>{{ t("Features", "Recursos") }}</h1>
+    <p class="lead">{{ t("A core that knows no physics, and one package for each physics. Install the ones you need.", "Um núcleo que não conhece física, e um pacote para cada física. Instale os que precisar.") }}</p>
+  </div>
+  <div class="head-mesh" aria-hidden="true"><img src="{{ pathto('_static/site/media/street-mesh.webp', 1) }}" width="1760" height="660" alt=""><svg viewBox="0 0 1200 450"><circle cx="160" cy="225" r="50"/></svg></div>
+</section>
+
+<section class="detail" aria-labelledby="physics">
+  <h2 id="physics">{{ t("Physics", "Físicas") }}</h2>
+  <div class="rows">
+    <article><h3><a href="{{ pathto('theory/heat-transfer') }}">{{ t("Heat transfer", "Transferência de calor") }}</a></h3>
+      <p>{{ t("Conduction with constant, tabulated or direction-dependent conductivity, convection, radiation to the surroundings and between surfaces, heat carried by a flow, contact resistance between parts.", "Condução com condutividade constante, tabelada ou dependente da direção, convecção, radiação para o ambiente e entre superfícies, calor levado por um escoamento, resistência de contato entre peças.") }}</p><code>omphys-heat</code></article>
+    <article><h3><a href="{{ pathto('theory/electric-currents') }}">{{ t("Electric currents and electrostatics", "Correntes elétricas e eletrostática") }}</a></h3>
+      <p>{{ t("Potential, current and contact resistance in conductors; charge, capacitance matrix and force in dielectrics; both together in time (electroquasistatics).", "Potencial, corrente e resistência de contato em condutores; carga, matriz de capacitância e força em dielétricos; os dois juntos no tempo (eletroquase-estática).") }}</p><code>omphys-electric</code></article>
+    <article><h3><a href="{{ pathto('theory/solid-mechanics') }}">{{ t("Solid mechanics", "Mecânica dos sólidos") }}</a></h3>
+      <p>{{ t("Linear elasticity, rubber-like materials at large strain, natural frequencies and mode shapes, dynamics with damping.", "Elasticidade linear, materiais do tipo borracha com grandes deformações, frequências naturais e formas dos modos, dinâmica com amortecimento.") }}</p><code>omphys-solid</code></article>
+    <article><h3><a href="{{ pathto('theory/species-transport') }}">{{ t("Species transport", "Transporte de espécies") }}</a></h3>
+      <p>{{ t("Several diluted substances that diffuse, are carried and react, with first-order, power-law and Michaelis–Menten rates; exchange with trapped or sorbed forms.", "Várias substâncias diluídas que difundem, são levadas e reagem, com taxas de primeira ordem, de potência e de Michaelis–Menten; troca com formas presas ou sorvidas.") }}</p><code>omphys-species</code></article>
+    <article><h3><a href="{{ pathto('theory/bioheat') }}">{{ t("Living tissue", "Tecido vivo") }}</a></h3>
+      <p>{{ t("Pennes' equation for the heat carried by blood, Arrhenius thermal damage with the damaged volume, conductivity that rises with electroporation.", "Equação de Pennes para o calor levado pelo sangue, dano térmico de Arrhenius com o volume danificado, condutividade que aumenta com a eletroporação.") }}</p><code>omphys-bio</code></article>
+    <article><h3><a href="{{ pathto('theory/pde') }}">{{ t("Your own equation", "A sua equação") }}</a></h3>
+      <p>{{ t("A scalar equation in coefficient or general form, typed with units in the model file.", "Uma equação escalar na forma de coeficientes ou geral, escrita com unidades no arquivo do modelo.") }}</p><code>omphys-pde</code></article>
+    <article><h3><a href="{{ pathto('theory/multiphysics') }}">{{ t("Couplings", "Acoplamentos") }}</a></h3>
+      <p>{{ t("Joule heating and thermal expansion as ready-made couplings, and any value of one physics in an expression of another. Solved in turn or all at once.", "Aquecimento Joule e dilatação térmica como acoplamentos prontos, e qualquer valor de uma física numa expressão de outra. Resolvidos em sequência ou todos de uma vez.") }}</p><code>omphys-multiphysics</code></article>
+  </div>
+</section>
+
+<section class="error" aria-labelledby="error-title">
+  <h2 id="error-title">{{ t("A wrong unit stops<br>before the solver starts", "Uma unidade errada para<br>antes de resolver") }}</h2>
+  <pre tabindex="0"><code><span class="prompt">$</span> omphys validate model.yaml
+ERR model.yaml: 1 problem(s)
+  model.yaml:40: physics.heat.boundary_conditions[1].heat_transfer_coefficient:
+  convection: heat_transfer_coefficient must have the dimension of
+  'W/(m**2*K)', got 50 W/m^2</code></pre>
+  <p class="intro">{{ t("Every value carries its unit, also inside expressions. The message gives the line of the file and the field. It works on Windows without the solver installed.", "Todo valor leva a sua unidade, também dentro de expressões. A mensagem dá a linha do arquivo e o campo. Funciona no Windows sem o resolvedor instalado.") }}</p>
+</section>
+
+<section class="detail" aria-labelledby="work">
+  <h2 id="work">{{ t("From geometry to report", "Da geometria ao relatório") }}</h2>
+  <div class="rows">
+    <article><h3>{{ t("Geometry and mesh", "Geometria e malha") }}</h3>
+      <p>{{ t("Shapes joined and cut in the model file, STEP, IGES, BREP and STL files, FreeCAD documents, meshes from other programs, segmented images. 1D, 2D, axisymmetric and 3D; local, curved and adaptive refinement; periodic sides.", "Formas unidas e cortadas no arquivo do modelo, arquivos STEP, IGES, BREP e STL, documentos do FreeCAD, malhas de outros programas, imagens segmentadas. 1D, 2D, axissimétrico e 3D; refinamento local, curvo e adaptativo; lados periódicos.") }}</p></article>
+    <article><h3>{{ t("Studies", "Estudos") }}</h3>
+      <p>{{ t("Stationary, transient with fixed or adaptive steps, eigenvalues, <a href='" ~ pathto('how-to/run-a-parameter-sweep') ~ "'>parameter sweeps</a> and <a href='" ~ pathto('how-to/run-a-sensitivity-study') ~ "'>sensitivity studies</a> that rank uncertain inputs.", "Estacionário, transiente com passo fixo ou adaptativo, autovalores, <a href='" ~ pathto('how-to/run-a-parameter-sweep') ~ "'>varreduras de parâmetros</a> e <a href='" ~ pathto('how-to/run-a-sensitivity-study') ~ "'>estudos de sensibilidade</a> que ordenam as entradas incertas.") }}</p></article>
+    <article><h3>{{ t("A record of every run", "Um registro de cada rodada") }}</h3>
+      <p>{{ t("Each run writes a manifest with the hash of the inputs, the versions, the mesh, the parameters in SI units and a summary of the fields. A report can be written from it without solving again.", "Cada rodada escreve um manifesto com o hash das entradas, as versões, a malha, os parâmetros em unidades SI e um resumo dos campos. Dele sai um relatório sem resolver de novo.") }}</p></article>
+    <article><h3>{{ t("Verify it yourself", "Verifique você mesmo") }}</h3>
+      <p>{{ t("<code>omphys verify</code> solves your equation for a solution you choose, on finer and finer meshes, and checks that the error falls at the expected rate.", "<code>omphys verify</code> resolve a sua equação para uma solução que você escolhe, em malhas cada vez mais finas, e confere se o erro cai na taxa esperada.") }} <a href="{{ pathto('how-to/verify-your-own-equation') }}">{{ t("How to", "Como fazer") }}</a></p></article>
+    <article><h3>{{ t("Command line and Python", "Linha de comando e Python") }}</h3>
+      <p>{{ t("The same model runs from a terminal, a script or a cluster with MPI. Fields open in ParaView.", "O mesmo modelo roda de um terminal, de um script ou de um cluster com MPI. Os campos abrem no ParaView.") }} <a href="{{ pathto('reference/cli') }}">{{ t("Commands", "Comandos") }}</a></p></article>
+  </div>
+</section>
+
+<section class="gui" aria-labelledby="gui-title">
+  <h2 id="gui-title">{{ t("A desktop interface, in preview", "Uma interface gráfica, em prévia") }}</h2>
+  <p class="intro">{{ t("Build the same model file with forms, pick faces in 3D, run it and look at the results.", "Monte o mesmo arquivo de modelo com formulários, escolha faces em 3D, rode e veja os resultados.") }} <a href="{{ pathto('how-to/use-the-gui') }}">{{ t("Guide", "Guia") }}</a></p>
+  <img src="{{ pathto('_images/gui-results.png', 1) }}" width="1280" height="800" loading="lazy" alt="{{ t('Window of the interface: the tree of the model on the left and the temperature of a plate in 3D.', 'Janela da interface: a árvore do modelo à esquerda e a temperatura de uma placa em 3D.') }}">
+</section>
+
+<section class="detail" id="previews" aria-labelledby="previews-title">
+  <h2 id="previews-title">{{ t("Still a preview", "Ainda em prévia") }}</h2>
+  <p class="intro">{{ t("What these do is verified, but their options and defaults may change between minor versions.", "O que fazem está verificado, mas as opções e os valores padrão podem mudar entre versões menores.") }}</p>
+  <div class="rows">
+    <article><h3><a href="{{ pathto('theory/laminar-flow') }}">{{ t("Laminar flow", "Escoamento laminar") }}</a></h3><p>{{ t("Incompressible flow, steady or in time, alone or coupled with the temperature.", "Escoamento incompressível, estacionário ou no tempo, sozinho ou acoplado à temperatura.") }}</p><code>omphys-flow</code></article>
+    <article><h3><a href="{{ pathto('how-to/heat-a-model-with-a-battery-cell') }}">{{ t("Battery cells", "Células de bateria") }}</a></h3><p>{{ t("Lithium-ion cells solved by PyBaMM that heat a thermal model.", "Células de íon-lítio resolvidas pelo PyBaMM que aquecem um modelo térmico.") }}</p><code>omphys-battery</code></article>
+    <article><h3><a href="{{ pathto('how-to/use-a-reaction-mechanism') }}">{{ t("Reaction mechanisms", "Mecanismos de reação") }}</a></h3><p>{{ t("Reactions read from a Cantera mechanism, as sources of heat and species.", "Reações lidas de um mecanismo do Cantera, como fontes de calor e de espécies.") }}</p><code>omphys-chemistry</code></article>
+    <article><h3><a href="{{ pathto('how-to/co-simulate-with-precice') }}">{{ t("Co-simulation", "Co-simulação") }}</a></h3><p>{{ t("A model solved together with another program, through preCICE.", "Um modelo resolvido junto com outro programa, pelo preCICE.") }}</p><code>omphys-cosim</code></article>
+    <article><h3><a href="{{ pathto('how-to/use-omphys-in-freecad') }}">{{ t("FreeCAD add-on", "Extensão do FreeCAD") }}</a></h3><p>{{ t("Omphys as a solver of the FEM workbench. In development.", "O Omphys como resolvedor da bancada FEM. Em desenvolvimento.") }}</p></article>
+  </div>
+</section>
+
+<section class="built end" aria-labelledby="built-title">
+  <h2 id="built-title">{{ t("Built on open projects", "Construído sobre projetos abertos") }}</h2>
+  <p class="intro">{{ t("<a href='https://fenicsproject.org/'>FEniCSx</a> and <a href='https://petsc.org/'>PETSc</a> assemble and solve the equations, and <a href='https://gmsh.info/'>Gmsh</a> makes the meshes. Omphys turns the model file into weak forms, checks it, and keeps the record.", "O <a href='https://fenicsproject.org/'>FEniCSx</a> e o <a href='https://petsc.org/'>PETSc</a> montam e resolvem as equações, e o <a href='https://gmsh.info/'>Gmsh</a> faz as malhas. O Omphys transforma o arquivo do modelo em formas fracas, confere e guarda o registro.") }}</p>
+</section>
+{% endblock %}

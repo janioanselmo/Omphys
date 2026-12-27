@@ -2,3 +2,37 @@
 .sidebar-logo {
   width: 6rem;
 }
+
+/* The tabs of the official site above the documentation (docs/_templates/page.html). */
+@font-face {
+  font-family: "Red Hat Text";
+  src: url("fonts/red-hat-text.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+.site-tabs {
+  display: flex;
+  gap: 0 1.6rem;
+  overflow-x: auto;
+  padding: 0 1.5rem;
+  background: #041f1d;
+  font: 400 0.95rem/1.4 "Red Hat Text", "Segoe UI", sans-serif;
+}
+.site-tabs a {
+  flex: none;
+  padding: 0.75rem 0 0.6rem;
+  border-bottom: 3px solid transparent;
+  color: #e6efea;
+  text-decoration: none;
+}
+.site-tabs a:hover {
+  border-color: #5d8580;
+}
+.site-tabs a[aria-current] {
+  border-color: #ffb547;
+}
+@media print {
+  .site-tabs {
+    display: none;
+  }
+}
