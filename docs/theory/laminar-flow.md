@@ -373,7 +373,8 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 | 10⁵ | benchmark | 34.73 (0.855) | 68.59 (0.066) | 4.519 | |
 | | Omphys | 34.95 (0.855) | 68.90 (0.065) | 4.527 | 95, relaxation 0.2 |
 
-  The paper estimates its own error at 0.1, 0.2 and 0.3 %. FINE
+  The paper estimates its own error at 0.1, 0.2 and 0.3 %. With 80 cells per side
+  the largest differences fall from 0.17 to 0.09 % (10⁴) and from 0.63 to 0.18 % (10⁵);
 - Couette flow with $\mu \propto e^{-(T - T_0)}$ between walls at two temperatures, against
   $u = U (e^{b s} - 1) / (e^{b} - 1)$, $b = 2$: the $L^2$ error falls 14 times when the cells are
   halved (P3), and the force on the wall is right to 2·10⁻⁶;

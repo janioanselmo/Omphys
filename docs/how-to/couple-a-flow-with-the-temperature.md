@@ -55,18 +55,18 @@ that expressions and tables are read where they make sense.
 
 ## If the loop does not converge
 
-The stronger the buoyancy, the more the loop needs help. In a square cavity of air heated from
-the side (Rayleigh number Ra; 20 to 40 cells per side):
+The stronger the buoyancy, the more the loop needs help. In the cavity of the example (Rayleigh
+number Ra, 40 cells per side):
 
 | Ra | `coupling:` | Sweeps |
 | --- | --- | --- |
 | 10³ | the defaults | 10 |
 | 10⁴ | the defaults | not in 30 |
 | 10⁴ | `{acceleration: aitken}` | 16 |
-| 10⁴ | `{acceleration: anderson}` | 21 |
-| 10⁴ | `{relaxation: 0.5}` | 26 |
+| 10⁴ | `{relaxation: 0.5}` | 25 |
+| 10⁴ | `{acceleration: anderson}` | not in 30 |
+| 10⁵ | `{relaxation: 0.2, max_iterations: 200}` | 95 |
 | 10⁵ | `{acceleration: anderson, max_iterations: 60}` | not in 60 |
-| 10⁵ | `{relaxation: 0.2, max_iterations: 200}` | about 110 |
 
 So try `acceleration: aitken` first, then a small `relaxation` with more iterations. If that
 fails too, refine the mesh next to the walls, and check that a steady flow exists: above some

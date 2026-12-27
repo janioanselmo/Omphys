@@ -355,7 +355,7 @@ equation conserves the volume. Alternatives left out:
   and iterating between them is a splitting scheme, with a splitting error or a slow loop;
 - *a monolithic group now*: the block system of ADR 0018 has one row per physics, so its scaling,
   its convergence test and its field splits would all change. It is the natural next step for
-  strong buoyancy, where the loop needs many sweeps (about 110 at a Rayleigh number of 10⁵);
+  strong buoyancy, where the loop needs many sweeps (95 at a Rayleigh number of 10⁵);
 - *a `boussinesq` source with reference density, expansion and gravity*: shorter to write, but it
   can come later as another way to write the same force.
 
