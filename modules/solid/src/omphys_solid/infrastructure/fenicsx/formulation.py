@@ -234,7 +234,8 @@ region :math:`a` into the second :math:`b`, the left-hand side gains
     [\mathbf{u}]_t = [\mathbf{u}] - ([\mathbf{u}] \cdot \mathbf{n}) \mathbf{n},
 
 symmetric and linear, in tension as in compression. The stresses are projected onto one
-continuous space per group, so they jump at the interface too.
+continuous space per group, so they jump at the interface too. An eigenstrain is added once
+per group, into its residual, and once to the whole field, for the stresses.
 
 Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise (DG0) fields
 of the regions' materials (``FenicsxContext.material_field``), so each region of the
@@ -910,9 +911,13 @@ class SolidFenicsxFormulation:
 
         ``k_n ([u] . n)([v] . n) + k_t [u]_t . [v]_t`` over the interface, with ``[u]`` the
         displacement of the first region less that of the second. ``None`` without one.
+
+        ``context`` is that of the whole field, where an eigenstrain added to it is what the
+        stresses subtract; the groups' residuals take it through their own contexts.
         """
         import ufl
 
+        self._publish_eigenstrain(context)
         form: Any = None
         for condition in setup.boundary_conditions:
             if str(condition.type) != ELASTIC_INTERFACE:

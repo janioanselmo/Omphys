@@ -1229,16 +1229,30 @@ class SimulationModel:
         """Say why the solver does not take a vector field that jumps on an interface (ADR 0020).
 
         Empty for a scalar field, or one without a contact condition. The solver takes such a
-        field alone, in a stationary step, with the direct solver. The validation and the
-        solver both use it.
+        field in a stationary step, with the direct solver. It may read other physics, solved
+        before it in the step or in an earlier one, through a coupling that declares that it takes
+        such a field (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`); no
+        other physics reads it yet. The validation and the solver both use it.
         """
         if not setup.solves_vector or not setup.breaking_conditions:
             return ()
         label = setup.label
-        coupled = any(label in c.physics for c in self.couplings) or any(
-            need.physics == label or label in self.solvers_of(need.field)
-            for need in self.field_needs()
-        )
+        needs = self.field_needs()
+        refusing = [
+            str(c.label)
+            for c in self.couplings
+            if label in c.physics and not c.interface.supports_contact
+        ]
+        reads = [
+            f"{need.field} through {need.via}"
+            for need in needs
+            if need.physics == label and need.path[:1] != ("couplings",)
+        ]
+        readers = [
+            f"{need.physics} through {need.via}"
+            for need in needs
+            if need.physics != label and label in self.solvers_of(need.field)
+        ]
         exchanged = self.co_simulation is not None and label in self.co_simulation.physics
         reasons = (
             (not isinstance(step, Stationary), "is solved in stationary steps only"),
@@ -1247,7 +1261,19 @@ class SimulationModel:
                 f"is not solved with linear_solver: {step.solver.linear_solver.value} yet; "
                 "use direct",
             ),
-            (coupled, "is not coupled to other physics yet, nor read by them"),
+            (
+                bool(refusing),
+                f"is not taken by these couplings yet: {', '.join(refusing)}",
+            ),
+            (
+                bool(reads),
+                "reads other physics only through couplings yet, not "
+                f"{'; '.join(dict.fromkeys(reads))}",
+            ),
+            (
+                bool(readers),
+                f"is not read by other physics yet ({'; '.join(dict.fromkeys(readers))})",
+            ),
             (exchanged, "is not co-simulated yet"),
             (bool(self.state_variables_of(label)), "does not take state variables yet"),
         )

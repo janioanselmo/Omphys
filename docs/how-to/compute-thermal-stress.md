@@ -68,6 +68,10 @@ solid needs none).
   [solid mechanics theory page](../theory/solid-mechanics.md#thermal-expansion-of-a-hyperelastic-solid).
 - Several materials: `options: {stress_field: discontinuous}` writes the
   `von_mises_stress` cell by cell, keeping its jump at the interfaces.
+- Parts bonded by a thin layer (an adhesive): put an `elastic_interface` in the solid and, if
+  the layer also resists the heat, a `thermal_contact` in the heat physics on the same
+  interface ([reference](../reference/model-file.md#elastic-interface)). Each side expands with its
+  own temperature. Stationary steps for the solid; the heat may come from an earlier transient step.
 - Plane strain (`solid_mechanics` on a `2d` model) holds ε_zz = 0, so a
   uniform heating already makes σ_zz = −EαΔT; use plane stress for a thin
   plate.

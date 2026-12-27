@@ -229,6 +229,29 @@ def supports_of_one(
     return require_supports(context, motions, [piece], energy)
 
 
+def supports_of_groups(
+    context: FenicsxContext,
+    motions: RigidMotions | None,
+    pieces: Sequence[Piece],
+    a: Sequence[Sequence[Any | None]],
+) -> str | None:
+    """Apply :func:`require_supports` to a field broken on interfaces, one piece per group.
+
+    ``a`` are the blocks of its bilinear form, with the springs across the interfaces.
+    """
+    if motions is None:
+        return None
+    import ufl
+
+    from omphys.infrastructure.fenicsx.blocks import add_forms, block_action
+
+    def energy(u: Sequence[Any], v: Sequence[Any]) -> Any:
+        rows = zip(block_action(a, u), v, strict=True)
+        return add_forms(*(ufl.action(row, w) for row, w in rows))
+
+    return require_supports(context, motions, pieces, energy)
+
+
 def require_supports(
     context: FenicsxContext, motions: RigidMotions, pieces: Sequence[Piece], energy: Energy
 ) -> str | None:

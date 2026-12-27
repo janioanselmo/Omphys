@@ -1041,11 +1041,13 @@ class _Converter:
         if specs is None and interface is not None:  # unknown type: say that, not more
             return self.attempt((*where, "type"), build, doc, interface)
         good = True
+        read = []  # kept until the build, which then finds the expressions already parsed
         for name, value in (doc.model_extra or {}).items():
             checked = self.attempt(
                 (*where, name), _parameter, name, value, by_name, context, scope, self.external
             )
             good = good and checked is not None
+            read.append(checked)
             if checked is not None and name in by_name:
                 self.warn((*where, name), checked, scope)
         if not good:
