@@ -20,6 +20,14 @@ also in the VTX file at its own degree), VTK as a discontinuous field of the
 geometry's degree (each cell its own nodal values, as point data, which FreeCAD
 reads).
 
+A field in H(curl) or H(div) (Nédélec or Raviart-Thomas elements: an electric field) has a
+continuous tangential or normal component only, and its degrees of freedom are moments, not
+values. None of the three formats takes such an element, and nodal values shared between
+cells would smear its jump. It is copied into discontinuous Lagrange of its own degree
+(:func:`broken_copy`) and written as any other discontinuous field. On straight cells the copy
+is exact; on curved ones the field is not a polynomial, the copy interpolates it, and
+:attr:`FieldOutput.note` says so.
+
 dolfinx is imported lazily.
 """
 
@@ -42,6 +50,13 @@ VTX_SKIPPED = (
     "interpolated to the mesh nodes (no lossless .bp file)"
 )
 """Note given when a field needs a VTX file and ADIOS2 is not available."""
+
+
+CURVED_COPY = (
+    "{name}: on curved cells the files hold it interpolated in each cell (probes and integrals "
+    "read the field itself)"
+)
+"""Note given when an H(curl) or H(div) field is written on curved cells."""
 
 
 def writes_lossless(
@@ -71,6 +86,55 @@ def writes_lossless(
     if family not in LAGRANGE_FAMILIES:
         return False
     return degree > geometry_degree or (discontinuous and degree >= 1)
+
+
+def is_piola_mapped(space: Any) -> bool:
+    """Whether the fields of a space are vectors mapped with the cell: H(curl) or H(div).
+
+    Their degrees of freedom are not values at points, and only one component is continuous
+    between cells.
+    """
+    from ufl.pullback import ContravariantPiola, CovariantPiola
+
+    return isinstance(space.ufl_element().pullback, ContravariantPiola | CovariantPiola)
+
+
+def broken_copy(space: Any, name: str) -> Any | None:
+    """Return a function to hold the point values of the fields of ``space``, or ``None``.
+
+    For an H(curl) or H(div) space, a discontinuous Lagrange vector of the same degree, into
+    which the fields are interpolated: exactly on straight cells. ``None`` for any other
+    space, whose fields need no copy.
+    """
+    from dolfinx import fem
+
+    if not is_piola_mapped(space):
+        return None
+    element = space.ufl_element()
+    shape = (space.mesh.geometry.dim,)
+    target = fem.functionspace(space.mesh, ("DG", element.embedded_superdegree, shape))
+    return fem.Function(target, name=name)
+
+
+def value_range(function: Any) -> tuple[float, float]:
+    """Smallest and largest value of a field at its nodes, over its components. Collective.
+
+    For an H(curl) or H(div) field, at the nodes of its :func:`broken_copy`. A process may own
+    no degree of freedom (a mesh of a few cells): the identities keep the reduction collective.
+    """
+    from mpi4py import MPI
+
+    copy = broken_copy(function.function_space, function.name)
+    if copy is not None:
+        copy.interpolate(function)
+        function = copy
+    space = function.function_space
+    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs  # values are unrolled
+    local = function.x.array[:owned]
+    comm = space.mesh.comm
+    low = comm.allreduce(float(local.min(initial=float("inf"))), op=MPI.MIN)
+    high = comm.allreduce(float(local.max(initial=float("-inf"))), op=MPI.MAX)
+    return low, high
 
 
 def vtk_files(directory: Path, stem: str, instants: int, processes: int = 1) -> tuple[Path, ...]:
@@ -188,6 +252,9 @@ class FieldOutput:
         import dolfinx
 
         mesh = space.mesh
+        self._copy = broken_copy(space, name)
+        if self._copy is not None:
+            space = self._copy.function_space
         element = space.ufl_element()
         geometry_degree = mesh.geometry.cmaps[0].degree
         lossless = OutputFormat.XDMF in formats and writes_lossless(
@@ -197,10 +264,12 @@ class FieldOutput:
             element.discontinuous,
         )
         self.note: str | None = None
-        """Why the VTX file was skipped, or ``None``."""
+        """Why the VTX file was skipped or the files are not exact, or ``None``."""
+        if self._copy is not None and geometry_degree > 1 and formats:
+            self.note = CURVED_COPY.format(name=name)
         if lossless and not dolfinx.has_adios2:
             lossless = False
-            self.note = VTX_SKIPPED
+            self.note = VTX_SKIPPED if self.note is None else f"{self.note}; {VTX_SKIPPED}"
         self._directory = directory
         self._stem = stem
         self._formats = formats
@@ -266,6 +335,9 @@ class FieldOutput:
 
     def write(self, field: Any, at: float = 0.0) -> None:
         """Write ``field`` (a function of the space given) at time ``at`` in s."""
+        if self._copy is not None and self._formats:
+            self._copy.interpolate(field)
+            field = self._copy
         if self._vtx is not None:
             self._vtx_field.x.array[:] = field.x.array
             self._vtx.write(at)
