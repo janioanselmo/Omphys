@@ -1,8 +1,8 @@
 """Edit what an interface of a co-simulation reads and writes (ADR 0053): no toolkit.
 
-The schema tells what an entry of ``read`` holds, except for the keys that depend on the type of
-co-simulation, and nothing of an entry of ``write``. Those are in :data:`TYPES`, by type; a type
-that is not there has its ``write`` as a YAML text, checked like the rest of the model.
+The keys that depend on the type of co-simulation are those its module declares, which the schema
+gives in :data:`READ_FLAGS` and :data:`FLUX_FORMS`. A type that declares no form of a flow has its
+``write`` as a YAML text, checked like the rest of the model.
 
 Every function changes only the entry it is about, in the document, so the comments and the
 order of the rest stay. An entry is told by its place, which another name does not change.
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any
 
 from ruamel.yaml.comments import CommentedMap
@@ -36,32 +36,14 @@ NEW = "data"
 """The name of a new entry, until it has the one of the other program."""
 
 
-@dataclass(frozen=True, slots=True)
-class DataKeys:
-    """The keys that a type of co-simulation gives to the data it exchanges.
+READ_FLAGS = "x-omphys-read-flags"
+"""Keyword of the schema of ``read``: the flags of an entry, each with its help."""
 
-    Parameters
-    ----------
-    read : dict, optional
-        Flags of an entry of ``read``, each with its help.
-    forms : tuple of str, optional
-        The forms of a flow that is written, of which one is ``true``.
-    """
+FLUX_FORMS = "x-omphys-flux-forms"
+"""Keyword of the schema of ``write``: the ways to give a flow, each with its help."""
 
-    read: Mapping[str, str]
-    forms: tuple[str, ...]
-
-
-TYPES: Mapping[str, DataKeys] = {
-    "precice": DataKeys(
-        read={
-            "nodal": "The data are per node (a force in N, from a conservative mapping): the "
-            "condition gets them as a density, which is what the unit is of."
-        },
-        forms=("density", "nodal"),
-    )
-}
-"""The types whose data have fields of their own; a test compares them with the modules."""
+BOUNDARY_FLOWS = "x-omphys-boundary-flows"
+"""Keyword of the schema of a physics: the flows it declares."""
 
 
 def is_data(path: KeyPath) -> bool:
@@ -110,7 +92,9 @@ def remove_entry(document: ModelDocument, block: KeyPath, name: str) -> None:
     document.cut(block if list(document.value(block, ())) == [name] else (*block, name))
 
 
-def set_field(document: ModelDocument, path: KeyPath, value: Any) -> None:
+def set_field(
+    document: ModelDocument, path: KeyPath, value: Any, forms: Sequence[str] = ()
+) -> None:
     """Write one of :data:`DATA`, :data:`SENDS` and :data:`GIVEN` of an entry.
 
     Parameters
@@ -120,7 +104,9 @@ def set_field(document: ModelDocument, path: KeyPath, value: Any) -> None:
     path : KeyPath
         The ``read`` or the ``write``, the field and the place of the entry.
     value : Any
-        A name, one of :data:`SOURCES` or one of the forms of the type.
+        A name, one of :data:`SOURCES` or one of the forms.
+    forms : sequence of str, optional
+        The ways to give a flow that the type declares.
 
     Raises
     ------
@@ -135,28 +121,23 @@ def set_field(document: ModelDocument, path: KeyPath, value: Any) -> None:
     if key == DATA:
         document.rename(entry, str(value))
     elif key == SENDS:
-        _send(document, entry, str(value))
+        _send(document, entry, str(value), forms)
     else:
-        _give(document, entry, str(value))
+        _give(document, entry, str(value), forms)
 
 
-def _send(document: ModelDocument, entry: KeyPath, source: str) -> None:
+def _send(document: ModelDocument, entry: KeyPath, source: str, forms: Sequence[str]) -> None:
     """Send a solved field or a boundary flow, which are not each other's names."""
     [other] = (each for each in SOURCES if each != source)
     _take_the_place(document, entry, source, (other,), None)
     if source == FIELD:  # the forms are of a flow
-        for form in _forms(document):
+        for form in forms:
             document.remove((*entry, form))
 
 
-def _give(document: ModelDocument, entry: KeyPath, form: str) -> None:
-    others = tuple(each for each in _forms(document) if each != form)
+def _give(document: ModelDocument, entry: KeyPath, form: str, forms: Sequence[str]) -> None:
+    others = tuple(each for each in forms if each != form)
     _take_the_place(document, entry, form, others, True)
-
-
-def _forms(document: ModelDocument) -> tuple[str, ...]:
-    keys = TYPES.get(str(document.value((INTERFACES[0], "type"))))
-    return keys.forms if keys is not None else ()
 
 
 def _take_the_place(
