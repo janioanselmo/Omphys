@@ -1026,6 +1026,58 @@ class SimulationModel:
             or self.is_whole_domain(self.physics_setup(solver))
         )
 
+    def broken_reads_refusal(self, label: Identifier | str) -> str | None:
+        """Say why a physics whose field jumps does not read others when solved on its own.
+
+        ``None`` if it reads none, or has no condition that breaks its field (ADR 0020).
+        Only for a physics solved apart from those it reads: their fields come from an
+        earlier step, or from a flow solved first in the same step (:meth:`solve_order`).
+        On the coupled path (:meth:`solved_coupled`) it reads them. The validation and the
+        solver both use it.
+        """
+        setup = self.physics_setup(label)
+        if not setup.breaking_conditions:
+            return None
+        read: dict[str, FieldNeed] = {}
+        together = True
+        for need in self.field_needs():
+            solvers = [s for s in self.solvers_of(need.field) if s != setup.label]
+            if need.physics != setup.label or len(solvers) != 1:
+                continue
+            read.setdefault(str(need.field), need)
+            together = together and not self.physics_setup(solvers[0]).several_fields
+        if not read:
+            return None
+        listed = ", ".join(f"{name} through {need.via}" for name, need in read.items())
+        advice = (
+            "solve them in the same step"
+            if together
+            else "leave the condition out, or mesh the layer it stands for"
+        )
+        return (
+            f"physics {setup.label}: a physics with a condition that breaks its field on an "
+            f"interface ({_listing(setup.breaking_conditions)}) cannot read the fields of other "
+            f"physics solved before it yet ({listed}); {advice} (ADR 0018, ADR 0020)"
+        )
+
+    def broken_group_refusal(
+        self,
+        label: Identifier | str,
+        groups: Iterable[Sequence[Identifier | str]],
+        strategy: CouplingStrategy,
+    ) -> str | None:
+        """Say why a physics whose field jumps is not solved in its coupled group (ADR 0020).
+
+        ``None`` with the segregated strategy, for a physics alone in its group and for one
+        without a condition that breaks its field. The validation and the solver both use it.
+        """
+        together = any(len(g) > 1 and str(label) in map(str, g) for g in groups)
+        if strategy is not CouplingStrategy.MONOLITHIC or not together:
+            return None
+        return self.physics_setup(label).broken_refusal(
+            "in a monolithic group", "use coupling_strategy: segregated (ADR 0018, ADR 0020)"
+        )
+
     def several_fields_refusals(self, setup: PhysicsSetup, step: Step) -> tuple[str, ...]:
         """Say why the solver does not take a physics with several fields in a step (ADR 0033).
 
@@ -1092,8 +1144,7 @@ class SimulationModel:
         field alone, in a stationary step, with the direct solver. The validation and the
         solver both use it.
         """
-        vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
-        if not vector or not any(kind.breaks_field for kind in _condition_kinds(setup)):
+        if not setup.solves_vector or not setup.breaking_conditions:
             return ()
         label = setup.label
         coupled = any(label in c.physics for c in self.couplings) or any(
@@ -1147,6 +1198,27 @@ class SimulationModel:
             return []
         reported = {path for _, path in self._check_reads()}
         return [(message, path) for message, path in refused if path not in reported]
+
+    def _broken_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
+        """Refuse scalar fields that jump on an interface where the step does not solve them.
+
+        A vector one has rules of its own (:meth:`broken_vector_refusals`).
+        """
+        refusals: list[str | None] = []
+        for cluster in self.solve_order(step, plan):
+            labels = [label for group in cluster for label in group]
+            alone = not self.solved_coupled(labels)
+            for label in labels:
+                setup = self.physics_setup(label)
+                if setup.solves_vector:
+                    continue
+                if isinstance(step, EigenStep):
+                    refusals.append(setup.broken_refusal("in an eigenvalue step"))
+                elif alone:
+                    refusals.append(self.broken_reads_refusal(label))
+                else:
+                    refusals.append(self.broken_group_refusal(label, cluster, plan.strategy))
+        return [refusal for refusal in refusals if refusal]
 
     def _coupled_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
         """Refuse several fields and mixed formulations on the coupled path.
@@ -1972,6 +2044,10 @@ class SimulationModel:
         plan = self.solve_plan(study, step)
         coupled = plan.coupled
         receivers = [label for label in in_step if self.couplings_into(label)]
+        problems.extend(
+            (f"{where}: {message}", (*path, "physics"))
+            for message in self._broken_refusals(step, plan)
+        )
         if isinstance(step, EigenStep):
             readers = [
                 need.physics
