@@ -1494,7 +1494,11 @@ class FenicsxSolverBackend:
                             context,
                             forms,
                             spatial,
-                            storage if mass is None else ufl.action(mass, uh),
+                            None
+                            if quasi_static
+                            else storage
+                            if mass is None
+                            else ufl.action(mass, uh),
                             setup,
                             uh if terms is None else unknown,
                             step.span.start.si_value,
@@ -2611,7 +2615,6 @@ def _estimated(
     """Return the ``solved`` of ``integrate`` that estimates the error of the mesh (ADR 0071)."""
 
     def both(at: float, form: Any, flows: float, dt: float | None) -> None:
-        assert dt is not None  # only a quasi-static physics has no step, and it is refused
         estimate.add(at, form, dt)
         if then is not None:
             then(at, form, flows, dt)
