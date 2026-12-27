@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A direct factorisation that runs out of the memory MUMPS estimated is repeated with twice as much, at most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. It happened to a slow flow of low viscosity in a wide domain. If it is not enough, the error says what happened (#581).
 - `formulation: mixed` takes `dynamics: dynamic`, for `linear_elastic` and `incompressible_neo_hookean`, up to `poissons_ratio: 0.5`, alone and in a segregated group with `thermal_expansion`: second order in time for the displacement and the pressure. `omphys validate` refuses `spectral_radius: 1` where the constraint changes in time, and stiffness-proportional damping. It warns, and so does the manifest, that with a support that moves or a coupling the pressure of the first steps, and with it the normal stresses and the reaction forces, may be wrong (ADR 0037, #579).
 - The Windows installer of the interface also puts a shortcut on the desktop; the uninstaller removes it (#576).
 - `mesh.adaptive` in a transient step (ADR 0071) takes `bioheat`, `species_transport`, `pde` (first order in time or quasi-static), `electric_currents`, `electrostatics` and the quasi-static linear solids, alone or together, also through `joule_heating` and `thermal_expansion`, one way and both ways. Each physics has its own error and has to reach the target. `formulation: electroquasistatic` and `perfusion_damage` are refused there (#577).
