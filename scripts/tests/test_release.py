@@ -64,7 +64,7 @@ def test_the_unpublished_modules_require_the_new_core(
     copy: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """They may use what the core gained since the last release: that one must not satisfy them."""
-    # Every module is published now: take one out, as a new one will be.
+    # Take a published one out, as if it were new; those in development are there already.
     published = tuple(f for f in release.PACKAGES if f != "modules/battery")
     monkeypatch.setattr(release, "PACKAGES", published)
     path = copy / "modules/battery/pyproject.toml"
@@ -74,7 +74,7 @@ def test_the_unpublished_modules_require_the_new_core(
     # The FreeCAD add-on, also unpublished, follows the version of the packages.
     modules = [p.folder for p in release.unpublished() if p.folder.startswith("modules/")]
     versions = {folder: release.load(folder).version for folder in modules}
-    assert list(versions) == ["modules/battery"]
+    assert "modules/battery" in versions
     release.bump("1.9.0")
     for package in map(release.load, modules):
         assert package.version == versions[package.folder]

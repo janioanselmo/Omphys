@@ -460,7 +460,9 @@ def _apply_exchange(
         if path[-2] in (exchange_edit.DATA, exchange_edit.SENDS, exchange_edit.GIVEN):
             if value is REMOVE:
                 raise DocumentError("the data need the name they have in the other program")
-            exchange_edit.set_field(document, path, value)
+            declared, _ = index.raw_at(document.data, path[:-2])
+            forms = tuple(declared.get(exchange_edit.FLUX_FORMS, ()))
+            exchange_edit.set_field(document, path, value, forms)
             return True
         if value is False and len(path) == 6:  # a flag is written when it is on
             document.remove(path)
@@ -880,8 +882,6 @@ _DATA_HELP: Mapping[str, str] = {
     exchange_edit.DATA: "The name the data have in the other program.",
     exchange_edit.SENDS: "field: the values of the field that the physics solves. flux: a flow "
     "through the boundaries, positive outwards.",
-    exchange_edit.GIVEN: "density: per unit of area, for a consistent mapping. nodal: what leaves "
-    "through each node, for a conservative one.",
     exchange_edit.FIELD: "The field that the physics of the interface solves.",
     exchange_edit.FLUX: "A flow that the physics reports for its boundaries, such as heat_flow, "
     "or reaction_force for the force of a solid.",
@@ -896,21 +896,22 @@ def _data(index: SchemaIndex, spec: FieldSpec, interface: Any, model: Any) -> Fi
     """Return the ``read`` or the ``write`` of an interface as a group of its entries."""
     if spec.key not in (exchange_edit.READ, exchange_edit.WRITE):
         return spec
-    kind = str(model["co_simulation"].get("type"))
-    keys = exchange_edit.TYPES.get(kind)
+    declared, _ = index.raw_at(model, spec.path)
+    flags = declared.get(exchange_edit.READ_FLAGS, {})
+    forms = declared.get(exchange_edit.FLUX_FORMS, {})
     written = interface.get(spec.key) if isinstance(interface, Mapping) else None
     readable = written is None or isinstance(written, Mapping)
-    if not readable or (spec.key == exchange_edit.WRITE and keys is None):
+    if not readable or (spec.key == exchange_edit.WRITE and not forms):
         return spec
-    solved = _solved(index, model, interface)
+    solved, flows = _solved(index, model, interface), _flows(index, model, interface)
     path, only = spec.path, solved[0] if len(solved) == 1 else ""
     groups = []
     for place, (name, entry) in enumerate((written or {}).items()):
         if spec.key == exchange_edit.READ:
-            fields = _read_fields(index, spec, str(name), entry, interface, keys)
+            fields = _read_fields(index, spec, str(name), entry, interface, flags)
         else:
-            forms = keys.forms if keys is not None else ()
-            fields = _write_fields(index, (*path, str(name)), place, entry, solved, forms)
+            offered = {exchange_edit.FIELD: solved, exchange_edit.FLUX: flows}
+            fields = _write_fields(index, (*path, str(name)), place, entry, offered, forms)
         title = FieldSpec(
             exchange_edit.DATA,
             (*path, exchange_edit.DATA, place),
@@ -953,7 +954,7 @@ def _read_fields(
     name: str,
     entry: Any,
     interface: Any,
-    keys: exchange_edit.DataKeys | None,
+    flags: Mapping[str, str],
 ) -> tuple[FieldSpec, ...]:
     path = (*block.path, name)
     unit = FieldSpec(
@@ -974,11 +975,11 @@ def _read_fields(
     for spec in _fields(index, schema, entry, path, frozenset(), frozenset()):
         if spec.key == "vector" and spec.key not in entry and exchange_edit.on_regions(interface):
             continue
-        if keys is not None and spec.key in keys.read:
+        if spec.key in flags:
             continue
         spec = replace(spec, description=_DATA_HELP.get(spec.key, spec.description))
         fields.append(replace(unit, path=spec.path) if spec.key == "unit" else spec)
-    for key, text in (keys.read if keys is not None else {}).items():
+    for key, text in flags.items():
         title = key.capitalize()
         fields.append(FieldSpec(key, (*path, key), FieldKind.BOOLEAN, title, text, default=False))
     return tuple(fields)
@@ -999,8 +1000,8 @@ def _write_fields(
     path: KeyPath,
     place: int,
     entry: Any,
-    solved: tuple[str, ...],
-    forms: tuple[str, ...],
+    names: Mapping[str, tuple[str, ...]],
+    forms: Mapping[str, str],
 ) -> tuple[FieldSpec, ...]:
     """Return the fields of an entry of ``write``, or its YAML where it is something else."""
     keys: Mapping[str, Any] = {} if entry is None else entry
@@ -1015,6 +1016,7 @@ def _write_fields(
     if source == exchange_edit.FLUX and len(given) != 1:
         lacking = exchange_edit.GIVEN
     block = path[:-1]
+    told = " ".join(f"{form}: {text}." for form, text in forms.items() if text)
 
     def choice(key: str, title: str, choices: tuple[str, ...], shown: Any) -> FieldSpec:
         """Return a field that says how the entry is written, not a key of it."""
@@ -1026,7 +1028,7 @@ def _write_fields(
             (*block, key, place),
             FieldKind.CHOICE,
             title,
-            _DATA_HELP[key],
+            _DATA_HELP.get(key, told),
             required=True,
             choices=choices,
             shown=shown,
@@ -1035,7 +1037,7 @@ def _write_fields(
 
     fields = [choice(exchange_edit.SENDS, "Sends", exchange_edit.SOURCES, source)]
     if source is not None:
-        offered = solved if source == exchange_edit.FIELD else ()
+        offered = names[source]
         fields.append(
             FieldSpec(
                 source,
@@ -1050,7 +1052,7 @@ def _write_fields(
         )
     if source == exchange_edit.FLUX:
         shown = given[0] if len(given) == 1 else None
-        fields.append(choice(exchange_edit.GIVEN, "Given as", forms, shown))
+        fields.append(choice(exchange_edit.GIVEN, "Given as", tuple(forms), shown))
     known = {*exchange_edit.SOURCES, *(forms if source == exchange_edit.FLUX else ())}
     rest = {key: value for key, value in keys.items() if key not in known}
     fields.extend(_fields(index, {}, rest, path, frozenset(), frozenset()))
@@ -1064,6 +1066,15 @@ def _solved(index: SchemaIndex, model: Any, interface: Any) -> tuple[str, ...]:
         return ()
     schema = index.at(model, ("physics", str(physics), "initial"))
     return tuple(map(str, schema.get("properties", ())))
+
+
+def _flows(index: SchemaIndex, model: Any, interface: Any) -> tuple[str, ...]:
+    """Return the boundary flows that the physics of an interface declares, if it does."""
+    physics = interface.get("physics") if isinstance(interface, Mapping) else None
+    if physics not in known_names(model, "physics"):
+        return ()
+    schema = index.at(model, ("physics", str(physics)))
+    return tuple(map(str, schema.get(exchange_edit.BOUNDARY_FLOWS, ())))
 
 
 def _written_form(index: SchemaIndex, schema: Schema, value: Any) -> Schema:

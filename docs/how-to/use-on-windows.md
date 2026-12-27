@@ -80,7 +80,7 @@ modules), without a network connection. It is a
 3. Keep *Just Me*: it needs no administrator rights. The default folder is
    `%LOCALAPPDATA%\Programs\omphys-gui-<version>`. Another one must be empty; spaces
    and accents are fine.
-4. **Open it** from the Start menu: *Omphys*, *Omphys \<version\>*, with the icon of Omphys (an O
+4. **Open it** from the desktop or the Start menu: *Omphys*, *Omphys \<version\>*, with the icon of Omphys (an O
    crossed by a wave). To keep it in the taskbar, right-click the shortcut and choose *Pin to taskbar*.
 5. **Install the engine**, which solves the models, with `Install-Omphys.ps1` ([above](#install-one-step)),
    in the same version. The interface finds it through `%APPDATA%\Omphys\engine.json`; *Check engine*, in

@@ -107,6 +107,11 @@ uses all of them):
 - `options`: choices among named alternatives that a model makes once under the
   physics' `options` block (`PhysicsOption`, ADR 0034; the solid's
   `material_model`); the formulation reads them with `setup.option(name)`;
+- `boundary_flows`: the names of the consistent flows (`BoundaryReaction`) that the
+  formulation reports, such as `heat_flow`, without the component of a vector. The
+  [interface](use-the-gui.md) offers them where a co-simulation sends a flux (ADR 0053). It is
+  optional and nothing is checked against it; without it the name is free text. A physics
+  configured by the model has the same field in `ConfigurablePhysics`;
 - `parameters`: values that belong to the physics as a whole, written once under
   the physics' `parameters` block (a tuple of `ParameterSpec`, ADR 0027 section
   2; e.g. the blood properties of a bioheat physics). The core checks names,
@@ -179,12 +184,16 @@ KEYS = CoSimulationKeys(
     block=(SettingSpec(Identifier("mode"), "how it runs", choices=("fast", "exact")),),
     interface=(ParameterSpec(Identifier("current"), "A", description="positive on discharge"),),
     place=ExchangePlace.REGIONS,
+    read_flags=(FlagSpec(Identifier("mean"), "the value is a mean over the window"),),
 )
 MY_TYPE = CoSimulationType("my_type", read_settings, keys=KEYS, description="What it does.")
 ```
 
 The core does not check the values: the reader does, best from the same declaration (`choices`,
 `SettingSpec.takes`), and a test should compare both (`modules/battery/tests` has one).
+`read_flags` are the keys that an entry of `read` takes beside `name`, `unit` and `vector`;
+`flux_forms`, the ways to give a boundary flow in `write`, of which one is `true`
+(`modules/cosim` has both).
 
 An interface of the block names `boundaries`, for fields on a surface, or `regions`, for a
 program without space that exchanges one number per quantity (ADR 0065). What the

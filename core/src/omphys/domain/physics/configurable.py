@@ -140,11 +140,18 @@ class ConfigurablePhysics:
         Builds the interface and the specification from an equation block.
     description : str, optional
         One line.
+    boundary_flows : tuple of Identifier, optional
+        As in :class:`~omphys.domain.physics.PhysicsInterface`, for every model.
     """
 
     name: Identifier
     configure: Configure
     description: str = ""
+    boundary_flows: tuple[Identifier, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Store the flows as a tuple."""
+        object.__setattr__(self, "boundary_flows", tuple(self.boundary_flows))
 
     def configured(self, equation: EquationBlock, space: Space) -> ConfiguredPhysics:
         """Call ``configure`` and check that the interface has the physics' name.

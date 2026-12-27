@@ -307,6 +307,7 @@ def _superposition_of_a_changing_layer(setup: PhysicsSetup, step: Step) -> Itera
 
 ELECTROSTATICS = PhysicsInterface(
     name=Identifier("electrostatics"),
+    boundary_flows=(Identifier("charge"),),
     adaptive_mesh=True,
     adaptive_transient=True,
     description=(
