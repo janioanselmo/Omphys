@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import (
     CONSTANTS,
@@ -57,6 +58,9 @@ from omphys.domain.shared import (
     did_you_mean,
 )
 from omphys.domain.study import Step
+
+if TYPE_CHECKING:  # the model imports this package
+    from omphys.domain.model import SimulationModel
 
 ValuePath = tuple[str | int, ...]
 
@@ -137,6 +141,16 @@ The model calls each one with every step that solves the setup (all steps
 when a step names no physics); the model locates the findings at the setup's
 fields and names the study and step in the message. Example: a time term a
 transient step cannot integrate yet.
+"""
+
+ModelRule = Callable[["SimulationModel", "PhysicsSetup", Step], Iterable[Finding]]
+"""A rule of a physics that looks at the whole model, for a step that solves it (ADR 0026).
+
+The model calls each one with itself, the setup and every step that solves the setup, once
+nothing else is wrong in the model, so a rule may follow its references. The path of a finding
+is that of the model file, **from its root**: the value at fault may be a material's. The same
+finding in several steps is reported once, at the first. Example: a value that reads a field
+solved in the same step.
 """
 
 
@@ -259,6 +273,9 @@ class PhysicsInterface:
     step_rules : tuple of StepRule, optional
         Rules that look at each study step solving the physics (e.g. a term
         that transient steps cannot integrate yet); checked by the model.
+    model_rules : tuple of ModelRule, optional
+        Rules that need the whole model besides the step (e.g. which physics solves a field
+        that a value reads, and when); checked by the model.
     static_rules : tuple of SetupRule, optional
         Rules of a physics that some step solves without its inertia or storage, where
         nothing but its own conditions holds the field: no periodic constraint on it and
@@ -317,6 +334,7 @@ class PhysicsInterface:
     rules: tuple[SetupRule, ...] = ()
     options: tuple[PhysicsOption, ...] = ()
     step_rules: tuple[StepRule, ...] = ()
+    model_rules: tuple[ModelRule, ...] = ()
     static_rules: tuple[SetupRule, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
@@ -335,6 +353,7 @@ class PhysicsInterface:
         object.__setattr__(self, "discretization_sections", tuple(self.discretization_sections))
         object.__setattr__(self, "rules", tuple(self.rules))
         object.__setattr__(self, "step_rules", tuple(self.step_rules))
+        object.__setattr__(self, "model_rules", tuple(self.model_rules))
         object.__setattr__(self, "static_rules", tuple(self.static_rules))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"

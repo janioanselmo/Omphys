@@ -666,6 +666,15 @@ physics:
   displacement at `k = 1e6 E/h` (MUMPS). **Left:** transient steps, the iterative solver
   (near-null space over the groups), couplings (thermal expansion), the monolithic group.
 
+- **PR 8, the refusals in the validation (2026-12-27).** `omphys validate` now says what only the
+  run refused of a field that jumps, with the rule the solver asks. A coupling declares in its
+  interface what its terms declare (`CouplingInterface.supports_contact`, a test compares the two):
+  `False` is refused by the validation, and `None`, the default, is left to the run, so that a
+  coupling of another package keeps working. State variables of the physics
+  (`SimulationModel.broken_states_refusal`), `surface_to_surface` radiation (ADR 0022) and the
+  thermal damage of `bioheat` in a transient step (ADR 0038) are refused too. Only where a step
+  solves the physics: one that no step solves stays valid.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut

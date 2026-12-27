@@ -96,6 +96,10 @@ uses all of them):
   `discretization`, each with a `read` function (`DiscretizationSection`);
 - `rules`: checks over the whole setup that return errors, warnings or notes
   located at a field (`SetupRule`, `Finding`);
+- `step_rules` and `model_rules`: the same with each study step that solves the
+  physics (`StepRule`), and with the whole model besides (`ModelRule`, whose paths
+  start at the root of the file). Raise the findings of a rule in the formulation
+  too, so that a script that calls the solver gets the same refusal;
 - `with_essential=True` on a non-essential condition type that may share a
   boundary with a fixed value;
 - `unsolved="..."` on a condition type that `omphys validate` checks before

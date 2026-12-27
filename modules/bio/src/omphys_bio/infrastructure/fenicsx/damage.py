@@ -59,6 +59,7 @@ from omphys.domain.materials import ConstantModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.infrastructure.fenicsx import FenicsxContext, StateQuantity
 from omphys.infrastructure.fenicsx.context import WeightedMeasure
+from omphys_bio.domain.bioheat import damage_across_contacts
 from omphys_bio.domain.damage import ArrheniusDamage
 
 NAME = "thermal_damage"
@@ -249,8 +250,11 @@ def arrhenius_damage(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Ar
     Raises
     ------
     SimulationError
-        As :func:`damage_parameters`.
+        As :func:`damage_parameters`, or if the temperature jumps on an interface in a
+        transient step (the validation says it too).
     """
+    for finding in damage_across_contacts(context.model, setup, context.step):
+        raise SimulationError(finding.message, finding.path)
     import numpy as np
     from dolfinx import default_scalar_type, fem
 

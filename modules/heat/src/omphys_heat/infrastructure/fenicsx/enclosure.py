@@ -72,6 +72,7 @@ from omphys_heat.domain.surface_to_surface import (
     check_closure,
     check_patch_count,
     enclosures,
+    radiation_across_contacts,
 )
 
 STEFAN_BOLTZMANN = 5.670374419e-8
@@ -102,9 +103,16 @@ def radiation_enclosures(
     their update and Jacobian forms use) and returned for any later ``u`` too: after
     a transient step the backend asks for the boundary quantities with the state
     function, a copy of the unknown, and they must use the irradiation of that solve.
+
+    Raises
+    ------
+    SimulationError
+        If the temperature jumps on an interface (the validation says it too).
     """
     if not any(bc.type == CONDITION for bc in setup.boundary_conditions):
         return []
+    for finding in radiation_across_contacts(context.model, setup, context.step):
+        raise SimulationError(finding.message, finding.path)
     stored = context.store.get(STORE_KEY)
     if stored is not None:
         return list(stored[1])

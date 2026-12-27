@@ -413,3 +413,6 @@ the closed form gives 7.06 V. The run now refuses it and asks for the other phys
 earlier step, where the result is exact. The matrix leaves the charges out, so only the
 permittivity counts for it. The rule (`provisional_reads`) is in the module's domain and reads
 only the model; the validation does not call it, since no rule of a physics is given the model.
+
+**2026-12-27.** `omphys validate` now calls it, through the rules that are given the model
+(`PhysicsInterface.model_rules`, ADR 0026), and refuses at the value that reads the field.
