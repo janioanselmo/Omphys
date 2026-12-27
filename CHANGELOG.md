@@ -24,6 +24,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The flows of a physics are offered by name where a co-simulation sends a `flux` in the GUI. A module declares them with `boundary_flows` in `PhysicsInterface` or `ConfigurablePhysics`, and a type of co-simulation declares what its data take with `read_flags` and `flux_forms` in `CoSimulationKeys`. All are optional, `omphys schema --modules` lists them, and what `omphys validate` accepts does not change (ADR 0053, #578).
 - `work_J` (`work` in a `pde`) counts the reactions of prescribed values that move and, in hyperelastic solids, the follower pressure, alone and in a coupled group. With `spectral_radius: 1` the energy balance closes in those cases too (#560).
 - A linear solve of a flow with periodic sides checks its residual as the other flows do, field by field and relative to the terms of the equations (#561).
 - A `.msh` file of the format 4.2, which Gmsh 5 writes by default and the Gmsh 4 of Omphys does not read, is refused by `omphys validate`, the run and `omphys cad` with the way to save it again (#559).
