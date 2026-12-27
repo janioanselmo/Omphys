@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Transient steps of a `pde` with `mass` (second time derivative), by generalized-alpha: with `damping`, `absorption`, convection and nonlinear terms, an initial rate (`<field>_rate`), fixed or adaptive steps, alone or in a coupled group. The manifest lists its energies in the unit of the equation (`energy_unit`) (ADR 0026, ADR 0028, #544).
+- `omphys validate` warns of false negative buckling factors of `saint_venant_kirchhoff` from a Poisson's ratio of 0.40 (ADR 0051, #544).
+- `thermal_expansion` takes a `linear_elastic` solid with `formulation: mixed`, up to `poissons_ratio: 0.5`, in 3D, axisymmetric and plane strain; such a solid is also solved in segregated groups with other physics. An incompressible body enclosed on all sides is refused with the difference of volumes (ADR 0037, #540).
+- `mesh.adaptive` takes several physics in a stationary step, in a chain or coupled both ways, with the couplings `joule_heating` and `thermal_expansion`. Each physics is measured against its own solution and has to reach the target; `manifest.json` lists them in each round. A note says when a physics has richer elements than those of a field it reads, since the estimate leaves out the error it inherits (ADR 0062, #542).
+- `mesh.adaptive` takes a Poisson's ratio tabulated in a temperature (#542).
 - `omphys validate` warns of a `buckling` step of `neo_hookean` in the displacement form with `poissons_ratio` of 0.33 or more, which may give false negative load factors at finite strains, and points to the mixed form (ADR 0051, #539).
 - Periodic conditions on curved cells (`mesh.geometric_order: 2`), also from mesh files of second-order cells, when the two sides have the same nodes. An array of cylinders with P2: relative error 2.7e-7 instead of 4.4e-4 with straight cells. Sides meshed apart, and fields of degree 3 where an edge bulges out, are refused with a message (ADR 0052, #536).
 - A flow and the physics it carries can be solved by `coupling_strategy: monolithic`: one Newton's method for the velocity, the pressure and the other fields, in stationary and transient steps (`backward_euler`, `bdf2`), with the direct solver. A side-heated cavity takes 8 iterations at a Rayleigh number of 1e5, where the segregated loop takes 95 sweeps, and is solved at 1e6 (ADR 0033, #534).
@@ -88,6 +93,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` no longer refuses `mass` in a transient step of a `pde`. It refuses a region without it, `storage` next to it, `dynamics: quasi_static`, co-simulation and, in a coupled group, terms solved by Newton's method (#544).
+- In the run manifest, the `term` of `damping` next to `mass` is `c` (it was `none`) (#544).
 - `mesh.adaptive` follows curved sides: the nodes it adds on a curved boundary, or on a curved face between two regions, are moved onto the geometry (primitives, `shapes`, CAD files and FreeCAD documents). Before, the mesh kept the polygon of the first round, so the error stopped falling and the estimate did not see it; results on curved geometries change. The manifest has `engine.adaptive.curved_sides` (`nodes_moved`, `nodes_left`, `largest_gap_m`). STL surfaces and mesh files keep their facets (ADR 0062, #538).
 - `omphys validate` refuses what only the run refused: `convection` of a `pde` in an `eigenfrequency` or `buckling` step (unless `conservative_convection` equals it), a state variable or immobile concentration read in the same step by a physics on other regions, and a `pde` equation that reads an immobile concentration in the same stationary step (#539).
 - `omphys validate` refuses only `normalization: stiffness` in a `buckling` step of `incompressible_neo_hookean`, no longer the step (#533).
@@ -123,6 +130,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The model file reference said adaptive steps with inertia were for linear physics only and not available in coupled groups (#544).
+- `mesh.adaptive` with a uniform scalar field stops at the first mesh; it used to refine until a limit, comparing round-off with round-off (#542).
+- A fluid in separate parts, with a solid between them, gets one pressure level for each part whose boundaries all prescribe the velocity: zero mean over the part, or the value of `pressure_point`. Before, the levels came from the round-off of the solver. Velocities that balance over all the parts but not in each one are now refused (#543).
+- With more than one process, the null space of a pressure known up to a constant was given to the solver as a zero vector (#543).
 - `mesh.adaptive` raised an `AttributeError` at the first refinement of a model that names no boundary and no interface (#538).
 - A periodic source that reached beyond its target was accepted, and the rest of it was insulated without a word; it is now refused, except for a physics on part of the regions (#532).
 - Corners that several periodic maps bring back to themselves (a hexagon with alternate sources) were left untied without a word (#532).
