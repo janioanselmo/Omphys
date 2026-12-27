@@ -405,6 +405,7 @@ def _region_flags(context: FenicsxContext, space: Any, regions: Iterable[Identif
     found = [context.cell_tags.find(context.region_tag(region)) for region in regions]
     cells = np.concatenate(found).astype(np.int32)
     dimension = context.mesh.topology.dim
+    context.mesh.topology.create_connectivity(dimension, dimension)  # not there on a refined mesh
     return _node_flags(space, fem.locate_dofs_topological(space, dimension, cells))
 
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import gc
 import math
+import re
 import sys
 import weakref
 from collections.abc import Callable, Mapping
@@ -535,6 +536,101 @@ studies:
             read.times.pop(0), read.values.pop(0)
             built_in.times.pop(0), built_in.values.pop(0)
         assert _difference(read, built_in) < ROUND_OFF
+
+
+FLOATING = """\
+schema_version: 1
+name: floating
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [10 mm, 10 mm]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+mesh: {{max_size: 2 mm}}
+materials:
+  m: {{regions: plate, properties: {{relative_permittivity: 3}}}}
+physics:
+  es:
+    type: electrostatics
+    boundary_conditions:
+      - {condition}
+      - type: floating_potential
+        boundaries: right
+        charge: {{expression: "2e-10[C]*cos(3*t/1[s])"}}
+      - {{type: {other}, boundaries: bottom}}
+studies:
+  main:
+    steps:
+      - {{type: transient, span: {{end: 2 s, step: 0.25 s}}}}
+"""
+
+
+def _noted(run: Run) -> dict[float, float]:
+    """Potential (V) of the floating conductor in the run's notes, by instant (s)."""
+    pattern = r"floating conductor \(right\) at (\S+) V, .* at t = (\S+) s$"
+    found = [re.search(pattern, note) for note in run.info["notes"]]
+    return {float(m[2]): float(m[1]) for m in found if m}
+
+
+@pytest.mark.parametrize("kind", ["electric_potential", "surface_charge_density"])
+def test_a_floating_conductor(
+    kind: str,
+    shared_dir: Path,
+    publish: Callable[[Loopback], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Electrostatics: the potential of the conductor follows what is read from outside.
+
+    Its charge is the given ``Q(t)`` at every instant, the charges add up to zero (Gauss) and,
+    opposite an electrode, ``V_f = U(t) + Q(t) d / (eps A)``; the run's notes say the same.
+    """
+    pytest.importorskip("omphys_electric")
+
+    def charge(t: float) -> float:
+        return 2e-10 * math.cos(3 * t)
+
+    def potential(t: float, y: Any) -> Any:
+        return 5 + 3 * t + 0 * y
+
+    def density(t: float, y: Any) -> Any:
+        return 1e-8 * (1 + math.sin(3 * t)) * (1 + y / 0.01)
+
+    if kind == "electric_potential":
+        given, other, history = "5[V] + 3[V/s]*t", "zero_charge", ("V", potential)
+    else:
+        given = "1e-8[C/m^2]*(1 + sin(3*t/1[s]))*(1 + y/10[mm])"
+        other, history = "ground", ("C/m^2", density)
+    condition = f'{{type: {kind}, boundaries: left, {kind}: {{expression: "{given}"}}}}'
+    model, mesh = _model(shared_dir, FLOATING.format(condition=condition, other=other))
+    model = replace(model, output=replace(model.output, boundary_series=True))
+    built_in = _solve(model, mesh, shared_dir / "a", monkeypatch)
+    reads = {kind: history}
+    shared = _co_simulated(model, reads, "es")
+    for name, repeats in (("b", 0), ("c", 2)):
+        publish(Loopback(_named(reads), 0.25, 2.0, repeats, implicit=repeats > 0, label="es"))
+        read = _solve(shared, mesh, shared_dir / name, monkeypatch)
+        assert len(read.times) == 9
+        assert _difference(read, built_in) < 10 * ROUND_OFF
+        total = dict.fromkeys(read.times, 0.0)
+        for series in read.result.boundary_series:
+            if series.name != "charge":
+                continue
+            for t, value in zip(series.outputs, series.values, strict=True):
+                total[t] += value
+                if series.boundary == "right":
+                    assert value == pytest.approx(charge(t), abs=1e-19)
+        assert max(map(abs, total.values())) < 1e-19  # of charges of 2e-10 C/m
+        noted, expected = _noted(read), _noted(built_in)
+        print(f"{kind}, {repeats} repeats: {noted}, built in {expected}")
+        assert sorted(noted) == [0.0, 2.0]
+        assert noted == pytest.approx(expected, rel=1e-10)
+        if kind == "electric_potential":
+            for t, value in noted.items():
+                exact = 5 + 3 * t + charge(t) / (3 * 8.8541878188e-12)
+                assert value == pytest.approx(exact, rel=1e-10)
 
 
 BLOCK = """\
