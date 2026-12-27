@@ -26,12 +26,14 @@ What it does now:
 - **checks the model as you edit** (as `omphys validate`, 0.3 s after the last edit, in the
   background): each error, warning and note appears in the **Problems** panel with its place
   and line (double-click it to go there), on its node of the tree and on every node above it
-  (✖ error, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
+  (✖ error, ○ missing, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
   in its tooltip and accessible description); a problem of the node itself shows on top of
   the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed.
+  What is not there yet is *missing*, not an error, and says what to do (*Add at least one
+  physics*, *Fill in "Boundaries"*); its tooltip has the words of `omphys validate`.
   What only building the geometry finds (a CAD solid that is not in the file, a selector that
   takes no face) appears there too, once the 3D view was updated;
-- **runs the model in the engine** (*Run → Run model*, F5): the model must have no error;
+- **runs the model in the engine** (*Run → Run model*, F5): the model must have no error and lack nothing;
   a changed model is saved first; `omphys run` (or `omphys sweep`, for a model with a
   `sweep:` block) `--progress jsonl` starts as a separate process, natively, in the `Omphys`
   WSL distribution or in Docker; the status bar shows the phase (meshing, step, time,
@@ -671,7 +673,7 @@ tables and texts: inside them, use the arrows. In the YAML tab it leaves the edi
 spaces. A tab bar takes the arrows.
 
 Every field has a name for screen readers, and what is wrong with it as its description. Problems
-carry an icon and the word `error`, `warning` or `note`; curves differ by their marks and bars by
+carry an icon and the word `error`, `missing`, `warning` or `note`; curves differ by their marks and bars by
 their fill: never by colour alone. The colours follow the light or dark theme, and the letters, those
 of the plots too, the size set in the system.
 

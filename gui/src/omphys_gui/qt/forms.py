@@ -657,7 +657,7 @@ class FormWidget(QWidget):
             severity = worst(group)
             title = spec.title + (" *" if spec.required else "")
             label.setText(f"{SEVERITY_MARKS[severity]} {title}" if severity else title)
-            messages = "\n".join(f"{item.severity}: {item.message}" for item in group)
+            messages = "\n".join(item.help for item in group)
             label.setToolTip("\n".join(text for text in (messages, _help(spec)) if text))
             self.editors[path].explain(messages or spec.description)
             self.editors[path].show_findings(group)

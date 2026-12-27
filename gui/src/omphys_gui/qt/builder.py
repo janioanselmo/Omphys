@@ -227,7 +227,7 @@ class BuilderPanel(QWidget):
         severity = worst(here)
         item.setText(0, f"{SEVERITY_MARKS[severity]} {node.label}" if severity else node.label)
         item.setText(1, node.detail)
-        tip = "\n".join(f"{f.severity}: {f.message}" for f in here) or node.detail
+        tip = "\n".join(f.help for f in here) or node.detail
         for column in (0, 1):
             item.setToolTip(column, tip)
         if node.path[:-1] == SHAPES:

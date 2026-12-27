@@ -7,6 +7,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -69,6 +70,7 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.missing import explained
 from omphys_gui.model.names import names_it
 from omphys_gui.model.nodes import Offer
 from omphys_gui.model.outline import OutlineNode, find, outline
@@ -442,7 +444,7 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
         self._show_sweep_size()
-        self.statusBar().showMessage(result.summary())
+        self.statusBar().showMessage(replace(result, findings=self._findings).summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
@@ -452,10 +454,15 @@ class MainWindow(QMainWindow):
             findings = tuple(
                 exchange_edit.located(item, document.value, document.line_of) for item in findings
             )
-            findings = with_preview(findings, self._preview_problems, self._document.line_of)
+            findings = with_preview(findings, self._preview_problems, document.line_of)
+            if self._index is not None:
+                findings = explained(findings, self._index, document.data, document.line_of)
         self._findings = findings
         self.problems.show_problems(
-            [ProblemRow(i.severity.value, i.message, i.path, i.line, i.column) for i in findings]
+            [
+                ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
+                for i in findings
+            ]
         )
         self._marks = node_marks(findings, self._nodes)
         self._apply_marks()
@@ -500,6 +507,7 @@ class MainWindow(QMainWindow):
         self._index = SchemaIndex(schema)
         self._catalog = nodes.Catalog(self._index)
         self.log.write(self.tr("Forms ready."))
+        self._show_findings(self._checked)  # said again, now that the schema tells what is missing
         self._show_selected(force=True)
 
     # ------------------------------------------------------------------ files
@@ -1915,7 +1923,12 @@ class MainWindow(QMainWindow):
             self._validated(self._generation, result)
         if not result.ok:
             self.problems_dock.raise_()
-            self.report_error(self.tr("The model has errors: fix them before running it."))
+            wrong = any(item.severity is Severity.ERROR for item in self._findings)
+            self.report_error(
+                self.tr("The model has errors: fix them before running it.")
+                if wrong or result.failure
+                else self.tr("The model is not complete: Problems lists what is still missing.")
+            )
             return None
         return result
 
