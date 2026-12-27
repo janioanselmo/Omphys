@@ -2334,7 +2334,7 @@ geometry:
 
 ### Gmsh mesh file
 
-`mesh` names a ready-made Gmsh mesh (`.msh`, format 2 or 4), relative to the
+`mesh` names a ready-made Gmsh mesh (`.msh`, format 2 to 4.1), relative to the
 model file, for meshes made in Gmsh's GUI, by a script or by another tool. Its
 physical groups give the regions (groups of the mesh dimension) and the
 boundaries (one dimension lower). Works in every `space`.
@@ -2356,6 +2356,8 @@ geometry:
 
 - `omphys cad FILE.msh` lists the file's physical groups (dimension, tag,
   name, number of elements).
+- Gmsh 5 writes the format 4.2 by default, which the Gmsh 4 of Omphys does not read:
+  `omphys validate` says so. Save the mesh again there with `Mesh.MshFileVersion = 4.1`.
 - Every cell must be in a region; boundary groups must lie on the outer
   surface. Facets between two regions belong to an
   [interface](#interfaces-between-regions).

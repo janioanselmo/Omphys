@@ -38,7 +38,7 @@ classifiers = [
 # the 3D view; matplotlib the plots of the results. Gmsh builds the geometry preview in the
 # GUI's environment (ADR 0036, answer 4).
 dependencies = [
-    "gmsh>=4.13",
+    "gmsh>=4.13,<5",
     "matplotlib>=3.9",
     "omphys>=1.3,<2",
     "omphys-runner>=1.3,<2",
