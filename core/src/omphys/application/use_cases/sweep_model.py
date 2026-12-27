@@ -463,6 +463,9 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
       run could not give it;
     - ``mesh.cells`` and ``mesh.vertices``.
 
+    A value that is not finite is left out: the manifest file has ``null`` there, so a point
+    solved now and one kept from an earlier sweep give the same table.
+
     ``@<study>.<step>`` ends the names of the probes and boundary quantities when
     more than one step gives any of them, of the modes when more than one step
     gives modes, and of a field when more than one step solves it.
@@ -474,7 +477,9 @@ def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
     out: dict[str, Scalar] = {}
 
     def put(name: str, value: Any, unit: str) -> None:
-        if not isinstance(value, bool) and isinstance(value, int | float):
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return
+        if math.isfinite(value):
             out[name] = (float(value), unit)
 
     for e in manifest.get("probes", ()):

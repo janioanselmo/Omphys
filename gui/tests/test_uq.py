@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import math
 import shutil
 import sys
 from pathlib import Path
@@ -200,3 +202,12 @@ def test_a_file_that_is_no_summary_is_refused(tmp_path: Path) -> None:
     (tmp_path / "uq.json").write_text('{"study": {"method": "fast"}}', encoding="utf-8")
     with pytest.raises(ResultsError, match="does not hold"):
         uq.open_indices(tmp_path)
+
+
+def test_an_index_without_a_number_does_not_hide_the_study(tmp_path: Path) -> None:
+    data = json.loads((DATA / "wall_morris" / "uq.json").read_text(encoding="utf-8"))
+    entry = next(iter(data["results"].values()))
+    entry["indices"][0].update(value=None, half_width=None)
+    (tmp_path / "uq.json").write_text(json.dumps(data), encoding="utf-8")
+    index = uq.open_indices(tmp_path).results[0].indices[0]
+    assert math.isnan(index.value) and index.half_width is None

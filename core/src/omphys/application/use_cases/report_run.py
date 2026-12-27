@@ -385,8 +385,9 @@ def _modal_mass_tables(modes: Iterable[Mapping[str, Any]]) -> list[Table]:
             row = [cell(mode.get("mode"))]
             for d in directions:
                 effective = mode[f"effective_mass_{d}"]
-                sums[d] += effective
-                share = f"{100 * sums[d] / total:.2f}" if total else "-"
+                known = effective is not None and total
+                sums[d] += effective or 0.0
+                share = f"{100 * sums[d] / total:.2f}" if known else "-"
                 row += [cell(mode[f"participation_factor_{d}"]), cell(effective), share]
             rows.append(tuple(row))
         free = ", ".join(f"{d} {cell(first[f'free_mass_{d}'])}" for d in directions)

@@ -126,3 +126,11 @@ def test_a_point_without_fields_says_how_to_get_them(tmp_path: Path) -> None:
     assert not results.fields
     assert "formats: [xdmf, vtk]" in results.notes[0] and "does not add vtk" in results.notes[0]
     assert open_results(DATA / "wall_sweep_failed" / "point_001").fields
+
+
+def test_a_result_without_a_number_does_not_hide_the_sweep(tmp_path: Path) -> None:
+    data = json.loads((DATA / "wall_sweep" / "sweep.json").read_text(encoding="utf-8"))
+    data["points"][0]["results"][PROBE]["value"] = None
+    (tmp_path / "sweep.json").write_text(json.dumps(data), encoding="utf-8")
+    first, second = open_sweep(tmp_path).points[:2]
+    assert PROBE not in first.results and PROBE in second.results
