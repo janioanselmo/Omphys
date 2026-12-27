@@ -2429,15 +2429,9 @@ def _check_broken(
         In a monolithic group, or bound to a coupling whose terms do not say they take
         such a field (``supports_contact``, :class:`~.coupling.FenicsxCoupling`).
     """
+    if refusal := model.broken_group_refusal(label, groups, CouplingStrategy(strategy)):
+        raise SimulationError(refusal)  # the validation says it too
     broken = f"physics {label}: a physics with a condition that breaks its field on an interface"
-    if strategy == CouplingStrategy.MONOLITHIC.value and any(
-        label in group and len(group) > 1 for group in groups
-    ):
-        msg = (
-            f"{broken} is not solved in a monolithic group yet; use coupling_strategy: "
-            "segregated (ADR 0018, ADR 0020)"
-        )
-        raise SimulationError(msg)
     for coupling in model.couplings:
         if label in {str(bound) for bound in coupling.physics} and not getattr(
             load_coupling(str(coupling.interface.name)), "supports_contact", False

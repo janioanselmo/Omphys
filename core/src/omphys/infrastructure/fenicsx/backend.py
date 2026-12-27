@@ -900,12 +900,8 @@ class FenicsxSolverBackend:
             raise SimulationError(msg)
         setup = model.physics_setup(labels[0])
         refuse_several_fields(setup, "in an eigenvalue step")
-        if contact_interfaces(setup):
-            msg = (
-                f"physics {setup.label}: a field broken on contact interfaces cannot be solved "
-                "in an eigenvalue step yet (ADR 0028, ADR 0020)"
-            )
-            raise SimulationError(msg)
+        if refusal := setup.broken_refusal("in an eigenvalue step"):  # the validation too
+            raise SimulationError(refusal)
         if subdomains.crosses(labels):
             raise SimulationError("; ".join(model.eigen_read_refusals(labels[0])))
         meshed = subdomains.mesh_of(labels[0])
@@ -994,21 +990,12 @@ class FenicsxSolverBackend:
 
         own = str(setup.interface.variables[0].name)
         reads = {name: f for name, f in (fields or {}).items() if name != own}
-        if participant is not None and contact_interfaces(setup):
-            msg = (
-                f"physics {setup.label}: co-simulation with contact interfaces is not available "
-                "yet (ADR 0053)"
-            )
-            raise SimulationError(msg)
+        if participant is not None and (refusal := setup.broken_refusal("in a co-simulation")):
+            raise SimulationError(refusal)  # the validation says it too
         if contact_interfaces(setup):
             refuse_constraints(model, [str(setup.label)], "a field broken on contact interfaces")
-            if any(need.physics == setup.label for need in model.field_needs()):
-                msg = (
-                    f"physics {setup.label}: a physics with a condition that breaks its field on "
-                    "an interface cannot read the fields of other physics yet (ADR 0018, "
-                    "ADR 0020)"
-                )
-                raise SimulationError(msg)
+            if refusal := model.broken_reads_refusal(setup.label):  # the validation too
+                raise SimulationError(refusal)
             _refuse_mixed(model, [str(setup.label)], "with contact interfaces")
             skipped = [
                 str(item.name)
