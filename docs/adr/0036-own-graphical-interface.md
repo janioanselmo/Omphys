@@ -765,6 +765,18 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   11 with WSL2: ending `wsl.exe` ends `mpirun`, MPICH's proxy and the ranks, also ranks that write
   nothing, and leaves another run alone; no change was needed, and a test repeats it
   (`OMPHYS_TEST_WSL`).
+- **Adding, renaming and removing nodes (2026-12-26):** (`model.nodes`, no Qt.) **What is
+  offered** comes from the schema; what the schema does not say (whether a type fits the space, or
+  a step solves a physics) is asked of `api.validate_text` on a small sample model, once each, so
+  the interface repeats no rule. A type is left out only when the check finds in this space
+  something that it does not find in every space; in doubt it is offered, and the check of the
+  model has the last word. The types of a physics configured by the model (ADR 0026) are read
+  from the checked sample. An alternative, `x-omphys-spaces` in the schema, would need each
+  module to declare its spaces apart from the rule that refuses them. **Empty values** are left
+  out, not invented; `boundaries: []` is written so that the keys keep their usual order.
+  **Removing** leaves the references, which the check marks, as the builder of ADR 0066 does.
+  **Colour bar:** its height follows its letters, not the window, and the geometry is fitted and
+  centred in what is left.
 
 ## References
 

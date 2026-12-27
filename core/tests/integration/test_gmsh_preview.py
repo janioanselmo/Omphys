@@ -11,8 +11,11 @@ preview is built on every process).
 
 from __future__ import annotations
 
+import re
+import tomllib
 from collections import Counter
 from collections.abc import Iterable
+from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +31,8 @@ pytestmark = pytest.mark.integration
 pytest.importorskip("dolfinx")
 pytest.importorskip("gmsh")
 
-EXAMPLES = sorted((Path(__file__).parents[3] / "examples").rglob("*.yaml"))
+ROOT = Path(__file__).parents[3]
+EXAMPLES = sorted((ROOT / "examples").rglob("*.yaml"))
 
 MESH_MODEL = """\
 schema_version: 1
@@ -86,10 +90,28 @@ def _preview_counts(shown: GeometryPreview) -> tuple[Counter[int], Counter[int]]
     return cells, facets
 
 
+def _types_of_absent_modules() -> set[str]:
+    """Types of physics, couplings and co-simulation of the repository's modules not installed.
+
+    The engine image has only the released ones (``NOT_IN_IMAGE`` in ``image.yml``).
+    """
+    installed = {d.name for d in distributions()}
+    found: set[str] = set()
+    for file in (ROOT / "modules").glob("*/pyproject.toml"):
+        project = tomllib.loads(file.read_text(encoding="utf-8"))["project"]
+        if project["name"] in installed:
+            continue
+        groups = project["entry-points"]
+        for group in ("omphys.physics", "omphys.couplings", "omphys.cosimulation"):
+            found.update(groups.get(group, {}))
+    return found
+
+
 def _lacks_a_module(problems: Iterable[object]) -> bool:
-    """Whether the example needs a module that is not installed (the engine image has no cosim)."""
-    unknown = ("unknown physics type", "unknown co-simulation type")
-    return any(text in str(problem) for problem in problems for text in unknown)
+    """Whether the example needs a module that is not installed; a wrong type is no excuse."""
+    asked = re.compile(r"unknown (?:physics|coupling|co-simulation) type '([^']+)'")
+    unknown = {name for problem in problems for name in asked.findall(str(problem))}
+    return bool(unknown & _types_of_absent_modules())
 
 
 def _compare(path: Path, tmp_path: Path) -> GeometryPreview:

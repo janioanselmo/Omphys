@@ -24,11 +24,11 @@ from typing import Any
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QImage, QPainter
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 
 from omphys_gui.model.builder import SHAPES
 from omphys_gui.model.run import EngineSettings
-from omphys_gui.qt.forms import FieldEditor
+from omphys_gui.qt.forms import FieldEditor, QuantityEditor
 from omphys_gui.qt.main_window import MainWindow
 
 HERE = Path(__file__).resolve().parent
@@ -38,7 +38,7 @@ SIZE = (1280, 800)
 
 
 def rest_of_the_model() -> str:
-    """Return the YAML that the reader copies from the page (the block after the marker)."""
+    """Return the YAML that the page says the reader has (the block after the marker)."""
     text = PAGE.read_text(encoding="utf-8")
     block = text.split("% the rest of the model\n", 1)[1]
     return block.split("```yaml\n", 1)[1].split("```", 1)[0]
@@ -90,6 +90,29 @@ def write(window: MainWindow, path: tuple[str | int, ...], text: str) -> None:
     assert isinstance(editor, FieldEditor), path
     editor.line.setText(text)  # type: ignore[attr-defined]
     editor.line.editingFinished.emit()  # type: ignore[attr-defined]
+
+
+def quantity(window: MainWindow, path: tuple[str | int, ...], number: str, unit: str) -> None:
+    """Type a number and choose its unit in a field of the form."""
+    assert window.form is not None
+    editor = window.form.editor(path)
+    assert isinstance(editor, QuantityEditor), path
+    editor.unit.setCurrentText(unit)
+    editor.number.setText(number)
+    editor.number.editingFinished.emit()
+
+
+def add(window: MainWindow, kind: str, text: str) -> tuple[str | int, ...]:
+    """Choose an entry of the menus of the button Add; return the place of the new node."""
+    menu = window.model_panel.add_menu
+    menu.aboutToShow.emit()
+    inner = next(a.menu() for a in menu.actions() if a.text().replace("&", "") == kind)
+    assert isinstance(inner, QMenu)
+    inner.aboutToShow.emit()
+    next(a for a in inner.actions() if a.text().replace("&", "") == text).trigger()
+    settle(0.1)
+    assert window.selected_path is not None
+    return window.selected_path
 
 
 def preview(window: MainWindow) -> Any:
@@ -167,22 +190,39 @@ def steps(window: MainWindow, path: Path) -> None:
     save(window, "gui-geometry")
     # 3. The rest of the model
     text = window.document.text
-    window.yaml_editor.setPlainText(text[: text.index("mesh:")] + rest_of_the_model())
-    settle()
+    window.select_path(("mesh",))
+    write(window, ("mesh", "max_size"), "2 cm")
+    add(window, "Material", "With its own properties")
+    window.ask_new_name = lambda _old: "steel"  # type: ignore[method-assign]
+    window.model_panel.rename_button.click()
+    material = window.selected_path
+    assert material == ("materials", "steel")
+    add(window, "Physics", "heat_transfer")
+    condition = add(window, "Boundary condition of heat_transfer", "temperature")
+    write(window, (*condition, "boundaries"), "hot_face")
+    quantity(window, (*condition, "temperature"), "200", "degC")
+    condition = add(window, "Boundary condition of heat_transfer", "convection")
+    write(window, (*condition, "boundaries"), "cooled_face")
+    quantity(window, (*condition, "heat_transfer_coefficient"), "50", "W/(m^2*K)")
+    quantity(window, (*condition, "external_temperature"), "20", "degC")
+    add(window, "Study", "stationary")
+    window.select_path(material)
+    properties = (*material, "properties")
+    quantity(window, (*properties, "thermal_conductivity"), "14.9", "W/(m*K)")
+    made = window.document.text
+    assert made == text[: text.index("mesh:")] + rest_of_the_model(), made
     wait(lambda: window.last_result is not None and window.last_result.ok, "a valid model", 30.0)
     assert window.save_as(path)
-    condition = ("physics", "heat", "boundary_conditions", 1)
     window.select_path(condition)
     preview(window)
     save(window, "gui-form")
     # 4. A mistake
-    good = window.document.text
-    window.yaml_editor.setPlainText(good.replace("50 W/(m^2*K)", "50 W/m^2"))
+    window.yaml_editor.setPlainText(made.replace("50 W/(m^2*K)", "50 W/m^2"))
     settle()
     wait(lambda: bool(window.findings), "the problem")
     window.select_path(condition)
     save(window, "gui-problem")
-    window.yaml_editor.setPlainText(good)
+    window.yaml_editor.setPlainText(made)
     settle()
     wait(lambda: window.last_result is not None and window.last_result.ok, "a valid model")
     # 5. The run and its results
@@ -201,7 +241,6 @@ def steps(window: MainWindow, path: Path) -> None:
     print(f"cooled face: {field['min']:.4f} K, by hand {cooled:.4f} K")
     assert abs(field["min"] - cooled) < 1e-3
     wait(lambda: results.canvas.plotter is not None and not results.busy, "the picture")
-    results.canvas.plotter.reset_camera()
     save(window, "gui-results")
     # 6. The line
     results.pages.setCurrentWidget(results.line_page)

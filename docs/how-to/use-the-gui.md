@@ -14,6 +14,8 @@ What it does now:
   and its indentation; a model nobody edited is saved byte for byte;
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
   study and probe, each boundary condition, source and study step;
+- **adds, renames and removes** materials, physics, boundary conditions, sources, studies and
+  steps, without writing YAML (see [Build the model](#build-the-model));
 - shows the selected node's **form**, generated from the schema of the installed modules
   (no form is written per physics): every physics, boundary condition, source, material,
   study step, mesh and geometry setting, with help on every field (tooltip);
@@ -47,6 +49,37 @@ What it does now:
 - **undoes and redoes** any change of the model (*Edit → Undo*, Ctrl+Z), made in a form, the
   3D view or the YAML tab, one step each; the steps start again when another model is opened;
 - keeps a **Log** of what it did.
+
+## Build the model
+
+*Add*, above the model tree, offers what the installed modules have for the model as it is; the
+*Model* menu and a right-click on the tree (or the menu key) offer the same. What you add gets a
+free name, its form opens, and the first field that must be filled in has the keyboard.
+
+- **Material:** *From the library...* lists the materials of `materials/` and `data/materials/`,
+  beside the model or in the folder the interface was started from, and those that come with
+  Omphys ([list](../reference/materials.md)), with their values and the reference of each; the
+  model keeps only the name (`library: metals/copper`). *With its own properties* starts an empty
+  one. It goes to the region without a material, when there is one only.
+- **Physics:** those that fit the model's `space`: no solid mechanics in 1D.
+- **Boundary condition, Source:** those that the selected physics has, or the only physics of the
+  model, and that fit its space. One for interfaces is offered when the model has interfaces. For
+  a PDE, write its `equation` first: the conditions follow it.
+- **Study** starts one with a step of the type you choose; **Step** adds one at the end of the
+  selected study, or of the only one. A type is offered when a physics of the model can be solved
+  in it; if others cannot, the step names those that can.
+
+Values that the modules give a default for come filled in, with their unit. The others are left
+empty and listed in *Problems*: the interface does not make up a physical value.
+
+- **Rename...** (F2) renames a material, a physics or a study, and the steps, couplings, events and
+  other places that name it. It does not reach the patterns in `sweep.results` nor a study in another
+  file.
+- **Remove** (Delete) also takes couplings, probes, constraints, state and global variables and
+  events. What names a removed physics stays, and *Problems* says where.
+
+The buttons work on the shapes, regions and boundaries of the geometry too. Each action is one
+*Undo*, and the comments of the file stay; those inside what is removed go with it.
 
 ## The geometry and the 3D view
 
@@ -414,6 +447,9 @@ From the repository, with the development environment: `uv sync`, then
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
+- **Building the model:** couplings, probes, constraints, state variables, events and parameters
+  are added in the YAML tab, then edited in their forms. Steps and conditions cannot be moved up or
+  down with a button.
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
@@ -508,15 +544,24 @@ problem to report.
     seconds later. Write `top` in *Side name* of the same row and click that face in the view: the
     name offered comes from `top`. Write `0 cm` in the *y* of row 3, on top of the first
     corner: the line under the drawing says what is wrong. Ctrl+Z takes back one change at a time.
-16. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
+16. **Add without YAML:** do the tutorial
+    [First model in the interface](../tutorials/first-model-in-the-gui.md) with the mouse. Then
+    rename the physics (F2): the YAML tab has the new name, with the comments kept. Select a
+    condition and press Delete: it goes; Ctrl+Z once and it is back. *Add → Material → From the
+    library...* shows the values with their references. Repeat one *Add* with the keyboard alone (Tab
+    to *Add*, Space, arrows, Enter).
+17. **Colour bar:** with a result shown, make the window small and large: the title, the numbers
+    and the geometry stay apart.
+18. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
     sideways (say which resolution and scaling you use).
-17. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+19. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 
 ## Keyboard
 
-Every action has a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q), the panels can be
+The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2 and
+Delete in the tree), the menus open with Alt, the panels can be
 reached with Tab, and every widget has an accessible name. Problems carry an icon and the
 word `error`, `warning` or `note`, never a colour alone.
 

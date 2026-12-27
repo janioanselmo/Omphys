@@ -72,6 +72,9 @@ from omphys.infrastructure.io.text_store import FileTextStore
 from omphys.infrastructure.io.unit_cache import cached_registry
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader, YamlMappingReader
 from omphys.infrastructure.io.yaml_rewriter import RuamelRewriter
+from omphys.infrastructure.material_db.folders import (
+    material_search_folders as material_search_folders,  # the GUI reads it from here
+)
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary, material_of
 from omphys.infrastructure.plugins.benchmarks import ModuleBenchmarkSource, file_declaration
 from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
@@ -79,10 +82,6 @@ from omphys.infrastructure.plugins.entry_points import EntryPointModuleSource
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
 from omphys.infrastructure.plugins.provenance import PackageProvenance
 from omphys.interfaces.documents import document_reader, module_schemas, schema_migrations
-
-DEFAULT_MATERIAL_FOLDERS = (Path("materials"), Path("data") / "materials")
-"""Folders searched for materials, relative to the model file and then to the current folder."""
-
 
 use_registry_source(cached_registry)
 
@@ -131,7 +130,8 @@ def validate(
         The model file (YAML).
     material_folders : iterable of str or Path, optional
         Material library folders, searched first. Then ``materials/`` and
-        ``data/materials/`` next to the model file and in the current folder.
+        ``data/materials/`` next to the model file and in the current folder,
+        and last the library that comes with Omphys.
     parameters : mapping, optional
         Values that replace those of the model's ``parameters`` block (ADR 0031).
 
@@ -152,7 +152,7 @@ def validate(
         document_reader(),
         EntryPointPhysicsCatalog(),
         _material_library(model_file, material_folders),
-        EntryPointCouplingCatalog(),
+        EntryPointCouplingCatalog(folder=model_file.parent),
         parameter_overrides(parameters),
     )
     return _with_shapes(_with_freecad_document(report, model_file.parent))
@@ -212,7 +212,7 @@ def validate_text(
         document_reader(),
         EntryPointPhysicsCatalog(),
         _material_library_in(folder, material_folders),
-        EntryPointCouplingCatalog(),
+        EntryPointCouplingCatalog(folder=folder),
         parameter_overrides(parameters),
     )
     return _with_shapes(_with_freecad_document(report, folder))
@@ -393,7 +393,7 @@ def run(
             solver=FenicsxSolverBackend(progress),
             manifest_writer=JsonManifestWriter(),
             core_version=__version__,
-            couplings=EntryPointCouplingCatalog(),
+            couplings=EntryPointCouplingCatalog(folder=model_file.parent),
             overrides=parameter_overrides(parameters),
             progress=progress,
             table_writer=CsvTableWriter(),
@@ -486,7 +486,7 @@ def preview(
         materials=_material_library(model_file, material_folders),
         previewer=GmshPreviewer(),
         writer=VtuPreviewWriter(),
-        couplings=EntryPointCouplingCatalog(),
+        couplings=EntryPointCouplingCatalog(folder=model_file.parent),
         overrides=parameter_overrides(parameters),
         geometry_only=geometry_only,
     )
@@ -526,7 +526,7 @@ def mesh_quality(
         catalog=EntryPointPhysicsCatalog(),
         materials=_material_library(model_file, material_folders),
         inspector=GmshQualityInspector(),
-        couplings=EntryPointCouplingCatalog(),
+        couplings=EntryPointCouplingCatalog(folder=model_file.parent),
         overrides=parameter_overrides(parameters),
     )
 
@@ -585,7 +585,7 @@ def sweep(
     folder = Path(output_dir) if output_dir is not None else None
     reader = document_reader()
     catalog = EntryPointPhysicsCatalog()
-    couplings = EntryPointCouplingCatalog()
+    couplings = EntryPointCouplingCatalog(folder=model_file.parent)
     runner: PointRunner
     if jobs > 1:
         if _mpi_size() > 1:
@@ -698,7 +698,7 @@ def verify(
         materials=_material_library(model_file, material_folders),
         mesher=GmshMesher(),
         solver=FenicsxManufacturedSolver(),
-        couplings=EntryPointCouplingCatalog(),
+        couplings=EntryPointCouplingCatalog(folder=model_file.parent),
         per_term=per_term,
     )
 
@@ -888,10 +888,8 @@ def _material_library(
 def _material_library_in(
     base_folder: Path, material_folders: Iterable[str | Path], *, strict: bool = False
 ) -> YamlMaterialLibrary:
-    folders = [Path(f) for f in material_folders]
-    for base in (base_folder, Path.cwd()):
-        folders.extend(base / folder for folder in DEFAULT_MATERIAL_FOLDERS)
-    return YamlMaterialLibrary(dict.fromkeys(folders), document_reader(strict=strict))
+    folders = material_search_folders(base_folder, material_folders)
+    return YamlMaterialLibrary(folders, document_reader(strict=strict))
 
 
 def model_schema(*, modules: bool = False) -> dict[str, object]:

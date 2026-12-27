@@ -289,7 +289,7 @@ def combine(
     document.set_value((*REGIONS, taken[0]), expression)
     for other in taken[1:]:
         _drop(document, "regions", other)
-        _refer(document, index, "regions", other, taken[0])
+        refer(document, index, "regions", other, taken[0])
     if name != taken[0]:
         rename(document, index, (*REGIONS, taken[0]), name)
 
@@ -378,7 +378,9 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
                 if shape == old:
                     document.set_value((*where, *place), name)
         for boundary in names(document, BOUNDARIES):
-            _replace(document, (*BOUNDARIES, boundary), lambda side: _side_of(side, old, name))
+            replace_names(
+                document, (*BOUNDARIES, boundary), lambda side: _side_of(side, old, name)
+            )
         return
     kind = str(block[-1])
     what = "region" if kind == "regions" else "boundary"
@@ -389,7 +391,7 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
         raise DocumentError(f"the name {name} is taken")
     document.rename(path, name)
     _declared_as(document, kind, old, name)
-    _refer(document, index, kind, old, name)
+    refer(document, index, kind, old, name)
 
 
 def _side_of(side: str, old: str, new: str) -> str:
@@ -423,12 +425,13 @@ def _places(
         yield from _places(index, index.child(dict(schema), value, key), item, (*path, key), kind)
 
 
-def _refer(document: ModelDocument, index: SchemaIndex, kind: str, old: str, new: str) -> None:
+def refer(document: ModelDocument, index: SchemaIndex, kind: str, old: str, new: str) -> None:
+    """Change a name wherever the model refers to it (:func:`references`)."""
     for path in list(references(document.data, index, kind)):
-        _replace(document, path, lambda name: new if name == old else name)
+        replace_names(document, path, lambda name: new if name == old else name)
 
 
-def _replace(document: ModelDocument, path: KeyPath, change: Callable[[str], str]) -> None:
+def replace_names(document: ModelDocument, path: KeyPath, change: Callable[[str], str]) -> None:
     """Change the names at a place, one or a list, and write only those that change."""
     value = document.value(path)
     if isinstance(value, str):
@@ -555,7 +558,7 @@ def _declare(document: ModelDocument, kind: str, name: str) -> None:
 
 
 def _declared_as(document: ModelDocument, kind: str, old: str, new: str) -> None:
-    _replace(document, ("geometry", kind), lambda name: new if name == old else name)
+    replace_names(document, ("geometry", kind), lambda name: new if name == old else name)
 
 
 # ---------------------------------------------------------------------- values

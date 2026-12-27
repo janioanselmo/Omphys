@@ -15,11 +15,13 @@ import pytest
 import yaml
 
 from omphys.interfaces.api import run
-from omphys_chemistry.domain import Mechanism, Variables
-from omphys_chemistry.infrastructure.cantera_reader import MechanismFile
-from omphys_chemistry.infrastructure.fragment import model_fragment
+from omphys_chemistry.domain import Mechanism, MechanismFile, Variables
+from omphys_chemistry.infrastructure.fragment import model_fragment, reaction_file
 
 pytest.importorskip("dolfinx")
+
+
+REACTION_FILE = "reactions.yml"
 
 
 class Solved(NamedTuple):
@@ -49,15 +51,20 @@ def _last(path: Path) -> list[float]:
 
 
 @pytest.fixture
-def solve(shared_dir: Path) -> Callable[[dict[str, Any]], Solved]:
-    """Run a model given as a mapping and read its probes, the same on every process."""
+def solve(shared_dir: Path) -> Callable[..., Solved]:
+    """Run a model given as a mapping and read its probes, the same on every process.
+
+    ``reactions`` is the text of the file ``reactions.yml`` that a coupling of the model names.
+    """
     from mpi4py import MPI
 
     comm = MPI.COMM_WORLD
 
-    def solved(model: dict[str, Any]) -> Solved:
+    def solved(model: dict[str, Any], reactions: str = "") -> Solved:
         path = shared_dir / f"{model['name']}.yaml"
         if comm.rank == 0:
+            if reactions:
+                (shared_dir / REACTION_FILE).write_text(reactions, encoding="utf-8")
             path.write_text(yaml.safe_dump(model, sort_keys=False), encoding="utf-8")
         comm.barrier()
         folder = shared_dir / model["name"]
@@ -86,3 +93,38 @@ def physics_of() -> Callable[..., dict[str, Any]]:
         return block["physics"]
 
     return physics
+
+
+class Coupled(NamedTuple):
+    """The same reactions for the coupling ``reactions``: what the model has and the file."""
+
+    physics: dict[str, Any]
+    couplings: dict[str, Any]
+    file: str
+
+
+@pytest.fixture
+def coupling_of() -> Callable[..., Coupled]:
+    """The physics without the reactions, labelled as ``physics_of`` does, and the coupling."""
+
+    def coupled(mechanism: Mechanism, variables: Variables, *, heat: bool = False) -> Coupled:
+        source = MechanismFile(mechanism, "test.yaml", "gas", "0" * 64, "no program")
+        fields = dict(variables.concentrations)
+        physics: dict[str, Any] = {
+            field: {"type": "species_transport", "field": field, "sources": []}
+            for field in fields.values()
+        }
+        coupling: dict[str, Any] = {
+            "type": "reactions",
+            "file": REACTION_FILE,
+            "physics": {"species": fields},
+        }
+        if heat:
+            physics["heat"] = {"type": "heat_transfer", "sources": []}
+        if isinstance(variables.temperature, float):
+            coupling["temperature"] = f"{variables.temperature!r} K"
+        elif heat:
+            coupling["physics"]["heat"] = "heat"
+        return Coupled(physics, {"kinetics": coupling}, reaction_file(source))
+
+    return coupled

@@ -12,16 +12,26 @@ coupling modules (``omphys-multiphysics``), never here.
 
 from omphys.domain.coupling.graph import coupled_groups
 from omphys.domain.coupling.interface import (
+    CouplingData,
+    CouplingDataFile,
     CouplingInterface,
     CouplingRole,
+    CouplingRule,
     CouplingSetup,
+    RecordedData,
     RoleField,
+    RoleSlot,
 )
 
 __all__ = [
+    "CouplingData",
+    "CouplingDataFile",
     "CouplingInterface",
     "CouplingRole",
+    "CouplingRule",
     "CouplingSetup",
+    "RecordedData",
     "RoleField",
+    "RoleSlot",
     "coupled_groups",
 ]

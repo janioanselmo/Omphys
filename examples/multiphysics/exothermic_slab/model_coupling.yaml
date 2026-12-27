@@ -1,0 +1,67 @@
+# The slab of model.yaml with its reaction in the coupling `reactions` of the module
+# omphys-chemistry, which reads reactions.yml, instead of one source per equation. Running it needs
+# that module and not Cantera.
+# Run it with:  omphys run examples/multiphysics/exothermic_slab/model_coupling.yaml
+# The fields are those of model.yaml; the manifest adds the rate of the reaction and its heat.
+schema_version: 1
+name: exothermic_slab_coupling
+description: Porous slab 2 mm deep with a reversible exothermic reaction read from a reaction file.
+
+geometry:
+  space: 1d
+  regions: [slab]
+  # surface: the face exposed to the gas; centre: the plane of symmetry (no condition).
+  boundaries: [surface, centre]
+  source:
+    primitive: interval
+    size: [2 mm]
+    sides: {surface: xmin, centre: xmax}
+
+mesh:
+  max_size: 0.05 mm
+
+materials:
+  catalyst:
+    regions: slab
+    properties:
+      diffusivity: 1e-6 m^2/s              # of E in the pores; P gives its own below
+      thermal_conductivity: 0.3 W/(m*K)
+
+physics:
+  c_e:
+    type: species_transport
+    field: c_e
+    discretization: {degree: 2, quadrature_degree: 6}
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 100 mol/m^3}
+  c_p:
+    type: species_transport
+    field: c_p
+    discretization: {degree: 2, quadrature_degree: 6}
+    boundary_conditions:
+      - {type: concentration, boundaries: surface, concentration: 0 mol/m^3}   # swept away
+    sources:
+      - {type: diffusion, diffusivity: 8e-7 m^2/s}   # P is slower than E
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2, quadrature_degree: 6}
+    boundary_conditions:
+      - {type: temperature, boundaries: surface, temperature: 500 K}
+    initial: {temperature: 500 K}   # where Newton's method starts
+
+couplings:
+  kinetics:
+    type: reactions
+    file: reactions.yml
+    physics:
+      species: {E: c_e, P: c_p}   # species of the file: physics of its concentration
+      heat: heat                  # gives the temperature and receives the heat of reaction
+
+studies:
+  steady:
+    coupling_strategy: monolithic   # three fields that read each other: one Newton's method
+    steps:
+      - type: stationary
+
+probes:
+  across: {line: {from: [0 mm], to: [2 mm], points: 5}}
