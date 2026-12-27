@@ -252,8 +252,9 @@ def test_the_keys_of_a_co_simulation_are_fields_of_its_form(
 
     of_block, of_cell = fields(block), fields(cell)
     assert of_block["type"].choices == ("battery_cell", "precice")
-    assert (of_block["exchange"].kind, of_block["at_limit"].kind) == (FieldKind.CHOICE,) * 2
-    assert of_block["exchange"].choices == ("explicit", "implicit")
+    assert of_block["at_limit"].kind is FieldKind.CHOICE
+    [scheme] = of_block["exchange"].fields  # the default has no details
+    assert scheme.choices == ("explicit", "implicit") and scheme.default == "explicit"
     assert of_cell["model"].choices == ("SPM", "SPMe", "DFN") and of_cell["model"].required
     current = of_cell["current"]
     assert (current.kind, current.unit, current.tables_only) == (FieldKind.QUANTITY, "A", True)

@@ -9,6 +9,7 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFormLayout,
     QGroupBox,
@@ -30,6 +31,7 @@ from omphys_gui.model.builder import split_list
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.forms import (
     REMOVE,
+    EntryButton,
     FieldKind,
     FieldSpec,
     FormSpec,
@@ -190,6 +192,33 @@ class DirectionEditor(FieldEditor):
             return
         values = [join_quantity(item, "") if _is_number(item) else item for item in items]
         self._commit(values or REMOVE)
+
+
+class SuggestionEditor(FieldEditor):
+    """A text, typed or taken from a list of the usual ones (a unit, the field solved)."""
+
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.box = CompactBox(self)
+        self.box.setEditable(True)
+        self.box.setInsertPolicy(CompactBox.InsertPolicy.NoInsert)
+        self.box.setAccessibleName(spec.title)
+        for text in spec.choices:
+            self.box.addItem(str(text))
+        self.box.setCurrentIndex(-1)
+        self.line = QLineEdit(self.box)
+        self.box.setLineEdit(self.line)
+        self.line.setAccessibleName(spec.title)
+        self.line.editingFinished.connect(self._finished)
+        self.box.activated.connect(lambda _index: self._finished())
+        _single(self, self.box)
+
+    def set_value(self, value: Any) -> None:  # noqa: D102
+        super().set_value(value)
+        self.line.setText("" if value is None else str(value))
+
+    def _finished(self) -> None:
+        self._commit(self.line.text().strip() or REMOVE)
 
 
 class NumberEditor(FieldEditor):
@@ -562,6 +591,8 @@ class FormWidget(QWidget):
         self.editors: dict[KeyPath, FieldEditor] = {}
         self.switches: dict[KeyPath, QGroupBox] = {}
         """The groups that can be turned on and off, by their key path."""
+        self.buttons: dict[KeyPath, QPushButton] = {}
+        """The buttons that add an entry to a group, or remove one, by the group's key path."""
         self._labels: dict[KeyPath, QLabel] = {}
         self._values = values
         self._names = names
@@ -590,8 +621,17 @@ class FormWidget(QWidget):
         """Return what takes the keyboard for the field or the group at ``path``."""
         editor = self.editors.get(path)
         if editor is None:
-            return self.switches.get(path)
+            inside = (e.main or e for p, e in self.editors.items() if p[: len(path)] == path)
+            return self.switches.get(path) or self.buttons.get(path) or next(inside, None)
         return editor.main or editor
+
+    def place_of_focus(self) -> int | None:
+        """Return which editor of the form, counted from the first, has the keyboard."""
+        focus = QApplication.focusWidget()
+        for place, editor in enumerate(self.editors.values()):
+            if focus is not None and (focus is editor or editor.isAncestorOf(focus)):
+                return place
+        return None
 
     @property
     def marked(self) -> dict[KeyPath, tuple[Finding, ...]]:
@@ -674,6 +714,8 @@ class FormWidget(QWidget):
                 box.setAccessibleName(spec.title)
                 inner = QVBoxLayout(box)
                 self._build(spec.fields, inner)
+                for button in spec.buttons:
+                    self._add_button(button, spec, inner)
                 if spec.start is not None:
                     self._make_switch(box, spec)
                 form.addRow(box)
@@ -696,6 +738,15 @@ class FormWidget(QWidget):
                 form.addRow(label, editor)
         return form
 
+    def _add_button(self, button: EntryButton, spec: FieldSpec, layout: QVBoxLayout) -> None:
+        """Add the button of a group that adds an entry to it, or takes it out."""
+        widget = QPushButton(button.text, self)
+        widget.setAccessibleName(button.name)
+        widget.setToolTip(button.name)
+        widget.clicked.connect(lambda _checked=False: self.edited.emit(button.path, button.edit))
+        self.buttons[spec.path] = widget
+        layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignLeft)
+
     def _make_switch(self, box: QGroupBox, spec: FieldSpec) -> None:
         """Let a group be turned on, with its starting value, and off, taking its key out."""
         box.setCheckable(True)
@@ -711,6 +762,8 @@ class FormWidget(QWidget):
             return TextEditor(spec, self)
         if spec.kind is FieldKind.LIST:
             return ListEditor(spec, self)
+        if spec.kind is FieldKind.SUGGESTION:
+            return SuggestionEditor(spec, self)
         if spec.kind is FieldKind.DIRECTION:
             return DirectionEditor(spec, self)
         if spec.kind in (FieldKind.NUMBER, FieldKind.INTEGER):
@@ -749,6 +802,8 @@ def _same(a: Any, b: Any) -> bool:
 
 def _choice_text(value: Any) -> str:
     """Text of a choice as the model file writes it: a flag is ``true`` or ``false``."""
+    if value is None:
+        return ""
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 

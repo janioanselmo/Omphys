@@ -171,3 +171,11 @@ def test_an_empty_section_becomes_a_block_and_back() -> None:
     document = ModelDocument("a:\n  # above\n  - x: 1  # gone\n    y: 2\nb: 1\n")
     document.cut(("a", 0))
     assert document.text == "a: []\n  # above\nb: 1\n"
+
+
+def test_removing_the_last_key_of_a_block_keeps_what_comes_after_it() -> None:
+    text = "a:\n  b: 1   # one\n\n# about c\nc: 2\n"
+    document = ModelDocument(text)
+    document.set_value(("a", "d"), "x")
+    document.remove(("a", "d"))
+    assert document.text == text

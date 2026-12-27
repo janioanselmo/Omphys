@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model import builder, freecad, nodes
+from omphys_gui.model import builder, exchange_edit, freecad, nodes
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
 from omphys_gui.model.freecad import Choice
@@ -87,7 +87,7 @@ from omphys_gui.model.validation import (
 from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
-from omphys_gui.qt.forms import FormWidget, NamesEditor
+from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
@@ -442,6 +442,10 @@ class MainWindow(QMainWindow):
         """Show the check's findings, with what the geometry preview found besides."""
         self._checked = findings
         if self._document.data is not None:
+            document = self._document
+            findings = tuple(
+                exchange_edit.located(item, document.value, document.line_of) for item in findings
+            )
             findings = with_preview(findings, self._preview_problems, self._document.line_of)
         self._findings = findings
         self.problems.show_problems(
@@ -779,6 +783,8 @@ class MainWindow(QMainWindow):
             reshaped = apply_edit(self._document, self._index, path, value)
         except DocumentError as error:
             self.report_error(str(error))
+            if exchange_edit.is_data(path):  # the name that it still has comes back
+                QTimer.singleShot(0, lambda: self._reshape(path))
             return
         self._sync_text()
         self._nodes = outline(self._document.data)
@@ -792,8 +798,14 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: self._reshape(path))
 
     def _reshape(self, path: KeyPath) -> None:
-        """Build the form again and go back to the field that changed it."""
+        """Build the form again and go back to the field that changed it.
+
+        Or to the one after it, where the Tab key has led and the fields are the same.
+        """
         before = self.form.editor(path) if self.form is not None else None
+        titles, focus = _titles(self.form), None
+        if self.form is not None and isinstance(before, TextEditor):
+            focus = self.form.place_of_focus()
         place = (
             (before.row, before.table.currentColumn())
             if isinstance(before, OutlineEditor)
@@ -804,6 +816,8 @@ class MainWindow(QMainWindow):
         after = form.editor(path) if form is not None else None
         if place is not None and isinstance(after, OutlineEditor):
             after.choose(*place)
+        if form is not None and focus is not None and _titles(form) == titles:
+            path = tuple(form.editors)[focus]
         if form is None or (widget := form.widget_of(path)) is None:
             return
         # The new form has its size once Qt has laid it out.
@@ -2241,6 +2255,10 @@ class MainWindow(QMainWindow):
             event.accept()
         else:
             event.ignore()
+
+
+def _titles(form: FormWidget | None) -> tuple[str, ...]:
+    return tuple(e.spec.title for e in form.editors.values()) if form is not None else ()
 
 
 def _in_geometry(path: KeyPath) -> bool:
