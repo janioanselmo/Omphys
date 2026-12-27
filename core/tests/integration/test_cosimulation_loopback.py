@@ -653,6 +653,11 @@ def test_solid_with_inertia(
     [ours], [theirs] = (r.info["dynamics"] for r in (repeated, straight))
     if MPI.COMM_WORLD.size == 1:
         assert ours["energies"] == theirs["energies"]
+    [alone] = built_in.info["dynamics"]  # the work counts each window once
+    size = max(abs(e["work_J"]) for e in alone["energies"])
+    for one, other in zip(theirs["energies"], alone["energies"], strict=True):
+        assert one == pytest.approx(other, rel=0, abs=1e-6 * size)  # nor a rejected step
+    assert (alone["energies"][-1]["prescribed_work_J"] != 0) == (kind == "displacement")
     entry = repeated.info["co_simulation"]
     assert (entry["windows"], entry["iterations"], entry["iterations_max"]) == (8, 24, 3)
 

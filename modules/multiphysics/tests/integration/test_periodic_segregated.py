@@ -632,9 +632,11 @@ physics:
     initial: {temperature: {expression: "310[K] + 5[K]*@CUBED@"}}
   solid:
     type: solid_mechanics_plane_stress
+    options: {material_model: @MATERIAL@}
     discretization: {degree: 2}
     dynamics: dynamic
     damping: {rayleigh: {stiffness: 1 ms}}
+    boundary_conditions: [@OUTER@]
 couplings:
   expansion:
     type: thermal_expansion
@@ -651,7 +653,21 @@ output: {formats: []}
 """
 
 
-def test_a_sector_with_inertia_that_turns(solve: Solve, shared_dir: Path) -> None:
+RIM = {
+    "free": "",
+    "pressed": '{type: pressure, boundaries: outer, pressure: {expression: "50[Pa]*(t/1[s])"}}',
+    "moved": "{type: prescribed_displacement, boundaries: outer, "
+    'displacement_x: {expression: "0.05*x*sin(20[1/s]*t)^2"}, '
+    'displacement_y: {expression: "0.05*y*sin(20[1/s]*t)^2"}}',
+}
+
+
+@pytest.mark.parametrize("rim", list(RIM))
+@pytest.mark.parametrize("material", ["linear_elastic", "neo_hookean"])
+def test_a_sector_with_inertia_that_turns(
+    solve: Solve, shared_dir: Path, material: str, rim: str
+) -> None:
+    """The work of the rim, whose ends lie on both cuts, is a third of the whole circle's."""
     import numpy as np
 
     points = [
@@ -667,8 +683,10 @@ def test_a_sector_with_inertia_that_turns(solve: Solve, shared_dir: Path) -> Non
     for copies in (1, 3):
         text = SOLID.replace("@SIDES@", "cut_a, cut_b, outer" if copies == 1 else "outer")
         text = text.replace("@CONSTRAINTS@", cuts if copies == 1 else "").replace("@CUBED@", CUBED)
-        mesh = _pie(shared_dir, f"solid_{copies}", 2 * math.pi / 3, copies, 5, 8)
-        report, fields = solve(f"solid_{copies}", text.replace("@MESH@", mesh))
+        text = text.replace("@MATERIAL@", material).replace("@OUTER@", RIM[rim])
+        name = f"solid_{material}_{rim}_{copies}"
+        mesh = _pie(shared_dir, name, 2 * math.pi / 3, copies, 5, 8)
+        report, fields = solve(name, text.replace("@MESH@", mesh))
         found[copies] = _values(fields["solid"], points)
         [entry] = report.manifest["engine"]["dynamics"]
         energies[copies] = entry["energies"]
@@ -677,14 +695,19 @@ def test_a_sector_with_inertia_that_turns(solve: Solve, shared_dir: Path) -> Non
     totals = [
         e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] - e["work_J"] for e in energies[1]
     ]
-    drift = max(abs(t / totals[0] - 1) for t in totals)
-    print(f"turning sector with inertia: gap {gap:.1e} of {size:.2e} m, energy drift {drift:.1e}")
+    whole = max(totals[0], *(abs(e["work_J"]) for e in energies[1]))
+    drift = max(abs(t - totals[0]) for t in totals) / whole
+    print(
+        f"turning sector with inertia, {material}, {rim}: "
+        f"gap {gap:.1e} of {size:.2e} m, energy drift {drift:.1e}"
+    )
     assert size > 1e-4
     assert gap < 1e-8
-    assert max(e["kinetic_J"] for e in energies[1]) > 0.01 * totals[0]
+    assert max(e["kinetic_J"] for e in energies[1]) > 0.01 * whole
+    assert (energies[1][-1]["prescribed_work_J"] != 0) == (rim == "moved")
     for one, three in zip(energies[1], energies[3], strict=True):
-        for key in ("kinetic_J", "strain_J", "work_J", "dissipated_J"):
-            assert 3 * one[key] == pytest.approx(three[key], abs=1e-8 * 3 * totals[0]), key
+        for key in ("kinetic_J", "strain_J", "work_J", "dissipated_J", "prescribed_work_J"):
+            assert 3 * one[key] == pytest.approx(three[key], abs=1e-8 * 3 * whole), key
     assert drift < 1e-8
 
 

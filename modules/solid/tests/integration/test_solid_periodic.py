@@ -353,3 +353,34 @@ def test_newton_generalized_alpha_conserves_energy_with_a_periodic_constraint(
     assert gap < 1e-10 * max(largest, 1e-30)
     [constraint] = report.manifest["engine"]["constraints"]
     assert constraint["physics"] == "solid"
+
+
+@pytest.mark.parametrize("material", ["linear_elastic", "neo_hookean"])
+def test_work_of_a_base_that_moves_under_periodic_sides(
+    material: str, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The base holds the corners of both sides: their forces are counted once each.
+
+    ``dynamics`` is that of :data:`STRIP`; the base shakes in both directions, by an amount
+    that varies along it, so that the corners move and the ties carry forces.
+    """
+    text = STRIP.replace("{material_model: neo_hookean}", f"{{material_model: {material}}}")
+    base = "0.02[m]*sin(60[1/s]*t)^2"
+    text = text.replace(
+        "{type: fixed, boundaries: bottom}",
+        "{type: prescribed_displacement, boundaries: bottom, "
+        f'displacement_x: {{expression: "{base}*(1 + 0.3*cos(2*pi*x/1[m]))"}}, '
+        f'displacement_y: {{expression: "-{base}"}}}}',
+    )
+    name = f"shaken_base_{material}"
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    [entry] = report.manifest["engine"]["dynamics"]
+    rows = entry["energies"]
+    totals = [e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] - e["work_J"] for e in rows]
+    size = max(abs(e["work_J"]) for e in rows)
+    gap = max(abs(t - totals[0]) for t in totals) / size
+    print(f"periodic, base that moves, {material}: work up to {size:.3e} J/m, balance {gap:.1e}")
+    assert all(e["work_J"] == e["prescribed_work_J"] for e in rows)
+    assert size > 0.01 * totals[0]
+    assert gap < 1e-9

@@ -143,6 +143,7 @@ from omphys.infrastructure.fenicsx.transient import (
     integrate,
     integrate_second_order,
     viscous_form,
+    work_of,
 )
 from omphys.infrastructure.fenicsx.user_state import (
     implicit_states,
@@ -1101,7 +1102,10 @@ class FenicsxSolverBackend:
             forms.L = elimination.replace(forms.L)
         terms = formulation.nonlinear(context, setup, unknown)
         if periodic is not None and terms is not None:  # one test function (ADR 0052)
-            terms = dataclasses.replace(terms, form=tested_on(terms.form, forms.space))
+            loads = None if terms.loads is None else tested_on(terms.loads, forms.space)
+            terms = dataclasses.replace(
+                terms, form=tested_on(terms.form, forms.space), loads=loads
+            )
         try:
             extra = _nonlocal_terms(formulation, context, setup, unknown, terms)
         except SimulationError as error:
@@ -1385,6 +1389,7 @@ class FenicsxSolverBackend:
                                 "rayleigh": {"mass_1/s": rayleigh[0], "stiffness_s": rayleigh[1]},
                                 "nonlinear": terms is not None,
                                 "energy_conserving": conserved,
+                                "work_of": work_of(terms),
                                 **({} if energy_in is None else {"energy_unit": energy_in}),
                                 "energies": energies,
                                 "files": [
