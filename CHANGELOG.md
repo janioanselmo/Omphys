@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `electrostatics`: `thin_dielectric_layer` in transient steps, solved at each instant with the thickness and permittivity of that instant, and together with `floating_potential` and `terminal` (capacitance matrix) (ADR 0049) (#498).
 - `omphys-solid`: `elastic_interface` joins two regions by linear springs (`normal_stiffness`, `tangential_stiffness`, N/m³), so the displacement jumps at the interface: a bonded joint that resists tension as it does compression and never opens. Linear elasticity, stationary steps, plane strain, plane stress, axisymmetric and 3D. The core now solves vector fields that a contact condition breaks (ADR 0020) (#495).
 - GUI: couplings, constraints, probes, state and global variables, events and parameters are added without YAML; the roles of a coupling are filled where only one physics fits. Conditions, sources and steps move up and down (Alt+Up, Alt+Down). Coordinates are typed with commas (#497).
 - GUI: Enter in the list of names picks all the names selected, as a rectangle on the 3D view does (#497).
@@ -75,6 +76,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The notes and matrices left by the formulation of a physics with a contact condition, solved alone, are no longer dropped (#498).
 - Coupled transients no longer stop with an error as they come to rest when a rate has no value at 0 K (`exp(H/T)`, `1/T`) or a field has no data of its own: with both strategies and with fixed or adaptive steps, such a row is now also measured against its residual linearised at the zero of its own field (#492).
 - GUI accessibility (ADR 0036 §8), now checked by tests: Tab leaves tables and the YAML editor and follows the reading order; every field has a name and a label; the marks of the tree can be read in the dark theme; curves and bars differ by mark and fill, not by colour alone; plots follow the system's letter size (#497).
 - `omphys sweep` skipped finished points after a geometry file (CAD, STL, FreeCAD document, mesh or the HDF5 data of an `.xdmf`) or a library material had changed under the same name. Their content is now compared; `library_materials` in the manifest records the `sha256` of each file. A point whose manifest lacks a hash is solved again, and the output and the `notes` of `sweep.json` say why (#491).
