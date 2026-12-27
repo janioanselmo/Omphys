@@ -640,7 +640,7 @@ problem to report.
     comments. Open `examples/thermal/fin_sweep/model.yaml`, select the parameter `h` and press F2: the
     sweep and the convection have the new name, and one Ctrl+Z brings the old one back everywhere.
     Open `examples/species/sorption_in_a_slab/model.yaml`, select *Output* and press Delete; then
-    *Add → Output → region_integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
+    *Add → Output → Region integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
     and Ctrl+Z goes back one action at a time.
 17. **FreeCAD document:** *File → New*, *Geometry → Import geometry file...* and choose
     `core/tests/data/freecad/part.FCStd` of the source: a dialog lists its solids and faces. Unmark `Pin`,
