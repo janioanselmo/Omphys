@@ -41,6 +41,9 @@ Recompute the document and save it.
 
 ## Write the model
 
+In the [interface](use-the-gui.md#use-a-freecad-document), import the document and choose the regions and
+the boundaries from its lists. In the YAML file:
+
 ```yaml
 geometry:
   space: 3d

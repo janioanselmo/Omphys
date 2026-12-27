@@ -13,6 +13,8 @@ With ``[u] = u_a - u_b`` the traction through the joint is ``k_n [u]_n n + k_t [
   the force through the joint converges to the exact one.
 - Large stiffness: the solution goes to that of perfect contact, as 1/k.
 - The reactions balance the loads, and the two sides of the joint take opposite forces.
+- In a transient step without inertia the exact solution of each instant, with a load and a
+  stiffness that vary in time, on fixed and adaptive steps and after another step.
 - The stress is continuous within each group of regions and jumps across the joint.
 
 Each check holds under ``mpirun -n 2``.
@@ -129,8 +131,8 @@ physics:
     boundary_conditions:
 {conditions}
 studies:
-  main: {{steps: [{{type: stationary}}]}}
-output: {{formats: [xdmf, vtk], region_aggregates: [von_mises_stress]}}
+  main: {{steps: [{steps}]}}
+output: {{formats: [xdmf, vtk], region_aggregates: [von_mises_stress]{output}}}
 probes:
 {probes}
 """
@@ -166,6 +168,8 @@ def _solve(
         "nu": 0.0,
         "e1": E_1,
         "e2": E_2,
+        "steps": "{type: stationary}",
+        "output": "",
         **given,
     }
     text = MODEL.format(
@@ -465,6 +469,87 @@ def test_a_stiff_joint_goes_to_perfect_contact(
     for first, second in itertools.pairwise(differences):
         assert first / second == pytest.approx(10.0, rel=0.1), differences
     assert differences[-1] < 1e-4
+
+
+@pytest.mark.parametrize("varies", [False, True], ids=["constant", "k_of_t"])
+@pytest.mark.parametrize("case", ["fixed", "adaptive", "after_a_step"])
+def test_a_load_that_varies_in_time(
+    case: str, varies: bool, write_model: Write, shared_dir: Path, probe_rows: Rows
+) -> None:
+    """Without inertia each instant is the bars in series under the load of that instant."""
+    _blocks(shared_dir / "slow.msh", 0.25)
+    span = "span: {end: 2 s, step: 0.5 s}"
+    steps = {
+        "fixed": f"{{type: transient, {span}}}",
+        "adaptive": f"{{type: transient, {span}, adaptive: {{tolerance: 1e-3}}}}",
+        "after_a_step": f"{{type: stationary}}, {{type: transient, {span}}}",
+    }[case]
+    stiffness = f'{{expression: "{K_N!r}[N/m^3]*(1 + 2*t/1[s])"}}' if varies else K_N
+    manifest, out = _solve(
+        write_model,
+        shared_dir,
+        "slow",
+        "slow.msh",
+        [
+            "{type: fixed, boundaries: start}",
+            f'{{type: traction, boundaries: end, traction_x: {{expression: "{PULL!r}[Pa]*'
+            '(1 + t/1[s])^2"}}',
+            _joint(k_n=stiffness),
+        ],
+        {"before": (L_1, 0.4), "end": (L_1 + L_2, 0.4)} | {"near": (L_1 + 1e-6, 0.4)},
+        steps=steps,
+        output=", boundary_series: true",
+    )
+    step = "_step2" if case == "after_a_step" else ""
+    rows = probe_rows(out / f"main{step}_solid_probes.csv")
+    times = sorted({float(r["time [s]"]) for r in rows})
+    assert times == [0.0, 0.5, 1.0, 1.5, 2.0]
+    for time in times:
+        load = PULL * (1 + time) ** 2
+        k_n = K_N * (1 + 2 * time) if varies else K_N
+        moved = _displacements([r for r in rows if float(r["time [s]"]) == time], 0)
+        end = load * (L_1 / E_1 + 1 / k_n + L_2 / E_2)
+        assert moved["end"] == pytest.approx(end, rel=1e-9)
+        after = load * (L_1 / E_1 + 1 / k_n + 1e-6 / E_2)
+        assert moved["near"] == pytest.approx(after, rel=1e-9)
+    [series] = [
+        s
+        for s in manifest["boundary_series"]
+        if s["name"] == "reaction_force_x" and s.get("from") == "left"
+    ]
+    assert series["values"] == pytest.approx([PULL * (1 + t) ** 2 for t in times], rel=1e-9)
+    assert _forces(manifest, "x")[("left", "right")] == pytest.approx(9 * PULL, rel=1e-9)
+    [stress] = [f for f in manifest["fields"] if f["name"] == "von_mises_stress"][-1:]
+    assert (stress["min"], stress["max"]) == pytest.approx((9 * PULL, 9 * PULL), rel=1e-8)
+
+
+def test_a_free_part_is_an_error_in_a_transient_step(write_model: Write, shared_dir: Path) -> None:
+    """The check of the supports counts a stiffness that varies in time, and one that is zero."""
+    _blocks(shared_dir / "loose.msh", 0.25)
+    span = "{type: transient, span: {end: 1 s, step: 1 s}}"
+    text = MODEL.format(
+        name="loose",
+        space="2d",
+        regions="left, right",
+        boundaries="start, end, low, high",
+        between="left, right",
+        mesh="loose.msh",
+        second="right",
+        e1=E_1,
+        e2=E_2,
+        nu=0.0,
+        physics="solid_mechanics",
+        degree=1,
+        conditions="      - {type: fixed, boundaries: start}\n      - "
+        + _joint(k_n=f'{{expression: "{K_N!r}[N/m^3]*(1 + t/1[s])"}}', k_t=0.0),
+        steps=span,
+        output="",
+        probes="  p: {point: [0.4 m, 0.4 m]}",
+    )
+    report = run(write_model("loose", text), shared_dir / "loose")
+    assert not report.ok
+    [problem] = [str(p) for p in report.problems]
+    assert "region right can move without deforming (translation along y)" in problem
 
 
 @pytest.mark.parametrize("degree", [1, 2])

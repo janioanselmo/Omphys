@@ -88,6 +88,7 @@ from omphys.infrastructure.fenicsx import (
     StateVariable,
 )
 from omphys.infrastructure.fenicsx.user_state import reaction_measure
+from omphys_bio.domain.bioheat import damage_needs, tissue_modes, tissue_needs
 from omphys_bio.domain.damage import EXPONENTIAL, NO_FEEDBACK, STASIS
 from omphys_bio.infrastructure.fenicsx.damage import (
     ArrheniusDamageField,
@@ -135,6 +136,9 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         """
         import ufl
 
+        for rule in (damage_needs, tissue_needs, tissue_modes):  # the validation says them too
+            for finding in rule(context.model, setup, context.step):
+                raise SimulationError(finding.message, finding.path)
         forms = super().stationary(context, _heat_only(setup))
         t, v = ufl.TrialFunction(forms.space), ufl.TestFunction(forms.space)
         dx = context.dx()
@@ -151,13 +155,7 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
                 dx_s = reaction_measure(context, source, setup.sources, source.regions)
                 rhs += power_density(context, source) * v * dx_s
         if setup.option(THERMAL_DAMAGE) == ARRHENIUS:
-            check_damage(context, setup)  # fail before the solve, note undamaged regions
-        elif _feedback(setup):
-            msg = (
-                f"physics {setup.label}: {PERFUSION_DAMAGE}: {setup.option(PERFUSION_DAMAGE)} "
-                f"needs the option {THERMAL_DAMAGE}: {ARRHENIUS}"
-            )
-            raise SimulationError(msg)
+            check_damage(context, setup)  # note undamaged regions
         return replace(forms, a=a, L=rhs)
 
     def nonlinear(
@@ -327,8 +325,8 @@ def metabolic_heat(context: FenicsxContext) -> Any:
         model = material.get_property(METABOLIC_HEAT).model
         if not isinstance(model, ConstantModel):
             msg = (
-                f"material {material.id}: {METABOLIC_HEAT} is tabulated; the bioheat physics "
-                "needs it constant"
+                f"material {material.id}: {METABOLIC_HEAT} varies; the bioheat physics needs "
+                "it constant"
             )
             raise SimulationError(msg)
         cells = context.cell_tags.find(context.region_tag(region))

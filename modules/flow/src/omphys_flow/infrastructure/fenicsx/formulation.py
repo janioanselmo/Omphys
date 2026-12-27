@@ -98,6 +98,7 @@ from omphys_flow.domain import components
 from omphys_flow.domain.laminar_flow import (
     free_boundary_rule,
     pressure_point_refusal,
+    property_needs,
     reads_rule,
 )
 
@@ -146,8 +147,9 @@ class FlowFenicsxFormulation:
         from dolfinx import default_scalar_type, fem
 
         axes = self.axes(context)
-        for finding in reads_rule(context.model, setup, context.step):  # the validation too
-            raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
+        for rule in (reads_rule, property_needs):  # the validation calls them too
+            for finding in rule(context.model, setup, context.step):
+                raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
         size = len(axes)
         degree = context.degree
         if degree < 2:

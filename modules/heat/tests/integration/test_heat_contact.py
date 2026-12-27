@@ -7,7 +7,8 @@
   junction, the jump, and the flows (outer and through the contact, each side)
   to round-off, for both orders of ``between``.
 - Three layers with a contact on one interface and perfect contact on the
-  other: two continuity groups, one with an interface inside it.
+  other: two continuity groups, one with an interface inside it. With a contact on both and
+  radiation (Newton's method), three groups, the outer two without a common interface.
 - MMS, 2D: squares [0, 1] x [0, 1] (k = 1) and [1, 2] x [0, 1] (k = 3 W/(m K)),
   ``R_c = 0.5 m^2 K/W`` at x = 1 m:
   ``T_a = 300 K + 10 K x sin(pi y)``, ``T_b = 300 K + sin(pi y) (15 + 10/3 (x - 1)) K``
@@ -205,6 +206,43 @@ def test_contact_on_one_interface_of_three_layers(
     assert outer["cold"] == pytest.approx(q, rel=1e-9)
     files = {Path(f).name for f in report.manifest["files"]}
     assert {"main_heat_a.xdmf", "main_heat_b.xdmf"} <= files  # groups {a} and {b, c}
+
+
+def test_contacts_on_both_interfaces_with_radiation(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    text = LAYERS
+    for old, new in (
+        ("name: three_layers", "name: two_contacts"),
+        (
+            "{type: convection, boundaries: cold, heat_transfer_coefficient: 1000 W/(m^2*K),\n"
+            "         external_temperature: 300 K}",
+            "{type: radiation, boundaries: cold, emissivity: 0.8, ambient_temperature: 300 K}\n"
+            "      - {type: thermal_contact, boundaries: bc, contact_resistance: 2e-3 m^2*K/W}",
+        ),
+    ):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    out = shared_dir / "two_contacts"
+    report = run(write_model("two_contacts", text), out)
+    assert report.ok, [str(p) for p in report.problems]
+    entries = report.manifest["boundary_quantities"]
+    q = -next(e["value"] for e in entries if e["boundary"] == "hot" and e["name"] == "heat_flow")
+    sides = {(e["from"], e["to"]): e["value"] for e in entries if "from" in e}
+    assert sides == pytest.approx(
+        {("a", "b"): q, ("b", "a"): -q, ("b", "c"): q, ("c", "b"): -q}, rel=1e-8
+    )
+    cold = 400.0 - q * (0.01 / 50 + 1e-3 + 0.01 / 20 + 2e-3 + 0.01 / 50)
+    assert q == pytest.approx(0.8 * 5.670374419e-8 * (cold**4 - 300.0**4), rel=1e-8)
+    for row in _rows(out / "main_heat_probes.csv"):
+        x = float(row["x [m]"])
+        if x < 0.01:
+            exact = 400.0 - q * x / 50
+        elif x < 0.02:
+            exact = 400.0 - q * (0.01 / 50 + 1e-3 + (x - 0.01) / 20)
+        else:
+            exact = cold + q * (0.03 - x) / 50
+        assert float(row["temperature [K]"]) == pytest.approx(exact, abs=1e-7), row
 
 
 # ----------------------------------------------------------------------------- 2D

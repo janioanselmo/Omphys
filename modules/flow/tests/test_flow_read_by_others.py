@@ -195,8 +195,8 @@ def test_a_flow_that_reads_a_field_of_another_mesh(tmp_path: Path) -> None:
         ),
         (
             {"density": '{expression: "1000[kg/m^3]*(1 - (temperature/1[K] - 300)/3000)"}'},
-            "the density of a flow may vary in space only, not with temperature; give buoyancy "
-            "as a body_force",
+            "needs it constant here, or varying only in space; give buoyancy as a body_force "
+            "that reads the temperature (ADR 0033)",
             ("materials", "water", "properties", "density"),
         ),
         (

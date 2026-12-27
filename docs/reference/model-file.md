@@ -38,7 +38,10 @@ sweep:                            # optional; run by omphys sweep, ignored by om
 
 geometry:
   space: 3d                       # 1d | 2d | 2d_axisymmetric (x = r, y = z) | 3d
-  source: {...}                   # how to build it; see "Geometry source" below
+  source:                         # how to build it; see "Geometry source" below
+    primitive: box
+    size: [$L, $L, 1 cm]
+    sides: {hot_face: xmin, cold_face: xmax}
   regions: [slab]                 # at least one
   boundaries: [hot_face, cold_face]
   interfaces: {}                  # optional; faces between two regions, see "Interfaces"
@@ -62,7 +65,7 @@ materials:
       heat_capacity: {value: 385 J/(kg*K), reference: book}
       density:
         table: {temperature: [300 K, 400 K], value: [8933 kg/m^3, 8900 kg/m^3]}
-        extrapolation: constant   # constant | error (the FEniCSx backend needs constant)
+        extrapolation: constant   # constant; error is refused where a step reads the table
         valid_for: {temperature: [250 K, 450 K]}
       # electrical_conductivity: {expression: "0.5[S/m]*(1 + x/1[m])"}   # ADR 0045
     # Heat: thermal_conductivity may be a table in temperature (solved with Newton);
@@ -104,12 +107,12 @@ studies:
         span: {end: 1 h, step: 1 min}
         scheme: crank_nicolson
         adaptive: {tolerance: 1e-4, initial_step: 0.1 s, min_step: 1 us, max_step: 30 s}
-  decay:
-    steps:
-      - type: eigenvalue          # decay rates (1/s) of first-order physics; see "Eigenvalue steps"
-        modes: 4                  # default 6
-        around: 0 1/s             # shift; default 0 (the slowest modes)
-        normalization: mass       # mass (default) | max
+  # decay:                        # not with the table of density above: it needs constants
+  #   steps:
+  #     - type: eigenvalue        # decay rates (1/s) of first-order physics; see "Eigenvalue steps"
+  #       modes: 4                # default 6
+  #       around: 0 1/s           # shift; default 0 (the slowest modes)
+  #       normalization: mass     # mass (default) | max
 
 probes:                           # optional; every solved field is sampled on each (ADR 0019)
   copper_centre: {point: [10 mm, 10 mm, 5 mm]}
@@ -463,7 +466,10 @@ not modelled.
   has about `E/d` and `G/d`. Zero tangential stiffness lets the sides slide freely; each part
   then needs its own supports against sliding, or the run stops and names the part that moves
   ([supports](../theory/solid-mechanics.md#supports-and-rigid-motions)). Both may vary in space and time (`t` is the
-  time of the stationary step), not with the displacement.
+  time of the step), not with the displacement.
+- **Steps.** Stationary, and transient without inertia (`dynamics: quasi_static`, the default):
+  the solid is then in equilibrium at every instant, the first included, under the loads,
+  stiffnesses and temperature of that instant.
 - **Rules and output.** As for `thermal_contact` above: one contact condition per interface,
   without a fixed displacement on it; one displacement per continuity group, one XDMF file per
   group and one VTK file with the jump. `von_mises_stress` is one field that jumps at the
@@ -477,9 +483,9 @@ not modelled.
   `k = 1e6 E/h`, 1e-8 at `1e8 E/h` and 1e-4 at `1e12 E/h`. Keep `k` below about `1e6 E/h`, and leave the
   condition out for perfect contact.
 - **Thermal stress.** The solid takes the coupling `thermal_expansion`, with the heat physics in
-  the same stationary step or in an earlier one (stationary or transient). With a `thermal_contact` on the same interface the
+  the same step, stationary or transient, or in an earlier one. With a `thermal_contact` on the same interface the
   temperature jumps too, and each side expands with its own.
-- **Not yet** (refused by `omphys validate`): transient steps, with or without inertia,
+- **Not yet** (refused by `omphys validate`): inertia (`dynamics: dynamic`),
   eigenvalue and buckling steps, `linear_solver: iterative`, hyperelastic models,
   `formulation: mixed`, other couplings, another physics that reads the displacement,
   state variables, co-simulation, periodic constraints and `mesh.adaptive`.
@@ -1976,8 +1982,10 @@ per body. For `electrostatics`, the permittivity follows the rules of `maxwell_f
 
 ## Geometry source
 
-`geometry.source` tells `omphys run` how to build the geometry; `omphys
-validate` does not read it, except a [FreeCAD document](#freecad-document).
+`geometry.source` tells `omphys run` how to build the geometry. `omphys
+validate` checks what does not need the solids or the cells: names, sizes, sides,
+units and file formats. It accepts a model without a source, and one whose CAD or mesh
+file is not there yet (a script may write it), which the run refuses.
 It is one Gmsh primitive (below), Gmsh shapes
 combined by booleans ([Shapes and booleans](#shapes-and-booleans)), a CAD file,
 STL files, a FreeCAD document or a Gmsh mesh file. A primitive is the model's single region
@@ -2589,9 +2597,9 @@ initial value in space is interpolated once, at the start of the step. In a
 stationary step `t` is the end of the previous step of the study, or 0 s, for
 fixed values too. Long tables in a coordinate or a field become long chains of
 conditions, which take longer to compile; tables in time do too, for now.
-`extrapolation: error` works only for tables in time (checked by `omphys
-validate`); a table in a coordinate or a field must hold its end values
-(`constant`), or `omphys run` refuses it.
+`extrapolation: error` works only for tables in time, whose range `omphys
+validate` checks; a table in a coordinate or a field must hold its end values
+(`constant`), or `omphys validate` refuses it.
 
 **When the field leaves a material table.** Outside its first and last points
 a material table in the solved field holds its end values. After each step,
@@ -2847,8 +2855,8 @@ transient step of the heat physics it is solved at every instant with that
 instant's temperature.
 
 Either field may jump on an interface: the temperature across a `thermal_contact`, in any step,
-and the displacement across an `elastic_interface`, in stationary steps
-([elastic interface](#elastic-interface)). Each side expands with its own temperature.
+and the displacement across an `elastic_interface`, in stationary steps and in transient ones
+without inertia ([elastic interface](#elastic-interface)). Each side expands with its own temperature.
 
 `reactions` (module `omphys-chemistry`, ADR 0064) needs `file`, the reaction file that
 `python -m omphys_chemistry ... --reactions` writes, relative to the model file. Every species of the

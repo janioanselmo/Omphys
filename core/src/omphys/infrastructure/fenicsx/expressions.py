@@ -39,7 +39,7 @@ from omphys.domain.expressions import (
     Unary,
     Variable,
 )
-from omphys.domain.materials import Extrapolation
+from omphys.domain.property_needs import open_table_refusal
 from omphys.domain.shared import Quantity
 
 
@@ -448,13 +448,8 @@ def to_ufl(expression: Expression, scope: UflScope) -> Any:
         return ufl.Or(left, right)
 
     def table(node: Table) -> Any:
-        if node.extrapolation is Extrapolation.ERROR and node.variable != TABLE_TIME:
-            msg = (
-                f"a table in {node.variable} with extrapolation: error cannot be checked "
-                "before solving; the FEniCSx backend holds the end values (use "
-                "extrapolation: constant)"
-            )
-            raise SimulationError(msg)
+        if refusal := open_table_refusal(node):
+            raise SimulationError(refusal)  # the validation says it too
         return interpolate_table(node, scope.variable(node.variable), node.interpolation)
 
     return ufl.as_ufl(visit(expression.root))

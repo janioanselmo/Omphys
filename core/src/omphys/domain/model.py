@@ -68,6 +68,7 @@ from omphys.domain.physics import (
     divergence_text,
     vector_components,
 )
+from omphys.domain.property_needs import held_ends, open_table_refusal
 from omphys.domain.results import (
     IntegralOperation,
     OutputSettings,
@@ -478,6 +479,7 @@ class SimulationModel:
                     if finding.severity is Severity.ERROR
                 ),
             ]
+            problems.extend(self._check_held_ends({path for _, path in problems}))
         if problems:
             raise ModelValidationError(problems)
 
@@ -1047,6 +1049,22 @@ class SimulationModel:
             or bool(self.reads_across_meshes(labels))
         )
 
+    def solved_with(self, label: Identifier | str, step: Step) -> tuple[Identifier, ...] | None:
+        """Return the other physics of the coupled group a step solves a physics in (ADR 0018).
+
+        ``None`` when the step solves it on its own; empty when it is alone in the group but a
+        coupling writes into it, or it reads a field solved on other regions
+        (:meth:`solved_coupled`). For the rules of a physics.
+        """
+        study = next((s for s in self.studies if step in s.steps), None)
+        if study is None:
+            return None
+        for cluster in self.solve_order(step, self.solve_plan(study, step)):
+            labels = [solved for group in cluster for solved in group]
+            if label in labels and self.solved_coupled(labels):
+                return tuple(other for other in labels if other != label)
+        return None
+
     def eigen_read_refusals(self, label: Identifier | str) -> tuple[str, ...]:
         """Refusals of the fields an eigenvalue step would read from another mesh (ADR 0028).
 
@@ -1060,6 +1078,48 @@ class SimulationModel:
             for need, solver in self.reads_across_meshes([label])
             if self.is_whole_domain(self.physics_setup(label))
             or self.is_whole_domain(self.physics_setup(solver))
+        )
+
+    def transient_refusals(
+        self, label: Identifier | str, *, coupled: bool = False
+    ) -> tuple[str, ...]:
+        """Refusals of what a transient step does not advance yet (ADR 0038, ADR 0043).
+
+        State variables and events with inertia, and events of a physics on the ``coupled``
+        path (:meth:`solved_coupled`). The validation and the solver both use it.
+        """
+        found = []
+        inertia = self.physics_setup(label).inertial
+        if inertia and (states := self.state_variables_of(label)):
+            names = ", ".join(str(s.name) for s in states)
+            found.append(
+                f"physics {label}: state variables ({names}) are not available with inertia yet "
+                "(ADR 0038)"
+            )
+        if self.events_of(label) and coupled:
+            found.append(
+                f"physics {label}: events (ADR 0043) are not available in a group of physics "
+                "solved together yet; solve the physics on its own"
+            )
+        elif self.events_of(label) and inertia:
+            found.append(f"physics {label}: events (ADR 0043) are not available with inertia yet")
+        return tuple(found)
+
+    def reversed_stress_refusal(self, label: Identifier | str, step: Step) -> str | None:
+        """Refusal of modes about a stress that an antiperiodic constraint reverses (ADR 0052).
+
+        The validation and the solver both use it.
+        """
+        prestressed = isinstance(step, Eigenfrequency) and step.prestress is Prestress.PREVIOUS
+        reversing = [str(c.name) for c in self.constraints_of(label) if c.antiperiodic]
+        if not reversing or not (prestressed or isinstance(step, Buckling)):
+            return None
+        kind = "eigenfrequency with prestress: previous" if prestressed else "buckling"
+        return (
+            f"physics {label}: {kind} is not possible with the antiperiodic constraint "
+            f"{', '.join(reversing)}: the stress of the previous step changes sign from one side "
+            "to the other, and with it the geometric stiffness, so the modes of the body do not "
+            "follow the constraint; model the whole period"
         )
 
     def broken_reads_refusal(self, label: Identifier | str) -> str | None:
@@ -1259,7 +1319,8 @@ class SimulationModel:
         """Say why the solver does not take a vector field that jumps on an interface (ADR 0020).
 
         Empty for a scalar field, or one without a contact condition. The solver takes such a
-        field in a stationary step, with the direct solver. It may read other physics, solved
+        field without inertia, in a stationary step or at every instant of a transient one,
+        with the direct solver. It may read other physics, solved
         before it in the step or in an earlier one, through a coupling that declares that it takes
         such a field (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`); no
         other physics reads it yet. The validation and the solver both use it.
@@ -1285,7 +1346,14 @@ class SimulationModel:
         ]
         exchanged = self.co_simulation is not None and label in self.co_simulation.physics
         reasons = (
-            (not isinstance(step, Stationary), "is solved in stationary steps only"),
+            (
+                not isinstance(step, Stationary | Transient),
+                "is solved in stationary and transient steps only",
+            ),
+            (
+                isinstance(step, Transient) and not setup.quasi_static,
+                "is not solved with inertia (dynamics: dynamic) yet",
+            ),
             (
                 step.solver.linear_solver is not LinearSolver.DIRECT,
                 f"is not solved with linear_solver: {step.solver.linear_solver.value} yet; "
@@ -1365,6 +1433,18 @@ class SimulationModel:
                     refusals.extend(self.broken_coupling_refusals(label))
         return [refusal for refusal in refusals if refusal]
 
+    def _transient_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
+        """Refuse what a transient step does not advance (:meth:`transient_refusals`)."""
+        if not isinstance(step, Transient):
+            return []
+        return [
+            refusal
+            for cluster in self.solve_order(step, plan)
+            for labels in [[label for group in cluster for label in group]]
+            for label in labels
+            for refusal in self.transient_refusals(label, coupled=self.solved_coupled(labels))
+        ]
+
     def _coupled_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
         """Refuse mixed formulations, and some physics of several fields, on the coupled path.
 
@@ -1390,6 +1470,13 @@ class SimulationModel:
             if region in assignment.regions:
                 return assignment.label
         return None
+
+    def property_path(self, region: Identifier, name: Identifier | str) -> ProblemPath:
+        """Path in the model file of a property of the material of a region.
+
+        For the rules of a physics (:attr:`PhysicsInterface.model_rules`).
+        """
+        return _property_path(self._assignment_of(region), name)
 
     def _table_needs(
         self, label: Identifier, properties: Iterable[Identifier], regions: Iterable[Identifier]
@@ -2219,6 +2306,11 @@ class SimulationModel:
                 if label not in joined
                 for message in self.eigen_read_refusals(label)
             )
+            problems.extend(
+                (f"{where}: {message}", path)
+                for label in in_step
+                if (message := self.reversed_stress_refusal(label, step))
+            )
             return problems
         if step.solver.linear_solver is LinearSolver.FIELDSPLIT:
             fields = any(p.several_fields for p in self.physics if p.label in in_step)
@@ -2227,7 +2319,10 @@ class SimulationModel:
             )
         problems.extend(
             (f"{where}: {message}", (*path, "physics"))
-            for message in self._coupled_refusals(step, plan)
+            for message in (
+                *self._coupled_refusals(step, plan),
+                *self._transient_refusals(step, plan),
+            )
         )
         return problems
 
@@ -2272,6 +2367,7 @@ class SimulationModel:
                         (f"{where}: {message}", path)
                         for message in self._uncovered_times(setup, table.points)
                     )
+            problems.extend(self._open_tables(setup))
         return problems
 
     def _check_mesh(self) -> list[Located]:
@@ -2865,6 +2961,60 @@ class SimulationModel:
             for name in condition.boundaries
         }
         return not broken & set(faces)
+
+    def _open_tables(self, setup: PhysicsSetup) -> list[Located]:
+        """Refuse tables in a coordinate or a field that forbid extrapolation, where solved.
+
+        An initial value counts when the first step of a study that solves the physics starts
+        from it.
+        """
+        first: list[Step] = []
+        solved: list[Step] = []
+        for study in self.studies:
+            steps = [s for s in study.steps if not s.physics or setup.label in s.physics]
+            first.extend(steps[:1])
+            solved.extend(steps)
+        starts = not setup.quasi_static and any(isinstance(step, Transient) for step in first)
+        problems: list[Located] = []
+        for item in setup.varying_values:
+            assert isinstance(item.value, Expression)
+            if item.value.table is None or not (starts if item.path[0] == "initial" else solved):
+                continue
+            if refusal := open_table_refusal(item.value.table):
+                where = f"physics {setup.label}, {item.owner}: {item.name}"
+                path = ("physics", str(setup.label), *item.path)
+                problems.append((f"{where}: {refusal}", path))
+        return problems
+
+    def _check_held_ends(self, reported: set[ProblemPath]) -> list[Located]:
+        """Refuse the tables of properties the steps read that forbid extrapolation (ADR 0015).
+
+        The solver holds the end values of a table, because the range of a field is only known
+        after the solve. A property that no step reads keeps its table; a problem already
+        ``reported`` at the property is enough.
+        """
+        problems: dict[ProblemPath, str] = {}
+        for setup in self.physics:
+            steps = [
+                step
+                for study in self.studies
+                for step in study.steps
+                if not step.physics or setup.label in step.physics
+            ]
+            stored = any(
+                isinstance(step, EigenStep)
+                or (isinstance(step, Transient) and not setup.quasi_static)
+                for step in steps
+            )
+            names = [
+                str(spec.name)
+                for spec in setup.interface.material_properties
+                if steps and (spec.required or (stored and spec.needed_by_transient))
+            ]
+            for finding in held_ends(self, setup, names):
+                if finding.path not in reported:
+                    problems.setdefault(finding.path, f"physics {setup.label}: {finding.message}")
+        return [(message, path) for path, message in problems.items()]
 
     def _uncovered_times(self, setup: PhysicsSetup, points: tuple[Quantity, ...]) -> list[str]:
         """List the times a physics is solved at that a time table does not cover.

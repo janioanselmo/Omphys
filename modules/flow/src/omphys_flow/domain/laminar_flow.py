@@ -35,7 +35,6 @@ from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
-from omphys.domain.materials import ExpressionModel
 from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -50,11 +49,19 @@ from omphys.domain.physics import (
     Source,
     SourceType,
 )
+from omphys.domain.property_needs import (
+    TIME_READ,
+    held_ends,
+    missing_properties,
+    models_of,
+    names_read,
+    space_only,
+)
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
+from omphys.domain.study import Step, Transient
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
-    from omphys.domain.study import Step
 
 AXES = ("x", "y", "z", "r")
 """Every component name a vector parameter may carry; :func:`components` says which apply."""
@@ -62,6 +69,9 @@ AXES = ("x", "y", "z", "r")
 SPACE = frozenset({Dependence.SPACE})
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 ANYTHING = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
+
+BUOYANCY = "give buoyancy as a body_force that reads the temperature (ADR 0033)"
+"""What to do instead of a density that depends on the temperature."""
 
 
 def components(space: Space) -> tuple[str, ...]:
@@ -321,57 +331,58 @@ def free_boundary_rule(
 
 
 def reads_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse what the sources and the material properties of a flow may not read.
+    """Refuse what the sources and the viscosity of a flow may not read.
 
     They may read the fields of other physics, in any step that has them (an earlier one, or
     the same one: a coupled group). Not the flow's own fields, nor a global variable, whose
-    history an event writes while another physics is solved; the viscosity, not the time either;
-    the density, nothing but the coordinates: the volume is conserved, not the mass, so its
-    change with the temperature is a ``body_force``. The model calls it (``model_rules``), and
-    the solver too.
+    history an event writes while another physics is solved; the viscosity, not the time either.
+    The model calls it (``model_rules``), and the solver too.
     """
     del step
     own = {str(v.name) for v in setup.interface.variables}
-    shared = {str(g.name) for g in model.global_variables}
+    own |= {str(g.name) for g in model.global_variables}
     base = ("physics", str(setup.label), "sources")
     for index, source in enumerate(setup.sources):
         for name, value in source.parameters.items:
             if not isinstance(value, Expression):
                 continue
-            if refused := sorted((own | shared) & set(value.fields)):
+            if refused := sorted(own & set(value.fields)):
                 yield Finding(
                     f"source {source.type}: {name} may read the fields of other physics, not "
                     f"{', '.join(refused)} (ADR 0033)",
                     (*base, index, str(name)),
                 )
-    seen: set[tuple[str, str]] = set()
-    for region in model.regions_of(setup):
-        material = model.material_of(region)
-        for key in ("dynamic_viscosity", "density"):
-            if material is None or not material.has_property(key):
-                continue
-            if (found := (str(material.id), key)) in seen:
-                continue
-            seen.add(found)
-            law = material.get_property(key).model
-            read = {str(v) for v in law.variables}
-            if isinstance(law, ExpressionModel) and Dependence.TIME in law.expression.depends_on():
-                read.add("t")
-            if key == "density" and read:
-                message = (
-                    f"material {material.id}: the density of a flow may vary in space only, not "
-                    f"with {', '.join(sorted(read))}; give buoyancy as a body_force, "
-                    "-rho0*g*(1 - beta*(T - T0)) along the vertical (ADR 0033)"
-                )
-            elif refused := sorted(read & (own | shared | {"t"})):
-                message = (
-                    f"material {material.id}: dynamic_viscosity may read the coordinates and "
-                    f"the fields of other physics, not {', '.join(refused)} (ADR 0033)"
-                )
-            else:
-                continue
-            label = next((a.label for a in model.materials if region in a.regions), None)
-            yield Finding(message, ("materials", str(label), "properties", key))
+    name = "dynamic_viscosity"
+    for region, material, given in models_of(model, setup, name):
+        if given is not None and (refused := sorted(names_read(given) & (own | {TIME_READ}))):
+            yield Finding(
+                f"material {material.id}: {name} may read the coordinates and the fields of "
+                f"other physics, not {', '.join(refused)} (ADR 0033)",
+                model.property_path(region, name),
+            )
+    yield from held_ends(model, setup, (name,))
+
+
+def property_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a density the step needs that is missing, or varies with more than space.
+
+    The step needs it with inertia, with gravity and if it is transient, on every region of the
+    fluid. The equations conserve the volume, not the mass, so a change of the density with the
+    temperature is a ``body_force`` instead. The solver takes the same messages.
+    """
+    needed_by = [
+        what
+        for what, holds in (
+            ("inertia: true", setup.option("inertia") == "true"),
+            ("gravity", any(str(source.type) == "gravity" for source in setup.sources)),
+        )
+        if holds
+    ]
+    if needed_by:
+        yield from missing_properties(model, setup, ("density",), " and ".join(needed_by))
+    if needed_by or isinstance(step, Transient):
+        for finding in space_only(model, setup, ("density",)):
+            yield Finding(f"{finding.message}; {BUOYANCY}", finding.path)
 
 
 def pressure_point_refusal(fixed_by: str) -> str:
@@ -445,7 +456,7 @@ LAMINAR_FLOW = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(2, 3),
     rules=(flow_rules,),
-    model_rules=(free_boundary_rule, reads_rule),
+    model_rules=(free_boundary_rule, reads_rule, property_needs),
     options=(INERTIA,),
 )
 """The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""

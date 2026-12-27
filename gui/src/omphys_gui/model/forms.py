@@ -18,6 +18,8 @@ Kinds, from the schema keywords:
   and off, with an axis by name or as a vector. An outline (``points``, or ``start`` and
   ``segments``) is a table of corners (:mod:`omphys_gui.model.outline_edit`);
 - an object with named keys: a group of fields;
+- the maps of a FreeCAD source: a group with a field for each region, boundary, interface and
+  cell (:mod:`omphys_gui.model.freecad`);
 - anything else (a list of points, a table, a PDE's ``equation``, a section read by code):
   a YAML text, checked like the rest of the model.
 
@@ -30,10 +32,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from omphys_gui.model import freecad
 from omphys_gui.model.builder import (
     BOUNDARIES,
     PRIMITIVES_KEY,
@@ -42,7 +45,7 @@ from omphys_gui.model.builder import (
     split_list,
 )
 from omphys_gui.model.document import KeyPath, ModelDocument
-from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for
+from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for, source_kind
 from omphys_gui.model.outline import BLOCK_GROUPS, SECTION_KEYS
 from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
@@ -60,6 +63,9 @@ from omphys_gui.model.transforms import (
     starting,
     way_of,
 )
+
+if TYPE_CHECKING:
+    from omphys.interfaces.api import DocumentReport
 
 PICK_SOURCES: Mapping[str, KeyPath] = {
     "regions": ("geometry", "regions"),
@@ -248,7 +254,9 @@ class FormSpec:
         return best
 
 
-def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
+def form_at(
+    index: SchemaIndex, data: Any, path: KeyPath, report: DocumentReport | None = None
+) -> FormSpec:
     """Build the form of the map at ``path`` of the model.
 
     Parameters
@@ -259,6 +267,8 @@ def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
         The model read as maps and lists (``ModelDocument.data``).
     path : KeyPath
         A node of the tree: ``()`` for the model, a section, an entry or a list item.
+    report : DocumentReport, optional
+        What the FreeCAD document of the geometry offers, once it has been read.
 
     Returns
     -------
@@ -279,6 +289,13 @@ def form_at(index: SchemaIndex, data: Any, path: KeyPath) -> FormSpec:
     if variants:
         title = str(value.get("type") if isinstance(value, Mapping) else "") or title
     specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
+    if path == ("geometry",) and _from_freecad(value):
+        specs = tuple(
+            replace(spec, fields=_document_fields(spec.fields, value, report))
+            if spec.path == freecad.SOURCE
+            else spec
+            for spec in specs
+        )
     if path[:-1] == SHAPES:
         kinds = _kinds_in(data)
         specs = tuple(
@@ -363,7 +380,7 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
             document.cut(path)  # maybe a block, with comments after it
         else:
             document.remove(path)
-        return switched
+        return switched or _names_in_document(document, path)
     if path[:-2] == SHAPES and path[-1] == "primitive":
         change_primitive(document, index, path[:-1], str(value))
         return True
@@ -386,7 +403,13 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
             _drop_unknown(document, index, path[:1])
         return True
     document.set_value(path, yaml_value(value))
-    return switched
+    return switched or _names_in_document(document, path)
+
+
+def _names_in_document(document: ModelDocument, path: KeyPath) -> bool:
+    """Whether these are the names of a FreeCAD geometry, each with a field of its own."""
+    kinds = [("geometry", kind) for kind in freecad.PICKS]
+    return path in kinds and _from_freecad(document.value(("geometry",)))
 
 
 def _drop_unknown(document: ModelDocument, index: SchemaIndex, path: KeyPath) -> None:
@@ -439,6 +462,53 @@ def _part(path: KeyPath) -> FormSpec:
         text = "The sides of shapes whose outer faces it takes: type them, or click the faces."
         spec = FieldSpec(name, path, FieldKind.NAMES, "Sides", text, required=True, picks="sides")
     return FormSpec(path, name, text, (spec,))
+
+
+def _from_freecad(geometry: Any) -> bool:
+    return isinstance(geometry, Mapping) and source_kind(geometry.get("source")) == "freecad"
+
+
+def _document_fields(
+    fields: Sequence[FieldSpec], geometry: Mapping[str, Any], report: DocumentReport | None
+) -> tuple[FieldSpec, ...]:
+    """Make the maps of a FreeCAD source groups, with a field for each name or cell."""
+    made: list[FieldSpec] = []
+    for spec in fields:
+        written = geometry["source"].get(spec.key)
+        entries = written if isinstance(written, Mapping) else {}
+        inside: list[FieldSpec] = []
+        if spec.key in freecad.PICKS:
+            text = freecad.HELP[spec.key]
+            names = names_of(known_names({"geometry": geometry}, spec.key))
+            for name in dict.fromkeys((*names, *map(str, entries))):
+                kind = FieldKind.NAMES if freecad.named(entries.get(name)) else FieldKind.YAML
+                picks = freecad.PICKS[spec.key] if kind is FieldKind.NAMES else ""
+                default = None if spec.key == "interfaces" else name
+                place = (*spec.path, name)
+                inside.append(
+                    FieldSpec(name, place, kind, name, text, default=default, picks=picks)
+                )
+        elif spec.path == freecad.CELLS:
+            text = "A value for the cell, or a parameter ($name); left empty, that of the file."
+            for name, (value, unit) in freecad.cell_values(report, entries).items():
+                inside.append(
+                    FieldSpec(
+                        name,
+                        (*spec.path, name),
+                        FieldKind.QUANTITY,
+                        name,
+                        text,
+                        default=value or None,
+                        unit=unit,
+                        plain=True,
+                    )
+                )
+        else:
+            made.append(spec)
+            continue
+        if inside:
+            made.append(replace(spec, kind=FieldKind.GROUP, fields=tuple(inside)))
+    return tuple(made)
 
 
 def _space(data: Any) -> Any:

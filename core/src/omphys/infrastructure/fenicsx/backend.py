@@ -1243,9 +1243,8 @@ class FenicsxSolverBackend:
                         )
                 elif isinstance(step, Transient) and _dynamic(setup):
                     refuse_state_variables(formulation, context, setup, unknown, "with inertia")
-                    if model.events_of(label):
-                        msg = "events (ADR 0043) are not available with inertia yet"
-                        raise SimulationError(msg)
+                    for refusal in model.transient_refusals(label):  # the validation says it too
+                        raise SimulationError(refusal)
                     if extra:
                         msg = (
                             "non-local terms are not solved with inertia yet (ADR 0022, ADR 0028)"
@@ -1605,8 +1604,8 @@ class FenicsxSolverBackend:
     ]:
         """Solve one physics whose field jumps across contact interfaces (ADR 0020, J2).
 
-        Takes and returns the same as :meth:`_solve_one`. A vector field is solved in
-        linear stationary steps
+        Takes and returns the same as :meth:`_solve_one`. A vector field is solved
+        without inertia and linear, in stationary steps and at every instant of transient ones
         (:meth:`~omphys.domain.model.SimulationModel.broken_vector_refusals`), a scalar one
         in all of these. Stationary and
         transient steps, linear or with nonlinear terms (Newton's method on the
@@ -1681,17 +1680,18 @@ class FenicsxSolverBackend:
         tests = [ufl.TestFunction(part.space) for part in forms]
         coupled = split_blocks(coupling, trials, tests)
         size = len(forms)
+        whole_a = [
+            [add_forms(forms[i].a if i == j else None, coupled[i][j]) for j in range(size)]
+            for i in range(size)
+        ]
+        a = whole_a
         rows: list[Any] = [None if t is None else t.form for t in terms]
         if transient and coupling is not None and _uses_time(context, coupling):
             # The linear scheme assembles its matrix once: a coupling that varies in time
             # (R_c(t)) goes into the residual of Newton's method instead.
             acted = block_action(coupled, unknowns)
             rows = [add_forms(rows[i], acted[i]) for i in range(size)]
-            coupled = [[None] * size for _ in range(size)]
-        a = [
-            [add_forms(forms[i].a if i == j else None, coupled[i][j]) for j in range(size)]
-            for i in range(size)
-        ]
+            a = [[forms[i].a if i == j else None for j in range(size)] for i in range(size)]
         bcs = [bc for part in forms for bc in part.bcs]
         system = BlockForms(
             field_name,
@@ -1710,7 +1710,7 @@ class FenicsxSolverBackend:
                 for part, parents in zip(forms, broken.parent_cells, strict=True)
             ]
             try:
-                warning = supports_of_groups(context, motions, pieces, a)
+                warning = supports_of_groups(context, motions, pieces, whole_a)
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if warning is not None and accumulated is not None:
@@ -2590,7 +2590,7 @@ def _report_windows(
 
 def _dynamic(setup: PhysicsSetup) -> bool:
     """Whether a transient step solves the physics with inertia (generalized-alpha, ADR 0028)."""
-    return not setup.quasi_static and any(v.time_order == 2 for v in setup.interface.variables)
+    return setup.inertial
 
 
 def _set_start(

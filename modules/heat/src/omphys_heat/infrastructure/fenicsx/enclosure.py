@@ -74,6 +74,7 @@ from omphys_heat.domain.surface_to_surface import (
     enclosures,
     radiation_across_contacts,
     radiation_in_a_group,
+    radiation_limits,
 )
 
 STEFAN_BOLTZMANN = 5.670374419e-8
@@ -108,15 +109,16 @@ def radiation_enclosures(
     Raises
     ------
     SimulationError
-        If the temperature jumps on an interface, or is solved in a coupled group (the
-        validation says both too).
+        If the temperature jumps on an interface or is solved in a coupled group, or for the
+        cells, constraints and settings of :func:`radiation_limits` (the validation says
+        them too).
     """
     if not any(bc.type == CONDITION for bc in setup.boundary_conditions):
         return []
     stored = context.store.get(STORE_KEY)
     if stored is not None:
         return list(stored[1])
-    for rule in (radiation_across_contacts, radiation_in_a_group):
+    for rule in (radiation_across_contacts, radiation_in_a_group, radiation_limits):
         for finding in rule(context.model, setup, context.step):
             raise SimulationError(finding.message, finding.path)
     settings = setup.discretization.section(CONDITION)

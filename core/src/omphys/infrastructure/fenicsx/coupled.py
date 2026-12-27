@@ -1377,12 +1377,9 @@ def solve_cluster(
         for label in labels
     }
     for label in labels:
-        if model.events_of(label) and isinstance(step, Transient):
-            msg = (
-                f"physics {label}: events (ADR 0043) are not available in a group of physics "
-                "solved together yet; solve the physics on its own"
-            )
-            raise SimulationError(msg)
+        if isinstance(step, Transient):
+            for refusal in model.transient_refusals(label, coupled=True):
+                raise SimulationError(refusal)  # the validation says it too
     for member in members.values():
         member.context.entity_maps = list(entity_maps)
         if global_values is not None:

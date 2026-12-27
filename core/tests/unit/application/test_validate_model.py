@@ -266,10 +266,16 @@ def test_inline_material_with_table_and_reference() -> None:
                         "temperature": ["300 K", "400 K"],
                         "value": ["10 W/(m*K)", "12 W/(m*K)"],
                     },
-                    "extrapolation": "error",
                     "valid_for": {"temperature": ["250 K", "450 K"]},
                     "reference": "paper",
-                }
+                },
+                "heat_capacity": {  # no step reads it, so it may refuse extrapolation
+                    "table": {
+                        "temperature": ["300 K", "400 K"],
+                        "value": ["500 J/(kg*K)", "600 J/(kg*K)"],
+                    },
+                    "extrapolation": "error",
+                },
             },
             "references": {"paper": {"citation": "A. Author, 2021.", "doi": "10.1000/xyz"}},
         }
@@ -282,7 +288,10 @@ def test_inline_material_with_table_and_reference() -> None:
     assert material.id == MaterialId("model/alloy")
     model = material.get_property("thermal_conductivity").model
     assert isinstance(model, TabulatedModel)
-    assert model.extrapolation is Extrapolation.ERROR
+    assert model.extrapolation is Extrapolation.CONSTANT
+    capacity = material.get_property("heat_capacity").model
+    assert isinstance(capacity, TabulatedModel)
+    assert capacity.extrapolation is Extrapolation.ERROR
     assert material.get_reference("paper").link == "https://doi.org/10.1000/xyz"
 
 
