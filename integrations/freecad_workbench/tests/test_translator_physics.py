@@ -80,6 +80,53 @@ def test_the_solid_needs_youngs_modulus_and_poisson_ratio(fc: Any, key: str) -> 
     assert any(f"has no {key}" in error for error in result.errors)
 
 
+def test_solid_options_are_written_only_when_not_the_default(fc: Any) -> None:
+    old = _run(fc, _fixed(fc))  # a document made before the properties existed
+    defaults = _run(fc, _fixed(fc), MaterialModel="linear_elastic", StressField="continuous")
+    assert defaults.model == old.model
+    assert "options" not in old.model["physics"]["solid"]
+    chosen = _run(fc, _fixed(fc), MaterialModel="neo_hookean", StressField="discontinuous")
+    assert chosen.ok, chosen.errors
+    assert chosen.model["physics"]["solid"]["options"] == {
+        "material_model": "neo_hookean",
+        "stress_field": "discontinuous",
+    }
+
+
+def test_an_unknown_solid_option_is_an_error(fc: Any) -> None:
+    result = _run(fc, _fixed(fc), MaterialModel="ogden")
+    assert any("MaterialModel 'ogden' is not one of" in error for error in result.errors)
+
+
+@pytest.mark.parametrize("key", ["YoungsModulus", "PoissonRatio"])
+def test_a_hyperelastic_material_says_what_its_card_lacks(fc: Any, key: str) -> None:
+    card = {k: v for k, v in STEEL.items() if k != key}
+    result = _run(fc, _fixed(fc), card=card, MaterialModel="neo_hookean")
+    assert f"Material MaterialSolid has no {key}; MaterialModel neo_hookean needs it." in (
+        result.errors
+    )
+
+
+def test_an_incompressible_material_asks_for_the_mixed_formulation(fc: Any) -> None:
+    solver = {"MaterialModel": "incompressible_neo_hookean", "ElementDegree": "2"}
+    refused = _run(fc, _fixed(fc), **solver)
+    (error,) = refused.errors
+    line = "physics: {solid: {options: {formulation: mixed}}}"
+    assert error.endswith(line)  # the message gives the line that works
+    result = _run(fc, _fixed(fc), ExtraYaml=[line], **solver)
+    assert result.ok, result.errors
+    assert result.model["physics"]["solid"]["options"] == {
+        "material_model": "incompressible_neo_hookean",
+        "formulation": "mixed",
+    }
+
+
+def test_solid_options_do_not_reach_the_other_physics(fc: Any) -> None:
+    result = _run(fc, *_terminals(fc), card=COPPER, MaterialModel="neo_hookean")
+    assert result.ok, result.errors
+    assert "options" not in result.model["physics"]["electric"]
+
+
 def test_displacement_by_component_leaves_the_free_ones_out(fc: Any) -> None:
     roller = lambda box: fc.displacement("ConstraintDisplacement", [(box, ("Face1",))], x=0.0)  # noqa: E731
     pulled = lambda box: fc.displacement(  # noqa: E731

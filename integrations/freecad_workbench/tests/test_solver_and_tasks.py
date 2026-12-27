@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
 import subprocess
@@ -16,7 +17,7 @@ import pytest
 import yaml
 
 import omphys_freecad
-from omphys_freecad import gui_thread, tasks
+from omphys_freecad import catalog, gui_thread, tasks
 from omphys_freecad import solver as solver_module
 from omphys_freecad.progress import StatusBar
 from omphys_freecad.results import read_point_values
@@ -69,6 +70,32 @@ def test_physics_and_coupling_properties_default_to_todays_behaviour() -> None:
     assert obj.Coupling == "auto"
     assert obj.CouplingStrategy == "segregated"
     assert obj.EigenmodesCount == 6
+
+
+def test_the_solid_options_start_at_the_modules_defaults() -> None:
+    options = catalog.solver_options("solid_mechanics")
+    assert [o.property for o in options] == ["MaterialModel", "StressField"]
+    obj: Any = _FakeObject()
+    proxy = solver_module.Proxy(obj)
+    for option in options:
+        assert getattr(obj, option.property) == option.default
+        obj.PropertiesList.remove(option.property)  # a document made before the option
+    proxy.onDocumentRestored(obj)
+    for option in options:
+        assert obj.PropertiesList.count(option.property) == 1
+        assert getattr(obj, option.property) == option.default
+
+
+def test_the_solver_catalog_is_what_the_modules_declare() -> None:
+    pytest.importorskip("omphys_solid")
+    script = ADDON / "scripts" / "solver_catalog.py"
+    spec = importlib.util.spec_from_file_location("omphys_solver_catalog_tool", script)
+    assert spec is not None and spec.loader is not None
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool.main(["--check"]) == 0, (
+        f"run: uv run python {script.relative_to(ADDON.parents[1])}"
+    )
 
 
 def test_restoring_an_older_document_updates_the_enumeration_choices() -> None:
