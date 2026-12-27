@@ -126,6 +126,7 @@ class Bench:
         self.folder = folder
         self.path = folder / "study.yaml"
         self.solves = 0
+        self.version = "0.0.0"
         self.events: list[tuple[str, Mapping[str, Any]]] = []
         (folder / "model.yaml").write_text(MODEL, encoding="utf-8")
 
@@ -147,6 +148,7 @@ class Bench:
                 if value is None:
                     return PointOutcome(task, None, ("no convergence",))
                 manifest = {
+                    "omphys_version": self.version,
                     "model": {"source_sha256": sources[0]},
                     "parameters": {
                         n: {"value": v.si_value, "unit": ""} for n, v in values.items()
@@ -173,7 +175,7 @@ class Bench:
                 geometry_files=HashedGeometryFiles(),
                 manifest_writer=JsonManifestWriter(),
                 table_writer=CsvTableWriter(),
-                core_version="0.0.0",
+                core_version=self.version,
                 progress=events,
                 design=design,
             )
@@ -315,6 +317,21 @@ def test_more_samples_solve_only_the_new_ones(bench: Bench) -> None:
     report = bench.run(text.replace("samples: 8", "samples: 16"), linear)
     assert report.ok
     assert bench.solves == 80
+
+
+def test_samples_kept_from_another_version_are_said(bench: Bench) -> None:
+    text = LINEAR.replace("METHOD", "morris").replace("128", "2")
+    assert bench.run(text, linear).warnings == ()
+    assert bench.run(text, linear).warnings == ()
+    bench.version = "0.1.0"
+    report = bench.run(text, linear)
+    assert bench.solves == 8
+    note = (
+        "point(s) 0, 1, 2, 3, 4, 5 and 2 more kept from omphys 0.0.0; "
+        "this is omphys 0.1.0 (--restart solves them again)"
+    )
+    assert report.warnings == (note,)
+    assert ("warning", {"message": note}) in bench.events
 
 
 def test_a_failed_sample_stops_the_analysis(bench: Bench) -> None:
