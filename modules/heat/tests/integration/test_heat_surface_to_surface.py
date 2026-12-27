@@ -575,8 +575,7 @@ def test_the_lagged_irradiation_is_refused_in_transient_steps(
     report = run(write_model("warm", text), shared_dir / "warm")
     assert not report.ok
     message = report.problems[0].message
-    assert "surface-to-surface radiation in enclosure default" in message
-    assert "lagged irradiation is not available in transient steps" in message
+    assert "surface_to_surface: the lagged irradiation is not available in transient steps" in message
 
 
 # ------------------------------------------------------------------ PR 7: transient
