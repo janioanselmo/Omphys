@@ -240,9 +240,11 @@ physics solid: region b can move without deforming (translation along y): the di
 is undetermined and the matrix singular, even if the loads balance. ...
 ```
 
-The check looks for the rigid motions of each connected part of the mesh that are zero at
-every prescribed component, agree with the periodic sides, and store no energy in the springs
-of the elastic interfaces. It does not depend on the mesh or on the solver, and in a supported
+The check looks for the rigid motions of each part of the mesh whose cells are joined by whole
+facets (edges in 2D, faces in 3D) that are zero at every prescribed component, are equal where two
+parts touch, agree with the periodic sides, and store no energy in the springs of the elastic
+interfaces. Parts that touch only at a point or, in 3D, along an edge may turn on each other
+there: the error names them unless other supports, or other parts, stop the turn. It does not depend on the mesh or on the solver, and in a supported
 model it assembles nothing. `omphys validate` already refuses the plainest case, a component
 of the displacement that no condition prescribes (with neither couplings nor periodic sides).
 
@@ -254,9 +256,12 @@ of the displacement that no condition prescribes (with neither couplings nor per
   the manifest (`engine.notes`), because the load may stop it (a pendulum). A motion that only
   very soft springs hold (below $10^{-6}$ of the stiffness of the solid) is a note too.
 - Steps with **inertia** and **natural modes** need no support: they are not checked.
-- **Not detected:** parts that touch only at a point (or, in 3D, along an edge) and can hinge
-  there; a stiffness of a joint that becomes zero later in a transient step; and a part that
-  slides along a *curved* joint with $k_t = 0$, which the flat facets of the mesh hold, weakly.
+- **Joints with a stiffness that varies in time** are checked at every instant of a transient
+  step, if only they stop a motion; the error gives the time.
+- **Many hinges:** with more than 300 parts that touch others only at points or edges (a porous
+  mesh of voxels), their turning is not checked, and a note in the manifest says so.
+- **Not detected:** a part that slides along a *curved* joint with $k_t = 0$, which the flat
+  facets of the mesh hold, weakly.
 
 ### Reaction forces
 

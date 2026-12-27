@@ -541,6 +541,62 @@ def test_an_expansion_coefficient_that_reads_the_temperature(
     assert _forces(manifest)["end"] == pytest.approx(stress, rel=1e-8)
 
 
+@pytest.mark.parametrize("steps", ["same_step", "monolithic", "earlier_step", "transient"])
+@pytest.mark.parametrize("last", [450.0, 380.0], ids=["inside", "outside"])
+def test_the_temperature_leaves_the_table_of_the_expansion(
+    last: float, steps: str, write_model: Write, shared_dir: Path
+) -> None:
+    """Each material has its own table: only the left bar, at up to 400 K, leaves one."""
+    _mesh(shared_dir / "leaves.msh", 0.3)
+    text = _text(
+        "leaves",
+        "leaves.msh",
+        [*SLIDING, _joint()],
+        steps=STEPS.get(steps, "{type: transient, span: {end: 1e15 s, step: 5e14 s}}"),
+    )
+    for alpha, end in ((A_1, last), (A_2, 398.0)):  # the right bar is cooler than 398 K
+        constant = f"thermal_expansion_coefficient: {alpha!r} 1/K"
+        assert text.count(constant) == 1
+        table = f"{{temperature: [290 K, {end} K], value: [{alpha!r} 1/K, {2 * alpha!r} 1/K]}}"
+        text = text.replace(constant, f"thermal_expansion_coefficient: {{table: {table}}}")
+    manifest = _run(write_model("leaves", text), shared_dir / "leaves_out")
+    if last > T_HOT:
+        assert "warnings" not in manifest
+        return
+    [warning] = manifest["warnings"]
+    said = {k: warning[k] for k in ("physics", "coupling", "property", "field", "regions", "kind")}
+    assert said == {
+        "physics": "heat",
+        "coupling": "expansion",
+        "property": "thermal_expansion_coefficient",
+        "field": "temperature",
+        "regions": ["left"],
+        "kind": "extrapolated",
+    }
+    assert warning["range_of_table"] == [290.0, last]
+    assert warning["range_of_field"][1] == pytest.approx(T_HOT)
+
+
+def test_a_joint_that_fades_in_a_coupled_step(write_model: Write, shared_dir: Path) -> None:
+    """The supports are checked at every instant on the coupled path too."""
+    _mesh(shared_dir / "fades.msh", 0.3)
+    fading = 'tangential_stiffness: {expression: "1e11[N/m^3]*max(0, 1 - t/1[s])"}'
+    joint = _joint().replace(f"tangential_stiffness: {K_T!r} N/m^3", fading)
+    assert fading in joint
+    for name, end in (("until", 0.75), ("fades", 1.5)):
+        text = _text(
+            name,
+            "fades.msh",
+            ["{type: fixed, boundaries: start}", joint],
+            steps=f"{{type: transient, span: {{end: {end} s, step: 0.25 s}}}}",
+        )
+        report = run(write_model(name, text), shared_dir / name)
+        problems = [str(p) for p in report.problems]
+        assert report.ok == (end < 1), problems
+    [problem] = problems
+    assert "at t = 1 s: " in problem and "region right can move without deforming" in problem
+
+
 @pytest.mark.parametrize("contact", [False, True], ids=["one_temperature", "both_jump"])
 @pytest.mark.parametrize("steps", ["same_step", "monolithic", "earlier_step", "transient"])
 def test_bars_that_soften_with_the_temperature(
