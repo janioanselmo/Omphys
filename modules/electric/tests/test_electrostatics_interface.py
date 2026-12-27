@@ -6,7 +6,7 @@ from importlib.metadata import entry_points
 
 import pytest
 
-from omphys.domain.expressions import Expression, parse
+from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryCondition,
@@ -143,7 +143,7 @@ def test_capacitance_matrix_of_a_thin_layer_that_varies_in_time() -> None:
     [rule] = ELECTROSTATICS.step_rules[1:]
     step = Transient(TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s")))
     terminal = _condition("ground", ("shield",), terminal=Identifier("a"))
-    fixed, growing = layer(Quantity.of(1, "um")), layer(parse("1[um]*(1 + t/1[s])"))
+    fixed, growing = layer(Quantity.of(1, "um")), layer(Expression.parse("1[um]*(1 + t/1[s])"))
     for setup in (_setup(terminal, fixed), _setup(_condition("ground", ("shield",)), growing)):
         assert not list(rule(setup, step))
     setup = _setup(terminal, growing)
