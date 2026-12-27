@@ -28,7 +28,7 @@ formulation documents it), integrated with the measure the solid publishes under
 alpha is zero outside the coupling's regions; in each region it is the
 material's constant, or its table in the temperature (a secant coefficient
 about :math:`T_{ref}`), linearly interpolated and held constant outside the
-table.
+table; the run says when the temperature leaves it.
 
 The integrand is evaluated cell by cell, so either field may jump on an interface (ADR
 0020): each side of a ``thermal_contact`` strains with its own temperature. A solid whose
@@ -45,8 +45,14 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
 from omphys.domain.materials import ConstantModel, TabulatedModel
 from omphys.domain.shared import Identifier
-from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingEnergy, CouplingTerm
+from omphys.infrastructure.fenicsx.coupling import (
+    CoupledGroup,
+    CouplingEnergy,
+    CouplingTable,
+    CouplingTerm,
+)
 from omphys.infrastructure.fenicsx.expressions import interpolate_table
+from omphys_multiphysics.domain.thermal_expansion import expansion_refusal
 
 EIGENSTRAIN_KEY = "solid.eigenstrain"
 """Where the solid formulation publishes its eigenstrain function (``omphys_solid``)."""
@@ -72,8 +78,8 @@ class ThermalExpansionFenicsx:
         Raises
         ------
         SimulationError
-            If a region's material tabulates alpha in a variable other than
-            the temperature.
+            If a region's material gives alpha as an expression, or tabulated in a
+            variable other than the temperature.
         """
         from dolfinx import fem
 
@@ -91,14 +97,9 @@ class ThermalExpansionFenicsx:
             if isinstance(model, ConstantModel):
                 constant.x.array[cells] = model.value.si_value
                 continue
-            variable = str(getattr(model, "variable", ""))
-            if not isinstance(model, TabulatedModel) or variable != "temperature":
-                what = f"tabulated in {variable}" if variable else "an expression"
-                msg = (
-                    f"material {material.id}: {EXPANSION} is {what}; "
-                    "the coupling accepts a constant or a table in temperature"
-                )
-                raise SimulationError(msg)
+            if refusal := expansion_refusal(material):  # the validation says it too
+                raise SimulationError(refusal)
+            assert isinstance(model, TabulatedModel)
             indicator = fem.Function(space)
             indicator.x.array[cells] = 1.0
             indicator.x.scatter_forward()
@@ -138,6 +139,24 @@ class ThermalExpansionFenicsx:
         measure_of = solid.context.store.get(MEASURE_KEY)
         dx = solid.context.dx(regions) if measure_of is None else measure_of(regions)
         return [CouplingTerm("solid", -integrand * dx)]
+
+    def tables(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTable]:
+        """Return the table of alpha in the temperature of each material that has one."""
+        model = group["solid"].context.model
+        found: dict[str, CouplingTable] = {}
+        for region in model.coupling_regions(setup):
+            material = model.material_of(region)
+            if material is None:  # pragma: no cover - the model checks this
+                continue
+            alpha = material.get_property(EXPANSION).model
+            if not isinstance(alpha, TabulatedModel):
+                continue
+            earlier = found.get(str(material.id))
+            regions = (region,) if earlier is None else (*earlier.regions, region)
+            points = [point.si_value for point in alpha.points]
+            limits = (min(points), max(points))
+            found[str(material.id)] = CouplingTable(EXPANSION, "heat", limits, regions)
+        return list(found.values())
 
     def zero_field_energy(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingEnergy]:
         r"""Return the elastic energy of the fully restrained thermal strain, in J (J/m in 2D).

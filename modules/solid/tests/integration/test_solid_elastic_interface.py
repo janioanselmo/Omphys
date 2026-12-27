@@ -552,6 +552,75 @@ def test_a_free_part_is_an_error_in_a_transient_step(write_model: Write, shared_
     assert "region right can move without deforming (translation along y)" in problem
 
 
+FADING = '{expression: "1e11[N/m^3]*max(0, 1 - t/1[s])"}'
+"""A tangential stiffness that is gone at 1 s."""
+GROWING = '{expression: "1e11[N/m^3]*t/1[s]"}'
+
+
+@pytest.mark.parametrize(
+    ("k_t", "end", "held", "found", "checks"),
+    [
+        (1e11, 1.5, False, None, 1),  # constant: once
+        (FADING, 0.75, False, None, 4),  # before every instant, the first one too
+        (FADING, 1.5, False, "at t = 1 s: region right can move without deforming", 5),
+        (GROWING, 1.0, False, "at t = 0 s: region right can move without deforming", 1),
+        (FADING, 1.5, True, None, 0),  # the supports are enough: nothing to look at
+    ],
+    ids=["constant", "until_it_fades", "fades", "grows", "held"],
+)
+def test_a_stiffness_that_vanishes_during_the_step(
+    k_t: Any,
+    end: float,
+    held: bool,
+    found: str | None,
+    checks: int,
+    write_model: Write,
+    shared_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The supports are checked again at every instant where only springs k(t) stop a motion."""
+    from omphys.infrastructure.fenicsx import supports
+
+    counted = []
+    original = supports._by_energy
+
+    def by_energy(*given: Any) -> Any:
+        counted.append(given)
+        return original(*given)
+
+    monkeypatch.setattr(supports, "_by_energy", by_energy)
+    _blocks(shared_dir / "fades.msh", 0.25)
+    conditions = ["{type: fixed, boundaries: start}", _joint(k_t=k_t)]
+    if held:
+        conditions.append("{type: fixed, boundaries: end}")
+    text = MODEL.format(
+        name="fades",
+        space="2d",
+        regions="left, right",
+        boundaries="start, end, low, high",
+        between="left, right",
+        mesh="fades.msh",
+        second="right",
+        e1=E_1,
+        e2=E_2,
+        nu=0.0,
+        physics="solid_mechanics",
+        degree=1,
+        conditions="\n".join(f"      - {c}" for c in conditions),
+        steps=f"{{type: transient, span: {{end: {end} s, step: 0.25 s}}}}",
+        output="",
+        probes="  p: {point: [0.4 m, 0.4 m]}",
+    )
+    report = run(write_model("fades", text), shared_dir / "fades")
+    problems = [str(p) for p in report.problems]
+    assert len(counted) == checks
+    if found is None:
+        assert report.ok, problems
+    else:
+        [problem] = problems
+        assert found in problem and "(translation along y)" in problem, problem
+
+
 @pytest.mark.parametrize("degree", [1, 2])
 def test_the_stress_jumps_across_the_joint(
     degree: int, write_model: Write, shared_dir: Path

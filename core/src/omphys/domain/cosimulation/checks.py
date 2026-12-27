@@ -26,6 +26,12 @@ Located = tuple[str, tuple[str | int, ...]]
 
 BLOCK = "co_simulation"
 
+IMPLICIT_EVENTS = (
+    "events (ADR 0043) are not available with an implicit co-simulation; use an explicit "
+    "coupling scheme"
+)
+"""Refusal of the events of a co-simulated physics whose time windows may be repeated."""
+
 CONDITION = ("boundary_conditions", "boundary condition")
 """Where an external field of an interface of boundaries is read, and how that is called."""
 

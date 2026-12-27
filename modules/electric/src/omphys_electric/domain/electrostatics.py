@@ -58,7 +58,7 @@ from collections.abc import Iterator
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
 from omphys.domain.materials import ExpressionModel, scalar_parts
-from omphys.domain.model import SimulationModel
+from omphys.domain.model import FaceRole, SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -75,7 +75,11 @@ from omphys.domain.physics import (
 )
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary, Step
+from omphys_electric.domain.force_permittivity import force_needs
 
+ON_OUTER_FACES = (
+    "it goes on outer boundaries (the surface of a conductor left out of the physics' regions)"
+)
 FLOATING = "floating_potential"
 FIXED = ("electric_potential", "ground")
 """Conditions that hold the potential at a given value."""
@@ -95,11 +99,6 @@ MAXWELL_FORCE = PhysicsOption(
     ),
 )
 """The ``maxwell_force`` option of ``electrostatics`` (ADR 0049, decision 5)."""
-
-
-def reports_forces(setup: PhysicsSetup) -> bool:
-    """Whether the setup asks for the force on the conductors."""
-    return setup.option("maxwell_force") == "conductors"
 
 
 def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec:
@@ -188,6 +187,28 @@ def provisional_reads(model: SimulationModel, setup: PhysicsSetup, step: Step) -
             )
         )
     return found
+
+
+def terminals_outside(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse a terminal inside the regions of the physics: the matrix is of conductors.
+
+    A ``floating_potential`` there is refused by its placement.
+    """
+    del step
+    for index, condition in enumerate(setup.boundary_conditions):
+        name = terminal_of(condition)
+        faces = [
+            str(b)
+            for b in condition.boundaries
+            if name is not None and model.face_role(setup, b) is FaceRole.INTERNAL
+        ]
+        if faces:
+            yield Finding(
+                f"terminal {name} on {', '.join(faces)}: {ON_OUTER_FACES}",
+                ("physics", str(setup.label), "boundary_conditions", index, "boundaries"),
+            )
 
 
 def _floating_needs_a_reference(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
@@ -426,5 +447,5 @@ ELECTROSTATICS = PhysicsInterface(
     ),
     rules=(_floating_needs_a_reference,),
     step_rules=(_superposition_of_a_changing_layer,),
-    model_rules=(provisional_reads, linear_superposition),
+    model_rules=(provisional_reads, linear_superposition, terminals_outside, force_needs),
 )

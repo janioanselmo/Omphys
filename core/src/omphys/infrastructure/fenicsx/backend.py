@@ -23,6 +23,7 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
+from omphys.domain.cosimulation import IMPLICIT_EVENTS
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel, SolvePlan
@@ -129,6 +130,7 @@ from omphys.infrastructure.fenicsx.submesh import (
 from omphys.infrastructure.fenicsx.supports import (
     Piece,
     RigidMotions,
+    SupportCheck,
     supports_of_groups,
     supports_of_one,
 )
@@ -1119,7 +1121,8 @@ class FenicsxSolverBackend:
         if not (isinstance(step, Transient) and _dynamic(setup)):  # inertia holds any motion
             motions = _rigid_motions(formulation, context, setup)
             try:
-                warning = supports_of_one(context, motions, forms, periodic)
+                check = supports_of_one(context, motions, forms, periodic)
+                warning = None if check is None else check()
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}") from error
             if warning is not None and notes is not None and warning not in "".join(notes):
@@ -1467,11 +1470,7 @@ class FenicsxSolverBackend:
                         if window is not None and participant is not None:
                             window.start(uh, step.span.start.si_value)
                             if runner and participant.implicit:
-                                msg = (
-                                    "events (ADR 0043) are not available with an implicit "
-                                    "co-simulation; use an explicit coupling scheme"
-                                )
-                                raise SimulationError(msg)
+                                raise SimulationError(IMPLICIT_EVENTS)
                         if elimination is not None:
                             elimination.show_stored()
                         integrate(
@@ -1706,17 +1705,35 @@ class FenicsxSolverBackend:
             [group.dx() for group in groups],
         )
         motions = _rigid_motions(formulation, context, setup)
+        check: SupportCheck | None = None
+        before: Callable[[float], None] | None = None
         if motions is not None and not (transient and _dynamic(setup)):
             pieces = [
                 Piece(part.space, part.bcs, part.primary, cells=parents)
                 for part, parents in zip(forms, broken.parent_cells, strict=True)
             ]
-            try:
-                warning = supports_of_groups(context, motions, pieces, whole_a)
-            except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}") from error
-            if warning is not None and accumulated is not None:
-                accumulated.notes.append(f"physics {label}: {warning}")
+
+            def held() -> None:
+                """Check the supports; keep a warning once."""
+                warning = None if check is None else check()
+                note = f"physics {label}: {warning}"
+                if warning and accumulated is not None and note not in accumulated.notes:
+                    accumulated.notes.append(note)
+
+            check = supports_of_groups(context, motions, pieces, whole_a)
+            if transient and check is not None and check.varies:  # springs k(t): at every solve
+
+                def before(at: float) -> None:
+                    try:
+                        held()
+                    except SimulationError as error:
+                        raise SimulationError(f"at t = {at:g} s: {error}") from error
+
+            else:
+                try:
+                    held()
+                except SimulationError as error:
+                    raise SimulationError(f"physics {label}: {error}") from error
         guesses = [t.guess for t in terms if t is not None]
         nonlinear = (
             None
@@ -1881,6 +1898,7 @@ class FenicsxSolverBackend:
                         storage,
                         lambda _, state: monitor.observe(gather(state)),
                         solved=None if history is None else solved,
+                        before=before,
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:

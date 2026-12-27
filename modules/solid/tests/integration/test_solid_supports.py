@@ -7,6 +7,8 @@ case checks the part, the motions named and that nothing else is refused:
   axisymmetric (axial translation only), 3D (six motions, and the hinge), quasi-static steps;
 - two bodies apart, only one supported; two joined by springs, with and without a tangential
   stiffness, on a joint along an axis or turned by 30 degrees;
+- parts that touch only at a point, or along an edge in 3D, which can turn there, and those
+  that other supports, or a closed chain of parts, stop;
 - periodic sides, which stop the rotation but not the translation;
 - hyperelastic: a free translation is an error, a free rotation a note (the load may stop it);
 - inertia and natural modes hold any motion, and very soft springs count as springs;
@@ -39,6 +41,10 @@ RING: tuple[Box, ...] = (((0.5, 0), (1, 1)),)
 CUBE: tuple[Box, ...] = (((0, 0, 0), (1, 1, 1)),)
 JOINED: tuple[Box, ...] = (((0, 0), (1, 1)), ((1, 0), (1, 1)))
 JOINED_3D: tuple[Box, ...] = (((0, 0, 0), (1, 1, 1)), ((1, 0, 0), (1, 1, 1)))
+CORNER: tuple[Box, ...] = (((0, 0), (1, 1)), ((1, 1), (1, 1)))
+CORNER_3D: tuple[Box, ...] = (((0, 0, 0), (1, 1, 1)), ((1, 1, 1), (1, 1, 1)))
+EDGE_3D: tuple[Box, ...] = (((0, 0, 0), (1, 1, 1)), ((1, 1, 0), (1, 1, 1)))
+IN_LINE: tuple[Box, ...] = (*CORNER, ((2, 2), (1, 1)))
 APART: tuple[Box, ...] = (((0, 0), (1, 1)), ((2, 0), (1, 1)))
 
 
@@ -65,7 +71,7 @@ def _mesh(path: Path, boxes: tuple[Box, ...], angle: float) -> list[str]:
             if len(tags) > 1:
                 occ.fragment([(size, tags[0])], [(size, t) for t in tags[1:]])
             occ.synchronize()
-            for name, tag in zip("ab", tags, strict=False):
+            for name, tag in zip("abc", tags, strict=False):
                 gmsh.model.addPhysicalGroup(size, [tag], name=name)
             for _, tag in gmsh.model.getEntities(size - 1):
                 owners, _ = gmsh.model.getAdjacencies(size - 1, tag)
@@ -76,7 +82,7 @@ def _mesh(path: Path, boxes: tuple[Box, ...], angle: float) -> list[str]:
                 for axis, (low, side) in enumerate(zip(*boxes[body], strict=True)):
                     for end in (0, 1):
                         if abs(centre[axis] - low - end * side) < 1e-9:
-                            names.append(f"{'ab'[body]}_{'xyz'[axis]}{end}")
+                            names.append(f"{'abc'[body]}_{'xyz'[axis]}{end}")
                             gmsh.model.addPhysicalGroup(size - 1, [tag], name=names[-1])
             gmsh.option.setNumber("Mesh.CharacteristicLengthMax", 0.5)
             gmsh.model.mesh.generate(size)
@@ -156,7 +162,7 @@ def _run(
     }
     text = MODEL.format(
         name=name,
-        regions=", ".join("ab"[: len(boxes)]),
+        regions=", ".join("abc"[: len(boxes)]),
         boundaries=", ".join(boundaries),
         interfaces="  interfaces: {joint: {between: [a, b]}}\n" if joined else "",
         settings=f"    {options}\n" if options else "",
@@ -172,6 +178,7 @@ def run_check_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(SimulationModel, "_stands_alone", lambda *_: False)
 
 
+TOUCHES = "touching others only at a point or along an edge, can move without deforming"
 PLANE = "region a can move without deforming (translation along x, translation along y, rotation"
 FREE: dict[str, tuple[tuple[Box, ...], list[str], str, dict[str, Any]]] = {
     "plane": (ONE, [PULL], PLANE, {}),
@@ -246,6 +253,33 @@ FREE: dict[str, tuple[tuple[Box, ...], list[str], str, dict[str, Any]]] = {
         "rotation about z)",
         {},
     ),
+    "corner": (CORNER, [CLAMPED, SHEAR_B], f"region b, {TOUCHES} (rotation about z):", {}),
+    "corner_p2": (CORNER, [CLAMPED, SHEAR_B], f"b, {TOUCHES} (rotation about z):", {"degree": 2}),
+    "corner_quasi_static": (
+        CORNER,
+        [CLAMPED, SHEAR_B],
+        f"region b, {TOUCHES} (rotation about z):",
+        {"step": QUASI_STATIC},
+    ),
+    "corner_3d": (
+        CORNER_3D,
+        [CLAMPED, SHEAR_B],
+        f"region b, {TOUCHES} (rotation about x, rotation about y, rotation about z):",
+        {},
+    ),
+    "edge_3d": (EDGE_3D, [CLAMPED, SHEAR_B], f"region b, {TOUCHES} (rotation about z):", {}),
+    "chain": (  # the last part follows the middle one, and turns too
+        IN_LINE,
+        [CLAMPED, SHEAR_B],
+        f"regions b, c, {TOUCHES} (translation along (0.71, -0.71), rotation about z):",
+        {},
+    ),
+    "corner_of_free_parts": (
+        CORNER,
+        [_held("a_x0", "x"), SHEAR_B],
+        f"regions a, b, {TOUCHES} (translation along y, rotation about z):",
+        {},
+    ),
     "hyperelastic": (
         ONE,
         [_held("a_x0", "x"), PULL],
@@ -303,6 +337,20 @@ HELD: dict[str, tuple[tuple[Box, ...], list[str], dict[str, Any]]] = {
         [_held("a_x0", "x"), _held("b_y0", "y"), PULL.replace("a_x1", "a_y1"), _joint("1e11")],
         {},
     ),
+    "corner": (CORNER, [CLAMPED, SHEAR_B, _held("b_y1", "x")], {}),
+    "corner_held_apart": (  # each part by its own supports
+        CORNER,
+        [CLAMPED, SHEAR_B, "{type: fixed, boundaries: b_y1}"],
+        {},
+    ),
+    "corner_3d": (CORNER_3D, [CLAMPED, SHEAR_B, _held("b_z1", "x"), _held("b_x1", "y")], {}),
+    "edge_3d": (EDGE_3D, [CLAMPED, SHEAR_B, _held("b_y1", "x")], {"degree": 2}),
+    "linkage": (IN_LINE, [CLAMPED, SHEAR_B, _held("c_x1", "x")], {}),  # none alone stops the turn
+    "in_line": (  # the end holds the middle through its corner
+        IN_LINE,
+        [CLAMPED, SHEAR_B, "{type: fixed, boundaries: c_x1}"],
+        {},
+    ),
     "inertia": (
         ONE,
         [PULL],
@@ -346,3 +394,99 @@ def test_a_supported_model_integrates_nothing(
     monkeypatch.setattr(supports, "_by_energy", never)
     report = _run(write_model, shared_dir, ONE, [CLAMPED, PULL])
     assert report.ok, [str(p) for p in report.problems]
+
+
+def _triangles(path: Path, count: int) -> list[str]:
+    """Mesh two or three of the corners of a triangle, which touch at the middles of its sides."""
+    import gmsh
+    from mpi4py import MPI
+
+    comm = MPI.COMM_WORLD
+    if comm.rank == 0:
+        gmsh.initialize()
+        try:
+            gmsh.option.setNumber("General.Terminal", 0)
+            geo = gmsh.model.geo
+            at = {p: geo.addPoint(*p, 0) for p in ((0, 0), (1, 0), (2, 0), (1, 1), (0, 1), (0, 2))}
+            corners = (
+                ((0, 0), (1, 0), (0, 1)),
+                ((1, 0), (2, 0), (1, 1)),
+                ((0, 1), (1, 1), (0, 2)),
+            )
+            names = []
+            for name, points in zip("abc", corners[:count], strict=False):
+                lines = [
+                    geo.addLine(
+                        at[points[i]], at[points[(i + 1) % 3]], int(f"{len(names)}{i + 1}")
+                    )
+                    for i in range(3)
+                ]
+                names.append((name, geo.addPlaneSurface([geo.addCurveLoop(lines)]), lines))
+            geo.synchronize()
+            for name, surface, lines in names:
+                gmsh.model.addPhysicalGroup(2, [surface], name=name)
+                for i, line in enumerate(lines):
+                    gmsh.model.addPhysicalGroup(1, [line], name=f"{name}_{i}")
+            gmsh.option.setNumber("Mesh.CharacteristicLengthMax", 0.3)
+            gmsh.model.mesh.generate(2)
+            gmsh.write(str(path))
+        finally:
+            gmsh.finalize()
+    comm.barrier()
+    return [f"{name}_{i}" for name in "abc"[:count] for i in range(3)]
+
+
+TRIANGLES = {
+    "held": (3, ["{type: fixed, boundaries: a_0}"], None),
+    "open": (2, ["{type: fixed, boundaries: a_0}"], f"region b, {TOUCHES} (rotation about z):"),
+    "turning": (  # about the corner (0, 0), as one body
+        3,
+        [_held("a_0", "y"), _held("a_2", "x")],
+        None,
+    ),
+    "sliding": (3, [_held("a_0", "y")], f"regions a, b, c, {TOUCHES} (translation along x):"),
+}
+
+
+@pytest.mark.usefixtures("run_check_only")
+@pytest.mark.parametrize("case", TRIANGLES)
+def test_a_closed_chain_of_parts_is_a_body(
+    case: str, write_model: Write, shared_dir: Path
+) -> None:
+    """Three parts that touch two by two do not turn on each other: only together."""
+    count, conditions, found = TRIANGLES[case]
+    boundaries = _triangles(shared_dir / "ring.msh", count)
+    load = "{type: traction, boundaries: b_1, traction_x: 1 MPa}"
+    text = MODEL.format(
+        name="ring",
+        space="2d",
+        regions=", ".join("abc"[:count]),
+        boundaries=", ".join(boundaries),
+        interfaces="",
+        physics="solid_mechanics",
+        degree=1,
+        settings="",
+        conditions="\n".join(f"      - {c}" for c in [*conditions, load]),
+        step="{type: stationary}",
+        more="",
+    )
+    report = run(write_model("ring", text), shared_dir / "ring")
+    problems = [str(p) for p in report.problems]
+    if found is None:
+        assert report.ok, problems
+        [moved] = [f for f in report.manifest["fields"] if f["name"] == "displacement"]
+        assert moved["max"] < 1e-3
+    else:
+        [problem] = problems
+        assert found in problem, problem
+
+
+def test_too_many_hinges_are_a_note(
+    write_model: Write, shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They are not looked for, and the run says so; the parts apart are still checked."""
+    monkeypatch.setattr(supports, "HINGED_PARTS", 0)
+    held = _run(write_model, shared_dir, CORNER, [CLAMPED, SHEAR_B, _held("b_y1", "x")])
+    assert held.ok, [str(p) for p in held.problems]
+    [note] = [n for n in held.manifest["engine"]["notes"] if "touch others only" in n]
+    assert "the mesh has 2 parts" in note

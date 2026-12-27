@@ -12,9 +12,9 @@ from omphys_electric.domain.electric_currents import (
 from omphys_electric.domain.electrostatics import (
     ELECTROSTATICS,
     floating_conductors,
-    reports_forces,
     terminals,
 )
+from omphys_electric.domain.force_permittivity import reports_forces
 
 __all__ = [
     "ELECTRIC_CURRENTS",

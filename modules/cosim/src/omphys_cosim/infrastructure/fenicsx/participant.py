@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import shutil
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,19 +20,24 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.cosimulation import CoSimulation, CoSimulationInterface
 from omphys.domain.model import SimulationModel
+from omphys.domain.physics import Finding
 from omphys.domain.study import TimeScheme, Transient
 from omphys.infrastructure.fenicsx import ExternalFunction, WindowOutcome
 from omphys.infrastructure.fenicsx.backend import load_formulation
 from omphys.infrastructure.fenicsx.context import BoundaryReaction, FenicsxContext
 from omphys_cosim.domain import InterfaceSettings, PreciceSettings, WrittenData
-from omphys_cosim.infrastructure.configuration import PreciceConfiguration, read_configuration
+from omphys_cosim.infrastructure.configuration import (
+    SAME,
+    PreciceConfiguration,
+    configuration_findings,
+    located,
+    read_configuration,
+    refusals,
+)
 from omphys_cosim.infrastructure.fenicsx.flow import BoundaryFlow, InterfaceMass
 
 INSTALL = 'micromamba install -n omphys -c conda-forge "precice=3.4" "pyprecice=3.4"'
 """How to install the coupling library next to the locked engine (ADR 0053)."""
-
-SAME = 1e-9
-"""Relative difference under which two lengths of time are the same."""
 
 
 def load_precice() -> Any:
@@ -130,6 +135,11 @@ class PreciceParticipant:
         self._exhausted = 0
         self._spent = 0.0
         self._entry: dict[str, Any] = {}
+
+    @staticmethod
+    def check_files(model: SimulationModel, folder: Path) -> Iterable[Finding]:
+        """Check the configuration of a model, for the validation: without preCICE."""
+        return configuration_findings(model, folder)
 
     # ------------------------------------------------------------ protocol
 
@@ -307,22 +317,11 @@ class PreciceParticipant:
 
     def _configuration(self, context: FenicsxContext, t0: float) -> PreciceConfiguration:
         """Read the configuration and check it against the model."""
-        path = Path(self._settings.configuration)
-        if not path.is_absolute() and context.base_dir is not None:
-            path = context.base_dir / path
-        path = path.resolve()
+        path = located(self._settings.configuration, context.base_dir)
         found = read_configuration(path, self._settings)
-        if found.problems:
-            msg = f"the preCICE configuration {path} does not fit the model: "
-            raise SimulationError(msg + "; ".join(found.problems))
         assert isinstance(context.step, Transient)
-        length = context.step.span.end.si_value - t0
-        if found.max_time is not None and abs(found.max_time - length) > SAME * length:
-            msg = (
-                f"the co-simulated step lasts {length:g} s, but max-time in {path} is "
-                f"{found.max_time:g} s; give both the same length"
-            )
-            raise SimulationError(msg)
+        for message in refusals(found, context.step.span.end.si_value - t0):
+            raise SimulationError(message)  # the validation says it too
         if found.unset:
             context.notes.append(
                 f"WARNING: co-simulation: {', '.join(found.unset)} is zero in the first time "

@@ -544,6 +544,15 @@ the settings, now with the names, choices and bounds of the declaration, and tes
 schema with the reader. A type without `keys` works as before and its block stays open. What an
 entry of `read` or `write` holds is not declared.
 
+### Addendum, 2026-12-27: the files of a type, checked before the run
+
+The callable of `omphys.fenicsx.cosimulation` may have a `check_files(model, folder)`, which
+returns findings with paths under `co_simulation`. `omphys validate` calls it, without the
+coupling library. The type `precice` reads its XML there: names of the participant, meshes and
+data, `max-time` against the length of the step, and events with an implicit scheme. A file that
+is not there yet is a warning. Whether a datum is a scalar or a vector is still known only to
+preCICE. The method is optional, and it is outside the domain because it reads a file.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now

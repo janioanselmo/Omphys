@@ -42,7 +42,12 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput
 from omphys.infrastructure.fenicsx.state import state_variables_of
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
-from omphys.infrastructure.fenicsx.supports import Piece, RigidMotions, supports_of_groups
+from omphys.infrastructure.fenicsx.supports import (
+    Piece,
+    RigidMotions,
+    SupportCheck,
+    supports_of_groups,
+)
 
 
 class BrokenMember(_Member):
@@ -232,8 +237,8 @@ class BrokenMember(_Member):
         self._diff = None
         self._size = None
 
-    def supports(self, motions: RigidMotions | None) -> str | None:
-        """Check the supports of every group, the springs between them counted.
+    def supports(self, motions: RigidMotions | None) -> SupportCheck | None:
+        """Return the check of the supports of every group, the springs between them counted.
 
         No coupling writes into a broken field a term that depends on the field itself.
         """

@@ -47,10 +47,12 @@ from omphys.application.use_cases.sweep_model import SerialPointRunner, SweepRep
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.application.use_cases.validate_model import validate_text as validate_text_use_case
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
+from omphys.domain.physics import Severity
 from omphys.domain.shared import Quantity
 from omphys.domain.shared.quantity import use_registry_source
 from omphys.domain.sweep import Sweep
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
+from omphys.infrastructure.fenicsx.cosimulation import participant_files
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
 from omphys.infrastructure.freecad.errors import FreeCadError
 from omphys.infrastructure.freecad.report import DocumentReport as DocumentReport  # for the GUI
@@ -160,7 +162,7 @@ def validate(
         EntryPointCouplingCatalog(folder=model_file.parent),
         parameter_overrides(parameters),
     )
-    return _with_geometry(_with_freecad_document(report, model_file.parent), model_file.parent)
+    return _with_files(report, model_file.parent)
 
 
 def validate_text(
@@ -220,7 +222,29 @@ def validate_text(
         EntryPointCouplingCatalog(folder=folder),
         parameter_overrides(parameters),
     )
-    return _with_geometry(_with_freecad_document(report, folder), folder)
+    return _with_files(report, folder)
+
+
+def _with_files(report: ValidationReport, folder: Path) -> ValidationReport:
+    """Check the files and the geometry source of a valid model too."""
+    checked = _with_geometry(_with_freecad_document(report, folder), folder)
+    return _with_co_simulation(checked, folder)
+
+
+def _with_co_simulation(report: ValidationReport, folder: Path) -> ValidationReport:
+    """Check the files of the co-simulation of a valid model too, without its library."""
+    if not report.ok or report.model is None:
+        return report
+    found: dict[Severity, list[Problem]] = {severity: [] for severity in Severity}
+    for finding in participant_files(report.model, folder):
+        error = SimulationError(finding.message, ("co_simulation", *finding.path))
+        found[finding.severity].append(report.failure(error, "co_simulation"))
+    return replace(
+        report,
+        problems=tuple(found[Severity.ERROR]),
+        warnings=(*report.warnings, *found[Severity.WARNING]),
+        notes=(*report.notes, *found[Severity.NOTE]),
+    )
 
 
 def _with_freecad_document(report: ValidationReport, folder: Path) -> ValidationReport:
@@ -266,19 +290,25 @@ def _with_geometry(report: ValidationReport, folder: Path) -> ValidationReport:
 
     The adapter that builds the geometry says it, without Gmsh. What needs the solids or the
     cells themselves, such as regions that overlap, waits for the run. A model without a
-    source, or whose file is not there yet, stays valid: the rest of it can be checked before
-    the geometry exists.
+    source (a note says it), or whose file is not there yet (a warning), stays valid: the
+    rest of it can be checked before the geometry exists.
     """
     if not report.ok or report.model is None or report.document is None:
         return report
     source = report.document.geometry.source
-    if not source or "freecad" in source:  # a FreeCAD document was checked already
+    if not source:
+        text = "there is no geometry.source yet, and omphys run needs one"
+        note = report.failure(SimulationError(text, ("geometry",)), "geometry")
+        return replace(report, notes=(*report.notes, note))
+    if "freecad" in source:  # a FreeCAD document was checked already
         return report
     try:
         try:
             builder_for(source).plan(report.model, source, folder)
-        except MissingFileError:  # a script may write it before the run
+        except MissingFileError as error:  # a script may write it before the run
             check_mesh_settings(report.model)
+            missing = report.failure(error, "geometry")
+            return replace(report, warnings=(*report.warnings, missing))
     except SimulationError as error:
         return replace(report, problems=(report.failure(error, "geometry"),))
     return report
