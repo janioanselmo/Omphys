@@ -46,3 +46,29 @@ def test_outputs_use_named_si_units() -> None:
     [temperature] = HEAT_TRANSFER.variables
     assert temperature.si_symbol == "K"
     assert all(si_symbol(unit) == unit for unit in HEAT_FLOW_UNITS.values())
+
+
+def test_a_peclet_number_that_cannot_be_evaluated_is_said_to_be_so() -> None:
+    """External data (ADR 0053) are gone after the solve: no number, and the warning stays."""
+    from types import SimpleNamespace
+
+    from omphys.domain.expressions import Expression
+    from omphys.domain.physics import Parameters
+    from omphys.domain.shared import Identifier, Quantity
+
+    velocity = Expression.parse("wind").with_external({"wind": Quantity.of(1, "m/s").dimension})
+    parameters = Parameters(((Identifier("velocity_x"), velocity),))
+    source = SimpleNamespace(type="advection", parameters=parameters)
+    context = SimpleNamespace(
+        material_reads=lambda name: frozenset({"temperature", "t"}),
+        fields={},
+        state_fields={},
+        global_fields={},
+        step=None,  # not stationary: SUPG is off by default with data that change in time
+        notes=[],
+    )
+    setup = SimpleNamespace(label="heat", sources=(source,))
+    assert HEAT_FENICSX.scalar_quantities(context, setup, None) == []  # type: ignore[arg-type]
+    [note] = context.notes
+    assert "Péclet number not evaluated (it reads wind, not kept after the solve)" in note
+    assert "SUPG off: the solution may oscillate" in note

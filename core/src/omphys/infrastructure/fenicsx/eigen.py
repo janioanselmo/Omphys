@@ -531,7 +531,7 @@ def solve_modes(
                 f"physics {label}: buckling needs a body supported against rigid motion "
                 f"(the factorisation of its stiffness failed: {error})"
             )
-            raise SimulationError(msg) from error
+            raise SimulationError(msg, error.location) from error
         result.settings = {
             "study": where[0],
             "step": where[1],

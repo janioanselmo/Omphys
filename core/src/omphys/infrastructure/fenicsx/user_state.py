@@ -384,7 +384,7 @@ class UserStateVariable:
                 return to_ufl(definition, scope)
             except SimulationError as error:
                 msg = f"state variable {self.name}: {key}: {error}"
-                raise SimulationError(msg) from error
+                raise SimulationError(msg, error.location) from error
 
         if self.keeps_maximum:
             self.rate.maximum = compiled(translate(self.function))
