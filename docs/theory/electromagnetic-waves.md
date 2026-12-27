@@ -97,4 +97,11 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
 
 ## Verification
 
-Run by the test suite on one and two processes (`modules/rf/tests/integration`). VERIFICATION
+Run by the test suite on one and two processes (`modules/rf/tests/integration`), through the
+formulation or `omphys run`:
+
+| Case | Result |
+| --- | --- |
+| Manufactured solution in a cube, every property varying in space, one magnetic conductor; rates of $\mathbf{E}$ and of $\nabla \times \mathbf{E}$ in $L^2$ | degree 1: 1.05 and 1.09; degree 2: 2.17 and 2.23 |
+| Closed box with $J_x = J_0 \sin(\pi y / b) \sin(\pi z / d)$, off resonance, with and without losses: $E_x = -j \omega \mu_0 J_x / (k_m^2 - k_0^2 \varepsilon_c)$, $k_m^2 = (\pi/b)^2 + (\pi/d)^2$ | within 1.1 % of the amplitude at two probes, on 394 cells |
+| Plane wave between plates, from a current in air into a lossy magnetic block | within 0.5 % of the largest value at nine probes |

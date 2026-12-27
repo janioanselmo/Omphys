@@ -75,8 +75,11 @@ def _exact(x: Any) -> ComplexPair:
     )
 
 
-def _errors(path: Path) -> list[float]:
-    """Solve on the mesh of ``path``; return the L2 errors of the field and of its curl."""
+def _errors(path: Path) -> tuple[float, list[float]]:
+    """Solve on the mesh of ``path``; return its size and the L2 errors of the field and its curl.
+
+    The size is that of the mean cell: Gmsh does not halve the cells when ``max_size`` is halved.
+    """
     import ufl
     from dolfinx import fem
     from mpi4py import MPI
@@ -115,14 +118,16 @@ def _errors(path: Path) -> list[float]:
         return math.sqrt(context.mesh.comm.allreduce(value, op=MPI.SUM))
 
     parts = list(zip(u, (exact.real, exact.imag), strict=True))
-    return [norm(parts), norm([(ufl.curl(a), ufl.curl(b)) for a, b in parts])]
+    cells = context.mesh.topology.index_map(3).size_global
+    size = float(cells ** (-1 / 3))
+    return size, [norm(parts), norm([(ufl.curl(a), ufl.curl(b)) for a, b in parts])]
 
 
-@pytest.mark.parametrize(("degree", "sizes"), [(1, (0.25, 0.125)), (2, (0.5, 0.25))])
+@pytest.mark.parametrize(("degree", "sizes"), [(1, (0.25, 0.125)), (2, (0.25, 0.18))])
 def test_the_rates(
-    degree: int, sizes: tuple[float, ...], write_model: Callable[[str, str], Path]
+    degree: int, sizes: tuple[float, float], write_model: Callable[[str, str], Path]
 ) -> None:
-    errors = [
+    (h, coarse), (finer, fine) = (
         _errors(
             write_model(
                 f"mms{size}",
@@ -130,8 +135,8 @@ def test_the_rates(
             )
         )
         for size in sizes
-    ]
-    ratio = math.log2(sizes[0] / sizes[1])
-    rates = [math.log2(a / b) / ratio for a, b in zip(*errors, strict=True)]
-    print(f"waves MMS, degree {degree}: errors {errors}, rates {rates}")
-    assert rates == pytest.approx([degree, degree], abs=0.25)
+    )
+    rates = [math.log(a / b) / math.log(h / finer) for a, b in zip(coarse, fine, strict=True)]
+    print(f"waves MMS, degree {degree}: errors {coarse}, {fine}, rates {rates}")
+    assert min(rates) > degree - 0.1
+    assert max(rates) < degree + 0.4  # more would say that the coarse mesh is too coarse

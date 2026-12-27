@@ -204,3 +204,41 @@ def test_a_face_that_no_boundary_names_is_refused(write_model: Write) -> None:
     assert "no boundary condition on outer faces that no boundary or interface names" in str(
         problem
     )
+
+
+def test_waves_on_part_of_the_regions(write_model: Write) -> None:
+    """The interface with the other region is an outer face; a bare one is named by the run."""
+    text = CAVITY.replace("LOSS", "0").replace("regions: [inside]", "regions: [inside, block]")
+    i, j = text.index("  boundaries: [metal]"), text.index("mesh:")
+    text = (
+        text[:i]
+        + """  boundaries: [walls, rest]
+  interfaces: {skin: {between: [inside, block]}}
+  source:
+    shapes:
+      a: {primitive: box, size: [1 cm, 4 cm, 6 cm]}
+      b: {primitive: box, size: [1 cm, 4 cm, 6 cm], origin: [1 cm, 0 cm, 0 cm]}
+    regions: {inside: a, block: b}
+    boundaries:
+      walls: [a.xmin, a.ymin, a.ymax, a.zmin, a.zmax]
+      rest: [b.xmax, b.ymin, b.ymax, b.zmin, b.zmax]
+"""
+        + text[j:]
+    )
+    text = text.replace(
+        "physics:\n", "  steel: {regions: block, properties: {density: 7800 kg/m^3}}\nphysics:\n"
+    )
+    text = text.replace(
+        "electromagnetic_waves\n", "electromagnetic_waves\n    regions: [inside]\n"
+    )
+    bare = write_model("bare_walls", text.replace("boundaries: metal", "boundaries: skin"))
+    report = run(bare, bare.parent / "bare_walls")
+    assert "no boundary condition on walls: give" in " ".join(map(str, report.problems))
+
+    folder, _ = _run(
+        write_model, "part", text.replace("boundaries: metal", "boundaries: [walls, skin]")
+    )
+    omega = 2 * math.pi * 2e9
+    k_mode = math.hypot(math.pi / 0.04, math.pi / 0.06)
+    peak = -1j * omega * MU_0 * (3 - 1j) / (k_mode**2 - 2 * (omega / LIGHT_SPEED) ** 2)
+    assert abs(_field(folder)[(0.005, 0.02, 0.03)][0] / peak - 1) < 2e-2
