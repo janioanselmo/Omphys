@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Energy balance: `prescribed_work_J` (`prescribed_work` in a `pde`), the work of the prescribed values that move, and `work_of`, what the work counts, in `engine.dynamics` of the manifest (#560).
 - Adaptive mesh in a transient step (ADR 0071, proposed): `mesh.adaptive` takes a model with one transient step of `heat_transfer`. One mesh serves the whole step, refined where the error of the mesh, summed over the time, is. The error of the time steps is not estimated, and `omphys validate`, the run and `manifest.json` say so. It pays for layers, corners and sources that stay in place; a source that moves gains little or nothing. Example: `examples/thermal/oscillating_wall` (#564).
 - A hyperelastic solid with inertia (with `thermal_expansion`) and a `pde` with `mass` and terms nonlinear in its own field are solved in a coupled group, `segregated` or `monolithic` (ADR 0028). The manifest says `nonlinear` and `energy_conserving` for coupled members too (#556).
 - `laminar_flow` takes periodic constraints on its own, in stationary and transient steps, by a translation or a rotation: the velocity and the pressure are the same on the two sides, and a `body_force` stands for the mean pressure gradient. Verified against exact flows, a manufactured solution and the published permeability of an array of cylinders. Antiperiodic sides, coupled groups and sides without the same nodes are refused (ADR 0052, #554).
@@ -15,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `work_J` (`work` in a `pde`) counts the reactions of prescribed values that move and, in hyperelastic solids, the follower pressure, alone and in a coupled group. With `spectral_radius: 1` the energy balance closes in those cases too (#560).
 - A linear solve of a flow with periodic sides checks its residual as the other flows do, field by field and relative to the terms of the equations (#561).
 - A `.msh` file of the format 4.2, which Gmsh 5 writes by default and the Gmsh 4 of Omphys does not read, is refused by `omphys validate`, the run and `omphys cad` with the way to save it again (#559).
 - The reaction forces of a solid with inertia, and the flows of a `pde` with `mass`, are those the time step balanced, at the instant given with them (α_f Δt before the end of the step) (#556).
@@ -22,6 +24,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Co-simulation with inertia and adaptive steps: a rejected step left its work, dissipation and internal work in the energies of the manifest. The fields were right (#560).
+- A step repeated for an implicit state variable of a quasi-static physics did not put back the velocity, acceleration and work of the fields with inertia in the same group; the coupling could fail to converge (#560).
 - `manifest.json`, `sweep.json` and `uq.json` are standard JSON: a number that is not finite (the relative error of an adaptive mesh whose solution has no energy) is `null`, no longer `Infinity` or `NaN`. A sweep's table leaves such a result out, and the GUI, the report and the FreeCAD summary read it (#558).
 - The reaction forces of a solid with inertia solved alone left out the inertia and the damping (up to 0.4 % of the peak in a shaken bar) (#556).
 - Adaptive steps with `spectral_radius: 1` and a prescribed value that moves in time no longer shrink without end (#556).
