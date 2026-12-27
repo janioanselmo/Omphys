@@ -379,6 +379,37 @@ matrix that is not symmetric. It was refused; it is now solved:
 6. *Left out.* Follower loads and flutter; damped modes (`PEP`); pseudospectra; modes of
    a flow itself, or of coupled physics.
 
+**2026-12-27, buckling of `incompressible_neo_hookean`.** Refused since PR 6 (note of
+2026-12-23), now solved as the other hyperelastic models: `K = K_T(0)`,
+`K_σ = K_T(u₀, p₀) − K_T(0)`, on displacement and pressure.
+
+1. *Why not `GHEP`.* Both matrices are indefinite. With `K_σ = [[ΔA, ΔBᵀ], [ΔB, 0]]` the
+   argument of 2026-12-23 fails, since `ΔB` (the change of `cof F`) acts on the pressure.
+   Eliminating the pressure does not help: `A(λ) + B(λ)ᵀ C⁻¹ B(λ)` is quadratic in `λ`, and at
+   `ν = 0.5` there is no `C⁻¹`. No shift gives a definite matrix either. Dropping `ΔB` would
+   give a definite problem, but not the tangent, and the factor would no longer be exact at the
+   critical load.
+2. *What is solved.* `K φ = λ (−K_σ) φ` as a general problem (`problem: indefinite`; the solver
+   of the note above on transport): Krylov–Schur on `K⁻¹ K_σ`, one factorisation of `K`, the
+   `λ` closest to zero, copies of repeated ones included. The matrices are symmetric, so the
+   left vectors are the right ones and the transposed problem is not solved. SLEPc's `GHIEP`
+   was not chosen: its Lanczos iterates in an indefinite product, which may break down.
+3. *What is reported.* The real `λ`, in the order of section 3. A complex pair is no load
+   factor: it is left out, with a note when it is nearer than the last factor reported. A note
+   also names the factors that rounding may move by more than 1e-3.
+4. *What it means.* The linear extrapolation in `λ` is exact at `λ = 1`: with the critical load as
+   reference the factor is 1 whatever the strain. Far from 1 with finite strains it is an
+   estimate, as for the other hyperelastic models; repeat with a larger reference load.
+5. *Refused.* `normalization: stiffness` (`φᵀKφ` may be negative), in `omphys validate`; a body
+   that its prescribed values enclose at `ν = 0.5` (its pressure level is undetermined), in the
+   run, which alone can tell; as every mixed solid, couplings, periodic constraints
+   and elastic interfaces.
+6. *Seen on the way.* The displacement form of `neo_hookean` near `ν = 0.5` is not a substitute
+   at finite strains: extrapolated linearly, the volumetric part of the tangent leaves a term
+   `K (λ − λ²)`, `K` the bulk modulus, which gives spurious negative factors close to zero that
+   hide the physical one (block at `ν = 0.49`, 0.3 `μ` of compression: −0.37 and no positive
+   factor; mixed form: 2.06).
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

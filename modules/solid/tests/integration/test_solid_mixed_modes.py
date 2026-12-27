@@ -284,20 +284,3 @@ def test_column_buckling_and_prestressed_modes(
     print(f"prestressed omega^2: linear {loaded}, neo-Hookean {_values(tangent, 2)[0]}")
     assert loaded == pytest.approx(free * (1 - 1 / factor), rel=2e-2)
     assert _values(tangent, 2)[0] == pytest.approx(loaded, rel=1e-2)
-
-
-def test_buckling_of_the_mixed_neo_hookean_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path
-) -> None:
-    with pytest.raises(AssertionError, match="with prestress: previous reaches zero"):
-        _solve(
-            write_model,
-            shared_dir,
-            "rubber_buckling",
-            nu=0.5,
-            h=0.5,
-            conditions=COLUMN,
-            steps=["{type: stationary}", "{type: buckling, modes: 1}"],
-            options="material_model: incompressible_neo_hookean, formulation: mixed",
-            size=(LENGTH, 1),
-        )

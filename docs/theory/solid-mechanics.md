@@ -681,8 +681,9 @@ depend on it.
   $\boldsymbol\sigma = 2\mu\,\mathrm{dev}\,\boldsymbol\varepsilon - p\mathbf{I}$. In a
   buckling step the indefinite $\mathbf{K}$ is still positive on the vectors
   $\mathbf{K}^{-1}\mathbf{K}_\sigma\mathbf{x}$ the solver works with. The tangent of
-  `incompressible_neo_hookean` also changes in its pressure terms, so its buckling step is
-  refused; its prestressed modes are solved. Modes hold the displacement only. Where the
+  `incompressible_neo_hookean` also changes in its pressure terms (the cofactor of
+  $\mathbf{F}$), so both matrices of its buckling step are indefinite and the step solves a
+  general eigenproblem, whose real eigenvalues are the load factors. Modes hold the displacement only. Where the
   constant pressure is undetermined (above), these steps set it to zero at one node of each
   body concerned; the modes do not depend on that node.
 - **Load increments.** Newton starts from the prescribed values on the boundary,
@@ -693,8 +694,7 @@ depend on it.
 - **Not available yet** (refused with a message): `formulation: mixed` with
   `saint_venant_kirchhoff` or `neo_hookean`, with degree 1 (P1-P1 is not stable),
   with inertia (`dynamics: dynamic`), with couplings
-  (`thermal_expansion`), periodic constraints and contact interfaces, and buckling of
-  `incompressible_neo_hookean`; plane stress (no locking there:
+  (`thermal_expansion`), periodic constraints and contact interfaces; plane stress (no locking there:
   $\sigma_{zz} = 0$ frees the thickness).
 
 ## Verification
@@ -759,6 +759,16 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     antisymmetric Rayleigh–Lamb wave of the same wave number, and of a thick tube
     ($r_i/r_o = 0.8$, axisymmetric), the same with the Pochhammer–Chree wave: first factor P1
     2.1 and 2.0, P2 4.8 and 4.0, to $8 \times 10^{-5}$ and $3 \times 10^{-6}$ (P2).
+- **Buckling of `incompressible_neo_hookean`** (`test_solid_rubber_buckling.py`), P2-P1,
+  $\nu = 0.5$:
+  - block in plane strain ($H/L = 0.4$, $L$ half a wave length) about half of the critical
+    strain (13 %), against the exact solution of the extrapolated problem, itself 1 at the
+    critical state of Biot (1965): factor 2.224872, error 2.1e-6 with 760 cells, rate 4.0; in
+    3D 2.7e-4;
+  - thick tube, axisymmetric ($r_i/r_o = 0.9$), about the critical state (7.0 %): the factor is 1
+    to 1.8e-6, rate 4.7;
+  - slender column, small strains: 0.6 % from the displacement form of `neo_hookean` at
+    $\nu = 0.49$, 1.4 % from `linear_elastic` in the mixed form.
 - **Modal mass** (`test_solid_modal_mass.py`), through `omphys run`:
   - all the modes of small P1 meshes (clamped, free, prestressed, axisymmetric, 3D): the
     effective masses sum to the free mass within $10^{-11}$;

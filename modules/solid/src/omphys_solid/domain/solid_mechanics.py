@@ -134,7 +134,14 @@ from omphys.domain.property_needs import (
     space_only,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
-from omphys.domain.study import Buckling, Eigenfrequency, Eigenvalue, Step, Transient
+from omphys.domain.study import (
+    Buckling,
+    Eigenfrequency,
+    Eigenvalue,
+    Normalization,
+    Step,
+    Transient,
+)
 
 AXES = ("x", "y", "z", "r")
 """Every component name a vector parameter may carry; :func:`components` says which apply."""
@@ -553,13 +560,20 @@ def support_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
 
 def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse a buckling step of a hyperelastic model in the mixed formulation (ADR 0051)."""
+    """Refuse to scale the buckling modes of a mixed hyperelastic model by its stiffness.
+
+    ``phi^T K phi`` is not positive for every mode there (ADR 0051).
+    """
     model = setup.option("material_model")
-    if isinstance(step, Buckling) and setup.mixed and model != "linear_elastic":
+    if (
+        isinstance(step, Buckling)
+        and step.normalization is Normalization.STIFFNESS
+        and setup.mixed
+        and model != "linear_elastic"
+    ):
         yield Finding(
-            f"a buckling step does not take material_model {model} with formulation mixed yet "
-            "(ADR 0051); use linear_elastic, or raise the load until an eigenfrequency step "
-            "with prestress: previous reaches zero",
+            f"a buckling step of material_model {model} with formulation mixed does not take "
+            "normalization: stiffness (its stiffness is indefinite); use max (ADR 0051)",
             ("options", "material_model"),
         )
 

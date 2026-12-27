@@ -127,21 +127,28 @@ def test_only_a_physics_with_a_geometric_stiffness_buckles(
     assert model.physics_setup(label).buckling_refusal() == message
 
 
-@pytest.mark.parametrize("options", ["", "material_model: neo_hookean", MIXED])
+@pytest.mark.parametrize("options", ["", "material_model: neo_hookean", MIXED, RUBBER])
 def test_a_solid_buckles_next_to_another_physics(options: str, tmp_path: Path) -> None:
     steps = ("{type: stationary}", "{type: buckling, physics: [solid]}")
     report = _validate(tmp_path, HEAT + _solid(options), *steps)
     assert report.ok, report.problems
 
 
-def test_the_mixed_neo_hookean_does_not_buckle(tmp_path: Path) -> None:
-    [problem] = _validate(tmp_path, _solid(RUBBER), *BUCKLING).problems
-    assert problem.message == (
-        "physics solid: study main, step 2: a buckling step does not take material_model "
-        "incompressible_neo_hookean with formulation mixed yet (ADR 0051); use linear_elastic, "
-        "or raise the load until an eigenfrequency step with prestress: previous reaches zero"
-    )
+def test_buckling_of_the_mixed_neo_hookean(tmp_path: Path) -> None:
+    """Its stiffness does not scale the modes; couplings and constraints stay refused."""
+    scaled = "{type: buckling, normalization: stiffness}"
+    [problem] = _validate(tmp_path, _solid(RUBBER), BUCKLING[0], scaled).problems
+    assert "does not take normalization: stiffness" in problem.message
     assert problem.location == ("physics", "solid", "options", "material_model")
+    assert _validate(tmp_path, _solid(MIXED), BUCKLING[0], scaled).ok
+
+    steps = ("{type: stationary, physics: [solid]}", "{type: buckling, physics: [solid]}")
+    heated = "{type: stationary, physics: [heat]}"
+    report = _validate(tmp_path, HEAT + _solid(RUBBER), heated, *steps, extra=EXPANSION)
+    assert any("mixed formulation" in p.message for p in report.problems), report.problems
+    solid = _solid(RUBBER).replace("boundaries: left", "boundaries: top")
+    report = _validate(tmp_path, solid, *BUCKLING, extra=PERIODIC)
+    assert any("mixed formulation" in p.message for p in report.problems), report.problems
 
 
 @pytest.mark.parametrize(
