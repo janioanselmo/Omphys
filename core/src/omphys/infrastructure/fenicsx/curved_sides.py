@@ -29,6 +29,9 @@ LONGEST_MOVE = 0.5
 LEAST_JACOBIAN = 0.1
 """Smallest Jacobian determinant of a curved cell, over that of the straight one."""
 
+LEAST_SHARE = 1 / 16
+"""Smallest part of its way that the middle of an edge goes, before it stays on the chord."""
+
 EDGES = {2: ((1, 2), (0, 2), (0, 1)), 3: ((2, 3), (1, 3), (1, 2), (0, 3), (0, 2), (0, 1))}
 """Corners of each edge of a cell, in the order of the nodes of a second-order one."""
 
@@ -63,7 +66,7 @@ def curve_cells(meshed: MeshedGeometry, projector: Any) -> tuple[MeshedGeometry,
     """Return the mesh with second-order cells that follow the curved sides.
 
     Collective. The topology, the tags and the numbers of the cells are those of ``meshed``.
-    A cell that would fold keeps straight the edges that fold it.
+    An edge that would fold a cell goes half of its way to the side, or a quarter, and so on.
 
     Parameters
     ----------
@@ -94,7 +97,7 @@ def curve_cells(meshed: MeshedGeometry, projector: Any) -> tuple[MeshedGeometry,
     tags, nodes = _side_nodes(meshed, cells)
     owned = cells[: mesh.topology.index_map(tdim).size_local]
     middles = (tags, nodes[:, tdim:])  # the corners stay
-    _, _, straight = _move(mesh.comm, index_map, x, owned, middles, projector, _folds)
+    _, _, held = _move(mesh.comm, index_map, x, owned, middles, projector, _folds, LEAST_SHARE)
 
     element = basix.ufl.element("Lagrange", mesh.basix_cell(), 2, shape=(gdim,))
     geometry = create_geometry(
@@ -108,7 +111,7 @@ def curve_cells(meshed: MeshedGeometry, projector: Any) -> tuple[MeshedGeometry,
         cpp.mesh.Mesh_float64(mesh.comm, mesh.topology._cpp_object, geometry._cpp_object),
         ufl.Mesh(element),
     )
-    return replace(meshed, handle=meshed.handle._replace(mesh=curved)), straight
+    return replace(meshed, handle=meshed.handle._replace(mesh=curved)), held
 
 
 def _move(
@@ -119,16 +122,18 @@ def _move(
     facets: tuple[Any, Any],
     projector: Any,
     spoilt: Callable[[Any, Any], Any],
+    least: float = 1.0,
 ) -> tuple[int, int, int]:
     """Move the nodes of some facets to their sides, in ``x``, unless a cell is spoilt.
 
     ``cells`` are those this process owns, by their nodes; ``facets`` the tag of the side
     under each facet and its nodes; ``spoilt(x, move)`` flags the cells that a move spoils.
+    The nodes of these go half of the way, and again down to ``least`` of it, or stay.
 
     Returns
     -------
     tuple of int
-        Nodes moved, nodes left where they were, and cells that would have been spoilt.
+        Nodes moved all the way, the others, and cells that would have been spoilt.
     """
     import numpy as np
     from mpi4py import MPI
@@ -162,6 +167,7 @@ def _move(
     move[~off] = 0.0
     wanted = comm.allreduce(int(np.count_nonzero(off[:owned])), op=MPI.SUM)
 
+    whole, share = move.copy(), np.ones(count)
     left: Any = np.empty(0, dtype=np.int64)
     refused = np.zeros(len(cells), dtype=bool)
     while True:
@@ -176,7 +182,9 @@ def _move(
             break
         left = np.union1d(left, kept)
         back = np.isin(everyone, kept)
-        move[back], off[back] = 0.0, False
+        share[back] = np.where(share[back] > least, 0.5 * share[back], 0.0)
+        move[back] = whole[back] * share[back, None]
+        off[back] = share[back] > 0
     x += move
     spoiled = comm.allreduce(int(np.count_nonzero(refused)), op=MPI.SUM)
     return wanted - len(left), len(left), spoiled

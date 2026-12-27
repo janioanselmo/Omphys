@@ -170,10 +170,10 @@ def test_curved_cells_between_shells() -> None:
     grid = first.handle.mesh
     before = grid.geometry.x.copy()
     with first.shape.projector(grid.comm) as projector:
-        curved, straight = curve_cells(first, projector)
+        curved, held = curve_cells(first, projector)
         gaps = [largest_gap(mesh, projector) for mesh in (first, curved)]
     assert np.array_equal(grid.geometry.x, before)
-    assert straight == 0
+    assert held == 0
     assert curved.handle.mesh.topology.index_map(3).size_global == first.cells
     assert curved.handle.cell_tags is first.handle.cell_tags
     for name, radius in (("skin", 1.0), ("joint", 0.5)):
@@ -184,7 +184,7 @@ def test_curved_cells_between_shells() -> None:
     assert 0 < gaps[1] < gaps[0] / 10
 
 
-def test_a_curved_cell_that_would_fold_stays_straight() -> None:
+def test_a_curved_cell_that_would_fold_stops_before_the_side() -> None:
     """A wall thinner than the bulge of its cells."""
     import numpy as np
 
@@ -196,8 +196,8 @@ def test_a_curved_cell_that_would_fold_stays_straight() -> None:
     }
     first = _mesh(Space.PLANE, source, ["ring"], ["wall"], 0.6)
     with first.shape.projector(first.handle.mesh.comm) as projector:
-        curved, straight = curve_cells(first, projector)
-    assert 0 < straight < first.cells
+        curved, held = curve_cells(first, projector)
+    assert 0 < held < first.cells
     grid = curved.handle.mesh
     cells = grid.geometry.x[
         grid.geometry.dofmaps[0][: grid.topology.index_map(2).size_local]

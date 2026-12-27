@@ -58,7 +58,7 @@ def test_the_best_rate_is_reached_between_circles(
     assert 0 < curved["largest_gap_m"] < 0.02
     [note] = [n for n in manifest["engine"]["notes"] if "curved sides" in n]
     assert "stay off" not in note
-    assert "cells_left_straight" not in curved
+    assert "cells_held_back" not in curved
     assert ("mesh.geometric_order: 2" in note) == (degree > 1)
 
 
@@ -111,7 +111,7 @@ def test_curved_cells_keep_the_order_of_p2(
     assert all(0.9 < value < 1.1 for value in rounds.efficiency)
     assert abs(flow) < 5e-5
     assert manifest["geometry"]["geometric_order"] == 2
-    assert manifest["engine"]["adaptive"]["curved_sides"]["cells_left_straight"] == 0
+    assert manifest["engine"]["adaptive"]["curved_sides"]["cells_held_back"] == 0
     [note] = [n for n in manifest["engine"]["notes"] if "curved sides" in n]
     assert "the cells are curved" in note
     assert "geometric_order" not in note

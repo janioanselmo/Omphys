@@ -182,7 +182,7 @@ def test_curved_cells_between_two_electrodes(write_model: Write, shared_dir: Pat
     assert manifest["engine"]["adaptive"]["target_reached"]
     assert len(manifest["engine"]["adaptive"]["rounds"]) > 1
     exact = 2 * math.pi * math.log(1 / 0.2)
-    [made] = [q["value"] for q in manifest["region_quantities"] if q["name"] == "made"]
+    [made] = [q["value"] for q in manifest["region_quantities"] if q["region"] is None]
     leaves = sum(q["value"] for q in manifest["boundary_quantities"] if q["physics"] == "heat")
     assert made == pytest.approx(exact, rel=2e-4)
     assert abs(leaves) == pytest.approx(made, rel=1e-6)

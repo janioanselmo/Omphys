@@ -182,7 +182,7 @@ def solve_adaptively(
     first = _measures(mesh)
     rounds: list[dict[str, Any]] = []
     transient = any(isinstance(step, Transient) for study in model.studies for step in study.steps)
-    moved = left = straight = 0
+    moved = left = held = 0
     gap = 0.0
     curved = mesh.shape is not None and model.mesh.geometric_order > 1
 
@@ -193,7 +193,7 @@ def solve_adaptively(
             started = time.perf_counter()
             solved = mesh  # the refined mesh stays straight
             if curved:
-                solved, straight = curve_cells(mesh, projector)
+                solved, held = curve_cells(mesh, projector)
             result = solve(model, solved, output_dir, estimator)
             estimates = estimator.take()
             relative = max(e.relative for e in estimates)
@@ -266,7 +266,7 @@ def solve_adaptively(
             "nodes_moved": moved,
             "nodes_left": left,
             "largest_gap_m": gap,
-            **({"cells_left_straight": straight} if curved else {}),
+            **({"cells_held_back": held} if curved else {}),
         }
         note = (
             "mesh.adaptive: the nodes added on the curved sides of the geometry were moved onto "
@@ -279,10 +279,10 @@ def solve_adaptively(
                 ", which may be the larger part with elements of degree 2 or more: "
                 "mesh.geometric_order: 2 gives cells that follow the sides"
             )
-        if straight:
+        if held:
             note += (
-                f". {straight} cell(s) would fold over if they followed their side, and keep "
-                "straight edges there"
+                f". {held} cell(s) would fold over if they followed their side all the way, and "
+                "stop before it"
             )
         if left:
             note += (
