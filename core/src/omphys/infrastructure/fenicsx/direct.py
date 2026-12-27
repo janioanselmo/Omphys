@@ -1,13 +1,21 @@
-"""More work space for a direct solver whose estimate was too small.
+r"""A direct solver whose estimate of the memory was too small: blocks alike, then more memory.
 
 MUMPS sizes its work space before it factorises, from the pattern of the matrix, and adds a margin
 (``ICNTL(14)``, 20 %). When the blocks of a matrix differ much in size, as those of a slow fluid
 of low viscosity in a wide domain, it leaves many pivots for later, the factors grow beyond the
 estimate and it stops (``INFOG(1) = -9``). Nothing is wrong with the matrix.
 
-:func:`retry_with_more_memory` makes a PETSc solver factorise again then, with twice the space
-each time. The matrix, the pivoting and the tolerances stay the same, and a factorisation that
-works the first time is not touched. PETSc keeps a factor that failed until the pattern of the
+:func:`retry_with_more_memory` makes a PETSc solver factorise again then. The pivoting and the
+tolerances stay the same, and a factorisation that works the first time is not touched.
+
+1. In a matrix with several fields, the blocks are first brought to the same size, which removes
+   the cause: :math:`(D A D) y = D b` and :math:`x = D y`, with one number of :math:`D` for each
+   field (:func:`block_scales`). MUMPS scales rows and columns by itself, but it does not know the
+   fields: the rows of a velocity have the large entries of the pressure in them. The numbers are
+   powers of two, so that nothing is rounded; the caller sees :math:`x`, :math:`b` and :math:`A`.
+2. If that is not enough, or there is one field, with twice the space each time.
+
+PETSc keeps a factor that failed until the pattern of the
 matrix changes, so the retry also needs a new factor. A singular matrix and a machine without
 memory are not retried. MUMPS gives its error to every process, so all of them decide the same.
 
@@ -17,14 +25,22 @@ the error of a run that failed in spite of them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError, SolveResult
 
-__all__ = ["RETRIES", "DirectSolves", "direct_solves", "out_of_memory", "retry_with_more_memory"]
+__all__ = [
+    "RETRIES",
+    "DirectSolves",
+    "block_scales",
+    "direct_solves",
+    "out_of_memory",
+    "retry_with_more_memory",
+]
 
 RETRIES = 3
 """Most factorisations after the first, each with twice the space: at most 9.6 times the estimate.
@@ -33,6 +49,12 @@ Stokes flow in a square of 100 m, viscosity 1e-5 Pa s, got by with that up to 30
 
 _TOO_SMALL = frozenset({-8, -9, -17, -20})
 """``INFOG(1)`` of the errors that MUMPS' guide answers with a larger ``ICNTL(14)``."""
+
+_WORTH = 16.0
+"""Least ratio between the numbers of two fields for which scaling them is tried."""
+
+_NOISE = 1.0e-12
+"""Entries below this part of the largest of a block are round-off: not part of its size."""
 
 _NO_MEMORY = -13
 """``INFOG(1)`` when the system did not give the memory asked for."""
@@ -48,21 +70,33 @@ class DirectSolves:
         Factorisations that needed more space than estimated, and got it in a retry.
     margin : int
         The largest margin used, in % of the estimate.
+    scaled : int
+        Factorisations that worked once the blocks of the matrix were brought to the same size.
     failure : str
         Why the last factorisation failed; empty if it did not.
     """
 
     retried: int = 0
     margin: int = 0
+    scaled: int = 0
     failure: str = ""
 
-    def note(self) -> str:
-        """Return the line of the manifest."""
-        return (
-            f"direct solver (MUMPS): {self.retried} factorisation(s) needed more memory than "
-            f"estimated and were repeated, with a margin of up to {self.margin} % (ICNTL(14)); "
-            "the pivoting and the tolerances did not change"
-        )
+    def notes(self) -> list[str]:
+        """Return the lines of the manifest."""
+        lines = []
+        if self.scaled:
+            lines.append(
+                f"direct solver (MUMPS): {self.scaled} factorisation(s) needed more memory than "
+                "estimated and were repeated with the fields scaled to the same size; the "
+                "solution, its residual and the tolerances are those of the system as given"
+            )
+        if self.retried:
+            lines.append(
+                f"direct solver (MUMPS): {self.retried} factorisation(s) needed more memory than "
+                f"estimated and were repeated, with a margin of up to {self.margin} % "
+                "(ICNTL(14)); the pivoting and the tolerances did not change"
+            )
+        return lines
 
 
 _RUN: ContextVar[DirectSolves | None] = ContextVar("omphys_direct_solves", default=None)
@@ -86,9 +120,9 @@ def direct_solves(solve: Callable[[], SolveResult]) -> SolveResult:
         raise SimulationError(f"{error}; {met.failure}", error.location) from error
     finally:
         _RUN.reset(token)
-    if not met.retried:
+    if not (lines := met.notes()):
         return result
-    notes = [*result.info.get("notes", ()), met.note()]
+    notes = [*result.info.get("notes", ()), *lines]
     return replace(result, info={**result.info, "notes": notes})
 
 
@@ -99,20 +133,79 @@ def out_of_memory(solver: Any) -> bool:
     return bool(solver.getPC().getFailedReason() == PETSc.PC.FailedReason.FACTOR_OUTMEMORY)
 
 
-def retry_with_more_memory(solver: Any) -> None:
+def block_scales(matrix: Any, sizes: Sequence[int]) -> list[float]:
+    r"""Return a number for each field that makes the blocks of ``D A D`` alike (collective).
+
+    They are the least-squares solution of :math:`\ln s_i + \ln s_j + \ln m_{ij} = 0` over the
+    entries of the matrix, with :math:`m_{ij}` the geometric mean of the block's, rounded to
+    powers of two. Every process gets the same.
+
+    Parameters
+    ----------
+    matrix : petsc4py.PETSc.Mat
+        The matrix; each process holds its rows field after field.
+    sizes : sequence of int
+        This process' rows of each field.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    comm = matrix.comm.tompi4py()
+    every = np.array(comm.allgather([int(n) for n in sizes])).reshape(-1)
+    fields = len(sizes)
+    starts, columns, values = matrix.getValuesCSR()
+    size = np.abs(values)
+    row = np.repeat(np.repeat(np.arange(fields), sizes), np.diff(starts))
+    column = np.searchsorted(np.cumsum(every), columns, side="right") % fields
+    block = row * fields + column
+    largest = np.zeros(fields**2)
+    np.maximum.at(largest, block, size)
+    largest = comm.allreduce(largest, op=MPI.MAX)
+    kept = size > _NOISE * largest[block]
+    block = block[kept]
+    sums = np.array(
+        [
+            np.bincount(block, weights, minlength=fields**2)
+            for weights in (np.ones(len(block)), np.log(size[kept]))
+        ]
+    )
+    count, logs = comm.allreduce(sums, op=MPI.SUM)
+    used = np.flatnonzero(count)
+    if not len(used):
+        return [1.0] * fields
+    equations = np.zeros((len(used), fields))
+    for k, number in enumerate(used):
+        equations[k, number // fields] += 1.0
+        equations[k, number % fields] += 1.0
+    weight = np.sqrt(count[used])
+    right = -logs[used] / count[used]
+    found = np.linalg.lstsq(equations * weight[:, None], right * weight, rcond=None)[0]
+    exponents = comm.bcast(np.rint(found / math.log(2.0)).tolist())
+    return [2.0 ** int(e) for e in exponents]
+
+
+def retry_with_more_memory(solver: Any, spaces: Sequence[Any] = ()) -> None:
     """Make a PETSc ``KSP`` repeat a factorisation that ran out of work space.
 
-    Nothing happens in a solver without a MUMPS factorisation.
+    Nothing happens in a solver without a MUMPS factorisation. ``spaces`` are those of the
+    fields of a matrix with several, one block after the other in each process: they are then
+    scaled alike before more memory is asked for.
     """
     # The object must not hold the solver: a cycle would leave it to Python's collector, which
     # frees it at different moments on different processes.
-    solver.setPreSolve(_Retry())
+    sizes = [s.dofmap.index_map.size_local * s.dofmap.index_map_bs for s in spaces]
+    retry = _Retry(sizes)
+    solver.setPreSolve(retry)
+    if len(sizes) > 1:
+        solver.setPostSolve(retry.after)
 
 
 class _Retry:
     """Called by PETSc at the start of every solve, before it factorises (collective)."""
 
-    def __init__(self) -> None:
+    def __init__(self, sizes: Sequence[int] = ()) -> None:
+        self._sizes = list(sizes)
+        self._scaled: _Scaled | None = None  # once it was needed, for every later solve
         self._margin: int | None = None  # of the last retry that worked: later factors start at it
         self._failed = False
 
@@ -122,11 +215,18 @@ class _Retry:
             return
         if self._failed:  # PETSc would keep the factor that failed, whatever the matrix is now
             _drop_factor(solver)
+        if self._scaled is not None:
+            self._scaled.take(solver)
         if self._margin is None:
             _factorise(solver)  # what the solve does next, and then finds done
         else:
             _set_up(solver, self._margin)
         error, first = _state(pc)
+        met = _RUN.get()
+        scaled = 0
+        if error in _TOO_SMALL and self._scaled is None and self._scale(solver):
+            error, first = _state(pc)
+            scaled = 1
         margin = first
         for _ in range(RETRIES):
             if error not in _TOO_SMALL:
@@ -135,14 +235,111 @@ class _Retry:
             _set_up(solver, 2 * (100 + margin) - 100)
             error, margin = _state(pc)
         self._failed = error in _TOO_SMALL
-        met = _RUN.get()
         if error == 0 and margin != first:
             self._margin = margin
             if met is not None:
                 met.retried += 1
                 met.margin = max(met.margin, margin)
         if met is not None:
+            met.scaled += scaled * (error == 0)
             met.failure = _explain(error, margin)
+        if self._scaled is not None:
+            self._scaled.before(b)
+
+    def _scale(self, solver: Any) -> bool:
+        """Factorise with the fields scaled alike; say whether that is what the solver has now.
+
+        Not if they are alike already, nor if the scaled matrix fails in another way.
+        """
+        if len(self._sizes) < 2:
+            return False
+        matrix = solver.getOperators()[0]
+        scales = block_scales(matrix, self._sizes)
+        if max(scales) < _WORTH * min(scales):
+            return False
+        scaled = _Scaled(scales, self._sizes)
+        solver.getPC().reset()
+        solver.setOperators(matrix)
+        scaled.take(solver)
+        solver.setUp()
+        error, _ = _state(solver.getPC())
+        if error == 0 or error in _TOO_SMALL:
+            self._scaled = scaled
+            return True
+        solver.getPC().reset()
+        solver.setOperators(matrix)
+        scaled.release()
+        solver.setUp()  # the error to answer with more memory
+        return False
+
+    def after(self, solver: Any, b: Any, x: Any) -> None:
+        """Undo the scaling; PETSc calls it at the end of every solve."""
+        if self._scaled is not None:
+            self._scaled.after(b, x)
+
+
+class _Scaled:
+    """The system ``(D A D) y = D b`` in the place of ``A x = b`` (module docstring).
+
+    Parameters
+    ----------
+    scales : sequence of float
+        The number of each field.
+    sizes : sequence of int
+        This process' rows of each field.
+    """
+
+    def __init__(self, scales: Sequence[float], sizes: Sequence[int]) -> None:
+        import numpy as np
+
+        self._values = np.repeat(np.asarray(scales, dtype=float), sizes)
+        self._diagonal: Any = None
+        self._given: Any = None  # A
+        self._matrix: Any = None  # D A D
+        self._state = -1
+        self._right: Any = None
+
+    def take(self, solver: Any) -> None:
+        """Give the solver ``D A D`` for the ``A`` it has now, or whose values changed."""
+        from petsc4py import PETSc
+
+        given = solver.getOperators()[0]
+        if self._matrix is not None and given.handle == self._matrix.handle:
+            given = self._given  # assembled again in place, or not
+            if given.stateGet() == self._state:
+                return
+        if self._given is not None and given.handle == self._given.handle:
+            given.copy(self._matrix, structure=PETSc.Mat.Structure.SAME_NONZERO_PATTERN)
+        else:
+            self.release()
+            self._given, self._matrix = given, given.copy()
+            self._diagonal = given.createVecLeft()
+            self._diagonal.setArray(self._values)
+            self._right = self._diagonal.duplicate()
+        self._state = given.stateGet()
+        self._matrix.diagonalScale(self._diagonal, self._diagonal)
+        solver.setOperators(self._matrix)
+
+    def before(self, b: Any) -> None:
+        """Turn ``b`` into ``D b``, without what PETSc removes from it with ``A``."""
+        b.copy(self._right)
+        if kernel := self._given.getTransposeNullSpace():
+            kernel.remove(b)
+        b.pointwiseMult(b, self._diagonal)
+
+    def after(self, b: Any, x: Any) -> None:
+        """Give ``b`` back as it was and turn ``y`` into ``x``."""
+        self._right.copy(b)
+        x.pointwiseMult(x, self._diagonal)
+        if kernel := self._given.getNullSpace():
+            kernel.remove(x)
+
+    def release(self) -> None:
+        """Free the copies (collective)."""
+        for item in (self._matrix, self._diagonal, self._right):
+            if item is not None:
+                item.destroy()
+        self._given = self._matrix = self._diagonal = self._right = None
 
 
 def _state(pc: Any) -> tuple[int, int]:

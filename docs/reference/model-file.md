@@ -1222,8 +1222,11 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 `direct` asks for the memory that MUMPS estimates before it factorises, plus 20 %. Where the terms
 of the equations differ by many orders of magnitude, as in a wide domain with a fluid of low
-viscosity, the factors outgrow it. The factorisation is then repeated with twice the memory, at
-most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. This is
+viscosity, the factors outgrow it. In a system with several fields, such as velocity and pressure,
+the factorisation is then repeated with each field scaled to the same size, which removes the
+cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
+or if that is not enough, it is repeated with twice the memory, at most three times.
+`engine.notes` says which; the pivoting and the tolerances do not change. This is
 so in stationary and time steps, linear or not; eigenvalue steps, the blocks of `fieldsplit` and
 the electrostatic superposition stop with an error instead.
 
