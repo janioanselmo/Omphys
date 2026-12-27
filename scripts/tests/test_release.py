@@ -2,6 +2,7 @@
 
 import importlib
 import importlib.util
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -119,6 +120,14 @@ def test_installed_manifests_match_the_packages() -> None:
         module = importlib.import_module(package.name.replace("-", "_") + ".manifest")
         assert module.MANIFEST.version == package.version
         assert module.MANIFEST.core_compatibility == release.current_range()
+
+
+def test_no_package_writes_its_version_where_bump_does_not() -> None:
+    """The manifest and the metadata hold it: a second copy would keep the old number."""
+    for package in release.packages():
+        for init in package.path.glob("src/*/__init__.py"):
+            text = init.read_text(encoding="utf-8")
+            assert not re.search(r'(?m)^__version__ = "', text), init
 
 
 def test_relative_readme_links_are_found() -> None:
