@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-solid`: `elastic_interface` joins two regions by linear springs (`normal_stiffness`, `tangential_stiffness`, N/m³), so the displacement jumps at the interface: a bonded joint that resists tension as it does compression and never opens. Linear elasticity, stationary steps, plane strain, plane stress, axisymmetric and 3D. The core now solves vector fields that a contact condition breaks (ADR 0020) (#495).
 - GUI: couplings, constraints, probes, state and global variables, events and parameters are added without YAML; the roles of a coupling are filled where only one physics fits. Conditions, sources and steps move up and down (Alt+Up, Alt+Down). Coordinates are typed with commas (#497).
 - GUI: Enter in the list of names picks all the names selected, as a rectangle on the 3D view does (#497).
 - The geometry preview (`api.preview`) lists the sides of shapes that hold each face (`GeometryPreview.faces`, `FaceSides`): every outer face, named by a boundary or not, the faces between two regions, and the aligned sides that a union merged (ADR 0066, stage 1). The schema of a shape says which primitives take each field (`x-omphys-primitives`).
