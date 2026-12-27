@@ -21,7 +21,8 @@ Efficiency is the estimated over the true error. The results of 2026-12-23, 2026
 [ADR 0062](../../../docs/adr/0062-adaptive-mesh-refinement.md).
 
 `transient_cases.py` and `run_transient.py` do the same for one mesh that serves a whole
-transient step: the estimate as the time step gets shorter, and the cost against uniform meshes.
+transient step, for each physics and for Joule heating and thermal expansion together: the
+estimate as the time step gets shorter, and the cost against uniform meshes.
 The results are in [ADR 0071](../../../docs/adr/0071-one-adaptive-mesh-for-a-transient-step.md).
 
 ```bash

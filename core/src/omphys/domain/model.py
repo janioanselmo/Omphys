@@ -2616,13 +2616,10 @@ class SimulationModel:
         ]
         if interface.adaptive_mesh and not interface.adaptive_transient:
             unverified = [f"the physics type {interface.name}"]
-        refused = [
+        return [
             f"a transient step with {what}, whose error estimate was not verified there,"
             for what in unverified
         ]
-        if setup.source_states():
-            refused.append("a source with a state variable of its own in a transient step")
-        return refused
 
     @staticmethod
     def _not_adaptive(setup: PhysicsSetup) -> list[str]:

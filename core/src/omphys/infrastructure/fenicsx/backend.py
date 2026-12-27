@@ -1495,15 +1495,14 @@ class FenicsxSolverBackend:
                         if terms is not None:
                             assert unknown is not None
                             spatial = ufl.action(forms.a, unknown) - forms.L + terms.form
+                        content = storage  # of a quasi-static physics: nothing
+                        if mass is not None:
+                            content = ufl.action(mass, uh)
                         estimate = estimator.over_time(
                             context,
                             forms,
                             spatial,
-                            None
-                            if quasi_static
-                            else storage
-                            if mass is None
-                            else ufl.action(mass, uh),
+                            None if quasi_static else content,
                             setup,
                             uh if terms is None else unknown,
                             step.span.start.si_value,

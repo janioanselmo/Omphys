@@ -21,6 +21,7 @@ sys.path.insert(
 )
 
 from elastic_cases import solve_elastic
+from transient_cases import solve_solid
 
 pytestmark = pytest.mark.integration
 
@@ -190,3 +191,22 @@ def test_no_error_is_estimated_where_there_is_none(
     assert found["stopped_by"] == "target_energy_error"
     [only] = found["rounds"]
     assert only["estimated_relative_energy_error"] < 1e-9
+
+
+@pytest.mark.parametrize(("case", "plane_stress"), [("corner", True), ("tube", False)])
+def test_a_load_that_grows_with_the_time(
+    write_model: Write, shared_dir: Path, case: str, plane_stress: bool
+) -> None:
+    """Quasi-static, in a transient step (ADR 0071): the start of the step does not count."""
+    rounds, manifest = solve_solid(
+        write_model,
+        shared_dir / "out",
+        case,
+        "span: {end: 0.1 s, step: 0.05 s}",
+        size=0.25,
+        settings="target_energy_error: 1e-6, max_rounds: 1, marking: 1",
+        plane_stress=plane_stress,
+    )
+    assert rounds.steps == [2, 2]
+    assert all(0.85 < value < 1.2 for value in rounds.efficiency)
+    assert manifest["engine"]["adaptive"]["norm"] == "energy, integrated over time"

@@ -182,6 +182,7 @@ from omphys.domain.study import (
     Transient,
 )
 from omphys.infrastructure.fenicsx import progress
+from omphys.infrastructure.fenicsx.adaptive import Estimator, TimeEstimate
 from omphys.infrastructure.fenicsx.affine import AffineResidual, keep_affine
 from omphys.infrastructure.fenicsx.blocks import block_norms, contact_interfaces
 from omphys.infrastructure.fenicsx.boundary_series import (
@@ -397,6 +398,7 @@ class _Member:
         self.stored: list[Any] = []  # those of them whose coupling gives a zero-field energy
         self.zero_energies: list[Any] = []  # and those energies (CouplingEnergy.form)
         self.residual: Any = None
+        self.spatial: Any = None  # the residual without the time derivative
         self.newton: NewtonSolver | None = None
         self.affine: AffineResidual | None = None
         """The matrix and load kept by a residual affine in the field, else ``None``."""
@@ -636,6 +638,7 @@ class _Member:
             spatial = spatial + self.terms.form
         for term in self.couplings:
             spatial = spatial + term
+        self.spatial = spatial
         if self.quasi_static:
             residual = spatial
         elif self.inertia is not None:
@@ -713,6 +716,19 @@ class _Member:
         self.affine = keep_affine(self.newton)
         self._diff = None
         self._size = None
+
+    def over_time(self, estimator: Estimator, start: float) -> TimeEstimate:
+        """Begin the estimate of the error of the mesh in a transient step (ADR 0071)."""
+        import ufl
+
+        content = self.storage
+        if self.quasi_static:
+            content = None
+        elif content is None:
+            content = ufl.action(self.mass, self.u)
+        return estimator.over_time(
+            self.context, self.forms, self.spatial, content, self.setup, self.u, start
+        )
 
     def supports(self, motions: RigidMotions | None) -> SupportCheck | None:
         """Return the check that the supports stop some motions (:mod:`.supports`).
@@ -1545,7 +1561,7 @@ def solve_cluster(
     nonlinear_storage: list[str],
     entity_maps: Sequence[Any] = (),
     global_values: GlobalValues | None = None,
-    estimator: Callable[[Any, Any, Any, PhysicsSetup, Any], None] | None = None,
+    estimator: Estimator | None = None,
 ) -> ClusterResult:
     """Solve the physics of a cluster together over a step (see the module docstring).
 
@@ -1587,8 +1603,9 @@ def solve_cluster(
         compiled with them (ADR 0025, PR 3).
     global_values : GlobalValues or None, optional
         The study's global variables (ADR 0043), which the forms and rates may read.
-    estimator : callable or None, optional
-        Called for each member once a stationary step is solved (``mesh.adaptive``, ADR 0062).
+    estimator : Estimator or None, optional
+        Given the residual of each member once a stationary step is solved, or after each
+        time step (``mesh.adaptive``, ADR 0062 and 0071).
 
     Raises
     ------
@@ -1949,8 +1966,14 @@ def solve_cluster(
                 length = 1 / float(rate.value) if balanced and bdf2 is None else None
                 history.measure(at, member.residual, flow_at, length)
 
+        estimates: dict[str, TimeEstimate] = {}
+
         def observe() -> None:
             measure(float(clock.value))
+            for label, estimate in estimates.items():
+                member = members[label]
+                dt = None if member.quasi_static else 1 / float(rate.value)
+                estimate.add(float(clock.value), member.residual, dt)
             coupling_tables.observe()
             for label, member in members.items():
                 monitors[label].observe(member.shown)
@@ -2047,6 +2070,9 @@ def solve_cluster(
                         )
                     )
                     tracked[label].start(times[0], member.shown)
+                if estimator is not None:
+                    for label, member in members.items():
+                        estimates[label] = member.over_time(estimator, times[0])
                 observe()
                 write(times[0])
                 startup = STARTUP_STEPS if theta is not None else 0
