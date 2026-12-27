@@ -553,6 +553,25 @@ data, `max-time` against the length of the step, and events with an implicit sch
 is not there yet is a warning. Whether a datum is a scalar or a vector is still known only to
 preCICE. The method is optional, and it is outside the domain because it reads a file.
 
+### Addendum, 2026-12-27: what is read and written, and the flows of a physics
+
+Two optional declarations complete the first addendum of this date, for forms and editors:
+
+- `CoSimulationKeys` takes `read_flags`, the keys of an entry of `read` beside the core's, and
+  `flux_forms`, the ways to give a boundary flow in `write`. The type `precice` declares `nodal`,
+  and `density` and `nodal`.
+- `PhysicsInterface` and `ConfigurablePhysics` take `boundary_flows`, the names of the consistent
+  flows that the formulation reports (`BoundaryReaction`), without the component of a vector. This
+  is part of the public contract of a module; the default is empty.
+
+The complete schema carries them as `x-omphys-*` keywords, which restrict nothing, and the GUI
+offers the flows of the physics. What `omphys validate` accepts does not change. A physics that
+declares nothing, such as one of a third-party module, works as before: the flux is free text and
+there is no message. An integration test compares the declaration of every physics of the
+repository with what its formulation reports, in both directions. The integrals that a
+formulation also reports (`net_radiation`, `volumetric_flow` and others) are not consistent flows,
+a co-simulation cannot send them, and they are not declared.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now

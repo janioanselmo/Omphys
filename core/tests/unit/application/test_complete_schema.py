@@ -18,14 +18,19 @@ from omphys.domain.cosimulation import (
     CoSimulationKeys,
     CoSimulationType,
     ExchangePlace,
+    FlagSpec,
     SettingKind,
     SettingSpec,
 )
 from omphys.domain.coupling import CouplingDataFile, CouplingInterface, CouplingRole, RoleField
 from omphys.domain.expressions import Dependence
+from omphys.domain.geometry import Space
 from omphys.domain.physics import (
     BoundaryConditionKind,
     BoundaryConditionType,
+    ConfigurablePhysics,
+    ConfiguredPhysics,
+    EquationBlock,
     FieldVariable,
     ParameterKind,
     ParameterSpec,
@@ -34,7 +39,7 @@ from omphys.domain.physics import (
     Placement,
     SourceType,
 )
-from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
 
 # The engine environment (conda, integration jobs) has no jsonschema; the unit job has.
 jsonschema = pytest.importorskip("jsonschema")
@@ -376,3 +381,40 @@ def test_a_co_simulation_has_the_keys_its_type_declares() -> None:
         assert not accepts("told", {k: v for k, v in good.items() if k != missing})
     assert not accepts("told", good, way="c") and not accepts("told", good, colour="red")
     assert accepts("silent", {"physics": "g", "anything": 1}, colour="red")  # it is left open
+
+
+def _never(equation: EquationBlock, space: Space) -> ConfiguredPhysics:
+    raise AssertionError
+
+
+def test_what_is_read_and_written_is_told_and_restricts_nothing() -> None:
+    """ADR 0053: forms offer what is declared, and the reader still does the check."""
+    keys = CoSimulationKeys(
+        read_flags=(FlagSpec(Identifier("each"), "per node"),),
+        flux_forms=(FlagSpec(Identifier("whole"), "all of it"), FlagSpec(Identifier("part"))),
+    )
+    types = [CoSimulationType("told", dict, keys=keys), CoSimulationType("silent", dict)]
+    flows = (Identifier("light"),)
+    written = ConfigurablePhysics(Identifier("mine"), _never, boundary_flows=flows)
+    quiet = ConfigurablePhysics(Identifier("quiet"), _never)
+    glow = replace(GLOW, boundary_flows=flows)
+    schema = complete_model_schema([glow, written, quiet], [], co_simulations=types)
+    defs = schema["$defs"]
+    told = {
+        rule["if"]["properties"]["type"]["const"]: rule["then"].get("x-omphys-boundary-flows")
+        for rule in defs["PhysicsDoc"]["allOf"]
+    }
+    assert told == {"glow": ["light"], "mine": ["light"]}
+    ends = defs["CoSimulationInterface.told"]["properties"]
+    assert ends["read"]["x-omphys-read-flags"] == {"each": "per node"}
+    assert ends["write"]["x-omphys-flux-forms"] == {"whole": "all of it", "part": ""}
+    plain = complete_model_schema([GLOW], [])["$defs"]
+    assert "x-omphys-boundary-flows" not in plain["PhysicsDoc"]["allOf"][0]["then"]
+    checker = jsonschema.Draft202012Validator(schema)
+    odd = {"physics": "g", "read": {"a": {"name": "a", "unit": "K", "x": 1}}, "write": {"b": {}}}
+    assert not list(checker.iter_errors(_shared("told", odd)))
+
+
+def test_a_flow_is_declared_once() -> None:
+    with pytest.raises(InvariantViolationError, match="repeats boundary flows: light"):
+        replace(GLOW, boundary_flows=(Identifier("light"), Identifier("light")))

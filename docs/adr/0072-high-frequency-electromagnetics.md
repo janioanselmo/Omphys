@@ -1,6 +1,6 @@
 # ADR 0072: High-frequency electromagnetics (`omphys-rf`): time-harmonic Maxwell with Nédélec elements, the complex field as two real blocks, single-mode ports, and cavity modes in a mixed form
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-27)
 - **Date:** 2026-12-27
 - **Ticket:** `EM_HIGH_FREQUENCY_MODULE`
 - **Relates to:** ADR 0017 (degrees), ADR 0018 (couplings), ADR 0033 (several fields in one
@@ -263,13 +263,15 @@ processes; the core in a complex environment; an iterative solver.
 - Large 3D models pay 1.6 times the memory of a complex solver, more if the stored zeros stay.
 - `omphys-rf` becomes one more package to release, document and verify.
 
-## Questions for the author
+## Decisions of the author
 
-1. The name of the module: `omphys-rf` (*suggested*), or `omphys-waves`?
-2. Real blocks now, complex environment only if memory requires it? *Suggested: yes.*
-3. Degree 2 by default, unlike the P1 of the other physics (ADR 0017)? *Suggested: yes.*
-4. First target: guides and heating (PRs 1 to 5), then cavities, then open structures? *Suggested:
-   yes; antennas need the far field, which is not here.*
+Jânio, 2026-12-27, accepted the four suggestions:
+
+1. The module is called `omphys-rf`.
+2. Real blocks now; a complex environment only if memory requires it.
+3. Degree 2 by default, unlike the P1 of the other physics (ADR 0017).
+4. Guides and heating first (PRs 1 to 5), then cavities, then open structures. Antennas need the
+   far field, which is not here.
 
 ## References
 

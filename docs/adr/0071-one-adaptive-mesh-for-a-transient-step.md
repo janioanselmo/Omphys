@@ -1,6 +1,6 @@
 # ADR 0071: One adaptive mesh for a transient step
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-27)
 - **Date:** 2026-12-27
 
 ## Context
@@ -42,6 +42,15 @@ The difference of two nearly equal fields divided by a very short step is mostly
 it can add to the estimate is computed once on each mesh, from the mass, and an estimate below
 that is zero; without it, a uniform field with a step of 1 microsecond was refined to the limit.
 
+A quasi-static physics (a potential, a displacement) has no time derivative: its residual is that
+of a stationary problem at every instant, and only the sum over the time is the same. It is also
+solved at the start of the step, before any time step; that solution has no length and does not
+count.
+
+With several physics, each has its own estimate, relative to its own solution, and each has to
+reach the target, as in ADR 0062. A physics that reads another one inherits part of its error,
+which its own estimate does not see; the run says so where it matters, as in a stationary step.
+
 ### What the target means
 
 The target is the error of the mesh, **not** that of the time steps, which nothing here
@@ -51,11 +60,23 @@ so.
 ### What is taken and what is refused
 
 A physics takes a transient step only after a check against an exact solution, as in ADR 0062:
-its interface says `adaptive_transient=True`. For now `heat_transfer`, alone, with backward Euler
-and Crank-Nicolson, and with fixed or adaptive steps. When the model is validated, these are
-refused, each with its reason: several physics in the transient step, other physics, inertia,
-events, more than one study step, eigenvalue and buckling steps, and what ADR 0062 refuses
-(co-simulation, state variables, periodic conditions, contacts, radiation between surfaces).
+its interface says `adaptive_transient=True`. Taken: `heat_transfer`, `bioheat`,
+`species_transport`, `pde` (with `damping` or `storage`, or quasi-static), `electric_currents`,
+`electrostatics` and the quasi-static linear solids, alone or together, also through
+`joule_heating` and `thermal_expansion`, one way and both ways, segregated or monolithic; with
+backward Euler and Crank-Nicolson, and with fixed or adaptive steps. When the model is validated,
+these are refused, each with its reason: inertia, events, more than one study step, eigenvalue and
+buckling steps, and what ADR 0062 refuses (co-simulation, state variables, periodic conditions,
+contacts, radiation between surfaces), and:
+
+- **`formulation: electroquasistatic`** of `electric_currents`. Its time derivative is of the
+  displacement current, $\nabla\cdot(\varepsilon\nabla V)$, of the order of the equation itself,
+  and the estimate measures the error of the rate with it. For a potential switched on over an
+  L-shaped plate it was 0.9 to 1.1 times the error with a relaxation time $\varepsilon/\sigma$ of
+  1 ms, but 19 times (steps of 0.02 s) and 395 times (1 ms) with one of 1 s.
+- **A perfusion that depends on the damage** in `bioheat`: the equation then has a variable that
+  accumulates in time, whose error is not in the estimate. The exchange of `species_transport`
+  with an immobile form brings a state variable, refused already by ADR 0062.
 
 `bdf2` is refused by the model for a heat physics alone (ADR 0033), so it is not covered here.
 
@@ -84,6 +105,28 @@ has one cell across the layer; over the same 0.02 s it is 0.37 with steps from 0
 estimate may be a third of the error (or twice as much, over a whole period), as in any estimate
 of this kind; it approaches 1 as the mesh is refined.
 
+**Other physics and shapes.** Fields that are linear in time, P1, three meshes, the steps from
+0.02 s to 1e-5 s, both schemes: the smallest and the largest ratio of estimated to true error of
+all of them.
+
+| Case | Estimated / true |
+| --- | --- |
+| heat: a side that radiates to the surroundings | 0.97 to 1.02 |
+| heat: axisymmetric | 0.97 to 1.01 |
+| heat: between two circles | 0.89 to 1.10 |
+| heat: part of the regions, re-entrant corner | 0.85 to 0.89 |
+| species, `pde`: a jump of the coefficient, singular | 0.74 to 0.80 |
+| species, `pde`: reaction and velocity | 0.87 to 0.98 |
+| bioheat: perfusion, in all and in part of the regions | 0.85 to 0.98 |
+| currents, electrostatics, quasi-static `pde`: a jump of the coefficient | 0.73 to 0.74 |
+| solid: smooth, corner in plane stress, axisymmetric tube | 0.91 to 1.17 |
+| Joule heating, corner: potential, temperature | 0.83 to 0.91 |
+| Joule heating both ways, corner, segregated and monolithic | 0.82 to 0.91 |
+| Joule heating and thermal expansion: potential, temperature, displacement | 0.95 to 1.20 |
+| the same, axisymmetric | 0.93 to 1.18 |
+
+These are the ratios of the stationary estimate of ADR 0062 in the same kind of problem.
+
 **The cost.** The span is 1 s, in 50 or 100 Crank-Nicolson steps. The work is the unknowns times
 the time steps, summed over **all** the meshes of the adaptive run; the uniform mesh is solved
 once. That of the adaptive run is interpolated, on a logarithmic scale, to the error of the uniform
@@ -103,10 +146,19 @@ mesh.
 | re-entrant corner, P1 | 0.020 | 14503, 725k | 1228, 137k | 5.3 |
 | re-entrant corner, P2 | 0.021 | 3789, 189k | 369, 51k | 3.7 |
 | re-entrant corner, P2 | 0.013 | 14581, 729k | 452, 80k | 9.2 |
+| Joule heating, re-entrant corner, P1 | 0.032 | 7420, 371k | 1137, 122k | 3.0 |
+| Joule heating, re-entrant corner, P1 | 0.020 | 29006, 1.45M | 2711, 295k | 4.9 |
+| Joule heating, re-entrant corner, P2 | 0.021 | 7578, 379k | 737, 102k | 3.7 |
+| Joule heating, re-entrant corner, P2 | 0.013 | 29162, 1.46M | 902, 156k | 9.4 |
+| Joule heating both ways, P1 (20 steps) | 0.052 | 1960, 39k | 504, 22k | 1.7 |
+| Joule heating both ways, P1 (20 steps) | 0.033 | 7420, 148k | 1210, 53k | 2.8 |
 | source that moves, P1 | 0.138 | 4889, 489k | 1500, 343k | 1.4 |
 | source that moves, P1 | 0.069 | 19240, 1.92M | 5550, 1.23M | 1.6 |
 | source that moves, P2 | 0.040 | 4917, 492k | 1956, 503k | 1.0 |
 | source that moves, P2 | 0.011 | 19297, 1.93M | 7140, 1.84M | 1.1 |
+
+With several physics the unknowns are those of all of them and the error is the largest of the
+relative ones: here always that of the potential, which is singular at the corner.
 
 - **What stays in its place gains**: at the smallest errors, 2.4 to 5.5 times less work under a wall
   and with a source that does not move, and 5.3 to 9.2 at a corner. With large errors the gain is
@@ -130,6 +182,21 @@ there is in not having to know the size of the cells. The matrices of the local 
 assembled and inverted again only when a coefficient changes; assembling them at every step was
 enough to make these runs 1.6 to 2.7 times longer. With a conductivity that follows the
 temperature both are done at every step (not timed).
+
+Joule heating over a re-entrant corner, one way, on a computer with other work running;
+where there are two numbers, they are two series of three runs, the best of each:
+
+| Case | Adaptive (s) | Uniform (s) |
+| --- | --- | --- |
+| P1, error 0.032 | 19, 21 | 10, 15 |
+| P1, error 0.020 | 17, 26 | 31, 68 |
+| P2, error 0.013 | 10 | 22 |
+
+**There is a gain only for small errors**: 1.8 to 2.6 times, and none at 0.032, where the uniform
+mesh is faster. Both ways, the benchmark itself (with the measurement of
+the true error in it) took 133 s for all the meshes down to an error of 0.026, and 256 s on the
+uniform mesh with 0.033. There the solution takes most of the time and not the estimate, about
+77 % and 7 % of a short run.
 
 **Advection.** With the velocity five times that of the table and cells of 0.25 m (a cell Péclet
 number near 18), the estimate was 3.3 times the error on the first mesh and 1.8 after two
@@ -158,4 +225,4 @@ refinements.
   seen by the estimate.
 - Where advection dominates conduction inside a cell, the estimate is larger than the error, and
   the mesh is finer than needed.
-- Several physics in a transient step are the next part.
+- With several physics one mesh serves them all, and the one furthest from the target decides.

@@ -364,7 +364,9 @@ def _partition_without_exchange(setup: PhysicsSetup, space: Space) -> Iterable[F
 
 SPECIES_TRANSPORT = PhysicsInterface(
     name=Identifier("species_transport"),
+    boundary_flows=(Identifier("molar_flow"),),
     adaptive_mesh=True,
+    adaptive_transient=True,
     description="Transport of a diluted species by diffusion, advection and reaction.",
     variables=(
         FieldVariable(

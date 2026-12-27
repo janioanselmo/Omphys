@@ -94,6 +94,7 @@ FORMULATION = PhysicsOption(
         "(needs relative_permittivity and an initial potential)."
     ),
     time_dependent=(ELECTROQUASISTATIC,),
+    not_adaptive_transient=(ELECTROQUASISTATIC,),
 )
 """The ``formulation`` option of ``electric_currents`` (ADR 0044)."""
 
@@ -118,7 +119,9 @@ def electroquasistatic_rules(setup: PhysicsSetup, space: Space) -> Iterator[Find
 
 ELECTRIC_CURRENTS = PhysicsInterface(
     name=Identifier("electric_currents"),
+    boundary_flows=(Identifier("current"),),
     adaptive_mesh=True,
+    adaptive_transient=True,
     description=(
         "Electric currents in conductors: stationary, quasi-static or electroquasistatic "
         "(with displacement current) in time."

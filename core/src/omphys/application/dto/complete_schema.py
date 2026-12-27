@@ -35,6 +35,11 @@ domain, never written by hand:
 ``x-omphys-primitives``
     For a field of a shape (``geometry.source.shapes``): the primitives that take
     it, each ``required`` or ``optional`` (from ``infrastructure/gmsh/csg.py``).
+``x-omphys-boundary-flows``
+    In the rule of a physics: the boundary flows it declares, for ``write`` of a co-simulation.
+``x-omphys-read-flags``, ``x-omphys-flux-forms``
+    On ``read`` and on ``write`` of an interface of a co-simulation: the flags an entry takes,
+    and the ways to give a flux, each with its description (ADR 0053). They restrict nothing.
 """
 
 from __future__ import annotations
@@ -51,6 +56,7 @@ from omphys.domain.cosimulation import (
     CoSimulationKeys,
     CoSimulationType,
     ExchangePlace,
+    FlagSpec,
     SettingKind,
     SettingSpec,
 )
@@ -313,8 +319,14 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
             "bodies": _described({}, interface.bodies)
             if interface.bodies
             else {"maxProperties": 0},
-        }
+        },
+        **_flows(interface),
     }
+
+
+def _flows(physics: PhysicsInterface | ConfigurablePhysics) -> JsonSchema:
+    names = [str(name) for name in physics.boundary_flows]
+    return {"x-omphys-boundary-flows": names} if names else {}
 
 
 def _add_physics(
@@ -331,10 +343,10 @@ def _add_physics(
     rules = [
         {
             "if": {"properties": {"type": {"const": str(p.name)}}, "required": ["type"]},
-            "then": _physics_rules(defs, p),
+            "then": _physics_rules(defs, p) if isinstance(p, PhysicsInterface) else _flows(p),
         }
         for p in sorted(physics, key=lambda p: str(p.name))
-        if isinstance(p, PhysicsInterface)
+        if isinstance(p, PhysicsInterface) or p.boundary_flows
     ]
     if rules:
         doc["allOf"] = rules
@@ -430,6 +442,10 @@ def _map_of(keys: Iterable[CoSimulationKey]) -> JsonSchema:
     }
 
 
+def _told(flags: Iterable[FlagSpec]) -> dict[str, str]:
+    return {str(flag.name): flag.description for flag in flags}
+
+
 def _exchange_schema(keys: CoSimulationKeys, doc: JsonSchema) -> JsonSchema:
     """Return an interface of a type: the core's keys that it takes, and its own."""
     out = _map_of(keys.interface)
@@ -442,6 +458,10 @@ def _exchange_schema(keys: CoSimulationKeys, doc: JsonSchema) -> JsonSchema:
             base[place.value] = {"type": "array", "maxItems": 0}
     if not keys.writes:
         base["write"] = {"type": "object", "maxProperties": 0}
+    if keys.read_flags:
+        base["read"]["x-omphys-read-flags"] = _told(keys.read_flags)
+    if keys.flux_forms:
+        base["write"]["x-omphys-flux-forms"] = _told(keys.flux_forms)
     out["properties"] = {**base, **out["properties"]}
     return {**out, "required": required, "description": doc.get("description", "")}
 

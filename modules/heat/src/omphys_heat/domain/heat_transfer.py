@@ -167,6 +167,7 @@ def _partly_read(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
 HEAT_TRANSFER = PhysicsInterface(
     name=Identifier("heat_transfer"),
+    boundary_flows=(Identifier("heat_flow"),),
     adaptive_mesh=True,
     adaptive_transient=True,
     description=(

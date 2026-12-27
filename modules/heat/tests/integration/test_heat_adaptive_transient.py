@@ -47,11 +47,10 @@ def test_the_estimate_does_not_depend_on_the_time_step(
         assert relative == pytest.approx(found[0], rel=0.03)
 
 
-@pytest.mark.parametrize("case", ["nonlinear", "advected"])
-def test_a_conductivity_of_the_temperature_and_a_velocity(
-    write_model: Write, shared_dir: Path, case: str
-) -> None:
-    text = model_text(case, "span: {end: 0.1 s, step: 0.02 s}", size=0.125, settings=TWICE)
+@pytest.mark.parametrize("case", ["nonlinear", "advected", "radiating", "axisymmetric", "ring"])
+def test_other_equations_and_shapes(write_model: Write, shared_dir: Path, case: str) -> None:
+    """A conductivity of the temperature, a velocity, a radiating side, a cylinder, circles."""
+    text = model_text(case, "span: {end: 0.1 s, step: 0.05 s}", size=0.125, settings=TWICE)
     rounds, _ = solve_transient(write_model, shared_dir / "out", case, text)
     assert all(0.7 < value < 1.5 for value in rounds.efficiency)
     assert rounds.errors[2] == pytest.approx(rounds.errors[0] / 4, rel=0.2)

@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys
-  version: "1.3.0"
+  version: "1.3.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys-${{ version }}.tar.gz
-  sha256: a1827c1c8f2032511330030e314bfeffc8ea8f2d0a796fdd4fb3eed1a1ae6547
+  sha256: 39dadc7266adba6bf53cd23eed518d9f13cc329426ae083df0d22e5c67ac9a5a
 
 build:
   noarch: python

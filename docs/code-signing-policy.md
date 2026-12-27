@@ -103,8 +103,8 @@ changing anything): a WSL distribution named `Omphys` and the file
 `%APPDATA%\Omphys\engine.json`. `Install-Omphys.ps1 -Uninstall` removes both
 ([Use Omphys on Windows](how-to/use-on-windows.md)).
 
-The installer of the interface writes its own folder, a Start menu entry and the entry in the list of
-installed programs of Windows; its uninstaller removes the three.
+The installer of the interface writes its own folder, a Start menu entry, a desktop shortcut and the entry in the list of
+installed programs of Windows; its uninstaller removes them.
 
 ## Reporting a problem
 

@@ -33,6 +33,7 @@ def test_bioheat_offers_the_option_and_the_critical_damage() -> None:
     option = options["perfusion_damage"]
     assert option.choices == PERFUSION_DAMAGE_MODELS == ("none", "exponential", "stasis")
     assert option.default == "none"  # feedback off unless asked for
+    assert option.not_adaptive_transient == ("exponential", "stasis")  # ADR 0071
     parameters = {str(p.name): p for p in BIOHEAT.parameters}
     stasis = parameters["stasis_damage"]
     assert not stasis.required

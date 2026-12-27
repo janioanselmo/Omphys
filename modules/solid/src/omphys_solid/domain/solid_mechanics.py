@@ -745,6 +745,7 @@ def property_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> I
 
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
+    boundary_flows=(Identifier("reaction_force"),),
     description=(
         "Elastic solid, linear or hyperelastic (material_model), stationary and natural modes: "
         "3D, 2D axisymmetric, and plane 2D in plane strain."
@@ -765,11 +766,13 @@ SOLID_MECHANICS = PhysicsInterface(
     ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
+    adaptive_transient=True,
     buckling=True,
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     name=Identifier("solid_mechanics_plane_stress"),
+    boundary_flows=(Identifier("reaction_force"),),
     description=(
         "Elastic thin plate, linear or hyperelastic (material_model), stationary and natural "
         "modes: plane 2D in plane stress."
@@ -785,5 +788,6 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     model_rules=(poisson_needs, property_needs),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
+    adaptive_transient=True,
     buckling=True,
 )

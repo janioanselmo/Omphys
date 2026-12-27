@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys-bio
-  version: "1.3.0"
+  version: "1.3.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_bio-${{ version }}.tar.gz
-  sha256: d3a29471d07e9f40bd149c4853477cc2bcafc3f8703562b8c05d27e1a95ff41e
+  sha256: 6bfd9a91cf1390f124a0fbdade8e3e34a8625421041f743e95a6fc85a4ba7e08
 
 build:
   noarch: python
@@ -30,8 +30,8 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=1.3,<2
-    - omphys-heat >=1.3,<2
+    - omphys >=1.3.1,<2
+    - omphys-heat >=1.3.1,<2
 
 tests:
   - python:

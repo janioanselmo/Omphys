@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from omphys.domain.cosimulation import CoSimulationKeys, SettingSpec
+from omphys.domain.cosimulation import CoSimulationKeys, FlagSpec, SettingSpec
 from omphys.domain.physics.discretization import SettingsError
 from omphys.domain.shared import Identifier
 
@@ -19,6 +19,17 @@ KEYS = CoSimulationKeys(
     ),
     interface=(
         SettingSpec(Identifier("mesh"), "the name of a mesh in the preCICE configuration"),
+    ),
+    read_flags=(
+        FlagSpec(
+            Identifier("nodal"),
+            "The data are per node (a force in N, from a conservative mapping): the condition "
+            "gets them as a density, which is what the unit is of.",
+        ),
+    ),
+    flux_forms=(
+        FlagSpec(Identifier("density"), "per unit of area, for a consistent mapping"),
+        FlagSpec(Identifier("nodal"), "what leaves through each node, for a conservative one"),
     ),
 )
 """The keys of the type ``precice``, which :func:`read_settings` reads one by one."""
@@ -136,7 +147,8 @@ def _only(block: Mapping[str, Any], known: tuple[str, ...], path: Path = ()) -> 
 
 def _read(data: str, block: Mapping[str, Any], path: Path) -> ReadData:
     """Read one entry of ``read``: ``{name, unit, vector, nodal}``."""
-    _only(block, ("name", "unit", "vector", "nodal"), path)
+    flags = (str(flag.name) for flag in KEYS.read_flags)
+    _only(block, ("name", "unit", "vector", *flags), path)
     nodal = block.get("nodal", False)
     if not isinstance(nodal, bool):
         msg = f"nodal: expected true or false, got {nodal!r}"
@@ -146,11 +158,12 @@ def _read(data: str, block: Mapping[str, Any], path: Path) -> ReadData:
 
 def _written(data: str, block: Mapping[str, Any], path: Path) -> WrittenData:
     """Read one entry of ``write``: ``{field: ...}`` or ``{flux: ..., density or nodal: true}``."""
-    _only(block, ("field", "flux", "density", "nodal"), path)
+    forms = tuple(str(form.name) for form in KEYS.flux_forms)
+    _only(block, ("field", "flux", *forms), path)
     if ("field" in block) == ("flux" in block):
         msg = f"{data}: give 'field' (a solved field) or 'flux' (a boundary flow)"
         raise SettingsError(msg, path)
-    for key in ("density", "nodal"):
+    for key in forms:
         if not isinstance(block.get(key, False), bool):
             msg = f"{key}: expected true or false, got {block[key]!r}"
             raise SettingsError(msg, (*path, key))

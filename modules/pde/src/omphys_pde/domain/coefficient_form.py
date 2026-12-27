@@ -132,6 +132,9 @@ from omphys.domain.study import Buckling, Eigenfrequency, Step, Transient
 NAME = Identifier("pde")
 """Physics type of the module."""
 
+FLOWS = (Identifier("flow"),)
+"""The boundary flow of every ``pde`` physics, whatever its field."""
+
 FORMS = ("coefficient", "general", "weak")
 """Forms a model may write (ADR 0026; ``weak`` from PR 8)."""
 
@@ -910,7 +913,9 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
     timed = inertial or any(form.given(name) for name in ("damping", "storage"))
     return PhysicsInterface(
         name=NAME,
+        boundary_flows=FLOWS,
         adaptive_mesh=True,
+        adaptive_transient=True,
         description=f"PDE in {form.form} form for {field} [{form.unit}].",
         variables=(
             FieldVariable(
@@ -1327,5 +1332,6 @@ PDE = ConfigurablePhysics(
     description=(
         "A scalar PDE written in the model file, in coefficient, general or weak form (ADR 0026)."
     ),
+    boundary_flows=FLOWS,
 )
 """Published in the ``omphys.physics`` entry-point group."""
