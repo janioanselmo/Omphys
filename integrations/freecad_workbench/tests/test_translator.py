@@ -512,7 +512,7 @@ def test_amplitude_on_convection_is_not_supported(fc: Any) -> None:
         "ConstraintHeatflux", [(box, ("Face2",))], "Convection", EnableAmplitude=True
     )
     result = _plate(fc, convection, fc.initial(), solver=_transient(fc))
-    assert any("thermal loads only" in warning for warning in result.warnings)
+    assert any("not supported for convection" in warning for warning in result.warnings)
 
 
 def test_a_malformed_amplitude_is_an_error(fc: Any) -> None:

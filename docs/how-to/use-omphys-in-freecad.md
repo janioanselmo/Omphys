@@ -167,9 +167,15 @@ version than the engine reports.
   Poisson's ratio.
 - Nearly incompressible materials (Poisson's ratio up to 0.5): set the solver's
   `Formulation` to `mixed` and `ElementDegree` to 2, with `linear_elastic` or, for
-  rubber, `incompressible_neo_hookean`, which needs both. The whole load goes in one
-  step of a Stationary analysis, so a large stretch may not converge (a rubber bar
-  stretched by 5 % does, by 10 % does not, on a 10 mm mesh).
+  rubber, `incompressible_neo_hookean`, which needs both.
+- Large loads: a Stationary analysis applies the whole load in one step, which may not
+  converge (a rubber bar stretched by 5 % does, by 10 % does not, on a 10 mm mesh).
+  Apply it little by little: `AnalysisType` Transient, `EndTime` 1 s, `TimeStep`
+  0.1 s, and on the displacement, force or pressure `EnableAmplitude` with the `AmplitudeValues`
+  `0, 0` and `1, 1` (time in s, factor). The same bar then reaches 30 %
+  (`freecad_smoke.py incompressible`, against the closed form). The time only orders
+  the loads: the solid is solved without inertia. FreeCAD opens the result at the
+  first instant; choose the last `Frame` of the pipeline.
 - `StressField` `discontinuous` writes the stresses cell by cell, which keeps the
   jump between two materials; `continuous` (the default) smooths it.
 - The three are written to `model.yaml` only when they are not the default, so older
