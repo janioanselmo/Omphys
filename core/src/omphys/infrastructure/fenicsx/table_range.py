@@ -9,7 +9,9 @@ of each material's regions, for every property the formulation asked for
 (:attr:`FenicsxContext.used_properties`) that is tabulated in that field or has
 a ``valid_for`` range in it. :func:`departures` compares a range with a
 property; it is pure Python. :class:`CouplingTableMonitor` does the same for the
-tables that a coupling declares (:class:`~.coupling.CouplingTable`). dolfinx is
+tables that a coupling declares (:class:`~.coupling.CouplingTable`). The monitor of a physics
+also follows the scalar fields of other physics in which its materials are tabulated (a
+stiffness in the temperature); their ``valid_for`` ranges are left alone. dolfinx is
 imported inside the methods.
 """
 
@@ -86,11 +88,15 @@ def departures(
 
 def watched(prop: Property, variable: str) -> bool:
     """Whether a property depends on, or is valid in a range of, the field ``variable``."""
-    tabulated = any(
+    return tabulated_in(prop, variable) or any(str(r.variable) == variable for r in prop.valid_for)
+
+
+def tabulated_in(prop: Property, variable: str) -> bool:
+    """Whether a property (or a principal value) has a table in the field ``variable``."""
+    return any(
         isinstance(model, TabulatedModel) and str(model.variable) == variable
         for model in scalar_parts(prop.model)
     )
-    return tabulated or any(str(r.variable) == variable for r in prop.valid_for)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +119,8 @@ class TableDeparture:
         Range of the field over ``regions``, in SI.
     coupling : str, optional
         Label of the coupling that reads the table, if it is not a material's.
+    field, unit : str, optional
+        Name and SI unit of the field, if another physics solves it.
     """
 
     material: str
@@ -123,6 +131,8 @@ class TableDeparture:
     minimum: float
     maximum: float
     coupling: str = ""
+    field: str = ""
+    unit: str = ""
 
 
 @dataclass(slots=True, kw_only=True)
@@ -169,6 +179,9 @@ class _Watch(_Range):
     prop: Property
     regions: list[str]
     cells: list[Any]
+    field: str = ""  # with its unit and function, when another physics solves it
+    unit: str = ""
+    source: Any = None
 
 
 class TableRangeMonitor:
@@ -226,15 +239,70 @@ class TableRangeMonitor:
             watch.dofs = _dofs_of(space, watch.cells)
         return list(watches.values())
 
+    def _build_read(self) -> list[_Watch]:
+        """One watch per (material, property) tabulated in a scalar field of another physics."""
+        import numpy as np
+
+        from omphys.infrastructure.fenicsx.field_conditions import cells_between
+
+        context, model = self.context, self.context.model
+        found: list[_Watch] = []
+        for field, source in context.fields.items():
+            space = getattr(source, "function_space", None)
+            if space is None or source.ufl_shape != ():
+                continue  # a component or a vector: no table is in it
+            unit = next(
+                (
+                    variable.si_unit
+                    for solver in model.solvers_of(field)
+                    for variable in model.physics_setup(solver).interface.variables
+                    if str(variable.name) == field
+                ),
+                "",
+            )
+            if not unit:
+                continue  # an imposed or exchanged field
+            pairs = None
+            if space.mesh is not context.mesh:
+                pairs = cells_between(space.mesh, context.mesh, context.entity_maps)
+                if pairs is None:
+                    continue
+            watches: dict[tuple[str, str], _Watch] = {}
+            for name in context.used_properties:
+                for region in context.regions():
+                    material = model.material_of(region)
+                    if material is None or not material.has_property(name):
+                        continue
+                    prop = material.get_property(name)
+                    if not tabulated_in(prop, field):
+                        continue
+                    cells = context.cell_tags.find(context.region_tag(region))
+                    if pairs is not None:
+                        cells = pairs[0][np.isin(pairs[1], cells)]
+                    watch = watches.setdefault(
+                        (str(material.id), name),
+                        _Watch(str(material.id), prop, [], [], field, unit, source),
+                    )
+                    watch.regions.append(str(region))
+                    watch.cells.append(cells)
+            for watch in watches.values():
+                watch.dofs = _dofs_of(space, watch.cells)
+            found.extend(watches.values())
+        return found
+
     def observe(self, state: Any) -> None:
         """Widen the local ranges with the current values of the field (dolfinx function)."""
         if self._watches is None:
-            self._watches = self._build(state.function_space)
+            self._watches = [*self._build(state.function_space), *self._build_read()]
         if not self._watches:
             return
         state.x.scatter_forward()  # the ghost values of the regions' nodes
         for watch in self._watches:
-            watch.widen(state.x.array)
+            if watch.source is None:
+                watch.widen(state.x.array)
+            else:
+                watch.source.x.scatter_forward()
+                watch.widen(watch.source.x.array)
 
     def departures(self) -> list[TableDeparture]:
         """Return the tables and validity ranges the field left, on all processes (collective)."""
@@ -246,7 +314,10 @@ class TableRangeMonitor:
         for watch, (low, high) in zip(watches, spans, strict=True):
             if low > high:  # pragma: no cover - a region always has nodes somewhere
                 continue
-            for kind, limits in departures(watch.prop, self.variable, self.unit, low, high):
+            variable, unit = watch.field or self.variable, watch.unit or self.unit
+            for kind, limits in departures(watch.prop, variable, unit, low, high):
+                if watch.field and kind != EXTRAPOLATED:
+                    continue
                 found.append(
                     TableDeparture(
                         watch.material,
@@ -256,6 +327,8 @@ class TableRangeMonitor:
                         limits,
                         low,
                         high,
+                        field=watch.field,
+                        unit=watch.unit,
                     )
                 )
         return found

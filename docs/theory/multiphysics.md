@@ -384,6 +384,10 @@ Measured serial and with `mpirun -n 2` (same numbers),
 transient ones without inertia), each side with its own thermal strain; see
 [elastic interfaces](solid-mechanics.md#elastic-interfaces).
 
+**Stiffness that follows the temperature.** $E$ and $\nu$ may be given in the temperature too: the
+thermal strain is then multiplied by the stiffness of the same temperature. See
+[a stiffness that follows the temperature](solid-mechanics.md#a-stiffness-that-follows-the-temperature).
+
 **With inertia.** A solid with `dynamics: dynamic` is a generalized-α member of
 the coupled loop (ADR 0028): its rows are M a_{n+1−α_m} + C v_{n+1−α_f} +
 (1 − α_f) R(u_{n+1}, t_{n+1}) + α_f R(u_n, t_n), R the stationary residual with

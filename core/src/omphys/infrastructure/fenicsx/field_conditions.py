@@ -133,7 +133,7 @@ class FieldCondition:
             source = function.function_space
             if source.mesh is space.mesh:
                 continue
-            cells = _cells_between(source.mesh, space.mesh, context.entity_maps)
+            cells = cells_between(source.mesh, space.mesh, context.entity_maps)
             if cells is None:
                 msg = (
                     f"physics {context.setup.label}: the value of an essential condition "
@@ -148,7 +148,7 @@ class FieldCondition:
         self._compiled = fem.Expression(expression, space.element.interpolation_points)
 
 
-def _cells_between(source: Any, target: Any, entity_maps: Sequence[Any]) -> tuple[Any, Any] | None:
+def cells_between(source: Any, target: Any, entity_maps: Sequence[Any]) -> tuple[Any, Any] | None:
     """Pairs of the same cell in two meshes of a family, on this process (ghosts included).
 
     Follows the entity maps from ``target`` to ``source``, up to a parent mesh or down to a

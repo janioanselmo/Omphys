@@ -174,12 +174,54 @@ DENSITY = "materials.m.properties.density"
 
 @pytest.mark.parametrize(
     "value",
-    [table("1 MPa", "2 MPa"), of("1[MPa]*temperature/300[K]")],
+    [table("1 MPa", "2 MPa"), of("1[MPa]*temperature/300[K]"), of("1[MPa]*(1 + x/1[m])")],
 )
 def test_a_stiffness_that_follows_a_field(value: Block) -> None:
     both = {"heat": HEAT, "solid": SOLID}
-    refused(problems(both, material={"youngs_modulus": value}), YOUNG, SPACE_ONLY)
-    assert not problems(both, material={"youngs_modulus": of("1[MPa]*(1 + x/1[m])")})
+    softens = {"youngs_modulus": value}
+    apart = ({**STATIONARY, "physics": "heat"}, {**STATIONARY, "physics": "solid"})
+    assert not problems(both, material=softens)
+    assert not problems(both, *apart, material=softens)
+    assert not problems(both, TRANSIENT, material=softens)
+    assert not problems(both, material=softens, **EXPANSION)
+
+
+SOFTENS = of("1[MPa]*temperature/300[K]")
+
+
+def test_a_stiffness_of_the_time() -> None:
+    found = problems(
+        {"solid": SOLID}, TRANSIENT, material={"youngs_modulus": of("1[MPa]*(1 + t/1[s])")}
+    )
+    refused(found, YOUNG, "youngs_modulus reads the time; the stiffness may vary in space")
+
+
+def test_a_stiffness_of_the_displacement() -> None:
+    found = problems(
+        {"solid": SOLID}, material={"youngs_modulus": of("1[MPa]*(1 + displacement_x/1[m])")}
+    )
+    assert YOUNG in found
+
+
+def test_a_stiffness_of_a_state_variable() -> None:
+    found = problems(
+        {"solid": SOLID}, TRANSIENT, material={"youngs_modulus": of("1[MPa]*(2 - dose)")}, **DOSE
+    )
+    refused(found, YOUNG, "youngs_modulus reads dose; the stiffness may vary in space")
+
+
+def test_a_stiffness_that_follows_a_field_with_inertia() -> None:
+    both = {"heat": HEAT, "solid": {**SOLID, "dynamics": "dynamic"}}
+    found = problems(both, TRANSIENT, material={"youngs_modulus": SOFTENS})
+    refused(found, YOUNG, "is not solved with inertia yet; use dynamics: quasi_static")
+    assert not problems(both, TRANSIENT, material={"youngs_modulus": of("1[MPa]*(1 + x/1[m])")})
+
+
+def test_a_tabulated_poissons_ratio_that_reaches_one_half() -> None:
+    both = {"heat": HEAT, "solid": SOLID}
+    found = problems(both, material={"poissons_ratio": table("0.3", "0.5")})
+    assert "materials.m.properties.poissons_ratio" in found
+    assert not problems(both, material={"poissons_ratio": table("0.3", "0.49")})
 
 
 @pytest.mark.parametrize("kind", ["solid_mechanics", "laminar_flow"])
