@@ -508,3 +508,35 @@ square of the side, and a laminate comes out within 9e-10 of its closed form.
 Source nodes whose weight is below 1e-9 are now left out. The cut-off was a length, 1e-13 m at the least, and
 in a cell of 0.4 mm with 400 divisions the round-off of the weights is above it: sides that match
 were taken as interpolated, with more source nodes and the same solution.
+
+## Note (2026-12-27): matching meshes for every geometry built by Gmsh
+
+Decision 7 now holds for combined shapes, round primitives, CAD files and FreeCAD documents; until now only
+`rectangle` and `box` had `setPeriodic`, and the others were solved with interpolated masters.
+
+- **Pairs of faces.** A side is a set of faces. Each target face is paired with the source face whose
+  image has the same corners, edges, centre and area. The centre alone does not do: a fibre and
+  the matrix around it share one.
+- **Sides that are not congruent** stop the meshing, with the name of a face without a counterpart. Sides that
+  are only divided differently (an inclusion that touches one of them) are meshed apart and
+  solved with interpolated masters; the manifest counts the pairs (`geometry.periodic`).
+- **Chains.** Gmsh leaves two faces without a mesh when each is the copy of the other, or through
+  a closed chain of edges (two physics with opposite maps; a hexagon with alternate sources).
+  The pair that would close a chain is copied the other way round.
+- **A source beyond the target** was accepted: only the targets were checked, and the rest of the source
+  was left with a natural condition, without a word. It is refused, except for a physics on
+  part of the regions, whose side may face a region without it.
+- **Closed chains of corners.** Where the maps bring a corner back to itself after others, the
+  corners were left untied, without a word (0.4 % of the effective conductivity of a coarse
+  hexagon). They now follow the first of them.
+- **1D.** A point has no size to compare a gap with, so the round-off of a coordinate was an error.
+- **Not matched:** STL files (their facets are kept) and curved cells (`geometric_order: 2`, still refused).
+
+Verification (serial and `mpirun -n 2`): laminates in 2D and 3D with layers that cut or touch the sides, 1e-8
+of the arithmetic and harmonic means; the square array of cylinders against
+[Godin, eq. 76](https://arxiv.org/abs/1201.1419), with the cylinder in the middle or in the corners
+of the cell, 4.4e-4 and 4.3e-4 at the finest mesh, order 2.0 (the straight cells along the
+circle); a manufactured solution with a flux through divided sides, L2 2.13 (P1) and 3.12 (P2),
+H1 1.06 and 2.08. The nodes of the two sides are 1e-14 of a cell apart for spheres cut at the corners
+of a cube (1 m and 10 um), a sector with a channel through its cuts, a tube, a hexagonal prism, curved
+sides, a BREP file and a FreeCAD document.

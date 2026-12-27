@@ -9,7 +9,7 @@ case checks the part, the motions named and that nothing else is refused:
   stiffness, on a joint along an axis or turned by 30 degrees;
 - parts that touch only at a point, or along an edge in 3D, which can turn there, and those
   that other supports, or a closed chain of parts, stop;
-- periodic sides, which stop the rotation but not the translation;
+- periodic sides, which stop the rotation but not the translation, also of a part on a hinge;
 - hyperelastic: a free translation is an error, a free rotation a note (the load may stop it);
 - inertia and natural modes hold any motion, and very soft springs count as springs;
 - a supported model assembles nothing for the check.
@@ -316,6 +316,42 @@ def test_periodic_sides_stop_the_rotation_only(write_model: Write, shared_dir: P
     fixed = "{type: fixed, boundaries: a_y0}"
     held = _run(write_model, shared_dir, ONE, [fixed, load], name="held", more=PERIODIC)
     assert held.ok, [str(p) for p in held.problems]
+
+
+PRESS_B = "{type: traction, boundaries: b_y1, traction_x: 1 MPa}"
+HINGED = {  # part b touches a at (1, 1) only
+    "alone": ([CLAMPED], None, f"region b, {TOUCHES} (rotation about z):"),
+    "its own sides": ([CLAMPED], ("b_x0", "b_x1", "1 m, 0 m"), None),
+    "the other part": (["{type: fixed, boundaries: a_y0}"], ("a_x0", "b_x1", "2 m, 1 m"), None),
+    "both slide": (  # the sides stop the turn of b on a, and of both, but no translation
+        [_held("a_y0", "y")],
+        ("a_x0", "b_x1", "2 m, 1 m"),
+        f"regions a, b, {TOUCHES} (translation along x):",
+    ),
+}
+
+
+@pytest.mark.usefixtures("run_check_only")
+@pytest.mark.parametrize("case", HINGED)
+def test_periodic_sides_stop_a_hinge(case: str, write_model: Write, shared_dir: Path) -> None:
+    pytest.importorskip("dolfinx_mpc")
+    conditions, sides, found = HINGED[case]
+    more = ""
+    if sides is not None:
+        source, target, vector = sides
+        more = (
+            f"constraints:\n  sides: {{type: periodic, source: {source}, target: {target}, "
+            f"translation: [{vector}]}}\n"
+        )
+    report = _run(write_model, shared_dir, CORNER, [*conditions, PRESS_B], more=more)
+    problems = [str(p) for p in report.problems]
+    if found is None:
+        assert report.ok, problems
+        [moved] = [f for f in report.manifest["fields"] if f["name"] == "displacement"]
+        assert moved["max"] < 1e-3
+    else:
+        [problem] = problems
+        assert found in problem, problem
 
 
 def test_a_large_rotation_is_a_note(write_model: Write, shared_dir: Path) -> None:

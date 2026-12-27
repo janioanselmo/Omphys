@@ -33,6 +33,7 @@ class _Model:
             for name, (a, b) in interfaces.items()
         )
         outer = tuple(Boundary(Identifier(name)) for name in boundaries)
+        self.constraints: tuple[Any, ...] = ()
         self.name = Identifier("sides")
         self.geometry = Geometry(
             space, tuple(Region(Identifier(name)) for name in regions), outer + inner

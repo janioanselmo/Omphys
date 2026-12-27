@@ -18,7 +18,7 @@ the caller (infrastructure rule: imported lazily there).
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
@@ -27,7 +27,15 @@ from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.geometry import MeshBox, MeshRefinement
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import Affine
+from omphys.infrastructure.gmsh.periodic import (
+    Point,
+    as_point,
+    grid,
+    group,
+    inverse,
+    moved,
+    with_points,
+)
 
 MAX_CURVE_SAMPLES = 100_000
 MAX_SURFACE_SAMPLES = 1000
@@ -41,8 +49,6 @@ SIDE_TOLERANCE = 0.05
 
 _LISTS = ("PointsList", "CurvesList", "SurfacesList", "VolumesList")
 _ENTITY = {0: "points", 1: "edges", 2: "faces", 3: "solids"}
-
-Point = tuple[float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +177,7 @@ def _zone(
         return Zone(refinement, far, transition)
     dim = model.geometry.space.dimension
     if refinement.regions:
-        entities = [e for name in refinement.regions for e in _group(gmsh, dim, str(name))]
+        entities = [e for name in refinement.regions for e in group(gmsh, dim, str(name))]
         skin = [
             (int(d), int(t))
             for d, t in gmsh.model.getBoundary(entities, combined=True, oriented=False)
@@ -182,21 +188,13 @@ def _zone(
     return Zone(refinement, far, transition, tuple(entities), tuple(dict.fromkeys(skin)))
 
 
-def _group(gmsh: Any, dim: int, name: str) -> list[tuple[int, int]]:
-    """Entities of the physical group of a region, a boundary or a restricted interface."""
-    for d, tag in gmsh.model.getPhysicalGroups(dim):
-        if gmsh.model.getPhysicalName(d, tag) == name:
-            return [(dim, int(t)) for t in gmsh.model.getEntitiesForPhysicalGroup(dim, tag)]
-    return []
-
-
 def _facets(gmsh: Any, model: SimulationModel, name: str) -> list[tuple[int, int]]:
     """Entities of a boundary; an interface without a selector takes all between its regions."""
     dim = model.geometry.space.dimension
     boundary = model.geometry.boundary(name)
     if boundary.sides is None or boundary.restricted:
-        return _group(gmsh, dim - 1, name)
-    first, second = ({t for _, t in _group(gmsh, dim, str(side))} for side in boundary.sides)
+        return group(gmsh, dim - 1, name)
+    first, second = ({t for _, t in group(gmsh, dim, str(side))} for side in boundary.sides)
     found = []
     for _, tag in gmsh.model.getEntities(dim - 1):
         up = {int(t) for t in gmsh.model.getAdjacencies(dim - 1, tag)[0]}
@@ -305,16 +303,14 @@ def _check_periodic(gmsh: Any, model: SimulationModel, zones: Sequence[Zone]) ->
         return
     for constraint in model.constraints:
         affine = constraint.transform.affine()
-        inverse = _inverse(affine)
-        sources = [e for n in constraint.source for e in _group(gmsh, dim - 1, str(n))]
-        targets = [e for n in constraint.target for e in _group(gmsh, dim - 1, str(n))]
-        points = [p for e in sources for p in _grid(gmsh, *e)]
+        back = inverse(affine)
+        sources = [e for n in constraint.source for e in group(gmsh, dim - 1, str(n))]
+        targets = [e for n in constraint.target for e in group(gmsh, dim - 1, str(n))]
+        points = [p for e in sources for p in grid(gmsh, *e)]
         points += [p for z in zones for e in sources for p in _nearest(gmsh, z, *e)]
-        points += [
-            _moved(inverse, p) for z in zones for e in targets for p in _nearest(gmsh, z, *e)
-        ]
+        points += [moved(back, p) for z in zones for e in targets for p in _nearest(gmsh, z, *e)]
         here = _sizes(gmsh, zones, points)
-        there = _sizes(gmsh, zones, [_moved(affine, p) for p in points])
+        there = _sizes(gmsh, zones, [moved(affine, p) for p in points])
         for point, a, b in zip(points, here, there, strict=True):
             if abs(a - b) > SIDE_TOLERANCE * min(a, b):
                 at = ", ".join(f"{c:.4g}" for c in point[:dim])
@@ -328,66 +324,20 @@ def _check_periodic(gmsh: Any, model: SimulationModel, zones: Sequence[Zone]) ->
                 raise SimulationError(msg, ("mesh", "refinements"))
 
 
-def _moved(affine: Affine, point: Point) -> Point:
-    x, y, z = point
-    a = affine
-    return (
-        a[0] * x + a[1] * y + a[2] * z + a[3],
-        a[4] * x + a[5] * y + a[6] * z + a[7],
-        a[8] * x + a[9] * y + a[10] * z + a[11],
-    )
-
-
-def _inverse(affine: Affine) -> Affine:
-    """Inverse of a rigid motion: the transposed rotation, and the translation taken back."""
-    a = affine
-    rotation = (a[0], a[4], a[8], a[1], a[5], a[9], a[2], a[6], a[10])
-    shift = [
-        -sum(rotation[3 * i + j] * a[4 * j + 3] for j in range(3)) for i in range(3)
-    ]  # -R^T t
-    r = rotation
-    return (
-        *(r[0], r[1], r[2], shift[0]),
-        *(r[3], r[4], r[5], shift[1]),
-        *(r[6], r[7], r[8], shift[2]),
-        *(0.0, 0.0, 0.0, 1.0),
-    )
-
-
-def _grid(gmsh: Any, dim: int, tag: int) -> list[Point]:
-    """Points of a side: 21 on an edge, 11 x 11 on a face (in its parameters)."""
-    steps = 20 if dim == 1 else 10
-    low, high = gmsh.model.getParametrizationBounds(dim, tag)
-    axes = [
-        [lo + (hi - lo) * i / steps for i in range(steps + 1)]
-        for lo, hi in zip(low, high, strict=True)
-    ]
-    if dim == 1:
-        parameters = [[u] for u in axes[0]]
-    else:
-        parameters = [[u, v] for u in axes[0] for v in axes[1]]
-        parameters = [p for p in parameters if gmsh.model.isInside(2, tag, p, parametric=True)]
-    return [_point(gmsh.model.getValue(dim, tag, p)) for p in parameters]
-
-
-def _point(values: Sequence[float]) -> Point:
-    return (float(values[0]), float(values[1]), float(values[2]))
-
-
 def _nearest(gmsh: Any, zone: Zone, dim: int, tag: int) -> list[Point]:
     """Points of a side nearest to a zone's entities, or to its box's centre and corners."""
     occ = gmsh.model.occ
     if zone.refinement.box is None:
-        return [_point(occ.getDistance(*e, dim, tag)[4:7]) for e in zone.entities]
+        return [as_point(occ.getDistance(*e, dim, tag)[4:7]) for e in zone.entities]
     low, high = _corners(zone.refinement.box, 0.0)
     corners = {
         (x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])
     }
     centre = tuple((a + b) / 2 for a, b in zip(low, high, strict=True))
-    found = _with_points(
+    found = with_points(
         gmsh,
-        [_point(centre), *sorted(corners)],
-        lambda p: _point(occ.getDistance(0, p, dim, tag)[4:7]),
+        [as_point(centre), *sorted(corners)],
+        lambda p: as_point(occ.getDistance(0, p, dim, tag)[4:7]),
     )
     return found
 
@@ -402,7 +352,7 @@ def _sizes(gmsh: Any, zones: Iterable[Zone], points: Sequence[Point]) -> list[fl
             distances = [_to_box(p, low, high) for p in points]
         else:
             entities = zone.entities
-            distances = _with_points(
+            distances = with_points(
                 gmsh,
                 points,
                 lambda p, entities=entities: min(  # type: ignore[misc]
@@ -418,14 +368,3 @@ def _sizes(gmsh: Any, zones: Iterable[Zone], points: Sequence[Point]) -> list[fl
 def _to_box(point: Point, low: Point, high: Point) -> float:
     gaps = (max(lo - c, c - hi, 0.0) for c, lo, hi in zip(point, low, high, strict=True))
     return math.hypot(*gaps)
-
-
-def _with_points[T](gmsh: Any, points: Sequence[Point], use: Callable[[int], T]) -> list[T]:
-    """Call ``use`` with an OpenCASCADE point at each place; the model never sees the points."""
-    occ = gmsh.model.occ
-    found = []
-    for point in points:
-        tag = int(occ.addPoint(*point))
-        found.append(use(tag))
-        occ.remove([(0, tag)])
-    return found
