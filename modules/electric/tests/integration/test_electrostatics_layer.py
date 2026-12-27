@@ -16,14 +16,18 @@ r"""Thin dielectric layers in electrostatics: a potential that jumps on an inter
   resistances in series (``d / (eps_l 4 pi R^2)`` for the layer).
 - **Transient steps** (quasi-static): the 1D series with the potential ramped in time, solved
   at each instant with the thickness and the permittivity of that instant: charge on every
-  cut and energies at every output instant, the first included; P1 and P2, each scheme.
+  cut and energies at every output instant, the first included; P1 and P2, each scheme. In 2D
+  and 3D, plates with the same series, and in 2D a potential that varies along the layer,
+  equal at each instant to a stationary step with the data of that instant.
 - **Floating conductors and terminals**, on the block system: a metal plate between a
   dielectric with a layer and one without (1D), its potential from its charge and the series
   capacitances, and the closed-form 3 x 3 capacitance matrix, symmetric, rows adding up to
   zero; plates that touch both sides of the layer (2D), whose charge is the sum over the
   sides; concentric spheres with a charged inner one.
-- Refused with a message: a surface charge on the layer itself, a floating conductor in a
-  transient step, the capacitance matrix of a layer that varies within the step.
+- Refused with a message: a surface charge on the layer itself, a floating conductor or the
+  capacitance matrix with a layer that varies within the step.
+
+Floating conductors in transient steps: ``test_electrostatics_floating_transient.py``.
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -507,6 +511,109 @@ def test_a_transient_step_follows_the_series_at_every_instant(
     )
 
 
+BLOCKS = """\
+schema_version: 1
+name: blocks
+geometry:
+  space: SPACE
+  regions: [first, second]
+  boundaries: [left, right]
+  interfaces:
+    joint: {between: [first, second]}
+  source:
+    shapes:
+      a: {primitive: SHAPE, origin: [0 mm, 0 mmMORE], size: [2 mm, 1 mmSIDE]}
+      b: {primitive: SHAPE, origin: [2 mm, 0 mmMORE], size: [3 mm, 1 mmSIDE]}
+    regions: {first: a, second: b}
+    boundaries: {left: a.xmin, right: b.xmax}
+mesh: {max_size: 0.5 mm}
+materials:
+  a: {regions: first, properties: {relative_permittivity: 2}}
+  b: {regions: second, properties: {relative_permittivity: 5}}
+physics:
+  es:
+    type: electrostatics
+    boundary_conditions:
+      - {type: electric_potential, boundaries: left,
+         electric_potential: {expression: "2[V] + 8[V/s]*t"}}
+      - {type: ground, boundaries: right}
+      - {type: thin_dielectric_layer, boundaries: joint, thickness: THICKNESS,
+         relative_permittivity: PERMITTIVITY}
+studies:
+  main: {steps: [{type: transient, span: {end: 1 s, step: 0.25 s},
+                  solver: {relative_tolerance: 1e-12}}]}
+output: {boundary_series: true}
+"""
+
+
+@pytest.mark.parametrize("growing", [False, True], ids=["constant", "growing"])
+@pytest.mark.parametrize("space", ["2d", "3d"])
+def test_plates_with_a_layer_in_a_transient_step(
+    space: str, growing: bool, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    solid = space == "3d"
+    changes = {
+        "SPACE": space,
+        "SHAPE": "box" if solid else "rectangle",
+        "MORE": ", 0 mm" if solid else "",
+        "SIDE": ", 1 mm" if solid else "",
+        "THICKNESS": GROWING[0] if growing else "50 um",
+        "PERMITTIVITY": GROWING[1] if growing else "3",
+    }
+    text = BLOCKS
+    for old, new in changes.items():
+        text = text.replace(old, new)
+    _run(write_model("blocks", text), shared_dir / "blocks_out")
+    found = _series(shared_dir / "blocks_out" / "main_es_boundaries.csv")
+    section = 1e-6 if solid else 1e-3  # m^2, or m (per metre of depth)
+    worst = 0.0
+    for t in TIMES:
+        film = FILM * (1 + 2 * t) / (3 + t) if growing else FILM / E_FILM
+        charge = section * EPS0 * _ramp(t) / (D1 / E1 + film + D2 / E2)
+        energy = charge**2 * film / (2 * EPS0 * section)
+        errors = (
+            found["charge", "left", ""][t] / charge - 1,
+            found["charge", "right", ""][t] / -charge - 1,
+            found["charge", "joint", "second"][t] / charge - 1,
+            found["layer_energy", "joint", "first"][t] / energy - 1,
+        )
+        worst = max(worst, *map(abs, errors))
+    print(f"{space}, growing {growing}: charge and layer energy to {worst:.1e}")
+    assert worst < 1e-9
+
+
+def test_a_potential_along_the_layer_at_each_instant(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """2D: the transient step equals a stationary one with the data of each instant."""
+    conditions = [
+        "{type: electric_potential, boundaries: west, "
+        'electric_potential: {expression: "2[V] + cos(pi*y/1[m])*cos(NOW/1[s])*1[V]"}}',
+        "{type: ground, boundaries: east}",
+        '{type: thin_dielectric_layer, boundaries: joint, thickness: {expression: "1[mm] + '
+        'NOW*1[mm/s]"}, relative_permittivity: {expression: "2e-3 + 1e-3*(NOW/1[s])*y/1[m]"}}',
+    ]
+    text = _squares("along", 2, 0.1, conditions, (1.0, 3.0)) + "\n"
+    text = text.replace("formats: []", "formats: [], boundary_series: true")
+    step = "transient, span: {end: 1 s, step: 0.5 s}, solver: {relative_tolerance: 1e-12}"
+    moving = text.replace("NOW", "t").replace("stationary", step)
+    _run(write_model("along", moving), shared_dir / "along")
+    found = _series(shared_dir / "along" / "main_es_boundaries.csv")
+    worst = 0.0
+    for t in (0.0, 0.5, 1.0):
+        name = f"along_{round(10 * t)}"
+        steady = _run(write_model(name, text.replace("NOW", f"{t!r}[s]")), shared_dir / name)
+        [energy] = _boundary(steady, "layer_energy").values()
+        charge = _boundary(steady, "charge")["west", None]
+        worst = max(
+            worst,
+            abs(found["layer_energy", "joint", "left"][t] / energy - 1),
+            abs(found["charge", "west", ""][t] / charge - 1),
+        )
+    print(f"potential along the layer: largest difference {worst:.1e}")
+    assert worst < 1e-9
+
+
 # -------------------------------------------------- floating conductors and terminals
 PLATE = """\
 schema_version: 1
@@ -689,7 +796,11 @@ def test_what_a_thin_layer_refuses(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     floating = _plate("floating", step="transient, span: {end: 1 s, step: 0.5 s}")
-    assert "stationary steps only" in _problems(write_model("layer_floating", floating))
+    assert validate(write_model("layer_floating", floating)).ok
+    thicker = floating.replace("thickness: 50 um", f"thickness: {GROWING[0]}")
+    path = write_model("layer_floating_growing", thicker)
+    assert "one matrix for the whole step" in _problems(path)
+    assert not run(path, shared_dir / "layer_floating_growing").ok
     growing = _transient("growing", 1, growing=True)
     terminal = growing.replace("boundaries: right}", "boundaries: right, terminal: t}")
     path = write_model("layer_terminal", terminal)

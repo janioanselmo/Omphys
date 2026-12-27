@@ -45,6 +45,19 @@ backend then solves the model with each floating conductor at its potential,
 which is :math:`V` above, and reports its charge (:math:`Q` to the solver's
 tolerance). Each :math:`V_f` goes to the run's notes.
 
+In a transient step with data that vary in time, the potentials are computed at each
+instant (:class:`_MovingPotentials`). :math:`C` does not change, and :math:`Q_0(t)` needs no
+solve: with :math:`\psi_k` the solution without charges held at conductor :math:`k`'s
+share of the charge of each node (1 on the conductor, 0 on the other held boundaries), and
+:math:`A` the symmetric matrix before the conditions are applied,
+
+.. math::
+
+    Q_{0,k}(t) = \psi_k \cdot (A V_0 - L(t)) = (A \psi_k) \cdot g(t) - \psi_k \cdot L(t) ,
+
+since :math:`A \psi_k` is zero off the held nodes, where :math:`V_0` is the given
+:math:`g(t)`. That is one load vector per instant.
+
 **Thin dielectric layers** (``thin_dielectric_layer``, thickness :math:`d`, relative
 permittivity :math:`\varepsilon_l`) break the potential on an interface between a
 first region :math:`a` and a second :math:`b`, as a contact resistance does for
@@ -86,15 +99,16 @@ dolfinx, ufl and petsc4py are imported inside the methods.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from weakref import WeakKeyDictionary
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.expressions import Expression
+from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.physics import BoundaryCondition, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import Stationary
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -118,6 +132,7 @@ from omphys_electric.domain.electrostatics import (
     FIXED,
     FLOATING,
     LAYER,
+    linear_superposition,
     provisional_reads,
     reports_forces,
     terminal_of,
@@ -162,6 +177,43 @@ def _reads_field(value: Any, field: str) -> bool:
     return isinstance(value, Expression) and field in value.fields
 
 
+def _moving(setup: PhysicsSetup) -> bool:
+    """Whether a value of the conditions or sources may change during a transient step."""
+    changing = {Dependence.TIME, Dependence.FIELD}
+    given = [c.parameters for c in setup.boundary_conditions]
+    given += [s.parameters for s in setup.sources]
+    return any(changing & value.depends_on() for p in given for _, value in p.varying)
+
+
+@dataclass(slots=True)
+class _Held:
+    """Potentials of the floating conductors, and what holds them in the forms."""
+
+    potentials: list[float]
+    """One per conductor, in V, at the present time."""
+    functions: list[list[Any]] | None = None
+    """The functions of each conductor's conditions, if the potentials change in the step."""
+
+    def condition(self, index: int, space: Any, dofs: Any) -> Any:
+        """Return the condition that holds conductor ``index`` on ``dofs`` of ``space``."""
+        from dolfinx import default_scalar_type, fem
+
+        potential = self.potentials[index]
+        if self.functions is None:
+            return fem.dirichletbc(default_scalar_type(potential), dofs, space)
+        prescribed = fem.Function(space)
+        prescribed.x.array[:] = potential
+        self.functions[index].append(prescribed)
+        return fem.dirichletbc(prescribed, dofs)
+
+    def set(self, potentials: Sequence[float]) -> None:
+        """Change the potentials (V) and write them into the conditions."""
+        self.potentials = list(potentials)
+        for value, functions in zip(potentials, self.functions or (), strict=True):
+            for prescribed in functions:
+                prescribed.x.array[:] = value
+
+
 @dataclass(frozen=True, slots=True)
 class _Part:
     """The forms on one context (the whole mesh or a continuity group), before superposition."""
@@ -193,7 +245,7 @@ class ElectrostaticsFenicsxFormulation:
             msg = f"degree must be at least 1, got {degree}"
             raise ValueError(msg)
         self.degree = degree
-        self._superposed: WeakKeyDictionary[BrokenField, list[float]] = WeakKeyDictionary()
+        self._superposed: WeakKeyDictionary[BrokenField, _Held] = WeakKeyDictionary()
         # potentials of the floating conductors of a broken field, from its first group's call
 
     def element_degree(self, context: FenicsxContext) -> int:
@@ -205,7 +257,8 @@ class ElectrostaticsFenicsxFormulation:
 
         A permittivity or a space charge that reads the potential (or a permittivity
         that reads the time) is left to :meth:`nonlinear`. Floating conductors are
-        solved here by superposition and enter as fixed potentials. Thin layers are
+        solved here by superposition and enter as fixed potentials, computed again at each
+        instant of a transient step whose data vary (``context.follow``). Thin layers are
         left to :meth:`contact`; the backend then calls this once per continuity group,
         and the first call solves the superposition on the groups together.
 
@@ -220,20 +273,20 @@ class ElectrostaticsFenicsxFormulation:
         if not floating and not terminals(setup):
             return part.forms
         if not isinstance(context, GroupContext):
-            potentials = self._superpose(context, setup, [context], [part], floating)
+            held = self._superpose(context, setup, [context], [part], floating)
         elif context.index == 0 or context.broken not in self._superposed:
             broken = context.broken
             parts = [
                 part if group is context else self._part(group, setup) for group in broken.contexts
             ]
-            potentials = self._superpose(broken.parent, setup, broken.contexts, parts, floating)
-            self._superposed[broken] = potentials
+            held = self._superpose(broken.parent, setup, broken.contexts, parts, floating)
+            self._superposed[broken] = held
         else:
-            potentials = self._superposed[context.broken]
-        for condition, held in zip(floating, potentials, strict=True):
-            part.forms.bcs.append(
-                context.dirichlet(part.forms.space, condition.boundaries, Quantity.of(held, "V"))
-            )
+            held = self._superposed[context.broken]
+        space = part.forms.space
+        for index, condition in enumerate(floating):
+            dofs = context.boundary_dofs(space, condition.boundaries)
+            part.forms.bcs.append(held.condition(index, space, dofs))
         return part.forms
 
     def _part(self, context: FenicsxContext, setup: PhysicsSetup) -> _Part:
@@ -301,8 +354,8 @@ class ElectrostaticsFenicsxFormulation:
         contexts: Sequence[FenicsxContext],
         parts: Sequence[_Part],
         floating: Sequence[BoundaryCondition],
-    ) -> list[float]:
-        """Return the floating conductors' potentials (V); report the capacitance matrix.
+    ) -> _Held:
+        """Return the floating conductors' potentials; report the capacitance matrix.
 
         ``context`` is the physics', which takes the matrix and the notes; ``contexts`` and
         ``parts`` are its continuity groups', or itself and its own part without thin layers.
@@ -310,26 +363,21 @@ class ElectrostaticsFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For a nonlinear problem, a value that reads a field solved in the same step, a
-            conductor inside the physics' regions, or a singular matrix.
+            For a nonlinear problem, a value that reads a field solved in the same step,
+            periodic sides, a conductor inside the physics' regions, or a singular matrix.
         """
         import ufl
 
-        for finding in provisional_reads(context.model, setup, context.step):
-            raise SimulationError(finding.message, finding.path)  # the solver names the physics
+        for rule in (provisional_reads, linear_superposition):  # the validation's rules
+            for finding in rule(context.model, setup, context.step):
+                raise SimulationError(
+                    finding.message, finding.path
+                )  # the solver names the physics
         named = terminals(setup)
-        nonlinear = any(part.nonlinear for part in parts)
-        if floating and (nonlinear or any(part.charged for part in parts)):
+        if any(part.nonlinear or (floating and part.charged) for part in parts):
             msg = (
-                f"physics {setup.label}: a floating_potential needs a linear problem "
-                "(ADR 0049, open question 2): the permittivity and the space charge "
-                "may not read the potential, and the permittivity may not read the time"
-            )
-            raise SimulationError(msg)
-        if named and nonlinear:
-            msg = (
-                f"physics {setup.label}: the capacitance matrix (terminal) needs a permittivity "
-                "that does not read the potential or the time (ADR 0049)"
+                f"physics {setup.label}: a floating_potential or a terminal needs a linear "
+                "problem (ADR 0049, open question 2)"
             )
             raise SimulationError(msg)
         outer = {str(name) for name in context.outer_faces()}
@@ -355,6 +403,7 @@ class ElectrostaticsFenicsxFormulation:
         solves = _UnitSolves(contexts, spaces, blocks, [*fixed, *floating], bcs)
         potentials: list[float] = []
         charges: list[float] = []
+        follower: _MovingPotentials | None = None
         try:
             if named:
                 report = _capacitance_matrix(
@@ -369,17 +418,21 @@ class ElectrostaticsFenicsxFormulation:
                 )
             if floating:
                 loads = [part.forms.L for part in parts]
-                potentials, charges = _floating_potentials(solves, loads, bcs, floating)
+                given = _Charges(context, floating)
+                capacitance, potentials = _floating_potentials(
+                    solves, loads, bcs, floating, given.now()
+                )
+                charges = given.now()
+                if not isinstance(context.step, Stationary) and _moving(setup):
+                    follower = _MovingPotentials(solves, loads, bcs, floating, capacitance, given)
         finally:
             solves.destroy()
-        for condition, held, charge in zip(floating, potentials, charges, strict=True):
-            names = ", ".join(str(b) for b in condition.boundaries)
-            unit = CHARGE_UNITS[context.boundary_measure_unit]
-            context.notes.append(
-                f"physics {setup.label}: floating conductor ({names}) at {held!r} V, "
-                f"charge {charge!r} {unit}"
-            )
-        return potentials
+        held = _Held(potentials, None if follower is None else [[] for _ in floating])
+        when = "" if follower is None else f" at t = {float(context.time.value)!r} s"
+        context.notes.extend(_note(setup, context, floating, potentials, charges, when))
+        if follower is not None:
+            context.follow(follower.bind(held, setup))
+        return held
 
     def contact(
         self, context: FenicsxContext, setup: PhysicsSetup, spaces: Mapping[Identifier, Any]
@@ -619,10 +672,10 @@ class _UnitSolves:
             for context, space in zip(self.contexts, self.spaces, strict=True)
         ]
 
-    def flows(self, linear: Sequence[Any], conditions: Sequence[Any]) -> dict[str, float]:
-        """Solve with ``conditions`` held; return the consistent outward flow by boundary.
+    def solve(self, linear: Sequence[Any], conditions: Sequence[Any]) -> list[Any]:
+        """Solve with ``conditions`` held; return the potential, one function per context.
 
-        ``linear`` has one form per space; the flows are added over the contexts.
+        ``linear`` has one form per space.
 
         Raises
         ------
@@ -632,8 +685,6 @@ class _UnitSolves:
         from dolfinx import fem
         from dolfinx.fem import petsc
         from petsc4py import PETSc
-
-        from omphys.infrastructure.fenicsx.reaction import boundary_reactions
 
         by_block = bcs_by_block(self.spaces, conditions)
         vector = petsc.assemble_vector(self.contexts[0].form(list(linear)), kind="mpi")
@@ -661,6 +712,17 @@ class _UnitSolves:
             raise SimulationError(msg)
         for w in functions:
             w.x.scatter_forward()
+        return functions
+
+    def flows(self, linear: Sequence[Any], conditions: Sequence[Any]) -> dict[str, float]:
+        """Solve as :meth:`solve`; return the consistent outward flow by boundary.
+
+        The flows are added over the contexts.
+        """
+        from omphys.infrastructure.fenicsx.reaction import boundary_reactions
+
+        functions = self.solve(linear, conditions)
+        by_block = bcs_by_block(self.spaces, conditions)
         found: dict[str, float] = {}
         rows = zip(self.contexts, block_action(self.a, functions), linear, by_block, strict=True)
         for context, row, load, held in rows:
@@ -680,6 +742,32 @@ class _UnitSolves:
             ]
             self.cache[key] = self.flows(self.nothing, [*zeros, *self.condition(1.0, boundaries)])
         return self.cache[key]
+
+    def shares(self, boundaries: Sequence[Identifier]) -> list[Any]:
+        """Solve with every held node at the part of its charge that ``boundaries`` report.
+
+        The charge of a node on several held boundaries is split equally among them (the
+        convention of :mod:`~omphys.infrastructure.fenicsx.reaction`): 1 on ``boundaries``, 0
+        on the others and a fraction on a node they share. No charges.
+        """
+        import numpy as np
+        from dolfinx import fem, la
+
+        names = dict.fromkeys(b for group in self.held for b in group)
+        conditions = []
+        for context, space in zip(self.contexts, self.spaces, strict=True):
+            share, count = fem.Function(space), fem.Function(space)
+            for name in names:
+                on = fem.Function(space)
+                on.x.array[context.boundary_dofs(space, [name])] = 1.0
+                on.x.scatter_reverse(la.InsertMode.add)  # flagged by any process
+                on.x.scatter_forward()
+                count.x.array[:] += on.x.array > 0
+                if name in boundaries:
+                    share.x.array[:] += on.x.array > 0
+            share.x.array[:] /= np.maximum(count.x.array.real, 1.0)
+            conditions.append(fem.dirichletbc(share, context.boundary_dofs(space, list(names))))
+        return self.solve(self.nothing, conditions)
 
     def destroy(self) -> None:
         """Free the PETSc objects."""
@@ -713,12 +801,14 @@ def _floating_potentials(
     rhs: Sequence[Any],
     bcs: Sequence[Any],
     floating: Sequence[BoundaryCondition],
-) -> tuple[list[float], list[float]]:
-    """Potentials (V) and charges of the floating conductors, by superposition (ADR 0049).
+    given: Sequence[float],
+) -> tuple[Any, list[float]]:
+    """Capacitance matrix and potentials (V) of the floating conductors (ADR 0049).
 
     ``V_0`` (floating conductors at 0 V) and each ``phi_k`` (conductor ``k`` at
     1 V, the rest at 0 V, no charges) are solved with the one factorisation of
-    ``solves``; their consistent charges give ``C V_f = Q - Q_0``.
+    ``solves``; their consistent charges give ``C V_f = Q - Q_0``, with ``Q`` the charges
+    ``given``.
 
     Raises
     ------
@@ -743,9 +833,140 @@ def _floating_potentials(
             "dielectric"
         )
         raise SimulationError(msg)
-    given = np.array([_charge(c) for c in floating])
-    potentials = np.linalg.solve(capacitance, given - np.array(base))
-    return [float(x) for x in potentials], [float(x) for x in given]
+    potentials = np.linalg.solve(capacitance, np.array(given) - np.array(base))
+    return capacitance, [float(x) for x in potentials]
+
+
+class _MovingPotentials:
+    """Potentials of the floating conductors at each instant of a transient step (ADR 0049).
+
+    Keeps the capacitance matrix and, for each conductor ``k``, ``psi_k`` and ``A psi_k`` (see
+    the module docstring): numbers only, no PETSc object. A call evaluates the charges, the
+    fixed potentials and the loads as they are now, and writes the potentials into the
+    conditions.
+
+    Parameters
+    ----------
+    solves : _UnitSolves
+        The factorised problem; used here only.
+    loads : sequence
+        The linear form of each context.
+    bcs : sequence
+        The conditions of the fixed potentials, updated before this is called.
+    floating : sequence of BoundaryCondition
+        The floating conductors.
+    capacitance : Any
+        Their matrix, ``C[k, j]`` the charge on ``k`` with ``j`` at 1 V.
+    given : _Charges
+        Their charges.
+    """
+
+    def __init__(
+        self,
+        solves: _UnitSolves,
+        loads: Sequence[Any],
+        bcs: Sequence[Any],
+        floating: Sequence[BoundaryCondition],
+        capacitance: Any,
+        given: _Charges,
+    ) -> None:
+        """Solve for each ``psi_k`` and compile the loads."""
+        context = solves.contexts[0]
+        self.comm = context.mesh.comm
+        self.capacitance, self.floating, self.given = capacitance, floating, given
+        self.fixed = bcs_by_block(solves.spaces, bcs)
+        self.loads = [context.form(load) for load in loads]
+        self.owned = [space.dofmap.index_map.size_local for space in solves.spaces]
+        self.lengths = [
+            size + space.dofmap.index_map.num_ghosts
+            for size, space in zip(self.owned, solves.spaces, strict=True)
+        ]
+        self.grounded = [
+            group.boundary_dofs(space, [b for c in floating for b in c.boundaries])
+            for group, space in zip(solves.contexts, solves.spaces, strict=True)
+        ]
+        self.weights: list[list[Any]] = []
+        self.reactions: list[list[Any]] = []
+        for condition in floating:
+            psi = solves.shares(condition.boundaries)
+            rows = [context.form(row) for row in block_action(solves.a, psi)]
+            self.weights.append(
+                [w.x.array[:n].copy() for w, n in zip(psi, self.owned, strict=True)]
+            )
+            self.reactions.append(self._assembled(rows))
+
+    def bind(self, held: _Held, setup: PhysicsSetup) -> _MovingPotentials:
+        """Set where the potentials are written; return the object, to be called."""
+        self.held, self.setup = held, setup
+        self.start = float(self.given.context.time.value)
+        self.last: list[str] = []
+        return self
+
+    def __call__(self) -> None:
+        """Compute the potentials at the present time (collective)."""
+        import numpy as np
+        from mpi4py import MPI
+
+        prescribed = []
+        for length, conditions, dofs in zip(self.lengths, self.fixed, self.grounded, strict=True):
+            values = np.zeros(length)
+            for bc in conditions:
+                bc.set(values)
+            values[dofs] = 0.0
+            prescribed.append(values)
+        loads = self._assembled(self.loads)
+        local = np.zeros(len(self.floating))
+        for k, (weights, reactions) in enumerate(zip(self.weights, self.reactions, strict=True)):
+            for i, owned in enumerate(self.owned):
+                local[k] += reactions[i] @ prescribed[i][:owned] - weights[i] @ loads[i]
+        base = self.comm.allreduce(local, op=MPI.SUM)
+        charges = self.given.now()
+        potentials = [
+            float(x) for x in np.linalg.solve(self.capacitance, np.array(charges) - base)
+        ]
+        self.held.set(potentials)
+        self._note(potentials, charges)
+
+    def _assembled(self, forms: Sequence[Any]) -> list[Any]:
+        """Return the owned entries of each linear form's vector."""
+        from dolfinx import fem, la
+
+        found = []
+        for form, owned in zip(forms, self.owned, strict=True):
+            vector = fem.assemble_vector(form)
+            vector.scatter_reverse(la.InsertMode.add)
+            found.append(vector.array[:owned].copy())
+        return found
+
+    def _note(self, potentials: list[float], charges: list[float]) -> None:
+        """Keep a note of the last instant, next to that of the start."""
+        context = self.given.context
+        now = float(context.time.value)
+        if now == self.start:
+            return
+        for note in self.last:
+            context.notes.remove(note)
+        when = f" at t = {now!r} s"
+        self.last = _note(self.setup, context, self.floating, potentials, charges, when)
+        context.notes.extend(self.last)
+
+
+def _note(
+    setup: PhysicsSetup,
+    context: FenicsxContext,
+    floating: Sequence[BoundaryCondition],
+    potentials: Sequence[float],
+    charges: Sequence[float],
+    when: str,
+) -> list[str]:
+    """One line per floating conductor for the run's notes; ``when`` ends it."""
+    unit = CHARGE_UNITS[context.boundary_measure_unit]
+    return [
+        f"physics {setup.label}: floating conductor "
+        f"({', '.join(str(b) for b in condition.boundaries)}) at {potential!r} V, "
+        f"charge {charge!r} {unit}{when}"
+        for condition, potential, charge in zip(floating, potentials, charges, strict=True)
+    ]
 
 
 def _capacitance_matrix(
@@ -813,11 +1034,37 @@ def _capacitance_matrix(
     return MatrixReport(CAPACITANCE, unit, names, names, matrix.tolist(), extra)
 
 
-def _charge(condition: BoundaryCondition) -> float:
-    """Given charge of a floating conductor, in SI units (0 when not given)."""
-    if "charge" not in {str(n) for n in condition.parameters.names}:
-        return 0.0
-    return condition.parameters.get("charge").si_value
+class _Charges:
+    """Given charges of the floating conductors, in SI units, at the context's time."""
+
+    def __init__(self, context: FenicsxContext, floating: Sequence[BoundaryCondition]) -> None:
+        """Compile the charges that are expressions or tables of the time."""
+        self.context = context
+        self._values = [_charge(context, condition) for condition in floating]
+
+    def now(self) -> list[float]:
+        """Return the charge of each conductor at the present time (collective)."""
+        return [value() for value in self._values]
+
+
+def _charge(context: FenicsxContext, condition: BoundaryCondition) -> Callable[[], float]:
+    """Return a function that gives a conductor's charge, in SI units (0 when not given)."""
+    if "charge" not in condition.parameters:
+        return lambda: 0.0
+    value = condition.parameters.value("charge")
+    if isinstance(value, Quantity):
+        constant = value.si_value
+        return lambda: constant
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    # UFL has no value of a scalar on its own: the mean over the regions, which is uniform.
+    nothing = context.constant(Quantity.dimensionless(0))  # keeps a mesh in a constant
+    one = context.constant(Quantity.dimensionless(1))
+    comm = context.mesh.comm
+    total = context.form((context.value(value) + nothing) * context.dx())
+    size = float(comm.allreduce(fem.assemble_scalar(context.form(one * context.dx())), op=MPI.SUM))
+    return lambda: float(comm.allreduce(fem.assemble_scalar(total), op=MPI.SUM)) / size
 
 
 ELECTROSTATICS_FENICSX = ElectrostaticsFenicsxFormulation()
