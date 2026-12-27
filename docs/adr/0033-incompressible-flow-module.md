@@ -420,3 +420,15 @@ Direct solver only: `fieldsplit` and `iterative` stay refused with a flow. Alter
 
 Addendum (2026-12-27): **periodic sides**, left out above until constraints existed, are taken by a flow
 on its own, stationary or transient; see the last note of ADR 0052.
+
+Addendum (2026-12-27): **a closed flow has a regular matrix**. MUMPS looked for the null pivot of a
+closed flow by a threshold, and round-off decided whether it found it: over 216 stationary flows
+without inertia it missed 95 on one processor and 65 on another. The field was right all the same,
+except in 2 of the 216 on the first, where it was wrong and nothing said so.
+
+- *Level.* A one on the diagonal of one pressure unknown of each closed part makes the matrix
+  regular, in every strategy. The right-hand side has no component along the constant, so the
+  solution stays one of the singular system's, and the level is set after the solve, as before.
+- *Check.* A linear solve of a physics with several fields checks its residual, field by field,
+  against the size of the terms of the equations, and stops above 10⁻⁸. Newton's method needs no
+  such check: its own test is on the residual of the equations, whatever the linear solver returned.

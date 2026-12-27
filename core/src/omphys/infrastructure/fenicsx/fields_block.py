@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -61,9 +61,9 @@ from omphys.infrastructure.fenicsx.fields import (
     LOOSE_STEP,
     attach_constant,
     relative_step,
-    singular_options,
 )
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
+from omphys.infrastructure.fenicsx.regular import pin_newton
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 
 STATIONARY_ADVICE = (
@@ -209,7 +209,6 @@ class _GroupTest:
         self._zero: list[float] = []
         self._scales: list[float] = []
         self._judged_by_data = False
-        self._prefixes: list[str] = []
         self._kept: list[Any] = []
 
     def begin(self, rtol: float, atol: float) -> None:
@@ -236,12 +235,13 @@ class _GroupTest:
             # one at most: two flows in a group would both be read, and a field has one solver
             if member.constant is not None and not self._kept:
                 block, parts = first + member.constant, member.constant_parts
-                self._kept.append(attach_constant(problem.A, self.spaces, block, parts))
-                self._prefixes.append(problem.solver.getOptionsPrefix() or "")
+                kernel = attach_constant(problem.A, self.spaces, block, parts)
+                self._kept.append(kernel)
+                pin_newton(problem, kernel[1])
 
     def scope(self) -> AbstractContextManager[None]:
-        """Keep MUMPS's options for a singular matrix in PETSc's database during a solve."""
-        return singular_options(self._prefixes)
+        """Nothing to keep during a solve."""
+        return nullcontext()
 
     def moving(self) -> list[int]:
         """Blocks of the evolving fields whose rows are not at round-off."""
