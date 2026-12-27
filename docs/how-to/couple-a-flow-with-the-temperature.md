@@ -1,8 +1,8 @@
 # Couple a flow with the temperature it carries
 
 For natural convection, or a fluid whose viscosity changes as it warms: the flow reads the
-temperature and the temperature reads the velocity. Both are solved in one step, in turn, until
-they agree. A complete model is in `examples/flow/heated_cavity`; the equations
+temperature and the temperature reads the velocity. Both are solved in one step: in turn, until
+they agree, or all together. A complete model is in `examples/flow/heated_cavity`; the equations
 are in [Laminar flow](../theory/laminar-flow.md#a-flow-that-reads-what-it-carries).
 
 ## Write the coupling
@@ -53,7 +53,46 @@ the temperature is refused, with the body force to write instead.
 The loop starts from the `initial` temperature, 0 K without one. Give one near the answer, so
 that expressions and tables are read where they make sense.
 
-## If the loop does not converge
+## Choose the strategy
+
+| | `coupling_strategy: segregated` (the default) | `coupling_strategy: monolithic` |
+| --- | --- | --- |
+| How | flow and temperature in turn, until they agree | one Newton's method for all the fields |
+| Weak buoyancy or a mild μ(T) | a few sweeps | a few iterations |
+| Strong buoyancy | many sweeps, a small `relaxation`, or no convergence | about 10 iterations |
+| Memory | that of the largest physics | that of all the fields in one matrix |
+| Settings | `coupling:` | `solver:` (`relative_tolerance`, `max_iterations`) |
+
+Use `monolithic` when the loop needs more than about 10 sweeps, and in two dimensions in general.
+Stay with `segregated` when the feedback is weak, when the model is large and in three dimensions
+(the factors of the direct solver grow fast), or when another physics of the group reads the
+pressure, which `monolithic` refuses.
+
+```yaml
+studies:
+  main:
+    steps:
+      - type: stationary
+        coupling_strategy: monolithic
+        solver: {relative_tolerance: 1e-8, max_iterations: 25}   # the defaults
+```
+
+The cavity of the example (Rayleigh number Ra, 40 cells per side, 18 964 unknowns), measured on one
+process:
+
+| Ra | Segregated, best settings found | Monolithic |
+| --- | --- | --- |
+| 10³ | 9 sweeps | 5 iterations |
+| 10⁴ | 16 sweeps | 7 iterations |
+| 10⁵ | 95 sweeps, 1.5 min | 8 iterations, 7 s |
+| 10⁶ | not found | 10 iterations, 5 s |
+| 10⁷ | not found | by the continuation, more than a thousand iterations, 7 min |
+
+Newton's method starts from the `initial` temperature and the Stokes flow it drives. If it fails, a
+continuation follows, which may take minutes. Instead of waiting for it, march close to the steady
+state first, with a transient step before the stationary one in the same study.
+
+## If the segregated loop does not converge
 
 The stronger the buoyancy, the more the loop needs help. In the cavity of the example (Rayleigh
 number Ra, 40 cells per side):
@@ -69,8 +108,8 @@ number Ra, 40 cells per side):
 | 10⁵ | `{acceleration: anderson, max_iterations: 60}` | not in 60 |
 | 10⁵ | `{acceleration: aitken, max_iterations: 60}` | the flow itself fails |
 
-So try `acceleration: aitken` first, then a small `relaxation` with more iterations. If that
-fails too, refine the mesh next to the walls, and check that a steady flow exists: above some
+So try `acceleration: aitken` first, then `coupling_strategy: monolithic`, or a small `relaxation`
+with more iterations. If that fails too, refine the mesh next to the walls, and check that a steady flow exists: above some
 Rayleigh number it does not.
 
 `tolerance` compares the change of the temperature with the temperature itself, in kelvin: with
@@ -103,6 +142,8 @@ refused, because it averages the pressure. `adaptive` steps need `backward_euler
 The same step does the simpler case, a flow that does not feel the temperature and a temperature
 that follows the flow at every instant: then nothing is iterated.
 
+`coupling_strategy: monolithic` works here too: two or three iterations an instant.
+
 The smaller the step, the fewer the sweeps of an instant, because the fields of the last ones
 are a better start. In the cavity of the example with 20 cells per side, starting from rest
 ($L^2 / \alpha$ = 18 s is the time that heat takes to cross it by conduction):
@@ -124,7 +165,8 @@ the stationary loop does not converge, marching to the steady state is another w
 
 `omphys validate` refuses, with what to do instead:
 
-- `coupling_strategy: monolithic` for this group;
+- `coupling_strategy: monolithic` where another physics of the group reads the pressure, and
+  `linear_solver: fieldsplit` or `iterative` with a flow;
 - in a transient step, a solid with inertia in the group; state variables with
   `coupling: implicit` or that keep a `maximum`;
 - with `bdf2`, also `adaptive` steps, state variables and a `thermal_contact` (or another

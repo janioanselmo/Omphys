@@ -1,7 +1,7 @@
 """A flow and what it carries, coupled both ways in a stationary step (ADR 0018, ADR 0033).
 
 The flow reads the temperature (or a concentration) in its body force and its viscosity,
-the others read its velocity: one segregated group.
+the others read its velocity: one group, segregated or monolithic.
 
 - **Manufactured solution** with buoyancy, a viscosity that falls with the temperature,
   inertia and advection: L2 rates 2 (temperature P1) and 3 (P2), 2 (pressure P1) and, for
@@ -17,6 +17,8 @@ the others read its velocity: one segregated group.
   solved on its own; relaxation, Aitken's and Anderson's mixing give one answer.
 - **A fluid at rest** under a stable stratification converges; a pipe (axisymmetric) driven by
   buoyancy; a cavity behind a solid wall (flow on one region, temperature on both).
+- **Monolithic**: the same cases, the cavity also at Ra 1e6; the fields of the segregated group;
+  the quadratic convergence of Newton's method, which only the exact Jacobian gives.
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -50,11 +53,26 @@ def _ranges(report: RunReport) -> dict[str, tuple[float, float]]:
     return {f.name: (f.minimum, f.maximum) for f in report.result.fields}
 
 
-def _coupling(report: RunReport) -> dict[str, Any]:
+STRATEGIES = pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+
+
+def _solved_as(text: str, strategy: str) -> str:
+    """The model with that strategy; a monolithic group has no use for ``coupling``."""
+    if strategy == "segregated":
+        return text
+    start = text.index("coupling: {")
+    end = text.index("}", start) + 1
+    settings = "coupling_strategy: monolithic, solver: {relative_tolerance: 1e-9}"
+    return f"{text[:start]}{settings}{text[end:]}"
+
+
+def _coupling(report: RunReport, strategy: str = "segregated") -> dict[str, Any]:
     """The report of the coupled group; it is the flow's and the others'."""
     [entry] = report.manifest["engine"]["coupling"]
-    assert entry["strategy"] == "segregated"
+    assert entry["strategy"] == strategy
     assert "flow" in entry["groups"][0]
+    if strategy == "monolithic":
+        assert entry["linear_solver"]["newton_iterations"] == entry["iterations"]
     return dict(entry)
 
 
@@ -140,15 +158,24 @@ studies:
 """
 
 
-@pytest.mark.parametrize(("degree", "sizes"), [(1, (8, 16, 32)), (2, (6, 12, 24))])
-def test_manufactured_solution(degree: int, sizes: tuple[int, ...], solve: Solve) -> None:
+@pytest.mark.parametrize(
+    ("degree", "sizes", "strategy"),
+    [
+        (1, (8, 16, 32), "segregated"),
+        (2, (6, 12, 24), "segregated"),
+        (2, (6, 12, 24), "monolithic"),
+    ],
+)
+def test_manufactured_solution(
+    degree: int, sizes: tuple[int, ...], strategy: str, solve: Solve
+) -> None:
     import numpy as np
     import ufl
 
     errors = []
     for n in sizes:
         text = MANUFACTURED.replace("MAX_SIZE", repr(1 / n)).replace("DEGREE", str(degree))
-        report, solved = solve(f"mms_{degree}_{n}", text)
+        report, solved = solve(f"mms_{degree}_{n}", _solved_as(text, strategy))
         mesh = solved["velocity"].function_space.mesh
         x, y = ufl.SpatialCoordinate(mesh)
         wave = ufl.sin(ufl.pi * x) * ufl.cos(ufl.pi * y)
@@ -160,14 +187,49 @@ def test_manufactured_solution(degree: int, sizes: tuple[int, ...], solve: Solve
         }
         dx = ufl.dx(domain=mesh, metadata={"quadrature_degree": 8})
         errors.append([_l2(solved[name], value, dx) for name, value in exact.items()])
-        sweeps = _coupling(report)["iterations"]
+        sweeps = _coupling(report, strategy)["iterations"]
     rates = np.polyfit(np.log(1 / np.array(sizes)), np.log(np.array(errors)), 1)[0]
-    print(f"coupled MMS, temperature P{degree}: rates {rates}, errors {errors}, {sweeps} sweeps")
+    print(
+        f"{strategy} MMS, temperature P{degree}: rates {rates}, errors {errors}, {sweeps} sweeps"
+    )
     velocity, pressure, temperature = rates
     # the error of the temperature, through the buoyancy, is an error of the velocity
     assert velocity == pytest.approx(degree + 1, abs=0.25)
     assert 1.75 <= pressure <= 3  # may converge faster, as in the flow on its own
     assert temperature == pytest.approx(degree + 1, abs=0.25)
+
+
+def test_a_monolithic_group_converges_quadratically_to_the_segregated_one(
+    solve: Solve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Buoyancy, mu(T), inertia and advection: an error in any block of the Jacobian shows."""
+    from omphys.infrastructure.fenicsx.fields_block import _GroupTest
+
+    text = MANUFACTURED.replace("MAX_SIZE", "0.125").replace("DEGREE", "2")
+    text = text.replace("tolerance: 1e-9", "tolerance: 1e-10")
+    first, _ = solve("sweeps", text)
+    changes: list[float] = []
+    tested = _GroupTest.__call__
+
+    def noting(test: _GroupTest, *args: Any) -> int:
+        reason = tested(test, *args)
+        changes.append(max(test.changes.values(), default=math.inf))
+        return reason
+
+    monkeypatch.setattr(_GroupTest, "__call__", noting)
+    second, _ = solve("newton", _solved_as(text, "monolithic"))
+    entry = _coupling(second, "monolithic")
+    print(f"Newton's changes {changes}; {_coupling(first)['iterations']} sweeps")
+    assert len(changes) == entry["iterations"] + 1 <= 9
+    # each change is at most of the size of the square of the last one, down to round-off
+    assert min(changes) < 1e-7
+    for last, new in pairwise(changes[1:]):
+        assert new < max(2 * last**2, 1e-12)
+    assert entry["linear_solver"]["type"] == "direct"
+    for name, limits in _ranges(first).items():
+        assert _ranges(second)[name] == pytest.approx(limits, abs=1e-7), name
+    for key, value in _quantities(first).items():
+        assert _quantities(second)[key] == pytest.approx(value, abs=1e-6), key
 
 
 # -- side-heated cavity ----------------------------------------------------------------------
@@ -176,22 +238,38 @@ BENCHMARK = {  # Ra: u max on x = L/2, its y; v max on y = L/2, its x; mean Nuss
     1e3: (3.649, 0.813, 3.697, 0.178, 1.118),
     1e4: (16.178, 0.823, 19.617, 0.119, 2.243),
     1e5: (34.73, 0.855, 68.59, 0.066, 4.519),
+    1e6: (64.63, 0.850, 219.36, 0.0379, 8.800),
 }
 """Table V of de Vahl Davis (1983): velocities by alpha / L, lengths by L."""
 
 
-@pytest.mark.parametrize("rayleigh", [1e3, 1e4, 1e5])
+QUADRATIC = "discretization: {degree: 2}"
+
+
+@pytest.mark.parametrize(
+    ("rayleigh", "strategy"),
+    [
+        *((rayleigh, "segregated") for rayleigh in (1e3, 1e4, 1e5)),
+        *((rayleigh, "monolithic") for rayleigh in (1e3, 1e4, 1e5, 1e6)),
+    ],
+)
 def test_heated_cavity(
     rayleigh: float,
+    strategy: str,
     solve: Solve,
     shared_dir: Path,
     probe_rows: Callable[[Path], list[dict[str, str]]],
 ) -> None:
     text = EXAMPLE.read_text(encoding="utf-8").replace("Ra: 1e4", f"Ra: {rayleigh!r}")
-    if rayleigh > 1e4:
+    if strategy == "monolithic":
+        text = _solved_as(text, strategy).replace("monolithic, ", "monolithic\n        ")
+    elif rayleigh > 1e4:
         text = text.replace(
             "coupling: {acceleration: aitken}", "coupling: {relaxation: 0.2, max_iterations: 200}"
         )
+    if rayleigh > 1e5:  # its boundary layers are thin
+        text = text.replace("max_size: $(L/40)", "max_size: $(L/60)")
+        text = text.replace("type: heat_transfer", "type: heat_transfer\n    " + QUADRATIC)
     name = f"cavity_{rayleigh:.0f}"
     report, _ = solve(name, text)
     side, conductivity, rho_cp = 0.02, 0.0262, 1.177 * 1005
@@ -217,15 +295,18 @@ def test_heated_cavity(
     nusselt = -flows["heat_flow", "warm"] / (conductivity * delta)
     found = (u, y, v, x, nusselt)
     expected = BENCHMARK[rayleigh]
-    entry = _coupling(report)
+    entry = _coupling(report, strategy)
     assert report.result is not None
     print(
-        f"cavity Ra {rayleigh:.0e}: found {found}, benchmark {expected}; sweeps "
+        f"cavity Ra {rayleigh:.0e}, {strategy}: found {found}, benchmark {expected}; iterations "
         f"{entry['iterations']}, {report.result.info}"
     )
-    # Table VII: errors of 0.1, 0.2 and 0.3 %; at 1e5 the velocity of this mesh adds 0.6 %
+    # Table VII: errors of 0.1, 0.2, 0.3 and 1 %; at 1e5 the velocity of this mesh adds 0.6 %
+    allowed = 0.003 if rayleigh < 1e5 else 0.008 if rayleigh < 1e6 else 0.01
     for value, reference in zip((u, v, nusselt), expected[::2], strict=True):
-        assert value == pytest.approx(reference, rel=0.003 if rayleigh < 1e5 else 0.008)
+        assert value == pytest.approx(reference, rel=allowed)
+    if strategy == "monolithic":
+        assert entry["iterations"] <= 14
     assert y == pytest.approx(expected[1], abs=0.005)
     assert x == pytest.approx(expected[3], abs=0.005)
     assert flows["heat_flow", "cold"] == pytest.approx(-flows["heat_flow", "warm"], rel=1e-5)
@@ -330,8 +411,11 @@ def test_couette_flow_with_a_viscosity_that_falls_with_the_temperature(solve: So
     assert drag == pytest.approx(-2 * shear, rel=1e-4)
 
 
-@pytest.mark.parametrize("inertia", ["true", "false"])
-def test_convection_between_two_tall_walls(inertia: str, solve: Solve) -> None:
+@pytest.mark.parametrize(
+    ("inertia", "strategy"),
+    [("true", "segregated"), ("false", "segregated"), ("true", "monolithic")],
+)
+def test_convection_between_two_tall_walls(inertia: str, strategy: str, solve: Solve) -> None:
     """Buoyancy B (s - 1/2), s = x / H, half of it thermal: u = -(B H^2 / 6 mu)(z^3 - z / 4)."""
     import ufl
 
@@ -340,7 +424,8 @@ def test_convection_between_two_tall_walls(inertia: str, solve: Solve) -> None:
         "{type: body_force, force_density_y: {expression: "
         f'"{lift / 4}[N/m^3]*((temperature/1[K] - 300) + (concentration/1[mol/m^3] - 1))"}}}}'
     )
-    report, solved = solve(f"slot_{inertia}", _between(SOURCE=source, INERTIA=inertia))
+    text = _solved_as(_between(SOURCE=source, INERTIA=inertia), strategy)
+    report, solved = solve(f"slot_{inertia}", text)
     mesh = solved["velocity"].function_space.mesh
     x = ufl.SpatialCoordinate(mesh)[0]
     z = x - 0.5
@@ -352,8 +437,8 @@ def test_convection_between_two_tall_walls(inertia: str, solve: Solve) -> None:
     }
     dx = ufl.dx(domain=mesh, metadata={"quadrature_degree": 8})
     errors = {name: _l2(solved[name], value, dx) for name, value in exact.items()}
-    entry = _coupling(report)
-    print(f"slot, inertia {inertia}: {errors}, sweeps {entry['iterations']}")
+    entry = _coupling(report, strategy)
+    print(f"slot, inertia {inertia}, {strategy}: {errors}, iterations {entry['iterations']}")
     assert sorted(entry["groups"][0]) == ["flow", "heat", "species"]
     assert errors["velocity"] < 1e-8
     assert errors["pressure"] < 1e-7
@@ -404,9 +489,10 @@ studies:
 """
 
 
-def test_a_pipe_driven_by_its_buoyancy(solve: Solve) -> None:
+@STRATEGIES
+def test_a_pipe_driven_by_its_buoyancy(strategy: str, solve: Solve) -> None:
     """Uniform 310 K: 8 N/m^3 and 2 Pa s, so u_max = B R^2 / 4 mu = 1 m/s, Q = pi / 2."""
-    report, _ = solve("pipe", PIPE)
+    report, _ = solve("pipe", _solved_as(PIPE, strategy))
     ranges, flows = _ranges(report), _quantities(report)
     assert ranges["velocity"][1] == pytest.approx(1.0, rel=1e-7)
     assert flows["volumetric_flow", "top"] == pytest.approx(math.pi / 2, rel=1e-7)
@@ -508,24 +594,26 @@ def test_every_acceleration_gives_the_same_answer(solve: Solve) -> None:
         assert value == pytest.approx(found["plain"], rel=1e-6)
 
 
-def test_a_fluid_at_rest_converges(solve: Solve) -> None:
+@STRATEGIES
+def test_a_fluid_at_rest_converges(strategy: str, solve: Solve) -> None:
     """Warm above, cold below: conduction, and a velocity that is only round-off."""
     text = _box().replace("hot: xmin, cold: xmax, others: [ymin, ymax]", "SIDES")
     text = text.replace("SIDES", "hot: ymax, cold: ymin, others: [xmin, xmax]")
     text = text.replace(
         "type: laminar_flow", "type: laminar_flow\n    discretization: {degree: 3}"
     )
-    report, _ = solve("rest", text)
+    report, _ = solve("rest", _solved_as(text, strategy))
     ranges = _ranges(report)
-    print("rest", ranges, _coupling(report))
+    print("rest", ranges, _coupling(report, strategy))
     assert max(map(abs, ranges["velocity"])) < 1e-9
     assert ranges["pressure"][1] - ranges["pressure"][0] == pytest.approx(710 / 8, rel=1e-6)
     assert _quantities(report)["heat_flow", "hot"] == pytest.approx(-1.0, rel=1e-8)
 
 
-def test_a_cavity_behind_a_solid_wall(solve: Solve) -> None:
+@STRATEGIES
+def test_a_cavity_behind_a_solid_wall(strategy: str, solve: Solve) -> None:
     """Flow on one region, temperature on both: a wall that conducts well changes nothing."""
-    bare, _ = solve("bare", _box())
+    bare, _ = solve("bare", _solved_as(_box(), strategy))
     text = _box()
     for old, new in (
         (
@@ -562,7 +650,7 @@ physics:
     ):
         assert text.count(old) == 1, old
         text = text.replace(old, new)
-    walled, _ = solve("walled", text)
+    walled, _ = solve("walled", _solved_as(text, strategy))
     expected, found = _quantities(bare), _quantities(walled)
     heat = -expected["heat_flow", "hot"]
     print("walled", _ranges(walled), found, "bare", heat)

@@ -28,6 +28,9 @@ warm side divided by `k delta`.
 
 The coupling takes 16 sweeps with `acceleration: aitken`; without it, it does not converge in 30.
 
+With `coupling_strategy: monolithic` in place of `coupling:`, one Newton's method takes 7
+iterations, 8 at Ra = 10⁵ and 10 at 10⁶ (which needs a finer mesh).
+
 For Ra = 10³, or up to 10⁵ with a smaller relaxation (edit `coupling:` as the comment in the file
 says; about 1.5 min):
 

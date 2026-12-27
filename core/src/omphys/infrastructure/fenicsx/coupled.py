@@ -114,7 +114,8 @@ given), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
 from the accepted state and without the continuation; a run that cannot
-improve ends them).
+improve ends them). A group with a physics of several fields has other scales and one test
+for all its rows (:mod:`~omphys.infrastructure.fenicsx.fields_block`).
 At the first instant of a transient step the quasi-static members are solved
 together the same way, the others held at their initial values. Newton's
 iterations are reported as the group's iterations.
@@ -122,9 +123,11 @@ iterations are reported as the group's iterations.
 Several fields
 --------------
 A physics with several fields (the velocity and the pressure of a flow, ADR 0033) is a
-member too (:class:`~omphys.infrastructure.fenicsx.fields_member.FieldsMember`), in a
-segregated group: its own Newton's method solves its fields
-together, the others held. What the loop relaxes, mixes and tests is described there. A
+member too (:class:`~omphys.infrastructure.fenicsx.fields_member.FieldsMember`). In a
+segregated group its own Newton's method solves its fields
+together, the others held; what the loop relaxes, mixes and tests is described there. In a
+monolithic group each of its fields has its row and its column in the block system
+(:class:`~omphys.infrastructure.fenicsx.fields_block.FieldsBlock`). A
 transient step with one takes backward Euler or BDF2, as such a physics on its own; its
 fields at the start are made consistent with the others at their initial values, and
 with a fixed step every solve starts from the line through the last two instants, not from
@@ -458,6 +461,37 @@ class _Member:
         """Each function solved with those of its two old levels."""
         return [(self.u, self.previous, self.older)]
 
+    # What a monolithic group with a physics of several fields asks of its members
+    # (:mod:`~omphys.infrastructure.fenicsx.fields_block`).
+
+    evolving: Sequence[int] = (0,)
+    """Which of the functions solved are judged: all but those of algebraic fields."""
+    constant: int | None = None
+    """Which of them the equations give up to a constant, if any."""
+
+    @property
+    def rows(self) -> list[Any]:
+        """The residual of each function solved."""
+        return [self.residual]
+
+    def warm_up(self) -> None:
+        """Improve the start of the first solve; nothing for one field."""
+
+    def keep(self) -> None:
+        """Keep the present solution, for :meth:`change`."""
+        self.iterate.x.array[:] = self.u.x.array
+
+    def settle(self) -> None:
+        """Set the level of a field known up to a constant; nothing for one field."""
+
+    def at_rest(self) -> bool:
+        """Whether the rows are at round-off, so that a change of the field is noise."""
+        return False
+
+    def line_search_scale(self, start: float) -> float:
+        """Size the rows are divided by; ``start`` is the residual at the start."""
+        return start
+
     def keep_older(self) -> None:
         """Keep two old levels from here on (after :meth:`build`)."""
         from dolfinx import fem
@@ -695,7 +729,7 @@ class _Member:
     def solve(self, relaxation: float) -> None:
         """Solve the member from its current value, the others frozen; relax the result."""
         assert self.newton is not None
-        self.iterate.x.array[:] = self.u.x.array
+        self.keep()
         if self.context.refresh_conditions():
             self.impose()
         if self.periodic is None:
@@ -1406,6 +1440,7 @@ def solve_cluster(
         petsc_options,
     )
     from omphys.infrastructure.fenicsx.broken_member import BrokenMember
+    from omphys.infrastructure.fenicsx.fields_block import FieldsBlock
     from omphys.infrastructure.fenicsx.fields_member import FieldsMember
     from omphys.infrastructure.fenicsx.fields_transient import PROBE_STEP, bdf2_weights
     from omphys.infrastructure.fenicsx.reaction import Reactions
@@ -1558,7 +1593,10 @@ def solve_cluster(
             if monolithic:
                 key = tuple(m.label for m in active)
                 if key not in blocks:
-                    blocks[key] = _Block(active, options, step.solver, elimination)
+                    if any(isinstance(m, FieldsMember) for m in active):
+                        blocks[key] = FieldsBlock(active, options, elimination)
+                    else:
+                        blocks[key] = _Block(active, options, step.solver, elimination)
                     blocks[key].newton.continuation = continued[0]
                 for member in active:  # reading fields solved before the group (model check)
                     if member.context.refresh_conditions():
