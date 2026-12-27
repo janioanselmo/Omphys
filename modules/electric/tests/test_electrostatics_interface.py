@@ -133,10 +133,11 @@ geometry:
   boundaries: [body, shield, west, east]
   interfaces: {joint: {between: [gap, other]}}
   source:
-    primitive: rectangle
-    size: [1 mm, 2 mm]
-    layers: {gap: 1 mm, other: 1 mm}
-    sides: {body: ymin, shield: ymax, west: xmin, east: xmax}
+    shapes:
+      a: {primitive: rectangle, size: [1 mm, 1 mm]}
+      b: {primitive: rectangle, size: [1 mm, 1 mm], origin: [0 mm, 1 mm]}
+    regions: {gap: a, other: b}
+    boundaries: {body: a.ymin, shield: b.ymax, west: [a.xmin, b.xmin], east: [a.xmax, b.xmax]}
 mesh: {max_size: 0.1 mm}
 materials:
   a: {regions: [gap, other], properties: {relative_permittivity: 2}}
