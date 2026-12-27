@@ -3,7 +3,9 @@
 A physics is refused unless its interface says ``adaptive_mesh=True``, and it may say so
 only with a case here. ``quadrants`` has a jump of the coefficient between regions and a
 singularity where they meet, ``u ~ r^(1/2)``: uniform meshes give a rate of 1/4. ``decay``
-adds the reaction, and the velocity where the physics has one. Serial and ``mpirun -n 2``.
+adds the reaction, and the velocity where the physics has one. For a transient step
+(ADR 0071, ``adaptive_transient=True``) the same fields grow with the time, linearly, and the
+estimate may not depend on the time step. Serial and ``mpirun -n 2``.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ sys.path.insert(
 
 from adaptive_cases import PHYSICS, solve
 from elastic_cases import TYPES
+from transient_cases import solve_field
 
 pytestmark = pytest.mark.integration
 
@@ -89,6 +92,43 @@ def test_a_perfusion_in_part_of_the_regions(
     assert all(0.65 < value < 1.2 for value in rounds.efficiency)
 
 
+IN_TIME = [
+    ("quadrants", "species"),
+    ("decay", "bioheat"),
+    ("quadrants", "pde"),
+    ("quadrants", "pde-quasi-static"),
+    ("cut", "currents"),
+    ("quadrants", "electrostatics"),
+    ("filled", "heat"),
+]
+
+
+@pytest.mark.parametrize(("case", "physics"), IN_TIME)
+def test_in_a_transient_step(
+    write: Callable[[str, str], Path], folder: Path, case: str, physics: str
+) -> None:
+    """The steps follow the field exactly, so all of the error is that of the mesh."""
+    found = []
+    spans = [("long", 0.1, 0.05), ("tiny", 2e-5, 1e-5)]
+    if not PHYSICS[physics].source:  # quasi-static: the length of the step is not in the equation
+        spans = spans[:1]
+    for name, end, step in spans:
+        rounds, _ = solve_field(
+            write,
+            folder / name,
+            case,
+            physics,
+            f"span: {{end: {end} s, step: {step} s}}",
+            size=0.25,
+            settings="target_energy_error: 1e-6, max_rounds: 1, marking: 1",
+        )
+        assert rounds.steps == [2, 2]
+        assert all(0.7 < value < 1.05 for value in rounds.efficiency)
+        assert rounds.errors[1] < 0.75 * rounds.errors[0]
+        found.append(rounds.efficiency)
+    assert found[-1] == pytest.approx(found[0], rel=0.1)
+
+
 def test_every_physics_that_takes_it_has_a_case_here() -> None:
     """Refused unless verified: the flag and the cases go together.
 
@@ -106,3 +146,9 @@ def test_every_physics_that_takes_it_has_a_case_here() -> None:
         if isinstance(physics, ConfigurablePhysics) or physics.adaptive_mesh
     }
     assert flagged == {of.type for of in PHYSICS.values()} | set(TYPES)
+    in_time = {
+        name
+        for name, physics in found.items()
+        if isinstance(physics, ConfigurablePhysics) or physics.adaptive_transient
+    }
+    assert in_time == {PHYSICS[physics].type for _, physics in IN_TIME} | set(TYPES)

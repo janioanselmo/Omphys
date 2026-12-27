@@ -748,7 +748,8 @@ mesh:
 - It works with `heat_transfer`, `bioheat`, `electric_currents`,
   `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` and
   `solid_mechanics_plane_stress`, alone or together, on every region or on part of them, in one stationary
-  step, and with `heat_transfer` alone in one transient step (below), in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under `mpirun`. Curved cells,
+  step or one transient step (below), in 2D (`2d_axisymmetric` too) and 3D, linear or not, and
+  under `mpirun`. Curved cells,
   contacts, periodic conditions, state variables, co-simulation and radiation between
   surfaces are refused.
 - Solids: `linear_elastic` only, without `formulation: mixed`, and with a Poisson's ratio of at
@@ -788,8 +789,12 @@ mesh:
 start of the step to its end, the squared error of the mesh is summed over the time, the cells
 with most of it are split, and the step is solved again from its start.
 
-- It works with `heat_transfer` alone, with both schemes and with fixed or adaptive time steps.
-  Refused: several physics, other physics, inertia, events, and more than one study step.
+- It works with `heat_transfer`, `bioheat`, `species_transport`, `pde`, `electric_currents`,
+  `electrostatics` and the quasi-static linear solids, alone or together, also coupled by
+  `joule_heating` and `thermal_expansion`; with both schemes and with fixed or adaptive time
+  steps. Each physics has its own error and has to reach the target.
+- Refused: inertia (`dynamics: dynamic`, `mass`), events, more than one study step,
+  `formulation: electroquasistatic`, `perfusion_damage`, and `immobile_exchange`.
 - `target_energy_error` is the error **of the mesh**, integrated over the time and relative to
   the solution integrated in the same way. **The error of the time steps is not estimated**:
   `omphys validate`, the end of the run and the manifest (`time_error: not estimated`) say so.
@@ -801,6 +806,8 @@ with most of it are split, and the step is solved again from its start.
 - The estimate is made after every time step, on every mesh, and takes most of the time of a
   round. Against a uniform mesh with the same error, small 2D models ran 2 to 2.5 times faster
   with elements of `degree: 1`, and no faster with `degree: 2`.
+  Joule heating over a re-entrant corner ran about twice as fast for an error of 2 % or less,
+  and slower for 3 %.
 - With an `advection` source that dominates over conduction in a cell, the estimate is larger
   than the error (3.3 times in the coarsest case measured), and the mesh finer than needed.
 - Make the first mesh fine enough to see the initial field and the sources: what falls between

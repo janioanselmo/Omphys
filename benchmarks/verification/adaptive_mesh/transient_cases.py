@@ -7,10 +7,16 @@ In the unit square, with a heat capacity of 1 J/(m^3*K):
 - ``corner``: ``(1/2 + t) r^(2/3) sin(2 phi/3)`` in an L-shaped plate: the same, singular.
 - ``nonlinear``: that of ``linear``, with the conductivity ``1 + T - 300 K``.
 - ``advected``: that of ``linear``, carried by a velocity of ``SPEED`` along x and y.
+- ``radiating``: that of ``linear``, with a side that radiates to the surroundings.
+- ``axisymmetric``: ``(1/2 + t) r^2 exp(z)`` in a cylinder.
+- ``ring``: ``(1/2 + t) log(r)`` between two circles.
 - ``layer``: ``exp(-x/d) cos(2 pi t - x/d)``, the layer under a wall whose temperature
   oscillates.
 - ``still``: a source of radius ``S`` that stays where it is and pulses.
 - ``moving``: the same source, on half a turn around the middle of the plate.
+
+:func:`solve_field` and :func:`solve_solid` run the cases of ``adaptive_cases.py`` and
+``elastic_cases.py`` with the field times ``1/2 + t``, for the other physics.
 
 Used by ``run_transient.py`` and by the integration tests.
 """
@@ -24,9 +30,13 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from adaptive_cases import CORNER, FLAT, to_ufl
+from adaptive_cases import CORNER, FLAT, GROWING, density_of, to_ufl
+from adaptive_cases import model_text as field_text
+from curved_cases import SOURCES as CURVED
+from elastic_cases import elastic_model
 
 DEPTH, S, SPEED = 0.02, 0.04, 20.0
+RADIATION = 5.670374419e-8  # of a black side, W/(m^2*K^4)
 SMOOTH = "sin(pi*x)*exp(y)"
 GROWTH = "(0.5 + t)"
 PULSE = "(1 + sin(2*pi*t)/2)"
@@ -40,6 +50,7 @@ ALONG = f"pi*0.25/{S}^2*(-({DX})*sin({TURN}) + ({DY})*cos({TURN}))"
 CORNER_SHAPE = CORNER.replace("/1[m]", "")
 
 CONDUCTIVITY = {
+    **dict.fromkeys(("radiating", "axisymmetric", "ring"), 1.0),
     "linear": 1.0,
     "nonlinear": 1.0,  # at 300 K
     "advected": 1.0,
@@ -50,6 +61,9 @@ CONDUCTIVITY = {
 }
 EXACT = {
     "linear": f"{GROWTH}*{SMOOTH}",
+    "radiating": f"{GROWTH}*{SMOOTH}",
+    "axisymmetric": f"{GROWTH}*r^2*exp(z)",
+    "ring": f"{GROWTH}*log(sqrt(x^2 + y^2))",
     "nonlinear": f"{GROWTH}*{SMOOTH}",
     "advected": f"{GROWTH}*{SMOOTH}",
     "corner": f"{GROWTH}*{CORNER_SHAPE}",
@@ -60,6 +74,9 @@ EXACT = {
 """The exact field, in K above 300 K, with lengths in m and times in s."""
 
 SOURCE = {
+    "radiating": f"{SMOOTH}*(1 + {GROWTH}*(pi^2 - 1))",
+    "axisymmetric": f"exp(z)*(r^2 - {GROWTH}*(4 + r^2))",
+    "ring": "log(sqrt(x^2 + y^2))",
     "linear": f"{SMOOTH}*(1 + {GROWTH}*(pi^2 - 1))",
     "nonlinear": f"({SMOOTH}*(1 + (1 + {GROWTH}*{SMOOTH})*{GROWTH}*(pi^2 - 1))"
     f" - ({GROWTH}*exp(y))^2*(pi^2*cos(pi*x)^2 + sin(pi*x)^2))",
@@ -80,7 +97,21 @@ PLATE = """\
     regions: {plate: plate}
     boundaries: {wall: plate.xmin, sides: [plate.ymin, plate.ymax], outer: plate.xmax}
 """
+GEOMETRY = {
+    "corner": FLAT,
+    "axisymmetric": PLATE.replace("2d", "2d_axisymmetric")
+    .replace("wall, ", "", 1)
+    .replace("wall: plate.xmin, ", ""),
+    "radiating": PLATE.replace("sides, outer]", "sides, outer, top]").replace(
+        "[plate.ymin, plate.ymax]", "plate.ymin, top: plate.ymax"
+    ),
+    "ring": "  space: 2d\n  regions: [plate]\n  boundaries: [hot, cold]\n"
+    f"  source: {CURVED['ring'][2]}\n",
+}
 GIVEN = {
+    "radiating": "wall, sides, outer",
+    "axisymmetric": "sides, outer",
+    "ring": "hot, cold",
     **dict.fromkeys(("linear", "nonlinear", "advected"), "wall, sides, outer"),
     "corner": "outer",
     "layer": "wall, outer",
@@ -91,8 +122,8 @@ def in_units(expression: str) -> str:
     """Give the coordinates and the time of an expression their units taken away."""
     import re
 
-    unit = {"x": "m", "y": "m", "t": "s"}
-    return re.sub(r"\b([xyt])\b", lambda m: f"({m[1]}/1[{unit[m[1]]}])", expression)
+    unit = {**dict.fromkeys("xyrz", "m"), "t": "s"}
+    return re.sub(r"\b([xyrzt])\b", lambda m: f"({m[1]}/1[{unit[m[1]]}])", expression)
 
 
 def model_text(
@@ -111,7 +142,7 @@ def model_text(
         "schema_version: 1",
         f"name: {case}",
         "geometry:",
-        (FLAT if case == "corner" else PLATE).rstrip(),
+        GEOMETRY.get(case, PLATE).rstrip(),
         f"mesh: {{max_size: {size!r} m{adaptive}}}",
         "materials:",
         f"  m: {{regions: plate, properties: {{thermal_conductivity: {conductivity}, "
@@ -138,6 +169,14 @@ def model_text(
             "      - type: temperature",
             f"        boundaries: [{GIVEN[case]}]",
             f'        temperature: {{expression: "{value}"}}',
+        ]
+    if case == "radiating":
+        flux = f"1[K^4]*{in_units(EXACT[case])}/{RADIATION!r}"
+        lines += [
+            "      - type: radiation",
+            "        boundaries: top",
+            "        emissivity: 1",
+            f'        ambient_temperature: {{expression: "(({value})^4 + {flux})^0.25"}}',
         ]
     lines += [
         f"studies: {{main: {{steps: [{{type: transient, {step}}}]}}}}",
@@ -171,46 +210,147 @@ def solve_transient(
     write: Callable[[str, str], Path], output: Path, case: str, text: str
 ) -> tuple[TransientRounds, dict[str, Any]]:
     """Run a case and measure its true error on each mesh, at the end of every step."""
+
+    def density(label: str, context: Any, uh: Any, t: Any) -> Any:
+        import ufl
+
+        x = ufl.SpatialCoordinate(context.mesh)
+        error = ufl.grad(uh - 300 - to_ufl(EXACT[case].replace("/1[m]", ""), x, t=t))
+        coefficient = CONDUCTIVITY[case] + (uh - 300 if case == "nonlinear" else 0)
+        found = coefficient * ufl.inner(error, error)
+        if case == "radiating":  # the side takes part in the energy, linearised at uh
+            wanted = 300 + to_ufl(EXACT[case].replace("/1[m]", ""), x, t=t)
+            return found, ("top", 4 * RADIATION * uh**3 * (uh - wanted) ** 2)
+        return found
+
+    rounds, manifest = measure_in_time(write, output, case, text, density)
+    return rounds["heat"], manifest
+
+
+def solve_field(
+    write: Callable[[str, str], Path],
+    output: Path,
+    case: str,
+    physics: str,
+    step: str,
+    degree: int = 1,
+    size: float = 0.5,
+    settings: str = "target_energy_error: 0.01",
+) -> tuple[TransientRounds, dict[str, Any]]:
+    """Run a case of ``adaptive_cases.py`` in a transient step, with its field times 1/2 + t."""
+    density = density_of(case, physics)
+    rounds, manifest = measure_in_time(
+        write,
+        output,
+        f"{case}_{physics}",
+        field_text(case, physics, degree, size, settings, step),
+        lambda label, context, uh, t: density(context, uh, 0.5 + t),
+    )
+    return rounds["one"], manifest
+
+
+def solve_solid(
+    write: Callable[[str, str], Path],
+    output: Path,
+    case: str,
+    step: str,
+    degree: int = 1,
+    size: float = 0.5,
+    settings: str = "target_energy_error: 0.01",
+    *,
+    plane_stress: bool = False,
+) -> tuple[TransientRounds, dict[str, Any]]:
+    """Run a case of ``elastic_cases.py`` whose load grows as 1/2 + t (not ``column``)."""
+    import re
+
+    name, text, density = elastic_model(case, degree, size, settings, plane_stress=plane_stress)
+    text = re.sub(r'expression: "(.*?)"', rf'expression: "{GROWING}*(\1)"', text)
+    text = text.replace("type: stationary", f"type: transient, {step}")
+    rounds, manifest = measure_in_time(
+        write, output, name, text, lambda label, context, uh, t: density(context, uh, 0.5 + t)
+    )
+    return rounds["solid"], manifest
+
+
+def measure_in_time(
+    write: Callable[[str, str], Path],
+    output: Path,
+    name: str,
+    text: str,
+    density: Callable[[str, Any, Any, Any], Any],
+) -> tuple[dict[str, TransientRounds], dict[str, Any]]:
+    """Run a transient model and measure the true error of each physics on each mesh.
+
+    Parameters
+    ----------
+    write : callable
+        ``write(name, text)`` writes a model file and returns its path.
+    output : Path
+        Folder of the results.
+    name, text : str
+        The model file.
+    density : callable
+        ``density(label, context, uh, t)``: twice the energy of the error per unit volume (or
+        area of the half plane, without the circumference), in UFL. A tuple has that of a
+        boundary too: its name and the energy per unit area.
+
+    Returns
+    -------
+    dict of str to TransientRounds, dict
+        The rounds of each physics and the run manifest.
+    """
     from omphys.infrastructure.fenicsx import adaptive
     from omphys.interfaces.api import run
 
-    rounds = TransientRounds()
+    rounds: dict[str, TransientRounds] = {}
     add, result = adaptive.TimeEstimate.add, adaptive.TimeEstimate.result
     true: dict[int, list[Any]] = {}
 
-    def measured(self: Any, at: float, residual: Any, dt: float) -> None:
+    def form_of(estimator: Any, time: Any) -> Any:
         import ufl
+        from dolfinx import fem
+
+        from omphys.domain.shared import Identifier
+
+        context, uh = estimator.context, estimator.uh
+        found = density(estimator.label, context, uh, time)
+        volume, *sides = found if isinstance(found, tuple) else (found,)
+        around = 2 * math.pi * ufl.SpatialCoordinate(context.mesh)[0]
+        around = around if context.axisymmetric else 1.0
+        degree = {"quadrature_degree": 8}
+        form = around * volume * ufl.dx(domain=context.mesh, metadata=degree)
+        for boundary, energy in sides:
+            form += around * energy * context.ds((Identifier(boundary),))
+        return fem.form(form, entity_maps=context.entity_maps)
+
+    def measured(self: Any, at: float, residual: Any, dt: float | None) -> None:
         from dolfinx import fem
         from mpi4py import MPI
 
-        mesh, uh = self.estimator.context.mesh, self.estimator.uh
-        if id(self) not in true:
-            time = fem.Constant(mesh, at)
-            x = ufl.SpatialCoordinate(mesh)
-            wanted = to_ufl(EXACT[case].replace("/1[m]", ""), x, t=time)
-            error = ufl.grad(uh - 300 - wanted)
-            dx = ufl.dx(domain=mesh, metadata={"quadrature_degree": 8})
-            coefficient = CONDUCTIVITY[case] + (uh - 300 if case == "nonlinear" else 0)
-            form = fem.form(coefficient * ufl.inner(error, error) * dx)
-            true[id(self)] = [time, form, 0.0, 0]
-        entry = true[id(self)]
-        entry[0].value = at
-        squared = mesh.comm.allreduce(fem.assemble_scalar(entry[1]), op=MPI.SUM)
-        entry[2] += (at - self.last) * squared
-        entry[3] += 1
+        mesh = self.estimator.context.mesh
+        if at > self.last:
+            if id(self) not in true:
+                time = fem.Constant(mesh, at)
+                true[id(self)] = [time, form_of(self.estimator, time), 0.0, 0]
+            entry = true[id(self)]
+            entry[0].value = at
+            squared = mesh.comm.allreduce(fem.assemble_scalar(entry[1]), op=MPI.SUM)
+            entry[2] += (at - self.last) * squared
+            entry[3] += 1
         add(self, at, residual, dt)
 
     def finished(self: Any) -> Any:
         found = result(self)
         _, _, squared, steps = true.pop(id(self))
-        rounds.errors.append(math.sqrt(squared))
-        rounds.steps.append(steps)
-        rounds.estimates.append(found.energy)
-        rounds.norms.append(math.sqrt(self.norm_squared))
-        rounds.unknowns.append(found.unknowns)
+        own = rounds.setdefault(found.label, TransientRounds())
+        own.errors.append(math.sqrt(squared))
+        own.steps.append(steps)
+        own.estimates.append(found.energy)
+        own.norms.append(math.sqrt(self.norm_squared))
+        own.unknowns.append(found.unknowns)
         return found
 
-    path = write(case, text)
+    path = write(name, text)
     with (
         mock.patch.object(adaptive.TimeEstimate, "add", measured),
         mock.patch.object(adaptive.TimeEstimate, "result", finished),
