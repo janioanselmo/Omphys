@@ -13,8 +13,8 @@
 version: 1
 metadata:
   content_hash:
-    linux-64: 2193f7d56475b8f4eae8a5374f453a5f2fabd820ddcdad2e0fb9b2ec9495a87c
-    osx-arm64: 2f1f7ceddfd7ed1c929e73f7a9f9d1ad23e813f802a86977017d70faf2a9ce06
+    linux-64: 1d051a5b9f7af1d9727915cc581e291d9c5ce694a13a7f85ec3705cbf17b666b
+    osx-arm64: 2d1de4fb537c5429242bc9c5a92fe93d480a59a67c809116a39c16625a0b5130
   channels:
   - url: conda-forge
     used_env_vars: []

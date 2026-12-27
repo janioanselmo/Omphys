@@ -1849,7 +1849,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "gmsh", specifier = ">=4.13" },
+    { name = "gmsh", specifier = ">=4.13,<5" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "omphys", editable = "core" },
     { name = "omphys-runner", editable = "runner" },
