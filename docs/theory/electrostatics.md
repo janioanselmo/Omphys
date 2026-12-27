@@ -415,7 +415,21 @@ renames one (`field`, ADR 0035).
   constant data give the stationary step; two conductors in 2D with data that vary in space
   and time, to 5e-15 of stationary steps with the data of each instant; a sphere (axisymmetric, P2) to
   4.2e-4, the error of its polygon; a plate in 3D. In a coupled step whose heat source reads the
-  potential (`modules/multiphysics`), segregated and monolithic, to 1e-14.
+  potential (`modules/multiphysics`), segregated and monolithic, to 1e-14. In a co-simulation
+  (`core/tests/integration/test_cosimulation_loopback.py`), with the electrode's potential or a
+  surface charge read from outside, windows solved once or three times: the run with the same
+  data in the model, to 1e-11.
+- **Forces with a floating conductor and full tensors, at each instant**
+  (`test_electrostatics_floating_forces.py`): a charged plate in a stack of layers whose $D$ is
+  not along $E$, with $U(t)$ and $Q(t)$: the charges, the force on each conductor at every
+  instant and that on a layer named as a body, to 7e-15.
+- **Contacts off the axes** (`test_electrostatics_oblique_contact.py`), a thin dielectric layer
+  and the electrical contact of `electric_currents`: an oblique plane in 2D and 3D, with a field
+  along it too, to 4e-15; a cylinder and a sphere, 3e-3 and 5e-3 with straight P2 cells of
+  0.25 m on a radius of 2 m ($h^2$), 6e-5 and 2e-4 with curved cells of 0.5 m.
+- **Force with `mesh.adaptive`** (`test_electrostatics_force_adaptive.py`): a dielectric rod near a
+  line charge, against the images: from 29 % to 0.6 % (P1) and from 9.7 % to 0.4 % (P2), with the
+  opposite force on the box around it.
 
 - **Thin dielectric layer** (`test_electrostatics_layer.py`): 1D series capacitor with a
   50 µm layer, P1 and P2, both orders of `between`: charge, jump of the potential,
