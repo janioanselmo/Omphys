@@ -758,7 +758,7 @@ class EigenfrequencyDoc(_Strict):
 
     ``prestress: previous`` gives the modes about the previous step's solution
     (its stress, or the tangent of a nonlinear physics; ADR 0051); ``none`` is
-    the default.
+    the default. ``damped: true`` uses the Rayleigh damping of the physics.
     """
 
     type: Literal["eigenfrequency"]
@@ -768,6 +768,7 @@ class EigenfrequencyDoc(_Strict):
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     solver: EigenSolverDoc | None = None
     prestress: Literal["none", "previous"] = "none"
+    damped: bool = Field(default=False, strict=True)
 
 
 class EigenvalueDoc(_Strict):

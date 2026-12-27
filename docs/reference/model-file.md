@@ -1295,6 +1295,29 @@ and the formulation's mass (ADR 0028), instead of marching:
   field decays as `φ e^(−λt)`; `λ` is a decay rate in 1/s, reported with the time
   constant `1/λ`; `around` is a rate (default 0 1/s).
 
+**Damped modes.** With damping, the free motion is `u e^(λt)`, `λ = −ζω₀ ± iω₀√(1 − ζ²)`:
+
+- *Rayleigh damping* (`damping: {rayleigh: …}` of the physics, e.g. a solid) is used in an
+  `eigenfrequency` step only if the step has `damped: true` (default `false`: the undamped
+  modes, and the run says that the damping is not used):
+
+  ```yaml
+  steps:
+    - {type: eigenfrequency, modes: 6, damped: true}
+  ```
+
+  The modes, their shapes, `frequency`, `eigenvalue` (`ω₀²`) and modal masses stay those
+  without damping, a free body included, and each gets `eigenvalue_real` and
+  `eigenvalue_imaginary` (`λ`, 1/s), `damped_frequency` (Hz) and `damping_ratio`,
+  `ζ = a_M/(2ω₀) + b_K ω₀/2`. With `ζ ≥ 1` the mode has the flag `overdamped` and `λ` is the
+  slower of its two rates (the other is `eigenvalue / λ`). A rigid motion is reported with
+  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken yet: `prestress: previous`,
+  and `b_K` with `formulation: mixed`.
+- *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
+  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|`, a conjugate pair counted as one
+  (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
+  is not taken (`around`, `prestress: previous`, periodic constraints, a field that nothing holds).
+
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
 Krylov–Schur, shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:

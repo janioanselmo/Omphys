@@ -216,13 +216,17 @@ class Eigenfrequency:
         ``previous``, ``K`` becomes ``K + K_sigma`` (or the tangent of a
         nonlinear physics) about the physics' solution of an earlier step,
         which the model requires.
+    damped : bool, optional
+        Give each mode the damped eigenvalue that the physics' Rayleigh damping leads to
+        (ADR 0051); false by default: the undamped modes. A damping of the equation itself
+        (a ``pde`` with ``damping``) does not wait for it.
 
     Raises
     ------
     InvariantViolationError
         If ``modes`` is not a positive integer, a physics repeats, the solver
-        is iterative, ``around`` is negative or the normalisation is
-        ``stiffness``.
+        is iterative, ``around`` is negative, the normalisation is
+        ``stiffness`` or ``damped`` comes with a prestress.
     UnitError
         If ``around`` is not a frequency.
     """
@@ -236,6 +240,7 @@ class Eigenfrequency:
     coupling: CouplingSettings = field(default_factory=CouplingSettings)
     eigensolver: EigenSolverSettings = field(default_factory=EigenSolverSettings)
     prestress: Prestress = Prestress.NONE
+    damped: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -244,6 +249,12 @@ class Eigenfrequency:
         self.around.require_dimension("Hz", name="eigenfrequency around")
         if self.around.si_value < 0:
             msg = f"eigenfrequency around must not be negative, got {self.around}"
+            raise InvariantViolationError(msg)
+        if self.damped and self.prestress is not Prestress.NONE:
+            msg = (
+                "eigenfrequency damped: true does not take prestress: previous yet (ADR 0051); "
+                "without damped the step gives the undamped modes about that state"
+            )
             raise InvariantViolationError(msg)
 
     @property
