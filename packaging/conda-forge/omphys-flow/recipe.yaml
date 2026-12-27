@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys-flow
-  version: "1.3.0"
+  version: "1.3.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_flow-${{ version }}.tar.gz
-  sha256: e833cd3a3ecbd3ac6811cc176562981d4edc85b216ef59e913bb9eea4f51b1d8
+  sha256: d226122517746c025e188f1e0c4fbd261d2bd4ff126823d3b1bb9873511632d1
 
 build:
   noarch: python
@@ -30,7 +30,7 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=1.3,<2
+    - omphys >=1.3.1,<2
 
 tests:
   - python:
