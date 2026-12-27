@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys validate` warns of a `buckling` step of `neo_hookean` in the displacement form with `poissons_ratio` of 0.33 or more, which may give false negative load factors at finite strains, and points to the mixed form (ADR 0051, #539).
 - Periodic conditions on curved cells (`mesh.geometric_order: 2`), also from mesh files of second-order cells, when the two sides have the same nodes. An array of cylinders with P2: relative error 2.7e-7 instead of 4.4e-4 with straight cells. Sides meshed apart, and fields of degree 3 where an edge bulges out, are refused with a message (ADR 0052, #536).
 - A flow and the physics it carries can be solved by `coupling_strategy: monolithic`: one Newton's method for the velocity, the pressure and the other fields, in stationary and transient steps (`backward_euler`, `bdf2`), with the direct solver. A side-heated cavity takes 8 iterations at a Rayleigh number of 1e5, where the segregated loop takes 95 sweeps, and is solved at 1e6 (ADR 0033, #534).
 - Buckling of `incompressible_neo_hookean` with `formulation: mixed`: a `buckling` step solves the indefinite problem in displacement and pressure, keeps the real load factors and notes the complex pairs left out (ADR 0051, #533).
@@ -87,6 +88,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses what only the run refused: `convection` of a `pde` in an `eigenfrequency` or `buckling` step (unless `conservative_convection` equals it), a state variable or immobile concentration read in the same step by a physics on other regions, and a `pde` equation that reads an immobile concentration in the same stationary step (#539).
 - `omphys validate` refuses only `normalization: stiffness` in a `buckling` step of `incompressible_neo_hookean`, no longer the step (#533).
 - Periodic sides that are not the image of each other stop the meshing of shapes, CAD files and FreeCAD documents, with the name of a face without a counterpart. Give the translation to seven digits or more (#532).
 - `omphys validate` no longer refuses a velocity in an `eigenvalue` step, only one that depends on time (#530).
