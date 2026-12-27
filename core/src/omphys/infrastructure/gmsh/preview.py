@@ -46,7 +46,7 @@ def gmsh_missing(error: ImportError | OSError) -> SimulationError:
     name = (error.name if isinstance(error, ImportError) else None) or str(error)
     return SimulationError(
         f"the geometry preview needs Gmsh ({name} is not installed); "
-        "install it with `pip install gmsh` or conda (environment.yml)"
+        'install it with `pip install "gmsh<5"` or conda (environment.yml)'
     )
 
 

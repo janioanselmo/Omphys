@@ -18,7 +18,7 @@ dependencies:
   - petsc4py
   - slepc4py      # eigenvalue studies (ADR 0028); also a dependency of fenics-dolfinx
   - dolfinx_mpc=0.11   # periodic constraints (ADR 0052); follows the dolfinx minor release
-  - python-gmsh
+  - python-gmsh<5   # 5.0 declares the AGPL, and changes the API and the 3D mesher
   - pyvista
   - salib>=1.6     # sensitivity studies, omphys uq (ADR 0058)
   # CoolProp (omphys fluid, ADR 0059) comes from PyPI, `pip install "omphys[fluids]"`: conda-forge
