@@ -143,7 +143,10 @@ def test_a_free_body(solve: Callable[..., Any], space: str, rigid: int) -> None:
     ("name", "more"),
     [
         ("periodic", {"conditions": "", "more": TIED}),
-        ("mixed", {"options": "    options: {formulation: mixed}\n"}),
+        (
+            "mixed",
+            {"options": "    discretization: {degree: 2}\n    options: {formulation: mixed}\n"},
+        ),
     ],
 )
 def test_periodic_and_mixed_bodies(solve: Callable[..., Any], name: str, more: Any) -> None:
