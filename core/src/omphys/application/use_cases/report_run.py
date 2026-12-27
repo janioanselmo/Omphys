@@ -39,6 +39,7 @@ from omphys.application.ports.report import (
     WrittenReport,
 )
 from omphys.application.use_cases.mesh_quality import quality_lines
+from omphys.application.use_cases.package_versions import package_label
 from omphys.application.use_cases.run_model import MODAL_MASS_COLUMNS
 
 MANIFEST_FILE = "manifest.json"
@@ -214,13 +215,7 @@ def _packages(provenance: Mapping[str, Any]) -> list[str]:
     """``omphys 1.0.1 (commit 0123abc, dirty)``, per package of ``provenance`` (RNF-02)."""
     entries = [provenance["core"]] if isinstance(provenance.get("core"), Mapping) else []
     entries += [m for m in provenance.get("modules", ()) if isinstance(m, Mapping)]
-    texts = []
-    for entry in entries:
-        text = f"{entry.get('distribution', '?')} {entry.get('version', '?')}"
-        if commit := entry.get("commit"):
-            text += f" (commit {str(commit)[:12]}{', dirty' if entry.get('dirty') else ''})"
-        texts.append(text)
-    return texts
+    return [package_label(entry) for entry in entries]
 
 
 def _parameters_section(parameters: Mapping[str, Any]) -> list[Section]:

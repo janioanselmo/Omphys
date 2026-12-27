@@ -18,6 +18,7 @@ from omphys.application.ports.catalogs import (
 )
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.progress import NullProgress, ProgressReporter
+from omphys.application.ports.provenance import ProvenanceSource
 from omphys.application.ports.simulation import ManifestWriter
 from omphys.application.ports.sweep import (
     GeometryFiles,
@@ -28,15 +29,18 @@ from omphys.application.ports.sweep import (
     TableWriter,
 )
 from omphys.application.use_cases.input_files import file_changes
+from omphys.application.use_cases.package_versions import version_changes
 from omphys.application.use_cases.run_model import (
     MANIFEST_NAME,
     RESULTS_FOLDER,
     library_entry,
     model_fingerprint,
     problem_event,
+    provenance_entry,
     source_fingerprint,
 )
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.domain.model import SimulationModel
 from omphys.domain.shared import si_symbol
 from omphys.domain.sweep import Sweep, SweepPoint
 
@@ -152,6 +156,7 @@ def sweep_model(
     on_point: Callable[[PointOutcome], None] | None = None,
     progress: ProgressReporter | None = None,
     design: Sweep | None = None,
+    provenance: ProvenanceSource | None = None,
 ) -> SweepReport:
     """Validate a model and every point of its sweep, solve the points, tabulate the results.
 
@@ -161,7 +166,8 @@ def sweep_model(
     the same parameter values and the same content of the files the model names
     (geometry, library materials, data of the couplings) is not solved again,
     unless ``restart``. One solved again because of those files, or because its
-    manifest does not record them, is said in a warning and in the summary's notes.
+    manifest does not record them, is said in a warning and in the summary's notes. So is
+    one kept from another version or commit of Omphys or of a module the model uses.
     The summary goes to ``sweep.json`` and ``sweep.csv`` in ``output_dir``.
 
     Parameters
@@ -183,7 +189,7 @@ def sweep_model(
     table_writer : TableWriter
         Writes ``sweep.csv``.
     core_version : str
-        Recorded in ``sweep.json``.
+        Recorded in ``sweep.json`` and compared with that of the finished points.
     clock : callable, optional
         Source of the times (tests pass a fixed one).
     restart : bool, optional
@@ -197,6 +203,9 @@ def sweep_model(
     design : Sweep, optional
         The points to solve instead of the model's ``sweep`` block (a
         sensitivity study, ADR 0058).
+    provenance : ProvenanceSource, optional
+        The packages installed now, to compare with those of the finished points.
+        Without it only ``core_version`` is compared.
 
     Returns
     -------
@@ -223,6 +232,7 @@ def sweep_model(
         on_point=on_point,
         events=events,
         design=design,
+        provenance=provenance,
     )
     for problem in report.problems:
         events.emit("error", problem_event(problem))
@@ -257,6 +267,7 @@ def _sweep_model(
     on_point: Callable[[PointOutcome], None] | None,
     events: ProgressReporter,
     design: Sweep | None,
+    provenance: ProvenanceSource | None,
 ) -> SweepReport:
     """Body of :func:`sweep_model`; problems go to ``events`` from there."""
     validation = validate_model(path, reader, catalog, materials, couplings)
@@ -303,12 +314,13 @@ def _sweep_model(
             again.setdefault("; ".join(changes), []).append(point.index)
         else:
             outcomes[point.index] = PointOutcome(task, finished, skipped=True)
-    repeated = [f"{_points(where)} solved again: {why}" for why, where in again.items()]
+    notes = [f"{_points(where)} solved again: {why}" for why, where in again.items()]
+    notes += _other_versions(outcomes.values(), validation.model, core_version, provenance)
     events.emit(
         "sweep_start",
         {"points": len(points), "pending": len(pending), "output_dir": str(output_dir)},
     )
-    for note in repeated:
+    for note in notes:
         events.emit("warning", {"message": note})
     for outcome in outcomes.values():  # finished earlier
         events.emit("point_end", _point_end(outcome))
@@ -321,7 +333,7 @@ def _sweep_model(
             on_point(outcome)
     ordered = tuple(outcomes[p.index] for p in points if p.index in outcomes)
     summary, header, rows, unmatched = _summary(
-        sweep, ordered, validation, base, core_version, started, clock(), repeated
+        sweep, ordered, validation, base, core_version, started, clock(), notes
     )
     manifest_writer.write(output_dir / SUMMARY_JSON, summary)
     table_writer.write(output_dir / SUMMARY_CSV, header, rows)
@@ -344,6 +356,29 @@ def _point_problem(point: SweepPoint, problem: Problem) -> Problem:
 def _points(indices: Sequence[int]) -> str:
     more = f" and {len(indices) - _SHOWN} more" if len(indices) > _SHOWN else ""
     return f"point(s) {', '.join(map(str, indices[:_SHOWN]))}{more}"
+
+
+def _other_versions(
+    finished: Iterable[PointOutcome],
+    model: SimulationModel,
+    core_version: str,
+    provenance: ProvenanceSource | None,
+) -> list[str]:
+    """Return notes on the points kept from other versions of the packages the model uses."""
+    kept = [(o.task.point.index, o.manifest) for o in finished if o.manifest is not None]
+    if not kept:
+        return []
+    now: dict[str, Any] = {"omphys_version": core_version}
+    if provenance is not None:
+        now["provenance"] = provenance_entry(provenance, model)
+    changed: dict[str, list[int]] = {}
+    for index, manifest in kept:
+        if change := version_changes(manifest, now):
+            changed.setdefault(change, []).append(index)
+    return [
+        f"{_points(where)} kept from {change} (--restart solves them again)"
+        for change, where in changed.items()
+    ]
 
 
 def _same_point(manifest: Mapping[str, Any], base: str, point: SweepPoint) -> bool:
@@ -524,7 +559,7 @@ def _summary(
     core_version: str,
     started: datetime,
     finished: datetime,
-    repeated: Sequence[str],
+    about_points: Sequence[str],
 ) -> tuple[dict[str, Any], list[str], list[list[Any]], tuple[str, ...]]:
     """``sweep.json`` content, the CSV header and rows, and the patterns that matched nothing."""
     steps = _Steps.of(o.manifest or {} for o in outcomes)
@@ -541,7 +576,7 @@ def _summary(
     )
     names = list(dict.fromkeys(name for found in results.values() for name in found))
     notes = [
-        *repeated,
+        *about_points,
         *_missing_steps(sweep.results, names),
         *_missing_masses(outcomes, sweep.results, steps),
     ]
