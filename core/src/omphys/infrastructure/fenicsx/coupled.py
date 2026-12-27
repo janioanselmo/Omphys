@@ -55,8 +55,10 @@ u_i^{prev}`. After each sweep the loop has converged when, for every member,
 the relative change of its field over the sweep,
 :math:`\|u_i - u_i^{prev}\|_{L^2} / \|u_i\|_{L^2}`, and its residual relative to
 the residual at the zero field, :math:`\|R_i(u)\| / \|R_i(0)\|`, are both below
-the tolerance (a row with no data of its own, :math:`\|R_i(0)\| = 0`, is
-measured against its residual at the start). With an iterative linear solver
+the tolerance (a row whose :math:`\|R_i(0)\|` is zero or not finite, such as
+that of a rate that divides by the temperature, is measured against its residual at the
+start or, if larger, that of its linearisation at the zero field:
+:func:`_data_scales`). With an iterative linear solver
 each member's Krylov solve stops by the true residual, the norm the loop
 measures (:func:`_member_options`). The zero-field residual carries the data of
 the problem (sources, Dirichlet values, the previous time level) in the residual's own
@@ -102,8 +104,8 @@ member (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`). The manifest's
 physics have different units (ampere and watt for Joule heating), so after
 Newton's method has stopped by the norm of the whole residual, each row is also
 checked against its own data: :math:`\|R_i(u)\| \le \mathrm{rtol}\,
-\|R_i(0)\|` (its residual at the start when :math:`\|R_i(0)\|` is zero,
-as in the segregated loop; or below ``absolute_tolerance``, 1e-10 when not
+\|R_i(0)\|` (when :math:`\|R_i(0)\|` is zero or not finite, the scale is that
+of the segregated loop; or below ``absolute_tolerance``, 1e-10 when not
 given), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
@@ -606,12 +608,13 @@ class _Member:
             return 0.0
         return math.sqrt(diff) / max(math.sqrt(max(size, 0.0)), _TINY)
 
-    def residual_norm(self, at_zero: bool = False) -> float:
+    def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
         """Norm of the residual (Dirichlet rows ``u - g``) at the current fields, or at u = 0.
 
-        Global, so equal on every process. The unknown is left as it was. With a
-        periodic condition it is the residual of the constrained equations, whose
-        evaluation sets the dependent values from those they follow.
+        ``linearised``: at u = 0, of the residual linearised at the current fields
+        (:func:`linearised_zero_norms`). Global, so equal on every process. The unknown is
+        left as it was. With a periodic condition it is the residual of the constrained
+        equations, whose evaluation sets the dependent values from those they follow.
         """
         from dolfinx.fem.petsc import assign
 
@@ -626,6 +629,9 @@ class _Member:
         residual = x.duplicate()
         try:
             assign(self.unknown, x)
+            if linearised:
+                slaves = () if self.periodic is None else self.periodic.mpc.slaves
+                return linearised_zero_norms(problem, x, [x.getLocalSize()], slaves)[0]
             if at_zero:
                 x.set(0.0)
             problem.solver.computeFunction(x, residual)
@@ -961,10 +967,12 @@ class _Block:
         """The members' labels, for messages."""
         return ", ".join(m.label for m in self.members)
 
-    def row_norms(self, at_zero: bool = False) -> list[float]:
+    def row_norms(self, at_zero: bool = False, linearised: bool = False) -> list[float]:
         """Norm of each row (member) of the residual at the current fields, or at zero.
 
-        Global, so equal on every process. The unknowns are left as they were.
+        ``linearised``: of each row linearised at the current fields, with its own field at
+        zero (:func:`linearised_zero_norms`). Global, so equal on every process. The unknowns
+        are left as they were.
         """
         from dolfinx.fem.petsc import assign
 
@@ -975,6 +983,8 @@ class _Block:
         residual = x.duplicate()
         try:
             assign(unknowns, x)
+            if linearised:
+                return linearised_zero_norms(problem, x, [_owned(u) for u in unknowns])
             if at_zero:
                 x.set(0.0)
             problem.solver.computeFunction(x, residual)
@@ -989,7 +999,9 @@ class _Block:
 
         A row's scale is its zero-field residual or, when that is zero or not
         finite, its residual at the start, as in the segregated loop
-        (:func:`_row_scales`). The extra runs start from a state Newton's method
+        (:func:`_row_scales`). That one vanishes as a transient step comes to rest, so
+        a row that does not meet it is measured against its data too
+        (:func:`_data_scales`). The extra runs start from a state Newton's method
         has already accepted, so they run without the continuation: one that
         fails (a line search that cannot reduce a residual at round-off) leaves
         the fields as they were and ends the retries.
@@ -1000,8 +1012,14 @@ class _Block:
             If Newton's method fails, or a row is still not converged after
             :data:`ROW_RETRIES` more runs.
         """
-        scales = _row_scales(self.row_norms(at_zero=True), self.row_norms)
+        zero = self.row_norms(at_zero=True)
+        scales = _row_scales(zero, self.row_norms)
+
+        def converged() -> bool:
+            return all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True))
+
         iterations = 0
+        norms: list[float] = []
         relative: list[float] = []
         continuation = self.newton.continuation
         try:
@@ -1018,7 +1036,10 @@ class _Block:
                     stuck = True  # the accepted fields are left as they were
                 norms = self.row_norms()
                 relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
-                if all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True)):
+                if not retry and not converged():
+                    scales = _data_scales(scales, zero, lambda: self.row_norms(linearised=True))
+                    relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
+                if converged():
                     break
                 if stuck:
                     self._not_converged(relative, rtol)
@@ -1063,6 +1084,77 @@ def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -
         value = now[i]
         scales[i] = value if math.isfinite(value) and value > 0 else 1.0
     return scales
+
+
+def _data_scales(
+    scales: Sequence[float], zero: Sequence[float], data: Callable[[], Sequence[float]]
+) -> list[float]:
+    """Raise the scales that come from the start (:func:`_row_scales`) to those of the data.
+
+    Near rest the start of a time step is already its solution: its residual is
+    round-off, and no solve lowers it. ``data`` gives the norms of
+    :func:`linearised_zero_norms`, which do not depend on the start; it is evaluated
+    only if some row has no zero-field residual ``zero`` to use.
+    """
+    lacking = [not (math.isfinite(value) and value > 0) for value in zero]
+    if not any(lacking):
+        return list(scales)
+    return [
+        max(scale, value) if lacks and math.isfinite(value) else scale
+        for scale, lacks, value in zip(scales, lacking, data(), strict=True)
+    ]
+
+
+def linearised_zero_norms(
+    problem: Any, x: Any, sizes: Sequence[int], slaves: Sequence[int] = ()
+) -> list[float]:
+    r"""Norm of each row at the zero of its own field, linearised at the state ``x``.
+
+    :math:`\|R_i(u) - J_{ii}(u)\, u_i\|`: for a row affine in its field this is its
+    zero-field residual with the other fields as they are (sources, Dirichlet values, the
+    previous time level). For any other row it is of that size and, unlike it, finite
+    wherever Newton's method can work: a rate such as ``c*exp(E/(R*T))`` has no value at
+    0 K. The terms it adds up are those whose round-off limits the residual.
+
+    Parameters
+    ----------
+    problem : Any
+        The problem of a :class:`~omphys.infrastructure.fenicsx.nonlinear.NewtonSolver`.
+        Its unknowns are overwritten with ``x``, its matrix with the Jacobian there.
+    x : Any
+        PETSc vector with the state.
+    sizes : sequence of int
+        Entries of each row owned by this process, in order.
+    slaves : sequence of int
+        Local indices that a periodic condition ties to others, whose rows are no equations.
+
+    Returns
+    -------
+    list of float
+        Global norms, the same on every process, each in the unit of its row.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    residual, own, product = x.duplicate(), x.duplicate(), x.duplicate()
+    try:
+        problem.solver.computeFunction(x, residual)
+        problem.solver.computeJacobian(x, problem.A)
+        state = x.getArray(readonly=True).copy()
+        state[[i for i in slaves if i < len(state)]] = 0.0
+        squares = []
+        for a, b in pairwise(np.cumsum([0, *sizes])):
+            block = np.zeros_like(state)
+            block[a:b] = state[a:b]
+            own.setArray(block)
+            problem.A.mult(own, product)
+            row = residual.getArray(readonly=True)[a:b] - product.getArray(readonly=True)[a:b]
+            squares.append(float(np.dot(row, row)))
+        total = x.comm.tompi4py().allreduce(np.array(squares), op=MPI.SUM)
+        return [math.sqrt(float(value)) for value in total]
+    finally:
+        for vector in (residual, own, product):
+            vector.destroy()
 
 
 def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
@@ -1869,8 +1961,14 @@ def _iterate(
     zero = [m.residual_norm(at_zero=True) for m in group]
     start = _row_scales(zero, lambda: [m.residual_norm() for m in group])
     scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
+    settled = False
+    norms: dict[str, float] = {}
     residuals: dict[str, float] = {}
     changes: dict[str, float] = {}
+
+    def converged() -> bool:
+        return all(residuals[k] <= settings.tolerance or norms[k] <= floor for k in norms)
+
     accelerator = (
         None
         if settings.acceleration is CouplingAcceleration.NONE
@@ -1884,6 +1982,14 @@ def _iterate(
         changes = {m.label: m.change() for m in group}
         norms = {m.label: m.residual_norm() for m in group}
         residuals = {label: norms[label] / scales[label] for label in norms}
+        agree = all(change <= settings.tolerance for change in changes.values())
+        if agree and not settled and not converged():
+            settled = True  # nothing left to change: the residuals are judged by the data too
+            start = _data_scales(
+                start, zero, lambda: [m.residual_norm(linearised=True) for m in group]
+            )
+            scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
+            residuals = {label: norms[label] / scales[label] for label in norms}
         statistics.iterations += 1
         statistics.residuals.update(residuals)
         statistics.changes.update(changes)
@@ -1893,12 +1999,7 @@ def _iterate(
             residual=max(residuals.values(), default=0.0),
             change=max(changes.values(), default=0.0),
         )
-        converged = all(
-            changes[m.label] <= settings.tolerance
-            and (residuals[m.label] <= settings.tolerance or norms[m.label] <= floor)
-            for m in group
-        )
-        if converged:
+        if agree and converged():
             statistics.largest = max(statistics.largest, sweep)
             return
         if accelerator is not None:
