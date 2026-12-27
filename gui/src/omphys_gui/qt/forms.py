@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
+from omphys_gui.model import freecad
 from omphys_gui.model.builder import split_list
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.forms import (
@@ -291,7 +292,11 @@ class NamesEditor(FieldEditor):
         self._names = names
         self.line = QLineEdit(self)
         self.line.setAccessibleName(spec.title)
-        self.line.setPlaceholderText(self.tr("names, separated by commas"))
+        self.line.setPlaceholderText(
+            self.tr("names, separated by commas")
+            if spec.default is None
+            else self.tr("default: {0}").format(spec.default)
+        )
         self.line.editingFinished.connect(self._finished)
         self.pick = QToolButton(self)
         self.pick.setText("…")
@@ -344,7 +349,12 @@ class NamesEditor(FieldEditor):
             action.toggled.connect(lambda on, name=name: self.toggle(name, on))
             self.menu.addAction(action)
         if not self.menu.actions():
-            empty = QAction(self.tr("(none declared in the geometry)"), self.menu)
+            empty = QAction(
+                self.tr("(none in the document)")
+                if self.spec.picks in freecad.PICKS.values()
+                else self.tr("(none declared in the geometry)"),
+                self.menu,
+            )
             empty.setEnabled(False)
             self.menu.addAction(empty)
 

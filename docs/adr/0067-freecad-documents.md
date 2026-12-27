@@ -186,5 +186,16 @@ length or angle, or without one; a Spreadsheet that moves no solid of the model 
 refers to another file is not recomputed; what is inside a container that could not be computed is
 refused; the add-ons of the user stay active in `freecadcmd`.
 
+## Note (2026-12-27): PR 3, the graphical interface
+
+- `api.freecad_document` lists the labels and cells, each refused one with the reason of a run. It
+  reads the file only.
+- The interface offers them after the import, and gives each region, boundary, interface and cell a
+  field. It reads the document again when the file changes.
+- A model that sets cells is not previewed by itself: FreeCAD opens the document, which runs the
+  code of its add-ons, so the user asks for it (F6).
+- A click on a face without a name does not propose a plane or a box yet: the inventory of faces
+  behind that check is for CAD files.
+
 Still not confirmed: documents first saved by 26.3 or by versions before 1.1, those made by hand,
 large ones, and those with add-ons.

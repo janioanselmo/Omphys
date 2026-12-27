@@ -44,14 +44,15 @@ PICK_KINDS = ("regions", "boundaries", "interfaces")
 
 CAD_SUFFIXES = (".step", ".stp", ".iges", ".igs", ".brep")
 STL_SUFFIX = ".stl"
+FREECAD_SUFFIX = ".fcstd"
 MESH_SUFFIX = ".msh"
 IMPORTED_MESH_SUFFIXES = (".inp", ".bdf", ".nas", ".vtk", ".vtu", ".xdmf")
 """Meshes of other programs (ADR 0060): none says its length unit."""
 
 IMPORT_FILTER = (
-    "Geometry files (*.step *.stp *.iges *.igs *.brep *.stl *.msh "
+    "Geometry files (*.step *.stp *.iges *.igs *.brep *.FCStd *.fcstd *.stl *.msh "
     "*.inp *.bdf *.nas *.vtk *.vtu *.xdmf);;"
-    "CAD (*.step *.stp *.iges *.igs *.brep);;STL (*.stl);;"
+    "CAD (*.step *.stp *.iges *.igs *.brep);;FreeCAD document (*.FCStd *.fcstd);;STL (*.stl);;"
     "Mesh (*.msh *.inp *.bdf *.nas *.vtk *.vtu *.xdmf);;All files (*)"
 )
 """File dialog filter of *Import geometry file*."""
@@ -733,9 +734,10 @@ def write_beside(text: str, folder: Path) -> Path:
 
 # ---------------------------------------------------------------------- the source
 def source_kind(source: Any) -> str:
-    """Say what ``geometry.source`` is: ``cad``, ``stl``, ``mesh``, ``primitive``, ``shapes``.
+    """Say what ``geometry.source`` is.
 
-    Empty when there is none (or it is not a map).
+    One of ``cad``, ``freecad``, ``stl``, ``mesh``, ``primitive`` and ``shapes``; empty when
+    there is none (or it is not a map).
     """
     if not isinstance(source, Mapping):
         return ""
@@ -745,6 +747,8 @@ def source_kind(source: Any) -> str:
         return "shapes"
     if "mesh" in source:
         return "mesh"
+    if "freecad" in source:
+        return "freecad"
     cad = source.get("cad")
     if isinstance(cad, str):
         return "stl" if cad.lower().endswith(STL_SUFFIX) else "cad"
@@ -754,7 +758,7 @@ def source_kind(source: Any) -> str:
 
 
 def import_source(file: Path, base_folder: Path) -> dict[str, Any]:
-    """Return the ``geometry.source`` that reads a CAD, STL or mesh file.
+    """Return the ``geometry.source`` that reads a CAD, FreeCAD, STL or mesh file.
 
     The path is written relative to the model's folder when the file is inside it (with
     ``/``, so the model works on every system), else absolute. A BREP or STL file, and
@@ -772,13 +776,15 @@ def import_source(file: Path, base_folder: Path) -> dict[str, Any]:
         shown = str(file.resolve())
     if suffix in CAD_SUFFIXES:
         return {"cad": shown, **({"unit": "mm"} if suffix == ".brep" else {})}
+    if suffix == FREECAD_SUFFIX:
+        return {"freecad": shown}
     if suffix == STL_SUFFIX:
         return {"cad": shown, "unit": "mm"}
     if suffix == MESH_SUFFIX:
         return {"mesh": shown}
     if suffix in IMPORTED_MESH_SUFFIXES:
         return {"mesh": shown, "unit": "mm"}
-    known = ", ".join((*CAD_SUFFIXES, STL_SUFFIX, MESH_SUFFIX, *IMPORTED_MESH_SUFFIXES))
+    known = ", ".join((*CAD_SUFFIXES, ".FCStd", STL_SUFFIX, MESH_SUFFIX, *IMPORTED_MESH_SUFFIXES))
     raise ValueError(f"Omphys does not read {suffix or 'files without a suffix'}; use {known}")
 
 
@@ -814,8 +820,9 @@ def set_source(document: ModelDocument, source: Mapping[str, Any]) -> None:
 
     A CAD or STL file that replaces another keeps the old source's ``regions``,
     ``boundaries`` and ``interfaces`` (the mapping of names to the file), with their
-    comments. For a primitive, ``geometry.space`` is set to the primitive's first space when
-    the model has none.
+    comments; so does a FreeCAD document that replaces another. For a primitive,
+    ``geometry.space`` is set to the primitive's first space when the model has none, and for a
+    FreeCAD document, read in 3D only, to ``3d``.
 
     Raises
     ------
@@ -824,8 +831,10 @@ def set_source(document: ModelDocument, source: Mapping[str, Any]) -> None:
     """
     if "primitive" in source and not document.value(("geometry", "space")):
         document.set_value(("geometry", "space"), PRIMITIVES[str(source["primitive"])][0][0])
+    if "freecad" in source and not document.value(("geometry", "space")):
+        document.set_value(("geometry", "space"), "3d")
     old = document.value(("geometry", "source"))
-    files = ("cad", "stl")
+    files = ("freecad",) if source_kind(source) == "freecad" else ("cad", "stl")
     if (
         source_kind(old) in files
         and source_kind(source) in files
@@ -1031,6 +1040,13 @@ def propose(preview: Preview, entities: Sequence[int]) -> Proposal:
         if not preview.inventory:
             return Proposal(None, message="No CAD inventory: the face cannot be selected.")
         return propose_common(preview.inventory, entities, preview.space)
+    if preview.source_kind == "freecad":
+        return Proposal(
+            None,
+            message="Faces of a FreeCAD document are named in it, by a SubShapeBinder (then "
+            "Geometry > Choose from FreeCAD document...), or by a plane or a box written in the "
+            "YAML tab.",
+        )
     if preview.source_kind == "shapes" and preview.faces:
         return propose_sides(preview, entities)
     if preview.source_kind != "primitive":
