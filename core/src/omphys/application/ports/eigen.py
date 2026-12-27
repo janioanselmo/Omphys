@@ -25,11 +25,15 @@ class EigenProblem(Enum):
         ``A`` and ``B`` real, not symmetric (transport by a velocity): the
         eigenvalues, some in complex pairs, closest to the target in the complex
         plane (ADR 0051, note of 2026-12-27).
+    INDEFINITE
+        ``A`` and ``B`` symmetric, neither definite (buckling of a nonlinear model in a
+        mixed formulation): as ``NON_SYMMETRIC``, since complex pairs may appear.
     """
 
     SYMMETRIC_DEFINITE = "symmetric_definite"
     BUCKLING = "buckling"
     NON_SYMMETRIC = "non_symmetric"
+    INDEFINITE = "indefinite"
 
 
 @dataclass(frozen=True, slots=True)

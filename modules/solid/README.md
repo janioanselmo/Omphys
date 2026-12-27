@@ -72,8 +72,7 @@ joint that resists tension too, not a contact that opens. Linear elasticity, sta
 and transient ones without inertia, also with `thermal_expansion`.
 
 Not yet: dynamics with the mixed model or with a hyperelastic model in a coupled group,
-thermal expansion and other couplings with the mixed form, buckling of
-`incompressible_neo_hookean`,
+thermal expansion and other couplings with the mixed form,
 anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)
