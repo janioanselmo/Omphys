@@ -261,6 +261,8 @@ class _GroupTest:
             return int(reasons.DIVERGED_FNORM_NAN)
         rows = block_norms(snes.getFunction()[0], self.spaces)
         assign(snes.getSolution(), self.unknowns)
+        for function in self.unknowns:  # SNES's vector may hold old values of the ghosts
+            function.x.scatter_forward()
         own = [
             math.sqrt(sum(rows[first + i] ** 2 for i in member.evolving)) / abs(float(w.value))
             for first, member, w in zip(self.firsts, self.members, self.weights, strict=True)

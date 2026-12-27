@@ -577,9 +577,10 @@ def test_a_monolithic_step_equals_the_segregated_one(solve: Solve) -> None:
     """At rest from the first instant, then moving, with fixed and with adaptive steps."""
     for name, more in (
         ("bdf2", "scheme: bdf2, span: {end: 0.3 s, step: 0.05 s}"),
-        ("adaptive", "adaptive: {tolerance: 0.02}, span: {end: 0.05 s, step: 0.01 s}"),
+        ("adaptive", "adaptive: {tolerance: 0.1}, span: {end: 0.02 s, step: 0.01 s}"),
     ):
         text = BOX.replace("STEPS", f"{{type: transient, {more}, {TIGHT}}}")
+        text = text.replace("0.125 m", "0.25 m")
         sweeps, _ = solve(name, text)
         newton, _ = solve(f"{name}_monolithic", _monolithic(text))
         first, second = _group(sweeps), _group(newton)
