@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- FreeCAD add-on: the amplitude of a displacement, force or pressure constraint is a time table in a transient analysis, as for the thermal loads, so that large loads can be applied little by little (#517).
 - A type of co-simulation can declare its keys (`CoSimulationKeys`, with `SettingSpec` for a text, a choice or a number and `ParameterSpec` for a quantity). `omphys schema --modules` lists the installed types and the keys of `precice` and `battery_cell`, and the GUI shows them as fields with lists and units, with the optional ones in the *Add* menu. A type that declares nothing works as before; `schema_version` and what `omphys validate` accepts do not change (ADR 0053, #515).
 - FreeCAD add-on: the solver object offers the solid's `Formulation` (displacement, mixed), for nearly incompressible and incompressible materials; Check names the properties such a material needs (#513).
 - Thermal stress across elastic interfaces: a solid with `elastic_interface` takes the `thermal_expansion` coupling in stationary steps, with the heat solved in the same step or in an earlier one. With a `thermal_contact` on the same interface the temperature jumps too, and each side expands with its own. `thermal_expansion` also takes a temperature that jumps under a continuous solid (ADR 0020) (#511).
