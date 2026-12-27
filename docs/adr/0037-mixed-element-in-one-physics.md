@@ -141,7 +141,33 @@ physics. PR #166 (field-split preconditioner) is changing the block machinery.
   against its own terms.
 - *Enclosed body in a loop.* What does not fit is spread in every sweep and refused only with the
   final fields: before, the first sweep could refuse a body whose converged temperature fits.
-- *Still refused:* the monolithic group and inertia.
+- *Still refused:* the monolithic group and inertia (next note).
+
+**2026-12-27.** Inertia (`dynamics: dynamic`), which decision 3 refused; alone and in a
+segregated group (`MixedSteps`, in `mixed.py`).
+
+- *Step.* Generalized-α (ADR 0028) with the mass on the displacement only, the momentum at the
+  generalized midpoint, pressure included, and the constraint at `t_{n+1}`. With ρ∞ = 1 the
+  energy, `p²/(2K)` included, balances to round-off in the linear form. *Rejected:* the
+  constraint at the midpoint too, whose error at a start alternates and is never lost.
+- *Start.* `M a₀ + Bᵀ p₀ = F − A u₀` with `B a₀ + C p₀/τ² = (g − B u₀)/τ²`, `τ² = β Δt²`: one
+  matrix for resolved pressure waves, unresolved ones and ν = 0.5. What is left of the
+  constraint corrects `u₀`; the part of `B v₀` that the step cannot follow as waves is taken out of
+  `v₀`. A nonlinear constraint adds its second rate at `v₀`. Prescribed values start with the
+  acceleration of their first step, where the displacement form starts them at zero: with zero, the
+  pressure of the first steps did not converge.
+- *Measured* (`test_solid_mixed_dynamics.py`, `test_thermal_expansion_mixed_dynamic.py`), with
+  fields the elements hold exactly: order 2 of `u` and `p` with ρ∞ 0.5 to 1, ν 0.3 to 0.5, and in
+  the neo-Hookean and the heated body with ρ∞ < 1 (the incompressible heated body between 80 and
+  160 steps; between 40 and 80, 1.3 for the pressure and 1.7 for `u` of the neo-Hookean). At
+  ν = 0.4999 the pressure waves an unresolved start leaves lower the order of the largest pressure
+  error to 1 between 40 and 80 steps; it is 2 after the first steps.
+- *ρ∞ = 1 refused where the constraint changes in time* (moving supports, neo-Hookean, thermal
+  strain): the acceleration it gives alternates undamped and the pressure with it. Measured
+  with 20, 40 and 80 steps: supports 8.1, 7.9 and 7.8 Pa for a pressure of up to 2.7 Pa, heated body
+  0.44, 0.41 and 0.40; the displacement keeps order 2.
+- *Refused:* stiffness-proportional damping (it needs the rate of the pressure), the
+  monolithic group, periodic constraints, co-simulation.
 
 ## References
 

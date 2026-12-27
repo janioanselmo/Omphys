@@ -19,7 +19,10 @@ spread over the body, and refused only with the final fields of the others
 (:meth:`MixedMember.accept`): the first sweeps of a loop may heat a body that ends at a mean
 temperature that fits.
 
-Only equations without inertia, alone in its group or in a segregated one:
+**With inertia** (ADR 0028) the constraint is taken at the end of each step and the start is
+found with it (:class:`~omphys.infrastructure.fenicsx.mixed.MixedSteps`).
+
+Alone in its group or in a segregated one:
 :meth:`~omphys.domain.model.SimulationModel.mixed_group_refusal`.
 dolfinx and ufl are imported inside the methods.
 """
@@ -27,15 +30,16 @@ dolfinx and ufl are imported inside the methods.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.context import NonlinearTerms
-from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Member
+from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Inertia, _Member
 from omphys.infrastructure.fenicsx.free_level import FreeLevel, free_level
-from omphys.infrastructure.fenicsx.mixed import FieldView
+from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, first_step
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 
@@ -54,22 +58,49 @@ class MixedMember(_Member):
     """Why the prescribed values of the last solve admit no solution, if they do not."""
 
     def build(self) -> None:
-        """Build the forms and the view of the field.
-
-        Raises
-        ------
-        SimulationError
-            For equations with inertia.
-        """
+        """Build the forms and the view of the field."""
         super().build()
+        assert self.forms is not None and self.forms.primary is not None
+        space, primary = self.forms.space, self.forms.primary
+        self.view = FieldView(space, primary, self.forms.field_name)
+        if self.inertia is not None:
+            assert isinstance(self.step, Transient)
+            self.inertia.mixed = MixedSteps(space, primary, first_step(self.step))
+
+    def _keep_energy(self, inertia: _Inertia) -> None:
+        """Keep the work of the nonlinear terms as the stored energy.
+
+        What a coupling writes into the constraint makes the energy of the formulation another.
+        """
+
+    def working(self, stored: Sequence[Any]) -> list[Any]:
+        """Return the terms that do work (:meth:`compile` moves couplings into the loads)."""
+        return [-self._own, *(t for t in self._written if not any(t is s for s in stored))]
+
+    def measured(self, values: Any) -> Any:
+        """Return the values of the field this process owns."""
+        kept = super().measured(values)
+        return kept[self.view.owned(len(kept))]
+
+    def start_motion(self, options: Mapping[str, Any]) -> None:
+        """Find the initial acceleration and auxiliary unknown."""
+        assert self.inertia is not None and self.inertia.mixed is not None
         assert self.forms is not None
-        if not self.quasi_static:
-            msg = (
-                "a mixed formulation (ADR 0037) with inertia is not solved coupled to other "
-                "physics yet"
-            )
-            raise SimulationError(msg)
-        self.view = FieldView(self.forms.space, self.forms.primary, self.forms.field_name)
+        inertia, mixed = self.inertia, self.inertia.mixed
+        mixed.level = self.level
+
+        def update() -> None:
+            self.context.update()
+            self.context.refresh_conditions(start=True)
+
+        moving = update if self.context.time_dependent_conditions else None
+        rates = (inertia.velocity, inertia.acceleration)
+        mixed.prescribe(*rates, self.forms.bcs, self.context.time, moving)
+        update()
+        if self.level is not None:
+            self.excess = self.level.spread()
+            self.accept()
+        super().start_motion(options)
 
     @property
     def solved(self) -> dict[str, Any]:
@@ -115,6 +146,8 @@ class MixedMember(_Member):
         takes full steps (a line search would weigh forces against volumes).
         """
         assert self.forms is not None
+        self._own, self._written = self.forms.L, list(self.couplings)
+        self.zero_energies = []  # the energy of the pressure counts the strain it restrains
         loads = [t for t in self.couplings if self.u not in t.coefficients()]
         self.couplings = [t for t in self.couplings if not any(t is load for load in loads)]
         for load in loads:

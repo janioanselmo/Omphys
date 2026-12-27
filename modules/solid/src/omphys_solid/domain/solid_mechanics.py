@@ -113,7 +113,6 @@ from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
-    Dynamics,
     FieldRank,
     FieldVariable,
     Finding,
@@ -473,7 +472,7 @@ def mixed_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
     ``incompressible_neo_hookean`` needs ``formulation: mixed``; the mixed form
     takes ``linear_elastic`` or ``incompressible_neo_hookean``, displacement
-    elements of degree 2 (Taylor-Hood with P1 pressure) and no inertia.
+    elements of degree 2 (Taylor-Hood with P1 pressure).
     """
     if FORMULATION not in setup.interface.options:
         return
@@ -498,11 +497,6 @@ def mixed_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
             "formulation mixed uses Taylor-Hood elements (displacement P2, pressure P1): "
             f"set discretization: {{degree: 2}}, not {setup.discretization.degree}",
             ("discretization", "degree"),
-        )
-    if setup.dynamics is Dynamics.DYNAMIC:
-        yield Finding(
-            "formulation mixed is not solved with inertia yet: use dynamics: quasi_static",
-            ("dynamics",),
         )
 
 
@@ -576,6 +570,102 @@ def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
             "normalization: stiffness (its stiffness is indefinite); use max (ADR 0051)",
             ("options", "material_model"),
         )
+
+
+MIXED_RADIUS = 0.95
+"""Largest ``spectral_radius`` below 1 measured with :func:`mixed_inertia_needs` (ADR 0037)."""
+
+
+def mixed_inertia_needs(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse what a mixed form with inertia does not take (ADR 0028, ADR 0037).
+
+    With ``spectral_radius: 1`` nothing damps the alternation, from step to step, of the
+    acceleration that a constraint changing in time gives, and the pressure follows it: the
+    displacement is right and the pressure is not. The constraint changes where the volume is
+    not linear in the displacement, with a prescribed displacement that moves and with what a
+    coupling writes. And the stiffness-proportional damping would act on the rate of the
+    pressure, which the step does not have.
+    """
+    if not (isinstance(step, Transient) and setup.inertial and setup.mixed):
+        return
+    if setup.damping is not None and setup.damping.stiffness.si_value:
+        yield Finding(
+            "formulation mixed with inertia does not take a stiffness-proportional damping yet; "
+            "give the mass-proportional one only",
+            ("physics", str(setup.label), "damping", "stiffness"),
+        )
+    if step.spectral_radius != 1:
+        return
+    why = moving_volume(model, setup)
+    if setup.option("material_model") != "linear_elastic":
+        why = f"material_model {setup.option('material_model')}"
+    if why:
+        yield Finding(
+            f"formulation mixed with inertia does not take spectral_radius: 1 with {why}: the "
+            "pressure would alternate from step to step, undamped; use a smaller one, "
+            f"at most {MIXED_RADIUS:g} (0.8 is the default)",
+            ("physics", str(setup.label), "options", "formulation"),
+        )
+
+
+def moving_volume(model: SimulationModel, setup: PhysicsSetup) -> str:
+    """Say what may change in time the volume a mixed solid has to fit; empty if nothing.
+
+    A prescribed displacement that moves, or a coupling that writes in the solid.
+    """
+    if any(
+        str(condition.type) == "prescribed_displacement"
+        and any(_moves(value) for _, value in condition.parameters.items)
+        for condition in setup.boundary_conditions
+    ):
+        return "a prescribed_displacement that changes in time"
+    for coupling in model.couplings:
+        written = {str(coupling.physics_of(role)) for role in coupling.interface.writes}
+        if str(setup.label) in written:
+            return f"the coupling {coupling.label}"
+    return ""
+
+
+def pressure_start_warning(model: SimulationModel, setup: PhysicsSetup, step: Step) -> str | None:
+    """Return the warning on the first pressures of a mixed form with inertia (ADR 0037).
+
+    The validation says it and the run writes it to the manifest. ``None`` where the pressure
+    is right from the first step, as with loads only, and where the step is refused.
+    """
+    if not (isinstance(step, Transient) and setup.inertial and setup.mixed):
+        return None
+    why = moving_volume(model, setup)
+    if not why or step.spectral_radius == 1:
+        return None
+    return (
+        f"formulation mixed with inertia and {why}: the pressure of the first steps may be "
+        "wrong, and with it the normal stresses and the reaction forces, where the time step "
+        "is long for the pressure waves; the displacement and the von Mises stress are right. "
+        "It fades in some tens of steps with spectral_radius 0.8, sooner with 0.5, later "
+        "towards 1 (ADR 0037)"
+    )
+
+
+def mixed_start_needs(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Warn of the first pressures of a mixed form (:func:`pressure_start_warning`)."""
+    if text := pressure_start_warning(model, setup, step):
+        yield Finding(
+            text,
+            ("physics", str(setup.label), "options", "formulation"),
+            Severity.WARNING,
+        )
+
+
+def _moves(value: object) -> bool:
+    """Whether a parameter may change in time: an expression of ``t`` or a field, or a table."""
+    if isinstance(value, Quantity):
+        return False
+    depends = getattr(value, "depends_on", None)
+    return depends is None or bool(set(depends()) - {Dependence.SPACE})
 
 
 BUCKLING_POISSON = 0.33
@@ -763,6 +853,8 @@ SOLID_MECHANICS = PhysicsInterface(
         poisson_needs,
         property_needs,
         compressible_buckling,
+        mixed_inertia_needs,
+        mixed_start_needs,
     ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,

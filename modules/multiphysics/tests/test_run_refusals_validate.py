@@ -204,6 +204,19 @@ def test_a_mixed_solid_coupled_to_heat(steps: tuple[str, ...], tmp_path: Path) -
         assert report.ok, report.problems
 
 
+@pytest.mark.parametrize("extra", [EXPANSION, ""], ids=["coupled", "alone"])
+def test_the_first_pressures_of_a_heated_mixed_solid_are_warned_of(
+    extra: str, tmp_path: Path
+) -> None:
+    solid = _solid(MIXED).rstrip("\n") + "\n    dynamics: dynamic\n"
+    step = "{type: transient, span: {end: 1 s, step: 0.1 s}}"
+    report = _validate(tmp_path, HEAT + solid, step, extra=extra)
+    assert report.ok, report.problems
+    found = [w.message for w in report.warnings if "pressure of the first steps" in w.message]
+    assert len(found) == bool(extra), found
+    assert all("inertia and the coupling " in text for text in found)
+
+
 def test_a_mixed_solid_in_a_monolithic_group(tmp_path: Path) -> None:
     heat = HEAT.rstrip("\n") + (
         "\n    sources: [{type: heat_source, regions: body, power_density: "
