@@ -57,6 +57,7 @@ from collections.abc import Iterator
 
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -146,6 +147,45 @@ def terminals(setup: PhysicsSetup) -> tuple[tuple[str, tuple[Identifier, ...]], 
 def floating_conductors(setup: PhysicsSetup) -> int:
     """Count the floating conductors of a setup (one per ``floating_potential`` condition)."""
     return sum(1 for c in setup.boundary_conditions if str(c.type) == FLOATING)
+
+
+def provisional_reads(model: SimulationModel, setup: PhysicsSetup, step: Step) -> list[Finding]:
+    """Refuse a superposition that reads a field solved together with it (ADR 0018, ADR 0049).
+
+    The floating conductors and the capacitance matrix are solved while the forms are built,
+    when the fields of the physics solved together have no values yet. The matrix reads the
+    permittivity only; a floating conductor also the space charge. The other values may not
+    read a field. The paths are those of the model file, from its root.
+    """
+    floating = bool(floating_conductors(setup))
+    if not floating and not terminals(setup):
+        return []
+    study = next(s for s in model.studies if step in s.steps)
+    clusters = model.solve_order(step, model.solve_plan(study, step))
+    together = {
+        label
+        for cluster in clusters
+        if any(setup.label in group for group in cluster)
+        for group in cluster
+        for label in group
+    } - {setup.label}
+    what = "a floating_potential" if floating else "a terminal (capacitance matrix)"
+    found = []
+    for need in model.field_needs():
+        solver = next((s for s in model.solvers_of(need.field) if s in together), None)
+        if need.physics != setup.label or solver is None:
+            continue
+        if not floating and need.path[0] == "physics":
+            continue  # the charges are not in the capacitance matrix
+        found.append(
+            Finding(
+                f"{what} is solved before the fields of its own step, and {need.via} reads "
+                f"{need.field}, which {solver} solves in the same step (ADR 0049); solve "
+                f"{solver} in an earlier step of the study",
+                need.path,
+            )
+        )
+    return found
 
 
 def _floating_needs_a_reference(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:

@@ -146,6 +146,11 @@ potential (`electric_potential` or `ground`) elsewhere, is solved in stationary
 steps only, and is refused with a permittivity or a space charge that reads the
 potential (ADR 0049, open question 2).
 
+The superposition is solved before the fields of its own step. A permittivity or a space
+charge that reads the field of another physics (a temperature) needs that physics in an
+earlier step of the study; in the same step, segregated or monolithic, the run stops with a
+message. The same holds for the permittivity of a [capacitance matrix](#capacitance-matrix).
+
 ## Outputs
 
 - **`charge`** on every named boundary (C; C/m on plane 2D models; C/m² in 1D):
