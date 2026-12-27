@@ -1220,6 +1220,14 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
+`direct` asks for the memory that MUMPS estimates before it factorises, plus 20 %. Where the terms
+of the equations differ by many orders of magnitude, as in a wide domain with a fluid of low
+viscosity, the factors outgrow it. The factorisation is then repeated with twice the memory, at
+most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. This is
+so in stationary steps, in every solve of Newton's method and in a flow; the linear time steps of
+another physics, eigenvalue steps, the blocks of `fieldsplit` and the electrostatic superposition
+stop with an error instead.
+
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
 the residual hardly falling, as with fast reactions close to equilibrium. It has no protection against a step that makes things worse, so
