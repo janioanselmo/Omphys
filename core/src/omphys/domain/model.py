@@ -1221,6 +1221,25 @@ class SimulationModel:
             "in a monolithic group", "use coupling_strategy: segregated (ADR 0018, ADR 0020)"
         )
 
+    def mixed_group_refusal(
+        self,
+        label: Identifier | str,
+        groups: Iterable[Sequence[Identifier | str]],
+        strategy: CouplingStrategy,
+    ) -> str | None:
+        """Say why a physics solved in a mixed space is not solved in its group (ADR 0037).
+
+        ``None`` with the segregated strategy, for a physics alone in its group and for one
+        that is not :attr:`~omphys.domain.physics.PhysicsSetup.mixed`. The validation and the
+        solver both use it.
+        """
+        together = any(len(g) > 1 and str(label) in map(str, g) for g in groups)
+        if strategy is not CouplingStrategy.MONOLITHIC or not together:
+            return None
+        return self.physics_setup(label).mixed_refusal(
+            "in a monolithic group", "use coupling_strategy: segregated (ADR 0018)"
+        )
+
     def broken_coupling_refusals(
         self,
         label: Identifier | str,
@@ -1563,7 +1582,7 @@ class SimulationModel:
         ]
 
     def _coupled_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
-        """Refuse mixed formulations, and some physics of several fields, on the coupled path.
+        """Refuse some mixed formulations and physics of several fields on the coupled path.
 
         See :meth:`solved_coupled`.
         """
@@ -1572,11 +1591,10 @@ class SimulationModel:
             labels = [label for group in cluster for label in group]
             if not self.solved_coupled(labels):
                 continue
-            where = "coupled to other physics"
             for setup in map(self.physics_setup, labels):
                 found = self.coupled_fields_refusal(
                     setup.label, step, cluster, plan.strategy
-                ) or setup.mixed_refusal(where)
+                ) or self.mixed_group_refusal(setup.label, cluster, plan.strategy)
                 if found:
                     refusals.append(found)
             refusals.extend(self.shared_step_refusals(step, labels))

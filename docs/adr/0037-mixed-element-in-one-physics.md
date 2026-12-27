@@ -113,6 +113,21 @@ physics. PR #166 (field-split preconditioner) is changing the block machinery.
 
 **2026-12-23.** Eigenvalue steps now take the mixed form (ADR 0051, PR 6).
 
+**2026-12-27.** Thermal expansion of the linear mixed solid, which decision 3 refused.
+
+- *Form.* An eigenstrain ε* replaces ε by ε − ε*: `2μ dev ε*` in the momentum equation and
+  its trace in the constraint, `tr ε + p/K = tr ε*`, finite at ν = 0.5 (div u = 3αΔT); `p` stays
+  minus the mean stress. A thermal strain has no deviator, so it loads the constraint only. The
+  module publishes the same `add(eps, v)` as the displacement form, with the mixed test function.
+- *Coupled path.* `mixed_member.py`: the state is the whole mixed function; the other physics,
+  the outputs and the reactions see the field only. Forces and volumes are not compared with each
+  other: each kind of row converges relative to its own terms.
+- *Enclosed body at ν = 0.5.* The mean expansion must match the volume given, else an error; a
+  mean thermal strain below 1e-9 is error of the temperature.
+- *Still refused:* a monolithic group with other physics that read each other (the block would
+  need the same scales by row), `incompressible_neo_hookean` in a coupled group (`F = F_e F_θ`
+  gives `J = J_θ (1 − p/K)`; a nonlinear member needs its own globalisation), and inertia.
+
 ## References
 
 - C. Taylor, P. Hood, "A numerical solution of the Navier-Stokes equations using

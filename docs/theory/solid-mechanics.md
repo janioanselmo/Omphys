@@ -580,7 +580,7 @@ $\mathbf{F}_{e2} = \mathbf{F}_2 / (1 + \alpha \Delta T)$ and the written
 von Mises stress and the reactions include the thermal stretch; Newton's Jacobian
 is again UFL's derivative (in a monolithic coupling, also with respect to the
 temperature). One `thermal_expansion` coupling per hyperelastic solid; the mixed
-form (`formulation: mixed`) does not take it yet.
+form takes it with `linear_elastic` only (next section).
 
 ## Nearly incompressible and incompressible solids (mixed form)
 
@@ -637,6 +637,19 @@ $\nu = 0.5$), for all test functions $(\mathbf{v}, q)$:
   the linear form above. Newton's method uses the exact Jacobian of both
   equations; loads and load increments as for the other hyperelastic models.
 
+**Thermal expansion** (coupling [`thermal_expansion`](multiphysics.md), `linear_elastic`). The
+elastic strain is $\boldsymbol{\varepsilon} - \alpha \Delta T \, \mathbf{I}$, whose deviator is
+that of $\boldsymbol{\varepsilon}$, so the temperature enters the second equation alone:
+
+$$
+-\int_\Omega q \left(\operatorname{tr} \boldsymbol{\varepsilon}(\mathbf{u}) +
+\frac{p}{K} - 3 \alpha \Delta T\right) dx = 0 ,
+$$
+
+and at $\nu = 0.5$ the volume follows the temperature, $\nabla \cdot \mathbf{u} = 3 \alpha
+\Delta T$, whatever the stress. The temperature may come from an earlier step, the same step or a
+segregated group in which it depends on the displacement.
+
 The pressure is **positive in compression** (minus the mean normal stress) and is
 written as the derived field `pressure` (the P1 unknown itself), next to
 `von_mises_stress` (and, for the neo-Hookean, `cauchy_stress_<ij>`); the reactions
@@ -666,6 +679,9 @@ depend on it.
   with the change of volume, in a transient step with the instant too. What the
   interpolation of the values leaves, below 0.1 % of the volume moved, is spread
   uniformly over the body.
+- With thermal expansion the volume given must be that of the heated material,
+  $\int_\Gamma \mathbf{u} \cdot \mathbf{n} \, ds = \int_\Omega 3 \alpha \Delta T \, dx$: a body
+  held all around cannot be heated, and the run says by how much the volumes differ.
 
 - **Choosing.** Use `mixed` from $\nu \approx 0.45$ up, and always at
   $\nu = 0.5$; the pressure adds about 12 % to the unknowns of P2 displacement in
@@ -693,8 +709,8 @@ depend on it.
   step with a load growing with `t`).
 - **Not available yet** (refused with a message): `formulation: mixed` with
   `saint_venant_kirchhoff` or `neo_hookean`, with degree 1 (P1-P1 is not stable),
-  with inertia (`dynamics: dynamic`), with couplings
-  (`thermal_expansion`), periodic constraints and contact interfaces; plane stress (no locking there:
+  with inertia (`dynamics: dynamic`), in a monolithic group with physics that read each
+  other, with `incompressible_neo_hookean` in a coupled group (`thermal_expansion`), periodic constraints and contact interfaces; plane stress (no locking there:
   $\sigma_{zz} = 0$ frees the thickness).
 
 ## Verification

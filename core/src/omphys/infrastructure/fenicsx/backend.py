@@ -486,7 +486,11 @@ class FenicsxSolverBackend:
                                 raise SimulationError(refusal)
                         for refusal in model.shared_step_refusals(step, labels):
                             raise SimulationError(refusal)
-                        _refuse_mixed(model, labels, "coupled to other physics")
+                        for label in labels:
+                            if refusal := model.mixed_group_refusal(label, cluster, plan.strategy):
+                                raise SimulationError(refusal)
+                            if not model.physics_setup(label).mixed:  # only its formulation says
+                                _refuse_mixed(model, [label], "coupled to other physics")
                         with single_threaded():
                             result = solve_cluster(
                                 model,
@@ -2177,7 +2181,10 @@ def known_fields(
             if solver in exclude:
                 continue
         else:
-            name = str(model.physics_setup(label).interface.variables[0].name)
+            solving = model.physics_setup(label)
+            name = str(solving.interface.variables[0].name)
+            if solving.mixed:  # the field alone, the first of its space (ADR 0037)
+                function = function.sub(0).collapse()
         if name in found:
             repeated.add(name)
         found[name] = function
