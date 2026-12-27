@@ -82,6 +82,11 @@ def read_manifest(path: Path) -> dict[str, Any]:
     return data
 
 
+def is_transient(manifest: Mapping[str, Any]) -> bool:
+    """Whether the frames of a run are instants of a transient analysis, not modes."""
+    return bool((manifest.get("engine") or {}).get("time_steps")) and not manifest.get("modes")
+
+
 def collections(working_dir: Path, results_dir: Path, manifest: Mapping[str, Any]) -> list[Path]:
     """Return the ``.pvd`` collections of a run, in the manifest's order.
 

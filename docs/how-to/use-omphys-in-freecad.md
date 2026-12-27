@@ -171,11 +171,10 @@ version than the engine reports.
 - Large loads: a Stationary analysis applies the whole load in one step, which may not
   converge (a rubber bar stretched by 5 % does, by 10 % does not, on a 10 mm mesh).
   Apply it little by little: `AnalysisType` Transient, `EndTime` 1 s, `TimeStep`
-  0.1 s, and on the displacement, force or pressure `EnableAmplitude` with the `AmplitudeValues`
-  `0, 0` and `1, 1` (time in s, factor). The same bar then reaches 30 %
+  0.1 s, and on the displacement, force or pressure `EnableAmplitude` with the
+  `AmplitudeValues` `0, 0` and `1, 1` (time in s, factor). The same bar then reaches 30 %
   (`freecad_smoke.py incompressible`, against the closed form). The time only orders
-  the loads: the solid is solved without inertia. FreeCAD opens the result at the
-  first instant; choose the last `Frame` of the pipeline.
+  the loads: the solid is solved without inertia.
 - `StressField` `discontinuous` writes the stresses cell by cell, which keeps the
   jump between two materials; `continuous` (the default) smooths it.
 - The three are written to `model.yaml` only when they are not the default, so older
@@ -372,7 +371,8 @@ there with its line. Without PyYAML in FreeCAD, write it as JSON.
    without it, and the log says so.
 2. **Results** adds to the analysis a result pipeline per field
    (`SolverOmphys_main_heat`, `SolverOmphys_main_solid`... one frame per
-   output instant of a transient, or per mode) and a text document
+   output instant of a transient, or per mode; a transient opens at its last
+   instant, and `Frame` chooses another) and a text document
    `SolverOmphys_Output` with the run summary: field ranges, heat flows,
    reactions and currents through each boundary (with their signs), natural
    frequencies, probes, warnings. Clip, cut, plot along a line and the

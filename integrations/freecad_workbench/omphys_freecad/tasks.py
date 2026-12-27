@@ -409,12 +409,13 @@ class Results(_ResultsBase):  # type: ignore[misc,valid-type]
         )
         self.pushStatus(summary)
         analysis, solver = self.analysis, self.solver
+        last = results.is_transient(manifest)
         try:
             # This runs in the machine's worker thread; the objects are made in the GUI
             # thread, which FEM's *Run solver* blocks in ``machine.join()`` until the
             # machine ends: wait for it there and FreeCAD freezes (10/12/2026).
             posted = gui_thread.call_in_gui_thread(
-                lambda: load_into_document(analysis, solver, loaded, summary)
+                lambda: load_into_document(analysis, solver, loaded, summary, last)
             )
         except ImportError:
             self.pushStatus("FreeCAD is not running: results left in the results folder.\n")
@@ -431,11 +432,22 @@ def _member(analysis: Any, name: str, type_id: str) -> Any:
     return None
 
 
-def load_into_document(analysis: Any, solver: Any, collections: list[Path], text: str) -> None:
+def _show_last_frame(pipeline: Any) -> None:
+    """Choose the last instant of a pipeline just read."""
+    frames = pipeline.getEnumerationsOfProperty("Frame") or []
+    if len(frames) > 1:
+        pipeline.Frame = len(frames) - 1  # by index: short times may have the same text
+        pipeline.recompute()  # the data of the new instant, before its field is chosen
+
+
+def load_into_document(
+    analysis: Any, solver: Any, collections: list[Path], text: str, last_frame: bool = False
+) -> None:
     """Load each collection into a pipeline and the run summary into a text document.
 
     A run again reuses the objects it made before (named after the solver and
-    the field file), unless FEM's *Keep results on rerun* preference is set.
+    the field file), unless FEM's *Keep results on rerun* preference is set. With
+    ``last_frame`` (a transient run) each pipeline shows its last instant.
 
     Raises
     ------
@@ -456,6 +468,8 @@ def load_into_document(analysis: Any, solver: Any, collections: list[Path], text
             pipeline = document.addObject("Fem::FemPostPipeline", name)
             analysis.addObject(pipeline)
         pipeline.read(str(pvd))
+        if last_frame:
+            _show_last_frame(pipeline)
         field = results.field_name(pvd)
         if created and FreeCAD.GuiUp and field:
             pipeline.ViewObject.DisplayMode = "Surface"
