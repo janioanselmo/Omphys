@@ -183,10 +183,13 @@ $$
 is reported as `contact_power` (W in 3D and axisymmetric models, W/m in plane 2D,
 W/m² in 1D).
 
-**Not yet.** A contact in a transient step (the quasi-static solve at each instant
-does not take the block system yet), unless the physics is coupled to others, and in
-a monolithic group. Both are refused with a message. With `joule_heating`, $P_c$ is a
-heat source of the heat physics on the same interface
+**In time.** In a transient step the coupled system is solved at each instant with the
+data of that instant ([quasi-static](#time-quasi-static)), so in a series
+$J(t) = U(t) / (L_1/\sigma_1 + R_c(t) + L_2/\sigma_2)$. The matrix is factorised once, unless
+$R_c$ varies in time or $\sigma$ depends on the potential (Newton's method).
+
+**Not yet.** A contact in a monolithic group, which is refused with a message. With
+`joule_heating`, $P_c$ is a heat source of the heat physics on the same interface
 ([Joule heating](multiphysics.md#joule-heating)).
 
 ## Time: quasi-static
@@ -315,7 +318,10 @@ with `mpirun -n 2`.
     | P2 | 2.79e-3, 3.54e-4, 4.10e-5 | 2.98, 3.11 | order 3.9–4.5 | order 4.0–4.3 |
     | P3 | 4.87e-5, 3.15e-6, 1.85e-7 | 3.95, 4.09 | order 4.9 | order 5.6 |
 
-    (the current converges to $-20/\pi$ A/m, the power to 25 W/m).
+    (the current converges to $-20/\pi$ A/m, the power to 25 W/m);
+  - transient steps, a terminal ramped from 0.2 to 1 V in the 1D and 2D series: the currents
+    on every cut and $P_c$ at every output instant, the first included, to $10^{-13}$
+    relative, with $R_c$ constant or growing in time; with $\sigma(V)$, to $10^{-12}$.
 - **Quasi-static** (`test_electric_quasi_static.py`): a terminal ramped in time,
   followed exactly at every written instant, the first included, with backward
   Euler and Crank-Nicolson alike.

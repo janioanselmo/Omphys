@@ -300,7 +300,7 @@ class FenicsxSolverBackend:
     ``contact`` (see :class:`~omphys.infrastructure.fenicsx.context.Contact`).
     Stationary and transient steps, linear or nonlinear (Newton's method and
     the θ scheme on the block system, adaptive steps included); a quasi-static
-    physics (an electrical contact resistance) in stationary steps only. Its
+    physics (an electrical contact resistance) at each instant of the span. Its
     output is written per group
     (:class:`~omphys.infrastructure.fenicsx.output.BrokenFieldOutput`), at the
     same instants as a continuous field; its probes, table checks and field
@@ -1578,15 +1578,16 @@ class FenicsxSolverBackend:
         Takes and returns the same as :meth:`_solve_one`. Stationary and
         transient steps, linear or with nonlinear terms (Newton's method on the
         block system, with the same settings and continuation as a continuous
-        field) and nonlinear storage; a contact term that depends on time goes
+        field) and nonlinear storage; a quasi-static physics is solved at each
+        instant of a transient step. A contact term that depends on time goes
         into the residual of Newton's method in a transient step (the matrix of
         the linear scheme is assembled once).
 
         Raises
         ------
         SimulationError
-            For a formulation without ``contact``, a quasi-static physics, a
-            contact interface that separates nothing, or a failed solve.
+            For a formulation without ``contact``, a contact interface that separates
+            nothing, or a failed solve.
         """
         import numpy as np
         import ufl
@@ -1608,13 +1609,6 @@ class FenicsxSolverBackend:
             )
             raise SimulationError(msg)
         transient = isinstance(step, Transient)
-        if setup.quasi_static and transient:
-            msg = (
-                f"physics {label}: a quasi-static physics with a condition that breaks the "
-                "field on an interface is solved in stationary steps only, not in a "
-                "transient step yet (ADR 0020)"
-            )
-            raise SimulationError(msg)
         context = FenicsxContext(model, mesh, setup, step)
         context.time.value = step.span.start.si_value if isinstance(step, Transient) else now
         try:
@@ -1793,16 +1787,23 @@ class FenicsxSolverBackend:
                 else:
                     assert isinstance(step, Transient)
                     solutions = [fem.Function(part.space, name=field_name) for part in forms]
-                    _start_broken(solutions, broken, previous, None)
-                    storage_of = getattr(formulation, "storage", None)
+                    quasi_static = setup.quasi_static  # no time derivative
+                    guess = 0.0 if nonlinear is None else nonlinear.guess
+                    _start_broken(solutions, broken, previous, guess if quasi_static else None)
+                    storage_of = None if quasi_static else getattr(formulation, "storage", None)
                     stores = [
                         None if storage_of is None else storage_of(group, setup, u)
                         for group, u in zip(groups, unknowns, strict=True)
                     ]
-                    masses = [
-                        formulation.mass(group, setup, part.space) if store is None else None
-                        for group, part, store in zip(groups, forms, stores, strict=True)
-                    ]
+                    # without one, integrate solves the blocks at each instant of the span
+                    masses = (
+                        None
+                        if quasi_static
+                        else [
+                            formulation.mass(group, setup, part.space) if store is None else None
+                            for group, part, store in zip(groups, forms, stores, strict=True)
+                        ]
+                    )
                     storage = None if all(s is None for s in stores) else stores
                     keep = storage is not None and nonlinear_storage is not None
                     if keep and nonlinear_storage is not None and label not in nonlinear_storage:

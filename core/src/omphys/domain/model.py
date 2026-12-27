@@ -1745,6 +1745,18 @@ class SimulationModel:
                 msg = f"{where}: unknown physics {event.physics}; physics: {_listing(labels)}"
                 problems.append((msg, (*path, "physics")))
                 continue
+            marched = any(
+                isinstance(step, Transient) and (not step.physics or setup.label in step.physics)
+                for study in self.studies
+                for step in study.steps
+            )
+            if marched and any(kind.breaks_field for kind in _condition_kinds(setup)):
+                msg = (
+                    f"{where}: events are not available yet for a physics with a condition that "
+                    f"breaks its field on an interface, such as {setup.label} (ADR 0020, "
+                    "ADR 0043)"
+                )
+                problems.append((msg, (*path, "physics")))
             target = globals_.get(event.target)
             if target is None:
                 msg = (
