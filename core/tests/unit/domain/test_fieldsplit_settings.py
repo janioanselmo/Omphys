@@ -64,6 +64,17 @@ def test_schur_needs_groups_of_two() -> None:
     assert _check_fieldsplit("step", path, plan, FieldSplitSettings()) == []
 
 
+def test_the_advice_is_not_a_solver_that_several_fields_refuse() -> None:
+    split = FieldSplitSettings()
+    plan = _plan(("a", "b"), strategy=CouplingStrategy.SEGREGATED)
+    [(message, _)] = _check_fieldsplit("step", (), plan, split)
+    assert message.endswith("or use linear_solver: iterative")
+    [(message, _)] = _check_fieldsplit("step", (), plan, split, several_fields=True)
+    assert message.endswith("or use linear_solver: direct")
+    alone = _plan(("a",), strategy=CouplingStrategy.SEGREGATED)
+    assert _check_fieldsplit("step", (), alone, split, several_fields=True) == []
+
+
 def test_only_coupled_physics_get_blocks() -> None:
     plan = _plan(("a", "b"), ("c",), strategy=CouplingStrategy.MONOLITHIC)
     split = FieldSplitSettings(blocks=((i("c"), BlockSolver.LU),))

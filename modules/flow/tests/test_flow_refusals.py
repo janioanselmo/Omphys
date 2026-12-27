@@ -18,6 +18,7 @@ from omphys.domain.study import SEVERAL_FIELDS_SCHEMES
 from omphys.infrastructure.fenicsx.fields import _check, refuse_several_fields
 from omphys.infrastructure.fenicsx.fields_transient import SCHEMES
 from omphys.interfaces.api import validate
+from omphys_flow.domain.laminar_flow import pressure_point_refusal
 
 MODEL = """\
 schema_version: 1
@@ -271,6 +272,39 @@ def test_what_a_flow_takes_is_not_refused(steps: tuple[str, ...], tmp_path: Path
     assert report.ok, report.problems
     flow = report.model.physics_setup("flow")
     assert _check(report.model, flow, report.model.studies[0].steps[0])
+
+
+def test_a_fieldsplit_flow_is_told_one_thing(tmp_path: Path) -> None:
+    """Direct, as the flow needs; not iterative, which the flow does not take either."""
+    step = "{type: stationary, solver: {linear_solver: fieldsplit}}"
+    [problem] = _validate(tmp_path, step).problems
+    assert "linear_solver fieldsplit is not available for a physics with several" in str(problem)
+    assert "use direct" in problem.message
+    assert problem.location == ("studies", "main", "steps", 0, "solver", "linear_solver")
+
+
+POINT = "      - {type: pressure_point, boundaries: walls, point_x: 1 cm, point_y: 5 mm}\n"
+
+
+def test_a_pressure_point_next_to_an_outlet(tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    head, tail = MODEL.split("  heat:\n    type")
+    steps = f"studies: {{main: {{steps: [{TRANSIENT}]}}}}\n"
+    outlet = "{type: outlet, boundaries: outlet}"
+    stresses = (
+        (outlet, "outlet on outlet"),
+        ("{type: pressure, boundaries: outlet, pressure: 1 Pa}", "pressure on outlet"),
+    )
+    for condition, where in stresses:
+        text = head.replace(outlet, condition) + POINT + "  heat:\n    type" + tail + steps
+        path.write_text(text, encoding="utf-8")
+        [problem] = validate(path).problems
+        assert problem.message == f"physics flow: {pressure_point_refusal(where)}"
+        assert problem.location == ("physics", "flow", "boundary_conditions", 3)
+    closed = head.replace(outlet, "{type: wall, boundaries: outlet}")
+    path.write_text(closed + POINT + "  heat:\n    type" + tail + steps, encoding="utf-8")
+    report = validate(path)
+    assert report.ok, report.problems
 
 
 def test_the_solver_has_the_schemes_the_validation_accepts() -> None:

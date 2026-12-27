@@ -63,6 +63,7 @@ TOY = PhysicsInterface(
     name=i("toy_heat"),
     degrees=(1, 2),
     adaptive_mesh=True,
+    buckling=True,
     variables=(FieldVariable(i("temperature"), "K"),),
     boundary_condition_types=(
         BoundaryConditionType(
