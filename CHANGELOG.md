@@ -123,6 +123,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A fluid in separate parts, with a solid between them, gets one pressure level for each part whose boundaries all prescribe the velocity: zero mean over the part, or the value of `pressure_point`. Before, the levels came from the round-off of the solver. Velocities that balance over all the parts but not in each one are now refused (#543).
+- With more than one process, the null space of a pressure known up to a constant was given to the solver as a zero vector (#543).
 - `mesh.adaptive` raised an `AttributeError` at the first refinement of a model that names no boundary and no interface (#538).
 - A periodic source that reached beyond its target was accepted, and the rest of it was insulated without a word; it is now refused, except for a physics on part of the regions (#532).
 - Corners that several periodic maps bring back to themselves (a hexagon with alternate sources) were left untied without a word (#532).
