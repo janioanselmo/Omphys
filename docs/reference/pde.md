@@ -241,7 +241,7 @@ metre of depth on plane 2D models, [f]·m in 1D).
 ## Studies
 
 - Stationary steps ignore `mass` and `damping`.
-- Transient steps use `damping` (θ scheme, adaptive steps); `damping` may vary
+- Transient steps without `mass` use `damping` (θ scheme, adaptive steps); `damping` may vary
   in space only. Without `mass` and `damping` the physics is quasi-static: a
   transient step solves the stationary equation at each instant, and no
   initial value is needed.
@@ -259,9 +259,33 @@ metre of depth on plane 2D models, [f]·m in 1D).
   in them, unless they cancel. Terms that read the field need a stationary step before and
   `prestress: previous` (small oscillations about that solution); the flux of the general
   form always reads it.
-- `mass` is refused by transient steps for now (ADR 0026): `omphys validate`
-  reports it at the `mass` key, naming the study and step; stationary steps get a
-  note that it is ignored.
+- Transient steps with `mass` solve `e_a u_tt + d_a u_t − ∇·(…) + … = f` by generalized-α, as
+  the solids (ADR 0028; "Time schemes" in the model file reference): `spectral_radius` 1 keeps
+  the energy, below it damps what the steps do not resolve; fixed or adaptive steps. The rate
+  of the field has an initial value, `initial: {u: ..., u_rate: ...}`, zero by default.
+  `damping` and the Rayleigh damping of the physics add up. The consistent `flow` balances the
+  inertia and the damping too. Stationary steps ignore `mass`, with a note.
+- Refused with `mass` in a transient step, in `omphys validate`: a region without `mass`;
+  `storage`; `dynamics: quasi_static` (remove `mass` instead); in a coupled group, a
+  coefficient that reads the own field, the flux of the general form and weak
+  contributions that read it; co-simulation; state variables and events (ADR 0028).
+
+```yaml
+physics:
+  wave:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/m^2
+      coefficients: {mass: 1 s^2/m^2, damping: 0.1 s/m^2, diffusion: 1}   # speed 1 m/s
+    initial: {u: {expression: "sin(pi*x/1[m])"}, u_rate: 0 1/s}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 2 s, step: 0.01 s}, spectral_radius: 1}
+```
 - With `convection` or `conservative_convection` and a `diffusion` that do not
   depend on a field (the own or another physics'), `omphys run` measures the
   largest cell Péclet number |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
@@ -292,10 +316,11 @@ unit and `term`, `N` or `L`) and `weak_conditions`:
 | --- | --- |
 | `a` | multiplies the field; assembled once |
 | `L` | right-hand side |
-| `m` | the mass form: `mass` when given and not zero (eigenfrequency steps), else `damping` |
+| `m` | the mass form: `mass` when given and not zero (transient and eigenfrequency steps), else `damping` |
+| `c` | the damping form: `damping` next to `mass`, in transient steps |
 | `N` | Newton's residual: the coefficient reads the field (or, multiplying it, time) |
 | `storage` | the general form's `storage`, and `damping` with it: differenced in time (ADR 0024) |
-| `none` | not solved: a zero `mass`, or `damping` and `storage` next to `mass` |
+| `none` | not solved: a zero `mass`, or `storage` next to `mass` |
 
 ```json
 "convection": {"symbol": "beta", "value": ["1 m/s"], "unit": "m/s", "term": "a"}

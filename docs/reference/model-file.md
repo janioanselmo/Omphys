@@ -1024,10 +1024,13 @@ velocity start at zero (rest) unless a previous step solves the field or an
 local error of each step is the Zienkiewicz–Xie estimate `Δt² |β − 1/6| max|a_{n+1} −
 a_n|` relative to the largest displacement (`absolute_tolerance` in metres for a
 displacement); one solve per attempt (the estimate is of the order of the true local
-error, 0.5–1 times it). Linear physics only. In a coupled group (thermal stress through
+error, 0.5–1 times it). With `adaptive` keep `spectral_radius` below 1 where a prescribed
+value moves in time: 1 does not damp the ringing of the acceleration that starts there, and
+the steps shrink without end (3 s of a `pde`: 72 672 steps with 1, 97 with 0.8). In a
+coupled group (thermal stress through
 `thermal_expansion`, ADR 0018) the dynamic member is solved with the others at each
 instant, its residual and coupling terms weighted `1 − α_f` at the new level and `α_f` at
-the old one; the adaptive step is not available there.
+the old one, with fixed or adaptive steps.
 
 Initial values of a second-order field are given whole or by component, as constants or
 expressions in space; the field's rate (`velocity` for a displacement) is an initial-only
@@ -1073,7 +1076,11 @@ coefficients and, at each output instant, the kinetic and strain energies, the w
 loads since the start of the step and the energy the Rayleigh damping took out (`kinetic_J`,
 `strain_J`, `work_J`, `dissipated_J`; J, J/m in plane 2D). They close the balance
 `kinetic + strain + dissipated = kinetic₀ + strain₀ + work`, to round-off with ρ∞ = 1;
-below 1 the difference is the scheme's numerical dissipation. The work counts the loads
+below 1 the difference is the scheme's numerical dissipation. A `pde` with `mass` lists them as
+`kinetic`, `strain` (`½ a(u, u)`, of its spatial terms), `work` and `dissipated` (its `damping`
+too), in the `energy_unit` of the entry: its `source_unit` times its `unit` times a volume;
+with a coefficient that reads the field, the general or the weak form, `strain` counts from the
+start of the step. The work counts the loads
 (tractions, pressures, body forces), not the reactions of a moving prescribed
 displacement. In a coupled group only the kinetic and `½ uᵀKu` energies are listed (with a
 thermal strain the latter is not the stored elastic energy). A later dynamic step of the
@@ -1287,6 +1294,8 @@ the reference load until the factor is close to 1 when the strains are not small
 `neo_hookean` gives spurious negative factors. `omphys validate` warns of it from `ν = 0.33`,
 where they came first in the measurements of ADR 0051; a finer mesh brings them out at a lower
 `ν` (0.30 with 100 cells across), so compare a negative first factor with the mixed form.
+`saint_venant_kirchhoff` does the same from `ν = 0.40`; it has no mixed form, so compare two
+meshes: a false factor comes nearer to zero on the finer one, the physical one stays.
 
 ### Prestressed modes
 
@@ -3333,7 +3342,11 @@ more than one step solves it.
   `conservative_convection` does not equal: the operator would not be symmetric. Where a
   coefficient reads the field, or both are different expressions, only the run knows.
 - A warning for a `buckling` step of `neo_hookean` in the displacement form with
-  `poissons_ratio` of 0.33 or more ([buckling steps](#buckling-steps)).
+  `poissons_ratio` of 0.33 or more, or of `saint_venant_kirchhoff` with 0.40 or more
+  ([buckling steps](#buckling-steps)).
+- A transient step of a `pde` with `mass` needs it on every region of the physics, and takes no
+  `storage`; in a coupled group its equation is linear (no coefficient that reads its own
+  field); it takes neither `dynamics: quasi_static` nor co-simulation.
 - Physics of an eigenvalue step that read a field of another physics are on the same regions
   as it.
 - State variables (also the immobile concentration of an `immobile_exchange`) read by another
