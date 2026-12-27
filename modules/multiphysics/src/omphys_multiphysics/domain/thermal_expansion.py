@@ -23,9 +23,14 @@ expands with its own temperature.
 
 from __future__ import annotations
 
-from omphys.domain.coupling import CouplingInterface, CouplingRole, RoleField
-from omphys.domain.physics import FieldRank, FieldVariable, ParameterSpec
+from collections.abc import Iterator
+
+from omphys.domain.coupling import CouplingInterface, CouplingRole, CouplingSetup, RoleField
+from omphys.domain.materials import ConstantModel, Material, TabulatedModel
+from omphys.domain.model import SimulationModel
+from omphys.domain.physics import FieldRank, FieldVariable, Finding, ParameterSpec
 from omphys.domain.shared import Identifier
+from omphys.domain.study import Step
 
 HEAT = Identifier("heat")
 """Role of the physics that solves the temperature."""
@@ -35,6 +40,33 @@ TEMPERATURE = Identifier("temperature")
 DISPLACEMENT = Identifier("displacement")
 EXPANSION = Identifier("thermal_expansion_coefficient")
 REFERENCE_TEMPERATURE = Identifier("reference_temperature")
+
+
+def expansion_refusal(material: Material) -> str | None:
+    """Say why the coupling does not take the material's alpha, or ``None`` if it does."""
+    model = material.get_property(EXPANSION).model
+    if isinstance(model, ConstantModel):
+        return None
+    if isinstance(model, TabulatedModel):
+        if str(model.variable) == str(TEMPERATURE):
+            return None
+        what = f"tabulated in {model.variable}"
+    else:
+        what = "an expression"
+    return (
+        f"material {material.id}: {EXPANSION} is {what}; "
+        "the coupling accepts a constant or a table in temperature"
+    )
+
+
+def expansion_needs(model: SimulationModel, setup: CouplingSetup, step: Step) -> Iterator[Finding]:
+    """Refuse an alpha that is neither a constant nor a table in the temperature."""
+    del step
+    for region in model.coupling_regions(setup):
+        material = model.material_of(region)
+        if material is not None and (refusal := expansion_refusal(material)):
+            yield Finding(refusal, model.property_path(region, EXPANSION))
+
 
 THERMAL_EXPANSION = CouplingInterface(
     name=Identifier("thermal_expansion"),
@@ -59,6 +91,7 @@ THERMAL_EXPANSION = CouplingInterface(
     ),
     writes=(SOLID,),
     supports_contact=True,
+    model_rules=(expansion_needs,),
     reads=(RoleField(HEAT, TEMPERATURE),),
     parameters=(
         ParameterSpec(

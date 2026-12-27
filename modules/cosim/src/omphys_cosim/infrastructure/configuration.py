@@ -11,15 +11,23 @@ from __future__ import annotations
 import hashlib
 import re
 import xml.etree.ElementTree as ET
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.cosimulation import IMPLICIT_EVENTS
+from omphys.domain.model import SimulationModel
+from omphys.domain.physics import Finding, Severity
+from omphys.domain.study import Transient
 from omphys_cosim.domain import PreciceSettings
 
 _PREFIX = re.compile(r"(</?[\w-]+):")
 """preCICE's tags (``<data:scalar ...>``) use a prefix that no namespace declares."""
+
+
+SAME = 1e-9
+"""Relative difference under which two lengths of time are the same."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +50,8 @@ class PreciceConfiguration:
         with an explicit scheme: they are zero there.
     problems : tuple of str
         Names of the model that the configuration does not have.
+    implicit : bool
+        Whether a scheme with the participant may repeat a time window.
     """
 
     path: Path
@@ -50,6 +60,7 @@ class PreciceConfiguration:
     max_iterations: int | None = None
     unset: tuple[str, ...] = ()
     problems: tuple[str, ...] = ()
+    implicit: bool = False
 
 
 def _listing(names: Iterable[str]) -> str:
@@ -81,8 +92,12 @@ def read_configuration(path: Path, settings: PreciceSettings) -> PreciceConfigur
         problem = f"no participant {me!r}; participants: {_listing(participants)}"
         return PreciceConfiguration(path, digest, problems=(problem,))
     schemes = [s for s in root.iter() if s.tag.startswith("coupling-scheme.") and _takes(s, me)]
-    ends = [float(t.get("value", "nan")) for s in schemes for t in s.iter("max-time")]
-    limits = [int(t.get("value", "0")) for s in schemes for t in s.iter("max-iterations")]
+    try:
+        ends = [float(t.get("value", "nan")) for s in schemes for t in s.iter("max-time")]
+        limits = [int(t.get("value", "0")) for s in schemes for t in s.iter("max-iterations")]
+    except ValueError as error:
+        msg = f"the preCICE configuration {path} has a max-time or max-iterations that is not "
+        raise SimulationError(f"{msg}a number: {error}") from error
     return PreciceConfiguration(
         path,
         digest,
@@ -90,7 +105,53 @@ def read_configuration(path: Path, settings: PreciceSettings) -> PreciceConfigur
         min(limits, default=None),
         tuple(_unset(schemes, settings)),
         tuple(_missing(participants[me], settings)),
+        any(s.tag.endswith("implicit") for s in schemes),
     )
+
+
+def located(configuration: str, folder: Path | None) -> Path:
+    """Return the path of a configuration that the model gives relative to its folder."""
+    path = Path(configuration)
+    return (path if path.is_absolute() or folder is None else folder / path).resolve()
+
+
+def refusals(found: PreciceConfiguration, length: float) -> Iterable[str]:
+    """Say what of a configuration does not fit the model, whose step lasts ``length`` s."""
+    if found.problems:
+        msg = f"the preCICE configuration {found.path} does not fit the model: "
+        yield msg + "; ".join(found.problems)
+    elif found.max_time is not None and abs(found.max_time - length) > SAME * length:
+        yield (
+            f"the co-simulated step lasts {length:g} s, but max-time in {found.path} is "
+            f"{found.max_time:g} s; give both the same length"
+        )
+
+
+def configuration_findings(model: SimulationModel, folder: Path) -> Iterator[Finding]:
+    """Check the configuration file of a model without preCICE, before the run does.
+
+    A file that is not there is a warning: a script may write it before the run.
+    """
+    setup = model.co_simulation
+    assert setup is not None
+    assert isinstance(setup.settings, PreciceSettings)
+    where = ("configuration",)
+    path = located(setup.settings.configuration, folder)
+    if not path.is_file():
+        text = f"the preCICE configuration {path} is not there, and the run needs it"
+        yield Finding(text, where, Severity.WARNING)
+        return
+    try:
+        found = read_configuration(path, setup.settings)
+    except SimulationError as error:
+        yield Finding(str(error), where)
+        return
+    step = next(s for s in model.studies if s.name == setup.study).steps[setup.step - 1]
+    assert isinstance(step, Transient)  # the core refuses any other
+    length = step.span.end.si_value - step.span.start.si_value
+    yield from (Finding(message, where) for message in refusals(found, length))
+    if found.implicit and any(model.events_of(p) for p in setup.physics):
+        yield Finding(IMPLICIT_EVENTS, where)
 
 
 def _missing(participant: ET.Element, settings: PreciceSettings) -> Iterable[str]:

@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from omphys.domain.physics import (
     FieldVariable,
@@ -32,6 +32,10 @@ from omphys.domain.physics import (
 )
 from omphys.domain.physics.discretization import SettingsReader
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, did_you_mean
+
+if TYPE_CHECKING:
+    from omphys.domain.model import SimulationModel
+    from omphys.domain.study import Step
 
 
 def _repeated(items: Iterable[object]) -> list[str]:
@@ -241,6 +245,13 @@ The model puts the coupling's label in front of the message and locates the path
 coupling's entry; errors make the model invalid.
 """
 
+CouplingModelRule = Callable[["SimulationModel", "CouplingSetup", "Step"], Iterable[Finding]]
+"""A check of a setup against the whole model, for a study step that solves one of its targets.
+
+What :data:`~omphys.domain.physics.ModelRule` is for a physics: called only when nothing else
+is wrong with the model, with paths that start at the root of the file.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class CouplingInterface:
@@ -268,6 +279,10 @@ class CouplingInterface:
         The file of data the coupling needs, if any.
     rules : tuple of CouplingRule, optional
         Checks of a whole setup.
+    model_rules : tuple of CouplingModelRule, optional
+        Checks of a setup against the materials, conditions and regions of the model, one
+        call per study step that solves a physics the coupling writes into. The terms raise
+        what they return, so ``omphys validate`` and the solver say the same.
     supports_contact : bool or None, optional
         Whether the terms take a bound physics whose field jumps on an interface (a
         contact, ADR 0020), as the attribute of the same name of the coupling's FEniCSx terms
@@ -291,10 +306,11 @@ class CouplingInterface:
     data_file: CouplingDataFile | None = None
     rules: tuple[CouplingRule, ...] = ()
     supports_contact: bool | None = None
+    model_rules: tuple[CouplingModelRule, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
-        for attr in ("roles", "writes", "reads", "parameters", "rules"):
+        for attr in ("roles", "writes", "reads", "parameters", "rules", "model_rules"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if not self.roles:
             msg = f"coupling {self.name} needs at least one role"

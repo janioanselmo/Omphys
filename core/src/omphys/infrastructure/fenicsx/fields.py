@@ -40,10 +40,13 @@ null space and MUMPS is told to expect the null pivot; ``FieldForms.settle`` the
 sets the level of the field. The formulation must return a compatible right-hand
 side (its rows of that field add up to zero at the prescribed values).
 
-Transient steps are those of :mod:`~omphys.infrastructure.fenicsx.fields_transient`.
+Transient steps are those of :mod:`~omphys.infrastructure.fenicsx.fields_transient`, and a
+coupled group takes such a physics in a stationary step
+(:mod:`~omphys.infrastructure.fenicsx.fields_member`).
 
-Not yet: eigenvalue steps, events, coupled groups, periodic constraints, state variables,
-contact interfaces, co-simulation and iterative solvers; each is refused with a message.
+Not yet: eigenvalue steps, events, transient and monolithic coupled groups, periodic
+constraints, state variables, contact interfaces, co-simulation and iterative solvers; each
+is refused with a message.
 dolfinx is imported inside the functions.
 """
 
@@ -241,6 +244,10 @@ class FieldControl:
         self._prefixes: list[str] = []
         self._kept: list[Any] = []
 
+    def rescale(self, scales: Sequence[float]) -> None:
+        """Take other norms of the terms of each row, for the solves to come."""
+        self.floors[:] = [ROUND_OFF * s for s in scales]
+
     def configure(self, problem: Any) -> None:
         """Set the convergence test of a ``NonlinearProblem`` and its matrix's null space.
 
@@ -265,11 +272,11 @@ class _Test:
     """SNES convergence test by field; holds no PETSc object (no reference cycle)."""
 
     def __init__(
-        self, spaces: Sequence[Any], evolving: Sequence[int], floors: Sequence[float]
+        self, spaces: Sequence[Any], evolving: Sequence[int], floors: list[float]
     ) -> None:
         self.spaces = list(spaces)
         self.evolving = list(evolving)
-        self.floors = list(floors)
+        self.floors = floors  # the control's own list: see FieldControl.rescale
         self.start = 0.0
         self.rows: list[float] = []
 
@@ -350,7 +357,7 @@ def singular_options(prefixes: Sequence[str]) -> Iterator[None]:
             database.delValue(key)
 
 
-def _solve_linear_part(
+def solve_linear_part(
     context: FenicsxContext,
     forms: FieldForms,
     u: list[Any],
@@ -397,29 +404,42 @@ def _solve_linear_part(
         raise SimulationError(msg)
 
 
-def term_scales(context: FenicsxContext, forms: FieldForms, u: list[Any]) -> list[float]:
-    """Norm of the terms of each row at ``u``, added: the size its round-off is relative to."""
+def load_norm(context: FenicsxContext, form: Any, space: Any) -> Callable[[], float]:
+    """Compile a linear form on ``space``; return what gives its Euclidean norm now (global)."""
     import math
 
-    import ufl
     from dolfinx import fem, la
     from mpi4py import MPI
 
-    def norm(form: Any, space: Any) -> float:
-        vector = fem.assemble_vector(context.form(form))
+    compiled = context.form(form)
+    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+
+    def norm() -> float:
+        vector = fem.assemble_vector(compiled)
         vector.scatter_reverse(la.InsertMode.add)
-        owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
         local = float((vector.array[:owned] ** 2).sum())
         return math.sqrt(context.mesh.comm.allreduce(local, op=MPI.SUM))
 
-    scales = []
+    return norm
+
+
+def term_norms(
+    context: FenicsxContext, forms: FieldForms, u: list[Any]
+) -> Callable[[], list[float]]:
+    """Compile the terms of each row at ``u``; return what gives :func:`term_scales` now."""
+    import ufl
+
+    rows = []
     for row, load, space in zip(forms.a, forms.L, forms.spaces, strict=True):
-        total = norm(load, space)
-        for block, function in zip(row, u, strict=True):
-            if block is not None:
-                total += norm(ufl.action(block, function), space)
-        scales.append(total)
-    return scales
+        terms = [load]
+        terms += [ufl.action(b, f) for b, f in zip(row, u, strict=True) if b is not None]
+        rows.append([load_norm(context, form, space) for form in terms])
+    return lambda: [sum(norm() for norm in row) for row in rows]
+
+
+def term_scales(context: FenicsxContext, forms: FieldForms, u: list[Any]) -> list[float]:
+    """Norm of the terms of each row at ``u``, added: the size its round-off is relative to."""
+    return term_norms(context, forms, u)()
 
 
 def _solve_newton(
@@ -439,22 +459,41 @@ def _solve_newton(
         If neither Newton's method nor its continuation converges.
     """
     control = FieldControl(forms, term_scales(context, forms, u))
+    newton = stationary_newton(
+        context, forms, residuals, u, solver, newton_options(solver, options), prefix, control
+    )
+    newton.solve()
+    accept_line_search_stop(newton, forms, control)
+    return newton.statistics
+
+
+def stationary_newton(
+    context: FenicsxContext,
+    forms: FieldForms,
+    residuals: list[Any],
+    u: list[Any],
+    solver: SolverSettings,
+    options: Mapping[str, Any],
+    prefix: str,
+    control: FieldControl,
+    pointwise: Callable[[Any], None] | None = None,
+) -> NewtonSolver:
+    """Return the Newton solver of a stationary block system (``options``: of SNES)."""
     newton = NewtonSolver(
         residuals,
         u,
         forms.bcs,
-        newton_options(solver, options),
+        options,
         prefix,
         context.entity_maps,
         [context.dx()] * len(u),
         context.mesh,
         preconditioner=control,
+        pointwise=pointwise,
     )
     newton.advice = forms.advice
     newton.pseudo_steps = max(newton.pseudo_steps, solver.max_iterations)
-    newton.solve()
-    accept_line_search_stop(newton, forms, control)
-    return newton.statistics
+    return newton
 
 
 def accept_line_search_stop(
@@ -520,19 +559,24 @@ def solve_forms(
 
     u = [fem.Function(V, name=n) for V, n in zip(forms.spaces, forms.names, strict=True)]
     statistics = NewtonStatistics()
-    _solve_linear_part(context, forms, u, options, f"{prefix}linear_")
-    residuals = [
-        acted - load for acted, load in zip(block_action(forms.a, u), forms.L, strict=True)
-    ]
+    solve_linear_part(context, forms, u, options, f"{prefix}linear_")
+    residuals = stationary_residuals(forms, u)
     if forms.nonlinear is not None:
-        residuals = [
-            row if extra is None else row + extra
-            for row, extra in zip(residuals, forms.nonlinear(u), strict=True)
-        ]
         statistics = _solve_newton(context, forms, residuals, u, solver, options, prefix)
     if forms.settle is not None:
         forms.settle(u)
     return u, residuals, statistics
+
+
+def stationary_residuals(forms: FieldForms, u: list[Any]) -> list[Any]:
+    """Return the residual of each row at the functions ``u`` (UFL)."""
+    rows = [acted - load for acted, load in zip(block_action(forms.a, u), forms.L, strict=True)]
+    if forms.nonlinear is None:
+        return rows
+    return [
+        row if extra is None else row + extra
+        for row, extra in zip(rows, forms.nonlinear(u), strict=True)
+    ]
 
 
 def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
@@ -547,7 +591,7 @@ def refuse_several_fields(setup: PhysicsSetup, where: str) -> None:
         raise SimulationError(refusal)
 
 
-def _check(model: SimulationModel, setup: PhysicsSetup, step: Step) -> SolverSettings:
+def check_fields(model: SimulationModel, setup: PhysicsSetup, step: Step) -> SolverSettings:
     """Refuse what the block path does not solve yet; return the step's solver settings.
 
     In the words of the validation (``SimulationModel.several_fields_refusals``).
@@ -618,7 +662,7 @@ def solve_fields(
         For a step or a setting not supported yet, or a failed solve.
     """
     label = str(setup.label)
-    solver = _check(model, setup, step)
+    solver = check_fields(model, setup, step)
     context = FenicsxContext(model, mesh, setup, step)
     own = {str(v.name) for v in setup.interface.variables}
     context.fields = {name: f for name, f in fields.items() if name not in own}
@@ -631,15 +675,15 @@ def solve_fields(
         notes.extend(note for note in context.notes if note not in notes)
     stems = [stem, *(f"{stem}_{n}" for n in forms.names[1:])]
 
-    def records(u: list[Any]) -> list[_FieldRecord]:
+    def records(u: list[Any]) -> list[FieldRecord]:
         context.fields.update(zip(forms.names, u, strict=True))  # for the region integrals
         return [
-            _FieldRecord(model, context, setup, function, name, output_dir, own_stem, points)
+            FieldRecord(model, context, setup, function, name, output_dir, own_stem, points)
             for name, function, own_stem in zip(forms.names, u, stems, strict=True)
         ]
 
-    def boundary_values(u: list[Any], residuals: list[Any]) -> _BoundaryValues:
-        return _BoundaryValues(formulation, context, setup, u, residuals[0], forms)
+    def boundary_values(u: list[Any], residuals: list[Any]) -> BoundaryValues:
+        return BoundaryValues(formulation, context, setup, u, residuals[0], forms)
 
     instant = None
     history: BoundarySeries | None = None
@@ -682,7 +726,7 @@ def solve_fields(
 
 
 @contextmanager
-def _all_open(records: Sequence[_FieldRecord]) -> Iterator[None]:
+def _all_open(records: Sequence[FieldRecord]) -> Iterator[None]:
     """Open the files of several fields."""
     with ExitStack() as stack:
         for record in records:
@@ -701,7 +745,7 @@ def _started(
 ) -> FieldStepper:
     """Return the stepper of a transient step, its fields at the previous step's or initial ones.
 
-    :func:`_check` has refused the schemes that are not for several fields.
+    :func:`check_fields` has refused the schemes that are not for several fields.
     """
     from omphys.infrastructure.fenicsx.backend import _set_start
     from omphys.infrastructure.fenicsx.fields_transient import SCHEMES, FieldStepper
@@ -717,7 +761,7 @@ def _started(
 def _march(
     stepper: FieldStepper,
     step: Transient,
-    records: Sequence[_FieldRecord],
+    records: Sequence[FieldRecord],
     history: BoundarySeries | None,
     stepping: StepStatistics | None,
     notes: list[str] | None,
@@ -756,7 +800,7 @@ def _march(
         )
 
 
-class _FieldRecord:
+class FieldRecord:
     """The files, probes, aggregates and table ranges of one field over a step."""
 
     def __init__(
@@ -775,11 +819,11 @@ class _FieldRecord:
         self.name = name
         self.function = function
         self.unit = variable.si_symbol
-        self.monitor = TableRangeMonitor(context, name, variable.si_unit)
+        first = name == str(setup.interface.variables[0].name)
+        self.monitor = TableRangeMonitor(context, name, variable.si_unit, read=first)
         self.sampler = (
             None if points is None else ProbeOutput(output_dir, stem, points, name, self.unit)
         )
-        first = name == str(setup.interface.variables[0].name)
         self.series = RegionSeries(
             model, context, setup, name, self.unit, output_dir, stem, integrals=first
         )
@@ -834,7 +878,7 @@ class _FieldRecord:
         )
 
 
-class _BoundaryValues:
+class BoundaryValues:
     """The formulation's boundary quantities, their forms compiled once.
 
     A :class:`~omphys.infrastructure.fenicsx.context.BoundaryReaction` is that of the first

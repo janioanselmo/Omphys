@@ -11,10 +11,11 @@ Pure Python.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+import math
+from collections.abc import Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING
 
-from omphys.domain.expressions import TABLE_TIME, Dependence, Table
+from omphys.domain.expressions import TABLE_TIME, Dependence, Table, is_zero
 from omphys.domain.materials import (
     ConstantModel,
     ExpressionModel,
@@ -25,8 +26,9 @@ from omphys.domain.materials import (
     TabulatedModel,
     scalar_parts,
 )
-from omphys.domain.physics import Finding, PhysicsSetup
-from omphys.domain.shared import Identifier
+from omphys.domain.physics import Finding, PhysicsSetup, Severity
+from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import EigenStep, Step
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
@@ -173,3 +175,82 @@ def constant_only(
             continue
         if given is not None and not isinstance(given, ConstantModel):
             yield region, material
+
+
+NEGLIGIBLE_TRANSPORT = 1e-4
+"""Peclet number of the largest cell below which :func:`transport_in_modes` only warns.
+
+The solver takes a matrix symmetric to 1e-10; the margin is for cells much finer than the
+largest one and for a transport in a small part of the model."""
+
+
+def transport_in_modes(
+    model: SimulationModel,
+    setup: PhysicsSetup,
+    step: Step,
+    conduction: str,
+    capacity: Sequence[str] = (),
+) -> Iterator[Finding]:
+    """Refuse transport by a velocity in an eigenvalue step, whose matrix must be symmetric.
+
+    The solver measures the asymmetry of the matrix, so a velocity of zero, or a negligible
+    one, runs. This is an error where the numbers of the model say that the velocity counts:
+    all of them constants, with a Peclet number of the largest cell above
+    :data:`NEGLIGIBLE_TRANSPORT`. It is a warning where they do not say (a velocity that varies
+    in space or comes from a flow, a mesh without a largest size).
+
+    Parameters
+    ----------
+    model, setup, step : SimulationModel, PhysicsSetup, Step
+        As every rule of ``model_rules`` gets them.
+    conduction : str
+        The conductivity or diffusivity: a material property, or a parameter of a source that
+        replaces it.
+    capacity : sequence of str, optional
+        Material properties whose product multiplies the velocity (the heat capacity).
+    """
+    if not isinstance(step, EigenStep):
+        return
+    for index, source in enumerate(setup.sources):
+        if str(source.type) != "advection":
+            continue
+        names = [name for name in map(str, source.parameters.names) if name[:9] == "velocity_"]
+        velocity = [source.parameters.value(name) for name in names]
+        if all(v.si_value == 0 if isinstance(v, Quantity) else is_zero(v) for v in velocity):
+            continue
+        replaced = [
+            other.parameters.value(conduction)
+            for other in setup.sources
+            if conduction in other.parameters
+        ]
+        spread = _constants(model, setup, conduction)
+        stored = [_constants(model, setup, name) for name in capacity]
+        size = model.mesh.max_size
+        what = "transport by a velocity makes the matrix of the equation not symmetric, and an"
+        what += " eigenvalue step needs it symmetric (ADR 0028)"
+        where = ("physics", str(setup.label), "sources", index)
+        speeds = [abs(v.si_value) for v in velocity if isinstance(v, Quantity)]
+        if (
+            size is not None
+            and spread
+            and all(stored)
+            and not replaced
+            and len(speeds) == len(velocity)
+            and max(speeds) * size.meters * math.prod(min(values) for values in stored)
+            > NEGLIGIBLE_TRANSPORT * max(spread)
+        ):
+            yield Finding(f"{what}; leave the advection out", where)
+        else:
+            text = f"{what}: the run refuses this advection unless its velocity is zero"
+            yield Finding(f"{text} or negligible", where, Severity.WARNING)
+
+
+def _constants(model: SimulationModel, setup: PhysicsSetup, name: str) -> list[float]:
+    """Return the values of a property over the regions, or none if some is not a constant."""
+    values: list[float] = []
+    for _, _, given in models_of(model, setup, name):
+        for part in scalar_parts(given) if given is not None else ():
+            if not isinstance(part, ConstantModel):
+                return []
+            values.append(part.value.si_value)
+    return values

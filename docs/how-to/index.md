@@ -13,6 +13,7 @@ model-radiation-between-surfaces
 solve-a-physics-on-part-of-the-regions
 model-an-anisotropic-material
 use-real-fluid-properties
+couple-a-flow-with-the-temperature
 compute-a-capacitance-matrix
 add-an-ode-at-every-point
 model-electroporation

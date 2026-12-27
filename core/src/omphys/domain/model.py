@@ -9,7 +9,7 @@ fit together and reports every problem at once (RNF-11).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
@@ -30,6 +30,8 @@ from omphys.domain.expressions import (
     ExpressionError,
     Scope,
     check,
+    fields_in_effect,
+    vector_use,
 )
 from omphys.domain.geometry import Geometry, MeshSpec, Space
 from omphys.domain.materials import (
@@ -44,6 +46,7 @@ from omphys.domain.materials import (
     ScalarModel,
     TabulatedModel,
     TensorModel,
+    scalar_parts,
 )
 from omphys.domain.physics import (
     RESERVED_FIELD_NAMES,
@@ -68,7 +71,8 @@ from omphys.domain.physics import (
     divergence_text,
     vector_components,
 )
-from omphys.domain.property_needs import held_ends, open_table_refusal
+from omphys.domain.physics.state import unknown_until_solved
+from omphys.domain.property_needs import held_ends, models_of, open_table_refusal
 from omphys.domain.results import (
     IntegralOperation,
     OutputSettings,
@@ -473,6 +477,8 @@ class SimulationModel:
         if not problems:  # these follow the references of the model, now known to be right
             problems = [
                 *self._check_broken_states(),
+                *self._check_vector_reads(),
+                *self._check_steady_states(),
                 *(
                     (finding.message, finding.path)
                     for finding in self._model_findings()
@@ -538,7 +544,8 @@ class SimulationModel:
         of its message and ``("physics", <label>)`` in front of its path; those of the
         couplings' rules (:attr:`CouplingInterface.rules`) get the coupling's. Last come
         those of the rules that look at the whole model
-        (:attr:`PhysicsInterface.model_rules`), whose paths start at the root of the file.
+        (:attr:`PhysicsInterface.model_rules` and :attr:`CouplingInterface.model_rules`),
+        whose paths start at the root of the file.
         Errors make the model invalid (they are raised on construction); warnings and notes
         are for the validation report.
         """
@@ -546,17 +553,27 @@ class SimulationModel:
 
     def _model_findings(self) -> tuple[Finding, ...]:
         """Return what the rules that look at the whole model find, each finding once."""
-        found: dict[tuple[Identifier, Finding], Finding] = {}
+        found: dict[tuple[str, Finding], Finding] = {}
         for study in self.studies:
             for number, step in enumerate(study.steps, start=1):
                 for setup in self.physics:
                     if step.physics and setup.label not in step.physics:
                         continue
-                    where = f"physics {setup.label}: study {study.name}, step {number}"
+                    where = f"physics {setup.label}"
+                    at = f"{where}: study {study.name}, step {number}"
                     for rule in setup.interface.model_rules:
                         for finding in rule(self, setup, step):
-                            located = replace(finding, message=f"{where}: {finding.message}")
-                            found.setdefault((setup.label, finding), located)
+                            located = replace(finding, message=f"{at}: {finding.message}")
+                            found.setdefault((where, finding), located)
+                for coupling in self.couplings:  # its terms are built where a target is solved
+                    if step.physics and not set(coupling.targets) & set(step.physics):
+                        continue
+                    where = f"coupling {coupling.label}"
+                    at = f"{where}: study {study.name}, step {number}"
+                    for check_of in coupling.interface.model_rules:
+                        for finding in check_of(self, coupling, step):
+                            located = replace(finding, message=f"{at}: {finding.message}")
+                            found.setdefault((where, finding), located)
         return tuple(found.values())
 
     def _setup_findings(self) -> tuple[Finding, ...]:
@@ -973,9 +990,10 @@ class SimulationModel:
 
         In a stationary step, groups that only depend one way give the same result
         solved one after the other, each reading the results before it (ADR 0063); so
-        a cluster with a physics of several fields (a velocity and a pressure), which the
-        coupled path does not solve, is split into its groups. A transient step keeps the
-        cluster: the readers would see only the last instant.
+        a cluster where a physics of several fields (a velocity and a pressure) is alone in
+        its group is split into its groups. One that depends on its readers too (buoyancy)
+        stays with them. A transient step keeps the cluster: the readers would see only the
+        last instant.
         """
         found: list[tuple[tuple[Identifier, ...], ...]] = []
         for cluster in plan.clusters:
@@ -1230,12 +1248,41 @@ class SimulationModel:
         """Say why the solver does not take a physics with several fields in a step (ADR 0033).
 
         Of the step (its type, scheme and linear solver) and of what the model gives the
-        physics (events, state variables); periodic constraints, co-simulation and coupled
-        physics are refused apart. Empty for a physics with one field. The validation
+        physics (events, state variables); periodic constraints, co-simulation and what a
+        coupled group does not take (:meth:`coupled_fields_refusal`) are refused apart.
+        Empty for a physics with one field. The validation
         reports the same messages, located.
         """
         found = (*_several_fields_in_step(setup, step), *self._several_fields_data(setup))
         return tuple(message for message, _ in found)
+
+    def coupled_fields_refusal(
+        self,
+        label: Identifier | str,
+        step: Step,
+        groups: Iterable[Sequence[Identifier | str]],
+        strategy: CouplingStrategy,
+    ) -> str | None:
+        """Say why a physics with several fields is not solved coupled to others (ADR 0033).
+
+        For one solved on the coupled path (:meth:`solved_coupled`), whose ``groups`` are those
+        of its cluster. ``None`` for a physics with one field, and where the solver takes it:
+        a stationary step, segregated, without a coupling that writes into it. The validation
+        and the solver both use it.
+        """
+        setup = self.physics_setup(label)
+        if isinstance(step, Transient):
+            return setup.several_fields_refusal("coupled to other physics in a transient step")
+        if writing := self.couplings_into(label):
+            return setup.several_fields_refusal(
+                f"with a coupling that writes into it ({_listing(c.label for c in writing)})"
+            )
+        together = any(len(g) > 1 and str(label) in map(str, g) for g in groups)
+        if together and strategy is CouplingStrategy.MONOLITHIC:
+            return setup.several_fields_refusal(
+                "in a monolithic group", "use coupling_strategy: segregated (ADR 0018, ADR 0033)"
+            )
+        return None
 
     # ------------------------------------------------------------ checks
 
@@ -1416,7 +1463,7 @@ class SimulationModel:
         ]
 
     def _coupled_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
-        """Refuse several fields and mixed formulations on the coupled path.
+        """Refuse mixed formulations, and some physics of several fields, on the coupled path.
 
         See :meth:`solved_coupled`.
         """
@@ -1427,7 +1474,9 @@ class SimulationModel:
                 continue
             where = "coupled to other physics"
             for setup in map(self.physics_setup, labels):
-                found = setup.several_fields_refusal(where) or setup.mixed_refusal(where)
+                found = self.coupled_fields_refusal(
+                    setup.label, step, cluster, plan.strategy
+                ) or setup.mixed_refusal(where)
                 if found:
                     refusals.append(found)
         return refusals
@@ -2019,7 +2068,8 @@ class SimulationModel:
             try:
                 found = check(definition, self.state_scope(spec))
             except DomainError as error:
-                problems.append((f"{where}: {key}: {error}", (*path, key)))
+                hint = self._component_hint(definition)
+                problems.append((f"{where}: {key}: {error}{hint}", (*path, key)))
             else:
                 keeps = spec.maximum is not None
                 if found.dimension != (spec.dimension if keeps else spec.rate_dimension):
@@ -2123,7 +2173,8 @@ class SimulationModel:
             try:
                 checked = check(event.value, scope)
             except DomainError as error:
-                problems.append((f"{where}: value: {error}", (*path, "value")))
+                hint = self._component_hint(event.value)
+                problems.append((f"{where}: value: {error}{hint}", (*path, "value")))
                 continue
             if target is not None and checked.dimension != target.dimension:
                 msg = (
@@ -2158,6 +2209,15 @@ class SimulationModel:
             reported.add(key)
             solvers = [s for s in self.solvers_of(need.field) if s != need.physics]
             where = f"physics {need.physics}: {need.via}"
+            if (
+                not solvers
+                and need.via.startswith(("event ", "state variable "))
+                and any(
+                    need.field == c.name
+                    for c in self._components_of(self.physics_setup(need.physics))
+                )
+            ):
+                continue  # a component of its own field: said where the value is checked
             if not solvers and need.via.startswith("material "):
                 problems.append(
                     (
@@ -2425,6 +2485,7 @@ class SimulationModel:
                 check(integral.expression, scope)
             except DomainError as error:
                 msg = f"region integral {integral.name}: {error}"
+                msg += self._component_hint(integral.expression)
                 problems.append((msg, (*path, "expression")))
                 continue
             try:
@@ -2963,26 +3024,195 @@ class SimulationModel:
         """
         problems: dict[ProblemPath, str] = {}
         for setup in self.physics:
-            steps = [
-                step
-                for study in self.studies
-                for step in study.steps
-                if not step.physics or setup.label in step.physics
-            ]
-            stored = any(
-                isinstance(step, EigenStep)
-                or (isinstance(step, Transient) and not setup.quasi_static)
-                for step in steps
-            )
-            names = [
-                str(spec.name)
-                for spec in setup.interface.material_properties
-                if steps and (spec.required or (stored and spec.needed_by_transient))
-            ]
+            names = self._properties_in(setup, self._steps_of(setup.label))
             for finding in held_ends(self, setup, names):
                 if finding.path not in reported:
                     problems.setdefault(finding.path, f"physics {setup.label}: {finding.message}")
         return [(message, path) for path, message in problems.items()]
+
+    def _component_hint(self, value: Expression) -> str:
+        """Say what to write where a value reads a component and only whole fields are read."""
+        known = {*map(str, self._field_units()), *self._global_units()}
+        read = [
+            (str(component.name), str(variable.name))
+            for setup in self.physics
+            for variable in setup.interface.variables
+            for component in vector_components([variable], self.geometry.space.coordinates)
+            if str(component.name) in value.fields and str(component.name) not in known
+        ]
+        if not read:
+            return ""
+        name, field_ = read[0]
+        return (
+            f"; {name} is a component of {field_}, and only a condition or a source of another "
+            f"physics reads one: here {field_} is read whole, as in norm({field_})"
+        )
+
+    def _check_vector_reads(self) -> list[Located]:
+        """Refuse a vector where a number is needed, in the values the steps evaluate.
+
+        The conditions, sources and equation of each physics solved, the properties its steps
+        read (as in :meth:`_check_held_ends`), the values of the events and of the state
+        variables in a transient step, and the region integrals (ADR 0041, ADR 0063).
+        """
+        vectors = {
+            str(v.name)
+            for setup in self.physics
+            for v in setup.interface.variables
+            if v.rank is FieldRank.VECTOR
+        }
+        if not vectors:
+            return []
+        problems: dict[ProblemPath, str] = {}
+
+        def refuse(
+            where: str, value: Expression, path: ProblemPath, own: set[Identifier] | None = None
+        ) -> None:
+            """``own``: the fields of a reader that sees the components of the others."""
+            use = None if value.reading.tests else vector_use(value, vectors)
+            if use is None:
+                return
+            read = next(name for name in value.fields if name in vectors)
+            names = ", ".join(f"{read}_{c}" for c in self.geometry.space.coordinates)
+            instead = f"take norm({read})"
+            if own is not None and Identifier(read) not in own:
+                instead = f"read a component ({names}) or {instead}"
+            text = f"the value {value} {use}, a number is needed; {instead}"
+            problems.setdefault(path, f"{where}: {text}")
+
+        for setup in self.physics:
+            steps = self._steps_of(setup.label)
+            if not steps:
+                continue
+            base: ProblemPath = ("physics", str(setup.label))
+            own = self.own_fields(setup)
+            for item in setup.varying_values:
+                if isinstance(item.value, Expression) and item.path[0] != "initial":
+                    where = f"physics {setup.label}, {item.owner}: {item.name}"
+                    refuse(where, item.value, (*base, *item.path), own)
+            if isinstance(setup.specification, ValuedSpecification):
+                for at, name, value in setup.specification.equation_values():
+                    if isinstance(value, Expression):
+                        refuse(
+                            f"physics {setup.label}, equation: {name}", value, (*base, *at), own
+                        )
+            for name in self._properties_in(setup, steps):
+                for region, material, given in models_of(self, setup, name):
+                    for part in scalar_parts(given) if given is not None else ():
+                        where = f"physics {setup.label}: material {material.id}: {name}"
+                        path = self.property_path(region, name)
+                        if isinstance(part, ExpressionModel):
+                            refuse(where, part.expression, path)
+                        elif isinstance(part, TabulatedModel) and str(part.variable) in vectors:
+                            msg = f"{where} is tabulated in {part.variable}, a vector"
+                            problems.setdefault(path, msg)
+        marched = {
+            setup.label
+            for setup in self.physics
+            if any(isinstance(step, Transient) for step in self._steps_of(setup.label))
+        }
+        for spec in self.state_variables:
+            if spec.physics in marched:
+                key, definition = spec.definition
+                path = spec.origin or ("state_variables", str(spec.name), key)
+                refuse(f"state variable {spec.name}: {key}", definition, path)
+        for event in self.events:
+            if event.physics in marched:
+                path = ("events", str(event.name), "value")
+                refuse(f"event {event.name}: value", event.value, path)
+        for integral in self.output.region_integrals:
+            steps = self._steps_of(self.integral_physics(integral).label)
+            if any(not isinstance(step, EigenStep) for step in steps):
+                path = ("output", "region_integrals", str(integral.name), "expression")
+                refuse(f"region integral {integral.name}", integral.expression, path)
+        return [(message, path) for path, message in problems.items()]
+
+    def _check_steady_states(self) -> list[Located]:
+        """Refuse an equation that reads, in a stationary step, a value the step gives after it.
+
+        A variable with a steady value (:attr:`StateVariableSpec.steady`) gets it from the
+        field once the carrier is solved, alone or in a coupled group on the same mesh. What
+        counts is in the equation for sure: the conditions other than prescribed values, the
+        sources and the required properties; the solver looks at the assembled equation
+        (ADR 0061).
+        """
+        settled = {str(s.name): s for s in self.state_variables if s.steady is not None}
+        if not settled:
+            return []
+        problems: dict[ProblemPath, str] = {}
+        for study in self.studies:
+            for number, step in enumerate(study.steps, start=1):
+                if not isinstance(step, Stationary):
+                    continue
+                for reader in self.physics:
+                    if step.physics and reader.label not in step.physics:
+                        continue
+                    together = {reader.label, *(self.solved_with(reader.label, step) or ())}
+                    unknown = {
+                        name
+                        for name, spec in settled.items()
+                        if spec.physics in together
+                        and set(self.regions_of(self.physics_setup(spec.physics)))
+                        == set(self.regions_of(reader))
+                    }
+                    if not unknown:
+                        continue
+                    where = f"physics {reader.label}: study {study.name}, step {number}"
+                    for value, path in self._values_in_equation(reader):
+                        for name in sorted(unknown & fields_in_effect(value)):
+                            text = unknown_until_solved(name, "an equation reads it")
+                            problems.setdefault(path, f"{where}: {text}")
+        return [(message, path) for path, message in problems.items()]
+
+    def _values_in_equation(self, setup: PhysicsSetup) -> Iterator[tuple[Expression, ProblemPath]]:
+        """Yield expressions the equation of a physics holds in every step, with their place.
+
+        Left out: a source that brings a state variable, which is off in a stationary step, and
+        the values of a configurable equation, some of which are only of a transient step.
+        """
+        base: ProblemPath = ("physics", str(setup.label))
+        off = {("sources", spec.origin[-1]) for spec in setup.source_states()}
+        for item in setup.varying_values:
+            if item.path[0] == "initial" or item.path[:2] in off:
+                continue
+            if item.path[0] == "boundary_conditions":
+                condition = setup.boundary_conditions[int(item.path[1])]
+                if setup.interface.boundary_condition_type(condition.type).kind.is_essential:
+                    continue
+            assert isinstance(item.value, Expression)
+            yield item.value, (*base, *item.path)
+        for spec in setup.interface.material_properties:
+            if not spec.required:
+                continue
+            for region, _, given in models_of(self, setup, str(spec.name)):
+                if given is None:
+                    continue
+                for part in scalar_parts(given):
+                    if isinstance(part, ExpressionModel):
+                        path = self.property_path(region, spec.name)
+                        yield part.expression, path
+
+    def _steps_of(self, label: Identifier) -> list[Step]:
+        """Return the steps of every study that solve a physics."""
+        return [
+            step
+            for study in self.studies
+            for step in study.steps
+            if not step.physics or label in step.physics
+        ]
+
+    @staticmethod
+    def _properties_in(setup: PhysicsSetup, steps: Sequence[Step]) -> list[str]:
+        """Return the properties the steps of a physics read, by its interface."""
+        stored = any(
+            isinstance(step, EigenStep) or (isinstance(step, Transient) and not setup.quasi_static)
+            for step in steps
+        )
+        return [
+            str(spec.name)
+            for spec in setup.interface.material_properties
+            if steps and (spec.required or (stored and spec.needed_by_transient))
+        ]
 
     def _uncovered_times(self, setup: PhysicsSetup, points: tuple[Quantity, ...]) -> list[str]:
         """List the times a physics is solved at that a time table does not cover.
@@ -3332,19 +3562,18 @@ def _check_fieldsplit(
     physics: the step must be solved by the monolithic strategy and have a
     coupled group; the physics named in ``fieldsplit.blocks`` must be in one;
     ``schur`` splits groups of exactly two physics. With a physics of ``several_fields``
-    in the step, :func:`_several_fields_in_step` already refuses the solver, so what is
-    said here must not advise another one that it refuses too.
+    in the step nothing is said here: :func:`_several_fields_in_step` already refuses the
+    solver, and a monolithic group is refused too.
     """
     solver: ProblemPath = (*path, "solver")
-    if several_fields and not plan.coupled:
+    if several_fields:
         return []
-    other = LinearSolver.DIRECT if several_fields else LinearSolver.ITERATIVE
     if plan.strategy is not CouplingStrategy.MONOLITHIC:
         return [
             (
                 f"{where}: linear_solver fieldsplit preconditions the block system of the "
                 f"monolithic strategy, and the step is solved {plan.strategy.value}; set "
-                f"coupling_strategy: monolithic, or use linear_solver: {other.value}",
+                "coupling_strategy: monolithic, or use linear_solver: iterative",
                 (*solver, "linear_solver"),
             )
         ]

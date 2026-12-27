@@ -115,6 +115,13 @@ At the first instant of a transient step the quasi-static members are solved
 together the same way, the others held at their initial values. Newton's
 iterations are reported as the group's iterations.
 
+Several fields
+--------------
+A physics with several fields (the velocity and the pressure of a flow, ADR 0033) is a
+member too (:class:`~omphys.infrastructure.fenicsx.fields_member.FieldsMember`), in a
+stationary step and in a segregated group: its own Newton's method solves its fields
+together, the others held. What the loop relaxes, mixes and tests is described there.
+
 Periodic conditions
 -------------------
 A member with periodic conditions (ADR 0052) is solved, like a physics on its own,
@@ -186,6 +193,7 @@ from omphys.infrastructure.fenicsx.coupling import (
 )
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.events import GlobalValues
+from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
@@ -280,6 +288,8 @@ class MemberResult:
     """The member context's ``store``, for its derived fields (e.g. a solid's eigenstrains)."""
     accumulated: DerivedOutput = field(default_factory=DerivedOutput)
     """Files and ranges of the member's state variables in a transient step (ADR 0038)."""
+    further: list[FieldResult] = field(default_factory=list)
+    """The fields of the physics after its first (the pressure of a flow, ADR 0033)."""
 
 
 @dataclass(slots=True)
@@ -331,7 +341,8 @@ class _Member:
         )
         """Solved with inertia by generalized-alpha (ADR 0028), see :class:`_Inertia`."""
         self.inertia: _Inertia | None = None
-        self.placeholder = _placeholder(self.context, self.variable.rank)
+        self.placeholders = {self.field_name: _placeholder(self.context, self.variable.rank)}
+        """What stands for each field of the physics, by name, until its space exists."""
         self.forms: LinearForms | None = None
         self.terms: NonlinearTerms | None = None
         self.u: Any = None
@@ -355,6 +366,16 @@ class _Member:
     def field_name(self) -> str:
         """Name of the solved field."""
         return str(self.variable.name)
+
+    @property
+    def solved(self) -> dict[str, Any]:
+        """The functions the member solves, by field name."""
+        return {self.field_name: self.u}
+
+    @property
+    def own_names(self) -> tuple[str, ...]:
+        """Names of its own fields, which it does not read as those of other physics."""
+        return (self.field_name,)
 
     def build(self) -> None:
         """Build the forms, on the placeholders of the other members (see the module docstring)."""
@@ -409,6 +430,15 @@ class _Member:
             self.mass = ufl.replace(self.mass, dict(mapping))
         if self.storage is not None:
             self.storage = ufl.replace(self.storage, dict(mapping))
+
+    def further_records(self, directory: Path, points: ProbePoints | None) -> list[FieldRecord]:
+        """Files, probes and aggregates of the fields after the first; none for one field."""
+        del directory, points
+        return []
+
+    def further_states(self) -> dict[str, Any]:
+        """Solutions of the fields after the first, by their key in the solved states."""
+        return {}
 
     def written_parts(self) -> list[tuple[int | None, RolePart]]:
         """Return what a coupling writing into the physics sees, with the row its terms go to.
@@ -630,6 +660,14 @@ class _Member:
         if diff <= 0.0:
             return 0.0
         return math.sqrt(diff) / max(math.sqrt(max(size, 0.0)), _TINY)
+
+    def judged(self, scale: float, floor: float) -> tuple[float, float]:
+        """Scale and floor of the member's residual in the segregated loop, after a sweep.
+
+        Those of the group: ``scale`` is the residual at zero fields, ``floor`` the step's
+        absolute tolerance.
+        """
+        return scale, floor
 
     def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
         """Norm of the residual (Dirichlet rows ``u - g``) at the current fields, or at u = 0.
@@ -1180,20 +1218,20 @@ def linearised_zero_norms(
             vector.destroy()
 
 
-def _placeholder(context: FenicsxContext, rank: FieldRank) -> Any:
+def _placeholder(context: FenicsxContext, rank: FieldRank, degree: int = 1) -> Any:
     """Return a function standing for a member's field until its space exists.
 
-    Continuous P1, not a cell-wise constant: UFL simplifies the gradient of a
-    cell-wise constant to zero when the form is written, so a coefficient
-    reading ``diff`` of another member's field would lose it before the
+    Continuous, of degree 1 unless something reads its degree, not a cell-wise constant:
+    UFL simplifies the gradient of a cell-wise constant to zero when the form is written, so
+    a coefficient reading ``diff`` of another member's field would lose it before the
     placeholder is replaced (ADR 0026, PR 7).
     """
     from dolfinx import fem
 
     mesh = context.mesh
     if rank is FieldRank.VECTOR:
-        return fem.Function(fem.functionspace(mesh, ("Lagrange", 1, (mesh.geometry.dim,))))
-    return fem.Function(fem.functionspace(mesh, ("Lagrange", 1)))
+        return fem.Function(fem.functionspace(mesh, ("Lagrange", degree, (mesh.geometry.dim,))))
+    return fem.Function(fem.functionspace(mesh, ("Lagrange", degree)))
 
 
 def _pointwise(
@@ -1219,12 +1257,11 @@ def _pointwise(
 
 
 def _others(
-    names: Mapping[str, Any], own: str, extra: Mapping[str, Any] | None = None
+    names: Mapping[str, Any], own: Sequence[str], extra: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Fields a member reads: everything known but its own field."""
+    """Fields a member reads: everything known but its own fields."""
     merged = {**(extra or {}), **names}
-    merged.pop(own, None)
-    return merged
+    return {name: value for name, value in merged.items() if name not in own}
 
 
 def solve_cluster(
@@ -1301,6 +1338,7 @@ def solve_cluster(
         petsc_options,
     )
     from omphys.infrastructure.fenicsx.broken_member import BrokenMember
+    from omphys.infrastructure.fenicsx.fields_member import FieldsMember
     from omphys.infrastructure.fenicsx.reaction import Reactions
 
     labels = [label for group in groups for label in group]
@@ -1320,8 +1358,14 @@ def solve_cluster(
     # Constants may sit on any mesh of the family when the forms carry the entity maps.
     base = meshes[labels[0]].handle.mesh
     clock = fem.Constant(base, default_scalar_type(start_time))
+
+    def kind(setup: PhysicsSetup) -> type[_Member]:
+        if setup.several_fields:
+            return FieldsMember
+        return BrokenMember if contact_interfaces(setup) else _Member
+
     members = {
-        label: (BrokenMember if contact_interfaces(setups[label]) else _Member)(
+        label: kind(setups[label])(
             model,
             meshes[label],
             setups[label],
@@ -1342,7 +1386,7 @@ def solve_cluster(
             member.context.global_fields = global_values.fields_for(member.context.mesh)
         marched = step if isinstance(step, Transient) else None
         prepare_user_states(model, member.context, member.setup, states, marched)
-        member.context.fields = _others({}, member.field_name, frozen)
+        member.context.fields = _others({}, member.own_names, frozen)
     elimination = eliminate_states(
         [m.context for m in members.values()],
         lambda: {
@@ -1357,17 +1401,17 @@ def solve_cluster(
                     member.context.state_fields.setdefault(name, value)
                 shared = member.context.store.setdefault(SHARED_KEY, [])
                 shared.extend(user_states(other.context))
-    placeholders = {m.field_name: m.placeholder for m in members.values()}
+    placeholders = {name: p for m in members.values() for name, p in m.placeholders.items()}
     for member in members.values():
         member.context.fields = _others(
-            with_components(placeholders, member.context.coordinates), member.field_name, frozen
+            with_components(placeholders, member.context.coordinates), member.own_names, frozen
         )
         try:
             member.build()
         except SimulationError as error:
             raise SimulationError(f"physics {member.label}: {error}", error.location) from error
-    real = {m.field_name: m.u for m in members.values()}
-    mapping = {m.placeholder: m.u for m in members.values()}
+    real = {name: u for m in members.values() for name, u in m.solved.items()}
+    mapping = {placeholders[name]: u for name, u in real.items()}
     if elimination is not None:
         elimination.bind(real)
     for member in members.values():
@@ -1378,7 +1422,7 @@ def solve_cluster(
             if member.terms is not None:
                 member.terms.form = elimination.replace(member.terms.form)
         member.context.fields = _others(
-            with_components(real, member.context.coordinates), member.field_name, frozen
+            with_components(real, member.context.coordinates), member.own_names, frozen
         )
         if member.storage is not None and member.label not in nonlinear_storage:
             nonlinear_storage.append(member.label)
@@ -1473,6 +1517,7 @@ def solve_cluster(
     series: dict[str, RegionSeries] = {}  # region aggregates and integrals (ADR 0041)
     powers = CouplingSeries(model, couplings)  # what the couplings report per region
     histories: dict[str, BoundarySeries] = {}  # output.boundary_series
+    further: dict[str, list[FieldRecord]] = {}  # the fields of a member after its first
     reactions: dict[str, Reactions] = {}
     # a reaction has no meaning where the degrees of freedom were eliminated (ADR 0052)
     periodic_sides = {
@@ -1486,7 +1531,7 @@ def solve_cluster(
         """Return a member's boundary quantities; its flows from ``residual``."""
         member = members[label]
         assert member.forms is not None
-        if isinstance(member, BrokenMember):
+        if isinstance(member, BrokenMember | FieldsMember):
             try:
                 return member.quantities(at, flow_at)
             except SimulationError as error:
@@ -1565,6 +1610,9 @@ def solve_cluster(
                     )
                 )
             located = points.get(label)
+            further[label] = member.further_records(output_dir, located)
+            for record in further[label]:
+                stack.enter_context(record.open())
             if located is not None:
                 samplers[label] = stack.enter_context(
                     ProbeOutput(
@@ -1578,7 +1626,7 @@ def solve_cluster(
 
         def together() -> dict[str, Any]:
             """Return the fields of the group, by name, for the region integrals."""
-            return {m.field_name: m.u for m in members.values()}
+            return {name: u for m in members.values() for name, u in m.solved.items()}
 
         def write(at: float) -> None:
             for label, member in members.items():
@@ -1636,6 +1684,9 @@ def solve_cluster(
                     outputs[label].write(member.written)
                     if label in samplers:
                         samplers[label].write(member.u, now)
+                    for record in further[label]:
+                        record.observe()
+                        record.write(now, stationary=True)
                 solved: list[Any] = []
                 for member in members.values():  # a broken field has a row per group
                     rows = member.residual
@@ -1859,8 +1910,10 @@ def solve_cluster(
                 u,
                 member.context.store,
                 accumulated.get(label, DerivedOutput()),
+                [record.result(instants[label]) for record in further[label]],
             )
         )
+        states.update(member.further_states())
     report_entry: dict[str, Any] = {
         "groups": [list(group) for group in groups],
         "strategy": strategy,
@@ -2006,8 +2059,16 @@ def _iterate(
     residuals: dict[str, float] = {}
     changes: dict[str, float] = {}
 
+    floors: dict[str, float] = {}
+
+    def measure() -> None:
+        """Set each residual relative to its scale."""
+        for m in group:
+            scale, floors[m.label] = m.judged(scales[m.label], floor)
+            residuals[m.label] = norms[m.label] / scale
+
     def converged() -> bool:
-        return all(residuals[k] <= settings.tolerance or norms[k] <= floor for k in norms)
+        return all(residuals[k] <= settings.tolerance or norms[k] <= floors[k] for k in norms)
 
     accelerator = (
         None
@@ -2021,7 +2082,7 @@ def _iterate(
             _solve_member(member, relaxation)
         changes = {m.label: m.change() for m in group}
         norms = {m.label: m.residual_norm() for m in group}
-        residuals = {label: norms[label] / scales[label] for label in norms}
+        measure()
         agree = all(change <= settings.tolerance for change in changes.values())
         if agree and not settled and not converged():
             settled = True  # nothing left to change: the residuals are judged by the data too
@@ -2029,7 +2090,7 @@ def _iterate(
                 start, zero, lambda: [m.residual_norm(linearised=True) for m in group]
             )
             scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
-            residuals = {label: norms[label] / scales[label] for label in norms}
+            measure()
         statistics.iterations += 1
         statistics.residuals.update(residuals)
         statistics.changes.update(changes)
@@ -2527,7 +2588,7 @@ def _add_coupling_terms(
                 context.entity_maps = list(entity_maps)
                 context.time = members[member.label].context.time
                 own = str(setup.interface.variables[0].name)
-                context.fields = _others(fields, own)
+                context.fields = _others(fields, (own,))
                 roles[role] = RolePart(
                     label,
                     context,

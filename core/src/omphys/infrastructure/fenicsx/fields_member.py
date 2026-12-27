@@ -1,0 +1,314 @@
+r"""A physics with several fields inside a coupled group (ADR 0018, ADR 0033).
+
+The flow of a fluid whose buoyancy or viscosity depends on the temperature it carries:
+its velocity and its pressure are one member of a segregated group
+(:mod:`~omphys.infrastructure.fenicsx.coupled`), solved together by the Newton's method of
+:mod:`~omphys.infrastructure.fenicsx.fields`, the other members held. The first solve
+starts from the linear part of the equations (Stokes flow), as when such a physics is
+solved on its own, unless an earlier step gave its fields; the next ones from the last
+solution.
+
+What the loop sees of it:
+
+- **Its fields.** :attr:`FieldsMember.u` is the first one; the others are read by name too,
+  and written with the files of the first.
+- **Residual.** That of the *evolving* fields' rows (the momentum equations), relative to the
+  size of their terms (forces, stress and pressure). The residual at zero fields, the scale of
+  the other physics, may be nothing: a buoyancy where the loop starts from a uniform
+  temperature. For the same reason only an ``absolute_tolerance`` that the step gives counts:
+  forces in a small model are far below the default in SI units. An algebraic field (a
+  pressure) has linear rows, solved to round-off with the others, in another unit.
+- **Change.** That of the evolving fields. The algebraic ones follow from them and enter
+  the momentum equations, so the residual judges them. A change is none when the forces it
+  causes (:math:`a_{ii}(\delta u_i, \cdot)`) are round-off of the terms of its row: the
+  velocity of a fluid at rest is noise, whose relative change never falls.
+- **Relaxation** applies to every field; **Aitken's and Anderson's mixing** to the first
+  only: the pressure of a sweep does not depend on that of the last one.
+
+Only stationary steps and segregated groups
+(:meth:`~omphys.domain.model.SimulationModel.coupled_fields_refusal`). dolfinx and ufl are
+imported inside the methods.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from omphys.domain.physics import FieldRank
+from omphys.infrastructure.fenicsx.blocks import bcs_by_block, block_norms
+from omphys.infrastructure.fenicsx.context import LinearForms
+from omphys.infrastructure.fenicsx.coupled import _Member, _placeholder, _pointwise
+from omphys.infrastructure.fenicsx.fields import (
+    ROUND_OFF,
+    BoundaryValues,
+    FieldControl,
+    FieldForms,
+    FieldRecord,
+    accept_line_search_stop,
+    check_fields,
+    field_key,
+    load_norm,
+    solve_linear_part,
+    stationary_newton,
+    stationary_residuals,
+    term_norms,
+)
+from omphys.infrastructure.fenicsx.probes import ProbePoints
+from omphys.infrastructure.fenicsx.state_elimination import StateElimination
+
+_TINY = 1e-300
+
+
+class FieldsMember(_Member):
+    """One physics of a cluster that solves several fields (see the module docstring)."""
+
+    system: FieldForms
+    functions: list[Any]
+    control: FieldControl
+
+    def __init__(self, *args: Any) -> None:
+        """Create the context, and what stands for each field while the others build."""
+        super().__init__(*args)
+        # a physics carried by the first field reads its degree (components.divergence_note)
+        self.placeholders = {
+            str(v.name): _placeholder(self.context, v.rank, 1 if i else self.context.degree)
+            for i, v in enumerate(self.setup.interface.variables)
+        }
+
+    def build(self) -> None:
+        """Build the block system on the placeholders of the other members.
+
+        Raises
+        ------
+        SimulationError
+            For what a physics with several fields does not take.
+        """
+        from dolfinx import fem
+
+        self.settings = check_fields(self.context.model, self.setup, self.step)
+        system: FieldForms = self.formulation.fields(self.context, self.setup)  # type: ignore[attr-defined]
+        self.system = system
+        named = list(zip(system.names, system.spaces, strict=True))
+        self.functions = [fem.Function(V, name=n) for n, V in named]
+        self.iterates = [fem.Function(V) for _, V in named]
+        self.steps = [fem.Function(V) for _, V in named]
+        self.u, self.iterate = self.functions[0], self.iterates[0]
+        self.previous = fem.Function(system.spaces[0])
+        self.unknown = self.u
+        extra = None if system.nonlinear is None else system.nonlinear(self.functions)
+        self.rows_extra = extra
+        # The cluster reads the space and the conditions here; the forms are the system's.
+        self.forms = LinearForms(self.field_name, system.spaces[0], None, None, system.bcs)
+        self._warm = False
+
+    @property
+    def solved(self) -> dict[str, Any]:
+        """The functions the member solves, by field name."""
+        return dict(zip(self.system.names, self.functions, strict=True))
+
+    @property
+    def own_names(self) -> tuple[str, ...]:
+        """Names of its fields and of their components."""
+        names = []
+        for variable in self.setup.interface.variables:
+            names.append(str(variable.name))
+            if variable.rank is FieldRank.VECTOR:
+                names.extend(f"{variable.name}_{c}" for c in self.context.coordinates)
+        return tuple(names)
+
+    def replace(self, mapping: Mapping[Any, Any]) -> None:
+        """Replace the placeholders by the members' functions in every block."""
+        import ufl
+
+        known = dict(mapping)
+
+        def replaced(form: Any) -> Any:
+            return None if form is None else ufl.replace(form, known)
+
+        self.system.a = [[replaced(block) for block in row] for row in self.system.a]
+        self.system.L = [replaced(form) for form in self.system.L]
+        if self.rows_extra is not None:
+            rows = [replaced(form) for form in self.rows_extra]
+            self.system.nonlinear = lambda _: rows
+
+    def compile(
+        self,
+        old: Mapping[Any, Any],
+        rate: Any,
+        old_time: Any,
+        theta: Any,
+        options: Mapping[str, Any],
+        elimination: StateElimination | None = None,
+    ) -> None:
+        """Build the residual of each field's equations and the block solver."""
+        import ufl
+
+        del old, rate, old_time, theta  # stationary
+        rows = stationary_residuals(self.system, self.functions)
+        if elimination is not None:
+            rows = [elimination.replace(row) for row in rows]
+        self.residual = rows
+        self.linear_options = {k: v for k, v in options.items() if not k.startswith("snes_")}
+        self.control = FieldControl(self.system, [0.0] * len(rows))
+        self.newton = stationary_newton(
+            self.context,
+            self.system,
+            rows,
+            self.functions,
+            self.settings,
+            options,
+            f"omphys_{self.stem}_",
+            self.control,
+            pointwise=_pointwise(elimination),
+        )
+        self._terms: Callable[[], list[float]] = term_norms(
+            self.context, self.system, self.functions
+        )
+        self._forces = {
+            i: load_norm(
+                self.context,
+                ufl.action(self.system.a[i][i], self.steps[i]),
+                self.system.spaces[i],
+            )
+            for i in self.control.evolving
+        }
+        dx = self.context.dx()
+        self._sizes = {
+            i: (
+                self.context.form(ufl.inner(self.steps[i], self.steps[i]) * dx),
+                self.context.form(ufl.inner(self.functions[i], self.functions[i]) * dx),
+            )
+            for i in self.control.evolving
+        }
+
+    def start(self, previous: Any, previous_velocity: Any = None) -> None:
+        """Fill the first field from an earlier step, if any; else the first solve starts it."""
+        del previous_velocity  # no inertia of second order
+        if previous is not None:
+            self.u.interpolate(previous)
+            self._warm = True
+        self.fix()
+
+    def impose(self) -> None:
+        """Put the Dirichlet values as they are into the fields."""
+        fixed = bcs_by_block(self.system.spaces, self.system.bcs)
+        for function, bcs in zip(self.functions, fixed, strict=True):
+            for bc in bcs:
+                bc.set(function.x.array)
+            function.x.scatter_forward()
+
+    def solve(self, relaxation: float) -> None:
+        """Solve the fields from their current values, the others frozen; relax the result."""
+        assert self.newton is not None
+        for kept, function in zip(self.iterates, self.functions, strict=True):
+            kept.x.array[:] = function.x.array
+        if not self._warm:
+            prefix = f"omphys_{self.stem}_linear_"
+            options = self.linear_options
+            solve_linear_part(self.context, self.system, self.functions, options, prefix)
+            self._warm = True
+        self.control.rescale(self._terms())
+        self.newton.solve()
+        accept_line_search_stop(self.newton, self.system, self.control)
+        if self.system.settle is not None:
+            self.system.settle(self.functions)
+        if relaxation != 1.0:
+            for kept, function in zip(self.iterates, self.functions, strict=True):
+                function.x.array[:] = (
+                    relaxation * function.x.array + (1 - relaxation) * kept.x.array
+                )
+                function.x.scatter_forward()
+
+    def change(self) -> float:
+        """Largest relative L2 change of an evolving field over the last solve (global)."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        comm = self.context.mesh.comm
+        scales = self._terms()
+        largest = 0.0
+        for i, forms in self._sizes.items():
+            step = self.steps[i]
+            step.x.array[:] = self.functions[i].x.array - self.iterates[i].x.array
+            if self._forces[i]() <= ROUND_OFF * scales[i]:
+                continue
+            moved, size = (
+                comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM) for form in forms
+            )
+            if moved > 0.0:
+                largest = max(largest, math.sqrt(moved) / max(math.sqrt(max(size, 0.0)), _TINY))
+        return largest
+
+    def judged(self, scale: float, floor: float) -> tuple[float, float]:
+        """Size of the terms of the evolving rows, and the absolute tolerance if given."""
+        del floor
+        terms = self._terms()
+        size = math.sqrt(sum(terms[i] ** 2 for i in self.control.evolving))
+        return size if size > 0 else scale, self.settings.absolute_tolerance or 0.0
+
+    def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
+        """Norm of the evolving fields' rows (see :meth:`_Member.residual_norm`)."""
+        from dolfinx.fem.petsc import assign
+
+        assert self.newton is not None
+        problem = self.newton.problem
+        saved = [f.x.array.copy() for f in self.functions]
+        x = problem.x
+        residual, product = x.duplicate(), x.duplicate()
+        try:
+            assign(self.functions, x)
+            if at_zero:
+                x.set(0.0)
+            problem.solver.computeFunction(x, residual)
+            if linearised:  # R(x) - J x, what is left at the zero of the member's fields
+                problem.solver.computeJacobian(x, problem.A)
+                problem.A.mult(x, product)
+                residual.axpy(-1.0, product)
+            norms = block_norms(residual, self.system.spaces)
+        finally:
+            residual.destroy()
+            product.destroy()
+            for function, values in zip(self.functions, saved, strict=True):
+                function.x.array[:] = values
+        return math.sqrt(sum(norms[i] ** 2 for i in self.control.evolving))
+
+    def further_records(self, directory: Path, points: ProbePoints | None) -> list[FieldRecord]:
+        """Files, probes and aggregates of the fields after the first."""
+        return [
+            FieldRecord(
+                self.context.model,
+                self.context,
+                self.setup,
+                function,
+                name,
+                directory,
+                f"{self.stem}_{name}",
+                points,
+            )
+            for name, function in list(self.solved.items())[1:]
+        ]
+
+    def further_states(self) -> dict[str, Any]:
+        """Solutions of the fields after the first, by their key in the solved states."""
+        fields = list(self.solved.items())[1:]
+        return {field_key(self.label, name): function for name, function in fields}
+
+    def quantities(
+        self, instant: float | None, flow_instant: float | None
+    ) -> list[tuple[str, str, str, float, float | None, tuple[str, str] | None]]:
+        """Boundary quantities, as the physics solved on its own reports them."""
+        if self._quantities is None:
+            self._quantities = BoundaryValues(
+                self.formulation,
+                self.context,
+                self.setup,
+                self.functions,
+                self.residual[0],
+                self.system,
+            )
+        return self._quantities(None, flow_instant, instant)
+
+    _quantities: BoundaryValues | None = None

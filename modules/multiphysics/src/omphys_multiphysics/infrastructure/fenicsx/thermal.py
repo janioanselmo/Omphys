@@ -52,6 +52,7 @@ from omphys.infrastructure.fenicsx.coupling import (
     CouplingTerm,
 )
 from omphys.infrastructure.fenicsx.expressions import interpolate_table
+from omphys_multiphysics.domain.thermal_expansion import expansion_refusal
 
 EIGENSTRAIN_KEY = "solid.eigenstrain"
 """Where the solid formulation publishes its eigenstrain function (``omphys_solid``)."""
@@ -77,8 +78,8 @@ class ThermalExpansionFenicsx:
         Raises
         ------
         SimulationError
-            If a region's material tabulates alpha in a variable other than
-            the temperature.
+            If a region's material gives alpha as an expression, or tabulated in a
+            variable other than the temperature.
         """
         from dolfinx import fem
 
@@ -96,14 +97,9 @@ class ThermalExpansionFenicsx:
             if isinstance(model, ConstantModel):
                 constant.x.array[cells] = model.value.si_value
                 continue
-            variable = str(getattr(model, "variable", ""))
-            if not isinstance(model, TabulatedModel) or variable != "temperature":
-                what = f"tabulated in {variable}" if variable else "an expression"
-                msg = (
-                    f"material {material.id}: {EXPANSION} is {what}; "
-                    "the coupling accepts a constant or a table in temperature"
-                )
-                raise SimulationError(msg)
+            if refusal := expansion_refusal(material):  # the validation says it too
+                raise SimulationError(refusal)
+            assert isinstance(model, TabulatedModel)
             indicator = fem.Function(space)
             indicator.x.array[cells] = 1.0
             indicator.x.scatter_forward()

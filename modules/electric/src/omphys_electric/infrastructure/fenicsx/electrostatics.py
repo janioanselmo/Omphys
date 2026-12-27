@@ -132,12 +132,13 @@ from omphys_electric.domain.electrostatics import (
     FIXED,
     FLOATING,
     LAYER,
+    ON_OUTER_FACES,
     linear_superposition,
     provisional_reads,
-    reports_forces,
     terminal_of,
     terminals,
 )
+from omphys_electric.domain.force_permittivity import reports_forces
 from omphys_electric.infrastructure.fenicsx.formulation import (
     PERMITTIVITY,
     VACUUM_PERMITTIVITY,
@@ -789,11 +790,7 @@ def _refuse_inner(what: str, boundaries: Sequence[Identifier], outer: set[str]) 
         If one of ``boundaries`` is an interface inside the physics' regions.
     """
     if inside := [str(b) for b in boundaries if str(b) not in outer]:
-        msg = (
-            f"{what} on {', '.join(inside)}: it goes on outer boundaries (the surface of a "
-            "conductor left out of the physics' regions)"
-        )
-        raise SimulationError(msg)
+        raise SimulationError(f"{what} on {', '.join(inside)}: {ON_OUTER_FACES}")
 
 
 def _floating_potentials(
