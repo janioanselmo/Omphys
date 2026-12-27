@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `thermal_expansion` of a solid with `material_model: incompressible_neo_hookean` (`formulation: mixed`), up to `poissons_ratio: 0.5`, in 3D, axisymmetric and plane strain, with the temperature of an earlier step, of the same step or of a segregated group (ADR 0037, #555).
+
+### Fixed
+
+- An incompressible body held all around, in a segregated loop, is refused only if its thermal expansion does not fit at the final temperature, not at the first sweep; affects 1.3.0 (#555).
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
