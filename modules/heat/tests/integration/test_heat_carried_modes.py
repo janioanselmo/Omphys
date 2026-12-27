@@ -272,9 +272,12 @@ def test_the_two_shapes_of_a_pair(
     assert gap < 1e-8 * size
     mass = comm.allreduce(float(re.array @ times(b, re) + im.array @ times(b, im)))
     mode = re.array_r + 1j * im.array_r
-    peak = max(comm.allgather(complex(mode[abs(mode).argmax()])), key=abs)
-    assert abs(peak.imag) < 1e-12 * abs(peak) and peak.real > 0
-    assert (mass if normalization == "mass" else abs(peak)) == pytest.approx(1, rel=1e-12)
+    peak = comm.allreduce(float(abs(mode).max(initial=0.0)), op=MPI.MAX)
+    # The domain is its own image by a half-turn, which changes the sign of this mode: its largest
+    # value is at two nodes, and round-off says which one is made real and positive.
+    largest = np.concatenate(comm.allgather(mode[abs(mode) > (1 - 1e-6) * peak]))
+    assert any(abs(z.imag) < 1e-12 * peak and z.real > 0 for z in largest)
+    assert (mass if normalization == "mass" else peak) == pytest.approx(1, rel=1e-12)
 
 
 def test_the_repeated_eigenvalues_of_a_duct(
