@@ -232,6 +232,10 @@ The `.bp` folder needs a dolfinx built with ADIOS2 (the conda-forge one is).
 Without it, the run writes only the XDMF file, `omphys run` prints a note and
 `manifest.json` records it under `engine.notes`.
 
+The JSON files are standard JSON. A number that is not finite, such as the relative error
+of an adaptive mesh whose solution has no energy yet, is `null` there. A sweep's table
+leaves that value out.
+
 `manifest.json` records how the run was made (RNF-02): Omphys, Python, dolfinx
 and PETSc versions, platform, number of processes, the SHA-256 of the model
 content (independent of comments and key order), mesh size, unknowns, timings,
