@@ -8,15 +8,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A hyperelastic solid with inertia (with `thermal_expansion`) and a `pde` with `mass` and terms nonlinear in its own field are solved in a coupled group, `segregated` or `monolithic` (ADR 0028). The manifest says `nonlinear` and `energy_conserving` for coupled members too (#556).
 - `laminar_flow` takes periodic constraints on its own, in stationary and transient steps, by a translation or a rotation: the velocity and the pressure are the same on the two sides, and a `body_force` stands for the mean pressure gradient. Verified against exact flows, a manufactured solution and the published permeability of an array of cylinders. Antiperiodic sides, coupled groups and sides without the same nodes are refused (ADR 0052, #554).
 - `thermal_expansion` of a solid with `material_model: incompressible_neo_hookean` (`formulation: mixed`), up to `poissons_ratio: 0.5`, in 3D, axisymmetric and plane strain, with the temperature of an earlier step, of the same step or of a segregated group (ADR 0037, #555).
 
 ### Changed
 
+- The reaction forces of a solid with inertia, and the flows of a `pde` with `mass`, are those the time step balanced, at the instant given with them (α_f Δt before the end of the step) (#556).
 - `mesh.adaptive` with several physics was measured in 3D and axisymmetric models, and close to a thermal runaway, where the estimate on a coarse mesh may be far below the error; the reference says so. The warning of a run that stops at a limit says when the solution has no positive energy to compare with (ADR 0062, #553).
 
 ### Fixed
 
+- The reaction forces of a solid with inertia solved alone left out the inertia and the damping (up to 0.4 % of the peak in a shaken bar) (#556).
+- Adaptive steps with `spectral_radius: 1` and a prescribed value that moves in time no longer shrink without end (#556).
 - `joule_heating` into `bioheat` no longer stops after solving when a heated material has no constant `density`: the output `specific_absorption_rate` is left out, with a note that names the regions (#553).
 - Notes that a physics leaves while computing its derived fields reach the manifest (#553).
 - An incompressible body held all around, in a segregated loop, is refused only if its thermal expansion does not fit at the final temperature, not at the first sweep; affects 1.3.0 (#555).
