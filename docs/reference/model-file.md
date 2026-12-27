@@ -474,8 +474,9 @@ Theory: [solid mechanics](../theory/solid-mechanics.md#elastic-interfaces).
 ```{note}
 `omphys run` solves every kind of patch (`facets`, the default; `{size: ...}`;
 `boundaries`) in stationary and transient steps (ADR 0022 PRs 4 to 7; in a
-transient step only with `irradiation: exact`). A physics in a coupled group and
-a field broken by a contact resistance are refused at the start of the solve.
+transient step only with `irradiation: exact`). `omphys validate` refuses it with a contact
+resistance, and for a temperature solved in a coupled group: together with other physics, with a
+coupling that writes into it, or reading a field solved on other regions.
 How-to: [Model radiation between surfaces](../how-to/model-radiation-between-surfaces.md). Radiation to the surroundings only (`type: radiation`) is
 solved as before.
 ```
@@ -3224,7 +3225,9 @@ more than one step solves it.
 - The physics of a co-simulation is one, solved in the step on its own: no coupling into it,
   and no field read from or by another physics of the step.
 - `pressure_point` is not given with an `outlet` or a `pressure`, which fix the pressure
-  already; next to a boundary without a condition, which does too, only the run refuses it.
+  already, nor next to a boundary without a condition, which does too. Only the run knows it in an
+  axisymmetric model (the axis takes no condition), of an outer boundary when the flow is on part
+  of the regions, and of faces without a name.
 - Field names given by `field:`: allowed by the physics, a valid expression variable.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time

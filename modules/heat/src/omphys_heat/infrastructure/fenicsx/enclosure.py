@@ -73,6 +73,7 @@ from omphys_heat.domain.surface_to_surface import (
     check_patch_count,
     enclosures,
     radiation_across_contacts,
+    radiation_in_a_group,
 )
 
 STEFAN_BOLTZMANN = 5.670374419e-8
@@ -107,15 +108,17 @@ def radiation_enclosures(
     Raises
     ------
     SimulationError
-        If the temperature jumps on an interface (the validation says it too).
+        If the temperature jumps on an interface, or is solved in a coupled group (the
+        validation says both too).
     """
     if not any(bc.type == CONDITION for bc in setup.boundary_conditions):
         return []
-    for finding in radiation_across_contacts(context.model, setup, context.step):
-        raise SimulationError(finding.message, finding.path)
     stored = context.store.get(STORE_KEY)
     if stored is not None:
         return list(stored[1])
+    for rule in (radiation_across_contacts, radiation_in_a_group):
+        for finding in rule(context.model, setup, context.step):
+            raise SimulationError(finding.message, finding.path)
     settings = setup.discretization.section(CONDITION)
     if not isinstance(settings, SurfaceToSurfaceSettings):
         settings = SurfaceToSurfaceSettings()

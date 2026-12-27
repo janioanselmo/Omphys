@@ -31,7 +31,7 @@ from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Finding, PhysicsSetup, SettingsError, Severity
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
-from omphys.domain.study import Step
+from omphys.domain.study import EigenStep, Step
 
 CONDITION = Identifier("surface_to_surface")
 """Name of the boundary condition type (and of its ``discretization`` block)."""
@@ -469,6 +469,37 @@ def radiation_across_contacts(
                 ("physics", str(setup.label), "boundary_conditions", index, "type"),
             )
             return  # once, at the first
+
+
+def radiation_in_a_group(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse surface-to-surface radiation of a temperature solved in a coupled group (ADR 0018).
+
+    A group is several physics, or one that a coupling writes into or that reads a field solved
+    on other regions (:meth:`~omphys.domain.model.SimulationModel.solved_coupled`). The model
+    calls it (``model_rules``), and the solver too.
+    """
+    index = next((i for i, c in enumerate(setup.boundary_conditions) if c.type == CONDITION), None)
+    study = next((s for s in model.studies if step in s.steps), None)
+    if index is None or study is None or isinstance(step, EigenStep):
+        return
+    for cluster in model.solve_order(step, model.solve_plan(study, step)):
+        labels = [label for group in cluster for label in group]
+        if setup.label not in labels or not model.solved_coupled(labels):
+            continue
+        others = ", ".join(str(label) for label in labels if label != setup.label)
+        why = (
+            f"the step solves it together with {others}"
+            if others
+            else "a coupling writes into it, or it reads a field solved on other regions"
+        )
+        yield Finding(
+            f"surface_to_surface is not solved in a coupled group yet, and {why}; solve it in a "
+            "step of its own, without a coupling: it may read the fields of earlier steps solved "
+            "on the same regions (ADR 0018, ADR 0022)",
+            ("physics", str(setup.label), "boundary_conditions", index, "type"),
+        )
 
 
 def _double_counting(setup: PhysicsSetup, indices: list[int]) -> Iterator[Finding]:
