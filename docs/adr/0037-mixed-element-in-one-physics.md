@@ -158,7 +158,8 @@ segregated group (`MixedSteps`, in `mixed.py`).
   pressure of the first steps did not converge.
 - *Measured* (`test_solid_mixed_dynamics.py`, `test_thermal_expansion_mixed_dynamic.py`), with
   fields the elements hold exactly: order 2 of `u` and `p` with ρ∞ 0.5 to 1, ν 0.3 to 0.5, and in
-  the neo-Hookean and the heated body with ρ∞ < 1. At ν = 0.4999 the pressure waves an
+  the neo-Hookean and the heated body with ρ∞ < 1 (the incompressible heated body between 80 and
+  160 steps; between 40 and 80, 1.3 for the pressure and 1.7 for `u` of the neo-Hookean). At ν = 0.4999 the pressure waves an
   unresolved start leaves lower the order of the largest pressure error to 1 between 40 and 80
   steps; it is 2 after the first steps.
 - *ρ∞ = 1 refused where the constraint changes in time* (moving supports, neo-Hookean, thermal

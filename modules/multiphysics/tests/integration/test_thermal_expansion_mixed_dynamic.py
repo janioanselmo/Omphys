@@ -187,7 +187,7 @@ def test_order_in_time(
 
     monkeypatch.setattr(coupled._Inertia, "finish", watched)
     found = []
-    counts = (80, 160) if model is _rubber else (40, 80)  # 1.72, then 2.07 of the rubber
+    counts = (80, 160) if nu == 0.5 else (40, 80)  # coarser, the start still shows
     for count in counts:
         errors.clear()
         step[0] = 0.0
