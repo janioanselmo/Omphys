@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `electrostatics`: `floating_potential` is solved in transient steps, at each instant, alone, with a constant thin dielectric layer and in coupled groups; its `charge` may be an expression or a table of the time (#521).
 - FreeCAD add-on: the amplitude of a displacement, force or pressure constraint is a time table in a transient analysis, as for the thermal loads, so that large loads can be applied little by little (#517).
 - A type of co-simulation can declare its keys (`CoSimulationKeys`, with `SettingSpec` for a text, a choice or a number and `ParameterSpec` for a quantity). `omphys schema --modules` lists the installed types and the keys of `precice` and `battery_cell`, and the GUI shows them as fields with lists and units, with the optional ones in the *Add* menu. A type that declares nothing works as before; `schema_version` and what `omphys validate` accepts do not change (ADR 0053, #515).
 - FreeCAD add-on: the solver object offers the solid's `Formulation` (displacement, mixed), for nearly incompressible and incompressible materials; Check names the properties such a material needs (#513).
@@ -72,6 +73,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses, at the value, what a floating conductor or a capacitance matrix cannot take: a permittivity that reads the potential, the time, a state variable or a global variable, and, with a floating conductor, a space charge that reads the potential (before, only the run did) (#521).
 - FreeCAD add-on: a transient result opens at its last instant, with the colour scale of that instant, and a saved document reopens at the frame it was saved with (#520).
 - `omphys validate` refuses, as the run does, `surface_to_surface` radiation of a temperature solved in a coupled group, and a `pressure_point` next to a boundary without a condition (#518).
 - Validating a model with many coupled fields is about four times faster or more (20 species with a full network of reactions written as sources: 20.8 s to 5.0 s; a chain of 30: 7.5 s to 1.1 s): each expression is parsed, walked and checked once. Reports are unchanged (#514).
@@ -95,6 +97,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `electrostatics`: periodic sides together with a floating conductor or a `terminal` are refused; they were left out of the superposition without a warning, which gave a wrong potential or capacitance (#521).
 - A stationary `bioheat` step with `perfusion_damage` and a `thermal_contact` stopped with an `IndexError`; it is solved now. A part joined by the contact without damage parameters is no longer refused (#516).
 - `omphys-heat`: the note on the largest cell Péclet number of an advection whose velocity or material reads another field is evaluated after the solve. For a field solved in the same coupled step it used that field's provisional zero: the number was wrong and the warning that the solution may oscillate without SUPG could be missing. The solution was not affected (#503).
 - `omphys`: an error raised by a formulation keeps its place in the model file when the backend adds the physics' name or the time, so `omphys run` names the line, also for coupled physics (#503).
