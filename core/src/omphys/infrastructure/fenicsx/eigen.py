@@ -384,6 +384,8 @@ def solve_modes(
     from dolfinx.fem.petsc import assemble_matrix
 
     label = str(setup.label)
+    if isinstance(step, Buckling) and (refusal := setup.buckling_refusal()):
+        raise SimulationError(refusal)  # the validation says it too
     context = FenicsxContext(model, mesh, setup, step)
     context.fields = {k: v for k, v in (fields or {}).items()}
     context.output_dir = output_dir

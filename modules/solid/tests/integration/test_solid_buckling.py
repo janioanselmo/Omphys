@@ -421,7 +421,7 @@ studies:
     report = run(write_model("heat_buckling", text), shared_dir / "heat_buckling")
     assert not report.ok
     text = " ".join(str(p) for p in report.problems)
-    assert "buckling needs a geometric stiffness, which its formulation does not offer" in text
+    assert "needs a geometric stiffness, which heat_transfer does not offer" in text
 
 
 def test_an_unsupported_body_is_refused(
