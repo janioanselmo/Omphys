@@ -1151,8 +1151,7 @@ def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
 def inertia_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse the transient steps with ``mass`` that are not solved or not verified yet.
 
-    A region without ``mass`` has no acceleration; Newton's method does not solve a member with
-    inertia in a coupled group (ADR 0028); a co-simulation of one is not verified.
+    A region without ``mass`` has no acceleration; a co-simulation is not verified.
     """
     form = _form(setup)
     if not form.inertial or not isinstance(step, Transient):
@@ -1170,42 +1169,10 @@ def inertia_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Ite
             f"in {', '.join(without)} (ADR 0026)",
             base,
         )
-    group = model.solved_with(setup.label, step)
-    if group is not None and _solved_by_newton(model, setup):
-        yield Finding(
-            "an equation with mass (e_a) and a coefficient that reads its own field (or, "
-            "multiplying it, time or a state variable) is not solved in a coupled group yet; "
-            "solve it on its own (ADR 0028)",
-            base,
-        )
     if model.co_simulation is not None:
         yield Finding(
             "a co-simulation of an equation with mass (e_a) is not available yet (ADR 0053)", base
         )
-
-
-def _solved_by_newton(model: SimulationModel, setup: PhysicsSetup) -> bool:
-    """Whether a term of the equation goes to Newton's residual, as the formulation sorts it."""
-    form = _form(setup)
-    own = str(form.field)
-    changing = {str(s.name) for s in model.state_variables}
-    changing |= {str(g.name) for g in model.global_variables}
-    terms = [
-        (value, name in form.table and form.table[name].per_field)
-        for _, name, value in form.values()
-        if name not in ("mass", "damping", "storage")
-    ]
-    for condition in setup.boundary_conditions:
-        if str(condition.type) in ("flux", "weak_contribution"):
-            terms += [
-                (condition.parameters.value(name), str(name) == "absorption")
-                for name in condition.parameters.names
-            ]
-    return any(
-        destination(value, own, bilinear=bilinear) == "N"
-        or (bilinear and isinstance(value, Expression) and bool(changing & set(value.fields)))
-        for value, bilinear in terms
-    )
 
 
 def _buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:

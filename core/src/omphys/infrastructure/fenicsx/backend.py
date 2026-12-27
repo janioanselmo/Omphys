@@ -1305,10 +1305,6 @@ class FenicsxSolverBackend:
                         )
                         windows.start(uh, step.span.start.si_value)
 
-                    static = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
-                    if terms is not None:
-                        static = static + terms.form
-                    whole = getattr(formulation, "flows_with_inertia", False)
                     used: list[SecondOrderStepper] = []  # the stepper, once it is built
                     energy_in = energy_unit(context, setup)
 
@@ -1340,8 +1336,9 @@ class FenicsxSolverBackend:
 
                         def observe_dynamic(at: float, state: Any) -> None:
                             if history is not None and at > step.span.start.si_value:
-                                form = used[0].balance if whole else static
-                                history.measure(at, form, at, None)  # the loads are of ``at``
+                                solved = used[0]
+                                loads_at = float(solved.load_time.value)
+                                history.measure(at, solved.step_residual, loads_at, None)
                             if windows is None:
                                 monitor.observe(state)
 
@@ -1395,8 +1392,9 @@ class FenicsxSolverBackend:
                                 ],
                             }
                         )
-                    residual = stepper.balance if whole else static
-                    flow_instant = instant = step.span.end.si_value
+                    residual = stepper.step_residual
+                    flow_instant = float(stepper.load_time.value)
+                    instant = step.span.end.si_value
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
                     quasi_static = setup.quasi_static  # no time derivative

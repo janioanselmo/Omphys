@@ -1034,9 +1034,8 @@ velocity start at zero (rest) unless a previous step solves the field or an
 local error of each step is the Zienkiewicz–Xie estimate `Δt² |β − 1/6| max|a_{n+1} −
 a_n|` relative to the largest displacement (`absolute_tolerance` in metres for a
 displacement); one solve per attempt (the estimate is of the order of the true local
-error, 0.5–1 times it). With `adaptive` keep `spectral_radius` below 1 where a prescribed
-value moves in time: 1 does not damp the ringing of the acceleration that starts there, and
-the steps shrink without end (3 s of a `pde`: 72 672 steps with 1, 97 with 0.8). In a
+error, 0.5–1 times it). The estimate leaves out
+the prescribed values, which have no error. In a
 coupled group (thermal stress through
 `thermal_expansion`, ADR 0018) the dynamic member is solved with the others at each
 instant, its residual and coupling terms weighted `1 − α_f` at the new level and `α_f` at
@@ -1092,8 +1091,8 @@ too), in the `energy_unit` of the entry: its `source_unit` times its `unit` time
 with a coefficient that reads the field, the general or the weak form, `strain` counts from the
 start of the step. The work counts the loads
 (tractions, pressures, body forces), not the reactions of a moving prescribed
-displacement. In a coupled group only the kinetic and `½ uᵀKu` energies are listed (with a
-thermal strain the latter is not the stored elastic energy). A later dynamic step of the
+displacement. In a coupled group the couplings count as loads, except the thermal strain of a
+linear solid, whose energy is part of `strain_J`. A later dynamic step of the
 same physics starts from both the displacement and the velocity; any other step in between
 starts it at rest.
 
@@ -1564,8 +1563,13 @@ values in SI, `from` and `to` only on an interface.
   rows is what crossed it in the whole step of the study. The first two steps of
   `crank_nicolson` and every adaptive step are solved as two halves, and the row
   is the second half: integrate the series over `time` there.
-- `interval` is empty, and `time` equals `output`, for a quasi-static physics, a
-  solid with inertia, steps of `bdf2`, and quantities integrated from the solution (net radiation,
+- With inertia (a solid with `dynamics: dynamic`, a `pde` with `mass`) the reaction forces and
+  flows include the inertia and the damping: they are what the step balanced, at `time` =
+  `output` − α_f Δt with α_f = ρ∞ / (1 + ρ∞) (the middle of the step for `spectral_radius: 1`,
+  0.44 Δt before its end for the default 0.8). At that instant they add up to the rate of
+  momentum minus the body forces, to round-off. `interval` is empty.
+- `interval` is empty, and `time` equals `output`, for a quasi-static physics, steps of `bdf2`,
+  and quantities integrated from the solution (net radiation,
   electrostatic forces).
 - The start of the step has no row, since no time step ends there; only a
   quasi-static physics, solved at that instant too, has one.
@@ -3352,8 +3356,7 @@ more than one step solves it.
   `poissons_ratio` of 0.33 or more, or of `saint_venant_kirchhoff` with 0.40 or more
   ([buckling steps](#buckling-steps)).
 - A transient step of a `pde` with `mass` needs it on every region of the physics, and takes no
-  `storage`; in a coupled group its equation is linear (no coefficient that reads its own
-  field); it takes neither `dynamics: quasi_static` nor co-simulation.
+  `storage`; it takes neither `dynamics: quasi_static` nor co-simulation.
 - Physics of an eigenvalue step that read a field of another physics are on the same regions
   as it.
 - State variables (also the immobile concentration of an `immobile_exchange`) read by another

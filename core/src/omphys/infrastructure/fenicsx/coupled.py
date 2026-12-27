@@ -239,9 +239,9 @@ from omphys.infrastructure.fenicsx.transient import (
     STARTUP_STEPS,
     THETA,
     alpha_parameters,
-    at_the_end,
     energy_entry,
     energy_unit,
+    prescribed,
     viscous_form,
 )
 from omphys.infrastructure.fenicsx.user_state import (
@@ -403,17 +403,6 @@ class _Member:
         self.iterate: Any = None  # u before the last solve, for relaxation and change
 
     @property
-    def flows(self) -> Any:
-        """The residual the boundary flows are taken from."""
-        return self.residual if self.inertia is None or not self.whole else self.inertia.flows
-
-    @property
-    def whole(self) -> bool:
-        """Whether its flows are those of the end of the step (``flows_with_inertia``)."""
-        whole = getattr(self.formulation, "flows_with_inertia", False)
-        return self.inertia is not None and bool(whole)
-
-    @property
     def field_name(self) -> str:
         """Name of the solved field."""
         return str(self.variable.name)
@@ -461,12 +450,6 @@ class _Member:
             self.formulation, self.context, self.setup, self.u, "in a coupled group (ADR 0018)"
         )
         if self.dynamic:
-            if self.terms is not None:
-                msg = (
-                    "a nonlinear second-order physics (a hyperelastic solid with inertia) is "
-                    "not solved in a coupled group yet; solve it on its own (ADR 0028)"
-                )
-                raise SimulationError(msg)
             self.mass = self.formulation.mass(self.context, self.setup, forms.space)
             assert isinstance(self.step, Transient)
             damping = self.setup.damping
@@ -476,12 +459,23 @@ class _Member:
                 (0.0, 0.0) if damping is None else damping.coefficients,
                 viscous_form(self.formulation, self.context, self.setup, forms.space),
             )
+            if self.terms is not None:
+                self._keep_energy(self.inertia)
         elif not self.quasi_static:
             storage_of = getattr(self.formulation, "storage", None)
             if storage_of is not None:
                 self.storage = storage_of(self.context, self.setup, self.u)
             if self.storage is None:
                 self.mass = self.formulation.mass(self.context, self.setup, forms.space)
+
+    def _keep_energy(self, inertia: _Inertia) -> None:
+        """Ask for the energy of the nonlinear terms and the internal force that conserves it."""
+        energy_of = getattr(self.formulation, "stored_energy", None)
+        if energy_of is not None:
+            inertia.energy = energy_of(self.context, self.setup, self.u)
+        gradient_of = getattr(self.formulation, "discrete_gradient", None)
+        if gradient_of is not None and inertia.spectral_radius == 1:
+            inertia.gradient = gradient_of(self.context, self.setup, self.u, self.previous)
 
     def replace(self, mapping: Mapping[Any, Any]) -> None:
         """Replace the placeholders by the members' functions in every form built."""
@@ -494,8 +488,11 @@ class _Member:
             self.terms.form = ufl.replace(self.terms.form, dict(mapping))
         if self.mass is not None:
             self.mass = ufl.replace(self.mass, dict(mapping))
-        if self.inertia is not None and self.inertia.viscous is not None:
-            self.inertia.viscous = ufl.replace(self.inertia.viscous, dict(mapping))
+        if self.inertia is not None:
+            for name in ("viscous", "energy", "gradient"):
+                form = getattr(self.inertia, name)
+                if form is not None:
+                    setattr(self.inertia, name, ufl.replace(form, dict(mapping)))
         if self.storage is not None:
             self.storage = ufl.replace(self.storage, dict(mapping))
 
@@ -639,15 +636,19 @@ class _Member:
             residual = spatial
         elif self.inertia is not None:
             to_old = {**old, self.context.time: old_time}
-            residual = self.inertia.residual(self.mass, self.forms.a, self.u, spatial, to_old)
+            nonlinear = None if self.terms is None else self.terms.form
+            residual = self.inertia.residual(
+                self.mass, self.forms.a, self.u, spatial, to_old, nonlinear
+            )
+            stored = [] if self.inertia.nonlinear else self.stored
             loads = [-self.forms.L]
-            loads += [t for t in self.couplings if not any(t is s for s in self.stored)]
+            loads += [t for t in self.couplings if not any(t is s for s in stored)]
             self.inertia.balance(
                 self.forms.a,
                 self.u,
                 self.previous,
                 loads,
-                [*(ufl.action(t, self.u) for t in self.stored), *self.zero_energies],
+                [ufl.action(t, self.u) for t in stored] + (self.zero_energies if stored else []),
                 to_old,
                 self.context.entity_maps or None,
             )
@@ -870,7 +871,11 @@ class _Inertia:
     :math:`a_{n+1} = c_0 (u - u_n) - c_1 v_n - c_2 a_n` and :math:`v_{n+1}` are
     affine in :math:`u` (as in :class:`~.transient.GeneralizedAlphaStepper`,
     whose loads are taken at :math:`t_{n+1-\alpha_f}` instead: both are second
-    order). The known parts live in two functions, refreshed by :meth:`prepare`.
+    order). A member with nonlinear terms is balanced as by
+    :class:`~.transient.NewtonAlphaStepper`, by the generalized midpoint rule: :math:`R` once, with
+    every field and the time at :math:`(1 - \alpha_f) (\cdot)_{n+1} + \alpha_f (\cdot)_n`, and,
+    with :math:`\rho_\infty = 1`, the ``gradient`` of the formulation in place of its own
+    nonlinear terms. The known parts live in two functions, refreshed by :meth:`prepare`.
     """
 
     def __init__(
@@ -887,12 +892,20 @@ class _Inertia:
         self.alpha_m, self.alpha_f, self.beta, self.gamma = alpha_parameters(spectral_radius)
         self.rayleigh = (float(rayleigh[0]), float(rayleigh[1]))
         self.viscous = viscous
+        self.energy: Any = None
+        """Energy ``E(u)`` of the nonlinear terms (:class:`~.context.StoredEnergy`), if given."""
+        self.gradient: Any = None
+        """Their force over a step that conserves it (:class:`~.context.DiscreteGradient`)."""
+        self.nonlinear = False
+        self.tangent: Any = None
+        """Their derivative at ``u = 0``, for the stiffness-proportional damping."""
+        self.internal_work = 0.0
+        """Work of the nonlinear terms since the start, where no ``energy`` is given."""
+        self._internal: list[tuple[float, Any]] = []
+        self._force: Any = None
         mesh = space.mesh
         self.velocity = fem.Function(space, name="velocity")
         self.acceleration = fem.Function(space, name="acceleration")
-        self.end_acceleration = fem.Function(space)  # see transient.at_the_end
-        self.flows: Any = None
-        """Residual with inertia and damping at the end of a step, for the boundary flows."""
         self.on_mass = fem.Function(space)  # known part of M a_{n+1-alpha_m}
         self.on_damping = fem.Function(space)  # known part of v_{n+1-alpha_f}
         self.mass_weight = fem.Constant(mesh, default_scalar_type(1.0))
@@ -916,15 +929,35 @@ class _Inertia:
 
     def _damped(self, stiffness: Any) -> list[tuple[float, Any]]:
         """Return the damping forms with their coefficients, without those that are zero."""
+        if self.tangent is not None:
+            stiffness = stiffness + self.tangent
         pairs = [(self.rayleigh[0], self.mass), (self.rayleigh[1], stiffness), (1.0, self.viscous)]
         return [(c, form) for c, form in pairs if c and form is not None]
 
-    def residual(self, mass: Any, stiffness: Any, u: Any, spatial: Any, to_old: Any) -> Any:
-        """Return the UFL residual of a step, for the unknown ``u`` (see the class docstring)."""
+    def residual(
+        self,
+        mass: Any,
+        stiffness: Any,
+        u: Any,
+        spatial: Any,
+        to_old: Mapping[Any, Any],
+        nonlinear: Any = None,
+    ) -> Any:
+        """Return the UFL residual of a step, for the unknown ``u`` (see the class docstring).
+
+        ``spatial`` includes the member's own ``nonlinear`` terms.
+        """
         import ufl
+        from dolfinx import fem
 
         self.mass = mass
         a_f = self.alpha_f
+        if nonlinear is not None:
+            self.nonlinear = True
+            if self.rayleigh[1]:
+                space = self.velocity.function_space
+                tangent = ufl.derivative(nonlinear, u, ufl.TrialFunction(space))
+                self.tangent = ufl.replace(tangent, {u: fem.Function(space)})
         residual = self.mass_weight * ufl.action(mass, u) + ufl.action(mass, self.on_mass)
         damping = None
         for coefficient, form in self._damped(stiffness):
@@ -933,12 +966,26 @@ class _Inertia:
             )
             term = coefficient * ufl.action(form, self.velocity)
             damping = term if damping is None else damping + term
-        residual += (1 - a_f) * spatial
-        if a_f:
+        if nonlinear is not None:
+            middle = self._middle(to_old)
+            force = ufl.replace(nonlinear, middle)
+            residual += ufl.replace(spatial - nonlinear, middle)
+            if self.gradient is not None:  # it holds both levels of ``u``
+                others = {now: mean for now, mean in middle.items() if now is not u}
+                force = ufl.replace(self.gradient, others)
+            residual += force
+            self._force = force
+        else:
+            residual += (1 - a_f) * spatial
+        if a_f and nonlinear is None:
             residual += a_f * ufl.replace(spatial, dict(to_old))
         self.forms = (mass, -spatial if damping is None else -spatial - damping)
-        self.flows = ufl.action(mass, self.end_acceleration) - self.forms[1]
         return residual
+
+    def _middle(self, to_old: Mapping[Any, Any]) -> dict[Any, Any]:
+        """Map each function and the time to its value where a step is balanced."""
+        a_f = self.alpha_f
+        return {now: (1 - a_f) * now + a_f * then for now, then in to_old.items()}
 
     def start(
         self,
@@ -1049,6 +1096,10 @@ class _Inertia:
         :math:`\Delta(\text{kinetic} + S) + D = W` (:math:`D` the Rayleigh
         dissipation :math:`\Delta u \cdot C v_{n+1-\alpha_f}`) is exact for
         each step, whatever the time dependence of the loads and couplings.
+
+        With nonlinear terms every coupling counts as a load, taken where the step is
+        balanced, and the stored energy is :math:`\tfrac12 u^T K u` plus ``energy``, or plus
+        the work of those terms where the formulation gives none.
         """
         import ufl
         from dolfinx import fem
@@ -1059,6 +1110,10 @@ class _Inertia:
         self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
         a_f = self.alpha_f
         terms: list[tuple[float, Any]] = []  # (weight, form) of a step's work
+        if self.nonlinear:
+            middle_of = self._middle(to_old)
+            terms = [(-1.0, ufl.action(ufl.replace(f, middle_of), self.increment)) for f in loads]
+            loads = ()
         for load in loads:
             work = ufl.action(load, self.increment)
             terms.append((-(1 - a_f), work))
@@ -1084,6 +1139,10 @@ class _Inertia:
         self._strain = compiled(
             [(0.5, ufl.action(ufl.action(stiffness, u), u)), *((1.0, e) for e in stored)]
         )
+        if self.energy is not None:
+            self._strain += compiled([(1.0, self.energy)])
+        elif self.nonlinear:
+            self._internal = compiled([(1.0, ufl.action(self._force, self.increment))])
         self._comm = space.mesh.comm
 
     def _total(self, pairs: Sequence[tuple[float, Any]]) -> float:
@@ -1105,13 +1164,14 @@ class _Inertia:
         c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
         a = self.acceleration.x.array
         a[:] = c0 * (u.x.array - previous.x.array) - c1 * v0 - c2 * a0
-        self.end_acceleration.x.array[:] = at_the_end(a, a0, self.alpha_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u.x.array - previous.x.array
         self.mean.x.array[:] = 0.5 * (u.x.array + previous.x.array)
         self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
         self.work += self._total(self._work)
+        if self._internal:
+            self.internal_work += self._total(self._internal)
         if self._dissipation:
             self.dissipated += self._total(self._dissipation)
 
@@ -1122,7 +1182,16 @@ class _Inertia:
         that give one (see :meth:`balance`): with a thermal strain, the elastic
         energy of the strain left after the thermal one.
         """
-        return self._total(self._kinetic), self._total(self._strain)
+        return self._total(self._kinetic), self._total(self._strain) + self.internal_work
+
+    @property
+    def totals(self) -> tuple[float, float, float]:
+        """The running work, dissipation and internal work, to put back after a rejected step."""
+        return self.work, self.dissipated, self.internal_work
+
+    @totals.setter
+    def totals(self, values: tuple[float, float, float]) -> None:
+        self.work, self.dissipated, self.internal_work = values
 
 
 def block_options(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -1845,7 +1914,7 @@ def solve_cluster(
                         continue
                     flow_at = at
                 length = 1 / float(rate.value) if balanced and bdf2 is None else None
-                history.measure(at, member.flows, flow_at, length)
+                history.measure(at, member.residual, flow_at, length)
 
         def observe() -> None:
             measure(float(clock.value))
@@ -1981,8 +2050,8 @@ def solve_cluster(
                         if member.inertia is not None:
                             member.inertia.finish(member.previous, member.u, dt)
                     for label, member in members.items():
-                        at_end = member.quasi_static or member.whole
-                        flows_at[label] = new if at_end else new - (1 - weight) * dt
+                        old = 1 - weight if member.inertia is None else member.inertia.alpha_f
+                        flows_at[label] = new if member.quasi_static else new - old * dt
 
                 implicit = implicit_states([(m.context, _current(m)) for m in members.values()])
 
@@ -2076,12 +2145,17 @@ def solve_cluster(
             states[label + VELOCITY_KEY] = member.inertia.velocity
             a_m, b_k = member.inertia.rayleigh
             unit = energy_unit(member.context, member.setup)
+            conserves = getattr(member.formulation, "conserves_energy", None)
             dynamics.append(
                 {
                     "physics": label,
                     "scheme": "generalized_alpha",
                     "spectral_radius": member.inertia.spectral_radius,
                     "rayleigh": {"mass_1/s": a_m, "stiffness_s": b_k},
+                    "nonlinear": member.inertia.nonlinear,
+                    "energy_conserving": member.inertia.spectral_radius == 1
+                    and (not member.inertia.nonlinear or member.inertia.gradient is not None)
+                    and (conserves is None or conserves(member.setup)),
                     **({} if unit is None else {"energy_unit": unit}),
                     "energies": energies[label],
                     "files": [f for output, _ in rates[label] for f in output.files],
@@ -2099,7 +2173,7 @@ def solve_cluster(
         )
         assert member.forms is not None and member.newton is not None
         quantities = boundary_values(
-            label, member.flows, flows_at[label] if transient else None, instants[label]
+            label, member.residual, flows_at[label] if transient else None, instants[label]
         )
         results.append(
             MemberResult(
@@ -2558,34 +2632,38 @@ def _march_adaptive(
     def values() -> list[Any]:
         return [m.u.x.array[: owned[m.label]].copy() for m in doubled]
 
-    def snapshot() -> tuple[list[Any], list[tuple[Any, Any, float, float]]]:
+    def snapshot() -> tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float]]]]:
         rates = []
         for m in inertial:
             assert m.inertia is not None
             i = m.inertia
-            rates.append(
-                (i.velocity.x.array.copy(), i.acceleration.x.array.copy(), i.work, i.dissipated)
-            )
+            rates.append((i.velocity.x.array.copy(), i.acceleration.x.array.copy(), i.totals))
         return [m.values() for m in members], rates
 
-    def restore(saved: tuple[list[Any], list[tuple[Any, Any, float, float]]]) -> None:
+    def restore(
+        saved: tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float]]]],
+    ) -> None:
         fields, rates = saved
         for member, arrays in zip(members, fields, strict=True):
             member.restore(arrays)
-        for member, (v, a, work, dissipated) in zip(inertial, rates, strict=True):
+        for member, (v, a, totals) in zip(inertial, rates, strict=True):
             assert member.inertia is not None
             member.inertia.velocity.x.array[:] = v
             member.inertia.acceleration.x.array[:] = a
-            member.inertia.work, member.inertia.dissipated = work, dissipated
+            member.inertia.totals = totals
 
-    def zienkiewicz_xie(saved: tuple[list[Any], list[tuple[Any, Any, float, float]]]) -> list[Any]:
+    def zienkiewicz_xie(
+        saved: tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float]]]],
+    ) -> list[Any]:
         """Largest change of acceleration and size of the displacement of each inertial member."""
         fields = dict(zip((m.label for m in members), saved[0], strict=True))
         result = []
-        for member, (_, a0, _, _) in zip(inertial, saved[1], strict=True):
+        for member, (_, a0, _) in zip(inertial, saved[1], strict=True):
             assert member.inertia is not None
             n = owned[member.label]
             change = member.inertia.acceleration.x.array[:n] - a0[:n]
+            assert member.forms is not None
+            change[prescribed(member.forms.bcs, n)] = 0.0
             result += [
                 np.max(np.abs(change), initial=0.0),
                 max(
