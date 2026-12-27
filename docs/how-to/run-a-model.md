@@ -375,6 +375,10 @@ a face held at 100 °C) neither oscillates nor spoils its accuracy; outputs are
 still written at the same times. `backward_euler`, the default, is first order
 and needs much smaller steps for the same accuracy.
 
+`mesh.adaptive` refines one mesh for a whole transient step of heat transfer, but it does not
+look at the error of the time steps; see
+[Adaptive refinement](../reference/model-file.md#adaptive-refinement).
+
 ### Let Omphys choose the time step
 
 When the solution changes fast at first and slowly later (a sudden change of

@@ -20,5 +20,14 @@ half of the rounds. The best rate is `p/d`, with `p` the degree and `d` the dime
 Efficiency is the estimated over the true error. The results of 2026-12-23, 2026-12-24 and 2026-12-27 are in
 [ADR 0062](../../../docs/adr/0062-adaptive-mesh-refinement.md).
 
+`transient_cases.py` and `run_transient.py` do the same for one mesh that serves a whole
+transient step: the estimate as the time step gets shorter, and the cost against uniform meshes.
+The results are in [ADR 0071](../../../docs/adr/0071-one-adaptive-mesh-for-a-transient-step.md).
+
+```bash
+python benchmarks/verification/adaptive_mesh/run_transient.py estimate
+python benchmarks/verification/adaptive_mesh/run_transient.py cost          # or cost layer-1
+```
+
 The solution with four quadrants is from R. B. Kellogg, "On the Poisson equation with
 intersecting interfaces", *Applicable Analysis* 4 (1974) 101-129.
