@@ -78,6 +78,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `electrostatics`: a `floating_potential` or a `terminal` whose permittivity (or, for the floating conductor, space charge) reads a field solved in the same step gave a wrong potential or capacitance matrix without a message; the run now refuses it and asks for the other physics in an earlier step. Affects 1.0.0 to 1.2.0 (the matrix from 1.0.1) (#500).
 - The notes and matrices left by the formulation of a physics with a contact condition, solved alone, are no longer dropped (#498).
 - Coupled transients no longer stop with an error as they come to rest when a rate has no value at 0 K (`exp(H/T)`, `1/T`) or a field has no data of its own: with both strategies and with fixed or adaptive steps, such a row is now also measured against its residual linearised at the zero of its own field (#492).
 - GUI accessibility (ADR 0036 §8), now checked by tests: Tab leaves tables and the YAML editor and follows the reading order; every field has a name and a label; the marks of the tree can be read in the dark theme; curves and bars differ by mark and fill, not by colour alone; plots follow the system's letter size (#497).
