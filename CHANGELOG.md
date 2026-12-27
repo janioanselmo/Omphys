@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: a FreeCAD document (`.FCStd`) as the geometry, without YAML. After the import, its solids, groups and named faces are listed to become regions and boundaries, those that cannot be used with the reason; the form has a field for each name and for each cell of a Spreadsheet that a model can set. A model that sets cells is shown in the 3D view only when asked (F6), as FreeCAD may have to open the document. New `api.freecad_document` lists what a document has (ADR 0067, PR 3, #522).
 - `electrostatics`: `floating_potential` is solved in transient steps, at each instant, alone, with a constant thin dielectric layer and in coupled groups; its `charge` may be an expression or a table of the time (#521).
 - FreeCAD add-on: the amplitude of a displacement, force or pressure constraint is a time table in a transient analysis, as for the thermal loads, so that large loads can be applied little by little (#517).
 - A type of co-simulation can declare its keys (`CoSimulationKeys`, with `SettingSpec` for a text, a choice or a number and `ParameterSpec` for a quantity). `omphys schema --modules` lists the installed types and the keys of `precice` and `battery_cell`, and the GUI shows them as fields with lists and units, with the optional ones in the *Add* menu. A type that declares nothing works as before; `schema_version` and what `omphys validate` accepts do not change (ADR 0053, #515).
