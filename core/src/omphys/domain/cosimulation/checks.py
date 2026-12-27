@@ -110,7 +110,11 @@ def _step_problems(model: SimulationModel) -> list[Located]:
         if physics is None:
             continue
         where = "in a co-simulation"
-        if refusal := physics.several_fields_refusal(where) or physics.mixed_refusal(where):
+        # The model says it of a vector field that jumps, with all its rules.
+        broken = None if physics.solves_vector else physics.broken_refusal(where)
+        if refusal := (
+            physics.several_fields_refusal(where) or physics.mixed_refusal(where) or broken
+        ):
             path = (BLOCK, "interfaces", str(interface.name), "physics")
             problems.append((f"co-simulation interface {interface.name}: {refusal}", path))
     return problems

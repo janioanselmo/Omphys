@@ -42,6 +42,7 @@ from omphys.domain.physics.parameters import (
 )
 from omphys.domain.physics.state import StateCoupling, StateVariableSpec
 from omphys.domain.physics.variables import (
+    FieldRank,
     FieldVariable,
     InitialCondition,
     InitialTarget,
@@ -823,6 +824,43 @@ class PhysicsSetup:
         return (
             f"physics {self.label}: a mixed formulation ({chosen}) is not solved {where} yet "
             "(ADR 0037); choose another, or solve the physics on its own"
+        )
+
+    @property
+    def solves_vector(self) -> bool:
+        """Whether a field of the physics is a vector (a displacement, a velocity)."""
+        return any(v.rank is FieldRank.VECTOR for v in self.interface.variables)
+
+    @property
+    def breaking_conditions(self) -> tuple[Identifier, ...]:
+        """Types of its conditions that break the field on an interface, without repeats."""
+        used = dict.fromkeys(condition.type for condition in self.boundary_conditions)
+        return tuple(
+            t for t in used if self.interface.boundary_condition_type(t).kind.breaks_field
+        )
+
+    def broken_refusal(self, where: str, advice: str | None = None) -> str | None:
+        """Say why a field that jumps on an interface is not solved ``where`` (ADR 0020).
+
+        ``None`` for a physics without a condition that breaks its field. The validation
+        and the solver both use it.
+
+        Parameters
+        ----------
+        where : str
+            What is refused, after "is not solved": ``"in an eigenvalue step"``.
+        advice : str, optional
+            What to do instead; by default, to leave the condition out or mesh the layer.
+        """
+        if not self.breaking_conditions:
+            return None
+        advice = advice or (
+            "leave the condition out (the field is then continuous), or mesh the layer it "
+            "stands for (ADR 0020)"
+        )
+        return (
+            f"physics {self.label}: a physics with a condition that breaks its field on an "
+            f"interface ({_listing(self.breaking_conditions)}) is not solved {where} yet; {advice}"
         )
 
     def buckling_refusal(self) -> str | None:

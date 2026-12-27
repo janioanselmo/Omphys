@@ -135,7 +135,7 @@ warn_unreachable = true
 
 # The FEM stack is installed with conda (WSL2/Linux), not with uv; it has no type stubs.
 [[tool.mypy.overrides]]
-module = ["dolfinx.*", "ufl.*", "basix.*", "petsc4py.*", "slepc4py.*", "mpi4py.*", "gmsh.*", "numpy.*", "threadpoolctl.*"]
+module = ["dolfinx.*", "ufl.*", "basix.*", "ffcx.*", "petsc4py.*", "slepc4py.*", "mpi4py.*", "gmsh.*", "numpy.*", "threadpoolctl.*"]
 ignore_missing_imports = true
 
 # preCICE's Python bindings are optional and come from conda (ADR 0053).
@@ -216,7 +216,7 @@ source_modules = [
     "omphys_pde.domain", "omphys_multiphysics.domain", "omphys_bio.domain", "omphys_cosim.domain", "omphys_chemistry.domain", "omphys_battery.domain",
 ]
 forbidden_modules = [
-    "dolfinx", "ufl", "basix", "petsc4py", "slepc4py", "mpi4py",
+    "dolfinx", "ufl", "basix", "ffcx", "petsc4py", "slepc4py", "mpi4py",
     "gmsh", "FreeCAD",
     "yaml", "ruamel", "pydantic", "typer",
 ]
