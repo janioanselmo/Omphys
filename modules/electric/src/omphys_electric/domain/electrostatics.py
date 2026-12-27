@@ -155,7 +155,7 @@ def provisional_reads(model: SimulationModel, setup: PhysicsSetup, step: Step) -
     The floating conductors and the capacitance matrix are solved while the forms are built,
     when the fields of the physics solved together have no values yet. The matrix reads the
     permittivity only; a floating conductor also the space charge. The other values may not
-    read a field. The paths are those of the model file, from its root.
+    read a field. The model calls it (``model_rules``), and the solver too.
     """
     floating = bool(floating_conductors(setup))
     if not floating and not terminals(setup):
@@ -371,4 +371,5 @@ ELECTROSTATICS = PhysicsInterface(
     ),
     rules=(_floating_needs_a_reference,),
     step_rules=(_floating_in_stationary_steps, _matrix_of_a_changing_layer),
+    model_rules=(provisional_reads,),
 )

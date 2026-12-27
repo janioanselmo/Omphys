@@ -207,7 +207,9 @@ class FenicsxCoupling(Protocol):
     broken field on the whole mesh, with ``u('+')`` and ``u('-')`` on an interface; as a
     role that is written, ``terms`` is called once per continuity group, with that
     group's context and test function (its ``regions()`` tell which side of an interface
-    it has). Without it such a physics is refused.
+    it has). Without it such a physics is refused. The coupling's interface declares the same
+    (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`), so that the
+    validation refuses it too.
     """
 
     def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:

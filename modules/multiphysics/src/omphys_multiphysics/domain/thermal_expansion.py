@@ -54,6 +54,7 @@ THERMAL_EXPANSION = CouplingInterface(
         ),
     ),
     writes=(SOLID,),
+    supports_contact=False,
     reads=(RoleField(HEAT, TEMPERATURE),),
     parameters=(
         ParameterSpec(

@@ -1002,6 +1002,12 @@ Done under the author's pre-approval, in one PR:
   in the message. The `pde` rule refuses `mass` in a transient step at the
   `mass` key (the formulation's refusal stays as a guard); stationary steps keep
   the note.
+- **Rules of the whole model (2026-12-27).** `PhysicsInterface.model_rules`: functions
+  `(model, setup, step)`, for what depends on the other physics of the step or on the
+  materials. They run once nothing else is wrong in the model, so they may follow its
+  references; their paths start at the root of the file, and a finding repeated in several
+  steps is reported once. Used by `omphys-electric` (ADR 0049), `omphys-heat` and
+  `omphys-bio` (ADR 0020); the solver raises the findings of the same rules.
 - **`omphys verify --per-term` (test 10).** A specification may offer
   `separated()` (protocol `SeparableSpecification`): `(name, specification)`
   pairs. The coefficient form gives `diffusion` alone, then `diffusion` with each

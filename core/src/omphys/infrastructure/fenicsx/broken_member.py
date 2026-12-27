@@ -57,8 +57,8 @@ class BrokenMember(_Member):
         Raises
         ------
         SimulationError
-            For a formulation without ``contact``, a vector field, inertia, state
-            variables, or a contact interface that separates nothing.
+            For a formulation without ``contact``, a vector field, inertia, state variables
+            of the formulation, or a contact interface that separates nothing.
         """
         import numpy as np
         import ufl
@@ -69,12 +69,6 @@ class BrokenMember(_Member):
             msg = (
                 "its FEniCSx formulation does not support conditions that break the field "
                 "on an interface"
-            )
-            raise SimulationError(msg)
-        if self.context.model.state_variables_of(self.label):
-            msg = (
-                "state variables (ADR 0042) are not available on a field broken on contact "
-                "interfaces yet"
             )
             raise SimulationError(msg)
         context = self.context

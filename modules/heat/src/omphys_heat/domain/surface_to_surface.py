@@ -28,8 +28,10 @@ from dataclasses import dataclass
 from enum import Enum
 
 from omphys.domain.geometry import Space
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Finding, PhysicsSetup, SettingsError, Severity
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
+from omphys.domain.study import Step
 
 CONDITION = Identifier("surface_to_surface")
 """Name of the boundary condition type (and of its ``discretization`` block)."""
@@ -445,6 +447,28 @@ def surface_to_surface_rules(setup: PhysicsSetup, space: Space) -> Iterator[Find
         ("discretization", str(CONDITION)) if described else ("boundary_conditions", indices[0]),
         Severity.NOTE,
     )
+
+
+def radiation_across_contacts(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse surface-to-surface radiation of a temperature that jumps (ADR 0020, ADR 0022).
+
+    Its irradiation is a term of the whole boundary, which the system of the continuity groups
+    does not take, in any step. The model calls it (``model_rules``), and the solver too.
+    """
+    del model, step
+    if not (contacts := setup.breaking_conditions):
+        return
+    for index, condition in enumerate(setup.boundary_conditions):
+        if condition.type == CONDITION:
+            yield Finding(
+                "surface_to_surface is not solved with a condition that breaks the temperature "
+                f"on an interface ({', '.join(map(str, contacts))}) yet; leave that condition "
+                "out, or mesh the layer it stands for (ADR 0020, ADR 0022)",
+                ("physics", str(setup.label), "boundary_conditions", index, "type"),
+            )
+            return  # once, at the first
 
 
 def _double_counting(setup: PhysicsSetup, indices: list[int]) -> Iterator[Finding]:
