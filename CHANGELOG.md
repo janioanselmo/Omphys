@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `thermal_expansion` takes a `linear_elastic` solid with `formulation: mixed`, up to `poissons_ratio: 0.5`, in 3D, axisymmetric and plane strain; such a solid is also solved in segregated groups with other physics. An incompressible body enclosed on all sides is refused with the difference of volumes (ADR 0037, #540).
 - `mesh.adaptive` takes several physics in a stationary step, in a chain or coupled both ways, with the couplings `joule_heating` and `thermal_expansion`. Each physics is measured against its own solution and has to reach the target; `manifest.json` lists them in each round. A note says when a physics has richer elements than those of a field it reads, since the estimate leaves out the error it inherits (ADR 0062, #542).
 - `mesh.adaptive` takes a Poisson's ratio tabulated in a temperature (#542).
 - `omphys validate` warns of a `buckling` step of `neo_hookean` in the displacement form with `poissons_ratio` of 0.33 or more, which may give false negative load factors at finite strains, and points to the mixed form (ADR 0051, #539).
