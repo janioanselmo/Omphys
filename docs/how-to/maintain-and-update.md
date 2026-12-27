@@ -27,6 +27,10 @@ micromamba run -n omphys-tools conda-lock lock -f environment.yml -p linux-64 --
 
 then recreate the local environment (`bash scripts/setup-wsl.sh`).
 
+It also re-solves the Python of the GUI's Windows installer (`installer/constructor/gui-windows.yml`, in
+`gui-windows-lock.yml`); the pull request builds and tries that installer. Its Qt, VTK and Gmsh are those
+of `uv.lock`.
+
 To **add a package without moving the others**, lock a temporary environment file that pins
 every package of the current lock (`name=version=build`) plus the new one, and put its
 `package:` list into `conda-lock.yml`. The `content_hash` must be the one of the real

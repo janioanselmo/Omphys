@@ -1,4 +1,4 @@
-# Monthly refresh of conda-lock.yml (ADR 0016, section 3): re-solve environment.yml (same
+# Monthly refresh of conda-lock.yml, and of the Python of the GUI's Windows installer (ADR 0016, section 3): re-solve environment.yml (same
 # dolfinx minor release), run the integration suite with the new lock and, when the lock
 # changed and the suite passed, push a branch and open an issue linking to it. The
 # maintainer opens the pull request from that link, so CI runs on it as on any other PR
@@ -40,12 +40,17 @@ jobs:
           cache-environment: false
       - name: Re-solve environment.yml
         run: conda-lock lock -f environment.yml -p linux-64 -p osx-arm64 --micromamba
+      # Not tested here: its pull request runs installer-windows.yml.
+      - name: Re-solve the Python of the GUI's Windows installer
+        run: |
+          cd installer/constructor
+          conda-lock lock -f gui-windows.yml -p win-64 --micromamba --lockfile gui-windows-lock.yml
       - name: Did the lock change?
         id: diff
         run: |
-          if git diff --quiet -- conda-lock.yml; then
+          if git diff --quiet -- conda-lock.yml installer/constructor/gui-windows-lock.yml; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "conda-lock.yml is current." >> "$GITHUB_STEP_SUMMARY"
+            echo "The locks are current." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi

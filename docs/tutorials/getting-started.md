@@ -33,7 +33,8 @@ powershell -ExecutionPolicy Bypass -File .\Install-Omphys.ps1
 
 Then `wsl -d Omphys` opens a shell with `omphys` ready; skip step 2. The
 options, exit codes and updates are in
-[Use Omphys on Windows](../how-to/use-on-windows.md#install-one-step).
+[Use Omphys on Windows](../how-to/use-on-windows.md#install-one-step). The desktop interface has
+[an installer of its own](../how-to/use-on-windows.md#install-the-desktop-interface).
 
 ### Windows: WSL2 from a checkout (developers)
 
