@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Periodic conditions on curved cells (`mesh.geometric_order: 2`), also from mesh files of second-order cells, when the two sides have the same nodes. An array of cylinders with P2: relative error 2.7e-7 instead of 4.4e-4 with straight cells. Sides meshed apart, and fields of degree 3 where an edge bulges out, are refused with a message (ADR 0052, #536).
 - A flow and the physics it carries can be solved by `coupling_strategy: monolithic`: one Newton's method for the velocity, the pressure and the other fields, in stationary and transient steps (`backward_euler`, `bdf2`), with the direct solver. A side-heated cavity takes 8 iterations at a Rayleigh number of 1e5, where the segregated loop takes 95 sweeps, and is solved at 1e6 (ADR 0033, #534).
 - Buckling of `incompressible_neo_hookean` with `formulation: mixed`: a `buckling` step solves the indefinite problem in displacement and pressure, keeps the real load factors and notes the complex pairs left out (ADR 0051, #533).
 - Periodic conditions on every geometry that Gmsh builds (ADR 0052, #532): combined shapes, round primitives, CAD files and FreeCAD documents get matching meshes on the two sides, with several faces per side, holes, curved sides, rotations and two or three directions. `geometry.periodic` in `manifest.json` counts the faces that match.
