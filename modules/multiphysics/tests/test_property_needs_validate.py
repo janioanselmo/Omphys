@@ -700,3 +700,86 @@ def test_the_modes_of_a_field_carried_by_a_flow(kind: str) -> None:
     where = "physics.p.sources[0].velocity_y"
     refused(problems(timed, TRANSIENT, MODES), where, "velocity constant in time")
     assert not problems(advected(kind, "1e-3 m/s"), STATIONARY)
+
+
+def test_a_stationary_step_does_not_read_a_value_it_gives_after_the_solve() -> None:
+    held = {
+        "type": "immobile_exchange",
+        "capacity": "1 mol/m^3",
+        "capture_constant": "1 m^3/(mol*s)",
+        "release_constant": "1 1/s",
+    }
+
+    def gives(text: str) -> Block:
+        source = {"type": "species_source", "production_rate": of(text)}
+        return {"s": physics("species_transport", sources=(held, source))}
+
+    reads = gives("1[1/s]*concentration_immobile")
+    refused(problems(reads), "physics.s.sources[1].production_rate", "only after the solve")
+    assert not problems(reads, TRANSIENT)
+    assert not problems(gives("0[1/s]*concentration_immobile"))
+    assert not problems(gives("1e-3[1/s]*concentration"))
+
+    source = {"type": "heat_source", "power_density": of("1[W/mol]*concentration_immobile")}
+    warm = physics("heat_transfer", sources=(source,))
+    both = {"s": physics("species_transport", sources=(held,)), "heat": warm}
+    refused(problems(both), "physics.heat.sources[0].power_density", "only after the solve")
+    one, other = ({**STATIONARY, "physics": [label]} for label in ("s", "heat"))
+    assert not problems(both, one, other)
+
+
+# ----------------------------------------------------------------------- electrostatics
+
+PERMITTIVITY = "materials.m.properties.relative_permittivity"
+
+
+def charged(*more: Block, **keys: Any) -> Block:
+    """Return the field between two electrodes."""
+    first = {"type": "electric_potential", "boundaries": "low", "electric_potential": "1 V"}
+    last = {"type": "ground", "boundaries": "high"}
+    return {"type": "electrostatics", "boundary_conditions": [first, last, *more], **keys}
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (of("1 + electric_potential/1[V]"), "responds nonlinearly to the field"),
+        (table("1", "2", "electric_potential"), "responds nonlinearly to the field"),
+        (of("if(x < 0.5[m], 1, 2)"), "may jump inside a region"),
+        (of("1 + x/1[m]"), None),
+        (of("if(t < 1[s], 1, 2)"), None),
+    ],
+)
+def test_the_permittivity_of_a_force(value: Block, message: str | None) -> None:
+    material = {"relative_permittivity": value}
+    asked: list[Block] = [{"options": {"maxwell_force": "conductors"}}]
+    asked.append({"bodies": {"b": ["lower"]}})
+    for keys in asked:
+        found = problems({"es": charged(**keys)}, material=material)
+        if message is None:
+            assert not found
+        else:
+            refused(found, PERMITTIVITY, message)
+    assert not problems({"es": charged()}, material=material)
+
+
+def test_a_terminal_goes_on_the_surface_of_a_conductor() -> None:
+    inner = {
+        "type": "electric_potential",
+        "boundaries": "joint",
+        "electric_potential": "0 V",
+        "terminal": "a",
+    }
+    dielectric = {"relative_permittivity": "2"}
+    found = problems({"es": charged(inner)}, material=dielectric)
+    field = "physics.es.boundary_conditions[2].boundaries"
+    refused(found, field, "terminal a on joint: it goes on outer boundaries")
+    held = charged()["boundary_conditions"][0]
+    left_out = {
+        "type": "electrostatics",
+        "regions": ["lower"],
+        "boundary_conditions": [held, inner],
+    }
+    assert not problems({"es": left_out}, material=dielectric)
+    plain = {k: v for k, v in inner.items() if k != "terminal"}
+    assert not problems({"es": charged(plain)}, material=dielectric)
