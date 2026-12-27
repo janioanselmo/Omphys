@@ -289,7 +289,7 @@ def test_column_buckling_and_prestressed_modes(
 def test_buckling_of_the_mixed_neo_hookean_is_refused(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
-    with pytest.raises(AssertionError, match="buckling step does not take material_model"):
+    with pytest.raises(AssertionError, match="with prestress: previous reaches zero"):
         _solve(
             write_model,
             shared_dir,
