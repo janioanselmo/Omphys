@@ -111,8 +111,10 @@ jobs:
 
   # The same tests as in one job, in parts that run at the same time (one job took 37 min). A part
   # runs its folders in series and with MPI; the part `rest` runs every folder no other part names,
-  # so a new module is tested without a change here. The check that protects main is
-  # `integration-result`, below.
+  # so a new module is tested without a change here. A part may leave some files of its folders
+  # (`without`) to another, which names them by the same patterns;
+  # scripts/tests/test_module_lists.py checks that every file runs in one part. The check that
+  # protects main is `integration-result`, below.
   integration:
     name: Integration, ${{ matrix.part }}
     runs-on: ubuntu-24.04
@@ -127,12 +129,17 @@ jobs:
             folders: modules/solid/tests modules/bio/tests
           - part: multiphysics, electric
             folders: modules/multiphysics/tests modules/electric/tests
+            without: modules/multiphysics/tests/integration/test_thermal_*.py modules/electric/tests/integration/test_electrostatics_*.py
+          - part: thermal expansion, electrostatics
+            folders: modules/multiphysics/tests/integration/test_thermal_*.py modules/electric/tests/integration/test_electrostatics_*.py
           - part: flow, pde, species
             folders: modules/flow/tests modules/pde/tests modules/species/tests
           - part: rest
             folders: ""
     env:
       FOLDERS: ${{ matrix.folders }}
+      # Files of these folders that another part runs.
+      WITHOUT: ${{ matrix.without }}
       # The folders of the parts above: what `rest` leaves out.
       ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests
       # MPICH (conda-forge) talks through UCX, which tried the RDMA card (Azure MANA) some
@@ -161,10 +168,11 @@ jobs:
           python -c "import cantera, dolfinx; print(cantera.__version__, dolfinx.__version__)"
       - name: Integration tests
         run: |
+          ignored=()
+          for file in $WITHOUT; do ignored+=("--ignore=$file"); done
           if [ -n "$FOLDERS" ]; then
-            python -m pytest -m integration -q $FOLDERS
+            python -m pytest -m integration -q $FOLDERS "${ignored[@]}"
           else
-            ignored=()
             for dir in $ELSEWHERE; do
               test -d "$dir" || { echo "::error::$dir does not exist"; exit 1; }
               ignored+=("--ignore=$dir")
@@ -184,18 +192,18 @@ jobs:
         run: |
           set +e
           status=0
-          if [ -n "$FOLDERS" ]; then
-            chosen=$FOLDERS
-          else
-            chosen=""
+          ignored=()
+          for file in $WITHOUT; do ignored+=("--ignore=$file"); done
+          read -ra chosen <<< "$FOLDERS"  # patterns stay as they are: one mpirun for each
+          if [ -z "$FOLDERS" ]; then
             for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
-              [[ " $ELSEWHERE " == *" $dir "* ]] || chosen="$chosen $dir"
+              [[ " $ELSEWHERE " == *" $dir "* ]] || chosen+=("$dir")
             done
           fi
-          for dir in $chosen; do
+          for dir in "${chosen[@]}"; do
             echo "::group::mpirun -n 2 pytest $dir"
             timeout --kill-after=30 900 mpirun -n 2 python -m pytest -m integration -q \
-              -p no:cacheprovider -o faulthandler_timeout=300 "$dir"
+              -p no:cacheprovider -o faulthandler_timeout=300 $dir "${ignored[@]}"
             rc=$?
             echo "::endgroup::"
             if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
