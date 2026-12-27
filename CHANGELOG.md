@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `CouplingInterface.model_rules`: a coupling can check its setup against the whole model, as a physics does. A co-simulation participant may offer `check_files(model, folder)`, which `omphys validate` calls without the coupling library (ADR 0018, ADR 0053, #527).
 - A flow may depend on what it carries, in a stationary step: `body_force`, `gravity` and `dynamic_viscosity` of `laminar_flow` read the temperature or a concentration (natural convection, a viscosity that falls with the temperature), solved with the heat and the species as one segregated group. Verified against de Vahl Davis (1983) up to a Rayleigh number of 1e5. New example `flow/heated_cavity` and how-to "Couple a flow with the temperature it carries". Transient and monolithic groups with a flow are still refused (ADR 0033, #526).
 - Solid mechanics: Young's modulus and Poisson's ratio may be tables or expressions of the temperature (or another scalar field that another physics solves), in the same step or an earlier one and in quasi-static transient steps, with or without `thermal_expansion`, also with elastic interfaces, hyperelastic and mixed solids, natural frequencies and buckling (#525).
 - The run warns when the field of another physics leaves a material table, such as an electrical conductivity in the temperature (#525).
@@ -78,6 +79,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` also refuses: an expansion coefficient given as an expression, the heat of an electric contact with the temperature on one side only, a vector where a number is needed, an advection in an eigenvalue step (a warning when the numbers do not tell whether the velocity counts), an immobile concentration read by an equation in a stationary step, a permittivity that `maxwell_force` or `bodies` does not take, a `terminal` inside the regions of the physics, events with an implicit co-simulation, and a preCICE configuration that does not fit the model (#527).
+- `omphys validate` adds a note for a model without `geometry.source` and a warning for a CAD, mesh or preCICE file that is not there; both stay valid (#527).
 - `omphys validate` refuses a tabulated Poisson's ratio that reaches 0.5 without the mixed formulation (#525).
 - `omphys validate` reports, at the line of the file, most of what only `omphys run` refused and that depends on neither the mesh nor the solution: every kind of `geometry.source` (primitives, CAD, STL and mesh files), the properties a step needs and how they may vary, tables with `extrapolation: error`, events and state variables with inertia, nonlinear terms in eigenvalue steps, streamline stabilisation with a time-dependent velocity, and the limits of surface-to-surface radiation. No model that ran is refused. A model without a source, or whose CAD or mesh file is missing, is still valid (#523).
 - `omphys validate` refuses, at the value, what a floating conductor or a capacitance matrix cannot take: a permittivity that reads the potential, the time, a state variable or a global variable, and, with a floating conductor, a space charge that reads the potential (before, only the run did) (#521).
@@ -104,6 +107,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A vector field in a material property or in the rate of a state variable ended the run with an internal error; it is refused with a message (#527).
+- An event, a rate or a region integral that reads a component such as `displacement_x` is told to write `norm(displacement)` (#527).
 - `electrostatics`: periodic sides together with a floating conductor or a `terminal` are refused; they were left out of the superposition without a warning, which gave a wrong potential or capacitance (#521).
 - A stationary `bioheat` step with `perfusion_damage` and a `thermal_contact` stopped with an `IndexError`; it is solved now. A part joined by the contact without damage parameters is no longer refused (#516).
 - `omphys-heat`: the note on the largest cell Péclet number of an advection whose velocity or material reads another field is evaluated after the solve. For a field solved in the same coupled step it used that field's provisional zero: the number was wrong and the warning that the solution may oscillate without SUPG could be missing. The solution was not affected (#503).
