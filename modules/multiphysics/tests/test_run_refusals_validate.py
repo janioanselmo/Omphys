@@ -299,3 +299,171 @@ def test_modes_that_read_a_field_of_other_regions(tmp_path: Path) -> None:
     model = copy(solved.model)
     assert model.eigen_read_refusals("heat") == (message,)
     assert model.eigen_read_refusals("electric") == ()
+
+
+# ------------------------------------------------------------- false factors of neo_hookean
+
+
+@pytest.mark.parametrize(
+    ("ratio", "options", "warned"),
+    [
+        ("0.3", "material_model: neo_hookean", False),
+        ("0.33", "material_model: neo_hookean", True),
+        ("0.49", "material_model: neo_hookean", True),
+        ("0.49", "material_model: linear_elastic", False),
+        ("0.49", RUBBER, False),
+    ],
+)
+def test_a_warning_where_neo_hookean_gives_false_load_factors(
+    ratio: str, options: str, warned: bool, tmp_path: Path
+) -> None:
+    model = MODEL.replace("poissons_ratio: 0.3", f"poissons_ratio: {ratio}")
+    report = _validate(tmp_path, _solid(options), *BUCKLING, model=model)
+    assert report.ok, report.problems
+    found = [w for w in report.warnings if "false negative load factors" in w.message]
+    assert len(found) == int(warned)
+    if warned:
+        assert "incompressible_neo_hookean" in found[0].message
+        assert found[0].location == ("materials", "m", "properties", "poissons_ratio")
+    report = _validate(tmp_path, _solid(options), BUCKLING[0], model=model)
+    assert not any("load factors" in w.message for w in report.warnings)
+
+
+# ------------------------------------------------------------- convection of a pde in modes
+
+CARRIED = """\
+  own:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: K
+      source_unit: W/m^3
+      coefficients:
+        mass: 1 W*s^2/(m^3*K)
+        diffusion: 1 W/(m*K)
+        COEFFICIENTS
+    boundary_conditions: [{type: dirichlet, boundaries: left, u: 0 K}]
+"""
+BETA = "convection: [1 W/(m^2*K), 0 W/(m^2*K)]"
+SPEED = '{expression: "1[W/(m^3*K)]*x"}'
+FREQUENCY = "{type: eigenfrequency, modes: 2}"
+
+
+@pytest.mark.parametrize(
+    ("coefficients", "key"),
+    [
+        (BETA, "convection"),
+        ("conservative_" + BETA, "conservative_convection"),
+        (f"convection: [{SPEED}, 0 W/(m^2*K)]", "convection"),
+        (f"{BETA}\n        conservative_{BETA.replace('[1', '[2')}", "convection"),
+        (f"{BETA}\n        conservative_{BETA}", None),  # they cancel
+        ("convection: [0 W/(m^2*K), 0 W/(m^2*K)]", None),
+        (f"convection: [{SPEED}, 0 W/(m^2*K)]\n        conservative_{BETA}", None),  # the run
+    ],
+)
+def test_convection_in_an_eigenfrequency_step(
+    coefficients: str, key: str | None, tmp_path: Path
+) -> None:
+    pytest.importorskip("omphys_pde")
+    physics = CARRIED.replace("COEFFICIENTS", coefficients)
+    report = _validate(tmp_path, physics, FREQUENCY)
+    if key is None:
+        assert report.ok, report.problems
+        return
+    [problem] = report.problems
+    assert "needs a symmetric operator" in problem.message
+    assert problem.location == ("physics", "own", "equation", "coefficients", key)
+    report = _validate(tmp_path, physics, "{type: stationary}")
+    assert report.ok, report.problems
+
+
+def test_convection_given_by_region_in_an_eigenfrequency_step(tmp_path: Path) -> None:
+    pytest.importorskip("omphys_pde")
+    entry = f"[{{regions: [frame], coefficients: {{{BETA}}}}}]"
+    physics = CARRIED.replace("        COEFFICIENTS\n", f"      by_region: {entry}\n")
+    [problem] = _validate(tmp_path, physics, FREQUENCY).problems
+    where = ("physics", "own", "equation", "by_region", 0, "coefficients", "convection")
+    assert problem.location == where
+
+
+# ------------------------------------------------- an immobile concentration read by others
+
+HELD = """\
+  salt:
+    type: species_transport
+    initial: {concentration: 0 mol/m^3}
+    boundary_conditions: [{type: concentration, boundaries: left, concentration: 1 mol/m^3}]
+    sources:
+      - type: immobile_exchange
+        capacity: 1 mol/m^3
+        capture_constant: 1 m^3/(mol*s)
+        release_constant: 1 1/s
+"""
+WARMED = """\
+  heat:
+    type: heat_transfer
+    regions: [body]
+    initial: {temperature: 300 K}
+    boundary_conditions: [{type: temperature, boundaries: left, temperature: 300 K}]
+    sources:
+      - {type: heat_source, power_density: {expression: "1[W/mol]*concentration_immobile"}}
+"""
+READER = """\
+  own:
+    type: pde
+    regions: [body]
+    equation:
+      form: coefficient
+      field: u
+      unit: K
+      source_unit: W/m^3
+      coefficients:
+        damping: 1 J/(m^3*K)
+        diffusion: 1 W/(m*K)
+        source: {expression: "1[W/mol]*concentration_immobile"}
+    initial: {u: 0 K}
+    boundary_conditions: [{type: dirichlet, boundaries: left, u: 0 K}]
+"""
+MARCH = "{type: transient, span: {end: 1 s, step: 1 s}PHYSICS}"
+SOURCE = {
+    "heat": ("physics", "heat", "sources", 0, "power_density"),
+    "own": ("physics", "own", "equation", "coefficients", "source"),
+}
+
+
+@pytest.mark.parametrize(("physics", "label"), [(WARMED, "heat"), (READER, "own")])
+def test_an_immobile_concentration_read_on_other_regions(
+    physics: str, label: str, tmp_path: Path
+) -> None:
+    pytest.importorskip("omphys_pde")
+    together = MARCH.replace("PHYSICS", "")
+    [problem] = _validate(tmp_path, HELD + physics, together).problems
+    assert "concentration_immobile, a state variable of physics salt" in problem.message
+    assert problem.location == SOURCE[label]
+    apart = [MARCH.replace("PHYSICS", f", physics: [{p}]") for p in ("salt", label)]
+    report = _validate(tmp_path, HELD + physics, *apart)
+    assert report.ok, report.problems
+    whole = physics.replace("    regions: [body]\n", "")
+    report = _validate(tmp_path, HELD + whole, together)
+    assert report.ok, report.problems
+    part = HELD.replace("    initial", "    regions: [body]\n    initial")
+    [outside] = _validate(tmp_path, part + whole, together).problems  # said once
+    assert "in frame, but concentration_immobile is solved by" in outside.message
+    model = _validate(tmp_path, HELD + physics, *apart).model  # what the solver asks
+    [(message, where)] = model.state_reads_across_meshes(
+        model.studies[0].steps[0], ["salt", label]
+    )
+    assert problem.message == f"study main, step 1: {message}"
+    assert where == problem.location
+
+
+def test_a_stationary_equation_that_reads_an_immobile_concentration(tmp_path: Path) -> None:
+    pytest.importorskip("omphys_pde")
+    whole = READER.replace("    regions: [body]\n", "")
+    [problem] = _validate(tmp_path, HELD + whole, "{type: stationary}").problems
+    assert "only after the solve" in problem.message
+    assert problem.location == SOURCE["own"]
+    apart = ("{type: stationary, physics: [salt]}", "{type: stationary, physics: [own]}")
+    report = _validate(tmp_path, HELD + whole, *apart)
+    assert report.ok, report.problems

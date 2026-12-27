@@ -1055,6 +1055,35 @@ class SimulationModel:
             refused.append((message, need.path))
         return tuple(refused)
 
+    def state_reads_across_meshes(
+        self, step: Step, labels: Iterable[Identifier | str]
+    ) -> tuple[Located, ...]:
+        """Refusals of the state variables read from a physics of another mesh, located.
+
+        Of the physics a step solves together: a state variable (ADR 0042), such as the
+        immobile form of a species (ADR 0061), lives with its carrier's mesh, and only the
+        members on that mesh see it while it changes. A later step reads its result. The
+        validation and the solver both use it.
+        """
+        together = {str(label) for label in labels}
+        found: list[Located] = []
+        for need, solver in self.reads_across_meshes(together):
+            if str(solver) not in together or not self._is_state(need.field):
+                continue
+            setup = self.physics_setup(need.physics)
+            used = self._properties_in(setup, [step])
+            material, _, name = need.via.partition(": ")
+            if material.startswith("material ") and name not in used:
+                continue
+            message = (
+                f"physics {need.physics}: {need.via} reads {need.field}, a state variable of "
+                f"physics {solver}, solved on other regions in the same step, which is not "
+                f"available yet; solve {solver} in an earlier step, or both on the same regions "
+                "(ADR 0025, ADR 0042)"
+            )
+            found.append((message, need.path))
+        return tuple(found)
+
     def solved_coupled(self, labels: Sequence[Identifier | str]) -> bool:
         """Whether the solver takes the coupled path for the physics of a cluster (ADR 0018).
 
@@ -2436,6 +2465,14 @@ class SimulationModel:
                 *self._transient_refusals(step, plan),
             )
         )
+        states = [
+            refusal
+            for cluster in self.solve_order(step, plan)
+            for refusal in self.state_reads_across_meshes(step, [p for g in cluster for p in g])
+        ]
+        if states:  # but those said already of the regions
+            said = {at for _, at in (*self._check_reads(), *self.reads_across_parts(in_step))}
+            problems.extend((f"{where}: {text}", at) for text, at in states if at not in said)
         return problems
 
     def _check_varying_values(self) -> list[Located]:
@@ -3251,8 +3288,9 @@ class SimulationModel:
     def _values_in_equation(self, setup: PhysicsSetup) -> Iterator[tuple[Expression, ProblemPath]]:
         """Yield expressions the equation of a physics holds in every step, with their place.
 
-        Left out: a source that brings a state variable, which is off in a stationary step, and
-        the values of a configurable equation, some of which are only of a transient step.
+        Left out: a source that brings a state variable, which is off in a stationary step.
+        Of a configurable equation, all but what multiplies a time derivative, by its rules
+        without fields of other physics (ADR 0026).
         """
         base: ProblemPath = ("physics", str(setup.label))
         off = {("sources", spec.origin[-1]) for spec in setup.source_states()}
@@ -3265,6 +3303,10 @@ class SimulationModel:
                     continue
             assert isinstance(item.value, Expression)
             yield item.value, (*base, *item.path)
+        if isinstance(setup.specification, ValuedSpecification):
+            for at, _, value in setup.specification.equation_values():
+                if isinstance(value, Expression):
+                    yield value, (*base, *at)
         for spec in setup.interface.material_properties:
             if not spec.required:
                 continue

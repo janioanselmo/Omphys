@@ -410,6 +410,25 @@ matrix that is not symmetric. It was refused; it is now solved:
    hide the physical one (block at `ν = 0.49`, 0.3 `μ` of compression: −0.37 and no positive
    factor; mixed form: 2.06).
 
+   *Where they start* (2026-12-27; the same block, 0.4 m high; P2). The finer the mesh, the lower
+   the `ν` at which a spurious factor is nearer zero than the physical one. Under 0.36 `μ`, 76 to
+   93 % of the critical load, the lowest `ν` measured with one, by cells across the block (at 100
+   cells only 0.30 was measured; at 64, none at 0.30, 0.25 and 0.20):
+
+   | Cells across | 4 | 8 | 16 | 32 | 64 | 100 |
+   | --- | --- | --- | --- | --- | --- | --- |
+   | `ν` | 0.43 | 0.39 | 0.37 | 0.33 | 0.31 | 0.30 |
+
+   They come nearer with the load too, relative to the physical factor. At 32 cells, spurious and
+   physical factor: `ν = 0.40`, −11.4 and 13.1 under 0.03 `μ`, −1.43 and 2.11 under 0.2 `μ`;
+   `ν = 0.49`, −3.1 and 4.3 under 0.03 `μ`, −0.26 and no positive one under 0.2 `μ`. The mixed
+   form gave no factor ahead of the physical one from `ν = 0.33` to 0.49. `omphys validate` warns
+   from `ν = 0.33`, the onset with up to 32 cells across. It cannot know the strain at the
+   reference load: a slender column at `ν = 0.49` has no spurious factor among the first.
+   `saint_venant_kirchhoff` does the same (−0.30 at `ν = 0.49`, 4 cells, 0.3 `μ`) and gets no
+   warning; in plane stress one came
+   first only at `ν = 0.49` with 32 cells (measured at 0.33, 0.40 and 0.49).
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):
