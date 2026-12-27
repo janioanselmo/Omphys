@@ -14,7 +14,7 @@ from pytestqt.qtbot import QtBot
 from omphys_gui.model.document import NEW_MODEL, KeyPath, ModelDocument
 from omphys_gui.model.library import library_materials
 from omphys_gui.model.validation import validate
-from omphys_gui.qt.forms import ListEditor, NamesEditor, QuantityEditor
+from omphys_gui.qt.forms import ListEditor, NamesEditor, QuantityEditor, YamlEditor
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.nodes import MaterialDialog
 
@@ -326,3 +326,83 @@ def test_renaming_a_parameter_is_one_undo(window: MainWindow, qtbot: QtBot) -> N
     window.ask_new_name = lambda _old: "t"  # type: ignore[method-assign]
     assert not window.rename_selected()
     assert window.document.text == text and "t, time" in window.errors[-1]  # type: ignore[attr-defined]
+
+
+def _yaml(window: MainWindow, path: KeyPath, text: str) -> None:
+    assert window.form is not None
+    editor = window.form.editor(path)
+    assert isinstance(editor, YamlEditor), path
+    editor.text.setPlainText(text)
+    editor.apply.click()
+
+
+def test_the_output_and_the_verification_without_yaml(window: MainWindow, qtbot: QtBot) -> None:
+    _add(window, "Physics", "heat_transfer")
+    texts = [window.document.text]
+    _add(window, "Output", "boundary_series")
+    assert window.selected_path == ("output",)
+    texts.append(window.document.text)
+    window.activateWindow()
+    asked: list[QWidget] = []
+    window.settings.keep_in_sight = asked.append  # type: ignore[method-assign]
+    _add(window, "Output", "region_integrals")
+    here = ("output", "region_integrals", "integral")
+    assert window.selected_path == here
+    qtbot.waitUntil(lambda: bool(asked))
+    assert window.form is not None
+    assert asked[-1] is window.form.widget_of((*here, "expression"))
+    texts.append(window.document.text)
+    window.ask_new_name = lambda _old: "heat_held"  # type: ignore[method-assign]
+    assert window.model_panel.rename_button.isEnabled()
+    window.model_panel.rename_button.click()
+    assert window.selected_path == (*here[:-1], "heat_held")
+    texts.append(window.document.text)
+    _add(window, "Verification", "verification")
+    assert window.selected_path == ("verification",)
+    assert [a.isEnabled() for a in _menu(window, "Verification").actions()] == [False]
+    texts.append(window.document.text)
+    assert window.model_panel.remove_button.isEnabled()
+    window.model_panel.remove_button.click()
+    assert window.selected_path == () and "verification" not in window.document.data
+    window.select_path(("output",))
+    assert window.form.editor(("output", "region_integrals")) is None  # a node, not a field
+    assert window.remove_selected()
+    assert window.document.text.rstrip() == texts[0].rstrip()
+    window.undo()
+    for text in reversed(texts):
+        window.undo()
+        assert window.document.text == text
+    assert window.errors == []  # type: ignore[attr-defined]
+
+
+def test_a_co_simulation_without_yaml(window: MainWindow, qtbot: QtBot) -> None:
+    pytest.importorskip("omphys_cosim")
+    _add(window, "Physics", "heat_transfer")
+    _add(window, "Study", "transient")
+    before = window.document.text
+    window.activateWindow()
+    asked: list[QWidget] = []
+    window.settings.keep_in_sight = asked.append  # type: ignore[method-assign]
+    _add(window, "Co-simulation", "precice")
+    block = ("co_simulation",)
+    assert window.selected_path == block and window.form is not None
+    qtbot.waitUntil(lambda: bool(asked))
+    assert asked[-1] is window.form.widget_of((*block, "participant"))
+    _yaml(window, (*block, "participant"), "Solid")
+    _yaml(window, (*block, "configuration"), "precice-config.xml")
+    window.select_path((*block, "interfaces", "interface"))
+    here = (*block, "interfaces", "interface")
+    assert window.selected_path == here
+    _yaml(window, (*here, "mesh"), "Solid-Mesh")
+    _names(window, (*here, "boundaries"), "hot")
+    _yaml(window, (*here, "write"), "Temperature: {field: temperature}")
+    problems = validate(window.document.text).errors
+    assert not [f for f in problems if f.path[:1] == block], problems
+    assert window.model_panel.remove_button.isEnabled()
+    _add(window, "Co-simulation", "interface")
+    assert window.selected_path == (*here[:-1], "interface_2")
+    window.select_path(block)
+    assert window.remove_selected()
+    assert window.document.text.rstrip() == before.rstrip()
+    window.undo()
+    assert window.document.value(here) is not None
