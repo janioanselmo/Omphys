@@ -417,9 +417,8 @@ class FenicsxSolverBackend:
         periodic: list[dict[str, Any]] = []  # constrained solves (ADR 0052)
         co_simulated: list[dict[str, Any]] = []  # the co-simulated step (ADR 0053)
         shared = model.co_simulation
-        if shared is not None and len(shared.physics) > 1:
-            msg = "co-simulation through interfaces of several physics is not available yet"
-            raise SimulationError(msg)
+        if shared is not None and (refusal := shared.several_physics_refusal()):
+            raise SimulationError(refusal)  # the validation says it too
         participant = None if shared is None else load_participant(model)
         for study in model.studies:
             states: dict[str, Any] = {}
@@ -461,7 +460,7 @@ class FenicsxSolverBackend:
                         unknowns += found.dofs
                         continue
                     crossing = subdomains.crosses(labels)
-                    coupled = len(labels) > 1 or bool(model.couplings_into(labels[0])) or crossing
+                    coupled = model.solved_coupled(labels)
                     meshed = subdomains.mesh_of(labels[0])
                     sampled_on = subdomains.points_of(labels[0])
                     exchanging = (
@@ -469,12 +468,8 @@ class FenicsxSolverBackend:
                         and (shared.study, shared.step) == (study.name, number)
                         and str(shared.physics[0]) in labels
                     )
-                    if coupled and exchanging:
-                        msg = (
-                            f"coupled physics {', '.join(labels)}: co-simulation of a coupled "
-                            "group is not available yet (ADR 0053)"
-                        )
-                        raise SimulationError(msg)
+                    if coupled and exchanging and shared is not None:  # the validation too
+                        raise SimulationError(str(shared.group_refusal(labels)))
                     if coupled:
                         _refuse_mixed(model, labels, "coupled to other physics")
                         with single_threaded():
@@ -902,11 +897,7 @@ class FenicsxSolverBackend:
             )
             raise SimulationError(msg)
         if subdomains.crosses(labels):
-            msg = (
-                f"physics {setup.label}: an eigenvalue step cannot read the field of a physics "
-                "on other regions yet (ADR 0028, ADR 0025)"
-            )
-            raise SimulationError(msg)
+            raise SimulationError("; ".join(model.eigen_read_refusals(labels[0])))
         meshed = subdomains.mesh_of(labels[0])
         with single_threaded():
             found = solve_modes(
@@ -2503,7 +2494,9 @@ def _tested_gradient(gradient: Callable[[Any], Any], space: Any, previous: Any) 
 def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None:
     """Refuse physics solved with a mixed element (ADR 0037) where only one field is handled.
 
-    A formulation says so with an optional method ``mixed(setup) -> bool``.
+    The physics says so in its options (:attr:`PhysicsOption.mixed
+    <omphys.domain.physics.PhysicsOption.mixed>`, which the validation reads too), or its
+    formulation with an optional method ``mixed(setup) -> bool``.
 
     Raises
     ------
@@ -2513,6 +2506,8 @@ def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None
     for label in labels:
         setup = model.physics_setup(label)
         refuse_several_fields(setup, where)
+        if refusal := setup.mixed_refusal(where):
+            raise SimulationError(refusal)
         mixed = getattr(load_formulation(str(setup.interface.name)), "mixed", None)
         if mixed is not None and mixed(setup):
             msg = (

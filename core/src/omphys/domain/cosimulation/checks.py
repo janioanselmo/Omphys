@@ -95,11 +95,22 @@ def _step_problems(model: SimulationModel) -> list[Located]:
         for label in setup.physics
         if step.physics and label not in step.physics
     )
+    if refusal := setup.several_physics_refusal():
+        other = next(i for i in setup.interfaces if i.physics != setup.physics[0])
+        problems.append((refusal, (BLOCK, "interfaces", str(other.name), "physics")))
+    if isinstance(step, Transient):
+        for cluster in model.solve_order(step, model.solve_plan(study, step)):
+            labels = [label for group in cluster for label in group]
+            if model.solved_coupled(labels) and (refusal := setup.group_refusal(labels)):
+                first = next(i for i in setup.interfaces if i.physics in labels)
+                problems.append((refusal, (BLOCK, "interfaces", str(first.name), "physics")))
     solved = {p.label: p for p in model.physics if not step.physics or p.label in step.physics}
     for interface in setup.interfaces:
         physics = solved.get(interface.physics)
-        refusal = physics and physics.several_fields_refusal("in a co-simulation")
-        if refusal:
+        if physics is None:
+            continue
+        where = "in a co-simulation"
+        if refusal := physics.several_fields_refusal(where) or physics.mixed_refusal(where):
             path = (BLOCK, "interfaces", str(interface.name), "physics")
             problems.append((f"co-simulation interface {interface.name}: {refusal}", path))
     return problems

@@ -158,9 +158,24 @@ and the command's output say why.
 Run the same command again: a point whose folder already holds the manifest of
 the same model with the same values is not solved again (`skipped`). Adding
 values to a list solves only the new points; changing anything else in the
-model (outside `sweep`), or the data file of a coupling (the reactions of
-`omphys-chemistry`), solves every point again. `--restart` solves them all
+model (outside `sweep`) solves every point again. `--restart` solves them all
 in any case. A failed point is tried again on the next run.
+
+The content of the files that the model names counts too, not only their names: the
+geometry (CAD, STL, FreeCAD document or mesh, with the `.h5` of an `.xdmf`), the
+library materials and the data file of a coupling (the reactions of
+`omphys-chemistry`). When one of them changes, its points are solved again and the
+command says why, also in `notes` of `sweep.json`:
+
+```text
+note: point(s) 0, 1, 2 solved again: the geometry file part.step has changed
+```
+
+- Saving a FreeCAD document changes the file even if the part is the same, and so does
+  exporting a STEP file again (it has the date): the points are solved again.
+- A comment changed in a material file counts as a change of the file.
+- Points solved by an earlier version, which did not record the hash of the material files,
+  are solved again once if the model uses a library material.
 
 ## Run several points at once
 

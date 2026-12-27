@@ -33,6 +33,7 @@ from omphys.application.use_cases.sensitivity_study import (
 from omphys.application.use_cases.sweep_model import SerialPointRunner, SweepReport, sweep_model
 from omphys.domain.shared import Quantity
 from omphys.domain.sweep import Method, SensitivityStudy, Sweep, UncertainParameter, Uniform
+from omphys.infrastructure.io.geometry_files import HashedGeometryFiles
 from omphys.infrastructure.io.manifest import (
     CsvTableWriter,
     JsonManifestReader,
@@ -169,6 +170,7 @@ class Bench:
                 materials=YamlMaterialLibrary({}),
                 runner=SerialPointRunner(point, events),
                 manifests=JsonManifestReader(),
+                geometry_files=HashedGeometryFiles(),
                 manifest_writer=JsonManifestWriter(),
                 table_writer=CsvTableWriter(),
                 core_version="0.0.0",

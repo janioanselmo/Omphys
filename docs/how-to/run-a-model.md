@@ -142,12 +142,13 @@ outside a work tree, the entry carries the version only and the run goes on.
 `omphys report` prints the same as a `Packages:` line.
 
 `library_materials` says, for each material of the model taken from a library, its id and the
-file it was read from: yours, or the one that comes with Omphys:
+file it was read from (yours, or the one that comes with Omphys), with the hash of the file:
 
 ```json
 "library_materials": {
   "tissue": {"library": "bio/liver",
-             "file": "/home/me/model/materials/bio/liver.yaml"}
+             "file": "/home/me/model/materials/bio/liver.yaml",
+             "sha256": "9b1c04d7..."}
 }
 ```
 

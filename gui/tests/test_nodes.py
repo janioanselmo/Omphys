@@ -138,7 +138,7 @@ def test_the_steps_offered_are_those_a_physics_can_be_solved_in(catalog: Catalog
 
     everything = offered()
     assert {"stationary", "transient", "eigenvalue", "eigenfrequency", "buckling"} == everything
-    assert everything - offered("heat_transfer") == {"eigenfrequency"}
+    assert everything - offered("heat_transfer") == {"eigenfrequency", "buckling"}
     assert everything - offered("solid_mechanics") == {"eigenvalue"}
     assert offered("laminar_flow") == {"stationary", "transient"}
     assert offered("heat_transfer", "solid_mechanics") == everything

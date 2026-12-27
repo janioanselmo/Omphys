@@ -80,6 +80,32 @@ class ManifestReader(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class GeometryInputs:
+    """The files a ``geometry.source`` reads, as they are now.
+
+    Parameters
+    ----------
+    files : tuple of (str, str or None)
+        Name in the model file and SHA-256 of each file, in order; ``None`` when it
+        cannot be read. Empty for a geometry built from the model file alone.
+    data_files : tuple of (str, str or None)
+        The same for every file those name in turn (the HDF5 data of an ``.xdmf``), by its
+        path from their folder, with ``/``. It may have more of them than a run reads.
+    """
+
+    files: tuple[tuple[str, str | None], ...] = ()
+    data_files: tuple[tuple[str, str | None], ...] = ()
+
+
+class GeometryFiles(Protocol):
+    """Hashes the files of a geometry, each one once however many points use it."""
+
+    def inputs(self, source: Mapping[str, Any] | None, base_dir: Path) -> GeometryInputs:
+        """Return the files that ``geometry.source`` names, relative to ``base_dir``."""
+        ...
+
+
 class TableWriter(Protocol):
     """Writes a table of results (CSV in practice)."""
 
