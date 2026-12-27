@@ -2361,7 +2361,10 @@ _Integral = tuple[str, str, str, float, float | None, tuple[str, str] | None]
 def _range_warning(
     study: str, step: int, summary: FieldSummary, departure: TableDeparture
 ) -> RangeWarning:
-    """Label a departure of a field from a table with its study, step and field."""
+    """Label a departure of a field from a table with its study, step and field.
+
+    ``summary`` is that of the physics that reads the table; the field may be another's.
+    """
     return RangeWarning(
         study,
         step,
@@ -2369,8 +2372,8 @@ def _range_warning(
         departure.material,
         departure.property,
         departure.regions,
-        summary.name,
-        summary.unit,
+        departure.field or summary.name,
+        departure.unit or summary.unit,
         departure.kind,
         departure.limits,
         departure.minimum,
