@@ -67,6 +67,7 @@ number Ra, 40 cells per side):
 | 10⁴ | `{acceleration: anderson}` | not in 30 |
 | 10⁵ | `{relaxation: 0.2, max_iterations: 200}` | 95 |
 | 10⁵ | `{acceleration: anderson, max_iterations: 60}` | not in 60 |
+| 10⁵ | `{acceleration: aitken, max_iterations: 60}` | the flow itself fails |
 
 So try `acceleration: aitken` first, then a small `relaxation` with more iterations. If that
 fails too, refine the mesh next to the walls, and check that a steady flow exists: above some

@@ -352,15 +352,15 @@ def reads_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Itera
                     f"{', '.join(refused)} (ADR 0033)",
                     (*base, index, str(name)),
                 )
-    name = "dynamic_viscosity"
-    for region, material, given in models_of(model, setup, name):
+    viscosity = "dynamic_viscosity"
+    for region, material, given in models_of(model, setup, viscosity):
         if given is not None and (refused := sorted(names_read(given) & (own | {TIME_READ}))):
             yield Finding(
-                f"material {material.id}: {name} may read the coordinates and the fields of "
+                f"material {material.id}: {viscosity} may read the coordinates and the fields of "
                 f"other physics, not {', '.join(refused)} (ADR 0033)",
-                model.property_path(region, name),
+                model.property_path(region, viscosity),
             )
-    yield from held_ends(model, setup, (name,))
+    yield from held_ends(model, setup, (viscosity,))
 
 
 def property_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:

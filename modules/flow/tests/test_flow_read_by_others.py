@@ -169,6 +169,18 @@ def test_a_flow_that_reads_a_field_of_another_mesh(tmp_path: Path) -> None:
     text = MODEL.replace("regions: [fluid]", "regions: [fluid, slab]")
     text = text.replace("regions: fluid", "regions: [fluid, slab]")
     text = text.replace("type: laminar_flow", "type: laminar_flow\n    regions: [fluid]")
+    text = text.replace(
+        """    primitive: rectangle
+    size: [4 cm, 1 cm]
+    sides: {{inlet: xmin, outlet: xmax, walls: [ymin, ymax]}}
+""",
+        """    shapes:
+      duct: {{primitive: rectangle, size: [4 cm, 1 cm]}}
+      plate: {{primitive: rectangle, size: [4 cm, 1 cm], origin: [0 cm, 1 cm]}}
+    regions: {{fluid: duct, slab: plate}}
+    boundaries: {{inlet: duct.xmin, outlet: duct.xmax, walls: [duct.ymin, plate.ymax]}}
+""",
+    )
     path = tmp_path / "parts.yaml"
     values = {"space": "2d", "step": "{type: stationary}", **changes}
     path.write_text(text.format(**values), encoding="utf-8")
