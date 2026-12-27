@@ -177,6 +177,7 @@ class SweepEditor(FieldEditor):
         layout.addWidget(upper)
         layout.addWidget(self.values_area)
         layout.addWidget(self.size_label)
+        self.set_main(self.table)
         self._refresh()
 
     # ------------------------------------------------------------------ what it shows
@@ -310,12 +311,7 @@ class SweepEditor(FieldEditor):
 
     def ask_parameter(self) -> str | None:
         """Ask for a new parameter (a dialog; tests replace it)."""
-        text, ok = QInputDialog.getText(
-            self,
-            self.tr("New parameter"),
-            self.tr("Name and value, as in k = 14.9 W/(m*K).\nUse it in the model as $k:"),
-        )
-        return text.strip() or None if ok else None
+        return ask_parameter(self)
 
     def remove_parameter(self) -> None:
         """Take the chosen parameter out of the sweep."""
@@ -422,9 +418,20 @@ def _cell(text: str, findings: Sequence[Finding], *, mark: bool = True) -> QTabl
     return item
 
 
+def ask_parameter(parent: QWidget) -> str | None:
+    """Ask for the name and the value of a new parameter of the model."""
+    text, ok = QInputDialog.getText(
+        parent,
+        parent.tr("New parameter"),
+        parent.tr("Name and value, as in k = 14.9 W/(m*K).\nUse it in the model as $k:"),
+    )
+    return text.strip() or None if ok else None
+
+
 def _table(parent: QWidget, name: str, header: Sequence[str]) -> QTableWidget:
     table = QTableWidget(0, len(header), parent)
     table.setAccessibleName(name)
+    table.setTabKeyNavigation(False)  # Tab leaves it; the arrows go through the cells
     table.setHorizontalHeaderLabels(list(header))
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

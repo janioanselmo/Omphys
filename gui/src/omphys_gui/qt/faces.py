@@ -62,6 +62,7 @@ class FacesDialog(QDialog):
         self.name.textChanged.connect(lambda _text: self._number())
         self.table = QTableWidget(len(self._faces), 2, self)
         self.table.setAccessibleName(self.tr("Name of each face"))
+        self.table.setTabKeyNavigation(False)  # Tab leaves it; the arrows go through the cells
         self.table.setHorizontalHeaderLabels([self.tr("Name"), self.tr("Selector")])
         self.table.setVerticalHeaderLabels([f"#{entity}" for entity, _ in self._faces])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)

@@ -1,4 +1,4 @@
-"""Adding, renaming and removing materials, physics, conditions, sources and studies (no Qt)."""
+"""Adding, renaming, moving and removing the nodes of a model (no Qt)."""
 
 from __future__ import annotations
 
@@ -9,19 +9,26 @@ from typing import Any
 import pytest
 import yaml
 
+from omphys.interfaces.api import validate_text
 from omphys_gui.model.document import NEW_MODEL, DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.library import library_materials
 from omphys_gui.model.nodes import (
     CONDITIONS,
+    ENTRIES,
     SOURCES,
     Catalog,
+    Offer,
+    add_entry,
     add_item,
     add_material,
+    add_parameter,
     add_physics,
     add_step,
     add_study,
+    can_move,
     can_remove,
     can_rename,
+    move,
     owner,
     remove,
     rename,
@@ -312,6 +319,7 @@ def test_what_names_a_removed_physics_is_a_problem() -> None:
 def test_what_can_be_renamed_and_removed() -> None:
     assert can_rename(("physics", "heat")) and can_remove(("physics", "heat"))
     assert can_remove(("probes", "centre")) and not can_rename(("probes", "centre"))
+    assert can_rename(("couplings", "joule")) and can_remove(("parameters", "k"))
     for path in (("physics", "heat", SOURCES, 0), ("studies", "steady", "steps", 0)):
         assert can_remove(path) and not can_rename(path)
     for path in ((), ("physics",), ("mesh", "max_size"), ("physics", "heat", SOURCES)):
@@ -359,3 +367,177 @@ def test_the_shipped_library_can_be_used(examples: Path) -> None:
     found = library_materials(examples.parent)
     assert "metals/copper" in [material.id for material in found]
     assert all(m.properties and m.references for m in found)
+
+
+# ---------------------------------------------------------------------- couplings, probes...
+def _with_physics(**kinds: str) -> ModelDocument:
+    lines = "".join(f"  {name}: {{type: {kind}}}\n" for name, kind in kinds.items())
+    return ModelDocument(
+        "schema_version: 1\nname: s\n"
+        "geometry: {space: 3d, regions: [a], boundaries: [c, d]}\n"
+        f"physics:   # the fields\n{lines}"
+        "studies: {s: {steps: [{type: stationary}, "
+        "{type: transient, span: {end: 1 s, step: 0.1 s}}]}}\n"
+    )
+
+
+def _entries(catalog: Catalog, document: ModelDocument, section: str) -> dict[str, Offer]:
+    return {offer.name: offer for offer in catalog.entries(document.data, section)}
+
+
+def _found(document: ModelDocument, section: str) -> list[str]:
+    """Return the places of a section that the check complains about."""
+    problems = validate_text(document.text, origin="x").problems
+    assert not [p for p in problems if p.location[:1] == ("studies",)]  # it stops the check
+    return [".".join(map(str, p.location)) for p in problems if p.location[:1] == (section,)]
+
+
+def test_a_coupling_is_offered_when_the_physics_can_have_its_roles(catalog: Catalog) -> None:
+    alone = _with_physics(heat="heat_transfer")
+    assert _entries(catalog, alone, "couplings") == {}
+    both = _with_physics(el="electric_currents", heat="heat_transfer")
+    assert list(_entries(catalog, both, "couplings")) == ["joule_heating"]
+
+
+def test_a_new_coupling_has_the_physics_that_fit_its_roles(catalog: Catalog) -> None:
+    document = _with_physics(solid="solid_mechanics", heat="heat_transfer")
+    offer = _entries(catalog, document, "couplings")["thermal_expansion"]
+    path = add_entry(document, catalog, "couplings", offer)
+    assert path == ("couplings", "thermal_expansion")
+    assert document.value(path) == {
+        "type": "thermal_expansion",
+        "physics": {"heat": "heat", "solid": "solid"},
+    }
+    assert "physics:   # the fields" in document.text
+    assert _found(document, "couplings") == ["couplings.thermal_expansion"]  # its temperature
+    document.set_value((*path, "reference_temperature"), "20 degC")
+    found = _found(document, "couplings")
+    assert all(place.endswith(".regions") for place in found)  # no material yet
+
+
+def test_a_role_that_several_physics_can_have_is_left_to_choose(catalog: Catalog) -> None:
+    document = _with_physics(h1="heat_transfer", el="electric_currents", h2="heat_transfer")
+    offer = _entries(catalog, document, "couplings")["joule_heating"]
+    path = add_entry(document, catalog, "couplings", offer)
+    assert document.value((*path, "physics")) == {"electric": "el", "heat": None}
+    assert _found(document, "couplings") == ["couplings.joule_heating.physics.heat"]
+
+
+def test_a_role_of_several_physics_takes_all_that_fit(catalog: Catalog) -> None:
+    document = _with_physics(e="species_transport", heat="heat_transfer", p="species_transport")
+    offer = _entries(catalog, document, "couplings")["reactions"]
+    path = add_entry(document, catalog, "couplings", offer)
+    physics = document.value((*path, "physics"))
+    assert physics == {"species": {"e": "e", "p": "p"}}  # heat is optional: left out
+
+
+@pytest.mark.parametrize(
+    ("section", "offer", "values"),
+    [
+        ("probes", "point", {"point": ["1 mm", "1 mm", "1 mm"]}),
+        ("probes", "line", {"line": {"from": ["0 m"] * 3, "to": ["1 m"] * 3, "points": 3}}),
+        ("state_variables", "rate", {"rate": "1[1/s]", "initial": 0}),
+        ("state_variables", "maximum", {"maximum": "1"}),
+        ("global_variables", "global_variable", {"initial": 0}),
+        (
+            "events",
+            "event",
+            {
+                "at": {"start": "0 s", "period": "1 s"},
+                "set": "pulses",
+                "value": "1",
+                "region": "a",
+            },
+        ),
+    ],
+)
+def test_an_entry_needs_only_what_it_leaves_empty(
+    catalog: Catalog, section: str, offer: str, values: dict[str, Any]
+) -> None:
+    document = _with_physics(heat="heat_transfer")
+    if section == "events":
+        document.set_value(("global_variables",), {"pulses": {"initial": 0}})
+    path = add_entry(document, catalog, section, _entries(catalog, document, section)[offer])
+    assert path == (section, section.removesuffix("s"))
+    assert _found(document, section)  # what is empty is a problem
+    for key, value in values.items():
+        document.set_value((*path, key), value)
+    assert _found(document, section) == []
+    second = add_entry(document, catalog, section, _entries(catalog, document, section)[offer])
+    assert second == (section, f"{section.removesuffix('s')}_2")
+
+
+def test_the_defaults_that_do_not_apply_are_left_out(catalog: Catalog) -> None:
+    document = _with_physics(heat="heat_transfer", other="heat_transfer")
+    offers = _entries(catalog, document, "state_variables")
+    rate = catalog.new_entry(document.data, "state_variables", offers["rate"])
+    maximum = catalog.new_entry(document.data, "state_variables", offers["maximum"])
+    assert rate["coupling"] == "explicit" and dict(maximum) == {"unit": "1", "maximum": None}
+
+
+def test_each_section_offers_only_what_it_takes(catalog: Catalog) -> None:
+    document = _with_physics(heat="heat_transfer")
+    offers = {section: list(_entries(catalog, document, section)) for section in ENTRIES}
+    assert offers == {
+        "couplings": [],
+        "constraints": ["periodic"],
+        "probes": ["point", "line"],
+        "state_variables": ["rate", "maximum"],
+        "global_variables": ["global_variable"],
+        "events": ["event"],
+    }
+    path = add_entry(
+        document, catalog, "constraints", _entries(catalog, document, "constraints")["periodic"]
+    )
+    assert _found(document, "constraints") == [
+        "constraints.periodic.source",
+        "constraints.periodic.target",
+    ]
+    document.set_value((*path, "source"), "c")
+    document.set_value((*path, "target"), "d")
+    assert not [p for p in _found(document, "constraints") if p.endswith(("source", "target"))]
+
+
+def test_the_sections_added_are_those_of_the_schema(index: SchemaIndex) -> None:
+    """A section of named entries that Omphys gains later is not forgotten here."""
+    named = {
+        key
+        for key, rule in index.root["properties"].items()
+        if isinstance(rule.get("additionalProperties"), dict)
+    }
+    assert named == {*ENTRIES, "materials", "physics", "studies", "parameters", "schemas"}
+
+
+def test_a_parameter_is_declared_and_removed() -> None:
+    document = _with_physics(heat="heat_transfer")
+    before = document.text
+    path = add_parameter(document, "k = 14.9 W/(m*K)")
+    assert path == ("parameters", "k") and document.value(path) == "14.9 W/(m*K)"
+    with pytest.raises(DocumentError, match="exists already"):
+        add_parameter(document, "k = 2")
+    remove(document, path)
+    assert document.text.startswith(before)
+
+
+def test_conditions_and_steps_move_with_their_comments() -> None:
+    document = ModelDocument(
+        "studies:\n  s:\n    steps:\n      - type: stationary   # first\n"
+        "      # then in time\n      - type: transient\n"
+    )
+    path: tuple[str | int, ...] = ("studies", "s", "steps", 1)
+    assert can_move(document.data, path, -1) and not can_move(document.data, path, 1)
+    assert not can_move(document.data, ("studies", "s"), 1)
+    assert move(document, path, -1) == (*path[:-1], 0)
+    assert [step["type"] for step in document.value(path[:-1])] == ["transient", "stationary"]
+    text = document.text
+    assert text.index("# then in time") < text.index("transient") < text.index("# first")
+    assert move(document, (*path[:-1], 0), -1) == (*path[:-1], 0) and document.text == text
+
+
+def test_renaming_a_physics_reaches_every_role(index: SchemaIndex, catalog: Catalog) -> None:
+    document = _with_physics(e="species_transport", p="species_transport")
+    offer = _entries(catalog, document, "couplings")["reactions"]
+    path = add_entry(document, catalog, "couplings", offer)
+    rename(document, index, ("physics", "e"), "reactant")
+    assert document.value((*path, "physics", "species")) == {"e": "reactant", "p": "p"}
+    assert rename(document, index, path, "kinetics") == ("couplings", "kinetics")

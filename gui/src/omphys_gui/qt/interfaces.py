@@ -53,6 +53,7 @@ class InterfacesDialog(QDialog):
         text.setWordWrap(True)
         self.table = QTableWidget(len(self._pairs), 3, self)
         self.table.setAccessibleName(self.tr("Regions that touch"))
+        self.table.setTabKeyNavigation(False)  # Tab leaves it; the arrows go through the cells
         self.table.setHorizontalHeaderLabels([self.tr("Name"), self.tr("From"), self.tr("To")])
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)

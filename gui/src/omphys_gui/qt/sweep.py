@@ -26,6 +26,7 @@ from omphys_gui.model.sweep import (
     open_sweep,
     sweep_plot,
 )
+from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.panels import CompactBox
 from omphys_gui.qt.plot import PlotPanel, TablePanel
 from omphys_runner.progress import ProgressEvent
@@ -103,7 +104,7 @@ class SweepPanel(QWidget):
             (self.tr("against"), self.against_box),
             (self.tr("curves by"), self.curves_box),
         ):
-            controls.addWidget(QLabel(text, self))
+            controls.addWidget(_label(text, box))
             controls.addWidget(box, 2 if box is self.result_box else 0)
         self._fixed_row = QHBoxLayout()
         self.plot_area = QWidget(self)
@@ -237,9 +238,10 @@ class SweepPanel(QWidget):
                 box.addItem(f"{value:.6g}", value)
             box.activated.connect(lambda _index: self._draw())
             unit = dict(sweep.parameters)[name]
-            self._fixed_row.addWidget(QLabel(f"{name} [{unit}]" if unit else name, self))
+            self._fixed_row.addWidget(_label(f"{name} [{unit}]" if unit else name, box))
             self._fixed_row.addWidget(box)
             self.fixed_boxes[name] = box
+        follow_reading_order(self.plot_area)
         self._draw()
 
     def _draw(self) -> None:
@@ -286,6 +288,12 @@ class SweepPanel(QWidget):
             )
             return
         self.point_requested.emit(folder)
+
+
+def _label(text: str, box: QComboBox) -> QLabel:
+    label = QLabel(text, box.parentWidget())
+    label.setBuddy(box)
+    return label
 
 
 def _combo(parent: QWidget, name: str, letters: int = 3) -> CompactBox:
