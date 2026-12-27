@@ -31,6 +31,11 @@ evolving fields, every other term at the new instant, and a start made consisten
 (:meth:`FieldsMember.make_consistent`, :meth:`FieldsMember.keep_algebraic`). The size of the
 terms of a row, the scale of its residual, then includes those of the time derivative.
 
+**Periodic conditions** (ADR 0052) are eliminated from the block system, as when the physics is
+solved on its own (:mod:`~omphys.infrastructure.fenicsx.elimination`). The fields that the others
+read are always complete (:meth:`FieldsMember.tie`), and the residual is that of the system
+solved. A monolithic group does not take them.
+
 **In a monolithic group** the same measures judge the fields at each iteration of one Newton's
 method for all the members (:mod:`~omphys.infrastructure.fenicsx.fields_block`).
 
@@ -52,6 +57,7 @@ from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block, block_norms
 from omphys.infrastructure.fenicsx.context import LinearForms
 from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Member, _placeholder, _pointwise
+from omphys.infrastructure.fenicsx.elimination import BlockElimination, block_elimination
 from omphys.infrastructure.fenicsx.fields import (
     MOVED,
     ROUND_OFF,
@@ -81,6 +87,7 @@ class FieldsMember(_Member):
     """One physics of a cluster that solves several fields (see the module docstring)."""
 
     system: FieldForms
+    periodic: BlockElimination | None  # type: ignore[assignment]
     functions: list[Any]
     control: FieldControl
     earlier: Mapping[str, Any]
@@ -107,7 +114,12 @@ class FieldsMember(_Member):
 
         self.settings = check_fields(self.context.model, self.setup, self.step)
         system: FieldForms = self.formulation.fields(self.context, self.setup)  # type: ignore[attr-defined]
+        if system.constraint is None:
+            system.constraint = block_elimination(self.context, system.spaces, system.bcs)
+        if system.constraint is not None:
+            self.context.notes.extend(system.constraint.notes)
         self.system = system
+        self.periodic = system.constraint
         named = list(zip(system.names, system.spaces, strict=True))
         self.functions = [fem.Function(V, name=n) for n, V in named]
         self.iterates = [fem.Function(V) for _, V in named]
@@ -285,6 +297,13 @@ class FieldsMember(_Member):
             for bc in bcs:
                 bc.set(function.x.array)
             function.x.scatter_forward()
+        self.tie()
+
+    def tie(self) -> None:
+        """Set the dependent values of the periodic conditions (see :meth:`_Member.tie`)."""
+        if self.system.constraint is not None:
+            self.system.constraint.refresh()
+            self.system.constraint.complete(self.functions)
 
     @property
     def evolving(self) -> Sequence[int]:  # type: ignore[override]
@@ -398,6 +417,9 @@ class FieldsMember(_Member):
                 problem.solver.computeJacobian(x, problem.A)
                 problem.A.mult(x, product)
                 residual.axpy(-1.0, product)
+                if self.system.constraint is not None:  # their rows say y = y, no equation
+                    first = residual.getOwnershipRange()[0]
+                    residual.getArray()[self.system.constraint.slave_rows() - first] = 0.0
             norms = block_norms(residual, self.system.spaces)
         finally:
             residual.destroy()

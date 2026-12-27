@@ -110,9 +110,12 @@ def quality_warning(quality: Mapping[str, Any]) -> str | None:
     )
     if inverted:
         text += f" ({inverted} inverted)"
+    advice = "refine or repair the geometry there"
+    if quality.get("optimized") is False:
+        advice = f"set mesh.optimize: true, or {advice}"
     return (
         f"{text}; worst {worst.get('sicn', 0.0):.3g} in region {worst.get('region', '?')} "
-        f"at ({where}) m; refine or repair the geometry there"
+        f"at ({where}) m; {advice}"
     )
 
 

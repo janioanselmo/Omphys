@@ -59,9 +59,12 @@ studies:
 LX, LY = 0.7, 0.45
 
 
-def _model(tmp_path: Path) -> tuple[SimulationModel, dict[str, Any]]:
+def _model(
+    tmp_path: Path, mesh: str = "max_size: 0.11 m"
+) -> tuple[SimulationModel, dict[str, Any]]:
     path = tmp_path / "model.yaml"
-    path.write_text(MODEL.format(lx=LX, ly=LY), encoding="utf-8")
+    text = MODEL.format(lx=LX, ly=LY).replace("max_size: 0.11 m", mesh)
+    path.write_text(text, encoding="utf-8")
     report = validate(path)
     assert report.model is not None, [str(p) for p in report.problems]
     import yaml
@@ -113,13 +116,15 @@ def _side_points(mesh: Any, axis: int, value: float) -> Any:
     return np.unique(np.round(every, 10), axis=0)
 
 
-def test_the_dolfinx_mesh_matches_on_periodic_sides(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mesh", ["max_size: 0.11 m", "max_size: 0.11 m, optimize: true"])
+def test_the_dolfinx_mesh_matches_on_periodic_sides(tmp_path: Path, mesh: str) -> None:
     """The distributed mesh keeps the pairing (the Gmsh test is the one that needs setPeriodic:
     opposite faces of a box may happen to get congruent meshes without it)."""
     import numpy as np
 
-    model, source = _model(tmp_path)
+    model, source = _model(tmp_path, mesh)
     meshed = GmshPrimitiveMesher().mesh(model, source, tmp_path)
+    assert meshed.quality["optimized"] is ("optimize" in mesh)
     mesh = meshed.handle.mesh
     x0, y0 = 0.1, -0.2
     left = _side_points(mesh, 0, x0)

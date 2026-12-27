@@ -53,6 +53,7 @@ mesh:                             # optional
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
   # adaptive: {target_energy_error: 0.02}   # one study step; see "Adaptive refinement"
+  # optimize: true                # 3d; improves the worst cells, see "Mesh optimisation"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -807,6 +808,36 @@ with most of it are split, and the step is solved again from its start.
 
 `examples/thermal/oscillating_wall` refines the layer under a wall whose temperature oscillates.
 
+### Mesh optimisation
+
+`mesh.optimize: true` improves the worst tetrahedra once the mesh is made (default `false`).
+It moves and reconnects the nodes inside each region, with the Netgen optimiser that comes in
+Gmsh. The surface mesh is kept: boundaries, interfaces and periodic sides have the same nodes
+and facets with it and without it. Try it when `omphys run` warns of a `poor mesh`.
+
+Measured on the examples (Gmsh 4.15.2, straight cells; SICN is 1 for the best cell, see
+[mesh quality](../how-to/run-a-model.md); `p1` is the value below which 1 % of the cells lie):
+
+| Example | Cells | SICN min | SICN p1 | CPU to mesh |
+| --- | --- | --- | --- | --- |
+| `thermal/layered_plate` | 2090 → 2555 | 0.04 → 0.38 | 0.44 → 0.52 | 0.3 s → 1.3 s |
+| `thermal/hollow_sphere` | 18164 → 16632 | 0.30 → 0.35 | 0.37 → 0.65 | 1.8 s → 5.9 s |
+| `thermal/steel_wall` | 2624 → 2785 | 0.30 → 0.53 | 0.38 → 0.64 | 0.2 s → 1.0 s |
+| `thermal/circuit_board`, 1.5 mm | 8919 → 10021 | 0.35 → 0.47 | 0.64 → 0.62 | 1.7 s → 5.6 s |
+| `electric/busbar_joint` | 2045 → 2598 | 0.30 → 0.48 | 0.49 → 0.65 | 0.3 s → 1.5 s |
+| `bio/electroporation_needles` | 10952 → 11259 | 0.30 → 0.44 | 0.37 → 0.59 | 2.2 s → 8.4 s |
+| `solid/cantilever_modes` | 834 → 1475 | 0.34 → 0.51 | 0.45 → 0.64 | 0.3 s → 1.1 s |
+
+- It is off by default: meshing takes 3 to 6 times longer, and the number of cells changes
+  (often a few more; 77 % more in the coarsest of these meshes).
+- It works on primitives, shapes, CAD, STL and FreeCAD files, keeps the sizes of `refinements`
+  close to what they were, and gives the same mesh every time.
+- With `geometric_order: 2` the straight cells are improved first and then curved. Next to a
+  curved side the worst cell may gain nothing: what limits it there is the bulge of the side.
+- With `adaptive`, the first mesh is optimised; the cells split from it are not.
+- Refused, with a message: 1D and 2D models, which have no tetrahedra, and a ready-made mesh
+  (`geometry.source.mesh`), which is used as it is.
+
 ### Curved cells
 
 `mesh.geometric_order: 2` gives the cells curved edges and faces that follow the
@@ -979,12 +1010,11 @@ ordinary field of the physics' space. The formulations do not change.
   consistent flow through a fixed boundary also leaves out the share of the target nodes
   that follow its corner: measured on an electrode, 1.8 % of the current with 12 cm cells,
   halved with the cell size.
-- **A flow** (`laminar_flow`, stationary or transient, on its own): the velocity and the pressure
+- **A flow** (`laminar_flow`, stationary or transient, on its own or in a segregated group):
+  the velocity and the pressure
   are both periodic, so the mean pressure gradient is not in the pressure; give it as a
-  `body_force` ([periodic flow](../theory/laminar-flow.md#periodic-flow)). A physics that
-  only reads its fields may be in the same stationary step or in a later step; a transient step
-  that solves both is a coupled group. Refused: `antiperiodic`,
-  a flow solved in a coupled group, and sides that do not have the same nodes.
+  `body_force` ([periodic flow](../theory/laminar-flow.md#periodic-flow)). Refused: `antiperiodic`
+  and sides that do not have the same nodes.
 - **Refused with a message, for now:** coupled groups solved `monolithic`,
   mixed formulations, physics with non-local terms, fields
   broken on contact interfaces, and sources, fluxes or coupling terms on an interface inside
@@ -3366,7 +3396,7 @@ more than one step solves it.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events or state variables, with an
-  `antiperiodic` constraint, with any periodic constraint in a coupled group, in a
+  `antiperiodic` constraint, with any periodic constraint in a `monolithic` group, in a
   co-simulation, in a `monolithic` group where another physics reads the pressure, or with a `couplings` entry that writes into it; each message says what to do.
 - In a transient step with such a physics, the others solved together with it have no inertia
   (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with

@@ -1330,21 +1330,16 @@ class SimulationModel:
 
         For one solved on the coupled path (:meth:`solved_coupled`), whose ``groups`` are those
         of its cluster. ``None`` for a physics with one field, and where the solver takes it:
-        without a coupling that writes into it, without periodic constraints and, in a
-        monolithic group, without another member that reads an algebraic field of it (a
-        pressure), which the equations may give
-        only up to a constant. What a transient step does not advance with it:
+        without a coupling that writes into it and, in a monolithic group, without another
+        member that reads an algebraic field of it (a pressure), which the equations may give
+        only up to a constant. Periodic constraints in a monolithic group are refused for every
+        physics (ADR 0052). What a transient step does not advance with it:
         :meth:`shared_step_refusals`. The validation and the solver both use it.
         """
         setup = self.physics_setup(label)
         if writing := self.couplings_into(label):
             return setup.several_fields_refusal(
                 f"with a coupling that writes into it ({_listing(c.label for c in writing)})"
-            )
-        if setup.several_fields and (constrained := self.constraints_of(label)):
-            return setup.several_fields_refusal(
-                "with periodic constraints in a coupled group "
-                f"({_listing(c.name for c in constrained)})"
             )
         if not setup.several_fields or strategy is not CouplingStrategy.MONOLITHIC:
             return None

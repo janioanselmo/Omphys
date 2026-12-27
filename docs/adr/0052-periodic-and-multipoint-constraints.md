@@ -627,3 +627,19 @@ stress of 2 Pa on the wall, and 0.2 % of the velocity).
 that end on the sides; rates of a manufactured solution; orders in time of a vortex that crosses both
 pairs of sides; the permeability of an array of cylinders against published series, and the
 same with the cell cut elsewhere; a sector; parts joined and apart; what is refused.
+
+**Addendum (2026-12-27): in a segregated group.** The flow is solved in the group as on its own, by
+the same elimination, and its fields are completed after every sweep and every relaxation, so the
+others read whole ones. The other members keep the path of one field (`dolfinx_mpc`). The model file
+does not change; a refusal is lifted.
+
+- *Monolithic* stays refused, for every physics. The elimination would serve the whole block matrix,
+  but the members with one field assemble their rows on the constrained space of `dolfinx_mpc`, not
+  on their own, and the measures of convergence, by member, read those rows.
+- *A temperature or a concentration that nothing holds* is refused in a stationary step, as for one
+  physics; a transient one keeps the level of its start.
+
+Verification (`test_flow_periodic_coupled.py`, serial and two processes): convection in a stratified
+slot against its closed form; the balances of heat and of mass of transient steps, and the cell cut
+elsewhere. Rolls between two plates against published Nusselt numbers:
+`benchmarks/verification/periodic_convection`.
