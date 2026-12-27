@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The Windows installer of the interface also puts a shortcut on the desktop; the uninstaller removes it (#576).
 - `mesh.adaptive` in a transient step (ADR 0071) takes `bioheat`, `species_transport`, `pde` (first order in time or quasi-static), `electric_currents`, `electrostatics` and the quasi-static linear solids, alone or together, also through `joule_heating` and `thermal_expansion`, one way and both ways. Each physics has its own error and has to reach the target. `formulation: electroquasistatic` and `perfusion_damage` are refused there (#577).
 - Omphys has its own icon, an O crossed by a wave: on the windows of the GUI and in the taskbar of Windows (which showed Python's icon), on the Start menu shortcut, the installer and the uninstaller, in the documentation, and on the solver of the FreeCAD add-on (#573).
 - For module authors: forms with a real and an imaginary part (`ComplexPair`, `complex_blocks`) solved as two real fields, and `FieldForms(symmetric=True)`, which factorises a symmetric block matrix as LDL^T without its stored zeros (898 to 376 MB of factors in an H(curl) case with 41 060 complex unknowns). For the high-frequency module of ADR 0072 (#575).
