@@ -313,6 +313,11 @@ class PhysicsInterface:
         Whether a ``buckling`` step solves the physics (ADR 0051): its formulation has a
         geometric stiffness, or a tangent that changes with the load. ``False`` (the
         default): a model that asks for one is refused.
+    boundary_flows : tuple of Identifier, optional
+        Names of the consistent flows of its field that the physics reports for its boundaries
+        and a co-simulation may send (ADR 0053), such as ``heat_flow``; that of a vector field
+        without its component. For forms and editors: nothing is checked against it. Empty
+        (the default): it declares none, and they are given as free text.
 
     Raises
     ------
@@ -345,6 +350,7 @@ class PhysicsInterface:
     bodies: str = ""
     holds_level: bool = False
     buckling: bool = False
+    boundary_flows: tuple[Identifier, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -358,6 +364,7 @@ class PhysicsInterface:
         object.__setattr__(self, "step_rules", tuple(self.step_rules))
         object.__setattr__(self, "model_rules", tuple(self.model_rules))
         object.__setattr__(self, "static_rules", tuple(self.static_rules))
+        object.__setattr__(self, "boundary_flows", tuple(self.boundary_flows))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"
             raise InvariantViolationError(msg)
@@ -380,6 +387,7 @@ class PhysicsInterface:
             ("discretization sections", [s.name for s in self.discretization_sections]),
             ("options", [o.name for o in self.options]),
             ("parameters", [p.name for p in self.parameters]),
+            ("boundary flows", list(self.boundary_flows)),
         ]
         if stored := [str(p.name) for p in self.parameters if p.needed_by_transient]:
             msg = (

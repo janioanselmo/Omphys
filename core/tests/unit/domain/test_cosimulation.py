@@ -9,6 +9,7 @@ from omphys.domain.cosimulation import (
     CoSimulationInterface,
     CoSimulationKeys,
     ExternalField,
+    FlagSpec,
     SettingKind,
     SettingSpec,
 )
@@ -321,6 +322,11 @@ def test_what_a_declared_key_takes() -> None:
 
 def test_a_type_declares_each_key_once_and_none_of_the_core() -> None:
     key = SettingSpec(i("mesh"))
-    for wrong in ({"block": (key, key)}, {"interface": (SettingSpec(i("read")),)}):
+    for wrong in (
+        {"block": (key, key)},
+        {"interface": (SettingSpec(i("read")),)},
+        {"read_flags": (FlagSpec(i("unit")),)},
+        {"flux_forms": (FlagSpec(i("nodal")), FlagSpec(i("nodal")))},
+    ):
         with pytest.raises(InvariantViolationError, match="declared twice"):
             CoSimulationKeys(**wrong)
