@@ -6,8 +6,8 @@
 - Boundary selectors by plane and box pick the same facets; the preview is the same.
 - Cells folded by a curved side close to another are repaired, or refused with
   the key and the place; the quality report counts what is left.
-- A mesh file brings the order of its cells; STL, constraints and files of straight or mixed
-  cells are refused.
+- A mesh file brings the order of its cells; STL and files of straight or mixed cells are
+  refused.
 
 Each check also holds under ``mpirun -n 2``.
 """
@@ -263,30 +263,6 @@ def test_the_preview_does_not_depend_on_the_order(geometry: dict[str, Any], fold
         model, source = _model(folder, geometry, {"max_size": "0.3 m", "geometric_order": order})
         previews.append(GmshPreviewer().preview(model, source, folder))
     assert previews[0] == previews[1]
-
-
-def test_constraints_need_straight_cells(folder: Path) -> None:
-    square = {
-        **DISC,
-        "boundaries": ["left", "right", "top"],
-        "source": {
-            "primitive": "rectangle",
-            "size": ["1 m", "1 m"],
-            "sides": {"left": "xmin", "right": "xmax", "top": "ymax"},
-        },
-    }
-    held = {"type": "temperature", "boundaries": "top", "temperature": "300 K"}
-    pair = {"type": "periodic", "source": "left", "target": "right"}
-    model, source = _model(
-        folder,
-        square,
-        {"max_size": "0.5 m", "geometric_order": 2},
-        physics={"heat": {"type": "heat_transfer", "boundary_conditions": [held]}},
-        constraints={"cell": {**pair, "translation": ["1 m", "0 m"]}},
-    )
-    with pytest.raises(SimulationError, match="constraints need straight cells") as error:
-        GmshMesher().mesh(model, source, folder)
-    assert error.value.location == ("mesh", "geometric_order")
 
 
 # --------------------------------------------------------------------------- mesh files
