@@ -60,6 +60,10 @@ class CoSimulationCatalog(Protocol):
     (the conversion of a model asks it when the model has a ``co_simulation`` block).
     """
 
+    def cosimulation_names(self) -> tuple[str, ...]:
+        """Return the names of every available kind of co-simulation, sorted."""
+        ...
+
     def cosimulation(self, name: str) -> CoSimulationType:
         """Return a kind of co-simulation by name.
 

@@ -18,7 +18,6 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from importlib.metadata import entry_points
 from itertools import islice, permutations
 from typing import Any
 
@@ -55,10 +54,6 @@ BLOCKS = (OUTPUT, VERIFICATION, CO_SIMULATION)
 
 INTEGRALS: KeyPath = (OUTPUT, *BLOCK_GROUPS[OUTPUT])
 INTERFACES: KeyPath = (CO_SIMULATION, *BLOCK_GROUPS[CO_SIMULATION])
-
-CO_SIMULATION_TYPES = "omphys.cosimulation"
-"""The entry-point group where modules publish the types of co-simulation (ADR 0053): the schema
-does not list them."""
 
 SHARED_STEP = "transient"
 """The type of step that a co-simulation shares with the other program (ADR 0053)."""
@@ -98,8 +93,9 @@ _ALSO_NAMED: Mapping[KeyPath, tuple[KeyPath, ...]] = {
 
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 _ASKED = re.compile(r"needs '(\w+)'")
-"""How the check names a key that a type of co-simulation cannot be without: the schema has none
-of these keys. A key not found so is only not offered; the check still asks for it."""
+"""How the check names a key that a type of co-simulation cannot be without: used only for a type
+that does not declare its keys, which the schema then lacks. A key not found so is only not
+offered; the check still asks for it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +112,7 @@ class Offer:
         Keys it must have that the schema does not ask for (the parameters of a physics
         configured by the model, or the one chosen of several): they are written empty.
     place : KeyPath, optional
-        The map that gets it, for a key the check asks for in a map that exists.
+        The map that gets it, for a key of a co-simulation that exists.
     """
 
     name: str
@@ -275,8 +271,8 @@ class Catalog:
 
         For ``output``, the keys it does not have and an entry of its map of integrals; for
         ``verification``, the block, once; for ``co_simulation``, the types of the installed
-        modules that the model can have or, once it has one, an interface and the keys that
-        the check asks for.
+        modules that the model can have or, once it has one, an interface and the keys of its
+        type that are not there.
         """
         if block == CO_SIMULATION:
             return self._co_simulation_parts(data)
@@ -308,6 +304,14 @@ class Catalog:
                 entry[key] = rule["default"]
         entry.update({key: None for key in needs if key not in entry})
         return entry
+
+    def new_interface(self, kind: str) -> CommentedMap:
+        """Return a new interface of a type of co-simulation, with what it needs, empty."""
+        rules = self._shared_schema(kind, "n").get("properties", {})
+        needs = ("physics", *self.shared_needs(kind)[1])
+        return CommentedMap(
+            (key, flow([]) if _picks_several(rules.get(key, {})) else None) for key in needs
+        )
 
     def shared_steps(self, data: Any, physics: str = "") -> tuple[tuple[str, int], ...]:
         """Return the steps (study, number from 1) that a co-simulation can share.
@@ -349,15 +353,39 @@ class Catalog:
 
         The place of an interface, boundaries or regions, is among the latter.
         """
-        _, block, interface = self._shared_sample(kind, "x")
-        return block, interface
+        if not self._declares(kind):
+            _, block, interface = self._shared_sample(kind, "x")
+            return block, interface
+        rules = self._shared_schema(kind, "n").get("properties", {})
+        side = next(key for key, rule in rules.items() if _picks_several(rule))
+
+        def required(*interface: str) -> tuple[str, ...]:
+            needed = self._shared_schema(kind, *interface).get("required", ())
+            return tuple(key for key in self._own_keys(kind, *interface) if key in needed)
+
+        return required(), (side, *required("n"))
+
+    def _shared_schema(self, kind: str, *interface: str) -> Schema:
+        """Return the schema of a co-simulation of a type, or of one of its interfaces."""
+        path = (*INTERFACES, *interface) if interface else (CO_SIMULATION,)
+        return self._index.at({CO_SIMULATION: {"type": kind}}, path)
+
+    def _declares(self, kind: str) -> bool:
+        """Whether a type declares its keys, so that the schema has them all."""
+        return self._shared_schema(kind).get("additionalProperties") is False
+
+    def _own_keys(self, kind: str, *interface: str) -> dict[str, Schema]:
+        """Return the keys that only this type has, in the block or in an interface."""
+        common = self._shared_schema("", *interface).get("properties", {})
+        rules = self._shared_schema(kind, *interface).get("properties", {})
+        return {key: rule for key, rule in rules.items() if key not in common}
 
     def _co_simulation_parts(self, data: Any) -> tuple[Offer, ...]:
         if not _written_in(data, CO_SIMULATION):
-            kinds = sorted({point.name for point in entry_points(group=CO_SIMULATION_TYPES)})
+            kinds = self._shared_schema("").get("properties", {}).get("type", {}).get("enum", ())
             return tuple(
-                Offer(kind, "", (*block, *interface))
-                for kind in kinds
+                Offer(kind, self._about(kind), (*block, *interface))
+                for kind in map(str, kinds)
                 if self.shared_physics(data, kind)
                 for block, interface in (self.shared_needs(kind),)
             )
@@ -365,12 +393,25 @@ class Catalog:
         kind = str(_part(data, CO_SIMULATION).get("type"))
         needs = ("physics", *self.shared_needs(kind)[1])
         offers = [Offer(_one_of(str(INTERFACES[-1])), _line(schema), needs)]
-        for problem in self._check(data, keep=False).problems:
+        if not self._declares(kind):
+            for problem in self._check(data, keep=False).problems:
+                offers.extend(
+                    Offer(key, problem.message, (key,), place)
+                    for place, key in self._asked(data, problem)
+                )
+            return tuple(offers)
+        for place in ((CO_SIMULATION,), *((*INTERFACES, n) for n in _names(data, INTERFACES))):
             offers.extend(
-                Offer(key, problem.message, (key,), place)
-                for place, key in self._asked(data, problem)
+                Offer(key, _line(rule), (key,), place)
+                for key, rule in self._own_keys(kind, *map(str, place[2:])).items()
+                if key not in _section(data, place)
             )
         return tuple(offers)
+
+    def _about(self, kind: str) -> str:
+        """Return what a type declares about itself."""
+        text = _line(self._shared_schema(kind))
+        return "" if text == _line(self._shared_schema("")) else text
 
     @staticmethod
     def _asked(data: Any, problem: Any) -> list[tuple[KeyPath, str]]:
@@ -386,7 +427,23 @@ class Catalog:
     def _shared_sample(
         self, kind: str, physics: str
     ) -> tuple[dict[str, Any], tuple[str, ...], tuple[str, ...]]:
-        """Return a co-simulation as complete as the check says how to make it, and its needs."""
+        """Return a co-simulation as complete as can be, with its needs.
+
+        They come from the schema or, for a type that declares nothing, from what the check says.
+        """
+        if self._declares(kind):
+            of_block, of_interface = self.shared_needs(kind)
+            own, inner = self._shared_schema(kind), self._shared_schema(kind, "n")
+            exchange = {key: self._value(inner["properties"][key]) for key in of_interface}
+            read = {"n": {"name": "n", "unit": "1"}}
+            shared = {
+                "type": kind,
+                "study": "s",
+                "step": 1,
+                **{key: self._value(own["properties"][key]) for key in of_block},
+                "interfaces": {"n": {"physics": physics, "read": read, **exchange}},
+            }
+            return shared, of_block, of_interface
         rules = self._index.at({}, (*INTERFACES, "n")).get("properties", {})
         sides = [key for key, rule in rules.items() if _picks_several(rule)]
         block: dict[str, Any] = {}
@@ -752,7 +809,7 @@ def add_part(
     physics : str, optional
         The physics it is about, where one is named (see :func:`owner`).
     """
-    if offer.place:  # a key the check asks for
+    if offer.place:  # a key of a co-simulation that is there
         document.set_value((*offer.place, offer.name), None)
         return offer.place
     if block == CO_SIMULATION:
@@ -785,11 +842,10 @@ def _add_exchange(
     data = document.data
     new = not _written_in(data, CO_SIMULATION)
     kind = offer.name if new else str(_part(data, CO_SIMULATION).get("type"))
-    block_needs, interface_needs = catalog.shared_needs(kind)
     fitting = catalog.shared_physics(data, kind)
     if physics not in fitting:
         physics = fitting[0] if len(fitting) == 1 else ""
-    entry = catalog.new_map((*INTERFACES, "n"), interface_needs)
+    entry = catalog.new_interface(kind)
     entry["physics"] = physics or None
     if not new:
         return _add(document, INTERFACES, _one_of(str(INTERFACES[-1])), entry)
@@ -798,7 +854,7 @@ def _add_exchange(
     block = CommentedMap({"type": kind, "study": steps[0][0] if len(studies) == 1 else None})
     if len(steps) == 1:
         block["step"] = steps[0][1]
-    block.update({key: None for key in block_needs})
+    block.update({key: None for key in catalog.shared_needs(kind)[0]})
     block[str(INTERFACES[-1])] = CommentedMap({_one_of(str(INTERFACES[-1])): entry})
     document.set_value((CO_SIMULATION,), block)
     left = any(value is None for value in block.values())

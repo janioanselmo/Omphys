@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import sys
+from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.modules.manifest import ModuleKind
-from omphys.interfaces.api import validate
+from omphys.interfaces.api import model_schema, validate
 from omphys_cosim.domain import InterfaceSettings, PreciceSettings, ReadData, WrittenData
 from omphys_cosim.infrastructure.configuration import read_configuration
 from omphys_cosim.infrastructure.fenicsx.participant import library_version, load_precice
@@ -281,3 +283,34 @@ def test_an_interface_of_regions_is_refused_where_it_is_written(tmp_path: Path) 
     report = _validate(tmp_path, (physics, physics + "      regions: a\n"))
     found = {p.location: p.message for p in report.problems}
     assert "not on regions" in found[("co_simulation", "interfaces", "joint", "regions")]
+
+
+def _to_the_schema(text: str) -> bool:
+    """Whether the complete schema, made from what the type declares, takes a model."""
+    jsonschema = pytest.importorskip("jsonschema")
+    return not list(jsonschema.Draft202012Validator(_schema()).iter_errors(yaml.safe_load(text)))
+
+
+@cache
+def _schema() -> dict[str, object]:
+    return model_schema(modules=True)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "taken"),
+    [
+        ("  study: main\n", "  study: main\n", True),
+        ("  participant: Left\n", "", False),
+        ("  configuration: precice-config.xml\n", "", False),
+        ("      mesh: Left-Mesh\n", "", False),
+        ("  participant: Left\n", "  participant: 1\n", False),
+        ("  participant: Left\n", "  participant: Left\n  colour: red\n", False),
+        ("      mesh: Left-Mesh\n", "      mesh: M\n      size: 1\n", False),
+        ("      mesh: Left-Mesh\n", "      mesh: M\n      regions: a\n", False),
+        ("      mesh: Left-Mesh\n", "      mesh: M\n      boundaries: joint\n", True),
+    ],
+)
+def test_what_is_declared_is_what_is_read(old: str, new: str, taken: bool, tmp_path: Path) -> None:
+    """The declaration (forms, schema) and the reader take and refuse the same."""
+    assert (not _validate(tmp_path, (old, new)).problems) is taken
+    assert _to_the_schema((tmp_path / "model.yaml").read_text(encoding="utf-8")) is taken

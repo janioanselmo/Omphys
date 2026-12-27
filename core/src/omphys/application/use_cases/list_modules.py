@@ -5,8 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from omphys.application.dto.migration import MigrationError, ModuleSchemaSource
-from omphys.application.ports.catalogs import CouplingCatalog, PhysicsCatalog
+from omphys.application.ports.catalogs import (
+    CoSimulationCatalog,
+    CouplingCatalog,
+    PhysicsCatalog,
+)
 from omphys.application.ports.module_source import ModuleSource
+from omphys.domain.cosimulation import CoSimulationType
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.modules.manifest import ModuleManifest
 from omphys.domain.modules.registry import ModuleRegistry
@@ -115,11 +120,14 @@ class InterfaceReport:
         The coupling interfaces that loaded, sorted by name (ADR 0018).
     problems : tuple of str
         One message per entry point that failed to load.
+    co_simulations : tuple of CoSimulationType, optional
+        The kinds of co-simulation that loaded, sorted by name (ADR 0053).
     """
 
     physics: tuple[PhysicsInterface | ConfigurablePhysics, ...]
     couplings: tuple[CouplingInterface, ...]
     problems: tuple[str, ...]
+    co_simulations: tuple[CoSimulationType, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -127,7 +135,11 @@ class InterfaceReport:
         return not self.problems
 
 
-def list_interfaces(physics: PhysicsCatalog, couplings: CouplingCatalog) -> InterfaceReport:
+def list_interfaces(
+    physics: PhysicsCatalog,
+    couplings: CouplingCatalog,
+    co_simulations: CoSimulationCatalog | None = None,
+) -> InterfaceReport:
     """Load every physics and coupling interface the installed modules publish.
 
     Parameters
@@ -136,6 +148,8 @@ def list_interfaces(physics: PhysicsCatalog, couplings: CouplingCatalog) -> Inte
         Where the physics interfaces are published.
     couplings : CouplingCatalog
         Where the coupling interfaces are published.
+    co_simulations : CoSimulationCatalog, optional
+        Where the kinds of co-simulation are published; none are listed without it.
 
     Returns
     -------
@@ -155,4 +169,13 @@ def list_interfaces(physics: PhysicsCatalog, couplings: CouplingCatalog) -> Inte
             loaded_couplings.append(couplings.get(name))
         except UnknownEntityError as error:
             problems.append(str(error))
-    return InterfaceReport(tuple(loaded_physics), tuple(loaded_couplings), tuple(problems))
+    loaded_types: list[CoSimulationType] = []
+    if co_simulations is not None:
+        for name in co_simulations.cosimulation_names():
+            try:
+                loaded_types.append(co_simulations.cosimulation(name))
+            except UnknownEntityError as error:
+                problems.append(str(error))
+    return InterfaceReport(
+        tuple(loaded_physics), tuple(loaded_couplings), tuple(problems), tuple(loaded_types)
+    )

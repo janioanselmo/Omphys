@@ -89,8 +89,8 @@ free name, its form opens, and the first field that must be filled in has the ke
   that the type can take, and the model has no sweep. It names the study and the step when there
   is only one possible, and starts with an interface and the keys the type needs, empty (preCICE:
   `participant`, `configuration` and the `mesh` of the interface). After that, the menu adds another
-  *interface*, and any key that *Problems* says is missing (a battery cell asks for its `model`,
-  `parameters` and `current` one after the other, once its regions and `read` are written).
+  *interface* and the optional keys of the type (`exchange`, `at_limit` and `initial_soc` of a
+  battery cell).
 - **Parameter...** asks for a name and a value, `k = 14.9 W/(m*K)`, to be used in the model as `$k`.
 
 Values that the modules give a default for come filled in, with their unit. The others are left
@@ -485,11 +485,11 @@ From the repository, with the development environment: `uv sync`, then
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
-- **Building the model:** the keys that only a type of co-simulation knows (`participant`, `mesh`,
-  `model`...), what an interface reads and writes, and a role of a coupling that takes several
-  physics are edited as small YAML blocks in their forms. The optional keys of a type of
-  co-simulation (`exchange`, `at_limit` and `initial_soc` of a battery cell) are added in the YAML
-  tab.
+- **Building the model:** what an interface of a co-simulation reads and writes, and a role of a
+  coupling that takes several physics, are edited as small YAML blocks in their forms. The details
+  of an `exchange` (`{scheme: implicit, tolerance: 1 mK}`) are started in the YAML tab. A type of
+  co-simulation of another author that does not declare its keys shows them as YAML blocks too, and
+  the menu offers those that *Problems* asks for.
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.

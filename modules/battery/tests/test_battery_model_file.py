@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from omphys.interfaces.api import validate
-from omphys_battery.domain import BatterySettings, CellSettings, Current, Exchange
+from omphys.interfaces.api import model_schema, validate
+from omphys_battery.domain import KEYS, BatterySettings, CellSettings, Current, Exchange
 
 Build = Callable[..., str]
 CELL = ("co_simulation", "interfaces", "cell")
@@ -259,3 +261,75 @@ def test_only_heat_transfer_is_heated(cell_model: Build, tmp_path: Path) -> None
     )
     found = {tuple(p.location): p.message for p in _validate(tmp_path, text).problems}
     assert "heats a heat_transfer physics" in found[(*CELL, "physics")], found
+
+
+def _to_the_schema(text: str) -> bool:
+    """Whether the complete schema, made from what the type declares, takes a model."""
+    jsonschema = pytest.importorskip("jsonschema")
+    return not list(jsonschema.Draft202012Validator(_schema()).iter_errors(yaml.safe_load(text)))
+
+
+@cache
+def _schema() -> dict[str, object]:
+    return model_schema(modules=True)
+
+
+BLOCK = "  type: battery_cell\n"
+SOC = "initial_soc: 0.9"
+
+
+@pytest.mark.parametrize(
+    ("change", "taken"),
+    [
+        *((("model: SPMe", f"model: {name}"), True) for name in ("SPM", "SPMe", "DFN")),
+        (("model: SPMe", "model: ECM"), False),
+        *(((f"      {line}\n", ""), False) for line in ("model: SPMe", "current: 5 A")),
+        (("      parameters: Chen2020\n", ""), False),
+        (("      regions: jelly_roll\n      physics", "      physics"), False),
+        ((f"      {SOC}\n", ""), True),
+        *(((SOC, f"initial_soc: {value}"), 0 <= value <= 1) for value in (-0.1, 0, 1, 1.1)),
+        (("current: 5 A", TABLE % ""), True),
+        (("current: 5 A", "current: {expression: t}"), False),
+        ((SOC, f"{SOC}\n      colour: red"), False),
+        ((SOC, f"{SOC}\n      write: {{T: {{field: temperature}}}}"), False),
+        ((SOC, f"{SOC}\n      boundaries: side"), False),
+        ((SOC, f"{SOC}\n      boundaries: []"), True),
+        *(
+            ((BLOCK, f"{BLOCK}  {line}\n"), taken)
+            for line, taken in (
+                ("at_limit: stop", True),
+                ("at_limit: error", True),
+                ("at_limit: warn", False),
+                ("exchange: explicit", True),
+                ("exchange: implicit", True),
+                ("exchange: later", False),
+                ("exchange: {scheme: implicit, tolerance: 1 mK, max_iterations: 2}", True),
+                ("exchange: {scheme: implicit, max_iterations: 1}", False),
+                ("exchange: {tolerance: 1 K}", False),
+                ("exchange: {scheme: implicit, colour: red}", False),
+                ("colour: red", False),
+            )
+        ),
+    ],
+)
+def test_what_is_declared_is_what_is_read(
+    change: tuple[str, str], taken: bool, cell_model: Build, tmp_path: Path
+) -> None:
+    """The declaration (forms, schema) and the reader take and refuse the same."""
+    text = cell_model(change)
+    assert (not _validate(tmp_path, text).problems) is taken
+    assert _to_the_schema(text) is taken
+
+
+def test_the_defaults_declared_are_those_used() -> None:
+    declared = {
+        str(key.name): getattr(key, "default", None) for key in KEYS.interface + KEYS.block
+    }
+    cell = CellSettings("cell", "SPM", "Chen2020", Current.constant(1.0))
+    assert declared["initial_soc"] == cell.initial_soc
+    settings = BatterySettings((cell,))
+    assert (declared["exchange"] == "implicit") is settings.exchange.implicit
+    assert (declared["at_limit"] == "stop") is settings.stop_at_limit
+    [exchange] = [key for key in KEYS.block if str(key.name) == "exchange"]
+    most = {str(key.name): key for key in exchange.settings}["max_iterations"].default
+    assert most == Exchange().max_iterations
