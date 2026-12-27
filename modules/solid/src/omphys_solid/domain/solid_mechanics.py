@@ -510,6 +510,39 @@ def elastic_interface_rules(setup: PhysicsSetup, space: Space) -> Iterator[Findi
                 )
 
 
+def support_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse a static solid with a component of the displacement that no condition prescribes.
+
+    The whole model can then translate along it without any force, whatever its shape and its
+    elastic interfaces, and the matrix is singular (``static_rules``). The run checks the rest
+    (each part, rotations). A radial translation is not a rigid motion. Without any support
+    the words are the same in every space: the GUI compares them to tell what fits a space.
+    """
+    given: set[str] = set()
+    for condition in setup.boundary_conditions:
+        if str(condition.type) == "fixed":
+            return
+        if str(condition.type) == "prescribed_displacement":
+            given |= {str(n).removeprefix("displacement_") for n in condition.parameters.names}
+    singular = (
+        "without inertia the solve is singular, even if the loads balance; add fixed, or "
+        "prescribed_displacement"
+    )
+    if not given:
+        text = f"no condition holds the solid, which can move as a rigid body: {singular}"
+    else:
+        axes = () if space is Space.LINE else components(space)
+        free = [axis for axis in axes if axis not in given and axis != "r"]
+        if not free:
+            return
+        text = (
+            f"no condition prescribes the displacement along {', '.join(free)}, so the solid can "
+            f"move that way as a rigid body: {singular} with "
+            + ", ".join(f"displacement_{axis}" for axis in free)
+        )
+    yield Finding(text, ("boundary_conditions",))
+
+
 def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse a buckling step of a hyperelastic model in the mixed formulation (ADR 0051)."""
     model = setup.option("material_model")
@@ -536,6 +569,7 @@ SOLID_MECHANICS = PhysicsInterface(
     quasi_static=True,
     rules=(solid_rules, mixed_rules, elastic_interface_rules),
     step_rules=(mixed_buckling_rule,),
+    static_rules=(support_rules,),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
     buckling=True,
@@ -554,6 +588,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     degrees=(1, 2),
     quasi_static=True,
     rules=(solid_rules, elastic_interface_rules),
+    static_rules=(support_rules,),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
     buckling=True,

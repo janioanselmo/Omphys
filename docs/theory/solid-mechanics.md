@@ -171,11 +171,43 @@ For a layer of thickness $d$ much thinner than the parts, of modulus $E_l$ and s
 $G_l$, $k_t = G_l / d$, and $k_n$ lies between $E_l / d$ (a layer free to contract sideways)
 and $(\lambda_l + 2 \mu_l) / d$ (one held by stiff parts, the usual case of an adhesive).
 With $k_t = 0$ the sides slide freely; each part then needs supports of its own against
-that sliding, or the system is singular.
+that sliding, or the run stops with an error ([below](#supports-and-rigid-motions)).
 
 Each group of regions joined by other faces has its own displacement, on its own part of the
 mesh, and one linear system couples them. `von_mises_stress` is continuous within each group
 and jumps across the interface.
+
+### Supports and rigid motions
+
+A rigid motion (a translation, or an infinitesimal rotation) strains nothing, so without
+inertia only the supports resist it. If they leave one free, the stiffness is singular: the
+displacement is undetermined, even when the loads balance and the stress is not. A direct
+solver does not notice and returns whatever its round-off gives. `omphys run` therefore
+checks the supports before every stationary or quasi-static solve and stops with an error
+that names the part, the motion and what to do:
+
+```text
+physics solid: region b can move without deforming (translation along y): the displacement
+is undetermined and the matrix singular, even if the loads balance. ...
+```
+
+The check looks for the rigid motions of each connected part of the mesh that are zero at
+every prescribed component, agree with the periodic sides, and store no energy in the springs
+of the elastic interfaces. It does not depend on the mesh or on the solver, and in a supported
+model it assembles nothing. `omphys validate` already refuses the plainest case, a component
+of the displacement that no condition prescribes (with neither couplings nor periodic sides).
+
+- **To stop only the free motions**, prescribe the components that move on a boundary where
+  they should be zero (symmetry planes are the usual choice). If the loads balance, these
+  supports carry no force: check it in their `reaction_force_*`.
+- **Axisymmetric models** have one rigid motion, the axial translation.
+- **Hyperelastic models**: a free translation is an error; a free rotation alone is a note in
+  the manifest (`engine.notes`), because the load may stop it (a pendulum). A motion that only
+  very soft springs hold (below $10^{-6}$ of the stiffness of the solid) is a note too.
+- Steps with **inertia** and **natural modes** need no support: they are not checked.
+- **Not detected:** parts that touch only at a point (or, in 3D, along an edge) and can hinge
+  there; a stiffness of a joint that becomes zero later in a transient step; and a part that
+  slides along a *curved* joint with $k_t = 0$, which the flat facets of the mesh hold, weakly.
 
 ### Reaction forces
 

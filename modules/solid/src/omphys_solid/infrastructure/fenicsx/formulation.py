@@ -270,6 +270,7 @@ from omphys.infrastructure.fenicsx import (
 from omphys.infrastructure.fenicsx.blocks import BrokenField, contact_interfaces
 from omphys.infrastructure.fenicsx.context import WeightedMeasure
 from omphys.infrastructure.fenicsx.near_nullspace import Mode
+from omphys.infrastructure.fenicsx.supports import RigidMotions
 from omphys_solid.domain import ELASTIC_INTERFACE, components
 
 FIELD = "displacement"
@@ -313,6 +314,12 @@ PATH_POINTS = {
 STRESS_FIELD = "stress_field"
 """Option of the setup that picks the elements of the written stresses."""
 DISCONTINUOUS = "discontinuous"
+SUPPORT_ADVICE = (
+    "Hold each part with fixed, or with prescribed_displacement of the components that move, on "
+    "one of its boundaries{joint}; supports that only stop the free motions carry no force "
+    "when the loads balance"
+)
+"""What to do about parts whose supports leave a rigid motion free; ``joint``, with springs."""
 ADAPTIVE_POISSON = 0.45
 """Largest Poisson's ratio of ``mesh.adaptive``, except in plane stress (ADR 0062)."""
 
@@ -1016,6 +1023,21 @@ class SolidFenicsxFormulation:
         if self.mixed(setup):
             return None
         return rigid_body_motions(len(self.axes(context)))
+
+    def rigid_motions(self, context: FenicsxContext, setup: PhysicsSetup) -> RigidMotions:
+        """Return the motions without strain, which the supports must stop.
+
+        Every translation and rotation; on an axisymmetric model the axial translation only.
+        """
+        axes = self.axes(context)
+        shifts: tuple[int, ...] = tuple(range(len(axes)))
+        turns = {"z": (0, 1)} if len(axes) == 2 else {"x": (1, 2), "y": (2, 0), "z": (0, 1)}
+        if context.axisymmetric:
+            shifts, turns = (1,), {}
+        joined = any(str(c.type) == ELASTIC_INTERFACE for c in setup.boundary_conditions)
+        joint = ", or give its elastic_interface a tangential_stiffness" if joined else ""
+        advice = SUPPORT_ADVICE.format(joint=joint)
+        return RigidMotions(axes, shifts, turns, advice, self.hyperelastic(setup))
 
     def nonlinear(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any

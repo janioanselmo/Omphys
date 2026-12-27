@@ -545,6 +545,13 @@ class SimulationModel:
                         for rule in setup.interface.step_rules
                         for finding in rule(setup, step)
                     )
+        found.extend(
+            (setup, finding)
+            for setup in self.physics
+            if setup.interface.static_rules and self._stands_alone(setup)
+            for rule in setup.interface.static_rules
+            for finding in rule(setup, self.geometry.space)
+        )
         found.extend(self._carried_degrees())
         return tuple(
             replace(
@@ -562,6 +569,17 @@ class SimulationModel:
             for coupling in self.couplings
             for finding in coupling.findings()
         )
+
+    def _stands_alone(self, setup: PhysicsSetup) -> bool:
+        """Whether a step solves the physics statically, held by its own conditions only."""
+        static = any(
+            isinstance(step, Stationary) or (isinstance(step, Transient) and setup.quasi_static)
+            for study in self.studies
+            for step in study.steps
+            if not step.physics or setup.label in step.physics
+        )
+        written = any(setup.label in c.targets for c in self.couplings)
+        return static and not written and not self.constraints_of(setup.label)
 
     def _carried_degrees(self) -> list[tuple[PhysicsSetup, Finding]]:
         """Warn of a field of too high a degree for the flow that carries it (ADR 0063).
