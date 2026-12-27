@@ -61,14 +61,14 @@ be filled in has the keyboard. Press Enter after each value.
 1. **Mesh.** Select *Mesh* in the tree. In *Max size*, type `2 cm`.
 2. **Material.** *Add → Material → With its own properties*. It is already in the region `wall`,
    the only one. Press *Rename...* and call it `steel`.
-3. **Physics.** *Add → Physics → heat_transfer*. Its form needs nothing now.
-4. **The hot face.** *Add → Boundary condition of heat_transfer → temperature*. In *Boundaries*,
+3. **Physics.** *Add → Physics → Heat transfer*. Its form needs nothing now.
+4. **The hot face.** *Add → Boundary condition of Heat transfer → Temperature*. In *Boundaries*,
    type `hot_face`, or click that face in the 3D view. In *Temperature*, choose
    `degC` in the unit box, then type `200` (a unit chosen later converts the number).
-5. **The cooled face.** *Add → Boundary condition of heat_transfer → convection*, with
+5. **The cooled face.** *Add → Boundary condition of Heat transfer → Convection*, with
    `cooled_face` in *Boundaries*, `50` in *Heat transfer coefficient*, in `W/(m^2*K)`, and
    `degC` and `20` in *External temperature*.
-6. **Study.** *Add → Study → stationary*: a study with one steady step.
+6. **Study.** *Add → Study → Stationary*: a study with one steady step.
 7. **The conductivity.** Select *steel* in the tree. In *Thermal conductivity*, type `14.9`, with the
    unit `W/(m*K)`. Now that the model has a physics, the form lists only the properties it reads.
 

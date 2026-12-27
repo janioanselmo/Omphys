@@ -54,6 +54,7 @@ from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for, source_kind
 from omphys_gui.model.outline import BLOCK_GROUPS, SECTION_KEYS
 from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
+from omphys_gui.model.titles import choice_text, field_title, in_words
 from omphys_gui.model.transforms import (
     AROUND,
     DIRECTIONS,
@@ -240,6 +241,11 @@ class FieldSpec:
     buttons: tuple[EntryButton, ...] = ()
 
     @property
+    def in_file(self) -> str:
+        """What the model file calls the field, where the label says it otherwise."""
+        return self.key if self.path[-1:] == (self.key,) and self.key != self.title else ""
+
+    @property
     def is_variant(self) -> bool:
         """Whether changing this field changes the shape of the form (a ``type``)."""
         return self.kind is FieldKind.CHOICE and self.key in ("type", "primitive")
@@ -323,7 +329,8 @@ def form_at(
     hidden = _hidden(path)
     title = str(schema.get("title") or (path[-1] if path else "Model"))
     if variants:
-        title = str(value.get("type") if isinstance(value, Mapping) else "") or title
+        kind = str(value.get("type") if isinstance(value, Mapping) else "")
+        title = choice_text(kind) or title
     specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
     if path == ("geometry",) and _from_freecad(value):
         specs = tuple(
@@ -763,7 +770,9 @@ def _fields(
         if key in properties or key in hidden:
             continue
         rule = extra if isinstance(extra, Mapping) else {}
-        specs.append(_field(index, str(key), rule, present[key], (*path, str(key)), False, kinds))
+        # Not a key the schema names, so one the user gave: it is shown as it is.
+        spec = _field(index, str(key), rule, present[key], (*path, str(key)), False, kinds)
+        specs.append(replace(spec, title=str(key)))
     return tuple(specs)
 
 
@@ -781,7 +790,7 @@ def _field(
     common: dict[str, Any] = {
         "key": key,
         "path": path,
-        "title": _title(key, schema),
+        "title": field_title(key, schema),
         "description": str(schema.get("description", "")),
         "required": required,
         "default": schema.get("default"),
@@ -980,7 +989,7 @@ def _read_fields(
         spec = replace(spec, description=_DATA_HELP.get(spec.key, spec.description))
         fields.append(replace(unit, path=spec.path) if spec.key == "unit" else spec)
     for key, text in flags.items():
-        title = key.capitalize()
+        title = in_words(key)
         fields.append(FieldSpec(key, (*path, key), FieldKind.BOOLEAN, title, text, default=False))
     return tuple(fields)
 
@@ -1185,13 +1194,6 @@ def _variant_field(spec: FieldSpec, variants: tuple[str, ...]) -> FieldSpec:
         required=True,
         choices=variants,
     )
-
-
-def _title(key: str, schema: Schema) -> str:
-    title = schema.get("title")
-    if isinstance(title, str) and title and title != key and " " in title:
-        return title
-    return key.replace("_", " ").capitalize()
 
 
 def _first_line(text: Any) -> str:

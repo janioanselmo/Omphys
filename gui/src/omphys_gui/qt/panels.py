@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QCoreApplication, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -37,6 +37,12 @@ def letter_points(font: QFont) -> float:
     if points > 0:
         return points
     return font.pixelSize() * 72.0 / QGuiApplication.primaryScreen().logicalDotsPerInchY()
+
+
+def with_file_name(text: str, name: str) -> str:
+    """Return a help text that ends with what the model file calls the thing, if it is given."""
+    named = QCoreApplication.translate("FileName", "In the file: {0}").format(name) if name else ""
+    return "\n".join(filter(None, (text, named)))
 
 
 def monospace() -> QFont:

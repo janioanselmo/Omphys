@@ -21,10 +21,10 @@ def test_outline_of_the_bio_example(examples: Path) -> None:
         "Sweep",
     ]
     physics = nodes[4].children[0]
-    assert (physics.label, physics.detail, physics.kind) == ("tissue", "bioheat", NodeKind.ENTRY)
+    assert (physics.label, physics.detail, physics.kind) == ("tissue", "Bioheat", NodeKind.ENTRY)
     conditions = physics.children[0]
     assert conditions.path == ("physics", "tissue", "boundary_conditions")
-    assert [(c.label, c.detail) for c in conditions.children] == [("1. convection", "surface")]
+    assert [(c.label, c.detail) for c in conditions.children] == [("1. Convection", "surface")]
     assert nodes[3].children[0].detail == "bio/muscle"
 
 
@@ -53,3 +53,24 @@ def test_every_example_has_an_outline(examples: Path) -> None:
         nodes = outline(ModelDocument.open(file).data)
         physics = next(node for node in nodes if node.label == "Physics")
         assert physics.children, file
+
+
+def test_types_are_in_words_and_names_are_not() -> None:
+    data = {
+        "physics": {
+            "heat_transfer": {"type": "heat_transfer"},
+            "my_heat": {
+                "type": "heat_transfer",
+                "boundary_conditions": [{"type": "heat_flux", "boundaries": "left_side"}],
+            },
+        },
+        "materials": {"heat_transfer": {"library": "metals/copper"}},
+    }
+    nodes = {node.label: node for node in outline(data)}
+    first, second = nodes["Physics"].children
+    assert (first.label, first.in_file) == ("Heat transfer", "heat_transfer")
+    assert (second.label, second.detail) == ("my_heat", "Heat transfer")
+    condition = second.children[0].children[0]
+    assert (condition.label, condition.detail) == ("1. Heat flux", "left_side")
+    assert condition.in_file == "heat_flux"
+    assert nodes["Materials"].children[0].label == "heat_transfer"

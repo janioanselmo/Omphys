@@ -38,6 +38,7 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
+from omphys_gui.model.titles import choice_text
 from omphys_gui.model.units import (
     convert,
     display_unit,
@@ -46,7 +47,7 @@ from omphys_gui.model.units import (
     unit_choices,
 )
 from omphys_gui.model.validation import Finding, field_findings, worst
-from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
+from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox, with_file_name
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
@@ -72,7 +73,7 @@ class FieldEditor(QWidget):
         """The part that has the keyboard first."""
         self._label: QLabel | None = None
         self._value: Any = None
-        self.setToolTip(spec.description)
+        self.setToolTip(_help(spec))
         self.setAccessibleName(spec.title)
         self.setAccessibleDescription(spec.description)
 
@@ -276,10 +277,10 @@ class ChoiceEditor(FieldEditor):
         self.combo.setAccessibleName(spec.title)
         self._items: list[Any] = []
         if not spec.required:
-            default = "" if spec.default is None else f" ({spec.default})"
+            default = "" if spec.default is None else f" ({choice_text(spec.default)})"
             self._add(self.tr("default") + default, REMOVE)
         for choice in spec.choices:
-            self._add(_choice_text(choice), choice)
+            self._add(choice_text(choice), choice)
         self.combo.activated.connect(self._chosen)
         _single(self, self.combo)
 
@@ -293,7 +294,7 @@ class ChoiceEditor(FieldEditor):
         wanted = REMOVE if value is None else value
         index = next((i for i, item in enumerate(self._items) if _same(item, wanted)), -1)
         if index < 0:
-            self._add(_choice_text(value), value)
+            self._add(choice_text(value), value)
             index = len(self._items) - 1
         self.combo.setCurrentIndex(index)
 
@@ -305,6 +306,9 @@ class ChoiceEditor(FieldEditor):
 
     def _add(self, text: str, value: Any) -> None:
         self.combo.addItem(text)
+        if value is not REMOVE and text != _written(value):
+            help_text = with_file_name("", _written(value))
+            self.combo.setItemData(len(self._items), help_text, Qt.ItemDataRole.ToolTipRole)
         self._items.append(value)
 
     def _chosen(self, index: int) -> None:
@@ -427,7 +431,7 @@ class QuantityEditor(FieldEditor):
         self.expression.editingFinished.connect(self._finished)
         self.yaml = YamlEditor(spec, self)
         self.yaml.committed.connect(self._yaml_committed)
-        tip = spec.description
+        tip = _help(spec)
         if spec.dimension:
             tip = f"{tip}\n[{spec.dimension}]".strip()
         if spec.varies_in:
@@ -654,7 +658,7 @@ class FormWidget(QWidget):
             title = spec.title + (" *" if spec.required else "")
             label.setText(f"{SEVERITY_MARKS[severity]} {title}" if severity else title)
             messages = "\n".join(f"{item.severity}: {item.message}" for item in group)
-            label.setToolTip("\n".join(text for text in (messages, spec.description) if text))
+            label.setToolTip("\n".join(text for text in (messages, _help(spec)) if text))
             self.editors[path].explain(messages or spec.description)
             self.editors[path].show_findings(group)
         self._marked = by_field
@@ -710,7 +714,7 @@ class FormWidget(QWidget):
         for spec in fields:
             if spec.kind is FieldKind.GROUP:
                 box = QGroupBox(spec.title, self)
-                box.setToolTip(spec.description)
+                box.setToolTip(_help(spec))
                 box.setAccessibleName(spec.title)
                 inner = QVBoxLayout(box)
                 self._build(spec.fields, inner)
@@ -724,7 +728,7 @@ class FormWidget(QWidget):
             editor.set_value(self._values(spec.path) if spec.shown is None else spec.shown)
             editor.committed.connect(lambda value, path=spec.path: self.edited.emit(path, value))
             label = QLabel(spec.title + (" *" if spec.required else ""), self)
-            label.setToolTip(spec.description)
+            label.setToolTip(_help(spec))
             editor.set_label(label)
             self.editors[spec.path] = editor
             self._labels[spec.path] = label
@@ -797,10 +801,15 @@ def _single(owner: FieldEditor, widget: QWidget) -> None:
 def _same(a: Any, b: Any) -> bool:
     if a is REMOVE or b is REMOVE:
         return a is b
-    return bool(type(a) is type(b) and a == b) or _choice_text(a) == _choice_text(b)
+    return bool(type(a) is type(b) and a == b) or _written(a) == _written(b)
 
 
-def _choice_text(value: Any) -> str:
+def _help(spec: FieldSpec) -> str:
+    """Return the help of a field, with what the model file calls it."""
+    return with_file_name(spec.description, spec.in_file)
+
+
+def _written(value: Any) -> str:
     """Text of a choice as the model file writes it: a flag is ``true`` or ``false``."""
     if value is None:
         return ""

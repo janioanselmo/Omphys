@@ -28,6 +28,7 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.titles import in_words
 from omphys_gui.model.units import display_unit
 
 MANIFEST_FILE = "manifest.json"
@@ -158,7 +159,7 @@ class RunResults:
 
     def label(self, field: ResultField) -> str:
         """Return a field's name for a list, with only what tells it from the others."""
-        text = f"{field.physics}: {field.name}"
+        text = f"{field.physics}: {in_words(field.name)}"
         studies = {f.study for f in self.fields}
         steps = {f.step for f in self.fields if f.study == field.study}
         where = [field.study] if len(studies) > 1 else []

@@ -58,6 +58,10 @@ What it does now:
 *Model* menu and a right-click on the tree (or the menu key) offer the same. What you add gets a
 free name, its form opens, and the first field that must be filled in has the keyboard.
 
+Menus, tree, forms and lists say the names of the model file in words: `heat_transfer` reads *Heat
+transfer*. The tooltip ends with what the file calls it (*In the file: heat_transfer*). The names you
+give, to regions, materials or a physics, are shown as you wrote them.
+
 - **Material:** *From the library...* lists the materials of `materials/` and `data/materials/`,
   beside the model or in the folder the interface was started from, and those that come with
   Omphys ([list](../reference/materials.md)), with their values and the reference of each; the
@@ -79,9 +83,9 @@ free name, its form opens, and the first field that must be filled in has the ke
   rate, or a maximum over time), **Global variable** and **Event:** what each one is, is in the
   [model file](../reference/model-file.md). Coordinates are typed with commas:
   `10 mm, 10 mm, 0 mm`.
-- **Output (results to write):** each key that the model does not have yet. *boundary_series* and
-  *acceleration* are turned on; *formats* and *region_aggregates* start empty, to be filled in;
-  *region_integrals* adds one named expression, as many times as you need. With several physics,
+- **Output (results to write):** each key that the model does not have yet. *Boundary series* and
+  *Acceleration* are turned on; *Formats* and *Region aggregates* start empty, to be filled in;
+  *Region integrals* adds one named expression, as many times as you need. With several physics,
   an integral names the selected one.
 - **Verification** starts the block that `omphys verify` reads, with the manufactured solution to
   write. With several physics it names the selected one, or leaves it to choose. A model has one.
@@ -89,7 +93,7 @@ free name, its form opens, and the first field that must be filled in has the ke
   that the type can take, and the model has no sweep. It names the study and the step when there
   is only one possible, and starts with an interface and the keys the type needs, empty (preCICE:
   `participant`, `configuration` and the `mesh` of the interface). After that, the menu adds another
-  *interface* and the optional keys of the type (`exchange`, `at_limit` and `initial_soc` of a
+  *Interface* and the optional keys of the type (`exchange`, `at_limit` and `initial_soc` of a
   battery cell).
   The form of an interface has the data it **reads** and **writes**, one box for each, with *Add*
   and *Remove* (the last one removed takes the key with it). *Data* is the name in the other
