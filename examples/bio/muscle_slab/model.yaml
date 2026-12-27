@@ -1,5 +1,5 @@
 # Pennes bioheat (ADR 0032) in a 30 mm layer of resting muscle cooled by air at its surface.
-# Run it from the repository root (the tissues come from data/materials/bio):
+# Run it from the repository root (the tissues come from the material library of Omphys):
 #   omphys run examples/bio/muscle_slab/model.yaml
 # README.md compares the temperatures and the surface heat flow with the closed form
 # theta = A cosh(m (L - x)), theta = T - T_a - Q_met / (omega_b rho_b c_b).

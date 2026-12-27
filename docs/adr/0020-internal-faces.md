@@ -627,6 +627,19 @@ physics:
   L2 rates of the temperature 1.95 (P1) and 3.40 (P2). **Left:** a quasi-static contact in a
   transient step solved alone (`_solve_broken`), and mechanical contact (above).
 
+- **PR 8, third part: a quasi-static contact in a transient step (2026-12-26).** `integrate`
+  takes a quasi-static block system, as it takes a continuous field: one zero mass per group and
+  the step of backward Euler, so the matrix is factorised once and the blocks are solved at each
+  instant of the span, the first included. `R_c(t)` and σ(V) go through Newton's method, as
+  before. Heat and the potential may also be solved in different steps: the held potential gives
+  the heat of the contact (corrected with the second part, now tested). Events (ADR 0043) on a
+  broken field were passed over without a word when the physics was solved alone; the validation
+  now refuses them. **Measured** (`test_electric_contact.py`, `test_joule_contact.py`, serial and
+  `mpirun -n 2`): `U(t)/ΣR` on every cut and `contact_power` at every output instant, 1D and 2D,
+  to 1e-13; σ(V) to 1e-12; heat out in the step after the potential, 312.5 W/m² with the
+  contact's 97.7 included, to 1e-9. **Left:** the monolithic group, and mechanical contact
+  (above). `thin_dielectric_layer` of electrostatics keeps its own refusal of transient steps.
+
 - **Rule 6, fields of other physics (2026-12-26).** An interface value may read the field of
   another physics that is continuous there, which has one value on both sides (a solubility at the
   temperature of the face). Still refused: the physics' own field, a state or global variable, and

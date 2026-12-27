@@ -11,6 +11,8 @@ half of it on each side.
 - Electric and thermal contacts on different interfaces of three bars.
 - MMS, 2D, both fields with a jump: L2 rates p + 1 (P1 2, P2 3).
 - Transient, insulated: the stored heat is the electric energy, ``U J t``.
+- The electric physics in one step, stationary or transient, and the heat in the next: the
+  held potential gives the heat of the contact too.
 - Conductors under an insulation without current (the electric physics on part of the
   regions): the balance holds, in 2D.
 - A state variable solved with the temperature (ADR 0042) that the broken potential reads.
@@ -142,6 +144,11 @@ def test_bars_in_series_are_exact(
     """Each side takes ``J^2 R_c / 2``; the heat crossing is ``(T_a - T_b) / R_th``."""
     text = _bars(contact, thermal).replace("between: [first, second]", f"between: [{between}]")
     report, out = _run("bars", text, write_model, shared_dir)
+    _check_bars(report, probe_rows(out / "main_heat_probes.csv"), thermal=bool(thermal))
+
+
+def _check_bars(report: Any, rows: list[dict[str, str]], *, thermal: bool) -> None:
+    """Check the temperatures, the power balance and the contact power at the end of a run."""
     j = U / (L_1 / S_1 + R_C + L_2 / S_2)
     q_1, q_2, half = j**2 / S_1, j**2 / S_2, j**2 * R_C / 2
     g_1, g_2 = K_1 / L_1, K_2 / L_2
@@ -155,9 +162,7 @@ def test_bars_in_series_are_exact(
         b = ((g_1 + h) * load_b + h * load_a) / det
     else:
         a = b = (q_1 * L_1 / 2 + q_2 * L_2 / 2 + 2 * half) / (g_1 + g_2)
-    values = {
-        r["probe"]: float(r["temperature [K]"]) for r in probe_rows(out / "main_heat_probes.csv")
-    }
+    values = {r["probe"]: float(r["temperature [K]"]) for r in rows}
     x = 0.004
     print(f"rises: {a:.6f} K and {b:.6f} K, contact {2 * half:.6g} W/m^2")
     assert half * 2 > 0.1 * U * j  # the contact counts
@@ -172,6 +177,39 @@ def test_bars_in_series_are_exact(
         e["value"] for e in report.manifest["boundary_quantities"] if e["name"] == "contact_power"
     ]
     assert found == pytest.approx(j**2 * R_C, rel=1e-10)
+
+
+@pytest.mark.parametrize("thermal", [THERMAL, ""], ids=["resistance", "perfect"])
+@pytest.mark.parametrize(
+    "electric",
+    ["type: stationary", "type: transient, span: {end: 2 s, step: 1 s}"],
+    ids=["stationary", "transient"],
+)
+def test_the_heat_in_a_step_after_the_potential(
+    electric: str,
+    thermal: str,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """The same temperatures as in one step: ``U J`` = 312.5 W/m^2, the contact's 97.7 included.
+
+    The transient step ramps the potential to 0.1 V: the heat takes its end.
+    """
+    text = _bars(thermal=thermal).replace(
+        "steps: [{type: stationary}]",
+        f"steps: [{{{electric}, physics: [electric]}}, {{type: stationary, physics: [heat]}}]",
+    )
+    if "transient" in electric:
+        text = text.replace(
+            "electric_potential: 0.1 V", 'electric_potential: {expression: "0.05[V/s]*t"}'
+        )
+    report, out = _run("apart", text, write_model, shared_dir)
+    [heat] = out.glob("*_heat_probes.csv")
+    _check_bars(report, probe_rows(heat), thermal=bool(thermal))
+    power, leaving = _balance(report, "terminal", U)
+    print(f"electric power {power:.10g} W/m^2, heat that leaves {leaving:.10g} W/m^2")
+    assert leaving == pytest.approx(312.5, rel=1e-9)
 
 
 @pytest.mark.parametrize("thermal", [THERMAL, ""], ids=["resistance", "perfect"])

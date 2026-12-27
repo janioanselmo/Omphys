@@ -1,7 +1,7 @@
 # Radiofrequency (RF) ablation of liver with a needle electrode: Joule heating (quasi-static
 # electric currents), Pennes bioheat and Arrhenius thermal damage, in (r, z) around the needle.
 # Make the geometry once (it needs Gmsh), then run it from the repository root (the liver
-# comes from data/materials/bio):
+# comes from the material library of Omphys):
 #   python examples/bio/rf_ablation/make_step.py
 #   omphys run examples/bio/rf_ablation/model.yaml
 # README.md explains the model, the sources of every value and what to read in the results.

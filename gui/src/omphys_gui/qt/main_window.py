@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -39,7 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model import builder
+from omphys_gui.model import builder, nodes
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
 from omphys_gui.model.geometry import (
@@ -67,6 +68,8 @@ from omphys_gui.model.geometry import (
     unused_name,
 )
 from omphys_gui.model.graphics import GraphicsCheck
+from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.nodes import Offer
 from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
@@ -84,6 +87,7 @@ from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.forms import FormWidget, NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
+from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
@@ -183,6 +187,7 @@ class MainWindow(QMainWindow):
         self._shown: KeyPath | bool | None = False
         self._filling = False
         self._index: SchemaIndex | None = SchemaIndex(schema) if schema is not None else None
+        self._catalog = nodes.Catalog(self._index) if self._index is not None else None
         self._loader: SchemaLoader | None = None
         self._generation = 0
         self._findings: tuple[Finding, ...] = ()
@@ -223,6 +228,13 @@ class MainWindow(QMainWindow):
         self.tree.setHeaderHidden(True)
         self.tree.setAccessibleName(self.tr("Model tree"))
         self.tree.selectionModel().currentChanged.connect(self._tree_current_changed)
+        self.add_menus = AddMenus(
+            self, lambda: self._document.data, lambda: self._selected, lambda: self._catalog
+        )
+        self.add_menus.add_requested.connect(self.add_node)
+        self.model_panel = ModelPanel(self.tree, self.add_menus, self)
+        self.model_panel.rename_requested.connect(self.rename_selected)
+        self.model_panel.remove_requested.connect(self.remove_selected)
 
         self.settings = SettingsPanel(self)
         self.builder = BuilderPanel(self)
@@ -280,7 +292,7 @@ class MainWindow(QMainWindow):
         self.problems.activated_problem.connect(self.go_to_problem)
         self.log = LogPanel(self)
         self.tree_dock = self._dock(
-            self.tr("Model"), self.tree, Qt.DockWidgetArea.LeftDockWidgetArea
+            self.tr("Model"), self.model_panel, Qt.DockWidgetArea.LeftDockWidgetArea
         )
         self.problems_dock = self._dock(
             self.tr("Problems"), self.problems, Qt.DockWidgetArea.BottomDockWidgetArea
@@ -457,6 +469,7 @@ class MainWindow(QMainWindow):
     def set_schema(self, schema: Mapping[str, Any]) -> None:
         """Use a complete model schema: the forms appear."""
         self._index = SchemaIndex(schema)
+        self._catalog = nodes.Catalog(self._index)
         self.log.write(self.tr("Forms ready."))
         self._show_selected(force=True)
 
@@ -673,6 +686,12 @@ class MainWindow(QMainWindow):
         if not force and self._shown == self._selected:
             return
         self._shown = self._selected
+        path = self._selected or ()
+        in_geometry = _in_geometry(path)
+        self.model_panel.enable(
+            rename=in_geometry or nodes.can_rename(path),
+            remove=in_geometry or nodes.can_remove(path),
+        )
         node = None
         if self._selected is not None:
             node = next(
@@ -882,6 +901,10 @@ class MainWindow(QMainWindow):
             action.setEnabled(False)
             available.connect(action.setEnabled)
             edit_menu.addAction(action)
+
+        self.model_menu = QMenu(self.tr("&Model"), self)
+        self.model_menu.aboutToShow.connect(lambda: self.model_panel.fill_menu(self.model_menu))
+        self.menuBar().addMenu(self.model_menu)
 
         geometry_menu = self.menuBar().addMenu(self.tr("&Geometry"))
         import_action = QAction(self.tr("&Import geometry file..."), self)
@@ -1117,6 +1140,108 @@ class MainWindow(QMainWindow):
         self._document_changed()
         self.select_path(path)
         return True
+
+    # ------------------------------------------------------------------ nodes
+    def add_node(self, block: str, offer: Offer | None = None) -> bool:
+        """Add a material, physics, condition, source, study or step, and show its form.
+
+        Parameters
+        ----------
+        block : str
+            Where it goes: ``library`` and ``materials`` (a material, of the library or with its
+            own properties), ``physics``, ``boundary_conditions``, ``sources``, ``studies`` or
+            ``steps``.
+        offer : Offer, optional
+            Its type, from :class:`~omphys_gui.model.nodes.Catalog`; none for a material. A
+            study starts with a step of the type.
+
+        Returns
+        -------
+        bool
+            Whether it was added.
+        """
+        library = ""
+        if block == "library":
+            library = self.ask_library_material() or ""
+            if not library:
+                return False
+        self._flush_text()
+        document, catalog = self._document, self._catalog
+        selected = self._selected or ()
+
+        def add() -> KeyPath:
+            if block in ("library", "materials"):
+                return nodes.add_material(document, library)
+            if catalog is None or offer is None:
+                raise DocumentError(self.tr("The modules are still being read: try again soon."))
+            if block == "physics":
+                return nodes.add_physics(document, offer.name)
+            if block == "studies":
+                return nodes.add_study(document, catalog, offer.name)
+            if block == nodes.STEPS:
+                study = nodes.owner(document.data, nodes.STUDIES, selected)
+                return nodes.add_step(document, catalog, study, offer.name)
+            physics = nodes.owner(document.data, nodes.PHYSICS, selected)
+            return nodes.add_item(document, catalog, physics, block, offer)
+
+        name = offer.name if offer is not None else library or self.tr("own properties")
+        done = self._build(add, self.tr("Added to {0}: {1}").format(block, name))
+        if done:
+            self.tabs.setCurrentWidget(self.settings)
+            QTimer.singleShot(0, self.settings, self._go_to_missing)
+        return done
+
+    def _go_to_missing(self) -> None:
+        """Give the keyboard to the first field of the form that must be filled in."""
+        form = self.form
+        if form is None:
+            return
+        for spec in form.spec.walk():
+            widget = form.widget_of(spec.path)
+            if spec.required and widget is not None and not self._document.value(spec.path):
+                self.settings.keep_in_sight(widget)
+                return
+
+    def rename_selected(self) -> bool:
+        """Rename the selected node and what names it, asking the new name."""
+        path, index = self._selected or (), self._index
+        if not nodes.can_rename(path):
+            return self.rename_in_geometry(path) if _in_geometry(path) else False
+        if index is None:
+            self.report_error(self.tr("The modules are still being read: try again soon."))
+            return False
+        name = self.ask_new_name(str(path[-1]))
+        if not name:
+            return False
+        return self._build(
+            lambda: nodes.rename(self._document, index, path, name),
+            self.tr("Renamed {0} to {1}").format(path[-1], name),
+        )
+
+    def remove_selected(self) -> bool:
+        """Remove the selected node; what names it stays, and the check marks it."""
+        path = self._selected or ()
+        if not nodes.can_remove(path):
+            return self.remove_from_geometry([path]) if _in_geometry(path) else False
+        node = find(self._nodes, path)
+        label = node.label if node is not None else str(path[-1])
+        return self._build(
+            lambda: nodes.remove(self._document, path), self.tr("Removed {0}").format(label)
+        )
+
+    def ask_library_material(self) -> str | None:
+        """Ask for a material of the library (a dialog; tests replace it)."""
+        materials = library_materials(self._document.base_folder)
+        if not materials:
+            folders = "\n".join(map(str, library_folders(self._document.base_folder)))
+            self.report_error(
+                self.tr("No material library here. These folders were searched:\n{0}").format(
+                    folders
+                )
+            )
+            return None
+        dialog = MaterialDialog(materials, self)
+        return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
     def ask_region_name(self, default: str, operation: str) -> str | None:
         """Ask the name of the region an operation gives (a dialog; tests replace it)."""
@@ -1927,6 +2052,11 @@ class MainWindow(QMainWindow):
             event.accept()
         else:
             event.ignore()
+
+
+def _in_geometry(path: KeyPath) -> bool:
+    """Whether a node is a shape, a region or a boundary of a geometry of shapes."""
+    return path[:-1] in (builder.SHAPES, builder.REGIONS, builder.BOUNDARIES)
 
 
 def _units(text: str) -> int:
