@@ -254,7 +254,11 @@ def fix_free_constant(matrix: Any, view: FieldView) -> int:
 
 
 def free_level(
-    context: FenicsxContext, forms: LinearForms, terms: NonlinearTerms | None, unknown: Any
+    context: FenicsxContext,
+    forms: LinearForms,
+    terms: NonlinearTerms | None,
+    unknown: Any,
+    coupled: NonlinearTerms | None = None,
 ) -> FreeLevel | None:
     """Return the :class:`FreeLevel` of a mixed problem, ``None`` where nothing is undetermined.
 
@@ -265,6 +269,9 @@ def free_level(
         ``N`` built on ``unknown``. When there is a constant to fix, a Dirichlet condition
         is added to ``forms.bcs`` and a source to ``forms.L``, and the note of
         ``forms.level`` to the context's notes.
+    coupled
+        ``terms`` with what other physics write, for the values to balance. They do not tell
+        which constants are free: their fields are not known yet, and may be out of range.
     """
     if forms.primary is None or forms.level is None:
         return None
@@ -310,7 +317,9 @@ def free_level(
     free = measures < NULL_TOLERANCE
     if not free.any():
         return None
-    level = FreeLevel(context, forms, terms, unknown, forms.level, ~primary, labels, free)
+    level = FreeLevel(
+        context, forms, coupled or terms, unknown, forms.level, ~primary, labels, free
+    )
     context.notes.append(f"physics {context.setup.label}: {forms.level.note(level.regions())}")
     return level
 
@@ -423,6 +432,14 @@ class FreeLevel:
         SimulationError
             If the auxiliary rows of a body do not add up to zero.
         """
+        if refusal := self.spread():
+            raise SimulationError(refusal)
+
+    def spread(self) -> str | None:
+        """Spread what the prescribed values leave; return why it is too much, if it is.
+
+        The problem has a solution even then, with every body changed by what does not fit.
+        """
         import numpy as np
 
         lift = self._lift.x
@@ -439,11 +456,12 @@ class FreeLevel:
         allowed = EXCESS_TOLERANCE * size + ROUND_OFF * along
         allowed += self.report.noise() * self._volumes
         wrong = self.free & (np.abs(excess) > allowed)
-        if wrong.any():
-            body = int(np.flatnonzero(wrong)[0])
-            raise SimulationError(self.report.excess(float(excess[body]), self.regions(body)))
         values = np.where(self.free, excess / self._volumes, 0.0)
         self._source.x.array[self._cell_dofs] = values[self._cells]
+        if not wrong.any():
+            return None
+        body = int(np.flatnonzero(wrong)[0])
+        return self.report.excess(float(excess[body]), self.regions(body))
 
     def follow(self, update: Callable[[], None]) -> Callable[[], None]:
         """Return ``update`` (of the prescribed values to a new time) followed by a balance."""

@@ -229,7 +229,22 @@ equations, :math:`\boldsymbol{\varepsilon}` being replaced by :math:`\boldsymbol
 \boldsymbol{\varepsilon}^*`, with ``v`` the mixed test function. A thermal strain has no
 deviator, so it loads the constraint alone: :math:`\operatorname{tr} \boldsymbol{\varepsilon}
 + p / K = 3 \alpha \Delta T`, finite at :math:`\nu = 0.5`, and :math:`p` is still minus the
-mean stress. The ``incompressible_neo_hookean`` takes none yet.
+mean stress.
+
+The ``incompressible_neo_hookean`` takes it by the split :math:`\mathbf{F} = \mathbf{F}_e
+\mathbf{F}_s` of the other hyperelastic models, with the same :math:`\mathbf{F}_s`: the energy
+per unit of reference volume is :math:`J_s [\tfrac{\mu}{2} (\bar I_1(\mathbf{F}_e) - 3) - p
+(J_e - 1) - p^2 / (2 K)]` (Kadapa, Li, Hossain and Wang, *J. Mech. Phys. Solids* 148, 2021,
+104289, equations 27 to 32, for growth and with the opposite sign of :math:`p`), so
+
+.. math::
+
+    \mathbf{P} = J_s \, \mathbf{P}_{iso}(\mathbf{F} \mathbf{F}_s^{-1}) \, \mathbf{F}_s^{-T}
+    - p J \mathbf{F}^{-T}, \qquad
+    -\int_\Omega q \left(J - J_s \left(1 - \frac{p}{K}\right)\right) dX = 0 ,
+
+and :math:`J = J_s` at :math:`\nu = 0.5`; :math:`p = -K (J_e - 1)` is still minus the mean
+Cauchy stress. For small strains it is the linear form above.
 
 Elastic interfaces (``elastic_interface``, ADR 0020): the displacement has one continuous
 space per group of regions, and the springs couple the groups. With :math:`[\mathbf{u}] =
@@ -501,6 +516,30 @@ class SolidFenicsxFormulation:
         first = ufl.tr(F.T * F)
         return mu * ufl.det(F) ** (-2.0 / 3.0) * (F - first / 3 * ufl.inv(F).T)
 
+    def mixed_piola(
+        self,
+        F: Any,  # noqa: N803
+        p: Any,
+        mu: Any,
+        compliance: Any,
+        eigenstrain: Any = None,
+    ) -> tuple[Any, Any]:
+        """Stress and constraint of ``incompressible_neo_hookean`` (module docstring).
+
+        Returns ``J_s P_iso(F F_s^-1) F_s^-T - p J F^-T`` (Pa) and ``J - J_s (1 - p / K)``;
+        ``F_s = I`` without an ``eigenstrain`` (3x3).
+        """
+        import ufl
+
+        J = ufl.det(F)  # noqa: N806
+        pressure = p * J * ufl.inv(F).T
+        if eigenstrain is None:
+            return self.isochoric_piola(F, mu) - pressure, J - 1 + compliance * p
+        strained = ufl.Identity(3) + eigenstrain
+        inverse, volume = ufl.inv(strained), ufl.det(strained)
+        elastic = volume * self.isochoric_piola(F * inverse, mu) * inverse.T
+        return elastic - pressure, J - volume * (1 - compliance * p)
+
     def taylor_hood(self, context: FenicsxContext, size: int) -> Any:
         """Mixed element of the displacement (vector, the degree) and the pressure (one less).
 
@@ -728,22 +767,16 @@ class SolidFenicsxFormulation:
         context.store[EIGENSTRAIN_KEY + ".list"] = added
 
         def add(eps: Any, v: Any) -> Any:
-            if self.mixed(context.setup):
-                return mixed(eps, v)
             if self.hyperelastic(context.setup):
                 return hyperelastic(eps, v)
+            if self.mixed(context.setup):
+                return mixed(eps, v)
             added.append(eps)
             lam, mu = self.lame(context)  # again: the members' functions, not placeholders
             return ufl.inner(self.eigenstress(context, eps, lam, mu), self.strain(context, v))
 
         def mixed(eps: Any, test: Any) -> Any:
             """``2 mu dev(eps) : eps(v) - q tr(eps)``, with the mixed test function."""
-            if self.hyperelastic(context.setup):
-                msg = (
-                    f"physics {context.setup.label}: an eigenstrain (thermal expansion) with "
-                    f"formulation mixed takes material_model {LINEAR} only (ADR 0037)"
-                )
-                raise SimulationError(msg)
             added.append(eps)
             mu, _ = self.shear_and_compliance(context)
             v, q = ufl.split(test)
@@ -751,7 +784,10 @@ class SolidFenicsxFormulation:
             return shear - q * ufl.tr(eps)
 
         def hyperelastic(eps: Any, v: Any) -> Any:
-            """``(P(F) - P(F; F_s)) : grad v``: the coupling subtracts it (module docstring)."""
+            """``(P(F) - P(F; F_s)) : grad v``: the coupling subtracts it (module docstring).
+
+            In the mixed form, the difference of the constraint's integrands too.
+            """
             u = context.store.get(DISPLACEMENT_KEY)
             if u is None:  # pragma: no cover - the backend builds the residual first
                 msg = (
@@ -767,6 +803,14 @@ class SolidFenicsxFormulation:
                 )
                 raise SimulationError(msg)
             added.append(eps)
+            if self.mixed(context.setup):
+                displacement, p = ufl.split(u)
+                w, q = ufl.split(v)
+                F = self.deformation_gradient(context, displacement)  # noqa: N806
+                law = (F, p, *self.shear_and_compliance(context))
+                cold, volume = self.mixed_piola(*law)
+                hot, grown = self.mixed_piola(*law, eps)
+                return ufl.inner(cold - hot, self.gradient_3d(context, w)) - q * (volume - grown)
             lam, mu = self.lame(context, reduced=False)
             _, free, _ = self.kinematics(context, context.setup, u, lam, mu)
             _, strained, _ = self.kinematics(context, context.setup, u, lam, mu, eps)
@@ -774,7 +818,7 @@ class SolidFenicsxFormulation:
 
         def measure(regions: tuple[Identifier, ...]) -> Any:
             """Volume measure of the integrand of ``add`` over ``regions``."""
-            if self.hyperelastic(context.setup) and not self.mixed(context.setup):
+            if self.hyperelastic(context.setup):
                 return with_degree(
                     context.dx(regions), 2 * self.element_degree(context) + QUADRATURE_EXTRA
                 )
@@ -1125,7 +1169,9 @@ class SolidFenicsxFormulation:
         if not self.hyperelastic(setup):
             return None
         import ufl
+        from mpi4py import MPI
 
+        context.store[DISPLACEMENT_KEY] = u  # for an eigenstrain (thermal expansion)
         if self.mixed(setup):  # incompressible_neo_hookean (ADR 0037)
             displacement, p = ufl.split(u)
             v, q = ufl.split(ufl.TestFunction(u.function_space))
@@ -1133,13 +1179,14 @@ class SolidFenicsxFormulation:
             quadrature = 2 * degree + QUADRATURE_EXTRA
             mu, compliance = self.shear_and_compliance(context)
             F = self.deformation_gradient(context, displacement)  # noqa: N806
-            J = ufl.det(F)  # noqa: N806
-            P = self.isochoric_piola(F, mu) - p * J * ufl.inv(F).T  # noqa: N806
+            P, constraint = self.mixed_piola(F, p, mu, compliance)  # noqa: N806
             dx = with_degree(context.dx(), quadrature)
             form = ufl.inner(P, self.gradient_3d(context, v)) * dx
-            form += -q * (J - 1 + compliance * p) * dx
-            return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
-        context.store[DISPLACEMENT_KEY] = u  # for an eigenstrain (thermal expansion)
+            form += -q * constraint * dx
+            form += self._follower(context, setup, F, v, quadrature)
+            mesh = context.mesh  # F = I + grad u: u is added to the coordinates
+            size = mesh.comm.allreduce(abs(mesh.geometry.x).max(initial=0.0), op=MPI.MAX)
+            return NonlinearTerms(form, 0.0, float(size))
         v = ufl.TestFunction(u.function_space)
         quadrature = 2 * u.function_space.ufl_element().embedded_superdegree + QUADRATURE_EXTRA
         lam, mu = self.lame(context, reduced=False)
@@ -1339,10 +1386,11 @@ class SolidFenicsxFormulation:
             displacement, p = ufl.split(u)
             degree = u.function_space.sub(0).ufl_element().embedded_superdegree
             if hyperelastic:
-                mu, _ = self.shear_and_compliance(context)
                 F = self.deformation_gradient(context, displacement)  # noqa: N806
-                isochoric = self.isochoric_piola(F, mu) * F.T / ufl.det(F)
-                sigma = isochoric - p * ufl.Identity(3)
+                P, _ = self.mixed_piola(  # noqa: N806
+                    F, p, *self.shear_and_compliance(context), self._eigenstrain(context)
+                )
+                sigma = P * F.T / ufl.det(F)
             else:
                 sigma = self.mixed_stress(context, displacement, p)
             pressure = DerivedField(PRESSURE, "Pa", u.sub(1).collapse())

@@ -199,12 +199,9 @@ def _refused_by_the_run(folder: Path, where: str) -> str:
     ids=["together", "one_after_the_other"],
 )
 def test_a_mixed_solid_coupled_to_heat(steps: tuple[str, ...], tmp_path: Path) -> None:
-    """Taken when linear; the rubber is refused wherever a coupling writes into it."""
-    report = _validate(tmp_path, HEAT + _solid(MIXED), *steps, extra=EXPANSION)
-    assert report.ok, report.problems
-    [problem] = _validate(tmp_path, HEAT + _solid(RUBBER), *steps, extra=EXPANSION).problems
-    assert "with a mixed formulation is not solved coupled to other physics yet" in problem.message
-    assert problem.location == ("physics", "solid", "options", "material_model")
+    for options in (MIXED, RUBBER):
+        report = _validate(tmp_path, HEAT + _solid(options), *steps, extra=EXPANSION)
+        assert report.ok, report.problems
 
 
 def test_a_mixed_solid_in_a_monolithic_group(tmp_path: Path) -> None:
