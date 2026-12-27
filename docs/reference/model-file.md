@@ -739,7 +739,7 @@ mesh:
   the strain weighted by the stiffness. It is relative to the solution, minus its mean for a
   scalar field. The error at one point may be larger.
 - It is an estimate, not a bound. The true error was up to 1.7 times larger in the cases
-  measured, and for solids sometimes smaller, so leave a margin in the target.
+  measured on flat sides, and for solids sometimes smaller, so leave a margin in the target.
 - `manifest.json` lists the cells, unknowns and estimated error of each round under
   `engine.adaptive`. The results, and `mesh`, are those of the last mesh. If a limit
   stops the run before the target, the run is valid, with a warning, and the manifest has
@@ -754,10 +754,17 @@ mesh:
   most 0.45 except in plane stress. Closer to 0.5 the estimate falls well below the error.
 - With a physics on part of the regions, only cells with the physics are marked, but
   `max_cells` counts the whole mesh.
-- Regions, boundaries and interfaces keep their names and sizes. A curved boundary keeps
-  the polygon of the first mesh, and the estimate does not see that difference, so give it
-  a small enough cell size from the start. A note reminds you of it, except with STL
-  surfaces and mesh files, where the curved sides cannot be told from flat ones.
+- Regions, boundaries and interfaces keep their names, and flat ones their sizes.
+- **Curved sides** (primitives, `shapes`, CAD files and FreeCAD documents): a node added on a
+  curved boundary, or on a curved face between two regions, is moved onto it, so the mesh gets
+  closer to the geometry as it is refined. The cells stay straight, and the estimate does not
+  see the sliver left between them and the curve: with elements of `degree: 2` or more the true
+  error was up to 2.1 times the estimate. The manifest has the size of that sliver, the nodes
+  moved, and those left on the chord because the move would fold or flatten a cell
+  (`engine.adaptive.curved_sides`: `largest_gap_m`, `nodes_moved`, `nodes_left`). A few cells
+  along each curve in the first mesh are enough; far fewer leave more nodes behind.
+- An STL surface or a mesh file has only flat facets, with nothing about the shape they stand
+  for, so its curved sides keep the facets of the first mesh.
 - With `refinements`, the first mesh has them. A mesh file can be refined too, if its
   cells are straight.
 - `omphys verify` ignores it.
