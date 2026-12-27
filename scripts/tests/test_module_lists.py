@@ -53,7 +53,7 @@ def test_image_leaves_out_exactly_the_unreleased_modules() -> None:
     unreleased = {
         f"modules/{name}" for name, p in MODULES.items() if PRIVATE in p.get("classifiers", [])
     }
-    assert set(found.group(1).split()) == unreleased
+    assert set(found.group(1).strip('"').split()) == unreleased
 
 
 @pytest.mark.parametrize("file", ["ci.yml", "image.yml"])

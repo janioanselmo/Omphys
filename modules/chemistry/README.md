@@ -1,13 +1,17 @@
-# omphys-chemistry
+# omphys-chemistry (preview)
 
-Coupling module (`ModuleKind.COUPLING`, ADR 0064): the reactions of a published mechanism, a
+Coupling module of [Omphys](https://github.com/janioanselmo/Omphys)
+(`ModuleKind.COUPLING`, ADR 0064): the reactions of a published mechanism, a
 [Cantera](https://cantera.org) file, as sources of an Omphys model.
+
+**This is a preview:** what is below is verified, but options and defaults may still change between
+minor versions.
 
 A command reads the mechanism once, outside any run, and writes a reaction file to review. The
 coupling `reactions` of a model names that file and says which physics solves each species:
 
 ```bash
-pip install "omphys-chemistry[cantera]"      # not on PyPI yet: install it from the repository
+pip install "omphys-chemistry[cantera]"
 python -m omphys_chemistry mechanism.yaml --species E --species P --reactions -o reactions.yml
 ```
 
@@ -20,7 +24,9 @@ couplings:
 ```
 
 Each reaction is said once: its rate enters every species it changes and its heat the temperature,
-and the manifest gives both per region. Running the model needs this module but not Cantera.
+and the manifest gives both per region. Running the model needs this module but not Cantera
+(BSD-3-Clause), which only the command uses. The engine image and the installers of the same version
+hold this module, without Cantera.
 
 The command can also write a fragment to paste into the model file, which then needs neither: the
 production rate of each species and, if asked, the heat of reaction, as ordinary expressions.
@@ -35,9 +41,9 @@ fragment. `--phase` picks a phase of the file. What is written says where it cam
 reactions, the file's SHA-256 and Cantera's version. It leaves to you the diffusivities, boundary
 conditions and initial values.
 
-Step by step: [Use a reaction mechanism](../../docs/how-to/use-a-reaction-mechanism.md). Equations,
-verification and cost: [Reaction kinetics](../../docs/theory/reaction-kinetics.md). A whole model:
-[`examples/multiphysics/exothermic_slab`](../../examples/multiphysics/exothermic_slab/README.md).
+Step by step: [Use a reaction mechanism](https://janioanselmo.github.io/Omphys/how-to/use-a-reaction-mechanism.html). Equations,
+verification and cost: [Reaction kinetics](https://janioanselmo.github.io/Omphys/theory/reaction-kinetics.html). A whole model:
+[`examples/multiphysics/exothermic_slab`](https://github.com/janioanselmo/Omphys/blob/main/examples/multiphysics/exothermic_slab/README.md).
 
 ## What it accepts
 

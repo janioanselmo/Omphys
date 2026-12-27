@@ -1767,7 +1767,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-chemistry"
-version = "1.1.0"
+version = "1.2.0"
 source = { editable = "modules/chemistry" }
 dependencies = [
     { name = "omphys" },
@@ -1795,7 +1795,7 @@ provides-extras = ["cantera"]
 
 [[package]]
 name = "omphys-cosim"
-version = "1.0.1"
+version = "1.2.0"
 source = { editable = "modules/cosim" }
 dependencies = [
     { name = "omphys" },

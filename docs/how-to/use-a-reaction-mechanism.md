@@ -19,11 +19,13 @@ expressions, or for a model that must run without the module. The reasons are in
 `examples/multiphysics/exothermic_slab`.
 
 Only the command that reads the mechanism needs Cantera; reading and running the model does not.
-The module is not on PyPI yet, so install it from the repository:
 
 ```bash
-pip install -e "./modules/chemistry[cantera]"
+pip install "omphys-chemistry[cantera]"
 ```
+
+The module is on PyPI from the first release after 1.2.0; before that, install it from a checkout:
+`pip install -e core -e modules/heat -e modules/species -e "modules/chemistry[cantera]"`.
 
 ## Write the mechanism
 

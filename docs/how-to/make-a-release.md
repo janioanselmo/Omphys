@@ -29,6 +29,9 @@ workflow, refuses a tag whose ranges are older.
 | `modules/multiphysics` | `omphys-multiphysics` |
 | `modules/bio` | `omphys-bio` (from 1.0.0) |
 | `modules/flow` | `omphys-flow`, a preview (`Development Status :: 3 - Alpha`) (from 1.1.0) |
+| `modules/battery` | `omphys-battery`, a preview (from the first release after 1.2.0) |
+| `modules/chemistry` | `omphys-chemistry`, a preview (from the first release after 1.2.0) |
+| `modules/cosim` | `omphys-cosim`, a preview (from the first release after 1.2.0) |
 | `runner` | `omphys-runner` (from 1.0.0) |
 | `gui` | `omphys-gui`, a preview (`Development Status :: 3 - Alpha`) until milestone M2 of ADR 0036 (from 1.1.0) |
 
@@ -83,16 +86,24 @@ the unit tests and in CI, which also builds every package and runs `twine check`
    (one-time setup, step 2) and add a line for it to the matrix of the `pypi` job in
    `.github/workflows/release.yml`; add a conda-forge recipe in `packaging/conda-forge/`.
 
-### Previews: `omphys-gui` and `omphys-flow`
+### Previews
 
-Both are on PyPI since 1.1.0 (2026-12-24); their conda-forge recipes are still to be submitted.
+`omphys-gui` and `omphys-flow` are on PyPI since 1.1.0 (2026-12-24); `omphys-battery`,
+`omphys-chemistry` and `omphys-cosim` join in the first release after 1.2.0, their publishers and environments
+already created. Their conda-forge recipes are still to be submitted.
 Their version is the shared one (lockstep), `X.Y.Z` like the others; the classifier and the
 README say that they are previews, not the version number. A PEP 440 pre-release of one
 package alone (`1.1.0a1`) would need a tag of its own and a release series of its own, which
 `release.py` does not have (one tag, one `X.Y.Z`).
 
-`omphys-cosim`, `omphys-chemistry` and `omphys-battery` stay out: marked `Private :: Do Not Upload` and not in
-`PACKAGES`, they are not built, bumped or uploaded, and need no publisher until they join.
+The programs that the last three work with are never bundled. PyBaMM (with CasADi and KLU, LGPL)
+and Cantera are extras, `omphys-battery[pybamm]` and `omphys-chemistry[cantera]`; preCICE (LGPL) comes
+from conda-forge (ADRs 0053, 0064, 0065). The image and the installers hold the three modules
+without them, and `image.yml` checks it. The tests that need them run in `battery.yml` and
+`cosimulation.yml`, and in the part `rest` of `ci.yml` for Cantera.
+
+A module that is not ready stays out: marked `Private :: Do Not Upload`, not in `PACKAGES` and named in
+`NOT_IN_IMAGE` of `image.yml`, it is not built or uploaded and needs no publisher until it joins.
 
 ## One-time setup (before the first release)
 
