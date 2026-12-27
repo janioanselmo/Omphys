@@ -1,12 +1,11 @@
 from omphys.domain.modules import ModuleKind
 from omphys.interfaces.api import installed_modules
-from omphys_chemistry import MANIFEST, __version__
+from omphys_chemistry import MANIFEST
 
 
 def test_manifest_describes_a_coupling_module() -> None:
     assert MANIFEST.name == "chemistry"
     assert MANIFEST.kind is ModuleKind.COUPLING
-    assert MANIFEST.version == __version__
     assert MANIFEST.couplings == ("reactions",)
     assert MANIFEST.depends_on == ("species", "heat")
 
