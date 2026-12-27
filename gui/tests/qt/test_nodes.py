@@ -307,3 +307,22 @@ def test_a_condition_moves_with_the_buttons_and_the_keys(window: MainWindow, qtb
     window.select_path(("physics", "heat_transfer"))
     assert not panel.up_action.isEnabled() and not panel.down_action.isEnabled()
     assert not window.move_selected(1)
+
+
+def test_renaming_a_parameter_is_one_undo(window: MainWindow, qtbot: QtBot) -> None:
+    text = (Path(__file__).parents[3] / "examples/thermal/fin_sweep/model.yaml").read_text("utf-8")
+    window.document.set_text(text)
+    window._show_document()
+    window.select_path(("parameters", "h"))
+    assert window.model_panel.rename_button.isEnabled()
+    window.ask_new_name = lambda _old: "film"  # type: ignore[method-assign]
+    assert window.rename_selected()
+    assert window.selected_path == ("parameters", "film")
+    assert list(window.document.value(("sweep", "parameters"))) == ["film"]
+    assert "heat_transfer_coefficient: $film" in window.document.text
+    window.undo()
+    assert window.document.text == text
+    window.select_path(("parameters", "h"))
+    window.ask_new_name = lambda _old: "t"  # type: ignore[method-assign]
+    assert not window.rename_selected()
+    assert window.document.text == text and "t, time" in window.errors[-1]  # type: ignore[attr-defined]
