@@ -60,10 +60,33 @@ def bodies(space: Any) -> tuple[Any, int]:
     import numpy as np
 
     dofmap = space.dofmap
-    block = dofmap.index_map_bs
-    owned = dofmap.index_map.size_local
-    size = owned + dofmap.index_map.num_ghosts
-    cells = np.asarray(dofmap.list, dtype=np.int64)
+    labels, count = _connected(dofmap.list, dofmap.index_map, space.mesh.comm)
+    return np.repeat(labels, dofmap.index_map_bs), count
+
+
+def parts_by_facets(mesh: Any) -> tuple[Any, int]:
+    """Return the part of each local cell (ghosts included) and the number of parts.
+
+    Cells that share a facet are of the same part, across processes too, whatever the ghost
+    cells; cells that only share a point or, in 3D, an edge are not joined by it. Every
+    process numbers the parts alike. Collective.
+    """
+    import numpy as np
+
+    topology, dim = mesh.topology, mesh.topology.dim
+    topology.create_connectivity(dim, dim - 1)
+    facets = topology.connectivity(dim, dim - 1)
+    cells = np.asarray(facets.array).reshape(facets.num_nodes, -1)
+    labels, count = _connected(cells, topology.index_map(dim - 1), mesh.comm)
+    return labels[cells[:, 0]], count
+
+
+def _connected(groups: Any, index_map: Any, comm: Any) -> tuple[Any, int]:
+    """Label the local items that the rows of ``groups`` join, across processes. Collective."""
+    import numpy as np
+
+    size = index_map.size_local + index_map.num_ghosts
+    cells = np.asarray(groups, dtype=np.int64)
     parent = np.arange(size, dtype=np.int64)
     while cells.size:  # join the roots met in each cell, then point every node to its root
         roots = parent[cells]
@@ -74,11 +97,10 @@ def bodies(space: Any) -> tuple[Any, int]:
         while (parent[parent] != parent).any():
             parent = parent[parent]
     _, local = np.unique(parent, return_inverse=True)
-    comm = space.mesh.comm
     counts = comm.allgather(int(local.max(initial=-1)) + 1)
     names = local.reshape(-1) + sum(counts[: comm.rank])
-    joined = _joined(dofmap.index_map, names, sum(counts), comm)
-    return np.repeat(joined[names], block), int(joined.max(initial=-1)) + 1
+    joined = _joined(index_map, names, sum(counts), comm)
+    return joined[names], int(joined.max(initial=-1)) + 1
 
 
 def _joined(index_map: Any, names: Any, count: int, comm: Any) -> Any:

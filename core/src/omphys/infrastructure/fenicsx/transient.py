@@ -625,6 +625,7 @@ def integrate(
     solved: Callable[[float, Any, float, float | None], None] | None = None,
     elimination: StateElimination | None = None,
     level: FreeLevel | None = None,
+    before: Callable[[float], None] | None = None,
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -714,6 +715,8 @@ def integrate(
     level : FreeLevel, optional
         The undetermined constants of the auxiliary field of a mixed problem (ADR 0037),
         settled in every solution.
+    before : callable, optional
+        Called with the time, in s, before the solve to it, with the context's time at it.
 
     Returns
     -------
@@ -811,6 +814,8 @@ def integrate(
     if level is not None:  # the residual of Newton's method is written on ``unknown``
         solutions = (state, unknown) if isinstance(stepper, NewtonThetaStepper) else (state,)
         marcher = LevelledSteps(marcher, level, solutions)
+    if before is not None:
+        marcher = _CheckedSteps(marcher, context.time, before)
     with stepper, window or nullcontext():
         if quasi_static:  # the first state solves the problem at the start of the span too
             marcher.advance(times[0], QUASI_STATIC_STEP)
@@ -899,6 +904,30 @@ def _work_counters(
     if states:
         found.append((states, dict.fromkeys(("solves", "steps", "most"))))
     return found
+
+
+class _CheckedSteps:
+    """A stepper that calls ``before`` with the time of every solve, set in the forms' ``time``."""
+
+    def __init__(self, stepper: Any, time: Any, before: Callable[[float], None]) -> None:
+        """Wrap ``stepper``."""
+        self.stepper = stepper
+        self.time = time
+        self.before = before
+
+    def __getattr__(self, name: str) -> Any:
+        """Read the wrapped stepper's attributes (``newton``, ``residual``, ...)."""
+        return getattr(self.stepper, name)
+
+    def advance(self, new_time: float, dt: float, theta: float | None = None) -> Any:
+        """Call ``before``, then solve the step to ``new_time`` (s) from the time it was at."""
+        start = float(self.time.value)
+        self.time.value = new_time
+        try:
+            self.before(new_time)
+        finally:
+            self.time.value = start
+        return self.stepper.advance(new_time, dt, theta)
 
 
 class _CoupledSteps:

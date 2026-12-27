@@ -16,6 +16,7 @@ from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
+from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.plugins.installed import entry_points
 
@@ -181,11 +182,14 @@ class CouplingTable:
         It must be a scalar field.
     limits : tuple of float
         First and last points of the table, in the SI unit of that field.
+    regions : tuple of Identifier, optional
+        Where it is read, if not on every region of the coupling (a table of one material).
     """
 
     name: str
     role: str
     limits: tuple[float, float]
+    regions: tuple[Identifier, ...] = ()
 
 
 class FenicsxCoupling(Protocol):

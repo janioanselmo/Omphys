@@ -411,7 +411,7 @@ class CouplingTableMonitor:
                 continue
             regions = model.coupling_regions(coupling)
             self._watches.extend(
-                _coupling_watch(model, coupling, group, table, regions)
+                _coupling_watch(model, coupling, group, table, table.regions or regions)
                 for table in declared(group, coupling)
             )
 

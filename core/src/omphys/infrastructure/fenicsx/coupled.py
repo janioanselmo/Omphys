@@ -200,7 +200,7 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     eliminate_states,
     stand_in,
 )
-from omphys.infrastructure.fenicsx.supports import RigidMotions, supports_of_one
+from omphys.infrastructure.fenicsx.supports import RigidMotions, SupportCheck, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import (
     CouplingTableMonitor,
     TableDeparture,
@@ -524,8 +524,8 @@ class _Member:
         self._diff = None
         self._size = None
 
-    def supports(self, motions: RigidMotions | None) -> str | None:
-        """Check that the supports stop some motions (:func:`~.supports.require_supports`).
+    def supports(self, motions: RigidMotions | None) -> SupportCheck | None:
+        """Return the check that the supports stop some motions (:mod:`.supports`).
 
         What the couplings write into the member counts where it depends on its own field.
         """
@@ -1395,9 +1395,16 @@ def solve_cluster(
     scheme = THETA[step.scheme] if isinstance(step, Transient) else 1.0
     theta = fem.Constant(base, default_scalar_type(scheme)) if scheme != 1 else None
     old = {m.u: m.previous for m in members.values()}
+    varying_supports: list[tuple[_Member, SupportCheck]] = []
     for member in members.values():
         member.compile(old, rate, old_time, theta, _member_options(options), elimination)
-        _require_supports(member)
+        check = _support_check(member)
+        if check is None:
+            continue
+        if isinstance(step, Transient) and check.varies:  # springs k(t): at every instant
+            varying_supports.append((member, check))
+        else:
+            _require_supports(member, check)
     if elimination is not None:
         elimination.show_stored()
     statistics = CouplingStatistics()
@@ -1416,6 +1423,9 @@ def solve_cluster(
 
     def solve_instant(only: Callable[[_Member], bool] = lambda _: True) -> None:
         statistics.solves += 1
+        for member, check in varying_supports:
+            if only(member):
+                _require_supports(member, check)
         for group in member_groups:
             active = [m for m in group if only(m)]
             if not active:
@@ -2405,21 +2415,27 @@ def _march_adaptive(
     return controller.statistics
 
 
-def _require_supports(member: _Member) -> None:
-    """Raise if a rigid motion of a member solved without inertia is free (:mod:`.supports`).
+def _support_check(member: _Member) -> SupportCheck | None:
+    """Return the check of the supports of a member solved without inertia (:mod:`.supports`).
 
     See :meth:`_Member.supports`; a coupling that holds the member only through another
     field would not be seen.
     """
     hook = getattr(member.formulation, "rigid_motions", None)
     if hook is None or not member.quasi_static:
-        return
+        return None
+    return member.supports(hook(member.context, member.setup))
+
+
+def _require_supports(member: _Member, check: SupportCheck) -> None:
+    """Raise if a rigid motion of a member is free at the present time; note a warning once."""
     try:
-        warning = member.supports(hook(member.context, member.setup))
+        warning = check()
     except SimulationError as error:
         raise SimulationError(f"physics {member.label}: {error}") from error
-    if warning is not None:
-        member.context.notes.append(f"physics {member.label}: {warning}")
+    note = f"physics {member.label}: {warning}"
+    if warning is not None and note not in member.context.notes:
+        member.context.notes.append(note)
 
 
 def _check_broken(
