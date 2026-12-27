@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Buckling of `incompressible_neo_hookean` with `formulation: mixed`: a `buckling` step solves the indefinite problem in displacement and pressure, keeps the real load factors and notes the complex pairs left out (ADR 0051, #533).
 - Periodic conditions on every geometry that Gmsh builds (ADR 0052, #532): combined shapes, round primitives, CAD files and FreeCAD documents get matching meshes on the two sides, with several faces per side, holes, curved sides, rotations and two or three directions. `geometry.periodic` in `manifest.json` counts the faces that match.
 - Decay rates of a field carried by a flow: `eigenvalue` steps of `heat_transfer`, `bioheat`, `species_transport` and a `pde` with `convection` solve the non-symmetric problem. Complex pairs are given as two modes with their oscillation frequency; the manifest and the table have an estimate of the solver's error, and modes beyond double precision are flagged `sensitive` (ADR 0051, #530).
 - Verification of the loaded roller, prestressed modes and buckling in 3D and axisymmetry (#530).
@@ -84,6 +85,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses only `normalization: stiffness` in a `buckling` step of `incompressible_neo_hookean`, no longer the step (#533).
 - Periodic sides that are not the image of each other stop the meshing of shapes, CAD files and FreeCAD documents, with the name of a face without a counterpart. Give the translation to seven digits or more (#532).
 - `omphys validate` no longer refuses a velocity in an `eigenvalue` step, only one that depends on time (#530).
 - A solid whose parts touch only at a point or, in 3D, along an edge, and can turn there, is refused before the solve, naming the part, instead of giving an absurd displacement (#528).
