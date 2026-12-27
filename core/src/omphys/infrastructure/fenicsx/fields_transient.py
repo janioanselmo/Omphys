@@ -75,6 +75,7 @@ from omphys.domain.study import (
 from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.direct import out_of_memory, retry_with_more_memory
 from omphys.infrastructure.fenicsx.elimination import ReducedMatrix
 from omphys.infrastructure.fenicsx.fields import (
     FieldControl,
@@ -496,6 +497,7 @@ class _LinearSteps:
             entity_maps=context.entity_maps or None,
             kind="mpi",
         )
+        retry_with_more_memory(self.problem.solver)
         self._reduced = None
         if forms.constraint is not None:  # periodic sides (ADR 0052)
             self._reduced = ReducedMatrix(self.problem.A, self.problem.a, forms.constraint)
@@ -573,10 +575,9 @@ class _LinearSteps:
         finite = all(bool(np.isfinite(f.x.array).all()) for f in self.u)
         finite = self.context.mesh.comm.allreduce(finite, op=MPI.LAND)
         if reason < 0 or not finite:
-            msg = (
-                f"linear solver did not converge (PETSc reason {reason}); the system may be "
-                "singular: check the boundary conditions"
-            )
+            msg = f"linear solver did not converge (PETSc reason {reason})"
+            if not out_of_memory(problem.solver):
+                msg += "; the system may be singular: check the boundary conditions"
             raise SimulationError(msg)
         if not self._measured:
             if self._reduced is not None:

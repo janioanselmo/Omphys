@@ -148,6 +148,7 @@ from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import LineSearch, SolverSettings
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.progress import monitor_newton
 
 
@@ -583,6 +584,21 @@ def _problem(
     constraint: Any,
 ) -> Any:
     """Build the SNES problem: dolfinx's, or a constrained one (ADR 0052)."""
+    problem = _built(residual, u, bcs, options, prefix, entity_maps, constraint)
+    retry_with_more_memory(problem.solver.getKSP())
+    return problem
+
+
+def _built(
+    residual: Any,
+    u: Any,
+    bcs: list[Any],
+    options: Mapping[str, Any],
+    prefix: str,
+    entity_maps: Sequence[Any],
+    constraint: Any,
+) -> Any:
+    """Body of :func:`_problem`, before its linear solver is set."""
     blocked = isinstance(residual, list | tuple)
     if constraint is not None and not blocked:
         from omphys.infrastructure.fenicsx.constraints import constrained_nonlinear_problem
