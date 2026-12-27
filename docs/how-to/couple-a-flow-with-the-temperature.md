@@ -1,8 +1,8 @@
 # Couple a flow with the temperature it carries
 
 For natural convection, or a fluid whose viscosity changes as it warms: the flow reads the
-temperature and the temperature reads the velocity. Both are solved in one **stationary** step,
-in turn, until they agree. A complete model is in `examples/flow/heated_cavity`; the equations
+temperature and the temperature reads the velocity. Both are solved in one step, in turn, until
+they agree. A complete model is in `examples/flow/heated_cavity`; the equations
 are in [Laminar flow](../theory/laminar-flow.md#a-flow-that-reads-what-it-carries).
 
 ## Write the coupling
@@ -77,9 +77,55 @@ Rayleigh number it does not.
 300 K and a difference of 1 K between the walls, 1e-6 is 3e-4 of that difference. Make it
 smaller when the differences are small.
 
+## March it in time
+
+A transient step solves the group at every instant. It needs an `initial` velocity too, or an
+earlier step to start from:
+
+```yaml
+physics:
+  flow:
+    type: laminar_flow
+    initial: {velocity: 0 m/s}
+    # ...
+studies:
+  main:
+    steps:
+      - type: transient
+        scheme: bdf2                 # second order; or backward_euler, the default
+        span: {end: 40 s, step: 0.1 s}
+        coupling: {acceleration: aitken}
+```
+
+Every physics of the group takes the step's scheme, so all have its order. `crank_nicolson` is
+refused, because it averages the pressure. `adaptive` steps need `backward_euler`.
+
+The same step does the simpler case, a flow that does not feel the temperature and a temperature
+that follows the flow at every instant: then nothing is iterated.
+
+The smaller the step, the fewer the sweeps of an instant, because the fields of the last ones
+are a better start. In the cavity of the example with 20 cells per side, starting from rest
+($L^2 / \alpha$ = 18 s is the time that heat takes to cross it by conduction):
+
+| Ra | Step | `coupling:` | Sweeps, most | Sweeps, mean |
+| --- | --- | --- | --- | --- |
+| 10³ | 1 s | the defaults | 6 | 2.4 |
+| 10⁴ | 0.1 s | the defaults | 5 | 3.1 |
+| 10⁴ | 1 s | the defaults | 21 | 5.5 |
+| 10⁴ | 1 s | `{acceleration: aitken}` | 12 | 3.4 |
+| 10⁵ | 0.5 s | the defaults | not in 30 | |
+| 10⁵ | 0.5 s | `{acceleration: aitken}` | 23 | 4.9 |
+
+The first instants, when the fluid is set in motion, need the most; near the steady state one is
+enough. So if the loop fails at the start, use a smaller step or `acceleration: aitken`. Where
+the stationary loop does not converge, marching to the steady state is another way to it.
+
 ## What is not possible yet
 
-- The flow and the temperature together in a **transient** step.
-- `coupling_strategy: monolithic` for this group.
+`omphys validate` refuses, with what to do instead:
 
-`omphys validate` refuses both.
+- `coupling_strategy: monolithic` for this group;
+- in a transient step, a solid with inertia in the group; state variables with
+  `coupling: implicit` or that keep a `maximum`;
+- with `bdf2`, also `adaptive` steps, state variables and a `thermal_contact` (or another
+  condition that breaks a field on an interface) in the group.

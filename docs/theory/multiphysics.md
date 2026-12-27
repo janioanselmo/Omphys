@@ -115,7 +115,8 @@ itself; the fixed point only has to carry the redistribution of the current.
 **Transient steps.** All groups linked by needs march together: at every
 time step each group iterates to its fixed point at the new instant with the
 θ scheme (backward Euler, Crank-Nicolson with the Rannacher start-up), the old
-level of every field kept. A quasi-static physics (electric currents, no
+level of every field kept. A step with a flow takes backward Euler or BDF2 for every
+physics solved with it ([laminar flow](laminar-flow.md#a-flow-that-reads-what-it-carries)). A quasi-static physics (electric currents, no
 stored quantity) is solved at each instant inside the heat step, including at
 the initial instant before the first step.
 

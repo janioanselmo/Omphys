@@ -99,7 +99,7 @@ studies:
       - type: transient
         span: {start: 0 s, end: 10 min, step: 5 s}
         scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
-                                  # | bdf2 (laminar_flow only)
+                                  # | bdf2 (laminar_flow and its group)
         spectral_radius: 0.8      # rho_inf of generalized-alpha, for second-order fields only
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
@@ -971,8 +971,8 @@ with the θ scheme: `backward_euler` (first order, the default) or
 the oscillations of rough initial data).
 
 `laminar_flow` solves the velocity with a pressure that has no time derivative, and takes
-`backward_euler` or `bdf2` (second order), not `crank_nicolson`; the other physics do not
-take `bdf2` yet. See [transient flow](../theory/laminar-flow.md#transient-steps).
+`backward_euler` or `bdf2` (second order), not `crank_nicolson`; the other physics take
+`bdf2` only when solved together with a flow (they read it, or it reads them). See [transient flow](../theory/laminar-flow.md#transient-steps).
 
 A *quasi-static* physics has no time derivative (`electric_currents`, ADR
 0018): a transient step solves it as a stationary problem at each of its
@@ -2945,14 +2945,13 @@ A vector field of another physics is read by component, `<field>_<coordinate>`:
 where a number is needed is refused. Conditions, sources and parameters that may read a
 field may read components; material properties, state variables, events and region integrals
 may not yet. When a stationary step has a flow and physics that read it, the flow is solved
-first, or together with them if it reads their fields too (a coupled group, `segregated`); in a
-transient step, solve the flow in an earlier step. Give every component of an
+first, or together with them if it reads their fields too (a coupled group, `segregated`); a
+transient step does the same at every instant. Give every component of an
 `advection`: one left out is zero, and `omphys validate` warns about it. With a flow of
 degree k, use a temperature or concentration of degree up to k - 1 (the defaults do): above
 it, the energy balance or a uniform concentration holds only to the discretisation error;
-`omphys validate` warns about it and the run says so in a note. A transient step cannot solve
-the flow together with the physics that read its velocity, nor can `monolithic` solve a group
-with a flow: `omphys validate` refuses both.
+`omphys validate` warns about it and the run says so in a note. `monolithic` cannot solve a
+group with a flow: `omphys validate` refuses it.
 
 ## Co-simulation with another program
 
@@ -3249,8 +3248,12 @@ more than one step solves it.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events, state variables or periodic constraints,
-  in a co-simulation, or coupled to other physics in a transient step, in a `monolithic` group
+  in a co-simulation, or coupled to other physics in a `monolithic` group
   or by a `couplings` entry that writes into it; each message says what to do.
+- In a transient step with such a physics, the others solved together with it have no inertia
+  (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
+  `bdf2`, no state variable, no condition that breaks a field on an interface
+  (`thermal_contact`) and no `adaptive` steps either.
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not coupled to other physics, periodic or

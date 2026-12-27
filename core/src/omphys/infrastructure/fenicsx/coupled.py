@@ -41,7 +41,11 @@ it is nonlinear, ADR 0024), where the old level replaces *every* member's
 field by its value at :math:`t_n` (the old Joule source uses the old potential
 and temperature), and :math:`R_i(u^{n+1}, t_{n+1}) = 0` for a quasi-static
 physics (no time derivative). Crank-Nicolson starts with the Rannacher
-half-steps of backward Euler for the group as a whole. At the first instant
+half-steps of backward Euler for the group as a whole. With ``bdf2`` (for the groups
+with a physics of several fields, below) every physics takes
+:math:`m_i(c_0 u_i^{n+1} - c_1 u_i^n + c_2 u_i^{n-1}) / \Delta t + R_i(u^{n+1}, t_{n+1}) = 0`,
+with the weights and the first step of
+:mod:`~omphys.infrastructure.fenicsx.fields_transient`: all have order 2. At the first instant
 of a transient step the quasi-static members are solved with the others held
 at their initial values.
 
@@ -119,8 +123,14 @@ Several fields
 --------------
 A physics with several fields (the velocity and the pressure of a flow, ADR 0033) is a
 member too (:class:`~omphys.infrastructure.fenicsx.fields_member.FieldsMember`), in a
-stationary step and in a segregated group: its own Newton's method solves its fields
-together, the others held. What the loop relaxes, mixes and tests is described there.
+segregated group: its own Newton's method solves its fields
+together, the others held. What the loop relaxes, mixes and tests is described there. A
+transient step with one takes backward Euler or BDF2, as such a physics on its own; its
+fields at the start are made consistent with the others at their initial values, and
+with a fixed step every solve starts from the line through the last two instants, not from
+the last one. Measured (27/12/2026: a side-heated cavity, Rayleigh number 1e4, 20 cells per
+side, BDF2, no relaxation): with 180 steps per diffusion time 3.1 sweeps an instant
+against 3.4; with 18 steps, too long to follow the start, 5.5 against 5.0.
 
 Periodic conditions
 -------------------
@@ -159,6 +169,7 @@ from omphys.domain.study import (
     Step,
     StepController,
     StepStatistics,
+    TimeScheme,
     Transient,
 )
 from omphys.infrastructure.fenicsx import progress
@@ -313,6 +324,16 @@ class ClusterResult:
     """The tables of the couplings that a field left (ADR 0064), with that field."""
 
 
+@dataclass(frozen=True, slots=True)
+class _Bdf2:
+    """What BDF2 adds to the residuals of a step: its weights and the level before the last."""
+
+    weights: tuple[Any, Any, Any]
+    """The constants ``c`` of ``(c_0 u^{n+1} - c_1 u^n + c_2 u^{n-1}) / dt``."""
+    older: Mapping[Any, Any]
+    """The function that holds ``u^{n-1}``, by every function solved in the cluster."""
+
+
 class _Member:
     """One physics of a cluster: its forms, unknown, residual and Newton solver."""
 
@@ -360,6 +381,7 @@ class _Member:
         self.affine: AffineResidual | None = None
         """The matrix and load kept by a residual affine in the field, else ``None``."""
         self.previous: Any = None  # u^n, the old time level
+        self.older: Any = None  # u^{n-1}, where the step keeps it
         self.iterate: Any = None  # u before the last solve, for relaxation and change
 
     @property
@@ -431,6 +453,39 @@ class _Member:
         if self.storage is not None:
             self.storage = ufl.replace(self.storage, dict(mapping))
 
+    @property
+    def levels(self) -> list[tuple[Any, Any, Any]]:
+        """Each function solved with those of its two old levels."""
+        return [(self.u, self.previous, self.older)]
+
+    def keep_older(self) -> None:
+        """Keep two old levels from here on (after :meth:`build`)."""
+        from dolfinx import fem
+
+        self.older = fem.Function(self.previous.function_space)
+
+    def begin(self, reach: float | None) -> None:
+        """Make the solution the old level of a step about to be solved.
+
+        With ``reach``, the step over the last one, the level before is kept too, and the solve
+        starts from the line through both (from the last one if ``reach`` is 0).
+        """
+        for solution, last, before in self.levels:
+            if reach is not None:
+                before.x.array[:] = last.x.array
+            last.x.array[:] = solution.x.array
+            if reach:
+                solution.x.array[:] += reach * (last.x.array - before.x.array)
+
+    def values(self) -> list[Any]:
+        """Copy of the values of every function solved, ghosts included."""
+        return [function.x.array.copy() for function, _, _ in self.levels]
+
+    def restore(self, values: Sequence[Any]) -> None:
+        """Put values of :meth:`values` back."""
+        for (function, _, _), array in zip(self.levels, values, strict=True):
+            function.x.array[:] = array
+
     def further_records(self, directory: Path, points: ProbePoints | None) -> list[FieldRecord]:
         """Files, probes and aggregates of the fields after the first; none for one field."""
         del directory, points
@@ -486,11 +541,12 @@ class _Member:
         theta: Any,
         options: Mapping[str, Any],
         elimination: StateElimination | None = None,
+        bdf2: _Bdf2 | None = None,
     ) -> None:
         """Build the residual of the step (see the module docstring) and its Newton solver.
 
         ``old`` maps every member's function to its old level; ``theta`` is a
-        constant for Crank-Nicolson, ``None`` for backward Euler (no old level).
+        constant for Crank-Nicolson, ``None`` for backward Euler (no old level) and ``bdf2``.
         """
         import ufl
 
@@ -518,7 +574,19 @@ class _Member:
             )
         else:
             to_old = {**old, self.context.time: old_time}
-            if self.storage is not None:
+            if bdf2 is not None:
+                new, last, before = bdf2.weights
+                if self.storage is not None:
+                    stored = [
+                        self.storage,
+                        *(ufl.replace(self.storage, dict(m)) for m in (old, bdf2.older)),
+                    ]
+                else:
+                    stored = [
+                        ufl.action(self.mass, u) for u in (self.u, self.previous, self.older)
+                    ]
+                change = rate * (new * stored[0] - last * stored[1] + before * stored[2])
+            elif self.storage is not None:
                 change = rate * (self.storage - ufl.replace(self.storage, dict(old)))
             else:
                 change = rate * (
@@ -1339,6 +1407,7 @@ def solve_cluster(
     )
     from omphys.infrastructure.fenicsx.broken_member import BrokenMember
     from omphys.infrastructure.fenicsx.fields_member import FieldsMember
+    from omphys.infrastructure.fenicsx.fields_transient import PROBE_STEP, bdf2_weights
     from omphys.infrastructure.fenicsx.reaction import Reactions
 
     labels = [label for group in groups for label in group]
@@ -1436,11 +1505,20 @@ def solve_cluster(
     options = newton_options(step.solver, petsc_options(step.solver))
     rate = fem.Constant(base, default_scalar_type(1.0))
     old_time = fem.Constant(base, default_scalar_type(start_time))
-    scheme = THETA[step.scheme] if isinstance(step, Transient) else 1.0
+    scheme = THETA.get(step.scheme, 1.0) if isinstance(step, Transient) else 1.0
     theta = fem.Constant(base, default_scalar_type(scheme)) if scheme != 1 else None
-    old = {m.u: m.previous for m in members.values()}
+    several = [m for m in members.values() if isinstance(m, FieldsMember)] if transient else []
+    if several:
+        for member in members.values():
+            member.keep_older()
+    levels = [level for m in members.values() for level in m.levels]
+    old = {u: last for u, last, _ in levels}
+    bdf2 = None
+    if isinstance(step, Transient) and step.scheme is TimeScheme.BDF2:
+        constants = [fem.Constant(base, default_scalar_type(c)) for c in (1.0, 1.0, 0.0)]
+        bdf2 = _Bdf2((constants[0], constants[1], constants[2]), {u: b for u, _, b in levels})
     for member in members.values():
-        member.compile(old, rate, old_time, theta, _member_options(options), elimination)
+        member.compile(old, rate, old_time, theta, _member_options(options), elimination, bdf2)
         _require_supports(member)
     if elimination is not None:
         elimination.show_stored()
@@ -1486,7 +1564,7 @@ def solve_cluster(
         for member in members.values():
             if member.context.time_dependent_conditions:
                 member.context.update()
-            if not start or member.quasi_static or member.dynamic:
+            if not start or member.quasi_static or member.dynamic or member in several:
                 member.fix()  # a member integrated with theta keeps its start (see start)
 
     outputs: dict[str, FieldOutput | BrokenFieldOutput] = {}
@@ -1623,6 +1701,8 @@ def solve_cluster(
                 outputs[label].write(member.written, at)
                 if label in samplers:
                     samplers[label].write(member.u, at)
+                for record in further[label]:
+                    record.write(at)
                 series[label].write(at, member.u, together())
                 if label in tracked:
                     tracked[label].write(at)
@@ -1653,7 +1733,7 @@ def solve_cluster(
                     if not member.quasi_static:
                         continue
                     flow_at = at
-                length = 1 / float(rate.value) if balanced else None
+                length = 1 / float(rate.value) if balanced and bdf2 is None else None
                 history.measure(at, member.residual, flow_at, length)
 
         def observe() -> None:
@@ -1661,10 +1741,14 @@ def solve_cluster(
             coupling_tables.observe()
             for label, member in members.items():
                 monitors[label].observe(member.u)
+                for record in further[label]:
+                    record.observe()
                 if label in tracked:
                     tracked[label].advance(float(clock.value), member.u)
 
         try:
+            for fields in several:
+                fields.earlier = states
             for member in members.values():
                 member.start(states.get(member.label), states.get(member.label + VELOCITY_KEY))
             if not isinstance(step, Transient):
@@ -1675,7 +1759,6 @@ def solve_cluster(
                     if label in samplers:
                         samplers[label].write(member.u, now)
                     for record in further[label]:
-                        record.observe()
                         record.write(now, stationary=True)
                 solved: list[Any] = []
                 for member in members.values():  # a broken field has a row per group
@@ -1699,6 +1782,16 @@ def solve_cluster(
                 times = step.span.times
                 last = len(times) - 1
                 set_time(times[0], start=True)
+                if several:  # as FieldStepper.start: a tiny step gives the algebraic fields
+                    probe = PROBE_STEP * min(times[1] - times[0], step.span.step.si_value)
+                    for fields in several:
+                        fields.make_consistent()
+                    rate.value = 1.0 / probe
+                    set_time(times[0] + probe, start=True)
+                    solve_instant(lambda m: m.quasi_static or m in several)
+                    for fields in several:
+                        fields.keep_algebraic()
+                    set_time(times[0], start=True)
                 solve_instant(lambda m: m.quasi_static)  # the others hold their initial values
                 for member in members.values():
                     if member.inertia is not None:
@@ -1747,9 +1840,13 @@ def solve_cluster(
                 def advance(new: float, dt: float, weight: float) -> None:
                     if abs(dt - last_step[0]) <= SAME_STEP * dt:
                         dt = last_step[0]
+                    reach = dt / last_step[0] if last_step[0] else 0.0
                     last_step[0] = dt
                     for member in members.values():
-                        member.previous.x.array[:] = member.u.x.array
+                        member.begin(reach if several and step.adaptive is None else None)
+                    if bdf2 is not None and reach:
+                        for constant, c in zip(bdf2.weights, bdf2_weights(reach), strict=True):
+                            constant.value = c
                     if elimination is not None:  # the members hold their old values
                         elimination.begin(new, dt, weight)
                     rate.value = 1.0 / dt
@@ -2341,12 +2438,12 @@ def _march_adaptive(
             rates.append(
                 (i.velocity.x.array.copy(), i.acceleration.x.array.copy(), i.work, i.dissipated)
             )
-        return [m.u.x.array.copy() for m in members], rates
+        return [m.values() for m in members], rates
 
     def restore(saved: tuple[list[Any], list[tuple[Any, Any, float, float]]]) -> None:
         fields, rates = saved
-        for member, array in zip(members, fields, strict=True):
-            member.u.x.array[:] = array
+        for member, arrays in zip(members, fields, strict=True):
+            member.restore(arrays)
         for member, (v, a, work, dissipated) in zip(inertial, rates, strict=True):
             assert member.inertia is not None
             member.inertia.velocity.x.array[:] = v
@@ -2365,7 +2462,7 @@ def _march_adaptive(
                 np.max(np.abs(change), initial=0.0),
                 max(
                     np.max(np.abs(member.u.x.array[:n]), initial=0.0),
-                    np.max(np.abs(fields[member.label][:n]), initial=0.0),
+                    np.max(np.abs(fields[member.label][0][:n]), initial=0.0),
                 ),
             ]
         return result

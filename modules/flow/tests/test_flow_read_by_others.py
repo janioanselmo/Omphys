@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,7 +18,7 @@ from omphys.domain.physics import (
     vector_components,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError
-from omphys.domain.study import CouplingStrategy
+from omphys.domain.study import CouplingStrategy, TimeScheme
 from omphys.infrastructure.fenicsx.backend import _in_solve_order
 from omphys.infrastructure.fenicsx.components import velocity_read, with_components
 from omphys.infrastructure.fenicsx.context import FenicsxContext
@@ -101,11 +102,6 @@ def test_a_stationary_step_solves_the_flow_first_and_on_its_own(tmp_path: Path) 
     assert report.model.solvers_of("velocity_z") == ()
 
 
-REFUSED = (
-    "physics flow: a physics with several fields (velocity, pressure) is not solved coupled "
-    "to other physics in a transient step yet; solve it on its own, in a stationary or "
-    "transient step (ADR 0033): a later step may read its fields (ADR 0063)"
-)
 VISCOSITY = "{table: {temperature: [280 K, 360 K], value: [1.4 mPa*s, 0.3 mPa*s]}}"
 CONSTANT = "velocity_x: 1 mm/s"
 
@@ -116,7 +112,7 @@ MONOLITHIC = (
 )
 
 
-def _refused(report: Any, message: str = REFUSED) -> None:
+def _refused(report: Any, message: str) -> None:
     """Check the only problem: at the step, with its line."""
     [problem] = report.problems
     assert problem.message == f"study main, step 1: {message}"
@@ -124,8 +120,181 @@ def _refused(report: Any, message: str = REFUSED) -> None:
     assert problem.line == len(MODEL.splitlines())  # where the steps are
 
 
-def test_a_transient_step_with_its_readers_is_refused(tmp_path: Path) -> None:
-    _refused(_validate(tmp_path, step=TRANSIENT))
+SCHEMED = "{{type: transient, scheme: {}, span: {{end: 2 s, step: 1 s}}}}"
+
+
+@pytest.mark.parametrize("scheme", ["backward_euler", "bdf2"])
+@pytest.mark.parametrize("both_ways", [False, True])
+def test_a_transient_step_solves_the_flow_with_its_readers(
+    both_ways: bool, scheme: str, tmp_path: Path
+) -> None:
+    changes = {"viscosity": VISCOSITY} if both_ways else {}
+    report = _validate(tmp_path, step=SCHEMED.format(scheme), **changes)
+    assert report.ok, report.problems
+    [groups] = _order(report.model)  # one march: the readers follow the flow at every instant
+    first = ["flow", "heat"] if both_ways else ["flow"]
+    assert sorted(groups[0]) == first
+    assert sorted(label for group in groups for label in group) == ["flow", "heat", "species"]
+
+
+def test_the_scheme_must_suit_every_physics_of_the_group(tmp_path: Path) -> None:
+    """One order for all: none averages the pressure, and bdf2 is for the flow's group."""
+    _refused(
+        _validate(tmp_path, step=SCHEMED.format("crank_nicolson")),
+        "physics flow: scheme crank_nicolson is not available for a physics with several fields, "
+        "as it makes a field without a time derivative oscillate; choose backward_euler or bdf2 "
+        "(ADR 0033)",
+    )
+    _refused(
+        _validate(tmp_path, step=SCHEMED.format("bdf2"), species=CONSTANT),
+        "scheme bdf2 is not available for physics species yet, only for a flow and the physics "
+        "solved together with it (ADR 0033): choose backward_euler or crank_nicolson",
+    )
+
+
+DOSE = """\
+state_variables:
+  dose: {{physics: heat, unit: "1", initial: 0, KIND}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("scheme", "more", "kind", "message"),
+    [
+        ("backward_euler", "", 'rate: "1/1[s]"', None),
+        (
+            "backward_euler",
+            "",
+            'rate: "(temperature/1[K] - 300)/1[s]", coupling: implicit',
+            "physics heat: state variables with coupling: implicit or that keep a maximum (dose) "
+            "are not available solved together with flow, a physics with several fields "
+            "(velocity, pressure) yet; use coupling: explicit (ADR 0033, ADR 0042)",
+        ),
+        (
+            "bdf2",
+            "",
+            'rate: "1/1[s]"',
+            "physics heat: state variables (dose) are not advanced by scheme bdf2 yet; choose "
+            "backward_euler (ADR 0033, ADR 0042)",
+        ),
+        ("backward_euler", ", adaptive: {}", None, None),
+        (
+            "bdf2",
+            ", adaptive: {}",
+            None,
+            "physics flow: adaptive steps with scheme bdf2 are not available in a group of "
+            "physics solved together yet; use a fixed step, or scheme backward_euler (ADR 0033)",
+        ),
+    ],
+)
+def test_what_a_transient_group_does_not_advance(
+    scheme: str, more: str, kind: str | None, message: str | None, tmp_path: Path
+) -> None:
+    text = MODEL + (DOSE.replace("KIND", kind) if kind else "")
+    values = {"space": "2d", "viscosity": VISCOSITY, "heat": WHOLE, "species": WHOLE}
+    path = tmp_path / "advanced.yaml"
+    step = SCHEMED.format(scheme)[:-1] + more + "}"
+    path.write_text(text.format(step=step, **values), encoding="utf-8")
+    report = validate(path)
+    if message is None:
+        assert report.ok, report.problems
+        return
+    [problem] = report.problems
+    assert problem.message == f"study main, step 1: {message}"
+    assert problem.location[:4] == ("studies", "main", "steps", 0)
+    if scheme == "bdf2":  # the rule the solver calls, on a model that is valid otherwise
+        path.write_text(
+            text.format(step=step.replace("bdf2", "backward_euler"), **values), encoding="utf-8"
+        )
+        model = validate(path).model
+        assert model is not None
+        given = replace(model.studies[0].steps[0], scheme=TimeScheme.BDF2)
+        assert model.shared_step_refusals(given, ["flow", "heat"]) == (message,)
+
+
+CONTACT = """\
+schema_version: 1
+name: contact
+geometry:
+  space: 2d
+  regions: [fluid, slab]
+  boundaries: [floor, top]
+  interfaces: {wet: {between: [fluid, slab]}}
+  source:
+    shapes:
+      duct: {primitive: rectangle, size: [4 cm, 1 cm]}
+      plate: {primitive: rectangle, size: [4 cm, 1 cm], origin: [0 cm, 1 cm]}
+    regions: {fluid: duct, slab: plate}
+    boundaries: {floor: duct.ymin, top: plate.ymax}
+materials:
+  m:
+    regions: [fluid, slab]
+    properties:
+      density: 1000 kg/m^3
+      dynamic_viscosity: 1 mPa*s
+      thermal_conductivity: 0.6 W/(m*K)
+      heat_capacity: 4180 J/(kg*K)
+      youngs_modulus: 1 GPa
+      poissons_ratio: 0.3
+physics:
+  flow:
+    type: laminar_flow
+    regions: [fluid]
+    initial: {velocity: 0 m/s}
+    boundary_conditions: [{type: wall, boundaries: [wet, floor]}]
+"""
+JOINED = {
+    "heat": """\
+  heat:
+    type: heat_transfer
+    initial: {temperature: 300 K}
+    sources: [{type: advection, regions: [fluid], velocity_x: {expression: velocity_x},
+               velocity_y: 0 m/s}]
+    boundary_conditions:
+      - {type: thermal_contact, boundaries: wet, contact_resistance: 1e-4 m^2*K/W}
+""",
+    "solid": """\
+  solid:
+    type: solid_mechanics
+    regions: [fluid]
+    dynamics: dynamic
+    boundary_conditions: [{type: fixed, boundaries: floor}]
+""",
+}
+
+
+@pytest.mark.parametrize(
+    ("reader", "scheme", "message"),
+    [
+        ("heat", "backward_euler", None),
+        (
+            "heat",
+            "bdf2",
+            "physics heat: scheme bdf2 is not available for a field with a condition that breaks "
+            "it on an interface yet; choose backward_euler (ADR 0020, ADR 0033)",
+        ),
+        (
+            "solid",
+            "backward_euler",
+            "physics solid: inertia (dynamics: dynamic) is not available solved together with "
+            "flow, a physics with several fields (velocity, pressure) yet; use dynamics: "
+            "quasi_static, or solve it in a later step (ADR 0028, ADR 0033)",
+        ),
+    ],
+)
+def test_a_reader_that_the_scheme_does_not_advance(
+    reader: str, scheme: str, message: str | None, tmp_path: Path
+) -> None:
+    step = SCHEMED.format(scheme)
+    path = tmp_path / "reader.yaml"
+    model = CONTACT
+    if reader == "solid":  # softer under pressure
+        model = model.replace("1 GPa", '{expression: "1[GPa] - pressure"}')
+    path.write_text(
+        f"{model}{JOINED[reader]}studies:\n  main: {{steps: [{step}]}}\n", encoding="utf-8"
+    )
+    messages = [p.message for p in validate(path).problems]
+    assert messages == ([] if message is None else [f"study main, step 1: {message}"])
 
 
 def test_a_flow_that_reads_what_it_carries_is_a_coupled_group(tmp_path: Path) -> None:
@@ -156,14 +325,10 @@ def test_the_solver_refuses_with_the_same_words(tmp_path: Path) -> None:
     assert refusal("flow", step, groups, CouplingStrategy.MONOLITHIC) == MONOLITHIC
     alone = (("heat",), ("flow",))  # solved together, but one way
     assert refusal("flow", step, alone, CouplingStrategy.MONOLITHIC) is None
-    [later] = (
-        _validate(tmp_path, step=TRANSIENT, heat=CONSTANT, species=CONSTANT).model.studies[0].steps
-    )
-    assert refusal("flow", later, groups, CouplingStrategy.SEGREGATED) == REFUSED
 
 
 def test_a_flow_that_reads_a_field_of_another_mesh(tmp_path: Path) -> None:
-    """One way only, but the backend solves it on the coupled path: not in a transient step."""
+    """One way only, but the backend solves it on the coupled path, in either kind of step."""
     changes = {"viscosity": VISCOSITY, "heat": CONSTANT, "species": CONSTANT}
     assert _validate(tmp_path, **changes).ok
     text = MODEL.replace("regions: [fluid]", "regions: [fluid, slab]")
@@ -187,8 +352,8 @@ def test_a_flow_that_reads_a_field_of_another_mesh(tmp_path: Path) -> None:
     assert validate(path).ok
     values["step"] = TRANSIENT
     path.write_text(text.format(**values), encoding="utf-8")
-    messages = [p.message for p in validate(path).problems]
-    assert f"study main, step 1: {REFUSED}" in messages
+    report = validate(path)
+    assert report.ok, report.problems
 
 
 @pytest.mark.parametrize(

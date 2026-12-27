@@ -3,10 +3,10 @@ r"""A physics with several fields inside a coupled group (ADR 0018, ADR 0033).
 The flow of a fluid whose buoyancy or viscosity depends on the temperature it carries:
 its velocity and its pressure are one member of a segregated group
 (:mod:`~omphys.infrastructure.fenicsx.coupled`), solved together by the Newton's method of
-:mod:`~omphys.infrastructure.fenicsx.fields`, the other members held. The first solve
-starts from the linear part of the equations (Stokes flow), as when such a physics is
-solved on its own, unless an earlier step gave its fields; the next ones from the last
-solution.
+:mod:`~omphys.infrastructure.fenicsx.fields`, the other members held. In a
+stationary step the first solve starts from the linear part of the equations (Stokes
+flow), as when such a physics is solved on its own, unless an earlier step gave its fields;
+the next ones from the last solution.
 
 What the loop sees of it:
 
@@ -25,9 +25,16 @@ What the loop sees of it:
 - **Relaxation** applies to every field; **Aitken's and Anderson's mixing** to the first
   only: the pressure of a sweep does not depend on that of the last one.
 
-Only stationary steps and segregated groups
-(:meth:`~omphys.domain.model.SimulationModel.coupled_fields_refusal`). dolfinx and ufl are
-imported inside the methods.
+**Transient steps** take the equations of
+:mod:`~omphys.infrastructure.fenicsx.fields_transient`: backward Euler or BDF2 for the
+evolving fields, every other term at the new instant, and a start made consistent
+(:meth:`FieldsMember.make_consistent`, :meth:`FieldsMember.keep_algebraic`). The size of the
+terms of a row, the scale of its residual, then includes those of the time derivative.
+
+Only segregated groups
+(:meth:`~omphys.domain.model.SimulationModel.coupled_fields_refusal`, and
+:meth:`~omphys.domain.model.SimulationModel.shared_step_refusals` for a transient step).
+dolfinx and ufl are imported inside the methods.
 """
 
 from __future__ import annotations
@@ -38,10 +45,12 @@ from pathlib import Path
 from typing import Any
 
 from omphys.domain.physics import FieldRank
+from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block, block_norms
 from omphys.infrastructure.fenicsx.context import LinearForms
-from omphys.infrastructure.fenicsx.coupled import _Member, _placeholder, _pointwise
+from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Member, _placeholder, _pointwise
 from omphys.infrastructure.fenicsx.fields import (
+    MOVED,
     ROUND_OFF,
     BoundaryValues,
     FieldControl,
@@ -52,10 +61,13 @@ from omphys.infrastructure.fenicsx.fields import (
     field_key,
     load_norm,
     solve_linear_part,
+    start_note,
     stationary_newton,
     stationary_residuals,
     term_norms,
 )
+from omphys.infrastructure.fenicsx.fields_transient import project_fields, stepping_forms
+from omphys.infrastructure.fenicsx.nonlinear import ADVICE, MAX_PSEUDO_STEPS
 from omphys.infrastructure.fenicsx.probes import ProbePoints
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 
@@ -68,6 +80,8 @@ class FieldsMember(_Member):
     system: FieldForms
     functions: list[Any]
     control: FieldControl
+    earlier: Mapping[str, Any]
+    """The solved states of the earlier steps, by key."""
 
     def __init__(self, *args: Any) -> None:
         """Create the context, and what stands for each field while the others build."""
@@ -96,13 +110,27 @@ class FieldsMember(_Member):
         self.iterates = [fem.Function(V) for _, V in named]
         self.steps = [fem.Function(V) for _, V in named]
         self.u, self.iterate = self.functions[0], self.iterates[0]
-        self.previous = fem.Function(system.spaces[0])
+        self.lasts = [fem.Function(V) for V in system.spaces]
+        self.olders: list[Any] = []
+        self.previous = self.lasts[0]
         self.unknown = self.u
         extra = None if system.nonlinear is None else system.nonlinear(self.functions)
         self.rows_extra = extra
         # The cluster reads the space and the conditions here; the forms are the system's.
         self.forms = LinearForms(self.field_name, system.spaces[0], None, None, system.bcs)
-        self._warm = False
+        self._warm = isinstance(self.step, Transient)
+
+    @property
+    def levels(self) -> list[tuple[Any, Any, Any]]:
+        """Each function solved with those of its two old levels."""
+        olders = self.olders or [None] * len(self.functions)
+        return list(zip(self.functions, self.lasts, olders, strict=True))
+
+    def keep_older(self) -> None:
+        """Keep two old levels from here on."""
+        from dolfinx import fem
+
+        self.olders = [fem.Function(V) for V in self.system.spaces]
 
     @property
     def solved(self) -> dict[str, Any]:
@@ -130,6 +158,8 @@ class FieldsMember(_Member):
 
         self.system.a = [[replaced(block) for block in row] for row in self.system.a]
         self.system.L = [replaced(form) for form in self.system.L]
+        if self.system.mass is not None:
+            self.system.mass = [replaced(form) for form in self.system.mass]
         if self.rows_extra is not None:
             rows = [replaced(form) for form in self.rows_extra]
             self.system.nonlinear = lambda _: rows
@@ -142,16 +172,26 @@ class FieldsMember(_Member):
         theta: Any,
         options: Mapping[str, Any],
         elimination: StateElimination | None = None,
+        bdf2: _Bdf2 | None = None,
     ) -> None:
-        """Build the residual of each field's equations and the block solver."""
+        """Build the residual of each field's equations and the block solver.
+
+        ``theta`` is ``None``: no scheme averages the terms (the validation refuses it).
+        """
         import ufl
 
-        del old, rate, old_time, theta  # stationary
+        del old, old_time, theta  # the terms are at the new instant
+        self.linear_options = {k: v for k, v in options.items() if not k.startswith("snes_")}
+        self.spatial = self.system
+        if isinstance(self.step, Transient):
+            weights = (rate, rate, None)
+            if bdf2 is not None:
+                weights = tuple(rate * c for c in bdf2.weights)
+            self.system = stepping_forms(self.system, weights, self.lasts, self.olders)
         rows = stationary_residuals(self.system, self.functions)
         if elimination is not None:
             rows = [elimination.replace(row) for row in rows]
         self.residual = rows
-        self.linear_options = {k: v for k, v in options.items() if not k.startswith("snes_")}
         self.control = FieldControl(self.system, [0.0] * len(rows))
         self.newton = stationary_newton(
             self.context,
@@ -164,6 +204,8 @@ class FieldsMember(_Member):
             self.control,
             pointwise=_pointwise(elimination),
         )
+        if isinstance(self.step, Transient):  # each instant starts from the last ones
+            self.newton.advice, self.newton.pseudo_steps = ADVICE, MAX_PSEUDO_STEPS
         self._terms: Callable[[], list[float]] = term_norms(
             self.context, self.system, self.functions
         )
@@ -185,12 +227,53 @@ class FieldsMember(_Member):
         }
 
     def start(self, previous: Any, previous_velocity: Any = None) -> None:
-        """Fill the first field from an earlier step, if any; else the first solve starts it."""
+        """Fill the fields from an earlier step; what it takes without one depends on the step.
+
+        In a stationary step, nothing: the first solve starts from the linear part. In a
+        transient one the evolving fields must have initial values.
+        """
+        from omphys.infrastructure.fenicsx.backend import _set_start
+
         del previous_velocity  # no inertia of second order
-        if previous is not None:
+        if isinstance(self.step, Transient):
+            for i in self.control.evolving:
+                known = previous
+                if i:
+                    known = self.earlier.get(field_key(self.label, self.system.names[i]))
+                _set_start(self.functions[i], self.context, known, None)
+                self.functions[i].x.scatter_forward()
+        elif previous is not None:
             self.u.interpolate(previous)
             self._warm = True
         self.fix()
+
+    def fix(self) -> None:
+        """Put the essential values at the current time into the fields and the forms."""
+        self.context.refresh_conditions(start=True)
+        if self.system.update is not None:
+            self.system.update()
+        self.impose()
+
+    def make_consistent(self) -> None:
+        """Replace the evolving fields by the nearest that satisfy the constraint at the start.
+
+        See :mod:`~omphys.infrastructure.fenicsx.fields_transient`; they become the old level.
+        """
+        moved = project_fields(
+            self.context,
+            self.spatial,
+            self.functions,
+            self.linear_options,
+            f"omphys_{self.stem}_start_",
+        )
+        if moved > MOVED:
+            self.context.notes.append(start_note(self.setup, self.system, moved))
+        self.begin(None)
+
+    def keep_algebraic(self) -> None:
+        """Go back to the evolving fields of the start, keeping the algebraic ones just found."""
+        for i in self.control.evolving:
+            self.functions[i].x.array[:] = self.lasts[i].x.array
 
     def impose(self) -> None:
         """Put the Dirichlet values as they are into the fields."""
