@@ -953,9 +953,10 @@ ordinary field of the physics' space. The formulations do not change.
   halved with the cell size.
 - **A flow** (`laminar_flow`, stationary or transient, on its own): the velocity and the pressure
   are both periodic, so the mean pressure gradient is not in the pressure; give it as a
-  `body_force` ([periodic flow](../theory/laminar-flow.md#periodic-flow)). A later step, or a
-  physics that only reads it, takes its fields. Refused: `antiperiodic`, a
-  flow solved in a coupled group, and sides that do not have the same nodes.
+  `body_force` ([periodic flow](../theory/laminar-flow.md#periodic-flow)). A physics that
+  only reads its fields may be in the same stationary step or in a later step; a transient step
+  that solves both is a coupled group. Refused: `antiperiodic`,
+  a flow solved in a coupled group, and sides that do not have the same nodes.
 - **Refused with a message, for now:** coupled groups solved `monolithic`,
   mixed formulations, physics with non-local terms, fields
   broken on contact interfaces, and sources, fluxes or coupling terms on an interface inside
@@ -3330,8 +3331,8 @@ more than one step solves it.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events or state variables, with an
-  `antiperiodic` constraint, with any periodic constraint in a coupled group, in a co-simulation, in a `monolithic` group where another physics reads the pressure,
-  or with a `couplings` entry that writes into it; each message says what to do.
+  `antiperiodic` constraint, with any periodic constraint in a coupled group, in a
+  co-simulation, in a `monolithic` group where another physics reads the pressure, or with a `couplings` entry that writes into it; each message says what to do.
 - In a transient step with such a physics, the others solved together with it have no inertia
   (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
   `bdf2`, no state variable, no condition that breaks a field on an interface
@@ -3361,8 +3362,7 @@ more than one step solves it.
   and no field read from or by another physics of the step.
 - `pressure_point` is not given with an `outlet` or a `pressure`, which fix the pressure
   already, nor next to a boundary without a condition (periodic sides are not such), which does
-  too. Only the run knows it in an
-  axisymmetric model (the axis takes no condition), of an outer boundary when the flow is on part
+  too. Only the run knows it in an axisymmetric model (the axis takes no condition), of an outer boundary when the flow is on part
   of the regions, and of faces without a name. A fluid in separate parts takes one
   `pressure_point`, in a part whose boundaries all prescribe the velocity; the other such parts
   get a pressure with zero mean.

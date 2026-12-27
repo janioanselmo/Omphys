@@ -203,7 +203,9 @@ physics:
   forces have to turn too.
 - **The same nodes on both sides**, as Omphys meshes them unless one is divided differently.
   Interpolated values would not keep the volume of the fluid, and a constant pressure would push it.
-- Not in a coupled group, and not `antiperiodic`. A later step may read the fields.
+- Not in a coupled group, which a transient step that solves another physics with the flow is
+  too, and not `antiperiodic`. A physics of a later step, or of the same stationary one, may read
+  the fields.
 
 The unknowns of the target follow those of the source, $\mathbf{x} = P \mathbf{y} + \mathbf{g}$, and
 the system solved is $P^T A P \, \mathbf{y} = P^T (\mathbf{b} - A \mathbf{g})$ (ADR 0052).
