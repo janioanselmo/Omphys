@@ -45,6 +45,12 @@ factor (it holds the initial-displacement stiffness too, ``O(u_0)`` smaller than
 ``K_sigma`` when the strains are small). A tangent must be symmetric (no follower
 loads) for the ``GHEP`` solve.
 
+In a mixed formulation of a nonlinear model (``incompressible_neo_hookean``) that
+difference also acts on the pressure, and neither matrix is definite: no elimination
+of the pressure leaves a pencil linear in ``lambda``. So ``K phi = -lambda K_sigma phi`` is
+solved as a general problem, by inversion of ``K``, for the ``lambda`` closest to zero; the
+real ones are load factors (ADR 0051, note of 2026-12-27 on that model).
+
 An ``eigenvalue`` step whose ``K`` is not symmetric, that of a field carried by a flow, is a
 non-symmetric problem (``GNHEP``; :mod:`.eigen_nonsymmetric`), with complex pairs of
 eigenvalues; its symmetry is measured (:func:`asymmetry`).
@@ -66,12 +72,17 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest, ModalMass
-from omphys.application.ports.simulation import MeshedGeometry, ModeSummary, SimulationError
+from omphys.application.ports.simulation import (
+    SENSITIVE,
+    MeshedGeometry,
+    ModeSummary,
+    SimulationError,
+)
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, FieldVariable, PhysicsSetup, Translation
@@ -117,6 +128,9 @@ NEARER = 1e-8
 NOTHING_LEFT = 77
 """PETSc's code (inconsistent data) when a search's start vector lies in the deflated space."""
 
+GENERAL = (EigenProblem.NON_SYMMETRIC, EigenProblem.INDEFINITE)
+"""Problems solved without a definite matrix (``GNHEP``; :mod:`.eigen_nonsymmetric`)."""
+
 BUCKLING_SEARCH = 2
 """A buckling step asks SLEPc for this many times its ``modes`` (both signs of ``mu``)."""
 
@@ -153,7 +167,7 @@ class SlepcEigenSolver:
             msg = f"eigenvalue steps need slepc4py ({error}); see environment.yml"
             raise SimulationError(msg) from error
 
-        if request.problem is EigenProblem.NON_SYMMETRIC:
+        if request.problem in GENERAL:
             from omphys.infrastructure.fenicsx.eigen_nonsymmetric import solve_nonsymmetric
 
             return solve_nonsymmetric(a, b, request)
@@ -198,7 +212,7 @@ def configured(a: Any, b: Any, request: EigenRequest, count: int) -> Iterator[An
             database.setValue(f"{request.prefix}{name}", value)
         eps.setOptionsPrefix(request.prefix)
         eps.setOperators(a, b)
-        symmetric = request.problem is not EigenProblem.NON_SYMMETRIC
+        symmetric = request.problem not in GENERAL
         eps.setProblemType(types.GHEP if symmetric else types.GNHEP)
         eps.setType(SLEPc.EPS.Type.KRYLOVSCHUR)
         eps.setDimensions(count, PETSc.DECIDE, PETSc.DECIDE)
@@ -466,14 +480,14 @@ def solve_modes(
             f"property); {kind} steps need it constant (ADR 0028, section 5)"
         )
         raise SimulationError(msg)
-    if buckling and nonlinear and forms.primary is not None:
-        # K of a mixed element is indefinite; its product is still positive on what the
-        # solver iterates on, K^-1 K_sigma x, as long as K_sigma acts on the primary field
-        # only. The change of a tangent also acts on the auxiliary unknowns.
+    # K of a mixed element is indefinite; its product is still positive on what the solver
+    # iterates on, K^-1 K_sigma x, as long as K_sigma acts on the primary field only. The
+    # change of a tangent also acts on the auxiliary unknowns.
+    indefinite = buckling and nonlinear and forms.primary is not None
+    if indefinite and step.normalization is Normalization.STIFFNESS:
         msg = (
-            f"physics {label}: a buckling step of a nonlinear model in a mixed formulation is "
-            "not possible yet (ADR 0051); use a linear material model, or raise the load until "
-            "an eigenfrequency step with prestress: previous reaches zero"
+            f"physics {label}: normalization: stiffness needs a positive phi^T K phi, which a "
+            "nonlinear model in a mixed formulation does not give; use max (ADR 0051)"
         )
         raise SimulationError(msg)
     stiffness = forms.a  # K
@@ -533,7 +547,16 @@ def solve_modes(
             _require_symmetric(matrix, label, kind)
     view = FieldView(forms.space, forms.primary, forms.field_name)
     if view.mixed:  # K and M (or K_sigma) may share a null vector: no shift would help
-        fix_free_constant(b if buckling else a, view)
+        undetermined = fix_free_constant(b if buckling else a, view)
+        if undetermined and indefinite:
+            a.destroy()
+            b.destroy()
+            msg = (
+                f"physics {label}: a buckling step of a nonlinear model in a mixed formulation "
+                "is not solved where the prescribed values enclose the body and leave its "
+                "pressure undetermined (not verified; ADR 0051)"
+            )
+            raise SimulationError(msg)
     result = ModeResult()
     if periodic is not None:
         result.constraint = periodic.entry
@@ -561,7 +584,12 @@ def solve_modes(
             settings.option_map,
         )
         try:
-            pairs = (solver or SlepcEigenSolver()).solve(a, b, request)
+            if indefinite:  # K x = lambda (-K_sigma) x, the lambda closest to 0
+                a.scale(-1.0)
+                request = replace(request, problem=EigenProblem.INDEFINITE)
+                pairs = (solver or SlepcEigenSolver()).solve(b, a, request)
+            else:
+                pairs = (solver or SlepcEigenSolver()).solve(a, b, request)
         except SimulationError as error:
             if not buckling:
                 raise
@@ -583,7 +611,13 @@ def solve_modes(
             "converged": pairs.converged,
         }
         if buckling:
-            found = _load_factors(pairs, step.modes)
+            shown_pairs = _real_factors(pairs) if indefinite else pairs
+            found = _load_factors(shown_pairs, step.modes)
+            if indefinite:
+                result.notes.extend(
+                    f"study {where[0]}, step {where[1]}, physics {label}: {text}"
+                    for text in _factor_notes(pairs, found)
+                )
             threshold = 0.0
         else:
             found = list(zip(pairs.values, pairs.vectors, pairs.residuals, strict=True))
@@ -801,6 +835,40 @@ def _require_symmetric(matrix: Any, label: str, kind: str) -> None:
             f"velocity); {kind} steps need a symmetric one"
         )
         raise SimulationError(msg)
+
+
+def _real_factors(pairs: EigenPairs) -> EigenPairs:
+    """Return the real pairs of ``K x = lambda (-K_sigma) x`` as those of ``mu = -1 / lambda``."""
+    kept = [i for i, (_, imaginary) in enumerate(_parts(pairs)) if imaginary == 0]
+    return replace(
+        pairs,
+        values=tuple(-1.0 / pairs.values[i] for i in kept),
+        vectors=tuple(pairs.vectors[i] for i in kept),
+        residuals=tuple(pairs.residuals[i] for i in kept),
+    )
+
+
+def _factor_notes(pairs: EigenPairs, found: list[tuple[float, Any, float]]) -> list[str]:
+    """Return the notes of an indefinite problem: nearer complex pairs, factors in doubt."""
+    notes = []
+    farthest = max((abs(factor) for factor, _, _ in found), default=math.inf)
+    lost = [v for v in _parts(pairs) if v[1] > 0 and math.hypot(*v) < farthest]
+    if lost:
+        first = min(lost, key=lambda v: math.hypot(*v))
+        notes.append(
+            f"{len(lost)} complex pair(s) of load factors left out, the nearest "
+            f"{first[0]:.4g} +- {first[1]:.4g} i: no load of the linearised path gives them; "
+            "take a reference load closer to the critical one (ADR 0051)"
+        )
+    errors = {id(vector): e for vector, e in zip(pairs.vectors, pairs.errors, strict=True)}
+    doubtful = [f for f, vector, _ in found if not errors[id(vector)] <= SENSITIVE * abs(f)]
+    if doubtful:
+        notes.append(
+            "rounding and the solver's tolerance may move the load factor(s) "
+            f"{', '.join(f'{f:.4g}' for f in doubtful)} by more than {SENSITIVE:g} of their size "
+            "(ADR 0051)"
+        )
+    return notes
 
 
 def _load_factors(pairs: EigenPairs, modes: int) -> list[tuple[float, Any, float]]:
