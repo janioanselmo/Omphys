@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ from omphys.application.dto.selectors import LineSelector
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.mesher import GmshMesher
-from omphys.infrastructure.gmsh.meshfile import parse_mesh_source
+from omphys.infrastructure.gmsh.meshfile import mesh_groups, parse_mesh_source
 from omphys.interfaces.api import validate
 
 TEMPLATE = """\
@@ -149,3 +150,34 @@ def test_validate_accepts_good_selectors(tmp_path: Path) -> None:
         TEMPLATE.replace("{space: 2d,", f"{{space: 2d, source: {{{source}}},"), encoding="utf-8"
     )
     assert validate(path).ok
+
+
+HEADERS = {
+    "text": b"$MeshFormat\n%s 0 8\n$EndMeshFormat\n",
+    "text, Windows line ends": b"$MeshFormat\r\n%s 0 8\r\n$EndMeshFormat\r\n",
+    "binary": b"$MeshFormat\n%s 1 8\n\x01\x00\x00\x00\n$EndMeshFormat\n$Entities\n\xff\x00",
+}
+"""Headers as Gmsh writes them; ``%s`` is the version of the format."""
+
+
+@pytest.mark.parametrize("header", HEADERS.values(), ids=HEADERS.keys())
+def test_a_newer_format_is_refused(header: bytes, tmp_path: Path) -> None:
+    (tmp_path / "wall.msh").write_bytes(header % b"4.2")
+    message = r"wall\.msh is in the MSH format 4\.2, .* with Mesh\.MshFileVersion = 4\.1"
+    path = tmp_path / "model.yaml"
+    source = "cold], source: {mesh: wall.msh}}"
+    path.write_text(TEMPLATE.replace("cold]}", source, 1), encoding="utf-8")
+    [problem] = validate(path).problems
+    assert re.search(message, problem.message)
+    assert problem.location == ("geometry", "source", "mesh")
+    with pytest.raises(SimulationError, match=message):  # the run
+        GmshMesher().mesh(_model(tmp_path), {"mesh": "wall.msh"}, tmp_path)
+    with pytest.raises(SimulationError, match=message):  # omphys cad
+        mesh_groups(tmp_path / "wall.msh")
+
+
+@pytest.mark.parametrize("version", [b"2.2", b"4", b"4.1"])
+@pytest.mark.parametrize("header", HEADERS.values(), ids=HEADERS.keys())
+def test_the_formats_that_gmsh_4_reads_pass(header: bytes, version: bytes, tmp_path: Path) -> None:
+    (tmp_path / "wall.msh").write_bytes(header % version)
+    assert parse_mesh_source(_model(tmp_path), {"mesh": "wall.msh"}, tmp_path).scale == 1.0
