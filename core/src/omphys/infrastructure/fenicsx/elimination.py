@@ -29,6 +29,7 @@ from typing import Any
 
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block
 from omphys.infrastructure.fenicsx.constraints import TiedFields, tied_fields
+from omphys.infrastructure.fenicsx.regular import first_rows
 
 __all__ = ["BlockElimination", "ReducedMatrix", "ReducedProblem", "block_elimination"]
 
@@ -173,6 +174,8 @@ class ReducedMatrix:
         from petsc4py import PETSc
 
         self.full = full
+        self.pinned: list[int] = []
+        """The owned rows with a one that :meth:`pin` added (global numbers)."""
         self.elimination = elimination
         assemble_matrix(full, form)
         full.assemble()
@@ -196,25 +199,15 @@ class ReducedMatrix:
         self.matrix.axpy(1.0, self._ones, PETSc.Mat.Structure.DIFFERENT_NONZERO_PATTERN)
 
     def pin(self, kernel: Sequence[Any]) -> None:
-        """Make a singular matrix regular, given vectors of its kernel with no row in common.
+        """Make a singular matrix regular from the next :meth:`update` on (``regular``).
 
-        A one is added on the diagonal of one row of each vector, from the next :meth:`update`
-        on. The kernel is that of the transpose too (a constant pressure), and a right-hand side
-        that has a solution is orthogonal to it, so the solution is one of the singular system:
-        that with a zero in those rows. The factorisation then has no null pivot to detect,
-        which it does by a threshold that round-off may cross. Collective.
+        ``kernel`` holds its null vectors, with no row in common. Collective.
         """
-        import numpy as np
-        from mpi4py import MPI
         from petsc4py import PETSc
 
-        low, high = self.matrix.getOwnershipRange()
-        for vector in kernel:
-            own = np.flatnonzero(vector.getArray(readonly=True))
-            first = low + int(own[0]) if len(own) else self.matrix.getSize()[0]
-            row = self.matrix.comm.tompi4py().allreduce(first, op=MPI.MIN)
-            if low <= row < high:
-                self._ones.setValue(row, row, 1.0, addv=PETSc.InsertMode.INSERT_VALUES)
+        self.pinned = first_rows(self.matrix, kernel)
+        for row in self.pinned:
+            self._ones.setValue(row, row, 1.0, addv=PETSc.InsertMode.INSERT_VALUES)
         self._ones.assemble()
 
     def update(self) -> None:
