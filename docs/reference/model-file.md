@@ -1263,7 +1263,9 @@ solved, with `linear_elastic` and with `incompressible_neo_hookean`; the latter 
 With a hyperelastic model the factor is exact when it is 1, and an estimate otherwise: raise
 the reference load until the factor is close to 1 when the strains are not small. Near
 `ν = 0.5` use `incompressible_neo_hookean`: at finite strains the displacement form of
-`neo_hookean` gives spurious negative factors.
+`neo_hookean` gives spurious negative factors. `omphys validate` warns of it from `ν = 0.33`,
+where they came first in the measurements of ADR 0051; a finer mesh brings them out at a lower
+`ν` (0.30 with 100 cells across), so compare a negative first factor with the mixed form.
 
 ### Prestressed modes
 
@@ -3303,8 +3305,16 @@ more than one step solves it.
   `normalization: stiffness`.
 - A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
   `pde` whose equation or conditions read its field).
+- An `eigenfrequency` or `buckling` step of a `pde` takes no `convection` that
+  `conservative_convection` does not equal: the operator would not be symmetric. Where a
+  coefficient reads the field, or both are different expressions, only the run knows.
+- A warning for a `buckling` step of `neo_hookean` in the displacement form with
+  `poissons_ratio` of 0.33 or more ([buckling steps](#buckling-steps)).
 - Physics of an eigenvalue step that read a field of another physics are on the same regions
   as it.
+- State variables (also the immobile concentration of an `immobile_exchange`) read by another
+  physics solved in the same step: both are on the same regions, and in a stationary step the
+  equation does not read a value known only after the solve. A later step reads either.
 - The physics of a co-simulation is one, solved in the step on its own: no coupling into it,
   and no field read from or by another physics of the step.
 - `pressure_point` is not given with an `outlet` or a `pressure`, which fix the pressure
