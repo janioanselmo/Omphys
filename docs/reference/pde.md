@@ -247,7 +247,8 @@ metre of depth on plane 2D models, [f]·m in 1D).
   initial value is needed.
 - An `eigenvalue` step uses `damping` as the mass of `K φ = λ M φ`: with
   `damping: 1 s/m^2` and `diffusion: 1` its decay rates are the eigenvalues of
-  `−∇²` (ADR 0051; see "Eigenvalue steps" in the model file reference).
+  `−∇²` (ADR 0051; see "Eigenvalue steps" in the model file reference). `convection` makes the
+  problem non-symmetric, and its modes may oscillate; an `eigenfrequency` step refuses it.
 - An `eigenfrequency` step uses `mass` (a wave equation, a membrane): with
   `mass: 1 s^2/m^2` and `diffusion: 1` its angular frequencies are the square roots of
   the eigenvalues of `−∇²`. A `mass` that is not zero makes the field second order in time,

@@ -17,7 +17,9 @@ constants of each region's material, and :math:`\rho_b`, :math:`c_b`,
 :math:`T_a` the physics parameters (ADR 0027 section 2). The perfusion term is
 part of the bilinear form, so the backend's consistent boundary heat flow
 (``heat_flow``, from the residual) and its time schemes see it unchanged:
-flows, storage, perfusion and sources balance to round-off. A transient step
+flows, storage, perfusion and sources balance to round-off. With an ``advection`` source
+these terms, and the SAR sources, are also in the residual that SUPG tests (ADR 0040), which
+keeps the method consistent. A transient step
 adds the heat formulation's :math:`\rho c_p \partial_t T` storage.
 
 With the option ``thermal_damage: arrhenius``, :meth:`BioheatFenicsxFormulation.state_variables`
@@ -139,23 +141,30 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         for rule in (damage_needs, tissue_needs, tissue_modes):  # the validation says them too
             for finding in rule(context.model, setup, context.step):
                 raise SimulationError(finding.message, finding.path)
-        forms = super().stationary(context, _heat_only(setup))
+        forms = super().stationary(context, setup)
         t, v = ufl.TrialFunction(forms.space), ufl.TestFunction(forms.space)
         dx = context.dx()
         q_met = metabolic_heat(context)
         a = forms.a
         rhs = forms.L + q_met * v * dx
+        exchange, given = [], [(q_met, ())]  # the same terms in the SUPG residual
         if not _perfusion_in_residual(context, setup):  # else in :meth:`nonlinear`
             h_v = perfusion_coefficient(context, setup)
             t_a = context.value(_parameter(setup, ARTERIAL_TEMPERATURE))
             a = a + h_v * t * v * dx
             rhs = rhs + h_v * t_a * v * dx
+            exchange.append((h_v * t, ()))
+            given.append((h_v * t_a, ()))
         for source in sar_sources(setup):
             if not _on_temperature(source):
                 dx_s = reaction_measure(context, source, setup.sources, source.regions)
-                rhs += power_density(context, source) * v * dx_s
+                power = power_density(context, source)
+                rhs += power * v * dx_s
+                given.append((power, source.regions))
         if setup.option(THERMAL_DAMAGE) == ARRHENIUS:
             check_damage(context, setup)  # note undamaged regions
+        a = self.stabilised(context, setup, v, exchange, a)
+        rhs = self.stabilised(context, setup, v, given, rhs)
         return replace(forms, a=a, L=rhs)
 
     def nonlinear(
@@ -171,15 +180,15 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
         """
         import ufl
 
-        terms = super().nonlinear(context, _heat_only(setup), u)
+        terms = super().nonlinear(context, setup, u)
         v = ufl.TestFunction(u.function_space)
-        extra = [
-            -power_density(context, source, {FIELD: u})
-            * v
-            * reaction_measure(context, source, setup.sources, source.regions)
-            for source in sar_sources(setup)
-            if _on_temperature(source)
-        ]
+        extra, parts = [], []
+        for source in sar_sources(setup):
+            if _on_temperature(source):
+                power = power_density(context, source, {FIELD: u})
+                measure = reaction_measure(context, source, setup.sources, source.regions)
+                extra.append(-power * v * measure)
+                parts.append((-power, source.regions))
         tables = perfusion_tables(context)
         if _perfusion_in_residual(context, setup):
             h_v = perfusion_coefficient(context, setup, u)
@@ -187,13 +196,27 @@ class BioheatFenicsxFormulation(HeatFenicsxFormulation):
                 h_v = h_v * damage_factor(context, setup, u)
             t_a = context.value(_parameter(setup, ARTERIAL_TEMPERATURE), {FIELD: u})
             extra.append(h_v * (u - t_a) * v * context.dx())
+            parts.append((h_v * (u - t_a), ()))
         if not extra:
             return terms
         form = extra[0] if terms is None else terms.form + extra[0]
         for term in extra[1:]:
             form = form + term
+        form = self.stabilised(context, setup, v, parts, form)
         guess = terms.guess if terms is not None else self._guess(context, setup, tables)
         return NonlinearTerms(form, guess)
+
+    def _residual_parts(
+        self, context: FenicsxContext, setup: PhysicsSetup, advection: Any, v: Any
+    ) -> list[Any]:
+        """Heat's parts of the strong residual, the perfusion, the metabolism and the SAR."""
+        import ufl
+
+        t = ufl.Coefficient(v.ufl_function_space())
+        h_v = perfusion_coefficient(context, setup, t)
+        powers = [power_density(context, s, {FIELD: t}) for s in sar_sources(setup)]
+        parts = super()._residual_parts(context, setup, advection, v)
+        return [*parts, h_v * t, metabolic_heat(context), *powers]
 
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -259,14 +282,6 @@ def damage_factor(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any:
         return ufl.conditional(ufl.lt(omega, critical), 1.0, 0.0)
     msg = f"physics {setup.label}: unknown {PERFUSION_DAMAGE} model {model!r}"  # pragma: no cover
     raise SimulationError(msg)  # pragma: no cover
-
-
-def _heat_only(setup: PhysicsSetup) -> PhysicsSetup:
-    """Return the setup without its SAR sources: what the heat formulation understands."""
-    sar = sar_sources(setup)
-    if not sar:
-        return setup
-    return replace(setup, sources=tuple(s for s in setup.sources if s not in sar))
 
 
 def _on_temperature(source: Any) -> bool:

@@ -259,6 +259,11 @@ notes the largest cell Péclet number of the advection and whether SUPG is on.
 If the velocity or a material reads another field, the number is that of the solved
 fields at the end of the step.
 
+*Decay rates.* In an `eigenvalue` step the terms above, with those of SUPG on both sides,
+give a non-symmetric problem, whose rates may be complex
+([ADR 0051](../adr/0051-eigenvalue-study.md); "Modes of a field carried by a flow" in the
+[model file reference](../reference/model-file.md)).
+
 *Quadrature.* All the volume terms share one quadrature degree, those tested with
 $v$ and those with $\tau \mathbf{u} \cdot \nabla v$. The method is consistent because
 $r(T)$ vanishes for the exact solution, so its parts (transport, diffusion, storage,
@@ -1048,6 +1053,18 @@ out.
   (relative $10^{-10}$), which checks the restart between steps.
 - `test_heat_transient.py::test_transient_without_density_is_reported`: a
   transient model without `density` is rejected before solving.
+
+### Decay rates with a velocity (ADR 0051)
+
+`test_heat_carried_modes.py`, also under `mpirun -n 2`:
+
+| Case | Reference | Measured |
+| --- | --- | --- |
+| bar, both ends fixed, $vL/\alpha = 10$, 3 modes | $\alpha (n\pi/L)^2 + v^2/(4\alpha)$ | rates 1.98–2.01 (P1), 3.99–4.00 (P2), with and without SUPG; 80 P2 cells: 4.3e-7 at most |
+| disk in solid rotation, rim fixed, 6 modes | $\alpha (j_{m,s}/R)^2 \pm i m \Omega$ | P2 on curved cells: rates 3.95–4.00, 2.1e-5 at most |
+| periodic ring, 5 modes | $\alpha k^2 \pm i k v$ | 50 P2 cells: 5.5e-6 at most |
+| box, flow along one axis | repeated eigenvalues | every copy found |
+| bar at $vL/\alpha$ = 20, 40, 80 | as the first | solver's error 2e-9, 4e-6, 4e-2; estimated 6e-8, 2e-4, above 1 (flagged) |
 
 ### Advection (ADR 0040)
 

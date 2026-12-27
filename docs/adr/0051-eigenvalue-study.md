@@ -339,6 +339,46 @@ symmetry of its matrix, not only those that take a tangent: a linear operator wi
 convection was given to the symmetric solver, which returned wrong rates (10 % off on a 1D
 case with a cell Péclet number of 0.025) with large residuals and no warning.
 
+**2026-12-27, transport by a velocity (non-symmetric problem).** An `eigenvalue` step of a
+field carried by a flow (`advection` of heat, bioheat and species; `convection` of a `pde`) has a
+matrix that is not symmetric. It was refused; it is now solved:
+
+1. *How it is asked.* No new key. The step measures the asymmetry of `K` as before: up to
+   1e-10 (relative, Frobenius) it is the symmetric problem of this ADR, with the same solver
+   and the same results; above, `GNHEP`, Krylov–Schur with the same shift-and-invert
+   (`problem: non_symmetric` in `engine.eigensolver`). The modes found are the closest to
+   `around` in the complex plane, `|λ − σ|`. `eigenfrequency` and `buckling` steps still
+   refuse such a matrix (a follower pressure gives a complex `ω²`, flutter: another
+   reading of the results). A velocity that depends on time has no modes and is refused.
+2. *Complex pairs.* `K` and `M` are real, so a complex `λ = s + iω` comes with its conjugate:
+   the field `e^(−st) (a cos ωt + b sin ωt)`, `φ = a + ib`. A pair is two modes of the list, as
+   any two eigenvalues are: the first (`+ω`) writes `a`, the second (`−ω`) `b`, which together
+   span its motion with real fields and no new file format. `eigenvalue` and `decay_rate` stay
+   the real part, `s`; the entries of a non-symmetric problem add `eigenvalue_imaginary` (1/s),
+   `oscillation_frequency` (`|ω|/2π`, Hz) and `eigenvalue_error` (item 4), and the flag
+   `oscillating`. The table gets the three columns only when the run has such modes. Order:
+   ascending `s`. A pair is never split: when the last mode asked for is one of a pair, the other
+   comes too.
+3. *Normalisation.* `mass`: `aᵀMa + bᵀMb = 1`; `max`: the largest `|φ|` is 1. The phase, free
+   in a complex mode, makes `φ` real and positive where `|φ|` is largest (for a real mode,
+   the sign rule of ADR 0028). With SUPG both matrices hold its terms, so the method stays consistent.
+4. *Sensitivity.* The eigenvalues of a non-symmetric matrix may be ill-conditioned: with a
+   velocity `v` along a length `L`, as `e^(vL/2D)`. At `vL/D = 80` a residual of 1e-10 goes
+   with rates 10 % off and false complex pairs. So the problem of the transposed matrices is solved
+   too (one more factorisation), and each mode reports the largest of three estimates:
+   the condition number `κ = ‖Mᵀψ‖ ‖φ‖ / |ψᵀMφ|` (`ψ` its left vector) times the solver's
+   tolerance and `|λ − σ|`; the first-order shift `|ψᵀ(Kφ − λMφ)| / |ψᵀMφ|` of the residual as
+   computed; and the distance to the eigenvalue of the transposed problem. Measured on a bar
+   at `vL/D` = 20, 40 and 80: errors 2e-9, 4e-6 and 4e-2, estimates 6e-8, 2e-4 and above 1.
+   A mode whose estimate passes 1e-3 of `|λ|` is flagged `sensitive`,
+   with a note. SLEPc's own two-sided solver was tried first: it failed at that `vL/D` and
+   returned a wrong left vector for a complex pair. The estimate is about the algebra, not the mesh.
+5. *Repeated eigenvalues.* As in the symmetric problem, the modes found are deflated and
+   the solver looks again; a copy found this way is made an eigenvector by adding the combination
+   of the others that cancels its residual.
+6. *Left out.* Follower loads and flutter; damped modes (`PEP`); pseudospectra; modes of
+   a flow itself, or of coupled physics.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

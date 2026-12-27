@@ -10,7 +10,8 @@
   ``2 (pi - atan(sqrt(2)))``, and ``2 pi`` where both sines vanish.
 - The general form, whose flux reads the field, about a stationary solution
   (``prestress: previous``): the frequencies of the coefficient form.
-- Refusal: convection, in both step types (the operator is not symmetric).
+- Convection: refused in an ``eigenfrequency`` step (the operator is not symmetric); in an
+  ``eigenvalue`` one, ``lambda = pi^2 (m^2 + n^2) + b^2 / 4`` (ADR 0051).
 
 Each check also holds under ``mpirun -n 2``.
 """
@@ -163,19 +164,32 @@ def test_general_form_about_a_stationary_solution(
     assert general == pytest.approx(plain, rel=1e-8)
 
 
-@pytest.mark.parametrize(
-    ("kind", "time"),
-    [("eigenfrequency", "mass: 1 s^2/m^2"), ("eigenvalue", "damping: 1 s/m^2")],
-)
-def test_convection_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path, kind: str, time: str
+def test_convection_in_an_eigenfrequency_step_is_refused(
+    write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     report = _solve(
         write_model,
         shared_dir,
-        f"convection_{kind}",
-        f"{time}, diffusion: 1, convection: [5 1/m, 0 1/m]",
-        steps=f"{{type: {kind}, modes: 2}}",
+        "convection_frequency",
+        "mass: 1 s^2/m^2, diffusion: 1, convection: [5 1/m, 0 1/m]",
     )
     assert not report.ok
     assert "not symmetric" in report.problems[0].message
+
+
+def test_decay_rates_with_convection(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    report = _solve(
+        write_model,
+        shared_dir,
+        "convection_decay",
+        "damping: 1 s/m^2, diffusion: 1, convection: [5 1/m, 0 1/m]",
+        h=0.05,
+        steps="{type: eigenvalue, modes: 4}",
+    )
+    found = _squares(report)
+    exact = [math.pi**2 * k + 25 / 4 for k in (2, 5, 5, 8)]
+    print(f"convection: {found}, exact {exact}")
+    assert found == pytest.approx(exact, rel=1e-4)
+    assert all(abs(m.imaginary) < 1e-2 for m in report.result.modes)  # zero, but for the mesh

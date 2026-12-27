@@ -73,6 +73,10 @@ perfusion term is part of $a$, the consistent heat flow through each boundary
 (`heat_flow`, from the residual) accounts for it: boundary flows, storage,
 perfusion and sources balance to round-off.
 
+With an `advection` source (tissue or fluid that moves) the perfusion, the metabolic heat
+and the SAR sources are part of the residual that the streamline stabilisation tests
+([Heat transfer](heat-transfer.md)), so the convergence orders are kept.
+
 ### Perfusion that depends on temperature
 
 Perfusion rises with heating (vasodilation) and falls once the vessels
@@ -147,6 +151,8 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | Test | Case | Result |
 | --- | --- | --- |
 | `test_bioheat_mms.py` | MMS, 2D square, perfusion, metabolism, Dirichlet and convection | L2 rate P1 2.10, P2 3.10 (expected 2 and 3) |
+| | the same with an `advection` source | L2 rate P1 2.04, P2 3.11 |
+| `test_bioheat_analytic.py` | decay rates of a perfused bar moving at $v L/\alpha = 8$, 40 P2 cells ([ADR 0051](../adr/0051-eigenvalue-study.md)) | $\lambda_n = h_v/(\rho c_p) + \alpha (n\pi/L)^2 + v^2/(4\alpha)$ to 1e-6 |
 | `test_bioheat_analytic.py` | slab 20 mm, surface at 34 °C (P2, 0.5 mm) | max error 1e-9 K; surface heat flow equal to $-k\theta_0 m \tanh(mL)$ to 1e-6 |
 | | deep tissue, $mL = 12$ | within 1e-6 K of $\theta_0 e^{-mx}$ over the half next to the surface |
 | | convection at the surface | max error 6e-9 K; heat flow $h(T_s - T_\infty)$ to 1e-6 |

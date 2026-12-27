@@ -105,6 +105,10 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
   P2 2.97; 3D P1 1.93, P2 2.92; axisymmetric P1 2.07, P2 2.99.
 - Bar in tension on rollers (3D, plane stress, plane strain; traction and
   pressure): displacement, von Mises stress and reaction exact to 1e-9 with P1.
+- Loaded roller (`test_solid_loaded_roller.py`, `test_solid_loaded_modes.py`): a traction next to
+  a prescribed component on one boundary, exact to 1e-9; MMS, L2 rates plane P1 1.94, P2 2.96; 3D
+  1.93, 2.96; axisymmetric 2.01, 2.89; prestressed frequencies and buckling against exact
+  solutions of the continuum in 3D and axisymmetry, eigenvalue rates 2 (P1) and 4 (P2).
 - Block under its own weight (gravity and body force): reaction ρgV to 1e-10.
 - Cantilever (plane stress) against Euler-Bernoulli: P1 −32 %, −7.6 %, −2.1 %
   with refinement (locking); P2 +0.06 % to +0.10 % (Timoshenko shear: +0.2 %).
