@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Energy balance: `prescribed_work_J` (`prescribed_work` in a `pde`), the work of the prescribed values that move, and `work_of`, what the work counts, in `engine.dynamics` of the manifest (#560).
+- Adaptive mesh in a transient step (ADR 0071, proposed): `mesh.adaptive` takes a model with one transient step of `heat_transfer`. One mesh serves the whole step, refined where the error of the mesh, summed over the time, is. The error of the time steps is not estimated, and `omphys validate`, the run and `manifest.json` say so. It pays for layers, corners and sources that stay in place; a source that moves gains little or nothing. Example: `examples/thermal/oscillating_wall` (#564).
+- A hyperelastic solid with inertia (with `thermal_expansion`) and a `pde` with `mass` and terms nonlinear in its own field are solved in a coupled group, `segregated` or `monolithic` (ADR 0028). The manifest says `nonlinear` and `energy_conserving` for coupled members too (#556).
+- `laminar_flow` takes periodic constraints on its own, in stationary and transient steps, by a translation or a rotation: the velocity and the pressure are the same on the two sides, and a `body_force` stands for the mean pressure gradient. Verified against exact flows, a manufactured solution and the published permeability of an array of cylinders. Antiperiodic sides, coupled groups and sides without the same nodes are refused (ADR 0052, #554).
+- `thermal_expansion` of a solid with `material_model: incompressible_neo_hookean` (`formulation: mixed`), up to `poissons_ratio: 0.5`, in 3D, axisymmetric and plane strain, with the temperature of an earlier step, of the same step or of a segregated group (ADR 0037, #555).
+
+### Changed
+
+- `work_J` (`work` in a `pde`) counts the reactions of prescribed values that move and, in hyperelastic solids, the follower pressure, alone and in a coupled group. With `spectral_radius: 1` the energy balance closes in those cases too (#560).
+- A linear solve of a flow with periodic sides checks its residual as the other flows do, field by field and relative to the terms of the equations (#561).
+- A `.msh` file of the format 4.2, which Gmsh 5 writes by default and the Gmsh 4 of Omphys does not read, is refused by `omphys validate`, the run and `omphys cad` with the way to save it again (#559).
+- The reaction forces of a solid with inertia, and the flows of a `pde` with `mass`, are those the time step balanced, at the instant given with them (α_f Δt before the end of the step) (#556).
+- `mesh.adaptive` with several physics was measured in 3D and axisymmetric models, and close to a thermal runaway, where the estimate on a coarse mesh may be far below the error; the reference says so. The warning of a run that stops at a limit says when the solution has no positive energy to compare with (ADR 0062, #553).
+
+### Fixed
+
+- Co-simulation with inertia and adaptive steps: a rejected step left its work, dissipation and internal work in the energies of the manifest. The fields were right (#560).
+- A step repeated for an implicit state variable of a quasi-static physics did not put back the velocity, acceleration and work of the fields with inertia in the same group; the coupling could fail to converge (#560).
+- `manifest.json`, `sweep.json` and `uq.json` are standard JSON: a number that is not finite (the relative error of an adaptive mesh whose solution has no energy) is `null`, no longer `Infinity` or `NaN`. A sweep's table leaves such a result out, and the GUI, the report and the FreeCAD summary read it (#558).
+- The reaction forces of a solid with inertia solved alone left out the inertia and the damping (up to 0.4 % of the peak in a shaken bar) (#556).
+- Adaptive steps with `spectral_radius: 1` and a prescribed value that moves in time no longer shrink without end (#556).
+- `joule_heating` into `bioheat` no longer stops after solving when a heated material has no constant `density`: the output `specific_absorption_rate` is left out, with a note that names the regions (#553).
+- Notes that a physics leaves while computing its derived fields reach the manifest (#553).
+- An incompressible body held all around, in a segregated loop, is refused only if its thermal expansion does not fit at the final temperature, not at the first sweep; affects 1.3.0 (#555).
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
@@ -95,6 +122,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The GUI and the conda recipes ask for Gmsh below version 5, which declares another licence and writes meshes that Gmsh 4 does not read (#559).
 - `omphys validate` no longer refuses `mass` in a transient step of a `pde`. It refuses a region without it, `storage` next to it, `dynamics: quasi_static`, co-simulation and, in a coupled group, terms solved by Newton's method (#544).
 - In the run manifest, the `term` of `damping` next to `mass` is `c` (it was `none`) (#544).
 - `mesh.adaptive` follows curved sides: the nodes it adds on a curved boundary, or on a curved face between two regions, are moved onto the geometry (primitives, `shapes`, CAD files and FreeCAD documents). Before, the mesh kept the polygon of the first round, so the error stopped falling and the estimate did not see it; results on curved geometries change. The manifest has `engine.adaptive.curved_sides` (`nodes_moved`, `nodes_left`, `largest_gap_m`). STL surfaces and mesh files keep their facets (ADR 0062, #538).
@@ -132,6 +160,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A steady flow without inertia in a fluid with no opening could, on some meshes and processors, come out wrong without a warning (versions 1.1.0 and 1.2.0; up to 2 of 216 measured cases, depending on the processor): the solver did not always see that the level of the pressure is free. One row now holds that level, and every linear solve of a flow is checked: a field that does not satisfy the equations stops the run (#561).
 - The model file reference said adaptive steps with inertia were for linear physics only and not available in coupled groups (#544).
 - `mesh.adaptive` with a uniform scalar field stops at the first mesh; it used to refine until a limit, comparing round-off with round-off (#542).
 - A fluid in separate parts, with a solid between them, gets one pressure level for each part whose boundaries all prescribe the velocity: zero mean over the part, or the value of `pressure_point`. Before, the levels came from the round-off of the solver. Velocities that balance over all the parts but not in each one are now refused (#543).
