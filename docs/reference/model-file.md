@@ -856,9 +856,19 @@ constraints:
   solid does not.
 - For a full circle, a periodic sector has an angle of 360 degrees / n; an
   antiperiodic one needs an even n. Omphys does not check it.
-- When Omphys meshes a `rectangle` or a `box` primitive, the target sides get a
-  copy of the source mesh, so their nodes pair one to one; a side that the map
-  does not send onto the other stops the meshing with the largest gap found.
+- When Omphys meshes the geometry (primitives, shapes, CAD files and FreeCAD documents), the
+  target sides get a copy of the source mesh, so their nodes pair one to one. A side may have
+  several boundaries and any number of faces, flat or curved, cut by the interfaces between
+  regions or with holes. Each target face copies the source face that the map sends onto it.
+- The two sides must be the image of each other. If they are not, the meshing stops and
+  names a face without a counterpart: `the translation does not map left onto right; largest gap
+  0.3 m: face #14 of right, centred at (1, 0.5, 0.5) m, has no counterpart on left`. Give the
+  translation to seven digits or more.
+- Sides of the same outline that are divided differently, such as an inclusion that touches only one
+  of them, are meshed each on its own, as in a mesh file (see "Accuracy" below). `manifest.json`
+  says so under `geometry.periodic`: the faces (2D: edges) of each target, and how many of them
+  are `matching`.
+- STL and mesh files keep their own facets on the two sides.
 
 `omphys validate` checks the block without the solver package. Solving needs
 `dolfinx_mpc` (in the conda environment, the Docker image and the conda-forge
@@ -931,7 +941,9 @@ ordinary field of the physics' space. The formulations do not change.
   masters, with their weights). Before solving, the backend checks that the map
   sends the midpoint of every target facet onto the source, within 5 % of the
   largest target facet, and stops with the largest gap otherwise ("constraint
-  `cell_x`: the translation does not map right onto left; largest gap ...").
+  `cell_x`: the translation does not map right onto left; largest gap ..."). It checks the
+  source against the target too, unless the physics is on part of the regions: there, a side
+  may face a region where the physics is not solved.
 - `manifest.json` records, under `engine.constraints`, one entry per physics and
   step: `study`, `step`, `physics`, the `constraints` (name, sides,
   `antiperiodic`, `translation_m` or `rotation`, `largest_gap_m`), `slave_dofs`

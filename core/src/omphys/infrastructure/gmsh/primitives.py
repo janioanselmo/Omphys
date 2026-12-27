@@ -101,7 +101,7 @@ from omphys.infrastructure.gmsh.locations import (
     meters,
     names_location,
 )
-from omphys.infrastructure.gmsh.periodic import set_periodic
+from omphys.infrastructure.gmsh.periodic import match_sides
 
 Side = Literal[
     "xmin", "xmax", "ymin", "ymax", "zmin", "zmax", "outer", "inner", "axis", "bottom", "top"
@@ -350,7 +350,7 @@ def _build(
 
     ``layers`` (region and thickness in m, along x) describes an interval; it
     is empty for a rectangle or a box, which are the model's single region.
-    Returns the report of the mesh refinements (empty without them).
+    Returns the report of the periodic sides and the mesh refinements (empty without them).
     """
     dimension = len(size)
     region_tags, boundary_tags, _ = model_tags(model)
@@ -367,12 +367,8 @@ def _build(
     for name, side_list in spec.sides.items():
         tags = [sides[side] for side in side_list]
         gmsh.model.addPhysicalGroup(dimension - 1, tags, boundary_tags[name], name=name)
-    if model.constraints and not layers:  # matching meshes on periodic sides (ADR 0052)
-        named = {
-            name: [sides[side] for side in side_list] for name, side_list in spec.sides.items()
-        }
-        set_periodic(gmsh, model, dimension, named, 1e-6 * max(size))
-    return apply_mesh_settings(gmsh, model)
+    matched = match_sides(gmsh, model)  # periodic sides (ADR 0052)
+    return {**matched, **apply_mesh_settings(gmsh, model)}
 
 
 def _add_layers(

@@ -267,13 +267,18 @@ def periodic_space(
         side = _Side.of(context, constraint)
         gap = _largest_gap(domain, side)
         facet = _largest_facet(domain, side.targets)
-        if gap > GAP_FRACTION * facet:
+        allowed = max(GAP_FRACTION * facet, _POINT_TOLERANCE * diameter)  # points have no size
+        if gap > allowed:
             msg = (
                 f"constraint {constraint.name}: the {_kind(constraint)} does not map "
                 f"{_listing(constraint.target)} onto {_listing(constraint.source)}; largest "
                 f"gap {gap:.3g} m (facets up to {facet:.3g} m)"
             )
             raise SimulationError(msg)
+        # The source of a physics on part of the regions may face, across the cell, a region
+        # without it: there the field has the natural condition of any side of that region.
+        if getattr(context, "view", None) is None:
+            _refuse_bare_source(domain, side, allowed)
         sides.append(side)
         reports.append({**_map_entry(constraint), "largest_gap_m": gap})
     if len(sides) > 1:
@@ -535,6 +540,13 @@ class _Side:
         """Map points ``x`` (3 x n) of the target to the source."""
         return self.inverse[:3, :3] @ x + self.inverse[:3, 3:4]
 
+    def to_target(self, x: Any) -> Any:
+        """Map points ``x`` (3 x n) of the source to the target."""
+        import numpy as np
+
+        forward = np.linalg.inv(self.inverse)
+        return forward[:3, :3] @ x + forward[:3, 3:4]
+
     def on_target(self, domain: Any, x: Any, tolerance: float) -> Any:
         """Which points ``x`` (3 x n) lie on a target facet of any process (collective)."""
         import numpy as np
@@ -551,6 +563,10 @@ def _compose(domain: Any, sides: list[_Side], x: Any, tolerance: float) -> tuple
     target is decided on its facets, not on their plane: the plane of the
     target of a half-turn also holds its source.
 
+    The maps may bring a corner back to where it was, after others: a hexagon whose sources are
+    not next to each other. The corners of such a closed chain follow the first of them, in
+    the order of their coordinates, which is then its own image.
+
     Returns
     -------
     tuple
@@ -565,13 +581,34 @@ def _compose(domain: Any, sides: list[_Side], x: Any, tolerance: float) -> tuple
     if len(sides) == 1:
         return sides[0].to_source(out), factor @ forward[0]
     done = np.zeros((len(sides), out.shape[1]), dtype=bool)
+    start = out.copy()
+    first, first_factor = out.copy(), factor.copy()  # of the points met on the way
     for _ in sides:
         for index, side in enumerate(sides):
             hit = side.on_target(domain, out, tolerance) & ~done[index]
             out[:, hit] = side.to_source(out[:, hit])
             factor[hit] = factor[hit] @ forward[index]
             done[index] |= hit
+            earlier = hit & _comes_before(out, first, tolerance)
+            first[:, earlier] = out[:, earlier]
+            first_factor[earlier] = factor[earlier]
+    closed = np.linalg.norm(out - start, axis=0) <= tolerance
+    other = closed & (np.linalg.norm(first - start, axis=0) > tolerance)
+    out[:, other] = first[:, other]
+    factor[other] = first_factor[other]
     return out, factor
+
+
+def _comes_before(a: Any, b: Any, tolerance: float) -> Any:
+    """Whether each point of ``a`` (3 x n) is before that of ``b`` by x, then y, then z."""
+    import numpy as np
+
+    before = np.zeros(a.shape[1], dtype=bool)
+    tied = np.ones(a.shape[1], dtype=bool)
+    for one, two in zip(a, b, strict=True):
+        before |= tied & (one < two - tolerance)
+        tied &= np.abs(one - two) <= tolerance
+    return before
 
 
 @dataclass(slots=True)
@@ -1014,6 +1051,37 @@ def _largest_gap(domain: Any, side: _Side) -> float:
     mids = np.asarray(dmesh.compute_midpoints(domain, fdim, side.targets), dtype=float)
     distance = _distance(domain, side.sources, side.to_source(mids.reshape(-1, 3).T).T)
     return float(domain.comm.allreduce(float(distance.max(initial=0.0)), op=_max_op()))
+
+
+def _refuse_bare_source(domain: Any, side: _Side, allowed: float) -> None:
+    """Refuse a source that reaches beyond the image of the target (collective).
+
+    Nothing would tie the rest of it: the field would have a natural condition there,
+    without a word.
+
+    Raises
+    ------
+    SimulationError
+        If a source facet, moved to the target, is farther from it than ``allowed`` and
+        than :data:`GAP_FRACTION` of the largest source facet.
+    """
+    import numpy as np
+    from dolfinx import mesh as dmesh
+
+    fdim = domain.topology.dim - 1
+    mids = np.asarray(dmesh.compute_midpoints(domain, fdim, side.sources), dtype=float)
+    distance = _distance(domain, side.targets, side.to_target(mids.reshape(-1, 3).T).T)
+    gap = float(domain.comm.allreduce(float(distance.max(initial=0.0)), op=_max_op()))
+    largest = _largest_facet(domain, side.sources)
+    if gap > max(allowed, GAP_FRACTION * largest):
+        constraint = side.constraint
+        source, target = _listing(constraint.source), _listing(constraint.target)
+        msg = (
+            f"constraint {constraint.name}: the {_kind(constraint)} does not map {source} "
+            f"onto {target}: part of {source} has no counterpart on {target}, up to "
+            f"{gap:.3g} m away; list on each side only the boundaries that face each other"
+        )
+        raise SimulationError(msg)
 
 
 def _distance(domain: Any, facets: Any, points: Any) -> Any:

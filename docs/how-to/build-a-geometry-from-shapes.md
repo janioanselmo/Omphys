@@ -233,6 +233,40 @@ geometry:
 A sharp tip (a cone) needs a mesh finer than Gmsh's default size there: if the mesh fails with
 *overlapping facets*, set `mesh.max_size`.
 
+## Make a periodic cell
+
+The sides of a cell cut by its inclusions can be [periodic](../reference/model-file.md#periodic-conditions).
+Here a quarter of a disk is in each corner, so `left` has three edges (disk, matrix, disk), and so
+has `right`:
+
+```yaml
+geometry:
+  space: 2d
+  regions: [matrix, fibres]
+  boundaries: [left, right, bottom, top]
+  source:
+    shapes:
+      cell: {primitive: rectangle, size: [1 mm, 1 mm]}
+      disk:
+        primitive: disk
+        radius: 0.3 mm
+        repeat:
+          - {count: 2, step: [1 mm, 0 mm]}
+          - {count: 2, step: [0 mm, 1 mm]}
+    regions:
+      matrix: {difference: [cell, disk]}
+      fibres: {intersection: [cell, disk]}
+    boundaries: {left: cell.xmin, right: cell.xmax, bottom: cell.ymin, top: cell.ymax}
+constraints:
+  cell_x: {type: periodic, source: left, target: right, translation: [1 mm, 0 mm]}
+  cell_y: {type: periodic, source: bottom, target: top, translation: [0 mm, 1 mm]}
+```
+
+Each edge of `right` gets the mesh of its image on `left`. A `revolve` with an `angle` gives a
+sector: its sides `start` and `end` are the two cuts, for a `rotation`. To solve for the
+effective conductivity of a cell, see
+[Solve on a segmented image](solve-on-a-segmented-image.md).
+
 ## Common errors
 
 Common errors and their fix (in 2D the messages say *edge* where 3D says *face*):
@@ -253,6 +287,9 @@ Common errors and their fix (in 2D the messages say *edge* where 3D says *face*)
   them.
 - *a 2d_axisymmetric shape must lie at r >= 0; after rotate it reaches r = -2 m*: the turn, the
   mirror or a copy takes the section across the axis; change its centre or add a `move`.
+- *constraint cell_x: the translation does not map left onto right; ... has no counterpart*: the
+  two sides of a periodic cell must be the same after the map. Look for an inclusion cut at one
+  side and absent at the other, a side left out of a boundary, or a translation with few digits.
 - *geometry.source.boundaries.x: s.outer is a side of a shape that no region uses*: use the shape in a
   region, or take the side out of the boundary.
 

@@ -76,6 +76,7 @@ from omphys.infrastructure.gmsh.common import (
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, located, malformed
+from omphys.infrastructure.gmsh.periodic import match_sides
 
 MILLIMETRE = 1e-3
 """Metres in the unit of length of FreeCAD's shapes."""
@@ -370,6 +371,7 @@ class GmshFreeCadMesher:
             report = map_entities(gmsh, file.cad, entities, region_tags, boundary_tags, named)
             map_interfaces(gmsh, file.cad, model, region_tags, interface_tags, named)
             report.update(_origin(file, ready))
+            report.update(match_sides(gmsh, model))
             report.update(apply_mesh_settings(gmsh, model))
             gmsh.model.mesh.generate(generate)
             return report
