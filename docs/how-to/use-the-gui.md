@@ -126,7 +126,8 @@ checked. A CAD file that replaces another keeps the names' mapping (`regions`, `
 `interfaces`). *Geometry → Primitive* starts a Gmsh primitive (interval, rectangle, disk,
 annulus, box, cylinder, sphere) with a size to edit in its form; only those that fit the
 model's `space` are accepted. *Geometry → Add shape* starts a geometry of several shapes: see
-[Build the geometry from shapes](#build-the-geometry-from-shapes).
+[Build the geometry from shapes](#build-the-geometry-from-shapes). A FreeCAD document (`.FCStd`) is
+imported in the same way: see [Use a FreeCAD document](#use-a-freecad-document).
 
 The **3D view** shows the geometry as the solver will name it: Gmsh builds it with
 `omphys mesh --preview` (`api.preview`) in a separate process, 0.8 s after the geometry, the
@@ -163,7 +164,8 @@ condition's form open, proposes a new boundary:
 - for a box, rectangle or interval, its side (`xmin` ... `zmax`) under `sides`;
 - for shapes combined by booleans, the side of the shape the face lies on (`plate.xmax`): see
   [Build the geometry from shapes](#build-the-geometry-from-shapes);
-- the faces of a Gmsh mesh file are named in that file.
+- the faces of a Gmsh mesh file are named in that file, and those of a FreeCAD document by its
+  `SubShapeBinder` objects.
 
 A dialog asks the boundary's name (`face_<n>` by default); `geometry.boundaries` and the
 selector are written, with the file's comments kept, and the name goes into the field. A face
@@ -189,6 +191,30 @@ counts from the first region to the second. An interface is needed only for a co
 result there, such as a contact resistance: without one a field goes on through the shared
 faces. Regions that do not share their faces (a gap, or solids that only lie against each other
 in a mesh file) are not in the list.
+
+### Use a FreeCAD document
+
+*Geometry → Import geometry file...* also takes a `.FCStd`. FreeCAD is not needed to read it.
+[Use a FreeCAD document](use-a-freecad-document.md) says how to prepare one. Once it is read, a
+dialog lists what it has:
+
+- the **solids and groups**, for the regions. The solids are marked at first; the groups and the
+  parts of another solid (a block that a hole was cut from) are not;
+- the **named faces** (`SubShapeBinder`), for the boundaries.
+
+Double-click a name to change it. The same name in two rows puts them together. A label that a run
+would refuse is listed with the reason, and cannot be marked. For faces between two regions, name the
+interface first (*Geometry → Name interfaces...*), then give its name to the faces. *Geometry →
+Choose from FreeCAD document...* opens the dialog again, with what the model does not use yet.
+
+The form of *Geometry* then has a field for each region, boundary and interface, whose *…* menu has
+the labels of the document, and one for each **cell** with an alias that a model can set. Left empty,
+a cell keeps the value of the file, shown in grey; a parameter (`$width`) can be written too. The
+cells that cannot be set are in the *Log*, with the reason.
+
+With a value in a cell, the 3D view waits for *Update preview* (F6), because FreeCAD may have to
+recompute the part: it takes some seconds, and opens the document. Do it only with documents that
+you trust. After saving the document again in FreeCAD, F6 reads it again.
 
 ### Build the geometry from shapes
 
@@ -430,7 +456,7 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *YAML* (a table) |
 | an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
 | a transformation of a shape | a group with a box to turn it on and off |
-| names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares |
+| names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels) |
 | a choice (`options`, degree, scheme) | a list; *default (x)* leaves the key out |
 | coordinates, instants | typed with commas: `10 mm, 0 mm, $h` |
 | `type` of a condition, source or study step | changing it changes the form; keys the new type does not know go away, the others (`boundaries`) stay |
@@ -499,6 +525,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   point needs nor what else is running.
 - **Picking:** one name for several faces of a CAD or STL file needs a plane or a box that takes
   only them; otherwise each gets its own.
+- **FreeCAD documents:** a click on a face without a name proposes no selector: name it in the
+  document, or write a plane or a box in the YAML tab. A label with a comma is edited as YAML.
 - **Building from shapes:** no polygons, extrusions or
   fillets yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
   geometry before it.
@@ -602,16 +630,23 @@ problem to report.
     Open `examples/species/sorption_in_a_slab/model.yaml`, select *Output* and press Delete; then
     *Add → Output → region_integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
     and Ctrl+Z goes back one action at a time.
-17. **Colour bar:** with a result shown, make the window small and large: the title, the numbers
+17. **FreeCAD document:** *File → New*, *Geometry → Import geometry file...* and choose
+    `core/tests/data/freecad/part.FCStd` of the source: a dialog lists its solids and faces. Unmark `Pin`,
+    `Contact`, `PinBottom` and `PinTop`, and accept: the form has a field for each name, and the 3D
+    view shows a plate with a hole and a foam on it. Click the end of the plate at x = 0: it is
+    `Heated`. In the menu *…* of the region `Plate`, the other labels are there. With FreeCAD
+    installed, write 60 in the cell `width` and press F6: the part is longer after some
+    seconds. Import `broken.FCStd` of the same folder: the labels refused have the reason.
+18. **Colour bar:** with a result shown, make the window small and large: the title, the numbers
     and the geometry stay apart.
-18. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
+19. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
     sideways (say which resolution and scaling you use).
-19. **Without the mouse:** open a model and go through the window with Tab and Shift+Tab: tree,
+20. **Without the mouse:** open a model and go through the window with Tab and Shift+Tab: tree,
     settings, view, problems. The focus is always seen and leaves every table and the YAML tab. If you can,
     turn on the Windows Narrator (Ctrl+Win+Enter): it says the name of each field.
-20. **Theme and letters:** in the settings of Windows choose the dark theme, then a text size of
+21. **Theme and letters:** in the settings of Windows choose the dark theme, then a text size of
     150 %: the marks of the tree, the plots and the forms can still be read, and nothing is cut.
-21. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
+22. **Save** (Ctrl+S), close, open again: the file is as you left it, comments included.
 
 Write down for each step: works, works with a remark, or fails (with the log lines).
 

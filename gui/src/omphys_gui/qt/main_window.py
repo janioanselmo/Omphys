@@ -1546,8 +1546,20 @@ class MainWindow(QMainWindow):
             return
         self._preview_key = key
         self._preview_problems = None  # of the geometry before; the next preview tells anew
-        if self.auto_preview:
-            self._preview_timer.start()
+        if not self.auto_preview:
+            return
+        if freecad.sets_cells(self._document.value(("geometry", "source"))):
+            # FreeCAD would open the document, which runs its add-ons: only when asked (ADR 0067)
+            self._preview_timer.stop()
+            self.view.show_message(
+                self.tr(
+                    "The model sets cells of the FreeCAD document: Update preview (F6) shows it, "
+                    "with FreeCAD if a value is not that of the file. Do it only with a document "
+                    "you trust."
+                )
+            )
+            return
+        self._preview_timer.start()
 
     def _previewed(self, generation: int, outcome: PreviewOutcome) -> None:
         if generation != self._preview_generation:

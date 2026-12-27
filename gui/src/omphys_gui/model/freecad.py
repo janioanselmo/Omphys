@@ -79,6 +79,11 @@ def document_file(source: Any, base_folder: Path) -> Path | None:
     return path if path.is_absolute() else base_folder / path
 
 
+def sets_cells(source: Any) -> bool:
+    """Whether a ``geometry.source`` has values for cells, so that FreeCAD may be called."""
+    return source_kind(source) == "freecad" and bool(source.get("cells"))
+
+
 def read_report(file: Path) -> DocumentReport:
     """Read what a document offers.
 

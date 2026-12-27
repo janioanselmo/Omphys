@@ -95,11 +95,7 @@ def test_the_refused_labels_are_listed_with_the_reason(
     window.ask_from_document = lambda _solids, _faces: ([], [])  # type: ignore[method-assign]
     assert window.import_geometry(tmp_path / "broken.FCStd")
     qtbot.waitUntil(lambda: "not recomputed" in window.log.toPlainText(), timeout=60_000)
-    assert document_source(window) == {"freecad": "broken.FCStd"}  # nothing chosen
-
-
-def document_source(window: MainWindow) -> Any:
-    return window.document.value(SOURCE)
+    assert window.document.value(SOURCE) == {"freecad": "broken.FCStd"}  # nothing chosen
 
 
 def test_a_file_that_is_no_document_says_why(
@@ -142,3 +138,21 @@ def test_the_view_shows_the_document(window: MainWindow, qtbot: QtBot, tmp_path:
     )
     assert not window.name_faces([unnamed])
     assert "SubShapeBinder" in window.errors[-1]  # type: ignore[attr-defined]
+
+
+def test_freecad_is_not_called_unasked(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _imported(window, qtbot, tmp_path)
+    monkeypatch.setattr(MainWindow, "auto_preview", True)
+    asked: list[bool] = []
+    monkeypatch.setattr(window._previewer, "request", lambda *_a, **_k: asked.append(True))
+    window.document.set_value(("mesh", "max_size"), "5 mm")
+    window.refresh()
+    assert window._preview_timer.isActive()  # nothing to recompute: as any other file
+    window.document.set_value((*SOURCE, "cells"), {"width": "50 mm"})
+    window.refresh()
+    assert not window._preview_timer.isActive()
+    assert "F6" in window.view.status.text() and not asked
+    window.update_preview()
+    assert asked == [True]

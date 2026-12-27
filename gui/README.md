@@ -12,9 +12,9 @@ What it does and what it does not do yet:
 | --- | --- |
 | open and save `model.yaml`, keeping its comments and order; undo | a probe at a point typed after the run |
 | forms generated from the installed modules, with units | a signature on the Windows installer (`.exe`) |
-| live validation, problems on the tree, the form and a panel | optional keys of a co-simulation type added without YAML |
+| live validation, problems on the tree, the form and a panel | what a co-simulation reads and writes, and the details of its `exchange`, edited without YAML |
 | materials, physics, conditions, sources, studies, steps, couplings, probes, variables, events and parameters added without YAML | |
-| geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), primitives, shapes rotated, mirrored, moved, repeated and combined by union, difference and intersection, 3D view, picking by click, rectangle or name, naming faces and interfaces | |
+| geometry: CAD import (STEP, IGES, BREP, STL, `.msh`), FreeCAD documents (`.FCStd`) with their labels, named faces and Spreadsheet cells in lists, primitives, shapes rotated, mirrored, moved, repeated and combined by union, difference and intersection, 3D view, picking by click, rectangle or name, naming faces and interfaces | |
 | runs in the engine (native, WSL or Docker), progress, abort | |
 | results: fields by step or mode, clip, slice, deformed shape, arrows, colour bar with the unit | |
 | plots over a line and of the probes, tables of flows, reactions and modes, CSV export, animation of the steps and of the modes, saved as GIF, PNG pictures or MP4 (with `ffmpeg` installed apart) | |
