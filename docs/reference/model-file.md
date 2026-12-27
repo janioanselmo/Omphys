@@ -432,7 +432,8 @@ not modelled.
 - **`normal_stiffness`** (greater than 0) and **`tangential_stiffness`** (0 or more), both
   required, in N/m³ (or any unit of that dimension, such as `MPa/mm`). A layer of thickness `d`
   has about `E/d` and `G/d`. Zero tangential stiffness lets the sides slide freely; each part
-  then needs its own supports against sliding. Both may vary in space and time (`t` is the
+  then needs its own supports against sliding, or the run stops and names the part that moves
+  ([supports](../theory/solid-mechanics.md#supports-and-rigid-motions)). Both may vary in space and time (`t` is the
   time of the stationary step), not with the displacement.
 - **Rules and output.** As for `thermal_contact` above: one contact condition per interface,
   without a fixed displacement on it; one displacement per continuity group, one XDMF file per

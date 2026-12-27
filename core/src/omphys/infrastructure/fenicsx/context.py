@@ -766,6 +766,10 @@ class FenicsxFormulation(Protocol):
     ``discrete_gradient`` (see :class:`DiscreteGradient`): an energy-conserving
     form of those terms over a time step.
 
+    A formulation may also define ``rigid_motions`` (see
+    :class:`~omphys.infrastructure.fenicsx.supports.RigidMotionsOf`): the motions its
+    supports must stop, checked by the backend before a solve without inertia.
+
     A formulation may also define ``storage`` (see :class:`Storage`): a stored
     quantity that is nonlinear in the field (a heat capacity tabulated in
     temperature, ADR 0024). When it returns a form, a transient step uses it in

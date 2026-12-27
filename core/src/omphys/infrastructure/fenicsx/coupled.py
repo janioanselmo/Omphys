@@ -199,6 +199,7 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     eliminate_states,
     stand_in,
 )
+from omphys.infrastructure.fenicsx.supports import supports_of_one
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import STARTUP_STEPS, THETA
 from omphys.infrastructure.fenicsx.user_state import (
@@ -1377,6 +1378,7 @@ def solve_cluster(
     old = {m.u: m.previous for m in members.values()}
     for member in members.values():
         member.compile(old, rate, old_time, theta, _member_options(options), elimination)
+        _require_supports(member)
     if elimination is not None:
         elimination.show_stored()
     statistics = CouplingStatistics()
@@ -2373,6 +2375,32 @@ def _march_adaptive(
     finally:
         continuation(True)
     return controller.statistics
+
+
+def _require_supports(member: _Member) -> None:
+    """Raise if a rigid motion of a member solved without inertia is free (:mod:`.supports`).
+
+    What the couplings write into the member counts where it depends on the member's own
+    field; a coupling that holds it only through another field would not be seen.
+    """
+    import ufl
+
+    hook = getattr(member.formulation, "rigid_motions", None)
+    if hook is None or not member.quasi_static:
+        return
+    assert member.forms is not None
+    terms = [
+        ufl.derivative(term, member.u)
+        for term in member.couplings
+        if member.terms is None and member.u in term.coefficients()
+    ]
+    try:
+        motions = hook(member.context, member.setup)
+        warning = supports_of_one(member.context, motions, member.forms, member.periodic, terms)
+    except SimulationError as error:
+        raise SimulationError(f"physics {member.label}: {error}") from error
+    if warning is not None:
+        member.context.notes.append(f"physics {member.label}: {warning}")
 
 
 def _check_broken(

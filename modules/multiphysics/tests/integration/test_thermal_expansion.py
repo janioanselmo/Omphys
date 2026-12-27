@@ -194,6 +194,20 @@ def test_free_expansion(
 
 
 @pytest.mark.parametrize("strategy", STRATEGIES)
+def test_a_free_translation_is_an_error(
+    strategy: str, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The coupled solid needs its supports too: without them the matrix is singular."""
+    name = f"unsupported_{strategy}"
+    lines = _block(name, "plane_strain", strategy).splitlines()
+    text = "\n".join(line for line in lines if "displacement_y" not in line)
+    report = run(write_model(name, text), shared_dir / name)
+    assert not report.ok
+    [problem] = [str(p) for p in report.problems]
+    assert "physics solid: region body can move without deforming (translation along y)" in problem
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
 def test_clamped_bar(
     strategy: str,
     write_model: Callable[[str, str], Path],

@@ -258,6 +258,10 @@ class PhysicsInterface:
     step_rules : tuple of StepRule, optional
         Rules that look at each study step solving the physics (e.g. a term
         that transient steps cannot integrate yet); checked by the model.
+    static_rules : tuple of SetupRule, optional
+        Rules of a physics that some step solves without its inertia or storage, where
+        nothing but its own conditions holds the field: no periodic constraint on it and
+        no coupling that writes into it (e.g. a solid that no condition supports).
     parameters : tuple of ParameterSpec, optional
         Parameters of the physics as a whole (ADR 0027 section 2), given once
         under the physics' ``parameters`` block of the model file (e.g. the
@@ -312,6 +316,7 @@ class PhysicsInterface:
     rules: tuple[SetupRule, ...] = ()
     options: tuple[PhysicsOption, ...] = ()
     step_rules: tuple[StepRule, ...] = ()
+    static_rules: tuple[SetupRule, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
     adaptive_mesh: bool = False
@@ -329,6 +334,7 @@ class PhysicsInterface:
         object.__setattr__(self, "discretization_sections", tuple(self.discretization_sections))
         object.__setattr__(self, "rules", tuple(self.rules))
         object.__setattr__(self, "step_rules", tuple(self.step_rules))
+        object.__setattr__(self, "static_rules", tuple(self.static_rules))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"
             raise InvariantViolationError(msg)

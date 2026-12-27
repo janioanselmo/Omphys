@@ -126,6 +126,12 @@ from omphys.infrastructure.fenicsx.submesh import (
     SubMeshView,
     check_condition_boundaries,
 )
+from omphys.infrastructure.fenicsx.supports import (
+    Piece,
+    RigidMotions,
+    require_supports,
+    supports_of_one,
+)
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import (
     NewtonAlphaStepper,
@@ -1094,6 +1100,14 @@ class FenicsxSolverBackend:
                 "(ADR 0037); use a quasi-static transient step"
             )
             raise SimulationError(msg)
+        if not (isinstance(step, Transient) and _dynamic(setup)):  # inertia holds any motion
+            motions = _rigid_motions(formulation, context, setup)
+            try:
+                warning = supports_of_one(context, motions, forms, periodic)
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+            if warning is not None and notes is not None and warning not in "".join(notes):
+                notes.append(f"physics {label}: {warning}")
         sampler = (
             None
             if points is None
@@ -1677,6 +1691,25 @@ class FenicsxSolverBackend:
             context.mesh,
             [group.dx() for group in groups],
         )
+        motions = _rigid_motions(formulation, context, setup)
+        if motions is not None and not (transient and _dynamic(setup)):
+            pieces = [
+                Piece(part.space, part.bcs, part.primary, cells=parents)
+                for part, parents in zip(forms, broken.parent_cells, strict=True)
+            ]
+            try:
+                warning = require_supports(
+                    context,
+                    motions,
+                    pieces,
+                    lambda u, v: add_forms(
+                        *(ufl.action(r, w) for r, w in zip(block_action(a, u), v, strict=True))
+                    ),
+                )
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+            if warning is not None and accumulated is not None:
+                accumulated.notes.append(f"physics {label}: {warning}")
         guesses = [t.guess for t in terms if t is not None]
         nonlinear = (
             None
@@ -2439,6 +2472,12 @@ def _refuse_time_in_bilinear_form(context: FenicsxContext, forms: LinearForms) -
             "terms"
         )
         raise SimulationError(msg)
+
+
+def _rigid_motions(formulation: Any, context: Any, setup: PhysicsSetup) -> RigidMotions | None:
+    """Return the motions the formulation's supports must stop, if it says any."""
+    hook = getattr(formulation, "rigid_motions", None)
+    return None if hook is None else hook(context, setup)
 
 
 def _solve_linear(
