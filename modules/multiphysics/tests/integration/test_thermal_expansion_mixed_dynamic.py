@@ -187,7 +187,8 @@ def test_order_in_time(
 
     monkeypatch.setattr(coupled._Inertia, "finish", watched)
     found = []
-    for count in (40, 80):
+    counts = (80, 160) if model is _rubber else (40, 80)  # 1.72, then 2.07 of the rubber
+    for count in counts:
         errors.clear()
         step[0] = 0.0
         name = f"swells_{nu}_{radius}_{model.__name__}_{count}"
