@@ -617,7 +617,7 @@ def _run_model(
         files.append(str(table))
     manifest: dict[str, Any] = {
         "omphys_version": core_version,
-        **({"provenance": _provenance_entry(provenance, model)} if provenance else {}),
+        **({"provenance": provenance_entry(provenance, model)} if provenance else {}),
         "model": {
             "name": str(model.name),
             "file": str(path),
@@ -685,7 +685,7 @@ def _schema_versions(validation: ValidationReport) -> dict[str, Any]:
     return {"schema_version": core, **({"schemas": versions} if versions else {})}
 
 
-def _provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[str, Any]:
+def provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[str, Any]:
     """Manifest entry ``provenance`` (RNF-02), for the physics and couplings the model uses."""
     physics = sorted({str(setup.interface.name) for setup in model.physics})
     couplings = sorted({str(coupling.interface.name) for coupling in model.couplings})

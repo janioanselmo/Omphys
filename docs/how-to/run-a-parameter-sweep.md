@@ -177,6 +177,14 @@ note: point(s) 0, 1, 2 solved again: the geometry file part.step has changed
 - Points solved by an earlier version, which did not record the hash of the material files,
   are solved again once if the model uses a library material.
 
+After an update of Omphys, or of a module that the model uses, the finished points are kept,
+and the command says which came from another version (or from another commit, when installed
+from a checkout):
+
+```text
+note: point(s) 0, 1 kept from omphys 1.1.0; this is omphys 1.2.0 (--restart solves them again)
+```
+
 ## Run several points at once
 
 ```bash

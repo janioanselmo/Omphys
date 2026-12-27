@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -111,8 +111,29 @@ class Recorder:
         EVENTS.append((event, data))
 
 
+class Packages:
+    """The packages installed: versions and, from a checkout, the commit."""
+
+    def __init__(self, heat: str = "1.0.0", **commit: Any) -> None:
+        self.heat = heat
+        self.commit = commit
+
+    def describe(
+        self, physics: Sequence[str], couplings: Sequence[str], cosimulation: Sequence[str] = ()
+    ) -> Mapping[str, Any]:
+        assert list(physics) == ["heat_transfer"]
+        heat = {"distribution": "omphys-heat", "version": self.heat, **self.commit}
+        return {"core": {"distribution": "omphys", "version": "?"}, "modules": [heat]}
+
+
 def _sweep(
-    path: Path, out: Path, engine: LengthSolver, *, restart: bool = False
+    path: Path,
+    out: Path,
+    engine: LengthSolver,
+    *,
+    restart: bool = False,
+    version: str = "0.0.0",
+    packages: Packages | None = None,
 ) -> tuple[SweepReport, list[PointOutcome]]:
     reader = YamlDocumentReader()
     catalog = EntryPointPhysicsCatalog()
@@ -130,8 +151,9 @@ def _sweep(
             mesher=engine,
             solver=engine,
             manifest_writer=JsonManifestWriter(),
-            core_version="0.0.0",
+            core_version=version,
             overrides=task.point.overrides,
+            provenance=packages,
         )
         if report.ok:
             return PointOutcome(task, report.manifest)
@@ -148,8 +170,9 @@ def _sweep(
         geometry_files=HashedGeometryFiles(),
         manifest_writer=JsonManifestWriter(),
         table_writer=CsvTableWriter(),
-        core_version="0.0.0",
+        core_version=version,
         restart=restart,
+        provenance=packages,
         on_point=seen.append,
         progress=Recorder(),
     )
@@ -288,10 +311,10 @@ def _with_source(model: Path, source: str) -> Path:
     return model
 
 
-def _swept(model: Path, out: Path) -> tuple[int, list[str]]:
+def _swept(model: Path, out: Path, **installed: Any) -> tuple[int, list[str]]:
     """Sweep once more; return how many points were solved and the notes."""
     engine = FileSolver()
-    report, _ = _sweep(model, out, engine)
+    report, _ = _sweep(model, out, engine, **installed)
     assert report.ok, report.problems
     warned = [str(d["message"]) for e, d in EVENTS if e == "warning"]
     notes = list(report.summary.get("notes", ()))
@@ -444,6 +467,84 @@ def test_a_changed_library_material_solves_the_points_again(model: Path, tmp_pat
     solved, [note] = _swept(model, out)
     assert solved == 1
     assert note.endswith("did not record the content of the library material metals/steel")
+
+
+RESTART = " (--restart solves them again)"
+
+
+def _part(model: Path, tmp_path: Path) -> Path:
+    (tmp_path / "part.step").write_bytes(b"part")
+    _with_source(model, "{cad: part.step}")
+    return tmp_path / "out"
+
+
+def test_points_kept_from_another_version_are_said(model: Path, tmp_path: Path) -> None:
+    out = _part(model, tmp_path)
+    old, new = Packages("1.1.0"), Packages("1.2.0")
+    assert _swept(model, out, version="1.1.0", packages=old) == (4, [])
+    assert _swept(model, out, version="1.1.0", packages=old) == (0, [])
+    where = "point(s) 0, 1, 2, 3 kept from "
+    assert _swept(model, out, version="1.2.0", packages=old) == (
+        0,
+        [f"{where}omphys 1.1.0; this is omphys 1.2.0{RESTART}"],
+    )
+    assert _swept(model, out, version="1.1.0", packages=new) == (
+        0,
+        [f"{where}omphys-heat 1.1.0; this is omphys-heat 1.2.0{RESTART}"],
+    )
+    assert _swept(model, out, version="1.2.0", packages=new) == (
+        0,
+        [
+            f"{where}omphys 1.1.0, omphys-heat 1.1.0; "
+            f"this is omphys 1.2.0, omphys-heat 1.2.0{RESTART}"
+        ],
+    )
+    # only the points still of the other version
+    (out / "point_002" / "manifest.json").unlink()
+    assert _swept(model, out, version="1.2.0", packages=old)[0] == 1
+    assert _swept(model, out, version="1.2.0", packages=old) == (
+        0,
+        [f"point(s) 0, 1, 3 kept from omphys 1.1.0; this is omphys 1.2.0{RESTART}"],
+    )
+    _sweep(model, out, FileSolver(), restart=True, version="1.2.0", packages=new)
+    assert not [e for e, _ in EVENTS if e == "warning"]
+    assert _swept(model, out, version="1.2.0", packages=new) == (0, [])
+
+
+def test_points_kept_from_another_commit_are_said(model: Path, tmp_path: Path) -> None:
+    out = _part(model, tmp_path)
+    first = Packages(commit="a" * 40, dirty=False)
+    assert _swept(model, out, packages=first) == (4, [])
+    assert _swept(model, out, packages=first) == (0, [])
+    _, [note] = _swept(model, out, packages=Packages(commit="b" * 40, dirty=True))
+    assert note == (
+        "point(s) 0, 1, 2, 3 kept from omphys-heat 1.0.0 (commit aaaaaaaaaaaa); "
+        f"this is omphys-heat 1.0.0 (commit bbbbbbbbbbbb, dirty){RESTART}"
+    )
+
+
+def test_a_manifest_that_does_not_tell_the_versions(model: Path, tmp_path: Path) -> None:
+    out = _part(model, tmp_path)
+    now = Packages()
+    assert _swept(model, out) == (4, [])  # no provenance: the core's version is compared
+    assert _swept(model, out, packages=now) == (0, [])
+    path = out / "point_001" / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["provenance"] = {"modules": []}
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert _swept(model, out, packages=now) == (
+        0,
+        [
+            "point(s) 1 kept from omphys-heat (version not recorded); "
+            f"this is omphys-heat 1.0.0{RESTART}"
+        ],
+    )
+    del manifest["omphys_version"], manifest["provenance"]
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert _swept(model, out, packages=now) == (
+        0,
+        [f"point(s) 1 kept from omphys (version not recorded); this is omphys 0.0.0{RESTART}"],
+    )
 
 
 def test_failed_points_are_listed(model: Path, tmp_path: Path) -> None:
