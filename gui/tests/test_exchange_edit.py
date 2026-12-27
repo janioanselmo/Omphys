@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,15 @@ from typing import Any
 import pytest
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
-from omphys_gui.model.exchange_edit import DATA, GIVEN, SENDS, TYPES, located
+from omphys_gui.model.exchange_edit import (
+    BOUNDARY_FLOWS,
+    DATA,
+    FLUX_FORMS,
+    GIVEN,
+    READ_FLAGS,
+    SENDS,
+    located,
+)
 from omphys_gui.model.forms import REMOVE, FieldKind, FieldSpec, apply_edit, form_at
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.validation import Finding, validate
@@ -57,11 +66,17 @@ def _changed(before: str, after: str) -> list[tuple[str, str]]:
     ]
 
 
-def test_the_keys_known_here_are_those_of_the_module(tank: ModelDocument) -> None:
-    """The schema does not declare them: a key the module gains or loses fails here."""
+def test_the_keys_declared_are_those_the_module_takes(
+    index: SchemaIndex, tank: ModelDocument
+) -> None:
+    """The reader lists its keys when it refuses one: the schema must have them all."""
+
+    def told(block: str, keyword: str) -> list[str]:
+        return list(index.raw_at(tank.data, (*WET, block))[0][keyword])
+
     for block, name, known in (
-        ("read", "Water-Temperature", {"name", "unit", "vector", *TYPES["precice"].read}),
-        ("write", "Heat-Flow", {"field", "flux", *TYPES["precice"].forms}),
+        ("read", "Water-Temperature", {"name", "unit", "vector", *told("read", READ_FLAGS)}),
+        ("write", "Heat-Flow", {"field", "flux", *told("write", FLUX_FORMS)}),
     ):
         path = (*WET, block, name, "other")
         changed = ModelDocument(tank.text)
@@ -157,6 +172,26 @@ def test_an_interface_of_regions_has_the_short_form(
     apply_edit(battery, index, (*CELL, "read", "q_cell"), "W/m^3")
     assert "      read: {q_cell: W/m^3}\n" in battery.text
     assert battery.data == ModelDocument(before).data
+
+
+def test_the_flows_that_the_physics_declares_are_offered(
+    index: SchemaIndex, complete_schema: dict[str, Any], tank: ModelDocument
+) -> None:
+    flux = (*WET, "write", "Heat-Flow", "flux")
+    spec = _spec(index, tank, flux)
+    assert (spec.kind, spec.choices) == (FieldKind.SUGGESTION, ("heat_flow",))
+    apply_edit(tank, index, flux, "another_flow")  # the physics may report more
+    assert "{flux: another_flow, nodal: true}" in tank.text
+    silent = copy.deepcopy(complete_schema)
+    for rule in silent["$defs"]["PhysicsDoc"]["allOf"]:
+        rule["then"].pop(BOUNDARY_FLOWS, None)
+    assert _spec(SchemaIndex(silent), tank, flux).kind is FieldKind.TEXT
+
+
+def test_the_field_shown_says_what_each_form_is(index: SchemaIndex, tank: ModelDocument) -> None:
+    given = _spec(index, tank, (*WET, "write", GIVEN, 0))
+    assert given.choices == ("density", "nodal")
+    assert "density: per unit of area" in given.description
 
 
 def test_what_no_field_can_hold_stays_yaml(index: SchemaIndex, tank: ModelDocument) -> None:
