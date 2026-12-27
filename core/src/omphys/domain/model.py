@@ -9,12 +9,17 @@ fit together and reports every problem at once (RNF-11).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from omphys.domain.cosimulation import CoSimulation, co_simulation_problems
-from omphys.domain.coupling import CouplingRole, CouplingSetup, coupled_groups
+from omphys.domain.coupling import (
+    CouplingInterface,
+    CouplingRole,
+    CouplingSetup,
+    coupled_groups,
+)
 from omphys.domain.expressions import (
     CONSTANTS,
     COORDINATES,
@@ -460,10 +465,19 @@ class SimulationModel:
             ),
             *(
                 (finding.message, finding.path)
-                for finding in self.findings()
+                for finding in self._setup_findings()
                 if finding.severity is Severity.ERROR
             ),
         ]
+        if not problems:  # these follow the references of the model, now known to be right
+            problems = [
+                *self._check_broken_states(),
+                *(
+                    (finding.message, finding.path)
+                    for finding in self._model_findings()
+                    if finding.severity is Severity.ERROR
+                ),
+            ]
         if problems:
             raise ModelValidationError(problems)
 
@@ -520,10 +534,31 @@ class SimulationModel:
         message), and a warning for each field of too high a degree for the velocity
         that carries it (:meth:`_carried_degrees`), gets the physics label in front
         of its message and ``("physics", <label>)`` in front of its path; those of the
-        couplings' rules (:attr:`CouplingInterface.rules`) get the coupling's. Errors make
-        the model invalid (they are raised on construction); warnings and notes are for
-        the validation report.
+        couplings' rules (:attr:`CouplingInterface.rules`) get the coupling's. Last come
+        those of the rules that look at the whole model
+        (:attr:`PhysicsInterface.model_rules`), whose paths start at the root of the file.
+        Errors make the model invalid (they are raised on construction); warnings and notes
+        are for the validation report.
         """
+        return self._setup_findings() + self._model_findings()
+
+    def _model_findings(self) -> tuple[Finding, ...]:
+        """Return what the rules that look at the whole model find, each finding once."""
+        found: dict[tuple[Identifier, Finding], Finding] = {}
+        for study in self.studies:
+            for number, step in enumerate(study.steps, start=1):
+                for setup in self.physics:
+                    if step.physics and setup.label not in step.physics:
+                        continue
+                    where = f"physics {setup.label}: study {study.name}, step {number}"
+                    for rule in setup.interface.model_rules:
+                        for finding in rule(self, setup, step):
+                            located = replace(finding, message=f"{where}: {finding.message}")
+                            found.setdefault((setup.label, finding), located)
+        return tuple(found.values())
+
+    def _setup_findings(self) -> tuple[Finding, ...]:
+        """Return what the rules of each setup, of its steps and of each coupling find."""
         found = [
             (setup, finding)
             for setup in self.physics
@@ -1078,6 +1113,59 @@ class SimulationModel:
             "in a monolithic group", "use coupling_strategy: segregated (ADR 0018, ADR 0020)"
         )
 
+    def broken_coupling_refusals(
+        self,
+        label: Identifier | str,
+        takes: Callable[[CouplingInterface], bool] = lambda _: True,
+    ) -> tuple[str, ...]:
+        """Say which couplings do not take a physics whose field jumps (ADR 0018, ADR 0020).
+
+        Empty for a physics without a condition that breaks its field. Only for one solved on
+        the coupled path (:meth:`solved_coupled`). The validation and the solver both use it.
+
+        Parameters
+        ----------
+        label : Identifier or str
+            The physics.
+        takes : callable, optional
+            Whether the solver's terms of a coupling take such a field, which only the solver
+            knows. Without it, only a coupling that declares it does not
+            (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`) is refused.
+        """
+        if not self.physics_setup(label).breaking_conditions:
+            return ()
+        return tuple(
+            f"physics {label}: a physics with a condition that breaks its field on an interface "
+            f"cannot be bound to a {coupling.interface.name} coupling ({coupling.label}) yet "
+            "(ADR 0018, ADR 0020)"
+            for coupling in self.couplings
+            if str(label) in map(str, coupling.physics)
+            and (coupling.interface.supports_contact is False or not takes(coupling.interface))
+        )
+
+    def broken_states_refusal(self, label: Identifier | str) -> str | None:
+        """Say why a physics whose field jumps carries no state variable (ADR 0042, ADR 0020).
+
+        ``None`` if it carries none, or has no condition that breaks its field. The validation
+        and the solver both use it.
+        """
+        names = _listing(spec.name for spec in self.state_variables_of(label))
+        if not self.state_variables_of(label):
+            return None
+        return self.physics_setup(label).broken_refusal(f"with state variables ({names})")
+
+    def _check_broken_states(self) -> list[Located]:
+        """Refuse the state variables of a physics whose field jumps, if a step solves it."""
+        problems: list[Located] = []
+        steps = [step for study in self.studies for step in study.steps]
+        for setup in self.physics:
+            if not any(not step.physics or setup.label in step.physics for step in steps):
+                continue
+            if refusal := self.broken_states_refusal(setup.label):
+                first = self.state_variables_of(setup.label)[0]
+                problems.append((refusal, first.origin or ("state_variables", str(first.name))))
+        return problems
+
     def several_fields_refusals(self, setup: PhysicsSetup, step: Step) -> tuple[str, ...]:
         """Say why the solver does not take a physics with several fields in a step (ADR 0033).
 
@@ -1142,8 +1230,8 @@ class SimulationModel:
 
         Empty for a scalar field, or one without a contact condition. The solver takes such a
         field in a stationary step, with the direct solver. It may read other physics, solved
-        before it in the step or in an earlier one, through a coupling whose role says it takes
-        such a field (:attr:`~omphys.domain.coupling.CouplingRole.takes_broken_vector`); no
+        before it in the step or in an earlier one, through a coupling that declares that it takes
+        such a field (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`); no
         other physics reads it yet. The validation and the solver both use it.
         """
         if not setup.solves_vector or not setup.breaking_conditions:
@@ -1153,7 +1241,7 @@ class SimulationModel:
         refusing = [
             str(c.label)
             for c in self.couplings
-            if any(s.physics == label and not s.role.takes_broken_vector for s in c.slots)
+            if label in c.physics and not c.interface.supports_contact
         ]
         reads = [
             f"{need.field} through {need.via}"
@@ -1244,6 +1332,7 @@ class SimulationModel:
                     refusals.append(self.broken_reads_refusal(label))
                 else:
                     refusals.append(self.broken_group_refusal(label, cluster, plan.strategy))
+                    refusals.extend(self.broken_coupling_refusals(label))
         return [refusal for refusal in refusals if refusal]
 
     def _coupled_refusals(self, step: Step, plan: SolvePlan) -> list[str]:

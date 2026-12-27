@@ -70,9 +70,6 @@ class CouplingRole:
         physics of one model name their fields differently (ADR 0035).
     optional : bool, optional
         Whether a model may leave the role out.
-    takes_broken_vector : bool, optional
-        Whether the terms take a physics of this role whose vector field jumps on an
-        interface (a displacement across an elastic interface, ADR 0020).
 
     Raises
     ------
@@ -90,7 +87,6 @@ class CouplingRole:
     physics_types: tuple[Identifier, ...] = ()
     several: bool = False
     optional: bool = False
-    takes_broken_vector: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -272,6 +268,12 @@ class CouplingInterface:
         The file of data the coupling needs, if any.
     rules : tuple of CouplingRule, optional
         Checks of a whole setup.
+    supports_contact : bool or None, optional
+        Whether the terms take a bound physics whose field jumps on an interface (a
+        contact, ADR 0020), as the attribute of the same name of the coupling's FEniCSx terms
+        says. ``False``: the validation refuses such a physics solved in a coupled group.
+        ``None`` (the default), not declared: only the run refuses it, if the terms do not
+        take it. A vector field that jumps is refused unless ``True``.
 
     Raises
     ------
@@ -288,6 +290,7 @@ class CouplingInterface:
     description: str = ""
     data_file: CouplingDataFile | None = None
     rules: tuple[CouplingRule, ...] = ()
+    supports_contact: bool | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

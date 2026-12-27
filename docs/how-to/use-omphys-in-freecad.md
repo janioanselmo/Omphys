@@ -162,6 +162,15 @@ version than the engine reports.
   pressure (positive **pushes** on the face; *Reversed* pulls), self weight.
   Forces on edges or vertices, contact, springs, ties and plane rotations are
   not supported (Check reports them).
+- Large deformations: the solver's `MaterialModel` picks `saint_venant_kirchhoff` or
+  `neo_hookean` instead of `linear_elastic`, with the same Young's modulus and
+  Poisson's ratio. `incompressible_neo_hookean` (rubber) also needs the mixed
+  formulation, which has no property yet: set `ElementDegree` to 2 and add
+  `physics: {solid: {options: {formulation: mixed}}}` to `ExtraYaml`.
+- `StressField` `discontinuous` writes the stresses cell by cell, which keeps the
+  jump between two materials; `continuous` (the default) smooths it.
+- Both are written to `model.yaml` only when they are not the default, so older
+  documents give the same model.
 - Use `ElementDegree` 2 for bending: linear elements lock in shear.
 - Results: the displacement (`SolverOmphys_main_solid`, a vector in m: add a
   *Warp by vector* filter for the deformed shape) and the von Mises stress

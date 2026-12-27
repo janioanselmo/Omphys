@@ -364,7 +364,8 @@ def manifest_summary(manifest: Mapping[str, Any], extra: Sequence[str] = ()) -> 
     lines += _lines(
         "Warnings:",
         (
-            f"{item.get('material')}.{item.get('property')}: {item.get('kind')} "
+            f"{item.get('material', item.get('coupling'))}.{item.get('property')}: "
+            f"{item.get('kind')} "
             f"(field {_number(item.get('range_of_field', ['?'])[0])} to "
             f"{_number(item.get('range_of_field', ['?', '?'])[-1])} {item.get('unit', '')})"
             f"{_where(item)}"

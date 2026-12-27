@@ -669,16 +669,24 @@ physics:
   field that jumps is now a member of the coupled path too (`BrokenMember`), in stationary
   steps: one block per group, the coupling asked once per group for its terms and once for the
   whole field, whose eigenstrain the stresses subtract. It reads other physics, solved in the
-  same step or before, through a coupling whose role declares
-  `CouplingRole.takes_broken_vector` (false by default, so a coupling that says nothing is
-  refused as before); no physics reads it yet. `thermal_expansion` declares it and
-  `supports_contact`, so it also takes a temperature broken by `thermal_contact`, alone or on the
+  same step or before, through a coupling that declares
+  `supports_contact` (next note; one that says nothing is refused, as before); no physics reads
+  it yet. `thermal_expansion` declares it, so it also takes a temperature broken by `thermal_contact`, alone or on the
   same interface, each side with its own value. The check of the supports counts the springs, as
   for the solid alone. **Measured** (`test_thermal_expansion_joint.py`, serial and
   `mpirun -n 2`): two bars between fixed supports, force, jump and
   stresses exact, also with a temperature that jumps by 13 K at the joint, in one step or two;
   MMS with both jumps, L2 rates 2.03 (P1) and 3.06 (P2). **Left:** transient steps, the iterative solver, a physics that
   reads the displacement.
+
+- **PR 8, the refusals in the validation (2026-12-27).** `omphys validate` now says what only the
+  run refused of a field that jumps, with the rule the solver asks. A coupling declares in its
+  interface what its terms declare (`CouplingInterface.supports_contact`, a test compares the two):
+  `False` is refused by the validation, and `None`, the default, is left to the run, so that a
+  coupling of another package keeps working. State variables of the physics
+  (`SimulationModel.broken_states_refusal`), `surface_to_surface` radiation (ADR 0022) and the
+  thermal damage of `bioheat` in a transient step (ADR 0038) are refused too. Only where a step
+  solves the physics: one that no step solves stays valid.
 
 ## Verification plan
 

@@ -85,9 +85,11 @@ INTERACTIVE = (
 
 MODELS = (
     "bio/electroporation_needles",
+    "cosim/two_slabs/steel",
     "electric/busbar_joint",
     "multiphysics/thermal_stress_bar",
     "pde/boundary_layer",
+    "pde/manufactured",
     "species/sorption_in_a_slab",
     "thermal/radiant_oven",
     "thermal/wall_sweep",

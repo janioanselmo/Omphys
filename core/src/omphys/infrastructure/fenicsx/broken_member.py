@@ -75,12 +75,6 @@ class BrokenMember(_Member):
                 "on an interface"
             )
             raise SimulationError(msg)
-        if self.context.model.state_variables_of(self.label):
-            msg = (
-                "state variables (ADR 0042) are not available on a field broken on contact "
-                "interfaces yet"
-            )
-            raise SimulationError(msg)
         context = self.context
         self.broken = BrokenField(context, contact_interfaces(self.setup))
         groups = self.broken.contexts

@@ -55,10 +55,10 @@ THERMAL_EXPANSION = CouplingInterface(
                 ),
             ),
             residual_unit="N/m^3",
-            takes_broken_vector=True,
         ),
     ),
     writes=(SOLID,),
+    supports_contact=True,
     reads=(RoleField(HEAT, TEMPERATURE),),
     parameters=(
         ParameterSpec(

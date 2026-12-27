@@ -15,7 +15,8 @@ What it does now:
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
   study and probe, each boundary condition, source and study step;
 - **adds, renames, moves and removes** materials, physics, boundary conditions, sources, studies,
-  steps, couplings, constraints, probes, variables, events and parameters, without writing YAML
+  steps, couplings, constraints, probes, variables, events, parameters, and the output,
+  verification and co-simulation blocks, without writing YAML
   (see [Build the model](#build-the-model));
 - shows the selected node's **form**, generated from the schema of the installed modules
   (no form is written per physics): every physics, boundary condition, source, material,
@@ -78,6 +79,18 @@ free name, its form opens, and the first field that must be filled in has the ke
   rate, or a maximum over time), **Global variable** and **Event:** what each one is, is in the
   [model file](../reference/model-file.md). Coordinates are typed with commas:
   `10 mm, 10 mm, 0 mm`.
+- **Output (results to write):** each key that the model does not have yet. *boundary_series* and
+  *acceleration* are turned on; *formats* and *region_aggregates* start empty, to be filled in;
+  *region_integrals* adds one named expression, as many times as you need. With several physics,
+  an integral names the selected one.
+- **Verification** starts the block that `omphys verify` reads, with the manufactured solution to
+  write. With several physics it names the selected one, or leaves it to choose. A model has one.
+- **Co-simulation** offers the types of the installed modules when a transient step solves a physics
+  that the type can take, and the model has no sweep. It names the study and the step when there
+  is only one possible, and starts with an interface and the keys the type needs, empty (preCICE:
+  `participant`, `configuration` and the `mesh` of the interface). After that, the menu adds another
+  *interface*, and any key that *Problems* says is missing (a battery cell asks for its `model`,
+  `parameters` and `current` one after the other, once its regions and `read` are written).
 - **Parameter...** asks for a name and a value, `k = 14.9 W/(m*K)`, to be used in the model as `$k`.
 
 Values that the modules give a default for come filled in, with their unit. The others are left
@@ -86,8 +99,9 @@ empty and listed in *Problems*: the interface does not make up a physical value.
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows beside *Add*) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
-- **Rename...** (F2) renames a material, a physics, a study, a coupling, a constraint or an event,
-  and the steps, couplings, events and other places that name it, but not the patterns in
+- **Rename...** (F2) renames a material, a physics, a study, a coupling, a constraint, an event, a
+  region integral or an interface of a co-simulation, and the steps, couplings, events and
+  other places that name it, but not the patterns in
   `sweep.results`. It also renames a **parameter**, a **state** or **global variable** and a
   **probe**, wherever the model reads them: `$k` and `$(k*L)`, expressions, tables, the sweep,
   events, `region_aggregates` and results asked for by name (`probe.tip.*`). In an expression only
@@ -471,9 +485,11 @@ From the repository, with the development environment: `uv sync`, then
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
-- **Building the model:** the co-simulation, output and verification blocks are added in the YAML
-  tab, then edited in their forms. A role of a coupling that takes several physics is edited as
-  a small YAML block in its form.
+- **Building the model:** the keys that only a type of co-simulation knows (`participant`, `mesh`,
+  `model`...), what an interface reads and writes, and a role of a coupling that takes several
+  physics are edited as small YAML blocks in their forms. The optional keys of a type of
+  co-simulation (`exchange`, `at_limit` and `initial_soc` of a battery cell) are added in the YAML
+  tab.
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
@@ -583,6 +599,9 @@ problem to report.
     physics come filled in. Select a boundary condition and press Alt+Down: it changes place, with its
     comments. Open `examples/thermal/fin_sweep/model.yaml`, select the parameter `h` and press F2: the
     sweep and the convection have the new name, and one Ctrl+Z brings the old one back everywhere.
+    Open `examples/species/sorption_in_a_slab/model.yaml`, select *Output* and press Delete; then
+    *Add → Output → region_integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
+    and Ctrl+Z goes back one action at a time.
 17. **Colour bar:** with a result shown, make the window small and large: the title, the numbers
     and the geometry stay apart.
 18. **Screen:** nothing of the window is outside the screen, and the forms do not scroll

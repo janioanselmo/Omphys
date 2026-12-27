@@ -392,7 +392,7 @@ def _cell(value: Any) -> Any:
 
 
 def range_warning_text(warning: RangeWarning) -> str:
-    """One line for a material table or validity range left by a field (progress events)."""
+    """One line for a table or validity range left by a field (progress events)."""
     low, high = warning.limits
     regions = ", ".join(warning.regions)
     left = (
@@ -402,7 +402,7 @@ def range_warning_text(warning: RangeWarning) -> str:
     )
     return (
         f"{warning.physics}.{warning.field} {warning.minimum:.6g} to {warning.maximum:.6g} "
-        f"{warning.unit} in material {warning.material} (regions {regions}) left {left} "
+        f"{warning.unit} in {warning.owner()} (regions {regions}) left {left} "
         f"({warning.study}, step {warning.step})"
     )
 
@@ -412,7 +412,9 @@ RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"
 
 
 def _warning_entry(warning: RangeWarning) -> dict[str, Any]:
-    """Manifest entry of a material table or validity range left by a solved field.
+    """Manifest entry of a table or validity range left by a solved field.
+
+    A table of a coupling has ``coupling``, its label, in place of ``material``.
 
     The property's range is ``range_of_table`` (first and last points) or
     ``valid_for``, after ``kind``; ``range_of_field`` is the field's range over
@@ -422,7 +424,7 @@ def _warning_entry(warning: RangeWarning) -> dict[str, Any]:
         "study": warning.study,
         "step": warning.step,
         "physics": warning.physics,
-        "material": warning.material,
+        **({"coupling": warning.coupling} if warning.coupling else {"material": warning.material}),
         "property": warning.property,
         "regions": list(warning.regions),
         "field": warning.field,

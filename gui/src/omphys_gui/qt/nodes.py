@@ -28,12 +28,15 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.nodes import (
+    CO_SIMULATION,
     CONDITIONS,
+    OUTPUT,
     PARAMETERS,
     PHYSICS,
     SOURCES,
     STEPS,
     STUDIES,
+    VERIFICATION,
     Catalog,
     Offer,
     owner,
@@ -60,7 +63,8 @@ class AddMenus(QObject):
     add_requested(str, object)
         Add a node: ``library``, ``materials``, ``physics``, ``boundary_conditions``,
         ``sources``, ``studies``, ``steps``, a section of
-        :data:`~omphys_gui.model.nodes.ENTRIES` or ``parameters``, and the
+        :data:`~omphys_gui.model.nodes.ENTRIES` or
+        :data:`~omphys_gui.model.nodes.BLOCKS` or ``parameters``, and the
         :class:`~omphys_gui.model.nodes.Offer` chosen (``None`` for a material or a parameter).
     """
 
@@ -127,6 +131,12 @@ class AddMenus(QObject):
             ("events", self.tr("Even&t of the run")),
         ):
             self._offers(menu, text, section, partial(catalog.entries, data, section))
+        for block, text in (
+            (OUTPUT, self.tr("Output (&results to write)")),
+            (VERIFICATION, self.tr("Veri&fication")),
+            (CO_SIMULATION, self.tr("Co-simu&lation")),
+        ):
+            self._offers(menu, text, block, partial(catalog.parts, data, block))
         parameter = QAction(self.tr("P&arameter..."), menu)
         parameter.triggered.connect(partial(self._chosen, PARAMETERS, None))
         menu.addAction(parameter)
@@ -207,7 +217,8 @@ class ModelPanel(QWidget):
         self.add_button.setToolTip(
             self.tr(
                 "Add a material, a physics, a boundary condition, a source, a study, a step, "
-                "a coupling, a constraint, a probe, a variable, an event or a parameter"
+                "a coupling, a constraint, a probe, a variable, an event, what to write, a "
+                "verification, a co-simulation or a parameter"
             )
         )
         self.add_button.setAccessibleName(self.tr("Add to the model"))

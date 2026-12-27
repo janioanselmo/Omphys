@@ -326,9 +326,10 @@ physics:
   eigenvalue step, the co-simulated step, a `monolithic` group (use `segregated`), and
   reading the field of a physics solved before: in an earlier step, or a flow solved first in
   the same stationary step. Solved in the same step, segregated, the physics reads the others
-  and they read it; a later step may read its field too. `events` are refused too. Only the
-  run refuses state variables of the physics, and a coupling other than `joule_heating`,
-  `thermal_expansion` and the `reactions` of a chemistry file.
+  and they read it; a later step may read its field too. `events` are refused too, and so are
+  state variables of the physics, `surface_to_surface` radiation of a temperature that jumps
+  and the `thermal_damage` of `bioheat` in a transient step. A coupling of another package
+  that does not declare whether it takes such a field is refused by the run only.
 - **Small `R_c`.** The contact adds `1/R_c` to the matrix next to `k/h` (`h`
   the element size), so the matrix gets ill-conditioned when `R_c` is much
   smaller than `h/k`. Measured on a 1D copper/steel wall (`k/h = 6400
@@ -535,7 +536,8 @@ physics:
   `temperature`, `convection` and `heat_flux` may share the boundary (a
   surface at a fixed temperature still radiates to the others). Outer
   boundaries only (the gap between two surfaces must not be meshed). Refused
-  in 1D models. An enclosure with a single surface (a concave surface that
+  in 1D models, and with a contact that breaks the temperature on an interface
+  ([contact resistance](#contact-resistance)). An enclosure with a single surface (a concave surface that
   sees itself) is allowed, with a warning. `discretization.surface_to_surface`
   without any such condition is ignored, with a warning.
 - **Summary.** `omphys validate` lists each enclosure with its surfaces, closed
@@ -2588,7 +2590,9 @@ goes outside gives a warning, printed by `omphys run` and listed in
 ```
 
 `kind` is `extrapolated` (with `range_of_table`, the first and last points) or
-`outside_valid_for` (with `valid_for`, its bounds); values are in SI units.
+`outside_valid_for` (with `valid_for`, its bounds); values are in SI units. A
+table that a coupling reads, such as the rate constants of `reactions`, gives the
+same entry with `coupling`, its label, in place of `material`.
 
 ### The expression language
 

@@ -200,15 +200,17 @@ def test_what_a_solid_with_an_elastic_interface_does_not_take_yet(
     assert "physics solid" in found and said in found, found
 
 
-def test_a_coupling_that_does_not_take_a_vector_field_that_jumps(tmp_path: Path) -> None:
-    """A role says so (``takes_broken_vector``); one that does not is refused by the model."""
+@pytest.mark.parametrize("declared", [False, None])
+def test_a_coupling_that_does_not_take_a_vector_field_that_jumps(
+    declared: bool | None, tmp_path: Path
+) -> None:
+    """Its interface says so (``supports_contact``); one that does not is refused."""
     assert _jointed(tmp_path) == []
     model = validate(tmp_path / "joint.yaml").model
     assert model is not None
     solid, [step] = model.physics_setup("solid"), model.studies[0].steps
     assert model.broken_vector_refusals(solid, step) == ()
     [setup] = model.couplings
-    roles = tuple(replace(r, takes_broken_vector=False) for r in setup.interface.roles)
-    other = replace(setup, interface=replace(setup.interface, roles=roles))
+    other = replace(setup, interface=replace(setup.interface, supports_contact=declared))
     with pytest.raises(ModelValidationError, match="not taken by these couplings yet: expansion"):
         replace(model, couplings=(other,))

@@ -115,8 +115,11 @@ python -m omphys_chemistry h2o2.yaml -s H2 -s H -s O -s O2 -s OH -s H2O -s HO2 -
 - **`--table-range`** is where the temperatures of your model lie. A third body only multiplies
   Arrhenius's law, which stays a formula; the other rate constants become tables of their logarithm.
   Outside the range they keep the value at the end of the table. `omphys validate` warns of a constant
-  temperature outside it; after a run with a temperature that varies, look at
-  `outside_rate_tables` in the manifest: the volume where it was outside, which should be 0.
+  temperature outside it. If a physics solves the temperature, `omphys run` warns when it left the
+  tables at the start or at any time step, also between two outputs, and lists it under `warnings`
+  in the manifest, with the coupling and the range that the temperature reached.
+  `outside_rate_tables`, also in the manifest, is the volume where it was outside at each output
+  instant, and the only sign for a temperature given by an expression. It should be 0.
 - **`--tolerance`** is the largest relative error of a rate constant between two points, 0.001 unless you
   say otherwise. `0.01` needs about a third of the points and compiles faster.
 

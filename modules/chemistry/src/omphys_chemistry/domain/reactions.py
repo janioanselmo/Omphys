@@ -152,6 +152,7 @@ REACTIONS = CouplingInterface(
         ),
     ),
     writes=(SPECIES, HEAT),
+    supports_contact=True,
     reads=(
         RoleField(SPECIES, CONCENTRATION),
         RoleField(HEAT, TEMPERATURE),

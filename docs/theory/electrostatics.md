@@ -148,8 +148,8 @@ potential (ADR 0049, open question 2).
 
 The superposition is solved before the fields of its own step. A permittivity or a space
 charge that reads the field of another physics (a temperature) needs that physics in an
-earlier step of the study; in the same step, segregated or monolithic, the run stops with a
-message. The same holds for the permittivity of a [capacitance matrix](#capacitance-matrix).
+earlier step of the study; in the same step, segregated or monolithic, `omphys validate`
+refuses it at the value that reads the field. The same holds for the permittivity of a [capacitance matrix](#capacitance-matrix).
 
 ## Outputs
 
