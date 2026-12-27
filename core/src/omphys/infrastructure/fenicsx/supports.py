@@ -709,7 +709,7 @@ def _described(
             )
             what = f"the part of {what} centred at ({centre}) m"
         if any(hinged[body] for body in group):
-            what += ", which touches another part only at a point or along an edge,"
+            what += ", touching others only at a point or along an edge,"
         ways = _ways(motions, [basis.reshape(count, size, -1)[body] for body in sorted(group)])
         phrases.append(f"{what} can move without deforming ({', '.join(ways)})")
     if len(phrases) > LISTED:
@@ -755,7 +755,8 @@ def _directions(what: str, axes: Sequence[str], vectors: Any) -> list[str]:
     rest[inside] = 0.0
     left, values, _ = np.linalg.svd(rest, full_matrices=False)
     for vector in left[:, values > 1e-3].T:
-        vector = vector * np.sign(vector[np.argmax(np.abs(vector))])
+        size = np.abs(vector)  # the first of the largest is positive, whatever the round-off
+        vector = vector * np.sign(vector[np.argmax(size > 0.999 * size.max())])
         along = ", ".join(f"{x + 0.0:.2g}" for x in np.round(vector, 3))
         names.append(f"{what} ({along})")
     return names

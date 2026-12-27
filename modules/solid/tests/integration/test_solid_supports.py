@@ -178,7 +178,7 @@ def run_check_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(SimulationModel, "_stands_alone", lambda *_: False)
 
 
-TOUCHES = "which touches another part only at a point or along an edge, can move without deforming"
+TOUCHES = "touching others only at a point or along an edge, can move without deforming"
 PLANE = "region a can move without deforming (translation along x, translation along y, rotation"
 FREE: dict[str, tuple[tuple[Box, ...], list[str], str, dict[str, Any]]] = {
     "plane": (ONE, [PULL], PLANE, {}),
@@ -271,7 +271,7 @@ FREE: dict[str, tuple[tuple[Box, ...], list[str], str, dict[str, Any]]] = {
     "chain": (  # the last part follows the middle one, and turns too
         IN_LINE,
         [CLAMPED, SHEAR_B],
-        f"regions b, c, {TOUCHES} (translation along (-0.71, 0.71), rotation about z):",
+        f"regions b, c, {TOUCHES} (translation along (0.71, -0.71), rotation about z):",
         {},
     ),
     "corner_of_free_parts": (
