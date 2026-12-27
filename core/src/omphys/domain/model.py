@@ -1316,8 +1316,9 @@ class SimulationModel:
 
         For one solved on the coupled path (:meth:`solved_coupled`), whose ``groups`` are those
         of its cluster. ``None`` for a physics with one field, and where the solver takes it:
-        without a coupling that writes into it and, in a monolithic group, without another
-        member that reads an algebraic field of it (a pressure), which the equations may give
+        without a coupling that writes into it, without periodic constraints and, in a
+        monolithic group, without another member that reads an algebraic field of it (a
+        pressure), which the equations may give
         only up to a constant. What a transient step does not advance with it:
         :meth:`shared_step_refusals`. The validation and the solver both use it.
         """
@@ -1325,6 +1326,11 @@ class SimulationModel:
         if writing := self.couplings_into(label):
             return setup.several_fields_refusal(
                 f"with a coupling that writes into it ({_listing(c.label for c in writing)})"
+            )
+        if setup.several_fields and (constrained := self.constraints_of(label)):
+            return setup.several_fields_refusal(
+                "with periodic constraints in a coupled group "
+                f"({_listing(c.name for c in constrained)})"
             )
         if not setup.several_fields or strategy is not CouplingStrategy.MONOLITHIC:
             return None
@@ -2733,8 +2739,9 @@ class SimulationModel:
         solves it, at least one Dirichlet or Robin condition elsewhere (a field
         with only natural conditions and periodic sides is known up to a
         constant), unless an antiperiodic constraint already rules that out. No
-        constraint on a physics of a coupled group solved monolithic, on one with
-        several fields or on one whose field a condition breaks.
+        constraint on a physics of a coupled group solved monolithic or on one whose field a
+        condition breaks, and no antiperiodic one on a physics with several fields; those a
+        coupled group does not take are refused by :meth:`coupled_fields_refusal`.
         """
         problems: list[Located] = []
         space = self.geometry.space
@@ -2843,7 +2850,6 @@ class SimulationModel:
         unsupported = [
             reason
             for present, reason in (
-                (setup.several_fields, "solves several fields"),
                 (setup.mixed, "is solved with a mixed formulation"),
                 (any(kind.breaks_field for kind in kinds), "has a contact condition"),
                 (inside, "has a source or a flux on an interface inside it"),
@@ -2859,6 +2865,8 @@ class SimulationModel:
             )
             for reason in unsupported
         )
+        if constraint.antiperiodic and (refusal := self.antiperiodic_refusal(setup.label)):
+            problems.append((refusal, ("constraints", str(constraint.name), "antiperiodic")))
         for index, condition in enumerate(setup.boundary_conditions):
             for name in condition.boundaries:
                 if name in sides:
@@ -2871,6 +2879,20 @@ class SimulationModel:
                         )
                     )
         return problems
+
+    def antiperiodic_refusal(self, label: Identifier | str) -> str | None:
+        """Say why a physics with several fields takes no antiperiodic constraint (ADR 0052).
+
+        ``None`` if it has none, and for a physics with one field. The validation and the
+        solver both use it.
+        """
+        reversing = [c.name for c in self.constraints_of(label) if c.antiperiodic]
+        if not reversing:
+            return None
+        return self.physics_setup(label).several_fields_refusal(
+            f"with an antiperiodic constraint ({_listing(reversing)})",
+            "every field and term would have to change sign with it (ADR 0052)",
+        )
 
     def _check_constrained_definiteness(self) -> list[Located]:
         """Refuse a constrained physics solved without storage with only natural conditions.

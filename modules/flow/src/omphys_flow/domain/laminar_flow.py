@@ -24,7 +24,9 @@ without a condition is free of stress. Vector data are given by component with t
 coordinate names of the model's space (``velocity_x``, ``force_density_z``). The
 sources and the viscosity may read the fields of other physics, such as the temperature
 (buoyancy, see ``docs/theory/laminar-flow.md``); :func:`reads_rule` says what else they
-may not read. The
+may not read. Two sides
+may be periodic (``constraints:``, ADR 0052): both the velocity and the pressure are then the
+same on them, and a ``body_force`` stands for the mean pressure gradient. The
 weak form lives in ``omphys_flow.infrastructure.fenicsx``; this module is pure Python.
 """
 
@@ -46,6 +48,7 @@ from omphys.domain.physics import (
     PhysicsInterface,
     PhysicsOption,
     PhysicsSetup,
+    Rotation,
     Source,
     SourceType,
 )
@@ -324,10 +327,41 @@ def free_boundary_rule(
     else:
         faces = [name for name, _ in model.one_sided_interfaces(setup)]
     given = {b for c in conditions if str(c.type) != "pressure_point" for b in c.boundaries}
+    given |= {b for c in model.constraints_of(setup.label) for b in c.boundaries}  # periodic
     if free := [str(name) for name in faces if name not in given]:
         fixed_by = f"{', '.join(free)}, without a condition and so free of stress,"
         path = ("physics", str(setup.label), "boundary_conditions", index)
         yield Finding(pressure_point_refusal(fixed_by), path)
+
+
+def periodic_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a steady flow with a rotational constraint whose rotation nothing holds.
+
+    With only ``slip`` and ``symmetry`` the fluid may turn about the centre as a solid. The model
+    refuses a periodic flow without any condition on the velocity; the solver, which has the
+    mesh, one that may move as a whole in some direction (:func:`drift_refusal`).
+    """
+    constraints = model.constraints_of(setup.label)
+    if isinstance(step, Transient) or not any(
+        isinstance(c.transform, Rotation) for c in constraints
+    ):
+        return
+    kinds = {str(c.type) for c in setup.boundary_conditions}
+    if kinds & {"symmetry", "slip"} and not kinds & {"wall", "inlet_velocity"}:
+        names = ", ".join(str(c.name) for c in constraints)
+        yield Finding(
+            drift_refusal(names, "turn about the centre"),
+            ("physics", str(setup.label), "boundary_conditions"),
+        )
+
+
+def drift_refusal(constraints: str, motion: str) -> str:
+    """Say why a steady periodic flow that nothing holds back is refused (ADR 0052)."""
+    return (
+        f"with the periodic constraint(s) {constraints}, nothing holds the fluid back: it may "
+        f"{motion} as a whole, so the steady velocity is known only up to that motion; add a "
+        "wall or an inlet_velocity, or use a transient step"
+    )
 
 
 def reads_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
@@ -456,7 +490,7 @@ LAMINAR_FLOW = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(2, 3),
     rules=(flow_rules,),
-    model_rules=(free_boundary_rule, reads_rule, property_needs),
+    model_rules=(free_boundary_rule, periodic_rule, reads_rule, property_needs),
     options=(INERTIA,),
 )
 """The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""

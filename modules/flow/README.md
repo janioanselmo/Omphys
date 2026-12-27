@@ -22,8 +22,11 @@ pressure P1; the default) or 3.
   temperature or a concentration, solved with the flow in the same stationary or transient step,
   segregated or monolithic.
 
+- Periodic sides (`constraints:`, ADR 0052), by a translation or a rotation, for a flow solved on its
+  own: a representative cell of a porous medium, a repeated section, a sector.
+
 Not yet (each refused by `omphys validate`, with what to do instead): iterative solvers,
-periodic conditions, events, state variables, co-simulation and eigenvalue steps.
+periodic sides in a coupled group, events, state variables, co-simulation and eigenvalue steps.
 
 ## Install
 

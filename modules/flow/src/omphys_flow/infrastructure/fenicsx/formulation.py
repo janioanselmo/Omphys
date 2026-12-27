@@ -67,6 +67,11 @@ uniform source :math:`Q / |\Omega|` in the continuity equation, so that the disc
 system has a solution; a larger one is an error. A fluid in separate parts, with a solid
 between them, has a constant, a level and a balance for each part.
 
+**Periodic sides** (ADR 0052) are inside the fluid: the velocity and the pressure are the
+same on both, and the backend eliminates the unknowns of one. The mean pressure gradient is
+then a ``body_force``. The equations of the eliminated unknowns count in the rows of those they
+follow, what the sides join is one part, and no flow through them enters the balance.
+
 **Boundary quantities.** ``volumetric_flow``, :math:`\int \mathbf{u} \cdot \mathbf{n} \,
 ds` (positive leaving), and ``force_<axis>``, the force the fluid exerts on the
 boundary, :math:`-\int \boldsymbol{\sigma} \mathbf{n} \, ds`, from the residual of the
@@ -93,12 +98,15 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys.infrastructure.fenicsx.elimination import block_elimination
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys.infrastructure.fenicsx.free_level import bodies, regions_of
 from omphys.infrastructure.fenicsx.nonlinear import MAX_PSEUDO_STEPS
 from omphys_flow.domain import components
 from omphys_flow.domain.laminar_flow import (
+    drift_refusal,
     free_boundary_rule,
+    periodic_rule,
     pressure_point_refusal,
     property_needs,
     reads_rule,
@@ -149,7 +157,7 @@ class FlowFenicsxFormulation:
         from dolfinx import default_scalar_type, fem
 
         axes = self.axes(context)
-        for rule in (reads_rule, property_needs):  # the validation calls them too
+        for rule in (periodic_rule, reads_rule, property_needs):  # the validation calls them too
             for finding in rule(context.model, setup, context.step):
                 raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
         size = len(axes)
@@ -223,7 +231,7 @@ class FlowFenicsxFormulation:
 
             forms.nonlinear = convection
             forms.advice = ADVICE
-        balance = self._pressure_level(context, setup, forms)
+        balance = self._pressure_level(context, setup, forms, weak)
         self._describe_free_boundaries(context, setup)
         if isinstance(context.step, Transient):
             forms.mass = [context.material_field("density") * ufl.dot(u, v) * dx, None]
@@ -454,22 +462,33 @@ class FlowFenicsxFormulation:
     # --------------------------------------------------------- pressure level
 
     def _pressure_level(
-        self, context: FenicsxContext, setup: PhysicsSetup, forms: FieldForms
+        self,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        forms: FieldForms,
+        weak: list[Identifier],
     ) -> Callable[[], None] | None:
         """Mark a pressure known up to a constant, balance the data and choose the level.
+
+        Before that, find what the periodic sides tie together (ADR 0052); ``weak`` are the
+        boundaries whose normal velocity is zero weakly.
 
         Returns what balances the data again when the time changes, if anything.
 
         Raises
         ------
         SimulationError
-            If the prescribed velocities have a net flow, or a ``pressure_point`` is
-            given where a boundary already fixes the pressure.
+            If the prescribed velocities have a net flow, a ``pressure_point`` is
+            given where a boundary already fixes the pressure, or nothing holds back a steady
+            periodic flow.
         """
         point = next(
             (c for c in setup.boundary_conditions if str(c.type) == "pressure_point"), None
         )
+        forms.constraint = block_elimination(context, forms.spaces, forms.bcs)
         parts = _FluidParts(context, setup, forms)
+        if forms.constraint is not None and not isinstance(context.step, Transient):
+            parts.require_hold(weak)
         held = None  # the part that has the point
         if point is not None:
             p = point.parameters
@@ -527,6 +546,7 @@ class FlowFenicsxFormulation:
             if str(c.type) != "pressure_point"
             for b in c.boundaries
         }
+        given |= _periodic_sides(context)
         free = [str(b) for b in context.outer_faces() if b not in given]
         if free:
             context.notes.append(
@@ -609,6 +629,12 @@ def _plain_measure(context: FenicsxContext, name: Identifier) -> Any:
     return ufl.Measure("ds", domain=context.mesh, subdomain_data=data, metadata=metadata)(tag)
 
 
+def _periodic_sides(context: FenicsxContext) -> set[Identifier]:
+    """Return the boundaries of the periodic constraints of the flow (ADR 0052)."""
+    constraints = context.model.constraints_of(context.setup.label)
+    return {name for c in constraints for name in c.boundaries}
+
+
 def _is_flat(normal: list[float]) -> bool:
     """Whether a mean normal has unit length, so the normal is the same everywhere."""
     return abs(sum(c * c for c in normal) - 1) <= FLAT
@@ -641,8 +667,10 @@ class _FluidParts:
     """The separate parts of the fluid, and those whose pressure is known up to a constant.
 
     A part is made of the cells joined by shared unknowns of the pressure
-    (:func:`~omphys.infrastructure.fenicsx.free_level.bodies`). Its pressure is *free* when a
-    constant one has no gradient in any free row of the momentum equations of the part.
+    (:func:`~omphys.infrastructure.fenicsx.free_level.bodies`), or by a periodic constraint,
+    whose sides are then inside the fluid: no flow is counted through them. Its pressure is
+    *free* when a constant one has no gradient in any free row of the momentum equations of
+    the part.
 
     Parameters
     ----------
@@ -664,7 +692,10 @@ class _FluidParts:
 
         self._context, self._label, self._bcs = context, setup.label, forms.bcs
         V, Q = forms.spaces  # noqa: N806
+        self._ties = forms.constraint
         self._labels, count = bodies(Q)
+        if self._ties is not None:
+            count = self._join(Q, count)
         self._cells = self._labels[Q.dofmap.list[:, 0]]
         self._chosen = fem.Function(Q)  # 1 on a part, 0 on the others
         self._chosen.x.array[:] = 1.0
@@ -679,29 +710,108 @@ class _FluidParts:
         of_node = np.zeros(len(fixed.x.array) // size, dtype=np.int64)  # the part of each
         of_node[V.dofmap.list] = self._cells[:, None]
         of_row = np.repeat(of_node, size)[:owned]
-        values = np.abs(vector.array[:owned])
+        values = vector.array[:owned]
         largest, left = np.zeros(count), np.zeros(count)
-        np.maximum.at(largest, of_row, values)
+        np.maximum.at(largest, of_row, np.abs(values))
         unknown = fixed.x.array[:owned] == 0
-        np.maximum.at(left, of_row[unknown], values[unknown])
+        self._fixed = of_row, ~unknown, size
+        if self._ties is not None:  # the equations of the slaves are in those of their masters
+            values = self._ties.gather(0, values)
+        np.maximum.at(left, of_row[unknown], np.abs(values[unknown]))
         for found in (largest, left):
             context.mesh.comm.Allreduce(MPI.IN_PLACE, found, op=MPI.MAX)
         self.free = left <= KERNEL * largest
         if not self.free.any():
             return
-        self._lift, self._source = fem.Function(V), fem.Function(Q)
+        self._lift, self._source, self._still = fem.Function(V), fem.Function(Q), fem.Function(Q)
         n = ufl.FacetNormal(context.mesh)
-        ds = context.ds(context.outer_faces())
-        integrands = (
-            ufl.action(ufl.action(forms.a[1][0], self._lift), self._chosen),
-            abs(ufl.dot(self._lift, n)) * self._chosen * ds,
-            ufl.sqrt(ufl.dot(self._lift, self._lift)) * self._chosen * ds,  # tangential too
-        )
+        inside = _periodic_sides(context)
+        names = [name for name in context.outer_faces() if name not in inside]
+        integrands = [ufl.action(ufl.action(forms.a[1][0], self._lift), self._chosen)]
+        if names:  # none, with every side periodic
+            ds = context.ds(names)
+            integrands += [
+                abs(ufl.dot(self._lift, n)) * self._chosen * ds,
+                ufl.sqrt(ufl.dot(self._lift, self._lift)) * self._chosen * ds,  # tangential too
+            ]
         self._flows = [context.form(f) for f in integrands]
         self._volumes = self._over_parts([context.form(self._chosen * context.dx())])[:, 0]
         self._pressure = fem.Function(Q)
         self._level = [context.form(self._pressure * self._chosen * context.dx())]
         forms.L[1] = self._source * ufl.TestFunction(Q) * context.dx()
+
+    def _join(self, space: Any, count: int) -> int:
+        """Join the parts that a periodic constraint ties together; return their number."""
+        import numpy as np
+        from dolfinx import fem
+
+        assert self._ties is not None
+        root = list(range(count))
+        pairs: set[tuple[int, int]] = set()
+        still = fem.Function(self._ties.spaces[0])
+        for part in range(count):  # where the slaves follow a node of the part
+            mark = fem.Function(space)
+            mark.x.array[:] = self._labels == part
+            self._ties.complete([still, mark], offset=False)
+            slaves = self._ties.slaves[1]
+            touched = self._labels[slaves[mark.x.array[slaves] > 0.5]]
+            pairs.update((part, int(other)) for other in np.unique(touched))
+        for a, b in sorted(set().union(*self._context.mesh.comm.allgather(pairs))):
+            low, high = sorted((root[a], root[b]))
+            root = [low if r == high else r for r in root]
+        _, joined = np.unique(root, return_inverse=True)
+        self._labels = np.asarray(joined).reshape(-1)[self._labels]
+        return int(joined.max()) + 1
+
+    def require_hold(self, weak: list[Identifier]) -> None:
+        """Refuse a steady periodic flow in which a part of the fluid may drift (ADR 0052).
+
+        A uniform velocity has no stress and no net flow through periodic sides. It is not a
+        solution if some component is prescribed, if it crosses a boundary of ``weak``, where
+        the normal velocity is zero, or if a rotational constraint turns it.
+
+        Raises
+        ------
+        SimulationError
+            If a uniform velocity is left free in some part.
+        """
+        import numpy as np
+        import ufl
+        from mpi4py import MPI
+
+        context = self._context
+        of_row, fixed, size = self._fixed
+        count = len(self.free)
+        held = np.zeros((count, size, size))
+        axis = np.arange(len(of_row)) % size
+        np.maximum.at(held, (of_row[fixed], axis[fixed], axis[fixed]), 1.0)
+        context.mesh.comm.Allreduce(MPI.IN_PLACE, held, op=MPI.MAX)
+        constraints = context.model.constraints_of(self._label)
+        for constraint in constraints:
+            turn = np.array(constraint.transform.affine(), dtype=float).reshape(4, 4)
+            change = np.eye(size) - turn[:size, :size]
+            held += change.T @ change
+        if weak:
+            n = ufl.FacetNormal(context.mesh)
+            ds = [_plain_measure(context, name) for name in weak]
+            area = _integral(context, sum(ufl.dot(n, n) * d for d in ds))
+            forms = [
+                context.form(sum(n[i] * n[j] * self._chosen * d for d in ds))
+                for i in range(size)
+                for j in range(size)
+            ]
+            for part in range(count):
+                self._chosen.x.array[:] = self._labels == part
+                crossed = [_total(context, form) / area for form in forms]
+                held[part] += np.reshape(crossed, (size, size))
+            self._chosen.x.array[:] = 1.0
+        for matrix in held:
+            values, vectors = np.linalg.eigh(matrix)
+            if values[0] <= FLAT:
+                names = ", ".join(str(c.name) for c in constraints)
+                along = ", ".join(f"{v:.3g}" for v in vectors[:, 0] + 0.0)
+                msg = drift_refusal(names, f"move along ({along})")
+                raise SimulationError(f"physics {self._label}: {msg}")
 
     def _over_parts(self, compiled: list[Any]) -> Any:
         """Return the integrals of compiled forms over each free part: (part, form)."""
@@ -735,13 +845,20 @@ class _FluidParts:
         for bc in self._bcs:
             bc.set(self._lift.x.array)
         self._lift.x.scatter_forward()
+        if self._ties is not None:  # and what the slaves take from the prescribed values
+            self._ties.refresh()
+            self._ties.complete([self._lift, self._still])
         self._source.x.array[:] = 0.0
-        for part, (net, through, along) in enumerate(self._over_parts(self._flows)):
+        for part, (net, *sizes) in enumerate(self._over_parts(self._flows)):
             if not self.free[part]:
                 continue
+            through, along = sizes or (0.0, 0.0)
             if abs(net) > NET_FLOW_TOLERANCE * through + KERNEL * along:
                 unit = FLOW_UNITS[self._context.boundary_measure_unit]
-                where = f" of one part of the fluid ({self._names(part)})" if self._several else ""
+                where = "" if self._ties is None else " that is not periodic"
+                where += (
+                    f" of one part of the fluid ({self._names(part)})" if self._several else ""
+                )
                 msg = (
                     f"physics {self._label}: every boundary{where} prescribes the velocity, and "
                     f"together they leave a net flow of {net:.6g} {unit} out of an "
@@ -771,12 +888,13 @@ class _FluidParts:
         """Say which pressures have an arbitrary level; empty if there is none."""
         import numpy as np
 
+        others = "" if self._ties is None else " that is not periodic"
         if not self._several:
             return (
                 ""
                 if held is not None
                 else (
-                    "every boundary prescribes the velocity, so the "
+                    f"every boundary{others} prescribes the velocity, so the "
                     "pressure is known up to a constant: it is given with zero mean (set its "
                     "level with pressure_point)"
                 )
@@ -787,9 +905,9 @@ class _FluidParts:
         names = "; ".join(sorted([self._names(part) for part in zero]))
         return (
             f"the fluid is in {len(self.free)} separate parts, and in {len(zero)} of them "
-            f"({names}) every boundary prescribes the velocity, so the pressure is known up to a "
-            "constant of its own: it is given with zero mean over the part (pressure_point sets "
-            "the level of one)"
+            f"({names}) every boundary{others} prescribes the velocity, so the pressure is "
+            "known up to a constant of its own: it is given with zero mean over the part "
+            "(pressure_point sets the level of one)"
         )
 
 
