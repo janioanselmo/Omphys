@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -701,6 +702,16 @@ def test_points_are_validated_before_any_is_solved(tmp_path: Path) -> None:
     assert engine.solves == 0
     assert report.problems
     assert report.problems[0].message.startswith("point 1 (k = 10 W/(m*K), L = -2 m): ")
+
+
+def test_a_result_that_is_not_finite_is_left_out_as_when_it_is_read_back() -> None:
+    def manifest(high: float | None) -> dict[str, Any]:
+        field = {"physics": "heat", "name": "temperature", "unit": "K", "min": 300.0, "max": high}
+        return {"fields": [field]}
+
+    expected = {"field.heat.temperature.min": (300.0, "K")}
+    for high in (math.inf, math.nan, None):  # null in the file
+        assert scalar_results(manifest(high)) == expected
 
 
 def test_scalar_results_names() -> None:

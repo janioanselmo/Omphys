@@ -293,6 +293,8 @@ def _ascii_numbers(array: ET.Element | None, path: Path, what: str) -> list[floa
 
 
 def _number(value: Any) -> str:
+    if value is None:  # what the manifest writes for a number that is not finite
+        return "n/a"
     return f"{value:.6g}" if isinstance(value, int | float) else str(value)
 
 

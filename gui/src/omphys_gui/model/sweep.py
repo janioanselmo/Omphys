@@ -142,7 +142,12 @@ def open_sweep(path: str | Path) -> SweepResults:
 
 
 def _numbers(items: Mapping[str, Any]) -> dict[str, float]:
-    return {str(name): float(item["value"]) for name, item in items.items()}
+    """Return the values by name, without those that have no number (``null``)."""
+    return {
+        str(name): float(item["value"])
+        for name, item in items.items()
+        if item["value"] is not None
+    }
 
 
 def _notes(data: Mapping[str, Any], points: Sequence[SweepPoint]) -> tuple[str, ...]:
