@@ -458,9 +458,10 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
     - ``field.<physics>.<field>.min`` and ``.max`` for the range of a field;
     - ``mode.<physics>.<n>.frequency`` (Hz), ``.decay_rate`` (1/s; with
       ``.oscillation_frequency``, Hz, for a field carried by a flow) or
-      ``.load_factor``, and ``.effective_mass_<d>`` along each coordinate ``d``
-      for the natural modes of a displacement; left out, never zero, where the
-      run could not give it;
+      ``.load_factor``, with ``.damped_frequency`` (Hz), ``.damping_ratio`` and
+      ``.eigenvalue_real`` (1/s) for a damped mode, and ``.effective_mass_<d>``
+      along each coordinate ``d`` for the natural modes of a displacement; left out, never
+      zero, where the run could not give it;
     - ``mesh.cells`` and ``mesh.vertices``.
 
     A value that is not finite is left out: the manifest file has ``null`` there, so a point
@@ -505,6 +506,9 @@ def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
         put(steps.mode(e, "frequency"), e.get("frequency"), "Hz")
         put(steps.mode(e, "decay_rate"), e.get("decay_rate"), "1/s")
         put(steps.mode(e, "oscillation_frequency"), e.get("oscillation_frequency"), "Hz")
+        put(steps.mode(e, "damped_frequency"), e.get("damped_frequency"), "Hz")
+        put(steps.mode(e, "damping_ratio"), e.get("damping_ratio"), "")
+        put(steps.mode(e, "eigenvalue_real"), e.get("eigenvalue_real"), "1/s")
         put(steps.mode(e, "load_factor"), e.get("load_factor"), "")
         for d in ("x", "y", "z"):
             quantity = f"effective_mass_{d}"

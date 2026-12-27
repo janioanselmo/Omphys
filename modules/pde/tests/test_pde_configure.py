@@ -383,9 +383,33 @@ def test_mass_makes_the_field_second_order(tmp_path: Path) -> None:
     assert "use an eigenvalue step" in problem.message
 
     report = check(tmp_path, linear.replace("damping: 1", "damping: 1\n        mass: 1 s"), modes)
-    [problem] = report.problems
-    assert "undamped modes" in problem.message
-    assert problem.location == ("physics", "drug", "equation", "coefficients", "damping")
+    assert report.ok, messages(report)  # damped modes
+
+
+@pytest.mark.parametrize(
+    ("change", "step", "message", "at"),
+    [
+        ("damping: 1", "around: 10 Hz", "smallest |lambda|", ("equation",)),
+        ("damping: 1", "solver: {options: {eps_ncv: 40}}", "start with pep_", ("equation",)),
+        ("damping: 1", "prestress: previous", "do not take prestress", ("equation",)),
+        ("damping: -1", "modes: 2", "damping (d_a) must not be negative",
+         ("equation", "coefficients", "damping")),
+    ],
+)  # fmt: skip
+def test_what_damped_modes_do_not_take(
+    tmp_path: Path, change: str, step: str, message: str, at: tuple[str, ...]
+) -> None:
+    linear = GOOD.replace(
+        '{expression: "1e-4[1/s] + 2e-5[1/s]*(concentration/1[mol/m^3])"}', "2e-4 1/s"
+    ).replace(FLUX_T, "0 mol/(m^2*s)")
+    model = linear.replace("damping: 1", f"{change}\n        mass: 1 s")
+    report = check(tmp_path, model, f"eigenfrequency, {step}")
+    [problem] = [p for p in report.problems if message in p.message]
+    assert problem.location == ("physics", "drug", *at)
+    undamped = check(
+        tmp_path, linear.replace("damping: 1", "mass: 1 s"), f"eigenfrequency, {step}"
+    )
+    assert not any(message in p.message for p in undamped.problems)
 
 
 def test_the_record_gives_each_term_as_written_with_its_unit_and_form(tmp_path: Path) -> None:
