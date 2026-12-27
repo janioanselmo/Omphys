@@ -430,9 +430,10 @@ class ElectrostaticsFenicsxFormulation:
             solves.destroy()
         held = _Held(potentials, None if follower is None else [[] for _ in floating])
         when = "" if follower is None else f" at t = {float(context.time.value)!r} s"
-        context.notes.extend(_note(setup, context, floating, potentials, charges, when))
+        notes = _note(setup, context, floating, potentials, charges, when)
+        context.notes.extend(notes)
         if follower is not None:
-            context.follow(follower.bind(held, setup))
+            context.follow(follower.bind(held, setup, notes))
         return held
 
     def contact(
@@ -892,9 +893,9 @@ class _MovingPotentials:
             )
             self.reactions.append(self._assembled(rows))
 
-    def bind(self, held: _Held, setup: PhysicsSetup) -> _MovingPotentials:
-        """Set where the potentials are written; return the object, to be called."""
-        self.held, self.setup = held, setup
+    def bind(self, held: _Held, setup: PhysicsSetup, notes: list[str]) -> _MovingPotentials:
+        """Set where the potentials are written, with the notes of the start; return itself."""
+        self.held, self.setup, self.first = held, setup, notes
         self.start = float(self.given.context.time.value)
         self.last: list[str] = []
         return self
@@ -936,16 +937,24 @@ class _MovingPotentials:
         return found
 
     def _note(self, potentials: list[float], charges: list[float]) -> None:
-        """Keep a note of the last instant, next to that of the start."""
+        """Keep a note of the last instant, next to that of the start.
+
+        The start is noted again: data read from another program (ADR 0053) have no values yet
+        when the forms are built.
+        """
         context = self.given.context
         now = float(context.time.value)
+        when = f" at t = {now!r} s"
+        notes = _note(self.setup, context, self.floating, potentials, charges, when)
         if now == self.start:
+            for old, new in zip(self.first, notes, strict=True):
+                context.notes[context.notes.index(old)] = new
+            self.first = notes
             return
         for note in self.last:
             context.notes.remove(note)
-        when = f" at t = {now!r} s"
-        self.last = _note(self.setup, context, self.floating, potentials, charges, when)
-        context.notes.extend(self.last)
+        self.last = notes
+        context.notes.extend(notes)
 
 
 def _note(

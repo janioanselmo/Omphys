@@ -273,6 +273,8 @@ class ModelDocument:
     def remove(self, path: KeyPath) -> None:
         """Remove the value at ``path`` (nothing happens if there is none).
 
+        The blank lines and comments after its block stay, also when it is the last one there.
+
         Raises
         ------
         DocumentError
@@ -281,7 +283,11 @@ class ModelDocument:
         if self.value(path, _MISSING) is _MISSING:
             return
         parent, key = self._parent(path, create=False)
+        last = _block(parent) and len(parent) > 1 and key in (_last_key(parent), -1)
+        after = _take_trailing_lines(parent) if last else None
         del parent[key]
+        if after is not None:
+            _give_trailing_lines(parent, _last_key(parent), after)
         self._write()
 
     def rename(self, path: KeyPath, name: str) -> None:

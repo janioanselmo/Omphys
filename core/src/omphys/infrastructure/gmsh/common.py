@@ -92,6 +92,7 @@ class GmshPlan:
 def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, Any]:
     """Build the plan and mesh it fully, with curved cells for ``mesh.geometric_order: 2``.
 
+    ``mesh.optimize`` acts on the straight cells, before their order is raised.
     The preview does not come here: it tessellates the geometry with straight
     cells whatever the order.
 
@@ -107,6 +108,8 @@ def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, A
         If the plan cannot be built or the curved cells are folded over.
     """
     report = plan.build(gmsh, plan.dimension)
+    if optimizable(plan) and model.mesh.optimize:
+        optimize_cells(gmsh)
     if model.mesh.adaptive is not None and (curved := curved_sides(gmsh, plan.dimension)):
         report = {**report, "curved_sides": curved}  # ADR 0062
     if plan.ready_made or model.mesh.geometric_order == 1:
@@ -114,6 +117,28 @@ def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, A
     region_tags, _, _ = model_tags(model)
     repaired = raise_order(gmsh, plan.dimension, region_tags.values(), GEOMETRIC_ORDER)
     return {**report, "geometric_order": 2, "repaired_cells": repaired}
+
+
+def optimizable(plan: GmshPlan) -> bool:
+    """Whether ``mesh.optimize`` applies: to tetrahedra that Gmsh makes, not to those of a file."""
+    return plan.dimension == 3 and not plan.ready_made
+
+
+def optimize_cells(gmsh: Any) -> None:
+    """Improve the worst tetrahedra with the Netgen optimiser that comes in Gmsh.
+
+    It works on each volume and keeps its surface mesh, so the boundaries, the
+    interfaces and the pairs of periodic sides do not change.
+
+    Raises
+    ------
+    SimulationError
+        If this Gmsh was built without Netgen.
+    """
+    if "Netgen" not in gmsh.option.getString("General.BuildOptions").split():
+        msg = "this Gmsh was built without the Netgen optimiser: leave mesh.optimize out"
+        raise SimulationError(msg, ("mesh", "optimize"))
+    gmsh.model.mesh.optimize("Netgen")
 
 
 def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
@@ -142,7 +167,13 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
         report = on_root(comm, lambda: build_mesh(gmsh, plan, model))
         quality = on_root(
             comm,
-            lambda: safe_mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale),
+            lambda: safe_mesh_quality(
+                gmsh,
+                plan.dimension,
+                region_tags,
+                scale=plan.scale,
+                optimized=model.mesh.optimize if optimizable(plan) else None,
+            ),
         )
         meshed = to_dolfinx(gmsh, comm, plan.dimension, region_tags, boundary_tags, report)
         shape = (

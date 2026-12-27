@@ -447,3 +447,20 @@ Implemented in the ticket `ELECTROSTATICS_EXTRAS`; it lifts item 3 of the first 
    and the superposition left them out without a word: on a square with a permittivity that
    varies in both directions, the uncharged conductor ended with 0.2 % of the charge of the
    model. Now refused.
+
+## Addendum (2026-12-27): combinations verified, and two corrections
+
+Ticket `ELECTROSTATICS_EXTRAS`. No decision changes.
+
+1. **Verified** against closed forms: a floating conductor in a transient step with
+   `maxwell_force`, `bodies`, full permittivity tensors and co-simulation (ADR 0053); a thin
+   layer, and the electrical contact of ADR 0020, on oblique and curved interfaces; `bodies` and
+   `maxwell_force` with `mesh.adaptive` (ADR 0062).
+2. **Correction: forces on a refined mesh.** `bodies` and `maxwell_force` stopped the run after the
+   first refinement with an error of dolfinx (`Entity-to-cell connectivity has not been
+   computed`): the weight functions need a connectivity that the first mesh has and a refined one
+   does not.
+3. **Correction: the note of the first instant in a co-simulation.** The superposition runs while
+   the forms are built, before the other program gives its first values, and the run's note of the
+   potential at the start was the one for data equal to zero. The solution, the charges and the
+   other notes were right. The note is now written again when the first instant is solved.
