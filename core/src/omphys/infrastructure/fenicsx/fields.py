@@ -276,12 +276,14 @@ class FieldControl:
         snes = problem.solver
         snes.setConvergenceTest(_Test(self.spaces, self.evolving, self.floors))
         if self.constant is not None and not self._kept:
-            self._kept.append(
-                attach_constant(
-                    problem.A, self.spaces, self.constant, self.constant_parts, self.constraint
-                )
+            kernel = attach_constant(
+                problem.A, self.spaces, self.constant, self.constant_parts, self.constraint
             )
-            self._prefixes.append(snes.getOptionsPrefix() or "")
+            self._kept.append(kernel)
+            if self.constraint is not None:
+                problem.pin(kernel[1])  # regular: no option for a singular matrix
+            else:
+                self._prefixes.append(snes.getOptionsPrefix() or "")
 
     @contextmanager
     def scope(self) -> Iterator[None]:

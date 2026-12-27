@@ -465,6 +465,10 @@ def _norm(context: FenicsxContext, mass: Any, function: Any) -> float:
     return math.sqrt(max(total, 0.0))
 
 
+SOLVED = 1.0e-6
+"""Largest residual of a linear solve with periodic constraints, relative to its load."""
+
+
 class _LinearSteps:
     """A linear block system solved many times, its matrix factorised when it changes.
 
@@ -507,7 +511,10 @@ class _LinearSteps:
             self._kernel = attach_constant(
                 matrix, forms.spaces, forms.constant, forms.constant_parts, forms.constraint
             )
-            self._prefixes.append(prefix)
+            if self._reduced is not None:
+                self._reduced.pin(self._kernel[1])  # regular: no option for a singular matrix
+            else:
+                self._prefixes.append(prefix)
         clock = vars(context).get("time")
         self.varies = any(
             c is clock for row in forms.a for block in row if block is not None
@@ -578,6 +585,17 @@ class _LinearSteps:
         elimination.matrix.multTranspose(rows, right)
         problem.solver.solve(right, problem.x)
         elimination.expand(problem.x, self._state)
+        problem.A.mult(self._state, rows)
+        rows.aypx(-1.0, problem.b)
+        size = right.norm()
+        elimination.matrix.multTranspose(rows, right)
+        left = right.norm()
+        if left > SOLVED * size > 0:
+            msg = (
+                f"the linear solver left {left / size:.1e} of the right-hand side of the system "
+                "with periodic constraints; check the units and the size of the properties"
+            )
+            raise SimulationError(msg)
         for vector in (rows, right):
             vector.destroy()
         return self._state

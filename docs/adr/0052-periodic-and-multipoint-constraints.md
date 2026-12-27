@@ -605,6 +605,11 @@ Newton's method, whose norms and line search then see that system.
   taken out.
 - *Pressure level.* The parts of the fluid that a constraint joins have one constant, and the balance
   of the prescribed velocities counts no flow through the periodic sides.
+  The matrix is then singular. MUMPS finds a null pivot by a threshold, and on these matrices the
+  same model gave one or none from mesh to mesh; on another machine one mesh gave a wrong field
+  without an error. A one on the diagonal of one pressure unknown of each part makes
+  the matrix regular, and the right-hand side, which has no component along the constant, leaves
+  the solution the same. A linear solve also checks its residual and stops above 10⁻⁶.
 - *Rotation* comes with the relations: the velocity turns, the pressure does not.
 - *Uniform motion.* The check of definiteness asks for a condition of Dirichlet type, and `slip`
   is one that may leave the fluid free to run along the planes. The solver, which has the mesh,

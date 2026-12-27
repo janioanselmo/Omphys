@@ -179,18 +179,43 @@ class ReducedMatrix:
         self._product = full.ptap(elimination.matrix)
         rows = elimination.slave_rows()
         low, high = elimination.matrix.getOwnershipRange()
-        counts = np.zeros(high - low, dtype=PETSc.IntType)
-        counts[rows - low] = 1
-        start = np.concatenate([[0], np.cumsum(counts)]).astype(PETSc.IntType)
+        ones = np.zeros(high - low)  # every row has its entry, for :meth:`pin`
+        ones[rows - low] = 1.0
         self._ones = PETSc.Mat().createAIJ(
             full.getSizes(),
-            csr=(start, np.sort(rows).astype(PETSc.IntType), np.ones(len(rows))),
+            csr=(
+                np.arange(high - low + 1, dtype=PETSc.IntType),
+                np.arange(low, high, dtype=PETSc.IntType),
+                ones,
+            ),
             comm=full.comm,
         )
         self._ones.assemble()
         self.matrix = self._product.duplicate(copy=True)
         """The reduced matrix."""
         self.matrix.axpy(1.0, self._ones, PETSc.Mat.Structure.DIFFERENT_NONZERO_PATTERN)
+
+    def pin(self, kernel: Sequence[Any]) -> None:
+        """Make a singular matrix regular, given vectors of its kernel with no row in common.
+
+        A one is added on the diagonal of one row of each vector, from the next :meth:`update`
+        on. The kernel is that of the transpose too (a constant pressure), and a right-hand side
+        that has a solution is orthogonal to it, so the solution is one of the singular system:
+        that with a zero in those rows. The factorisation then has no null pivot to detect,
+        which it does by a threshold that round-off may cross. Collective.
+        """
+        import numpy as np
+        from mpi4py import MPI
+        from petsc4py import PETSc
+
+        low, high = self.matrix.getOwnershipRange()
+        for vector in kernel:
+            own = np.flatnonzero(vector.getArray(readonly=True))
+            first = low + int(own[0]) if len(own) else self.matrix.getSize()[0]
+            row = self.matrix.comm.tompi4py().allreduce(first, op=MPI.MIN)
+            if low <= row < high:
+                self._ones.setValue(row, row, 1.0, addv=PETSc.InsertMode.INSERT_VALUES)
+        self._ones.assemble()
 
     def update(self) -> None:
         """Compute the reduced matrix from the present values of the full one (collective)."""
@@ -240,6 +265,10 @@ class ReducedProblem:
 
         self.solver.setFunction(residual, self._vector)
         self.solver.setJacobian(jacobian, self.A)
+
+    def pin(self, kernel: Sequence[Any]) -> None:
+        """As :meth:`ReducedMatrix.pin`."""
+        self._reduced.pin(kernel)
 
 
 class _Numbers:

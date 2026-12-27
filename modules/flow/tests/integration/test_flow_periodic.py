@@ -365,6 +365,30 @@ def test_mms(degree: int, write_model: Write) -> None:
     assert rates[-1][2] > degree - 0.35
 
 
+def test_the_reduced_matrix_is_regular(write_model: Write) -> None:
+    """The constant pressure is held by one row, so the factorisation has no null pivot to find."""
+    from dolfinx import fem
+
+    from omphys.infrastructure.fenicsx.fields_transient import _LinearSteps
+
+    model, mesh, setup, step = _setup(write_model("regular", _model(inertia="false")))
+    context = FenicsxContext(model, mesh, setup, step)
+    forms = FLOW_FENICSX.fields(context, setup)
+    assert forms.constant == 1
+    u = [fem.Function(V) for V in forms.spaces]
+    steps = _LinearSteps(context, forms, u, petsc_options(step.solver), "regular_")
+    steps.solve(reassemble=True)
+    [constant] = steps._kernel[1]
+    matrix = steps.problem.solver.getOperators()[0]
+    image = matrix.createVecLeft()
+    matrix.mult(constant, image)
+    size = image.norm()  # that of the one row, whose entry of the unit constant this is
+    assert size == pytest.approx(constant.max()[1], rel=1e-9)
+    factors = steps.problem.solver.getPC().getFactorMatrix()
+    assert factors.getMumpsInfog(28) == 0  # null pivots
+    steps.close()
+
+
 HEAT = """\
   heat:
     type: heat_transfer
