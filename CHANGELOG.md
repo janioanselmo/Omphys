@@ -64,6 +64,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The first run of coupled models compiles much faster: a residual and its Jacobian blocks are now compiled as one module instead of one per form, and blocks of fields an equation does not read are not compiled. A `monolithic` group of 10 reacting species went from 200 s to 79 s, and one of 30, which had not finished in 50 minutes on a finer mesh, takes 4 to 7 (busy notebook, coarse mesh). Results are unchanged. The forms of nonlinear solves are compiled once more after updating (#505).
 - `omphys validate` refuses, before the mesh is made, what only the run refused of a physics with a condition that breaks its field on an interface (thermal and electrical contacts, thin layers, `partition`): an eigenvalue step, the co-simulated step, a `monolithic` coupled group, and reading the field of a physics solved before it (in an earlier step, or a flow solved first in the same stationary step) (#506).
 - A static solid without enough supports no longer runs, even if its loads balance: add supports that only stop the free motions, which then carry no force (#502).
 - `omphys sweep` and `omphys uq` say which finished points they kept from another version or commit of Omphys or of a module the model uses, in the output, the `warning` event and the `notes` of `sweep.json`; `--restart` solves them again (#496).
