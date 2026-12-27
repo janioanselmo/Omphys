@@ -203,9 +203,16 @@ physics:
   forces have to turn too.
 - **The same nodes on both sides**, as Omphys meshes them unless one is divided differently.
   Interpolated values would not keep the volume of the fluid, and a constant pressure would push it.
-- Not in a coupled group, which a transient step that solves another physics with the flow is
-  too, and not `antiperiodic`. A physics of a later step, or of the same stationary one, may read
-  the fields.
+- **Heat and species in the same cell.** The flow may be in a segregated coupled group (buoyancy,
+  a viscosity of the temperature) and in a transient step with what it carries; a `monolithic`
+  group does not take periodic sides yet, and `antiperiodic` is refused. The temperature and the
+  concentration repeat themselves too. Where they grow along the cell, as between walls that
+  heat the fluid all along, write $T = \mathbf{\Gamma} \cdot \mathbf{x} + \theta$ and solve
+  $\theta$, with the heat $-\rho c_p \, \mathbf{\Gamma} \cdot \mathbf{u}$ as a `heat_source` that
+  reads the velocity.
+- **Level of the temperature.** In a stationary step some boundary outside the periodic sides must
+  hold it (a fixed value or a convection): with fluxes only it is known up to a constant, and the
+  model is refused. A transient step keeps the level of its start.
 
 The unknowns of the target follow those of the source, $\mathbf{x} = P \mathbf{y} + \mathbf{g}$, and
 the system solved is $P^T A P \, \mathbf{y} = P^T (\mathbf{b} - A \mathbf{g})$ (ADR 0052).

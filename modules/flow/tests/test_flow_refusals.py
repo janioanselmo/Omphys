@@ -263,7 +263,7 @@ def test_an_antiperiodic_flow(tmp_path: Path) -> None:
 
 
 def test_a_periodic_flow_in_a_group(tmp_path: Path) -> None:
-    """The message is that of ``coupled_fields_refusal``, which the backend asks too."""
+    """A segregated group takes it; a monolithic one, and one that nothing holds, do not."""
     both = "    sources: [{type: body_force, regions: fluid, force_density_x: "
     both += '{expression: "1[N/m^3/K]*temperature"}}]\n'
     path = tmp_path / "group.yaml"
@@ -280,8 +280,11 @@ def test_a_periodic_flow_in_a_group(tmp_path: Path) -> None:
             f"{model}{PERIODIC}studies: {{main: {{steps: {steps}}}}}\n", encoding="utf-8"
         )
         messages = [p.message for p in validate(path).problems]
-        refusal = f"{FIELDS} with periodic constraints in a coupled group (sides) yet; {ALONE}"
-        assert any(m.endswith(refusal) for m in messages), messages
+        if strategy == "segregated":
+            assert not messages
+            continue
+        assert any("which does not take constraints yet (ADR 0052)" in m for m in messages)
+        assert all("use coupling_strategy: segregated" in m for m in messages)
 
 
 def test_a_periodic_flow_that_nothing_holds(tmp_path: Path) -> None:
