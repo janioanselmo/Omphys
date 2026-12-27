@@ -3,7 +3,8 @@
 The forms come from the formulation itself (conduction, convection, perfusion
 ``h_v T`` and ``h_v T_a + Q_met`` with the model's material and blood values,
 ADR 0032); the test adds only the manufactured source and Dirichlet data in
-UFL. Expected L2 rates: P1 -> 2, P2 -> 3.
+UFL. Expected L2 rates: P1 -> 2, P2 -> 3. With an ``advection`` source too: the perfusion and
+the metabolic heat are in the residual SUPG tests (left out, P2 falls to rate 2).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ pytestmark = pytest.mark.integration
 
 K, H, T_EXT = 2.0, 10.0, 273.15  # W/(m*K), W/(m^2*K), K
 RHO_B, C_B, T_A = 1000.0, 4.0, 310.0  # kg/m^3, J/(kg*K), K
+CAPACITY, SPEED = 100.0, 0.5  # J/(m^3*K), m/s
 OMEGA, Q_MET = 1.0e-2, 400.0  # 1/s (h_v = 40 W/(m^3*K), 1/m = 0.22 m), W/m^3
 
 MODEL = """\
@@ -43,6 +45,8 @@ materials:
     regions: square
     properties:
       thermal_conductivity: 2 W/(m*K)
+      density: 100 kg/m^3
+      heat_capacity: 1 J/(kg*K)
       blood_perfusion_rate: 1e-2 1/s
       metabolic_heat: 400 W/m^3
 physics:
@@ -58,9 +62,12 @@ physics:
         boundaries: cooled
         heat_transfer_coefficient: 10 W/(m^2*K)
         external_temperature: 0 degC
-studies:
+{sources}studies:
   main: {{steps: [{{type: stationary}}]}}
 """
+
+
+MOVING = "    sources: [{type: advection, velocity_x: 0.5 m/s}]\n"
 
 
 def _l2_error(path: Path, degree: int) -> tuple[float, int]:
@@ -79,7 +86,8 @@ def _l2_error(path: Path, degree: int) -> tuple[float, int]:
     step = model.studies[0].steps[0]
     assert isinstance(step, Stationary)
     context = FenicsxContext(model, mesh, setup, step)
-    forms = BioheatFenicsxFormulation(degree).stationary(context, setup)
+    formulation = BioheatFenicsxFormulation(degree)
+    forms = formulation.stationary(context, setup)
 
     domain = context.mesh
     x = ufl.SpatialCoordinate(domain)
@@ -89,7 +97,11 @@ def _l2_error(path: Path, degree: int) -> tuple[float, int]:
     h_v = OMEGA * RHO_B * C_B
     source = -ufl.div(K * ufl.grad(exact)) + h_v * (exact - T_A) - Q_MET
     robin = K * ufl.dot(ufl.grad(exact), n) + H * (exact - T_EXT)
-    rhs = forms.L + source * v * context.dx() + robin * v * context.ds([Identifier("cooled")])
+    test = formulation.streamline_test(context, setup, v)
+    if test is not None:
+        source += CAPACITY * SPEED * exact.dx(0)
+    rhs = forms.L + source * (v if test is None else v + test) * context.dx()
+    rhs += robin * v * context.ds([Identifier("cooled")])
 
     boundary = fem.Function(forms.space)
     boundary.interpolate(fem.Expression(exact, forms.space.element.interpolation_points))
@@ -110,21 +122,23 @@ def _l2_error(path: Path, degree: int) -> tuple[float, int]:
     return error, forms.space.dofmap.index_map.size_global
 
 
+@pytest.mark.parametrize("sources", ["", MOVING], ids=["still", "moving"])
 @pytest.mark.parametrize(("degree", "expected"), [(1, 2.0), (2, 3.0)])
 def test_l2_convergence_rate(
-    degree: int, expected: float, write_model: Callable[[str, str], Path]
+    degree: int, expected: float, sources: str, write_model: Callable[[str, str], Path]
 ) -> None:
     import numpy as np
 
     errors, unknowns = [], []
     for divisions in (12, 24, 48):
-        path = write_model(f"mms_{degree}_{divisions}", MODEL.format(max_size=1 / divisions))
+        text = MODEL.format(max_size=1 / divisions, sources=sources)
+        path = write_model(f"mms_{degree}_{divisions}", text)
         error, dofs = _l2_error(path, degree)
         errors.append(error)
         unknowns.append(dofs)
     # h ~ N^(-1/2) in 2D, so error ~ N^(-rate/2).
     slope = np.polyfit(np.log(unknowns), np.log(errors), 1)[0]
     rate = -2 * slope
-    print(f"bioheat MMS P{degree}: rate {rate:.3f}, errors {errors}")
+    print(f"bioheat MMS P{degree}, {sources and 'moving'}: rate {rate:.3f}, errors {errors}")
     assert rate == pytest.approx(expected, abs=0.2), (rate, errors, unknowns)
     assert errors[-1] < errors[0]

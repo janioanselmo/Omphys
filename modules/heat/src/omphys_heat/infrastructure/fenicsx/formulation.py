@@ -536,6 +536,38 @@ class HeatFenicsxFormulation:
         test = self._streamline_test(context, setup, self._advection(context, setup), v)
         return None if test is None else test.expression
 
+    def stabilised(
+        self,
+        context: FenicsxContext,
+        setup: PhysicsSetup,
+        v: Any,
+        parts: Iterable[tuple[Any, Iterable[Identifier]]],
+        form: Any,
+    ) -> Any:
+        """Add the SUPG terms of parts of the strong residual that a derived physics has.
+
+        Parameters
+        ----------
+        context, setup
+            As in :meth:`stationary`.
+        v : Any
+            The test function.
+        parts : iterable of (expression, regions)
+            Parts of the residual, in W/m^3, among those of :meth:`_residual_parts`, and
+            where they act (empty: everywhere).
+        form : Any
+            The form they go to, which gets the shared quadrature degree. Returned as it is
+            without an advection or its stabilisation.
+        """
+        advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
+        if test is None:
+            return form
+        for part, regions in parts:
+            if shared := _shared(context, advection, regions):
+                form = form + test.tested(context, part, shared)
+        return test.shared(context, form)
+
     def _streamline_test(
         self,
         context: FenicsxContext,

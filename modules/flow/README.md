@@ -3,8 +3,8 @@
 Physics module of [Omphys](https://github.com/janioanselmo/Omphys): **laminar incompressible
 flow** of a Newtonian fluid. Type `PHYSICS`; depends on no module. Decision: ADR 0033.
 
-**This is a preview:** the physics below is verified, but it couples both ways with other
-physics in stationary steps only, and options and defaults may still change between minor versions.
+**This is a preview:** the physics below is verified, but options and defaults may still change
+between minor versions.
 
 Status: `laminar_flow`, fields `velocity` (m/s) and `pressure` (Pa), stationary and transient (backward Euler, BDF2), plane 2D,
 3D and `2d_axisymmetric` without swirl. Navier-Stokes by default; `options: {inertia:
@@ -19,10 +19,10 @@ pressure P1; the default) or 3.
 - Carries heat and species: the `advection` source of `heat_transfer` and
   `species_transport` reads `velocity_x`, `velocity_y`, ... (ADR 0063).
 - Reads what it carries: `body_force` (buoyancy) and `dynamic_viscosity` may depend on the
-  temperature or a concentration, solved with the flow in a stationary step.
+  temperature or a concentration, solved with the flow in the same stationary or transient step.
 
 Not yet (each refused by `omphys validate`, with what to do instead): a flow coupled to other
-physics in one transient step or by the monolithic strategy, iterative solvers, periodic conditions, events, state variables, co-simulation and
+physics by the monolithic strategy, iterative solvers, periodic conditions, events, state variables, co-simulation and
 eigenvalue steps.
 
 ## Install

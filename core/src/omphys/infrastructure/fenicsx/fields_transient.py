@@ -60,6 +60,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import replace
 from itertools import pairwise
 from typing import Any
 
@@ -72,7 +73,7 @@ from omphys.domain.study import (
     Transient,
 )
 from omphys.infrastructure.fenicsx import progress
-from omphys.infrastructure.fenicsx.blocks import bcs_by_block, block_action
+from omphys.infrastructure.fenicsx.blocks import bcs_by_block
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.fields import (
     FieldControl,
@@ -80,15 +81,17 @@ from omphys.infrastructure.fenicsx.fields import (
     accept_line_search_stop,
     attach_constant,
     singular_options,
+    stationary_residuals,
     term_scales,
 )
 from omphys.infrastructure.fenicsx.nonlinear import (
+    ADVICE,
     NewtonSolver,
     NewtonStatistics,
     newton_options,
 )
 
-__all__ = ["FieldStepper", "bdf2_weights", "march"]
+__all__ = ["FieldStepper", "bdf2_weights", "march", "project_fields", "stepping_forms"]
 
 SCHEMES = {TimeScheme.BACKWARD_EULER: 1, TimeScheme.BDF2: 2}
 """Order of each scheme of a physics with several fields (``SEVERAL_FIELDS_SCHEMES``)."""
@@ -110,6 +113,85 @@ def bdf2_weights(ratio: float) -> tuple[float, float, float]:
     (1.5, 2.0, 0.5)
     """
     return (1 + 2 * ratio) / (1 + ratio), 1 + ratio, ratio**2 / (1 + ratio)
+
+
+def stepping_forms(
+    forms: FieldForms,
+    weights: tuple[Any, Any, Any | None],
+    old: Sequence[Any],
+    older: Sequence[Any],
+) -> FieldForms:
+    """Return the block system of a step: ``forms`` and the time difference of its fields.
+
+    Parameters
+    ----------
+    forms : FieldForms
+        The block system, with its ``mass``.
+    weights : tuple
+        The factors, in 1/s, of the new level and of the two before it (module docstring);
+        ``None`` for the last leaves its term out.
+    old, older : sequence
+        The functions that hold every field at those two levels.
+
+    Raises
+    ------
+    SimulationError
+        If the formulation gives no mass.
+    """
+    import ufl
+
+    if forms.mass is None:
+        msg = "the formulation gives no mass of its fields, so it has no transient steps"
+        raise SimulationError(msg)
+    new, last, before = weights
+    a = [list(row) for row in forms.a]
+    L = list(forms.L)  # noqa: N806
+    for i, mass in enumerate(forms.mass):
+        if mass is None:
+            continue
+        a[i][i] = new * mass if a[i][i] is None else new * mass + a[i][i]
+        L[i] = L[i] + last * ufl.action(mass, old[i])
+        if before is not None:
+            L[i] = L[i] - before * ufl.action(mass, older[i])
+    return replace(forms, a=a, L=L, advice=ADVICE)
+
+
+def project_fields(
+    context: FenicsxContext,
+    forms: FieldForms,
+    u: list[Any],
+    options: Mapping[str, Any],
+    prefix: str,
+) -> float:
+    """Project the evolving fields in ``u`` (module docstring); return their relative change."""
+    import ufl
+    from dolfinx import fem
+
+    mass = forms.mass
+    assert mass is not None
+    evolving = [i for i, m in enumerate(mass) if m is not None]
+    given = [fem.Function(V) for V in forms.spaces]
+    for target, source in zip(given, u, strict=True):
+        target.x.array[:] = source.x.array
+    a = [
+        [mass[i] if i == j else (None if i in evolving and j in evolving else block)
+         for j, block in enumerate(row)]
+        for i, row in enumerate(forms.a)
+    ]  # fmt: skip
+    load = [ufl.action(mass[i], given[i]) if i in evolving else L for i, L in enumerate(forms.L)]
+    system = FieldForms(forms.names, forms.spaces, a, load, forms.bcs, constant=forms.constant)
+    problem = _LinearSteps(context, system, u, options, prefix)
+    try:
+        problem.solve(reassemble=True)
+    finally:
+        problem.close()
+    moved = size = 0.0
+    for i in evolving:
+        change = fem.Function(forms.spaces[i])
+        change.x.array[:] = u[i].x.array - given[i].x.array
+        moved += _norm(context, mass[i], change)
+        size += max(_norm(context, mass[i], f) for f in (u[i], given[i]))
+    return moved / size if size > 0 else 0.0
 
 
 class FieldStepper:
@@ -148,19 +230,15 @@ class FieldStepper:
         prefix: str,
         order: int,
     ) -> None:
-        import ufl
         from dolfinx import default_scalar_type, fem
 
-        if forms.mass is None:
-            msg = "the formulation gives no mass of its fields, so it has no transient steps"
-            raise SimulationError(msg)
         self.context = context
         self.forms = forms
         self.solver = solver
         self.options = dict(options)
         self.prefix = prefix
         self.order = order
-        self.evolving = [i for i, m in enumerate(forms.mass) if m is not None]
+        self.evolving = [i for i, m in enumerate(forms.mass or []) if m is not None]
         self.u = [fem.Function(V, name=n) for V, n in zip(forms.spaces, forms.names, strict=True)]
         self.old = [fem.Function(V) for V in forms.spaces]
         self.older = [fem.Function(V) for V in forms.spaces]
@@ -168,27 +246,8 @@ class FieldStepper:
             fem.Constant(context.mesh, default_scalar_type(v)) for v in (1.0, 1.0, 0.0)
         ]
         new, last, before = self._weights
-        a = [list(row) for row in forms.a]
-        L = list(forms.L)  # noqa: N806
-        for i in self.evolving:
-            mass = forms.mass[i]
-            a[i][i] = new * mass if a[i][i] is None else new * mass + a[i][i]
-            L[i] = (
-                L[i]
-                + last * ufl.action(mass, self.old[i])
-                - before * ufl.action(mass, self.older[i])
-            )
-        self.system = FieldForms(
-            forms.names, forms.spaces, a, L, forms.bcs, forms.nonlinear, forms.constant
-        )
-        self.residuals = [
-            acted - load for acted, load in zip(block_action(a, self.u), L, strict=True)
-        ]
-        if forms.nonlinear is not None:
-            self.residuals = [
-                row if extra is None else row + extra
-                for row, extra in zip(self.residuals, forms.nonlinear(self.u), strict=True)
-            ]
+        self.system = stepping_forms(forms, (new, last, before), self.old, self.older)
+        self.residuals = stationary_residuals(self.system, self.u)
         self.levels: Levels = []
         self.moved = 0.0
         """Change of the evolving fields by :meth:`start`, relative to their size."""
@@ -228,7 +287,9 @@ class FieldStepper:
             The first step, in s, that sets the scale of the probe step.
         """
         self._set_time(at)
-        self.moved = self._project()
+        self.moved = project_fields(
+            self.context, self.forms, self.u, self.options, f"{self.prefix}start_"
+        )
         self.accept(at)
         projected = self.levels[0][1]
         self._solve(at + PROBE_STEP * first, PROBE_STEP * first, 1)
@@ -239,39 +300,6 @@ class FieldStepper:
         self.levels = [(at, found)]
         self._set_time(at)
         self.restore(found)
-
-    def _project(self) -> float:
-        """Project the evolving fields in :attr:`u` (module docstring); return their change."""
-        import ufl
-        from dolfinx import fem
-
-        forms, mass = self.forms, self.forms.mass
-        assert mass is not None
-        given = [fem.Function(V) for V in forms.spaces]
-        for target, source in zip(given, self.u, strict=True):
-            target.x.array[:] = source.x.array
-        a = [
-            [mass[i] if i == j else (None if i in self.evolving and j in self.evolving else block)
-             for j, block in enumerate(row)]
-            for i, row in enumerate(forms.a)
-        ]  # fmt: skip
-        load = [
-            ufl.action(mass[i], given[i]) if i in self.evolving else row
-            for i, row in enumerate(forms.L)
-        ]
-        system = FieldForms(forms.names, forms.spaces, a, load, forms.bcs, constant=forms.constant)
-        problem = _LinearSteps(self.context, system, self.u, self.options, f"{self.prefix}start_")
-        try:
-            problem.solve(reassemble=True)
-        finally:
-            problem.close()
-        moved = size = 0.0
-        for i in self.evolving:
-            change = fem.Function(forms.spaces[i])
-            change.x.array[:] = self.u[i].x.array - given[i].x.array
-            moved += _norm(self.context, mass[i], change)
-            size += max(_norm(self.context, mass[i], f) for f in (self.u[i], given[i]))
-        return moved / size if size > 0 else 0.0
 
     # ------------------------------------------------------------------ steps
 

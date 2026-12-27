@@ -99,7 +99,7 @@ studies:
       - type: transient
         span: {start: 0 s, end: 10 min, step: 5 s}
         scheme: backward_euler    # backward_euler | crank_nicolson (starts with 4 BE half-steps)
-                                  # | bdf2 (laminar_flow only)
+                                  # | bdf2 (laminar_flow and its group)
         spectral_radius: 0.8      # rho_inf of generalized-alpha, for second-order fields only
         output_every: 12
         solver: {linear_solver: direct, relative_tolerance: 1e-8, max_iterations: 25}
@@ -983,8 +983,8 @@ with the θ scheme: `backward_euler` (first order, the default) or
 the oscillations of rough initial data).
 
 `laminar_flow` solves the velocity with a pressure that has no time derivative, and takes
-`backward_euler` or `bdf2` (second order), not `crank_nicolson`; the other physics do not
-take `bdf2` yet. See [transient flow](../theory/laminar-flow.md#transient-steps).
+`backward_euler` or `bdf2` (second order), not `crank_nicolson`; the other physics take
+`bdf2` only when solved together with a flow (they read it, or it reads them). See [transient flow](../theory/laminar-flow.md#transient-steps).
 
 A *quasi-static* physics has no time derivative (`electric_currents`, ADR
 0018): a transient step solves it as a stationary problem at each of its
@@ -1180,8 +1180,8 @@ and the formulation's mass (ADR 0028), instead of marching:
 - `eigenfrequency`, for physics whose field has a second time derivative (the
   displacement of `solid_mechanics`, a `pde` with `mass`): `λ = ω²`, reported as natural frequencies
   `f = ω / (2π)` in Hz; `around` is a frequency (default 0 Hz).
-- `eigenvalue`, for physics with a first time derivative (`heat_transfer`, a `pde` with
-  `damping`): the
+- `eigenvalue`, for physics with a first time derivative (`heat_transfer`, `bioheat`,
+  `species_transport`, a `pde` with `damping`): the
   field decays as `φ e^(−λt)`; `λ` is a decay rate in 1/s, reported with the time
   constant `1/λ`; `around` is a rate (default 0 1/s).
 
@@ -1189,8 +1189,7 @@ A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
 Krylov–Schur, shift-and-invert, MUMPS LU; only the direct solver). The problem is homogeneous:
 loads, sources and the values of fixed conditions are ignored; Robin terms
-(convection) stay. The operator must be symmetric: transport by a velocity is
-refused. A zero eigenvalue (a rigid-body motion of an unsupported
+(convection) stay. The operator of an `eigenfrequency` step must be symmetric. A zero eigenvalue (a rigid-body motion of an unsupported
 body, the uniform temperature of an insulated one) is reported as 0 and
 flagged (`rigid` for frequencies, `time_constant: null` for rates).
 
@@ -1202,6 +1201,28 @@ relative residual). `normalization: mass` (the default) scales each mode so that
 nodal value 1. The sign makes the largest value positive. Modes of repeated
 eigenvalues (symmetric parts) are any basis of their eigenspace; every copy counts as one
 of the `modes` asked for.
+
+### Modes of a field carried by a flow
+
+With an `advection` source (or `convection` in a `pde`) the problem of an `eigenvalue` step
+is not symmetric (ADR 0051), and nothing else has to be asked: `engine.eigensolver` in the
+manifest says `problem: non_symmetric`. The velocity must be constant in time; one that
+another physics solved in an earlier step of the study may be used.
+
+- **Complex pairs.** A mode may oscillate while it decays. The pair `λ = s ± iω` is two
+  modes in a row, `+ω` and then `−ω`, with the shapes `a` and `b` of
+  `φ = a + i b`: the field is `e^(−st) (a cos ωt + b sin ωt)`, and `b` is the mode a quarter
+  of a period after `a`. The flag is `oscillating`. A pair is never split, so a run may give
+  one mode more than `modes`. `max` makes the largest `|φ|` 1, `mass` makes
+  `aᵀ M a + bᵀ M b = 1`.
+- **What is reported**, besides the entries of the other modes: `eigenvalue_imaginary` (ω, in
+  1/s), `oscillation_frequency` (`|ω|/(2π)`, in Hz) and `eigenvalue_error`, an estimate of
+  what rounding and the solver's tolerance may move the eigenvalue (1/s; not the error of the
+  mesh). `eigenvalue` and `decay_rate` are the real part `s`.
+- **Too much transport.** The error grows as `e^(vL/2D)`, `vL/D` the Péclet number of the
+  whole length: about 1e-8 of the rate at 20, 1e-4 at 40, and at 80 the rates are wrong on
+  any mesh. A mode whose estimate is above 1e-3 of its size has the flag `sensitive`, and the
+  run notes it: do not use it.
 
 ### Buckling steps
 
@@ -1292,8 +1313,10 @@ Every run with eigenvalue steps also writes **`<name>_eigenvalues.csv`** (the
 model's `name`), one row per mode of every eigenvalue step, with the columns
 `study, step, physics, field, kind, mode, eigenvalue, eigenvalue_unit,
 frequency_Hz, decay_rate_1_s, time_constant_s, load_factor, residual, flag`
-and those of the modal mass, below (values in SI; empty cells where a column does not apply; `flag` is `rigid`
-for a zero natural frequency, `reversed` for a negative load factor). Each mode
+and those of the modal mass, below; a run with modes of a field carried by a flow has
+`eigenvalue_imaginary_1_s, oscillation_frequency_Hz, eigenvalue_error_1_s` at the end (values in SI; empty cells where a column does not apply; `flag` is `rigid`
+for a zero natural frequency, `reversed` for a negative load factor, `oscillating` or
+`sensitive` as above). Each mode
 in the manifest also has `flag`, and a buckling mode `load_factor`.
 
 ### Participation factors and effective modal mass
@@ -2959,14 +2982,13 @@ A vector field of another physics is read by component, `<field>_<coordinate>`:
 where a number is needed is refused. Conditions, sources and parameters that may read a
 field may read components; material properties, state variables, events and region integrals
 may not yet. When a stationary step has a flow and physics that read it, the flow is solved
-first, or together with them if it reads their fields too (a coupled group, `segregated`); in a
-transient step, solve the flow in an earlier step. Give every component of an
+first, or together with them if it reads their fields too (a coupled group, `segregated`); a
+transient step does the same at every instant. Give every component of an
 `advection`: one left out is zero, and `omphys validate` warns about it. With a flow of
 degree k, use a temperature or concentration of degree up to k - 1 (the defaults do): above
 it, the energy balance or a uniform concentration holds only to the discretisation error;
-`omphys validate` warns about it and the run says so in a note. A transient step cannot solve
-the flow together with the physics that read its velocity, nor can `monolithic` solve a group
-with a flow: `omphys validate` refuses both.
+`omphys validate` warns about it and the run says so in a note. `monolithic` cannot solve a
+group with a flow: `omphys validate` refuses it.
 
 ## Co-simulation with another program
 
@@ -3225,7 +3247,7 @@ library materials, data of the couplings) are skipped (`--restart` solves them a
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
-`mode.<physics>.<n>.frequency|decay_rate|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
+`mode.<physics>.<n>.frequency|decay_rate|oscillation_frequency|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
 or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the probes and
 boundary quantities when more than one step gives any of them, and of a field when
 more than one step solves it.
@@ -3263,8 +3285,12 @@ more than one step solves it.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events, state variables or periodic constraints,
-  in a co-simulation, or coupled to other physics in a transient step, in a `monolithic` group
+  in a co-simulation, or coupled to other physics in a `monolithic` group
   or by a `couplings` entry that writes into it; each message says what to do.
+- In a transient step with such a physics, the others solved together with it have no inertia
+  (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
+  `bdf2`, no state variable, no condition that breaks a field on an interface
+  (`thermal_contact`) and no `adaptive` steps either.
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not coupled to other physics, periodic or

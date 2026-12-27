@@ -437,6 +437,8 @@ _MODE_COLUMNS = (
     ("load_factor", "load factor"),
     ("decay_rate", "decay rate [1/s]"),
     ("time_constant", "time constant [s]"),
+    ("oscillation_frequency", "oscillation frequency [Hz]"),
+    ("eigenvalue_error", "estimated error [1/s]"),
     ("eigenvalue", "eigenvalue"),
     ("eigenvalue_unit", "eigenvalue unit"),
     ("residual", "relative residual"),

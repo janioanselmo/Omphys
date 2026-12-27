@@ -399,6 +399,10 @@ class RangeWarning:
         return f"coupling {self.coupling}" if self.coupling else f"material {self.material}"
 
 
+SENSITIVE = 1e-3
+"""A mode whose estimated relative error passes this is flagged ``sensitive`` (ADR 0051)."""
+
+
 @dataclass(frozen=True, slots=True)
 class ModeSummary:
     """One mode of an eigenvalue step, for the run report (ADR 0028).
@@ -435,6 +439,14 @@ class ModeSummary:
     modal_mass_note : str, optional
         Why a natural mode of a displacement field has no ``modal_mass``: they are
         then not available, which is not the same as zero. Empty otherwise.
+    imaginary : float or None, optional
+        Imaginary part of the eigenvalue of a non-symmetric problem (a field carried by a
+        flow), whose ``eigenvalue`` is the real part: ``None`` for the other problems. A
+        complex pair is two modes, one after the other: the field ``exp(-eigenvalue t)
+        (a cos(w t) + b sin(w t))`` with ``w`` the positive one, ``a`` the first shape and
+        ``b`` the second.
+    error : float or None, optional
+        Estimated error of that eigenvalue, in its unit; ``None`` for the other problems.
     """
 
     study: str
@@ -449,6 +461,8 @@ class ModeSummary:
     file: Path | None = None
     modal_mass: ModalMass | None = None
     modal_mass_note: str = ""
+    imaginary: float | None = None
+    error: float | None = None
 
     @property
     def frequency(self) -> float | None:
@@ -473,18 +487,28 @@ class ModeSummary:
         return 1 / self.eigenvalue
 
     @property
+    def oscillation_frequency(self) -> float | None:
+        """Frequency ``|Im lambda| / (2 pi)`` in Hz at which a decaying mode oscillates.
+
+        ``None`` where the problem is symmetric, whose modes cannot oscillate.
+        """
+        return None if self.imaginary is None else abs(self.imaginary) / (2 * math.pi)
+
+    @property
     def load_factor(self) -> float | None:
         """Buckling load factor (times the reference loads); ``None`` for other kinds."""
         return self.eigenvalue if self.kind == "buckling" else None
 
     @property
     def flag(self) -> str:
-        """``rigid``, ``unstable``, ``reversed`` or empty.
+        """``rigid``, ``unstable``, ``reversed``, ``sensitive``, ``oscillating`` or empty.
 
         ``rigid``: a zero natural frequency; ``unstable``: a negative
         ``omega^2`` (a prestress beyond a buckling load); ``reversed``: a
         negative load factor, which buckles the body under the reversed
-        reference loads (ADR 0051, sections 3 and 6).
+        reference loads (ADR 0051, sections 3 and 6). For the modes of a non-symmetric
+        problem, ``sensitive``: the estimated error passes :data:`SENSITIVE` of the
+        eigenvalue; ``oscillating``: one of a complex pair.
         """
         if self.kind == "eigenfrequency" and self.zero:
             return "rigid"
@@ -492,6 +516,13 @@ class ModeSummary:
             return "unstable"
         if self.kind == "buckling" and self.eigenvalue < 0:
             return "reversed"
+        if self.imaginary is not None and not self.zero:
+            if self.error is None or self.error > SENSITIVE * abs(
+                complex(self.eigenvalue, self.imaginary)
+            ):
+                return "sensitive"
+            if self.imaginary:
+                return "oscillating"
         return ""
 
 
