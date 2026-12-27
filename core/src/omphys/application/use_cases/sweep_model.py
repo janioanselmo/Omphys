@@ -13,23 +13,25 @@ from typing import Any
 from omphys.application.dto.convert import Problem
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
-    MaterialRepository,
     PhysicsCatalog,
+    TraceableMaterials,
 )
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.progress import NullProgress, ProgressReporter
 from omphys.application.ports.simulation import ManifestWriter
 from omphys.application.ports.sweep import (
+    GeometryFiles,
     ManifestReader,
     PointOutcome,
     PointRunner,
     PointTask,
     TableWriter,
 )
+from omphys.application.use_cases.input_files import file_changes
 from omphys.application.use_cases.run_model import (
     MANIFEST_NAME,
     RESULTS_FOLDER,
-    coupling_data_entry,
+    library_entry,
     model_fingerprint,
     problem_event,
     source_fingerprint,
@@ -137,9 +139,10 @@ def sweep_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     runner: PointRunner,
     manifests: ManifestReader,
+    geometry_files: GeometryFiles,
     manifest_writer: ManifestWriter,
     table_writer: TableWriter,
     core_version: str,
@@ -155,8 +158,10 @@ def sweep_model(
     Each point is solved as ``omphys run`` with the point's parameter values,
     in ``<output_dir>/point_<i>``. A point whose folder already has a manifest
     of the same model (``model.source_sha256``, the model without its sweep),
-    the same data files of its couplings and the same parameter values is not
-    solved again, unless ``restart``.
+    the same parameter values and the same content of the files the model names
+    (geometry, library materials, data of the couplings) is not solved again,
+    unless ``restart``. One solved again because of those files, or because its
+    manifest does not record them, is said in a warning and in the summary's notes.
     The summary goes to ``sweep.json`` and ``sweep.csv`` in ``output_dir``.
 
     Parameters
@@ -171,6 +176,8 @@ def sweep_model(
         Solves the points (in this process, or several processes at once).
     manifests : ManifestReader
         Reads the manifests of points finished earlier.
+    geometry_files : GeometryFiles
+        Hashes the files of the geometry, to compare with those manifests.
     manifest_writer : ManifestWriter
         Writes ``sweep.json``.
     table_writer : TableWriter
@@ -206,6 +213,7 @@ def sweep_model(
         materials=materials,
         runner=runner,
         manifests=manifests,
+        geometry_files=geometry_files,
         manifest_writer=manifest_writer,
         table_writer=table_writer,
         core_version=core_version,
@@ -236,9 +244,10 @@ def _sweep_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     runner: PointRunner,
     manifests: ManifestReader,
+    geometry_files: GeometryFiles,
     manifest_writer: ManifestWriter,
     table_writer: TableWriter,
     core_version: str,
@@ -266,31 +275,41 @@ def _sweep_model(
     if output_dir is None:
         output_dir = path.parent / RESULTS_FOLDER / str(validation.model.name)
     points = sweep.points()
-    wrong = [
-        _point_problem(point, problem)
-        for point in points
-        for problem in validate_model(
-            path, reader, catalog, materials, couplings, point.overrides
-        ).problems
-    ]
+    wrong = []
+    sources: dict[int, Mapping[str, Any] | None] = {}  # a parameter may be in the geometry
+    for point in points:
+        found = validate_model(path, reader, catalog, materials, couplings, point.overrides)
+        wrong += [_point_problem(point, problem) for problem in found.problems]
+        if found.document is not None:
+            sources[point.index] = found.document.geometry.source
     if wrong:
         return SweepReport(validation, output_dir, problems=tuple(wrong))
     started = clock()
     base = source_fingerprint(validation.source)
-    files = _coupling_files(coupling_data_entry(validation.model))
+    library = library_entry(validation.model, materials)
     outcomes: dict[int, PointOutcome] = {}
     pending = []
+    again: dict[str, list[int]] = {}
     for point in points:
         task = PointTask(point, output_dir / sweep.folder(point), len(points))
         finished = None if restart else manifests.read(task.folder / MANIFEST_NAME)
-        if finished is not None and _same_point(finished, base, files, point):
-            outcomes[point.index] = PointOutcome(task, finished, skipped=True)
-        else:
+        if finished is None or not _same_point(finished, base, point):
             pending.append(task)
+            continue
+        geometry = geometry_files.inputs(sources.get(point.index), path.parent)
+        changes = file_changes(finished, geometry, library, validation.model)
+        if changes:
+            pending.append(task)
+            again.setdefault("; ".join(changes), []).append(point.index)
+        else:
+            outcomes[point.index] = PointOutcome(task, finished, skipped=True)
+    repeated = [f"{_points(where)} solved again: {why}" for why, where in again.items()]
     events.emit(
         "sweep_start",
         {"points": len(points), "pending": len(pending), "output_dir": str(output_dir)},
     )
+    for note in repeated:
+        events.emit("warning", {"message": note})
     for outcome in outcomes.values():  # finished earlier
         events.emit("point_end", _point_end(outcome))
         if on_point is not None:
@@ -302,7 +321,7 @@ def _sweep_model(
             on_point(outcome)
     ordered = tuple(outcomes[p.index] for p in points if p.index in outcomes)
     summary, header, rows, unmatched = _summary(
-        sweep, ordered, validation, base, core_version, started, clock()
+        sweep, ordered, validation, base, core_version, started, clock(), repeated
     )
     manifest_writer.write(output_dir / SUMMARY_JSON, summary)
     table_writer.write(output_dir / SUMMARY_CSV, header, rows)
@@ -322,21 +341,15 @@ def _point_problem(point: SweepPoint, problem: Problem) -> Problem:
     )
 
 
-def _coupling_files(entry: object) -> dict[str, Any]:
-    """Hash of the data file of each coupling that has one, from its manifest entry (ADR 0064)."""
-    if not isinstance(entry, Mapping):
-        return {}
-    return {k: v.get("sha256") for k, v in entry.items() if isinstance(v, Mapping)}
+def _points(indices: Sequence[int]) -> str:
+    more = f" and {len(indices) - _SHOWN} more" if len(indices) > _SHOWN else ""
+    return f"point(s) {', '.join(map(str, indices[:_SHOWN]))}{more}"
 
 
-def _same_point(
-    manifest: Mapping[str, Any], base: str, files: Mapping[str, Any], point: SweepPoint
-) -> bool:
-    """Whether a manifest is that of this point of this model, with the same data files."""
+def _same_point(manifest: Mapping[str, Any], base: str, point: SweepPoint) -> bool:
+    """Whether a manifest is that of this point of this model, as the model file says it."""
     model = manifest.get("model")
     if not isinstance(model, Mapping) or model.get("source_sha256") != base:
-        return False
-    if _coupling_files(manifest.get("coupling_data")) != files:
         return False
     recorded = manifest.get("parameters")
     if not isinstance(recorded, Mapping):
@@ -511,6 +524,7 @@ def _summary(
     core_version: str,
     started: datetime,
     finished: datetime,
+    repeated: Sequence[str],
 ) -> tuple[dict[str, Any], list[str], list[list[Any]], tuple[str, ...]]:
     """``sweep.json`` content, the CSV header and rows, and the patterns that matched nothing."""
     steps = _Steps.of(o.manifest or {} for o in outcomes)
@@ -527,6 +541,7 @@ def _summary(
     )
     names = list(dict.fromkeys(name for found in results.values() for name in found))
     notes = [
+        *repeated,
         *_missing_steps(sweep.results, names),
         *_missing_masses(outcomes, sweep.results, steps),
     ]

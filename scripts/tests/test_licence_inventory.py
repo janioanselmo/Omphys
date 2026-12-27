@@ -80,7 +80,7 @@ def test_the_lock_and_the_export_hold_the_optional_tools() -> None:
     assert {"salib", "scipy", "gmsh", "python-gmsh", "numpy"} <= names
     export = (_ROOT / "docker/export-requirements.sh").read_text(encoding="utf-8")
     assert "--extra fluids" in export
-    left_out = set(re.findall(r"--no-emit-package (\S+)", export))
+    left_out = set(re.findall(r"--no-emit-package ([\w-]+)", export))
     assert left_out == {"numpy", "gmsh", "vtk"}
 
 
@@ -105,6 +105,8 @@ def test_the_installer_holds_the_gui_and_the_engine_image_does_not(tmp_path: Pat
     assert qt <= installer
     assert not qt & image
     assert {"coolprop", "pint", "pydantic", "pyyaml", "ruamel-yaml", "typer"} <= image < installer
+    # The Windows installer has no engine: all but Python comes from uv.lock (ADR 0036).
+    assert _exported(tmp_path, "--all-from-pypi") == installer | {"numpy", "gmsh", "vtk"}
     # What only the GUI asks PyPI for, but the engine uses, comes from the conda lock.
     lock = yaml.safe_load((_ROOT / "conda-lock.yml").read_text(encoding="utf-8"))
     assert {"pyvista", "vtk-base", "matplotlib-base"} <= {p["name"] for p in lock["package"]}

@@ -44,6 +44,7 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 | `Install-Omphys.ps1` | release asset | the Windows installer from the tag, unsigned for now; its SHA-256 goes into the release notes |
 | `Omphys-X.Y.Z-Linux-x86_64.sh` | release asset | Linux installer (conda constructor, `installer.yml`): the same lock plus the released wheels, the GUI included, installed offline into a new prefix; writes the engine file ([how-to](install-on-linux.md)) |
 | `Omphys-X.Y.Z-Linux-x86_64-licences.md` | release asset | licence inventory of the Linux installer (also on its licence page); both files' SHA-256 are added to `Omphys-X.Y.Z-SHA256SUMS.txt` |
+| `Omphys-GUI-X.Y.Z-Windows-x86_64.exe` and `-licences.md` | release assets | Windows installer of the interface (`installer-windows.yml`), unsigned for now, without the engine; their SHA-256 go into the same file, and that of the `.exe` into the notes ([how-to](use-on-windows.md#install-the-desktop-interface)) |
 
 Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,
 integration tests inside it with 1 and 2 MPI processes, export the `.wsl`) → `pypi` →
@@ -55,7 +56,8 @@ before publishing. The Linux installer (`installer` job, `installer.yml`) is bui
 smoke-tested from the release's wheels in parallel with the image; the `installer-asset`
 job attaches it after `release-assets` and adds its SHA-256 to the same SHA256SUMS file. It
 does not gate the PyPI upload: if it fails, re-run the failed jobs (or attach the artifact of
-a manual *Linux installer* run by hand).
+a manual *Linux installer* run by hand). The macOS installer and the Windows installer of the
+interface follow in the same way, one after the other, each in jobs of its own.
 
 The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI (ADR 0021);
 it is distributed through FreeCAD's Addon Manager. It carries the packages' version in
@@ -149,6 +151,10 @@ it (*Actions → Linux installer → Run workflow* on any branch); the run artif
 `installer-linux` holds `Omphys-dev-<sha>-Linux-x86_64.sh`, its inventory and SHA-256, and
 the summary gives the build time, the installer size, the install time and the installed
 size ([Install on Linux](install-on-linux.md)).
+
+`installer-windows.yml` (*Windows installer*) does the same for the interface on Windows: it installs
+the `.exe` silently in a folder with a space and accents, checks the packages, opens the window with no
+display and from the Start menu, uninstalls it and lists what is left. The artifact is `installer-windows`.
 
 Locally, from the repository root (about 10 GB of disk while building):
 

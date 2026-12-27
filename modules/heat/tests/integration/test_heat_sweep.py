@@ -7,6 +7,7 @@
    temperature is an expression with parameters.
 2. A 2D plate whose width is swept: each point is meshed again, and the heat
    flow through the hot side grows with the width (k ΔT W / L per metre of depth).
+3. A slab read from a STEP file, solved again when the file changes and its name does not.
 
 Meshes are tiny (P1 is nodally exact for these linear solutions).
 """
@@ -91,6 +92,36 @@ studies:
 """
 
 
+SLAB = """\
+schema_version: 1
+name: slab_sweep
+parameters:
+  k: 1 W/(m*K)
+sweep:
+  parameters:
+    k: [1 W/(m*K), 2 W/(m*K)]
+  results: ["boundary.heat.heat_flow.hot"]
+geometry:
+  space: 3d
+  regions: [slab]
+  boundaries: [hot, cold]
+  source:
+    cad: slab.step
+    boundaries: {hot: {plane: {x: 0 m}}, cold: {plane: {x: 10 mm}}}
+mesh: {max_size: 5 mm}
+materials:
+  m: {regions: slab, properties: {thermal_conductivity: $k}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot, temperature: 100 degC}
+      - {type: temperature, boundaries: cold, temperature: 0 degC}
+studies:
+  steady: {steps: [{type: stationary}]}
+"""
+
+
 def test_wall_swept_over_conductivity_and_thickness(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
@@ -140,3 +171,35 @@ def test_plate_width_is_remeshed_at_each_point(
         cells.append(point["results"]["mesh.cells"]["value"])
     assert flows[1] == pytest.approx(2 * flows[0], rel=1e-9)
     assert cells[1] > cells[0]
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_a_changed_cad_file_is_solved_again(
+    write_model: Callable[[str, str], Path],
+    step_file: Callable[..., Path],
+    shared_dir: Path,
+    jobs: int,
+) -> None:
+    from mpi4py import MPI
+
+    if jobs > 1 and MPI.COMM_WORLD.size > 1:
+        pytest.skip("--jobs is not for mpirun")
+    path = write_model("slab_sweep", SLAB)
+
+    def flows(width: float) -> None:
+        step_file("slab", [("slab", (0, 0, 0), (10, width, 10))])
+        report = sweep(path, shared_dir / "slab", jobs=jobs)
+        assert report.ok, [o.problems for o in report.points]
+        assert [p.status for p in report.points] == ["done"] * 2
+        for point in report.summary["points"]:
+            k = point["parameters"]["k"]["value"]
+            flow = point["results"]["boundary.heat.heat_flow.hot"]["value"]
+            assert flow == pytest.approx(-k * 100 * width * 1e-3, rel=1e-6)
+        notes = report.summary.get("notes", [])
+        changed = "point(s) 0, 1 solved again: the geometry file slab.step has changed"
+        assert notes == ([changed] if width > 10 else [])
+
+    flows(10)
+    again = sweep(path, shared_dir / "slab", jobs=jobs)
+    assert [p.status for p in again.points] == ["skipped"] * 2
+    flows(20)
