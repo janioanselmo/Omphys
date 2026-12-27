@@ -113,3 +113,31 @@ def test_adaptive_steps_are_accepted_for_coupled_physics_with_inertia(tmp_path: 
     problems = [str(p) for p in report.problems]
     assert not any("not offered" in p for p in problems), problems
     assert len(problems) == 1 and "initial value for temperature" in problems[0], problems
+
+
+def test_a_solid_with_an_elastic_interface_is_not_coupled_yet(tmp_path: Path) -> None:
+    """The displacement jumps there (ADR 0020): said before the mesh is made."""
+    text = MODEL.format(alpha=ALPHA, reference=REFERENCE)
+    for old, new in (
+        ("regions: [plate]\n", "regions: [plate, other]\n"),
+        (
+            "  source:",
+            "  interfaces:\n    joint: {between: [plate, other]}\n  source:",
+        ),
+        ("{primitive: rectangle, size: [1 m, 1 m], sides: {left: xmin, right: xmax}}",
+         "{mesh: not_read.msh}"),
+        ("regions: plate\n", "regions: [plate, other]\n"),
+        (
+            "      - {type: fixed, boundaries: left}\n",
+            "      - {type: fixed, boundaries: left}\n"
+            "      - {type: elastic_interface, boundaries: joint, "
+            "normal_stiffness: 1e12 N/m^3, tangential_stiffness: 0 N/m^3}\n",
+        ),
+    ):  # fmt: skip
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    path = tmp_path / "joint.yaml"
+    path.write_text(text, encoding="utf-8")
+    problems = [str(p) for p in validate(path).problems]
+    [found] = [p for p in problems if "breaks it on an interface" in p]
+    assert "physics solid" in found and "not coupled to other physics yet" in found

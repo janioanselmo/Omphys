@@ -158,7 +158,7 @@ def prepare_boundary_reactions(
 
     [test] = residual.arguments()
     space = test.ufl_function_space()
-    size, c = _component(space, component)
+    size, c = component_of(space, component)
     comm = context.mesh.comm
     owned = space.dofmap.index_map.size_local
     names = list(context.outer_faces())  # a physics on part of the regions: its own (ADR 0025)
@@ -247,7 +247,7 @@ def _weighted(context: FenicsxContext, integrand: Any, name: Identifier) -> Any:
     return (2 * math.pi * context.radius if context.axisymmetric else 1) * integrand * ds
 
 
-def _component(space: Any, component: int | None) -> tuple[int, int]:
+def component_of(space: Any, component: int | None) -> tuple[int, int]:
     """Return the block size of ``space`` and the component to use (0 for a scalar field).
 
     Raises
@@ -350,7 +350,7 @@ def prepare_interface_reactions(
 
     [test] = residual.arguments()
     space = test.ufl_function_space()
-    size, c = _component(space, component)
+    size, c = component_of(space, component)
     comm = context.mesh.comm
     cells = ufl.Form(
         [i for i in residual.integrals() if i.integral_type() in ("cell", "exterior_facet")]

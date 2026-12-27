@@ -1988,15 +1988,26 @@ class FenicsxContext:
             )
             raise SimulationError(msg)
 
-    def boundary_dofs(self, space: Any, boundaries: Iterable[Identifier]) -> Any:
-        """Degrees of freedom of ``space`` on some outer boundaries or interfaces."""
-        import numpy as np
-        from dolfinx import fem
+    def boundary_facets(self, boundaries: Iterable[Identifier]) -> Any:
+        """Facets of some outer boundaries or interfaces, on the mesh of :meth:`function_space`.
 
-        facets = np.concatenate(
+        What ``dolfinx.fem.locate_dofs_topological`` takes to find the degrees of freedom of
+        a sub-space (one component of a vector field); :meth:`boundary_dofs` does it for a
+        whole space. On the sub-mesh of a continuity group, those of the group.
+        """
+        import numpy as np
+
+        return np.concatenate(
             [self.facet_tags.find(self.facet_tag(b)) for b in boundaries]
         ).astype(np.int32)
-        return fem.locate_dofs_topological(space, self.dimension - 1, facets)
+
+    def boundary_dofs(self, space: Any, boundaries: Iterable[Identifier]) -> Any:
+        """Degrees of freedom of ``space`` on some outer boundaries or interfaces."""
+        from dolfinx import fem
+
+        return fem.locate_dofs_topological(
+            space, self.dimension - 1, self.boundary_facets(boundaries)
+        )
 
 
 def _constant_matrix(model: Any, d: int) -> list[list[float]] | None:

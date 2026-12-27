@@ -62,6 +62,10 @@ Taylor-Hood P2-P1 elements, which do not lock as `ν → 0.5` (`ν = 0.5` allowe
 An incompressible body with its displacement prescribed all around has its pressure given
 with zero mean, with a note in the run. Example: `examples/solid/rubber_pad`.
 
+Elastic interfaces (ADR 0020): `elastic_interface` joins two regions by linear springs
+(`normal_stiffness`, `tangential_stiffness` in N/m³), so the displacement jumps there: a bonded
+joint that resists tension too, not a contact that opens. Linear elasticity, stationary steps.
+
 Not yet: dynamics with the mixed model or with a hyperelastic model in a coupled group,
 thermal expansion and other couplings with the mixed form, buckling of
 `incompressible_neo_hookean`,
@@ -102,6 +106,8 @@ Answers to the questions of PR #82 (`SOLID_PR82_QUESTIONS`):
 - Lamé cylinder under internal pressure, plane strain: axisymmetric u_r error
   8.5e-5 (P1), 1.5e-6 (P2), von Mises 1.1e-2 (P1), 2.1e-4 (P2); 3D quarter
   (P2) 1.1e-3 and 7.9e-3; pressure resultants exact.
+- Elastic interface (`test_solid_elastic_interface.py`): bars in series and pure shear to
+  1e-9; MMS with a jump, L2 rates P1 2.03, P2 3.05; perfect contact as 1/k.
 - Hyperelasticity (`test_solid_hyperelastic.py`): MMS with large displacements,
   neo-Hookean plane strain P1 2.00 / P2 2.97, 3D 1.96 / 2.94, axisymmetric
   2.03 / 3.07, Saint Venant-Kirchhoff plane strain 1.98 / 2.97; uniaxial stretch

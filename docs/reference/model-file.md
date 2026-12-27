@@ -275,7 +275,8 @@ physics:
   boundaries, some only on interfaces (`surface_heat_source` for heat, a power
   per unit area deposited on the interface; `thermal_contact`, a contact
   resistance; `electrical_contact` and `thin_resistive_layer` for electric
-  currents; `thin_dielectric_layer` for electrostatics). An interface with no condition is perfect contact: the field and
+  currents; `thin_dielectric_layer` for electrostatics; `elastic_interface` for solid
+  mechanics). An interface with no condition is perfect contact: the field and
   its flux are continuous.
 - **Report.** The mapping report (`manifest.json`, under `geometry`) has
   `interfaces`: for each, `between`, the `selector` if any, the number of
@@ -402,11 +403,56 @@ stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` d
 include. Rules and output as for the contacts above; stationary steps only, and not yet with
 a `floating_potential` or a `terminal`. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
+
 - **Not yet** (refused with a message): a physics with a contact in a monolithic group
   or in a coupling other than `joule_heating`, and with `events`.
 
 Example: `examples/electric/busbar_joint`. Theory:
 [electric currents](../theory/electric-currents.md#contact-resistance).
+
+### Elastic interface
+
+For `solid_mechanics` and `solid_mechanics_plane_stress`, `elastic_interface` joins two regions
+by linear springs: the displacement jumps, and the traction is `normal_stiffness` times the
+normal jump plus `tangential_stiffness` times the tangential one.
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    boundary_conditions:
+      - {type: elastic_interface, boundaries: joint,
+         normal_stiffness: 1e12 N/m^3, tangential_stiffness: 4e11 N/m^3}
+```
+
+It is a **bonded** joint (an adhesive, a thin layer): it resists tension exactly as it resists
+compression, never opens and never slips. Contact that opens and closes, or with friction, is
+not modelled.
+
+- **`normal_stiffness`** (greater than 0) and **`tangential_stiffness`** (0 or more), both
+  required, in N/m³ (or any unit of that dimension, such as `MPa/mm`). A layer of thickness `d`
+  has about `E/d` and `G/d`. Zero tangential stiffness lets the sides slide freely; each part
+  then needs its own supports against sliding. Both may vary in space and time (`t` is the
+  time of the stationary step), not with the displacement.
+- **Rules and output.** As for `thermal_contact` above: one contact condition per interface,
+  without a fixed displacement on it; one displacement per continuity group, one XDMF file per
+  group and one VTK file with the jump. `von_mises_stress` is one field that jumps at the
+  interface; XDMF holds it cell by cell, with the nodal values in the VTX (`.bp`) and VTK files.
+- **Forces.** `reaction_force_<axis>` through the interface is given for each side: the entry
+  `from: a, to: b` is the force that `b` exerts on `a`.
+- **Large stiffness.** The solution goes to that of perfect contact as `1/k`: in a cantilever of
+  steel and aluminium blocks the displacements differ by 1.1 % at `1e13 N/m^3` and by 1.1e-5 at
+  `1e16`. As with a small `R_c`, the matrix gets ill-conditioned when `k` is much larger than
+  `E/h` (`h` the element size): two bars in series lose 1e-10 of the displacement at
+  `k = 1e6 E/h`, 1e-8 at `1e8 E/h` and 1e-4 at `1e12 E/h`. Keep `k` below about `1e6 E/h`, and leave the
+  condition out for perfect contact.
+- **Not yet** (refused by `omphys validate`): transient steps, with or without inertia,
+  eigenvalue and buckling steps, `linear_solver: iterative`, hyperelastic models,
+  `formulation: mixed`, couplings (thermal expansion among them) and expressions that read other
+  physics, state variables, co-simulation, periodic constraints and `mesh.adaptive`.
+  Region integrals are left out with a note, as for the other contacts.
+
+Theory: [solid mechanics](../theory/solid-mechanics.md#elastic-interfaces).
 
 ## Surface-to-surface radiation
 

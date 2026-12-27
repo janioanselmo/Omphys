@@ -260,6 +260,19 @@ class BrokenField:
         self.contexts = tuple(GroupContext(context, self, g) for g in range(len(groups)))
         """One context per group, in the order of :attr:`groups`."""
 
+    def gather(self, functions: Sequence[Any], whole: Any) -> Any:
+        """Put the groups' functions (in order) into ``whole``, on the parent mesh; return it.
+
+        ``whole`` is discontinuous Lagrange of the groups' degree and shape, so nothing is
+        lost and the jumps stay.
+        """
+        import numpy as np
+
+        for function, parents in zip(functions, self.parent_cells, strict=True):
+            own = np.arange(len(parents), dtype=np.int32)
+            whole.interpolate(function, cells0=own, cells1=parents)
+        return whole
+
     def exterior_id(self, tag: int, group: int) -> int:
         """Subdomain id, in :attr:`exterior_data`, of an outer boundary's facets in a group."""
         return tag * len(self.groups) + group
@@ -340,8 +353,8 @@ class GroupContext(FenicsxContext):
     The same as the parent's (mesh, tags, material fields, time, ``dS``),
     except that :meth:`function_space` builds spaces on the group's sub-mesh,
     :meth:`regions` are the group's, :meth:`dx` and :meth:`ds` integrate over
-    the group's cells and exterior facets only, and :meth:`boundary_dofs` finds
-    degrees of freedom on the sub-mesh. A formulation's ``stationary`` called
+    the group's cells and exterior facets only, and :meth:`boundary_facets` and
+    :meth:`boundary_dofs` are those of the sub-mesh. A formulation's ``stationary`` called
     with it gives the group's diagonal block.
 
     Parameters
@@ -410,15 +423,13 @@ class GroupContext(FenicsxContext):
             self.broken.exterior_data
         )
 
-    def boundary_dofs(self, space: Any, boundaries: Iterable[Identifier]) -> Any:
-        """Degrees of freedom of a space on the sub-mesh, on boundaries or interfaces."""
+    def boundary_facets(self, boundaries: Iterable[Identifier]) -> Any:
+        """Facets of the group's sub-mesh on some boundaries or interfaces."""
         import numpy as np
-        from dolfinx import fem
 
-        facets = np.concatenate(
+        return np.concatenate(
             [self.sub_facet_tags.find(self.facet_tag(b)) for b in boundaries]
         ).astype(np.int32)
-        return fem.locate_dofs_topological(space, self.dimension - 1, facets)
 
 
 def _replace_arguments(
@@ -427,14 +438,13 @@ def _replace_arguments(
     """Keep the test function ``row`` and trial function ``column``; zero the others."""
     import ufl
 
-    zero = ufl.as_ufl(0.0)
     mapping: dict[Any, Any] = {}
     for index, test in enumerate(tests):
         if row is not None and index != row:
-            mapping[test] = zero
+            mapping[test] = ufl.zero(test.ufl_shape)
     for index, trial in enumerate(trials):
         if column is not None and index != column:
-            mapping[trial] = zero
+            mapping[trial] = ufl.zero(trial.ufl_shape)
     split = ufl.replace(form, mapping)
     return split if split.integrals() else None
 
@@ -473,7 +483,10 @@ def split_vector(form: Any, tests: Sequence[Any]) -> list[Any | None]:
 
 
 def contact_flows(
-    broken: BrokenField, residuals: Sequence[Any | None], tests: Sequence[Any]
+    broken: BrokenField,
+    residuals: Sequence[Any | None],
+    tests: Sequence[Any],
+    component: int | None = None,
 ) -> list[tuple[str, str, str, float]]:
     """Consistent flow leaving each side of each contact interface, summed over the processes.
 
@@ -495,6 +508,9 @@ def contact_flows(
         group's test function (``None`` for none).
     tests : sequence
         The test function of each group.
+    component : int or None, optional
+        For a vector field, the component whose flow is wanted: the residual is tested with
+        the unit vector of that axis instead of 1. ``None`` for a scalar field.
 
     Returns
     -------
@@ -506,6 +522,8 @@ def contact_flows(
     import ufl
     from dolfinx import fem
     from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.reaction import component_of
 
     context = broken.parent
     comm = context.mesh.comm
@@ -524,8 +542,10 @@ def contact_flows(
                     integrals.append(integral.reconstruct(subdomain_id=tag))
             local = 0.0
             if integrals:
-                one = fem.Function(tests[group].ufl_function_space())
-                one.x.array[:] = 1.0
+                space = tests[group].ufl_function_space()
+                size, c = component_of(space, component)
+                one = fem.Function(space)
+                one.x.array[c::size] = 1.0
                 tested = ufl.replace(ufl.Form(integrals), {tests[group]: one})
                 local = float(fem.assemble_scalar(context.form(tested)))
             flow = float(comm.allreduce(local, MPI.SUM))

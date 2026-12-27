@@ -362,6 +362,7 @@ class BrokenFieldOutput:
         self._cells = cells
         self._mesh = mesh
         self._name = name
+        self._shape = tuple(spaces[0].ufl_element().reference_value_shape)
         self._instants = 0
         self._outputs = (
             [
@@ -399,7 +400,7 @@ class BrokenFieldOutput:
         if OutputFormat.VTK in self._formats:
             degree = self._mesh.geometry.cmaps[0].degree
             self._broken = fem.Function(
-                fem.functionspace(self._mesh, ("DG", degree)), name=self._name
+                fem.functionspace(self._mesh, ("DG", degree, self._shape)), name=self._name
             )
             self._vtk = VTKFile(self._mesh.comm, str(self._directory / f"{self._stem}.pvd"), "w")
         return self

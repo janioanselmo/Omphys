@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from omphys.domain.expressions import Dependence, Expression
@@ -12,6 +14,7 @@ from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
+    FieldRank,
     FieldVariable,
     Parameters,
     ParameterSpec,
@@ -20,7 +23,13 @@ from omphys.domain.physics import (
     Placement,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
-from omphys.domain.study import Stationary, Study
+from omphys.domain.study import (
+    Eigenfrequency,
+    LinearSolver,
+    SolverSettings,
+    Stationary,
+    Study,
+)
 
 ANYTHING = frozenset(Dependence)
 
@@ -357,3 +366,24 @@ def test_interface_values_may_not_depend_on_the_field(  # rule 6
 def test_interface_values_may_vary_in_space_and_time() -> None:  # rule 6
     flux = Expression.parse("500[W/m^2] * (1 + x / 1[m])")
     model(setup(bc("surface_source", "joint", heat_flux=flux)))
+
+
+# ------------------------------------------------------------------ a vector field that jumps
+
+
+def test_a_vector_field_that_jumps_is_solved_in_plain_stationary_steps() -> None:
+    """The one rule of the validation and of the solver (``broken_vector_refusals``)."""
+    scalar = setup(bc("contact", "joint"))
+    [variable] = TOY.variables
+    toy = replace(TOY, variables=(replace(variable, rank=FieldRank.VECTOR),))
+    vector = replace(scalar, interface=toy)
+    whole = replace(vector, boundary_conditions=(bc("film", "joint"),))
+    iterative = Stationary(solver=SolverSettings(linear_solver=LinearSolver.ITERATIVE))
+    checked = model(vector)
+    assert checked.broken_vector_refusals(vector, Stationary()) == ()
+    for free in (scalar, whole):  # a scalar field, and a vector one that does not jump
+        assert checked.broken_vector_refusals(free, iterative) == ()
+    [refused] = checked.broken_vector_refusals(vector, iterative)
+    assert "linear_solver: iterative" in refused
+    [refused] = checked.broken_vector_refusals(vector, Eigenfrequency(modes=1))
+    assert "stationary steps only" in refused

@@ -33,6 +33,7 @@ def test_conditions_sources_and_properties() -> None:
         "prescribed_displacement": BoundaryConditionKind.DIRICHLET,
         "traction": BoundaryConditionKind.NEUMANN,
         "pressure": BoundaryConditionKind.NEUMANN,
+        "elastic_interface": BoundaryConditionKind.CONTACT,
     }
     assert SOLID_MECHANICS.boundary_condition_type("fixed").placement is Placement.ANY
     displacement = SOLID_MECHANICS.boundary_condition_type("prescribed_displacement")
@@ -564,3 +565,145 @@ def test_the_adaptive_mesh_takes_linear_elasticity_only(
         assert report.ok, messages
     else:
         assert any(f"{refused}, whose error estimate was not verified" in m for m in messages)
+
+
+JOINT_MODEL = """\
+schema_version: 1
+name: joint
+geometry:
+  space: 2d
+  regions: [left, right]
+  boundaries: [start, end]
+  interfaces:
+    joint: {{between: [left, right]}}
+  source: {{mesh: not_read.msh}}
+materials:
+  m: {{regions: [left, right], properties: {{youngs_modulus: 1 GPa, poissons_ratio: 0.3,
+     density: 1000 kg/m^3}}}}
+physics:
+  solid:
+    type: {physics}
+    {extra}
+    boundary_conditions:
+      - {{type: fixed, boundaries: start}}
+      - {{type: elastic_interface, boundaries: {where}, {stiffness}}}
+studies:
+  main: {{steps: [{step}]}}
+{more}
+"""
+STIFF = "normal_stiffness: 1e12 N/m^3, tangential_stiffness: 4e11 N/m^3"
+SPAN = "span: {start: 0 s, end: 1 s, step: 0.5 s}"
+
+
+def _joint(tmp_path: Path, **given: str) -> list[str]:
+    """Problems of the model of two regions with an elastic interface (empty if it is valid)."""
+    values = {
+        "physics": "solid_mechanics",
+        "extra": "discretization: {degree: 1}",
+        "where": "joint",
+        "stiffness": STIFF,
+        "step": "{type: stationary}",
+        "more": "",
+        **given,
+    }
+    path = tmp_path / "joint.yaml"
+    path.write_text(JOINT_MODEL.format(**values), encoding="utf-8")
+    report = validate(path)
+    assert report.ok == (not report.problems)
+    return [str(p) for p in report.problems]
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {},
+        {"physics": "solid_mechanics_plane_stress"},
+        {"extra": "discretization: {degree: 2}"},
+        {"extra": "options: {stress_field: discontinuous}"},
+        {"stiffness": "normal_stiffness: 1 MPa/mm, tangential_stiffness: 0 N/m^3"},
+        {
+            "stiffness": 'normal_stiffness: {expression: "1e12[N/m^3]*(1 + y/1[m])"}, '
+            "tangential_stiffness: 0 N/m^3"
+        },
+    ],
+)
+def test_an_elastic_interface_validates(given: dict[str, str], tmp_path: Path) -> None:
+    assert _joint(tmp_path, **given) == []
+
+
+@pytest.mark.parametrize(
+    ("given", "problem"),
+    [
+        ({"where": "end"}, "elastic_interface"),  # an outer boundary
+        ({"stiffness": "normal_stiffness: 1e12 N/m^3"}, "tangential_stiffness"),
+        (
+            {"stiffness": STIFF.replace("1e12", "0")},
+            "normal_stiffness must be greater than 0",
+        ),
+        ({"stiffness": STIFF.replace("4e11", "-1")}, "tangential_stiffness"),
+        ({"stiffness": STIFF.replace("1e12 N/m^3", "1e12 Pa")}, "normal_stiffness"),
+        (
+            {
+                "stiffness": 'normal_stiffness: {expression: "1e12[N/m^3]*displacement_x/1[m]"}, '
+                "tangential_stiffness: 0 N/m^3"
+            },
+            "displacement",
+        ),
+        (
+            {"extra": "options: {material_model: neo_hookean}"},
+            "solved with material_model: linear_elastic only, not neo_hookean",
+        ),
+        (
+            {
+                "physics": "solid_mechanics_plane_stress",
+                "extra": "options: {material_model: saint_venant_kirchhoff}",
+            },
+            "solved with material_model: linear_elastic only, not saint_venant_kirchhoff",
+        ),
+        (
+            {"extra": "{options: {formulation: mixed}, discretization: {degree: 2}}"},
+            "solved with formulation: displacement only, not mixed",
+        ),
+        ({"step": f"{{type: transient, {SPAN}}}"}, "solved in stationary steps only"),
+        (
+            {"extra": "dynamics: dynamic", "step": f"{{type: transient, {SPAN}}}"},
+            "solved in stationary steps only",
+        ),
+        ({"step": "{type: eigenfrequency, modes: 3}"}, "solved in stationary steps only"),
+        (
+            {"step": "{type: stationary}, {type: buckling, modes: 1}"},
+            "solved in stationary steps only",
+        ),
+        (
+            {"step": "{type: stationary, solver: {linear_solver: iterative}}"},
+            "not solved with linear_solver: iterative yet",
+        ),
+        ({"more": "mesh: {adaptive: {target_energy_error: 0.01}}"}, "a contact condition"),
+        (
+            {
+                "more": "constraints:\n  cell: {type: periodic, source: start, target: end, "
+                "translation: [1 m, 0 m]}"
+            },
+            "contact condition",
+        ),
+        (
+            {
+                "more": 'state_variables:\n  wear: {physics: solid, unit: "1", '
+                'initial: 0, rate: "1[1/s]"}'
+            },
+            "does not take state variables yet",
+        ),
+    ],
+)
+def test_what_an_elastic_interface_does_not_take_is_refused(
+    given: dict[str, str], problem: str, tmp_path: Path
+) -> None:
+    if given.get("extra", "").startswith("{"):
+        given = {**given, "extra": given["extra"][1:-1].replace("}, ", "}\n    ")}
+    problems = _joint(tmp_path, **given)
+    assert any(problem in p for p in problems), problems
+
+
+def test_a_fixed_support_on_the_same_interface_is_refused(tmp_path: Path) -> None:
+    problems = _joint(tmp_path, stiffness=STIFF + "}\n      - {type: fixed, boundaries: joint")
+    assert any("elastic_interface" in p and "fixed" in p for p in problems), problems
