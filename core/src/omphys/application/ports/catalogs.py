@@ -142,3 +142,7 @@ class TraceableMaterials(MaterialRepository, Protocol):
         ``None`` for a material this library did not give, such as one written in the model.
         """
         ...
+
+    def sha256(self, material_id: MaterialId) -> str | None:
+        """Return the hash of the file named by :meth:`origin`, as it was when it was read."""
+        ...

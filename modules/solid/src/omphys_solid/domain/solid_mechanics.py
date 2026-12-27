@@ -117,6 +117,7 @@ from omphys.domain.physics import (
     SourceType,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
+from omphys.domain.study import Buckling, Step
 
 AXES = ("x", "y", "z", "r")
 """Every component name a vector parameter may carry; :func:`components` says which apply."""
@@ -391,6 +392,7 @@ FORMULATION = PhysicsOption(
         "(poissons_ratio up to 0.5), with linear_elastic or incompressible_neo_hookean."
     ),
     not_adaptive=("mixed",),
+    mixed=("mixed",),
 )
 """The ``formulation`` option of ``solid_mechanics`` (ADR 0037)."""
 
@@ -448,6 +450,18 @@ def mixed_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
         )
 
 
+def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a buckling step of a hyperelastic model in the mixed formulation (ADR 0051)."""
+    model = setup.option("material_model")
+    if isinstance(step, Buckling) and setup.mixed and model != "linear_elastic":
+        yield Finding(
+            f"a buckling step does not take material_model {model} with formulation mixed yet "
+            "(ADR 0051); use linear_elastic, or raise the load until an eigenfrequency step "
+            "with prestress: previous reaches zero",
+            ("options", "material_model"),
+        )
+
+
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     description=(
@@ -461,8 +475,10 @@ SOLID_MECHANICS = PhysicsInterface(
     degrees=(1, 2),
     quasi_static=True,
     rules=(solid_rules, mixed_rules),
+    step_rules=(mixed_buckling_rule,),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
+    buckling=True,
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
@@ -480,4 +496,5 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     rules=(solid_rules,),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
+    buckling=True,
 )

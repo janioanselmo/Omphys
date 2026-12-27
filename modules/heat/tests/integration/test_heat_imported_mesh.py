@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from omphys.infrastructure.io.geometry_files import HashedGeometryFiles
 from omphys.interfaces.api import run
 
 pytestmark = pytest.mark.integration
@@ -156,6 +157,9 @@ def test_the_mesh_that_dolfinx_writes(
     assert values[1] == pytest.approx(values[0], rel=1e-10)
     [data_file] = report.manifest["geometry"]["data_files"]
     assert Path(data_file["file"]).name == "m.h5"
+    now = HashedGeometryFiles().inputs({"mesh": "m.xdmf"}, shared_dir)  # what a sweep compares
+    assert now.files == (("m.xdmf", report.manifest["geometry"]["sha256"]),)
+    assert now.data_files == (("m.h5", data_file["sha256"]),)
 
 
 @pytest.mark.parametrize("space", ["1d", "2d"])

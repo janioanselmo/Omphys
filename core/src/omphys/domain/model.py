@@ -9,7 +9,7 @@ fit together and reports every problem at once (RNF-11).
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
@@ -980,6 +980,33 @@ class SimulationModel:
             refused.append((message, need.path))
         return tuple(refused)
 
+    def solved_coupled(self, labels: Sequence[Identifier | str]) -> bool:
+        """Whether the solver takes the coupled path for the physics of a cluster (ADR 0018).
+
+        It does for more than one physics, for one that a coupling writes into and for one
+        that reads a field from another mesh.
+        """
+        return (
+            len(labels) > 1
+            or bool(self.couplings_into(labels[0]))
+            or bool(self.reads_across_meshes(labels))
+        )
+
+    def eigen_read_refusals(self, label: Identifier | str) -> tuple[str, ...]:
+        """Refusals of the fields an eigenvalue step would read from another mesh (ADR 0028).
+
+        Where neither physics is on every region, :meth:`reads_across_parts` refuses the
+        read in any step. The validation and the solver both use it.
+        """
+        return tuple(
+            f"physics {label}: an eigenvalue step cannot read {need.field} of physics {solver}, "
+            f"solved on other regions, yet (through {need.via}); solve both on the same "
+            "regions (ADR 0028, ADR 0025)"
+            for need, solver in self.reads_across_meshes([label])
+            if self.is_whole_domain(self.physics_setup(label))
+            or self.is_whole_domain(self.physics_setup(solver))
+        )
+
     def several_fields_refusals(self, setup: PhysicsSetup, step: Step) -> tuple[str, ...]:
         """Say why the solver does not take a physics with several fields in a step (ADR 0033).
 
@@ -1056,23 +1083,21 @@ class SimulationModel:
         reported = {path for _, path in self._check_reads()}
         return [(message, path) for message, path in refused if path not in reported]
 
-    def _coupled_several_fields(self, step: Step, plan: SolvePlan) -> list[str]:
-        """Refuse a physics with several fields where the solver takes the coupled path.
+    def _coupled_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
+        """Refuse several fields and mixed formulations on the coupled path.
 
-        That path solves the clusters of more than one physics, a physics a coupling
-        writes into, and one that reads a field from another mesh.
+        See :meth:`solved_coupled`.
         """
         refusals: list[str] = []
         for cluster in self.solve_order(step, plan):
             labels = [label for group in cluster for label in group]
-            if (
-                len(labels) > 1
-                or self.couplings_into(labels[0])
-                or self.reads_across_meshes(labels)
-            ):
-                setups = [self.physics_setup(label) for label in labels]
-                found = (s.several_fields_refusal("coupled to other physics") for s in setups)
-                refusals.extend(message for message in found if message)
+            if not self.solved_coupled(labels):
+                continue
+            where = "coupled to other physics"
+            for setup in map(self.physics_setup, labels):
+                found = setup.several_fields_refusal(where) or setup.mixed_refusal(where)
+                if found:
+                    refusals.append(found)
         return refusals
 
     def _assignment_of(self, region: Identifier) -> Identifier | None:
@@ -1900,12 +1925,21 @@ class SimulationModel:
                         (*path, "physics"),
                     )
                 )
+            problems.extend(
+                (f"{where}: {message}", path)
+                for label in in_step
+                if label not in joined
+                for message in self.eigen_read_refusals(label)
+            )
             return problems
         if step.solver.linear_solver is LinearSolver.FIELDSPLIT:
-            problems.extend(_check_fieldsplit(where, path, plan, step.solver.split))
+            fields = any(p.several_fields for p in self.physics if p.label in in_step)
+            problems.extend(
+                _check_fieldsplit(where, path, plan, step.solver.split, several_fields=fields)
+            )
         problems.extend(
             (f"{where}: {message}", (*path, "physics"))
-            for message in self._coupled_several_fields(step, plan)
+            for message in self._coupled_refusals(step, plan)
         )
         return problems
 
@@ -2244,6 +2278,7 @@ class SimulationModel:
             reason
             for present, reason in (
                 (setup.several_fields, "solves several fields"),
+                (setup.mixed, "is solved with a mixed formulation"),
                 (any(kind.breaks_field for kind in kinds), "has a contact condition"),
                 (inside, "has a source or a flux on an interface inside it"),
             )
@@ -2878,22 +2913,32 @@ def _several_fields_in_step(setup: PhysicsSetup, step: Step) -> list[Located]:
 
 
 def _check_fieldsplit(
-    where: str, path: ProblemPath, plan: SolvePlan, split: FieldSplitSettings
+    where: str,
+    path: ProblemPath,
+    plan: SolvePlan,
+    split: FieldSplitSettings,
+    *,
+    several_fields: bool = False,
 ) -> list[Located]:
     """Check that a field-split linear solver has monolithic coupled groups to split (ADR 0018).
 
     It preconditions the block system of a monolithic group, one block per
     physics: the step must be solved by the monolithic strategy and have a
     coupled group; the physics named in ``fieldsplit.blocks`` must be in one;
-    ``schur`` splits groups of exactly two physics.
+    ``schur`` splits groups of exactly two physics. With a physics of ``several_fields``
+    in the step, :func:`_several_fields_in_step` already refuses the solver, so what is
+    said here must not advise another one that it refuses too.
     """
     solver: ProblemPath = (*path, "solver")
+    if several_fields and not plan.coupled:
+        return []
+    other = LinearSolver.DIRECT if several_fields else LinearSolver.ITERATIVE
     if plan.strategy is not CouplingStrategy.MONOLITHIC:
         return [
             (
                 f"{where}: linear_solver fieldsplit preconditions the block system of the "
                 f"monolithic strategy, and the step is solved {plan.strategy.value}; set "
-                "coupling_strategy: monolithic, or use linear_solver: iterative",
+                f"coupling_strategy: monolithic, or use linear_solver: {other.value}",
                 (*solver, "linear_solver"),
             )
         ]
@@ -3018,17 +3063,23 @@ def _second_order(where: str, step: Transient, in_step: list[PhysicsSetup]) -> l
 def _buckling_physics(
     where: str, in_step: list[PhysicsSetup], solved: set[Identifier]
 ) -> list[str]:
-    """Physics of a buckling step that no earlier step solves (ADR 0051, section 3).
+    """Physics of a buckling step without a geometric stiffness or that no earlier step solves.
 
     The geometric stiffness is that of the stress of the previous solution of
-    the physics (the reference load), so an earlier step must solve it.
+    the physics (the reference load), so an earlier step must solve it (ADR 0051, section 3).
     """
-    return [
-        f"{where}: buckling needs the reference load: physics {setup.label} must be solved "
-        "by an earlier step of the study (a stationary step with the loads)"
-        for setup in in_step
-        if setup.label not in solved
-    ]
+    problems = []
+    for setup in in_step:
+        if setup.several_fields:  # no eigenvalue step solves it: _several_fields_in_step
+            continue
+        if refusal := setup.buckling_refusal():
+            problems.append(f"{where}: {refusal}")
+        elif setup.label not in solved:
+            problems.append(
+                f"{where}: buckling needs the reference load: physics {setup.label} must be "
+                "solved by an earlier step of the study (a stationary step with the loads)"
+            )
+    return problems
 
 
 def _prestress_physics(

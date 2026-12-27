@@ -3101,7 +3101,8 @@ model without its `sweep` block.
 
 **Sweeps.** At most 10 000 points. `omphys sweep` validates every point, then solves
 each in `<output>/point_<i>/` and writes `sweep.csv` and `sweep.json`; points already
-solved for the same model and values are skipped (`--restart` solves them again);
+solved for the same model, values and content of the files the model names (geometry,
+library materials, data of the couplings) are skipped (`--restart` solves them again);
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
@@ -3144,6 +3145,16 @@ more than one step solves it.
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events, state variables or periodic constraints,
   in a co-simulation, or coupled to other physics in one step; each message says what to do.
+- A solid with `formulation: mixed` is not coupled to other physics, periodic or
+  co-simulated, and with `incompressible_neo_hookean` it takes no `buckling` step.
+- A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
+  `pde` whose equation or conditions read its field).
+- Physics of an eigenvalue step that read a field of another physics are on the same regions
+  as it.
+- The physics of a co-simulation is one, solved in the step on its own: no coupling into it,
+  and no field read from or by another physics of the step.
+- `pressure_point` is not given with an `outlet` or a `pressure`, which fix the pressure
+  already; next to a boundary without a condition, which does too, only the run refuses it.
 - Field names given by `field:`: allowed by the physics, a valid expression variable.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time
@@ -3187,4 +3198,4 @@ those given with `--materials`, then `materials/` and `data/materials/` next to
 the model file and in the current folder, and last the library that comes with Omphys
 ([its materials](materials.md)). The first file found wins: to change a shipped material, put
 a file with the same id in `materials/`, beside the model. The run's `manifest.json` says under
-`library_materials` which file each one came from.
+`library_materials` which file each one came from, with its SHA-256.

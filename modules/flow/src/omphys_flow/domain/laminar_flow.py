@@ -216,8 +216,8 @@ def flow_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
     Refuses a 1D model, a component the space does not have, an
     ``inlet_velocity`` without any velocity or with both forms, a boundary with
-    both ``outlet`` and ``pressure``, more than one ``pressure_point`` and one
-    without all of its coordinates.
+    both ``outlet`` and ``pressure``, more than one ``pressure_point``, one
+    without all of its coordinates and one where a boundary sets the normal stress.
     """
     if space is Space.LINE:
         yield Finding("laminar flow needs a 2d, 2d_axisymmetric or 3d model, not 1d")
@@ -281,8 +281,20 @@ def _stresses(conditions: tuple[BoundaryCondition, ...]) -> Iterator[Finding]:
             taken[boundary] = condition.type
 
 
+def pressure_point_refusal(fixed_by: str) -> str:
+    """Say why a flow whose pressure level ``fixed_by`` fixes takes no ``pressure_point``.
+
+    The validation says it of the conditions; the solver, which knows the boundaries left
+    without one too, of the assembled equations.
+    """
+    return (
+        "pressure_point fixes the pressure level of a flow whose velocity is prescribed on "
+        f"every boundary; here {fixed_by} already fixes it: remove pressure_point"
+    )
+
+
 def _points(conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]) -> Iterator[Finding]:
-    """Check that there is at most one ``pressure_point``, with every coordinate."""
+    """Check ``pressure_point``: one, with every coordinate, and no other pressure level."""
     found = [(i, c) for i, c in enumerate(conditions) if str(c.type) == "pressure_point"]
     for index, condition in found:
         missing = [f"point_{a}" for a in axes if f"point_{a}" not in condition.parameters]
@@ -296,6 +308,10 @@ def _points(conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]) ->
             "constant, which one point fixes",
             ("boundary_conditions", found[1][0]),
         )
+    stress = next((c for c in conditions if str(c.type) in STRESSES), None)
+    if found and stress is not None:
+        where = f"{stress.type} on {', '.join(map(str, stress.boundaries))}"
+        yield Finding(pressure_point_refusal(where), ("boundary_conditions", found[0][0]))
 
 
 VELOCITY = FieldVariable(
