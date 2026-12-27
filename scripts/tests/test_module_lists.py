@@ -37,15 +37,18 @@ def test_editable_installs_hold_every_module(file: str) -> None:
     assert installed == set(MODULES)
 
 
-def test_only_the_flow_has_a_default_degree_other_than_1() -> None:
-    """The rule of the lowest degree offered must not move any other physics off P1."""
+def test_the_physics_with_a_default_degree_other_than_1() -> None:
+    """No other physics leaves degree 1 by the rule of the lowest degree, or a preferred one."""
     catalog = EntryPointPhysicsCatalog()
     interfaces = {name: catalog.get(name) for name in catalog.names()}
     degrees = {
         n: p.default_degree for n, p in interfaces.items() if isinstance(p, PhysicsInterface)
     }
     assert len(degrees) >= 8
-    assert {n: d for n, d in degrees.items() if d != 1} == {"laminar_flow": 2}
+    assert {n: d for n, d in degrees.items() if d != 1} == {
+        "laminar_flow": 2,
+        "electromagnetic_waves": 2,
+    }
 
 
 def test_image_leaves_out_exactly_the_unreleased_modules() -> None:

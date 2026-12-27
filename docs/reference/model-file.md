@@ -79,7 +79,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
-    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow), 2, 3
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow and electromagnetic_waves), 2, 3
     # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
@@ -2001,10 +2001,12 @@ physics:
       degree: 2                   # 1 (P1, the default) | 2 (P2) | 3 (P3) for heat
 ```
 
-- The elements are continuous Lagrange elements; `degree: 1` is P1 (linear in
+- The elements are continuous Lagrange elements, except for `electromagnetic_waves` (below);
+  `degree: 1` is P1 (linear in
   each cell), `2` is P2 (quadratic), `3` is P3 (cubic). Without
   `discretization` a physics uses P1, or the lowest degree it offers where it
   does not offer 1: `laminar_flow` uses degree 2 for the velocity.
+- `electromagnetic_waves` uses Nédélec elements of the first kind, of degree 2 (its default) or 1.
 - Each physics lists the degrees it offers; `omphys validate` reports any other
   at `physics.<label>.discretization.degree`, with the degrees available.
   Heat transfer offers 1, 2 and 3.
@@ -2112,8 +2114,10 @@ or `{"expression": "..."}` for an expression.
 | `bioheat` | `blood_density` | kg/m³ | required, > 0 (`bio/blood`) |
 | `bioheat` | `blood_heat_capacity` | J/(kg·K) | required, > 0 (`bio/blood`) |
 | `bioheat` | `arterial_temperature` | K | required; may vary in space and time |
+| `electromagnetic_waves` | `frequency` | Hz | required, > 0 |
 
-See the [bioheat theory page](../theory/bioheat.md).
+See the [bioheat](../theory/bioheat.md) and [electromagnetic waves](../theory/electromagnetic-waves.md)
+theory pages.
 
 ## Bodies
 
@@ -3422,6 +3426,9 @@ more than one step solves it.
   (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
   `bdf2`, no state variable, no condition that breaks a field on an interface
   (`thermal_contact`) and no `adaptive` steps either.
+- An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
+  it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
+  property that depends on anything but the coordinates.
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not solved in a monolithic group with physics that read

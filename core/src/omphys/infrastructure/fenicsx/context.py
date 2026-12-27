@@ -958,7 +958,7 @@ class FenicsxContext:
         self._followers: list[Callable[[], None]] = []  # called last by :meth:`update`
         self._field_conditions: list[FieldCondition] = []  # essential values that read fields
         self._used_properties: list[str] = []  # material properties the forms asked for
-        self._optional_properties: set[str] = set()  # those a material may leave out
+        self._optional_properties: set[str] = set()  # those with a default
         self.entity_maps: list[Any] = []
         """dolfinx entity maps of the sub-meshes the forms' spaces live on (ADR 0020, J2).
 
@@ -1557,16 +1557,12 @@ class FenicsxContext:
         """
         return tuple(self._used_properties)
 
-    def _property_models(
-        self, name: str, *, optional: bool = False
-    ) -> list[tuple[Identifier, Material, Any]]:
+    def _property_models(self, name: str) -> list[tuple[Identifier, Material, Any]]:
         """(region, material, property model) of a property over the physics' regions.
 
-        Those whose material does not give it are left out if ``optional``, now or in an
-        earlier call.
+        Those whose material does not give it are left out if the formulation has a default
+        for it (:meth:`material_field`).
         """
-        if optional:
-            self._optional_properties.add(name)
         if name not in self._used_properties:
             self._used_properties.append(name)
         models = []
@@ -1673,13 +1669,15 @@ class FenicsxContext:
         """
         from dolfinx import fem
 
+        if default is not None:
+            self._optional_properties.add(name)
         self._refuse_tensor(name, "material_field", "material_tensor_field")
         space = fem.functionspace(self.mesh, ("DG", 0))
         values = fem.Function(space, name=name)
         expression: Any = values
         if default is not None:
             values.x.array[:] = default
-        for region, material, model in self._property_models(name, optional=default is not None):
+        for region, material, model in self._property_models(name):
             cells = self.cell_tags.find(self.region_tag(region))
             if isinstance(model, ExpressionModel) and beyond_space(model) is None:
                 expression = expression + self._region_indicator(cells) * self._expression_ufl(
