@@ -452,6 +452,20 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 - a slab heated on one side and cooled by the flow on the other (flow on one region,
   temperature on both): equal to the one with the given velocity to $10^{-9}$.
 
+**Periodic sides in a coupled group** (`test_flow_periodic_coupled.py`, serial and two processes):
+
+- convection between two walls in a stable stratification, periodic along them, against its closed
+  form (J. W. Elder, *J. Fluid Mech.* 23, 77-98, 1965,
+  [doi](https://doi.org/10.1017/S0022112065001246)): P3 velocity and P2 temperature, 16 cells
+  across: $L^2$ errors 3·10⁻⁵ and 3·10⁻⁴, heat of the walls 1.5·10⁻⁵. From 16 to 32 cells the rates
+  are 3.9 and 2.9, and with open ends the errors of the temperature are the same;
+- transient rolls between a warm floor and a cold ceiling: the heat stored is that of the two
+  plates, and the mass of a species that nothing holds stays, both to round-off;
+- the steady rolls (Prandtl number 0.71, critical wavelength): Nusselt numbers 1.4717, 2.1102 and
+  2.6525 at Ra 2500, 5000 and 10⁴, equal to a spectral solution to 10⁻⁵ and 0.2 to 0.3 % below
+  those of Clever and Busse (1974). By hand, about 20 min:
+  `benchmarks/verification/periodic_convection`.
+
 **A flow that reads what it carries** (`test_flow_coupled.py`, stationary):
 
 - a manufactured solution with buoyancy, a viscosity $\propto e^{-0.8 (T - 2)}$, inertia and

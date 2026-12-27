@@ -979,7 +979,8 @@ ordinary field of the physics' space. The formulations do not change.
   consistent flow through a fixed boundary also leaves out the share of the target nodes
   that follow its corner: measured on an electrode, 1.8 % of the current with 12 cm cells,
   halved with the cell size.
-- **A flow** (`laminar_flow`, stationary or transient, on its own or in a segregated group): the velocity and the pressure
+- **A flow** (`laminar_flow`, stationary or transient, on its own or in a segregated group):
+  the velocity and the pressure
   are both periodic, so the mean pressure gradient is not in the pressure; give it as a
   `body_force` ([periodic flow](../theory/laminar-flow.md#periodic-flow)). Refused: `antiperiodic`
   and sides that do not have the same nodes.

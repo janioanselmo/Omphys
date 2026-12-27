@@ -285,6 +285,19 @@ def test_a_periodic_flow_in_a_group(tmp_path: Path) -> None:
             continue
         assert any("which does not take constraints yet (ADR 0052)" in m for m in messages)
         assert all("use coupling_strategy: segregated" in m for m in messages)
+    head, tail = model.split("  heat:\n")
+    insulated = f"{head}  heat:\n{tail[: tail.index('    boundary_conditions:')]}"
+    insulated += "    boundary_conditions: []\n"
+    both_tied = PERIODIC.replace("    physics: [flow]\n", "")
+    for step, expected in (("{type: stationary}", 1), (TRANSIENT, 0)):
+        path.write_text(
+            f"{insulated}{both_tied}studies: {{main: {{steps: [{step}]}}}}\n", encoding="utf-8"
+        )
+        problems = validate(path).problems
+        assert len(problems) == expected, problems
+        for problem in problems:
+            assert "physics heat" in problem.message
+            assert "fixes the field only up to a constant" in problem.message
 
 
 def test_a_periodic_flow_that_nothing_holds(tmp_path: Path) -> None:
