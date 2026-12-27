@@ -82,7 +82,13 @@ def test_the_solid_needs_youngs_modulus_and_poisson_ratio(fc: Any, key: str) -> 
 
 def test_solid_options_are_written_only_when_not_the_default(fc: Any) -> None:
     old = _run(fc, _fixed(fc))  # a document made before the properties existed
-    defaults = _run(fc, _fixed(fc), MaterialModel="linear_elastic", StressField="continuous")
+    defaults = _run(
+        fc,
+        _fixed(fc),
+        MaterialModel="linear_elastic",
+        Formulation="displacement",
+        StressField="continuous",
+    )
     assert defaults.model == old.model
     assert "options" not in old.model["physics"]["solid"]
     chosen = _run(fc, _fixed(fc), MaterialModel="neo_hookean", StressField="discontinuous")
@@ -108,12 +114,12 @@ def test_a_hyperelastic_material_says_what_its_card_lacks(fc: Any, key: str) -> 
 
 
 def test_an_incompressible_material_asks_for_the_mixed_formulation(fc: Any) -> None:
-    solver = {"MaterialModel": "incompressible_neo_hookean", "ElementDegree": "2"}
-    refused = _run(fc, _fixed(fc), **solver)
-    (error,) = refused.errors
-    line = "physics: {solid: {options: {formulation: mixed}}}"
-    assert error.endswith(line)  # the message gives the line that works
-    result = _run(fc, _fixed(fc), ExtraYaml=[line], **solver)
+    model = {"MaterialModel": "incompressible_neo_hookean"}
+    (error,) = _run(fc, _fixed(fc), ElementDegree="2", **model).errors
+    assert "set the solver's Formulation to mixed and its ElementDegree to 2" in error
+    (error,) = _run(fc, _fixed(fc), Formulation="mixed", **model).errors
+    assert "set the solver's ElementDegree to 2" in error
+    result = _run(fc, _fixed(fc), Formulation="mixed", ElementDegree="2", **model)
     assert result.ok, result.errors
     assert result.model["physics"]["solid"]["options"] == {
         "material_model": "incompressible_neo_hookean",
@@ -121,10 +127,82 @@ def test_an_incompressible_material_asks_for_the_mixed_formulation(fc: Any) -> N
     }
 
 
+def test_extra_yaml_may_still_choose_the_mixed_formulation(fc: Any) -> None:
+    line = "physics: {solid: {options: {formulation: mixed}, discretization: {degree: 2}}}"
+    result = _run(fc, _fixed(fc), MaterialModel="incompressible_neo_hookean", ExtraYaml=[line])
+    assert result.ok, result.errors
+    assert result.model["physics"]["solid"]["options"]["formulation"] == "mixed"
+
+
 def test_solid_options_do_not_reach_the_other_physics(fc: Any) -> None:
     result = _run(fc, *_terminals(fc), card=COPPER, MaterialModel="neo_hookean")
     assert result.ok, result.errors
     assert "options" not in result.model["physics"]["electric"]
+
+
+def _loads(fc: Any, **amplitude: Any) -> list[Any]:
+    def loads(kind: str) -> Any:
+        def build(box: Any) -> Any:
+            if kind == "displacement":
+                obj = fc.displacement("Move", [(box, ("Face2",))], x=1.0, y=2.0)
+            elif kind == "force":
+                obj = fc.force("Push", [(box, ("Face3",))], 100.0, (0.0, 0.6, 0.8))
+            else:
+                obj = fc.pressure("Press", [(box, ("Face4",))], 1.0e5, reversed_=True)
+            for key, value in amplitude.items():
+                setattr(obj, key, value)
+            return obj
+
+        return build
+
+    return [_fixed(fc), *(loads(kind) for kind in ("displacement", "force", "pressure"))]
+
+
+def _transient(fc: Any) -> dict[str, Any]:
+    return {
+        "AnalysisType": "Transient",
+        "EndTime": fc.Quantity(10.0, "s"),
+        "TimeStep": fc.Quantity(1.0, "s"),
+    }
+
+
+def test_mechanical_amplitudes_become_time_tables_in_a_transient_analysis(fc: Any) -> None:
+    rows = {"EnableAmplitude": True, "AmplitudeValues": ["0, 0", "5, 1", "10, 0.5"]}
+    result = _run(fc, *_loads(fc, **rows), **_transient(fc))
+    assert result.ok, result.errors
+    assert not result.warnings
+
+    def table(*values: str) -> dict[str, Any]:
+        return {"table": {"time": ["0 s", "5 s", "10 s"], "value": list(values)}}
+
+    _, move, push, press = _conditions(result, "solid")
+    assert move["displacement_x"] == table("0 m", "0.001 m", "0.0005 m")
+    assert move["displacement_y"] == table("0 m", "0.002 m", "0.001 m")
+    assert push["traction_y"] == table("0 Pa", "600000 Pa", "300000 Pa")
+    assert push["traction_z"] == table("0 Pa", "800000 Pa", "400000 Pa")
+    assert press["pressure"]["table"]["value"][1:] == ["-100000 Pa", "-50000 Pa"]
+
+
+@pytest.mark.parametrize("analysis", ["Stationary", "Eigenfrequency"])
+def test_a_mechanical_amplitude_is_ignored_once_without_time(fc: Any, analysis: str) -> None:
+    plain = _run(fc, *_loads(fc), AnalysisType=analysis)
+    result = _run(fc, *_loads(fc, EnableAmplitude=True), AnalysisType=analysis)
+    assert result.model == plain.model
+    ignored = [w for w in result.warnings if "amplitude is ignored" in w]
+    assert [w.split(":")[0] for w in ignored] == ["Move", "Push", "Press"]
+
+
+def test_a_disabled_mechanical_amplitude_changes_nothing(fc: Any) -> None:
+    rows = {"EnableAmplitude": False, "AmplitudeValues": ["0, 0", "5, 1"]}
+    plain = _run(fc, *_loads(fc), **_transient(fc))
+    assert _run(fc, *_loads(fc, **rows), **_transient(fc)).model == plain.model
+
+
+def test_a_malformed_mechanical_amplitude_is_one_error_per_load(fc: Any) -> None:
+    rows = {"EnableAmplitude": True, "AmplitudeValues": ["0, 0"]}
+    result = _run(fc, *_loads(fc, **rows), **_transient(fc))
+    assert len(result.errors) == 3
+    assert all("AmplitudeValues" in error for error in result.errors)
 
 
 def test_displacement_by_component_leaves_the_free_ones_out(fc: Any) -> None:

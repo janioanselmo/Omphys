@@ -3,7 +3,8 @@
 :class:`~omphys.application.dto.schema.ModelDoc` describes the shape of every
 model file, but leaves open what each physics fills in: the parameters of its
 boundary conditions and sources, its options, degrees and physics parameters,
-the roles and parameters of couplings, and ``geometry.source``. Those are
+the roles and parameters of couplings, the keys of each type of co-simulation, and
+``geometry.source``. Those are
 declared by the modules in the domain (:class:`~omphys.domain.physics.ParameterSpec`
 and friends). This module composes them into one JSON Schema 2020-12 document,
 so that a form generator (the GUI) or a YAML editor knows every key.
@@ -45,6 +46,14 @@ from typing import Any
 from pydantic import BaseModel
 
 from omphys.application.dto.schema import ExpressionDoc, ModelDoc, TableDoc
+from omphys.domain.cosimulation import (
+    CoSimulationKey,
+    CoSimulationKeys,
+    CoSimulationType,
+    ExchangePlace,
+    SettingKind,
+    SettingSpec,
+)
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import (
@@ -79,6 +88,7 @@ def complete_model_schema(
     geometry_sources: Sequence[type[BaseModel]] = (),
     *,
     problems: Iterable[str] = (),
+    co_simulations: Sequence[CoSimulationType] = (),
 ) -> JsonSchema:
     """Return the JSON Schema of the model file, completed with what the modules declare.
 
@@ -95,6 +105,9 @@ def complete_model_schema(
         open object when empty.
     problems : iterable of str, optional
         Interfaces that failed to load, listed under ``x-omphys-problems``.
+    co_simulations : sequence of CoSimulationType, optional
+        The installed types of co-simulation (ADR 0053). One that declares no keys adds
+        only its name.
 
     Returns
     -------
@@ -108,13 +121,16 @@ def complete_model_schema(
     """
     schema: JsonSchema = {"$schema": JSON_SCHEMA_DIALECT, **ModelDoc.model_json_schema()}
     defs: dict[str, JsonSchema] = schema["$defs"]
-    if physics or couplings:  # their parameters refer to these (parameter_schema)
+    if (
+        physics or couplings or co_simulations
+    ):  # their parameters refer to these (parameter_schema)
         for form in (ExpressionDoc, TableDoc):
             defs.setdefault(form.__name__, form.model_json_schema())
     if geometry_sources:
         _add_geometry_sources(defs, geometry_sources)
     _add_physics(defs, physics)
     _add_couplings(defs, couplings)
+    _add_co_simulations(defs, co_simulations)
     _add_material_properties(defs, physics, couplings)
     listed = list(problems)
     if listed:
@@ -375,6 +391,85 @@ def _add_couplings(defs: dict[str, JsonSchema], couplings: Sequence[CouplingInte
         }
         for c in ordered
     ]
+
+
+# --------------------------------------------------------------------------- co-simulation
+
+
+def _setting_schema(spec: SettingSpec) -> JsonSchema:
+    """JSON Schema of a key without a unit: a choice, a text or a number."""
+    out: JsonSchema = {"type": "string"}
+    if spec.choices:
+        out = {"enum": list(spec.choices)}
+    elif spec.kind is not SettingKind.TEXT:
+        bounds = {"minimum": spec.minimum, "maximum": spec.maximum}
+        number = {"type": spec.kind.value, **{k: v for k, v in bounds.items() if v is not None}}
+        out = {"anyOf": [number, {"type": "string", "description": "A parameter, $name."}]}
+    if spec.settings:
+        out = {"anyOf": [{"type": "string", **out}, _map_of(spec.settings)]}
+    if spec.default is not None:
+        out["default"] = spec.default
+    return _described(out, spec.description)
+
+
+def _key_schema(spec: CoSimulationKey) -> JsonSchema:
+    if isinstance(spec, SettingSpec):
+        return _setting_schema(spec)
+    schema = parameter_schema(spec)  # it varies as a table only (CoSimulationKey)
+    expression = {"$ref": "#/$defs/ExpressionDoc"}
+    return {**schema, "anyOf": [form for form in schema["anyOf"] if form != expression]}
+
+
+def _map_of(keys: Iterable[CoSimulationKey]) -> JsonSchema:
+    keys = tuple(keys)
+    return {
+        "type": "object",
+        "properties": {str(key.name): _key_schema(key) for key in keys},
+        "required": [str(key.name) for key in keys if key.required],
+        "additionalProperties": False,
+    }
+
+
+def _exchange_schema(keys: CoSimulationKeys, doc: JsonSchema) -> JsonSchema:
+    """Return an interface of a type: the core's keys that it takes, and its own."""
+    out = _map_of(keys.interface)
+    base = copy.deepcopy(doc["properties"])
+    required = [*doc.get("required", ()), *out["required"]]
+    if keys.place is ExchangePlace.REGIONS:  # left out, boundaries are the interface's name
+        required.append(ExchangePlace.REGIONS.value)
+    for place in ExchangePlace:
+        if place is not keys.place:
+            base[place.value] = {"type": "array", "maxItems": 0}
+    if not keys.writes:
+        base["write"] = {"type": "object", "maxProperties": 0}
+    out["properties"] = {**base, **out["properties"]}
+    return {**out, "required": required, "description": doc.get("description", "")}
+
+
+def _add_co_simulations(defs: dict[str, JsonSchema], types: Sequence[CoSimulationType]) -> None:
+    if not types:
+        return
+    doc, interface = defs["CoSimulationDoc"], defs["CoSimulationInterfaceDoc"]
+    ordered = sorted(types, key=lambda t: t.name)
+    doc["properties"]["type"] = {
+        **doc["properties"]["type"],
+        "enum": [t.name for t in ordered],
+        "description": "The type, by the name its module publishes.",
+    }
+    rules = []
+    for kind in ordered:
+        if kind.keys is None:
+            continue
+        key = f"CoSimulationInterface.{kind.name}"
+        defs[key] = _exchange_schema(kind.keys, interface)
+        own = _map_of(kind.keys.block)
+        core: JsonSchema = {name: {} for name in doc["properties"]}
+        core["interfaces"] = {"additionalProperties": {"$ref": f"#/$defs/{key}"}}
+        then = {**own, "properties": {**core, **own["properties"]}}
+        condition = {"properties": {"type": {"const": kind.name}}, "required": ["type"]}
+        rules.append({"if": condition, "then": _described(then, kind.description)})
+    if rules:
+        doc["allOf"] = rules
 
 
 # --------------------------------------------------------------------------- materials

@@ -27,6 +27,15 @@ then reads the result pipelines back:
   solver's ``MaterialModel`` ``neo_hookean`` and ``StressField`` ``discontinuous``: a
   uniaxial stretch of 1.3, whose lateral stretch and von Mises stress follow from a
   traction-free side (one scalar equation);
+- **incompressible**: a rubber (E = 3 MPa, nu = 0.5) stretched by 1.3 the same way, with
+  ``MaterialModel`` ``incompressible_neo_hookean``, ``Formulation`` ``mixed`` and
+  ``ElementDegree`` 2: the lateral stretch is 1 / sqrt(1.3) and the von Mises stress
+  mu (1.3^2 - 1 / 1.3). The displacement grows with its amplitude in a Transient
+  analysis; in one stationary step Newton's method does not converge from rest;
+- **mixed_elastic**: the same rubber, ``linear_elastic`` and ``mixed``, stretched by 1.05
+  in one step: the lateral strain is -nu 0.05 and the von Mises stress E 0.05;
+- **saint_venant_kirchhoff**: the steel stretched by 1.3 in one step: the Green strains
+  are E_x = (1.3^2 - 1) / 2 and -nu E_x, the axial second Piola-Kirchhoff stress E E_x;
 - **joule**: 1 V across the bar (sigma = 1e6 S/m) and 300 K on the faces y = 0
   and y = 20 mm: q = sigma (V / L)^2 = 1e8 W/m^3, 400 K in the middle (P2);
 - **thermal_stress**: the rollers of **solid** plus one on x = 100 mm (the bar
@@ -51,8 +60,8 @@ The ``bioheat`` case needs an engine with the ``bio`` module (Omphys 1.0.0 or la
 scratch folder to keep your own FreeCAD settings untouched.
 
 Prints ``SMOKE OK`` and exits 0, or prints what failed and exits 1. Pass case
-names as arguments to run only some (``heat solid hyperelastic joule thermal_stress
-current bioheat pde``).
+names as arguments to run only some (``heat solid hyperelastic incompressible mixed_elastic
+saint_venant_kirchhoff joule thermal_stress current bioheat pde``).
 """
 
 from __future__ import annotations
@@ -186,20 +195,63 @@ def _rollers(document: Any, analysis: Any, box: Any, faces: dict[str, tuple[str,
 
 
 STRETCH = 1.3
-"""Axial stretch of the **hyperelastic** case."""
+"""Axial stretch of the hyperelastic cases."""
+
+RUBBER_STRETCH = 1.05
+"""Axial stretch of the **mixed_elastic** case (small strains)."""
+
+RAMP_STEPS = 10
+"""Time steps in which the **incompressible** case applies its stretch."""
 
 
-def _build_hyperelastic(document: Any) -> tuple[Any, Any]:
+def _build_stretched(document: Any, stretch: float, degree: int) -> tuple[Any, Any]:
     box, analysis = _analysis(document)
     _rollers(document, analysis, box, ROLLERS)
     pull = ObjectsFem.makeConstraintDisplacement(document, "Pull")
     pull.References = [(box, "Face2")]
     pull.xFree = False
-    pull.xDisplacement = f"{(STRETCH - 1.0) * 100.0} mm"
+    pull.xDisplacement = f"{(stretch - 1.0) * 100.0} mm"
     analysis.addObject(pull)
-    solver = _finish(document, analysis, box)
+    return analysis, _finish(document, analysis, box, degree)
+
+
+def _build_hyperelastic(document: Any) -> tuple[Any, Any]:
+    analysis, solver = _build_stretched(document, STRETCH, 1)
     solver.MaterialModel = "neo_hookean"
     solver.StressField = "discontinuous"
+    return analysis, solver
+
+
+def _build_saint_venant_kirchhoff(document: Any) -> tuple[Any, Any]:
+    analysis, solver = _build_stretched(document, STRETCH, 1)
+    solver.MaterialModel = "saint_venant_kirchhoff"
+    return analysis, solver
+
+
+def _build_mixed_elastic(document: Any) -> tuple[Any, Any]:
+    return _build_rubber(document, RUBBER_STRETCH)
+
+
+def _build_incompressible(document: Any) -> tuple[Any, Any]:
+    analysis, solver = _build_rubber(document, STRETCH)
+    solver.MaterialModel = "incompressible_neo_hookean"
+    pull = next(o for o in analysis.Group if o.Name == "Pull")
+    pull.EnableAmplitude = True
+    pull.AmplitudeValues = ["0, 0", "1, 1"]
+    solver.AnalysisType = "Transient"
+    solver.EndTime = "1 s"
+    solver.TimeStep = f"{1.0 / RAMP_STEPS} s"
+    solver.OutputEvery = RAMP_STEPS
+    return analysis, solver
+
+
+def _build_rubber(document: Any, stretch: float) -> tuple[Any, Any]:
+    analysis, solver = _build_stretched(document, stretch, 2)
+    material = next(o for o in analysis.Group if o.Name == "MaterialSolid")
+    card = dict(material.Material)
+    card.update({"Name": "Rubber", "YoungsModulus": "3 MPa", "PoissonRatio": "0.5"})
+    material.Material = card
+    solver.Formulation = "mixed"
     return analysis, solver
 
 
@@ -321,6 +373,15 @@ def _range(pipeline: Any, field: str, component: int = -1) -> tuple[float, float
     return float(low), float(high)
 
 
+def _last_frame(pipeline: Any) -> None:
+    """Show the last instant of a transient result (a new pipeline shows the first)."""
+    frames = pipeline.getEnumerationsOfProperty("Frame") or []
+    print(f"{pipeline.Name}: frames {frames}")
+    if len(frames) > 1:
+        pipeline.Frame = frames[-1]
+        pipeline.Document.recompute()
+
+
 def _check_heat(analysis: Any) -> list[str]:
     pipelines = _pipelines(analysis)
     if len(pipelines) != 1 or not _note(analysis):
@@ -366,14 +427,31 @@ def _check_solid(analysis: Any) -> list[str]:
     return problems
 
 
-def _check_hyperelastic(analysis: Any) -> list[str]:
-    import math
-
+def _check_stretched(name: str, analysis: Any, b: float, von_mises: float) -> list[str]:
+    """Compare with the lateral stretch ``b`` and the von Mises stress of the closed form."""
     pipelines = _pipelines(analysis)
     displacement = next((p for n, p in pipelines.items() if n.endswith("main_solid")), None)
     stress = next((p for n, p in pipelines.items() if n.endswith("von_mises_stress")), None)
     if displacement is None or stress is None:
-        return [f"hyperelastic: expected two pipelines, got {sorted(pipelines)}"]
+        return [f"{name}: expected displacement and stress pipelines, got {sorted(pipelines)}"]
+    for pipeline in (displacement, stress):
+        _last_frame(pipeline)
+    lateral = (b - 1.0) * 0.02  # m, u_y at y = W
+    uy_low, _ = _range(displacement, "displacement", 1)
+    vm_low, vm_high = _range(stress, "von_mises_stress")
+    print(f"{name}: u_y down to {uy_low:.6g} m (expected {lateral:.6g}); von Mises "
+          f"{vm_low:.6g} to {vm_high:.6g} Pa (expected {von_mises:.6g})")  # fmt: skip
+    problems = []
+    if abs(uy_low - lateral) > 1e-6 * abs(lateral):
+        problems.append(f"{name}: u_y {uy_low} m, expected {lateral} m")
+    if max(abs(vm_low - von_mises), abs(vm_high - von_mises)) > 1e-6 * von_mises:
+        problems.append(f"{name}: von Mises {vm_low} to {vm_high}, expected {von_mises}")
+    return problems
+
+
+def _check_hyperelastic(analysis: Any) -> list[str]:
+    import math
+
     mu, lam = 200e9 / 2.6, 200e9 * 0.3 / (1.3 * 0.4)
     # Side free of traction: mu (b^2 - 1) + lam ln(STRETCH b^2) = 0, increasing in b.
     below, above = 0.5, 1.0
@@ -383,18 +461,27 @@ def _check_hyperelastic(analysis: Any) -> list[str]:
             above = b
         else:
             below = b
-    lateral = (b - 1.0) * 0.02  # m, u_y at y = W
     von_mises = mu * (STRETCH**2 - b**2) / (STRETCH * b**2)
-    uy_low, _ = _range(displacement, "displacement", 1)
-    vm_low, vm_high = _range(stress, "von_mises_stress")
-    print(f"hyperelastic: u_y down to {uy_low:.6g} m (expected {lateral:.6g}); von Mises "
-          f"{vm_low:.6g} to {vm_high:.6g} Pa (expected {von_mises:.6g})")  # fmt: skip
-    problems = []
-    if abs(uy_low - lateral) > 1e-6 * abs(lateral):
-        problems.append(f"hyperelastic: u_y {uy_low} m, expected {lateral} m")
-    if max(abs(vm_low - von_mises), abs(vm_high - von_mises)) > 1e-6 * von_mises:
-        problems.append(f"hyperelastic: von Mises {vm_low} to {vm_high}, expected {von_mises}")
-    return problems
+    return _check_stretched("hyperelastic", analysis, b, von_mises)
+
+
+def _check_incompressible(analysis: Any) -> list[str]:
+    mu = 3e6 / 3.0  # E / (2 (1 + nu)), nu = 0.5
+    von_mises = mu * (STRETCH**2 - 1.0 / STRETCH)
+    return _check_stretched("incompressible", analysis, STRETCH**-0.5, von_mises)
+
+
+def _check_mixed_elastic(analysis: Any) -> list[str]:
+    strain = RUBBER_STRETCH - 1.0
+    return _check_stretched("mixed_elastic", analysis, 1.0 - 0.5 * strain, 3e6 * strain)
+
+
+def _check_saint_venant_kirchhoff(analysis: Any) -> list[str]:
+    green = (STRETCH**2 - 1.0) / 2.0
+    b = (1.0 - 2.0 * 0.3 * green) ** 0.5
+    # Cauchy stress F S F^T / J of the axial S = E green.
+    von_mises = STRETCH * 200e9 * green / b**2
+    return _check_stretched("saint_venant_kirchhoff", analysis, b, von_mises)
 
 
 def _check_joule(analysis: Any) -> list[str]:
@@ -508,6 +595,9 @@ CASES: dict[str, tuple[Callable[[Any], tuple[Any, Any]], Callable[[Any], list[st
     "heat": (_build_heat, _check_heat),
     "solid": (_build_solid, _check_solid),
     "hyperelastic": (_build_hyperelastic, _check_hyperelastic),
+    "incompressible": (_build_incompressible, _check_incompressible),
+    "mixed_elastic": (_build_mixed_elastic, _check_mixed_elastic),
+    "saint_venant_kirchhoff": (_build_saint_venant_kirchhoff, _check_saint_venant_kirchhoff),
     "joule": (_build_joule, _check_joule),
     "thermal_stress": (_build_thermal_stress, _check_thermal_stress),
     "current": (_build_current, _check_current),
@@ -516,9 +606,24 @@ CASES: dict[str, tuple[Callable[[Any], tuple[Any, Any]], Callable[[Any], list[st
 }
 
 
+def _arguments() -> list[str]:
+    """Return the arguments after this file's own.
+
+    FreeCAD leaves the path in ``sys.argv`` as it was typed, while ``__file__`` is absolute
+    (with mixed separators on Windows): only the file names compare equal.
+    """
+    names = [Path(argument).name for argument in sys.argv]
+    here = Path(__file__).name
+    return sys.argv[names.index(here) + 1 :] if here in names else []
+
+
 def main(names: list[str]) -> int:
     import vtkmodules.vtkCommonDataModel  # noqa: F401 - lets FreeCAD hand out VTK data
 
+    unknown = [name for name in names if name not in CASES]
+    if unknown:
+        print(f"SMOKE FAILED: unknown cases {unknown}; choose from {list(CASES)}")
+        return 1
     _configure()
     problems: list[str] = []
     for name in names or list(CASES):
@@ -538,7 +643,6 @@ def main(names: list[str]) -> int:
 # exit without flushing standard output. Its own arguments come before the file name.
 # ``freecad_gui_smoke.py`` imports this file for its cases: then nothing runs here.
 if not any(Path(argument).name == "freecad_gui_smoke.py" for argument in sys.argv):
-    _arguments = sys.argv[sys.argv.index(__file__) + 1 :] if __file__ in sys.argv else []
-    _code = main([argument for argument in _arguments if argument in CASES])
+    _code = main(_arguments())
     sys.stdout.flush()
     sys.exit(_code)

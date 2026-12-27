@@ -2004,6 +2004,14 @@ class FenicsxContext:
             )
             raise SimulationError(msg)
 
+    def region_cells(self, region: Identifier) -> Any:
+        """Cells of a region, on the mesh of :meth:`function_space` (local and ghost).
+
+        What ``space.dofmap.list`` takes to find the degrees of freedom of a region. On the
+        sub-mesh of a continuity group, those of the group.
+        """
+        return self.cell_tags.find(self.region_tag(region))
+
     def boundary_facets(self, boundaries: Iterable[Identifier]) -> Any:
         """Facets of some outer boundaries or interfaces, on the mesh of :meth:`function_space`.
 

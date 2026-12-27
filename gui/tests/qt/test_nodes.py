@@ -14,7 +14,14 @@ from pytestqt.qtbot import QtBot
 from omphys_gui.model.document import NEW_MODEL, KeyPath, ModelDocument
 from omphys_gui.model.library import library_materials
 from omphys_gui.model.validation import validate
-from omphys_gui.qt.forms import ListEditor, NamesEditor, QuantityEditor, YamlEditor
+from omphys_gui.qt.forms import (
+    ChoiceEditor,
+    ListEditor,
+    NamesEditor,
+    QuantityEditor,
+    TextEditor,
+    YamlEditor,
+)
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.nodes import MaterialDialog
 
@@ -336,6 +343,14 @@ def _yaml(window: MainWindow, path: KeyPath, text: str) -> None:
     editor.apply.click()
 
 
+def _text(window: MainWindow, path: KeyPath, text: str) -> None:
+    assert window.form is not None
+    editor = window.form.editor(path)
+    assert isinstance(editor, TextEditor), path
+    editor.line.setText(text)
+    editor.line.editingFinished.emit()
+
+
 def test_the_output_and_the_verification_without_yaml(window: MainWindow, qtbot: QtBot) -> None:
     _add(window, "Physics", "heat_transfer")
     texts = [window.document.text]
@@ -388,12 +403,12 @@ def test_a_co_simulation_without_yaml(window: MainWindow, qtbot: QtBot) -> None:
     assert window.selected_path == block and window.form is not None
     qtbot.waitUntil(lambda: bool(asked))
     assert asked[-1] is window.form.widget_of((*block, "participant"))
-    _yaml(window, (*block, "participant"), "Solid")
-    _yaml(window, (*block, "configuration"), "precice-config.xml")
+    _text(window, (*block, "participant"), "Solid")
+    _text(window, (*block, "configuration"), "precice-config.xml")
     window.select_path((*block, "interfaces", "interface"))
     here = (*block, "interfaces", "interface")
     assert window.selected_path == here
-    _yaml(window, (*here, "mesh"), "Solid-Mesh")
+    _text(window, (*here, "mesh"), "Solid-Mesh")
     _names(window, (*here, "boundaries"), "hot")
     _yaml(window, (*here, "write"), "Temperature: {field: temperature}")
     problems = validate(window.document.text).errors
@@ -406,3 +421,30 @@ def test_a_co_simulation_without_yaml(window: MainWindow, qtbot: QtBot) -> None:
     assert window.document.text.rstrip() == before.rstrip()
     window.undo()
     assert window.document.value(here) is not None
+
+
+def test_a_battery_cell_without_yaml(window: MainWindow) -> None:
+    pytest.importorskip("omphys_battery")
+    _add(window, "Physics", "heat_transfer")
+    _add(window, "Study", "transient")
+    _add(window, "Co-simulation", "battery_cell")
+    here = ("co_simulation", "interfaces", "interface")
+    assert window.selected_path == here and window.form is not None
+    model = window.form.editor((*here, "model"))
+    assert isinstance(model, ChoiceEditor)
+    assert {"SPM", "SPMe", "DFN"} <= {model.combo.itemText(i) for i in range(model.combo.count())}
+    _quantity(window, (*here, "current"), "5", "A")
+    assert window.document.value((*here, "current")) == "5 A"
+    current = window.form.editor((*here, "current"))
+    assert isinstance(current, QuantityEditor)
+    assert current.mode.findData(QuantityEditor.EXPRESSION) == -1  # a constant or a table
+    before = window.document.text
+    _add(window, "Co-simulation", "initial_soc of interface")
+    assert window.selected_path == here
+    _text(window, (*here, "initial_soc"), "0.9")
+    assert window.document.value((*here, "initial_soc")) == 0.9  # a number, as the cell needs
+    window.undo()
+    window.undo()
+    assert window.document.text == before
+    _add(window, "Co-simulation", "at_limit")
+    assert window.selected_path == ("co_simulation",)

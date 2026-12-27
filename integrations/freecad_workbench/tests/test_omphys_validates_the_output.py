@@ -178,14 +178,30 @@ def test_a_solid_model_with_every_mechanical_constraint_is_valid(
 def test_every_solid_option_is_valid(fc: Any, tmp_path: Path, model: str, stress: str) -> None:
     box = fc.Part()
     members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *_mechanical(fc, box)]
-    extra = "physics: {solid: {options: {formulation: mixed}}}"
     solver = fc.solver(
         MaterialModel=model,
         StressField=stress,
         ElementDegree="2",
-        ExtraYaml=[extra] if model.startswith("incompressible") else [],
+        Formulation="mixed" if model.startswith("incompressible") else "displacement",
     )
     report = _validate(tmp_path, translate(members, solver, name="block"))
+    assert report.ok, report.problems
+
+
+def test_mechanical_amplitudes_are_valid(fc: Any, tmp_path: Path) -> None:
+    box = fc.Part()
+    loads = _mechanical(fc, box)
+    for load in loads[1:4]:  # displacement, force, pressure
+        load.EnableAmplitude, load.AmplitudeValues = True, ["0, 0", "5, 1"]
+    solver = fc.solver(
+        AnalysisType="Transient",
+        EndTime=fc.Quantity(10.0, "s"),
+        TimeStep=fc.Quantity(1.0, "s"),
+    )
+    members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *loads]
+    translation = translate(members, solver, name="block")
+    assert dump_yaml(translation.model, "test").count("table:") == 4  # y, z, traction, pressure
+    report = _validate(tmp_path, translation)
     assert report.ok, report.problems
 
 

@@ -530,6 +530,20 @@ fixed and adaptive steps.
    tested with the loopback participant only, not through preCICE.
 6. **Out of it:** writing the velocity or the acceleration; contact interfaces; events.
 
+### Addendum, 2026-12-27: a type declares its keys
+
+The schema left the keys of each type open, so the forms of the GUI could only learn them from
+the messages of the check. `CoSimulationType` takes an optional `keys` (`CoSimulationKeys`): the
+keys of the block and of an interface, whether an interface names boundaries or regions, and
+whether it writes. A quantity is a `ParameterSpec`, as in a boundary condition; a text, a choice
+or a number is a `SettingSpec`. The complete schema (`omphys schema --modules`) lists the
+installed types and, for those that declare, closes the block to unknown keys.
+
+`schema_version` and what `omphys validate` accepts do not change: `read` still reads and checks
+the settings, now with the names, choices and bounds of the declaration, and tests compare the
+schema with the reader. A type without `keys` works as before and its block stays open. What an
+entry of `read` or `write` holds is not declared.
+
 ## Open questions (for the author)
 
 Answered by the author on 2026-12-13: all seven recommendations accepted, and they are now

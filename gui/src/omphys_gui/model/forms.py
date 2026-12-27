@@ -168,6 +168,8 @@ class FieldSpec:
         For a ``GROUP`` that can be turned on and off, the value it starts with.
     on : bool, optional
         Whether such a group is on (its key is in the model).
+    tables_only : bool, optional
+        Whether what varies is given as a table, never as an expression.
     plain : bool, optional
         Whether a ``QUANTITY`` is a value with its unit and nothing else.
     shown : Any, optional
@@ -194,6 +196,7 @@ class FieldSpec:
     advanced: bool = False
     start: Any = None
     on: bool = True
+    tables_only: bool = False
     plain: bool = False
     shown: Any = None
     holds: tuple[KeyPath, ...] = ()
@@ -379,9 +382,22 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
             for key in [key for key in item if key != "type" and key not in known]:
                 document.remove((*path[:-1], str(key)))
         document.set_value(path, value)
+        if path[0] == "co_simulation":
+            _drop_unknown(document, index, path[:1])
         return True
     document.set_value(path, yaml_value(value))
     return switched
+
+
+def _drop_unknown(document: ModelDocument, index: SchemaIndex, path: KeyPath) -> None:
+    """Remove the keys that the schema of a map, or of the maps inside it, has no use for."""
+    schema, value = index.at(document.data, path), document.value(path)
+    known = {k for k, rule in schema.get("properties", {}).items() if _needed(rule, frozenset())}
+    for key in list(map(str, value if isinstance(value, Mapping) else ())):
+        if key not in known and schema.get("additionalProperties") is False:
+            document.remove((*path, key))
+        elif isinstance(value[key], Mapping):
+            _drop_unknown(document, index, (*path, key))
 
 
 def yaml_value(value: Any) -> Any:
@@ -602,7 +618,7 @@ def _field(
     required: bool,
     kinds: frozenset[str],
 ) -> FieldSpec:
-    schema = index.resolve(rule, value)
+    schema = _written_form(index, index.resolve(rule, value), value)
     primitives = schema.get(PRIMITIVES_KEY)
     common: dict[str, Any] = {
         "key": key,
@@ -622,6 +638,7 @@ def _field(
             unit=str(schema.get("x-omphys-unit", "")),
             dimension=str(schema.get("x-omphys-dimension", "")),
             varies_in=tuple(schema.get("x-omphys-varies-in", ())),
+            tables_only=_tables_only(index, schema),
             **common,
         )
     picks = schema.get("x-omphys-picks")
@@ -654,6 +671,22 @@ def _field(
     return FieldSpec(kind=FieldKind.YAML, **common)
 
 
+def _written_form(index: SchemaIndex, schema: Schema, value: Any) -> Schema:
+    """Return the form a value has, where it is a choice or a map with its details."""
+    options = [index.deref(option) for option in schema.get("anyOf", ())]
+    maps = [option for option in options if is_object(option)]
+    if len(options) != 2 or len(maps) != 1 or not any("enum" in option for option in options):
+        return schema
+    chosen = next(o for o in options if is_object(o) == isinstance(value, Mapping))
+    rest = {key: item for key, item in schema.items() if key != "anyOf"}
+    return {**chosen, **(rest if chosen not in maps else {**rest, "default": None})}
+
+
+def _tables_only(index: SchemaIndex, schema: Schema) -> bool:
+    keys = {key for a in schema.get("anyOf", ()) for key in index.deref(a).get("properties", ())}
+    return "table" in keys and "expression" not in keys
+
+
 def _kinds_in(data: Any) -> frozenset[str]:
     """Return the physics and coupling types the model uses."""
     found: set[str] = set()
@@ -669,10 +702,11 @@ def _kinds_in(data: Any) -> frozenset[str]:
 def _needed(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
     """Whether a field has a use in the model.
 
-    Not a block that must be empty (``bodies`` of a physics that reports nothing per body),
+    Not a block that must be empty (``bodies`` of a physics that reports nothing per body,
+    ``boundaries`` of a co-simulation through regions),
     nor a material property that no physics of the model reads (all have, if no physics yet).
     """
-    if rule.get("maxProperties") == 0:
+    if rule.get("maxProperties") == 0 or rule.get("maxItems") == 0:
         return False
     needed_by = rule.get("x-omphys-needed-by")
     if not isinstance(needed_by, Mapping) or not kinds:

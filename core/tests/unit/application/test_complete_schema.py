@@ -14,6 +14,13 @@ from omphys.application.dto.complete_schema import (
     parameter_schema,
 )
 from omphys.application.dto.schema import ModelDoc
+from omphys.domain.cosimulation import (
+    CoSimulationKeys,
+    CoSimulationType,
+    ExchangePlace,
+    SettingKind,
+    SettingSpec,
+)
 from omphys.domain.coupling import CouplingDataFile, CouplingInterface, CouplingRole, RoleField
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import (
@@ -313,3 +320,59 @@ def test_a_dimensionless_parameter_takes_a_number() -> None:
     forms = parameter_schema(_spec("ratio", ""))["anyOf"]
     assert {"type": "number", "description": "A dimensionless value."} in forms
     assert parameter_schema(_spec("ratio", ""))["x-omphys-dimension"] == "dimensionless"
+
+
+def _shared(kind: str, interface: dict[str, Any], **keys: Any) -> dict[str, Any]:
+    block = {"type": kind, "study": "s", "interfaces": {"edge": interface}, **keys}
+    return {**_model(), "co_simulation": block}
+
+
+def test_a_co_simulation_has_the_keys_its_type_declares() -> None:
+    details = (SettingSpec(Identifier("way")), _spec("tolerance", "K", required=False))
+    keys = CoSimulationKeys(
+        block=(
+            SettingSpec(
+                Identifier("way"),
+                required=False,
+                choices=("a", "b"),
+                default="a",
+                settings=details,
+            ),
+        ),
+        interface=(
+            _spec("current", "A", varies_in=frozenset({Dependence.TIME})),
+            SettingSpec(
+                Identifier("share"), required=False, kind=SettingKind.NUMBER, minimum=0, maximum=1
+            ),
+        ),
+        place=ExchangePlace.REGIONS,
+        writes=False,
+    )
+    told = CoSimulationType("told", dict, keys=keys, description="Another program.")
+    silent = CoSimulationType("silent", dict)
+    schema = complete_model_schema([GLOW], [], co_simulations=[told, silent])
+    doc = schema["$defs"]["CoSimulationDoc"]
+    assert doc["properties"]["type"]["enum"] == ["silent", "told"]
+    assert [rule["then"]["description"] for rule in doc["allOf"]] == ["Another program."]
+    checker = jsonschema.Draft202012Validator(schema)
+
+    def accepts(kind: str, interface: dict[str, Any], **keys: Any) -> bool:
+        return not list(checker.iter_errors(_shared(kind, interface, **keys)))
+
+    good = {"physics": "g", "regions": "lit", "current": "1 A", "read": {"q": "W/m^3"}}
+    table = {"table": {"time": ["0 s"], "value": ["1 A"]}}
+    assert accepts("told", good, step=1, way="b")
+    assert accepts("told", {**good, "current": table, "share": 0.5, "boundaries": []})
+    assert accepts("told", good, way={"way": "a", "tolerance": "1 mK"})
+    for wrong in (
+        {"current": {"expression": "t"}},
+        {"share": 2},
+        {"colour": "red"},
+        {"boundaries": ["edge"]},
+        {"write": {"T": {}}},
+    ):
+        assert not accepts("told", {**good, **wrong}), wrong
+    for missing in ("regions", "current", "physics"):
+        assert not accepts("told", {k: v for k, v in good.items() if k != missing})
+    assert not accepts("told", good, way="c") and not accepts("told", good, colour="red")
+    assert accepts("silent", {"physics": "g", "anything": 1}, colour="red")  # it is left open

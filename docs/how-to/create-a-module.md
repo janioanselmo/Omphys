@@ -162,6 +162,24 @@ my_type = "omphys_mine.domain:MY_TYPE"
 my_type = "omphys_mine.infrastructure.fenicsx:create_participant"
 ```
 
+Declare the keys the type adds, as `CoSimulationKeys`: a quantity as a `ParameterSpec`, a text, a
+choice or a number as a `SettingSpec`. They then are in the complete schema
+(`omphys schema --modules`) and are fields of the forms of the [interface](use-the-gui.md). The
+declaration must have every key that the reader takes. It is optional: without it, the schema
+leaves the block open.
+
+```python
+KEYS = CoSimulationKeys(
+    block=(SettingSpec(Identifier("mode"), "how it runs", choices=("fast", "exact")),),
+    interface=(ParameterSpec(Identifier("current"), "A", description="positive on discharge"),),
+    place=ExchangePlace.REGIONS,
+)
+MY_TYPE = CoSimulationType("my_type", read_settings, keys=KEYS, description="What it does.")
+```
+
+The core does not check the values: the reader does, best from the same declaration (`choices`,
+`SettingSpec.takes`), and a test should compare both (`modules/battery/tests` has one).
+
 An interface of the block names `boundaries`, for fields on a surface, or `regions`, for a
 program without space that exchanges one number per quantity (ADR 0065). What the
 interface reads is then an `ExternalScalar`, the same in all its regions, which the sources

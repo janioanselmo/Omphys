@@ -695,24 +695,60 @@ def test_a_new_co_simulation_has_the_keys_of_its_type(catalog: Catalog) -> None:
     assert _found(document, CO_SIMULATION) == []
 
 
-def test_the_keys_that_the_check_asks_for_are_offered(catalog: Catalog) -> None:
-    """The battery cell says what it needs one key at a time."""
+def test_the_keys_of_a_type_come_from_what_it_declares(catalog: Catalog) -> None:
     pytest.importorskip("omphys_battery")
     document = _with_physics(heat="heat_transfer")
-    offers = _parts(catalog, document, CO_SIMULATION)
-    path = add_part(document, catalog, CO_SIMULATION, offers["battery_cell"])
+    offer = _parts(catalog, document, CO_SIMULATION)["battery_cell"]
+    assert offer.description.startswith("Lithium-ion cells")
+    path = add_part(document, catalog, CO_SIMULATION, offer)
     assert path == (*INTERFACES, "interface")  # nothing is missing in the block itself
+    empty = {"model": None, "parameters": None, "current": None}
+    assert document.value(path) == {"physics": "heat", "regions": [], **empty}
+    offers = catalog.parts(document.data, CO_SIMULATION)
+    optional = [(offer.name, offer.place) for offer in offers[1:]]
+    block = (CO_SIMULATION,)
+    assert optional == [("exchange", block), ("at_limit", block), ("initial_soc", path)]
+    assert add_part(document, catalog, CO_SIMULATION, offers[1]) == block
+    assert document.value((*block, "exchange"), "none") is None
+    assert "exchange" not in _parts(catalog, document, CO_SIMULATION)
+    document.set_value((*block, "exchange"), "implicit")
+    filled = {"regions": "a", "read": {"q": "W/m^3"}, "model": "SPM", "current": "5 A"}
+    for key, value in (filled | {"parameters": "Chen2020"}).items():
+        document.set_value((*path, key), value)
+    assert _found(document, CO_SIMULATION) == []
+
+
+@pytest.fixture
+def silent(monkeypatch: pytest.MonkeyPatch) -> Catalog:
+    """What can be added when the types of co-simulation declare no keys."""
+    from dataclasses import replace
+
+    from omphys.interfaces.api import model_schema
+
+    for module, name in (("omphys_battery", "BATTERY_CELL"), ("omphys_cosim", "PRECICE")):
+        domain = pytest.importorskip(f"{module}.domain")
+        monkeypatch.setattr(domain, name, replace(getattr(domain, name), keys=None))
+    return Catalog(SchemaIndex(model_schema(modules=True)))
+
+
+def test_a_type_that_declares_nothing_is_asked_for_its_keys(silent: Catalog) -> None:
+    """A battery cell says what it needs one key at a time; preCICE, all at once."""
+    document = _with_physics(heat="heat_transfer")
+    offers = _parts(silent, document, CO_SIMULATION)
+    precice = offers["precice"]
+    assert precice.needs == ("participant", "configuration", "boundaries", "mesh")
+    path = add_part(document, silent, CO_SIMULATION, offers["battery_cell"])
     assert document.value(path) == {"physics": "heat", "regions": []}
     document.set_value((*path, "regions"), "a")
     document.set_value((*path, "read"), {"q": "W/m^3"})
     for key, value in (("model", "SPM"), ("parameters", "Chen2020"), ("current", "5 A")):
-        offers = _parts(catalog, document, CO_SIMULATION)
+        offers = _parts(silent, document, CO_SIMULATION)
         assert list(offers) == ["interface", key]
-        assert add_part(document, catalog, CO_SIMULATION, offers[key]) == path
+        assert add_part(document, silent, CO_SIMULATION, offers[key]) == path
         assert document.value((*path, key), "none") is None
-        assert list(_parts(catalog, document, CO_SIMULATION)) == ["interface"]
+        assert list(_parts(silent, document, CO_SIMULATION)) == ["interface"]
         document.set_value((*path, key), value)
-    assert list(_parts(catalog, document, CO_SIMULATION)) == ["interface"]
+    assert list(_parts(silent, document, CO_SIMULATION)) == ["interface"]
     assert _found(document, CO_SIMULATION) == []
 
 

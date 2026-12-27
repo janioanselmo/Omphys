@@ -101,7 +101,7 @@ def installed_modules() -> ModuleReport:
 
 
 def installed_interfaces() -> InterfaceReport:
-    """Return the physics and coupling interfaces the installed modules publish.
+    """Return the physics, couplings and kinds of co-simulation the installed modules publish.
 
     Examples
     --------
@@ -110,7 +110,8 @@ def installed_interfaces() -> InterfaceReport:
     >>> isinstance(report.ok, bool)
     True
     """
-    return list_interfaces(EntryPointPhysicsCatalog(), EntryPointCouplingCatalog())
+    couplings = EntryPointCouplingCatalog()
+    return list_interfaces(EntryPointPhysicsCatalog(), couplings, couplings)
 
 
 ParameterValues = Mapping[str, Quantity | str | float]
@@ -905,7 +906,8 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
     modules : bool, optional
         Complete the schema with what the installed modules declare (ADR 0036):
         the boundary conditions, sources, options, degrees and parameters of
-        each physics, the couplings' roles, the material properties they read
+        each physics, the couplings' roles, the keys of each kind of co-simulation
+        that declares them, the material properties they read
         and the shapes of ``geometry.source``, with the ``x-omphys-*``
         keywords (units, dimensions, what values may vary in, name pickers).
         ``False`` by default: the shape common to every model file.
@@ -935,4 +937,5 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
         report.couplings,
         (CadSource, FreeCadSource, StlSource, MeshFileSource, PrimitiveSource, CsgSource),
         problems=report.problems,
+        co_simulations=report.co_simulations,
     )

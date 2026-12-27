@@ -21,13 +21,14 @@ mesh object (its ``Shape``)        ``geometry.source.mesh`` (``.msh``, mm)
 ``ConstraintHeatflux`` Radiation   ``{type: radiation}``
 ``ConstraintInitialTemperature``   ``physics.heat.initial.temperature``
 ``ConstraintBodyHeatSource``       ``{type: heat_source, power_density}``
-amplitude (``AmplitudeValues``)    a ``{table: {time, value}}`` (transient)
 **solid** (``solid_mechanics``)
 ``ConstraintFixed``                ``{type: fixed}``
 ``ConstraintDisplacement``         ``{type: prescribed_displacement}``, by component
 ``ConstraintForce``                ``{type: traction}``, force / area of the faces
 ``ConstraintPressure``             ``{type: pressure}`` (same sign; ``Reversed`` flips)
 ``ConstraintSelfWeight``           ``{type: gravity}`` source
+**heat and solid**
+amplitude (``AmplitudeValues``)    a ``{table: {time, value}}`` (transient)
 **electric** (``electric_currents``)
 ``ConstraintElectrostaticPotential``  ``{type: electric_potential}``
 ``ConstraintCurrentDensity`` Normal   ``{type: normal_current_density}``
@@ -689,17 +690,8 @@ class _Translator:
 
     def varying(self, obj: Any, value: float, unit: str) -> str | dict[str, Any]:
         """Return the value, times the object's amplitude in a transient analysis."""
-        if not getattr(obj, "EnableAmplitude", False):
-            return quantity_text(value, unit)
-        if not self.transient:
-            self.warnings.append(
-                f"{_label(obj)}: the amplitude is ignored in a stationary analysis."
-            )
-            return quantity_text(value, unit)
-        try:
-            rows = amplitude_table(list(getattr(obj, "AmplitudeValues", ())))
-        except PropertyValueError as error:
-            self.errors.append(f"{_label(obj)}.AmplitudeValues: {error}.")
+        rows = self.amplitude(obj)
+        if rows is None:
             return quantity_text(value, unit)
         return {
             "table": {
@@ -708,11 +700,32 @@ class _Translator:
             }
         }
 
+    def amplitude(self, obj: Any) -> list[tuple[float, float]] | None:
+        """Return the object's amplitude rows (time in s, factor), or ``None`` without one.
+
+        A load with several components asks once per component: each message is kept once.
+        """
+        if not getattr(obj, "EnableAmplitude", False):
+            return None
+        if not self.transient:
+            kind = "an Eigenfrequency" if self.eigen else "a stationary"
+            warning = f"{_label(obj)}: the amplitude is ignored in {kind} analysis."
+            if warning not in self.warnings:
+                self.warnings.append(warning)
+            return None
+        try:
+            return amplitude_table(list(getattr(obj, "AmplitudeValues", ())))
+        except PropertyValueError as problem:
+            error = f"{_label(obj)}.AmplitudeValues: {problem}."
+            if error not in self.errors:
+                self.errors.append(error)
+            return None
+
     def no_amplitude(self, obj: Any) -> None:
         if getattr(obj, "EnableAmplitude", False):
             self.warnings.append(
-                f"{_label(obj)}: amplitudes are supported for thermal loads only (heat flux, "
-                "temperature, body heat source); ignored."
+                f"{_label(obj)}: amplitudes are not supported for convection and radiation; "
+                "ignored."
             )
 
     # ------------------------------------------------------------------ heat
@@ -980,23 +993,28 @@ class _Translator:
         return physics
 
     def check_solid_formulation(self, model: dict[str, Any]) -> None:
-        """Say how to get the mixed formulation an incompressible material needs (ADR 0037).
+        """Say which solver properties an incompressible material needs (ADR 0037).
 
-        Read from the finished model: the solver has no property for ``formulation``, so it
-        comes from ``ExtraYaml``.
+        Read from the finished model, since ``ExtraYaml`` may set any of them.
         """
-        label = self.labels["solid"]
-        document = (model.get("physics") or {}).get(label)
-        options = document.get("options") if isinstance(document, dict) else None
-        if (
-            isinstance(options, dict)
-            and options.get("material_model") == INCOMPRESSIBLE_MODEL
-            and options.get("formulation") != "mixed"
-        ):
+        document = (model.get("physics") or {}).get(self.labels["solid"])
+        if not isinstance(document, dict):
+            return
+        options = document.get("options")
+        discretization = document.get("discretization")
+        options = options if isinstance(options, dict) else {}
+        discretization = discretization if isinstance(discretization, dict) else {}
+        mixed = options.get("formulation") == "mixed"
+        incompressible = options.get("material_model") == INCOMPRESSIBLE_MODEL
+        if incompressible and not mixed:
             self.errors.append(
-                f"MaterialModel {INCOMPRESSIBLE_MODEL} needs the mixed formulation, which has no "
-                "property on the solver: set ElementDegree to 2 and add to ExtraYaml the line "
-                f"physics: {{{label}: {{options: {{formulation: mixed}}}}}}"
+                f"MaterialModel {INCOMPRESSIBLE_MODEL} needs the mixed formulation: set the "
+                "solver's Formulation to mixed and its ElementDegree to 2."
+            )
+        elif mixed and discretization.get("degree", 1) != 2:
+            self.errors.append(
+                "Formulation mixed is solved with elements of degree 2: set the solver's "
+                "ElementDegree to 2."
             )
 
     def fixed(self, obj: Any) -> list[dict[str, Any]]:
@@ -1004,14 +1022,13 @@ class _Translator:
         return [] if name is None else [{"type": "fixed", "boundaries": [name]}]
 
     def displacement(self, obj: Any) -> list[dict[str, Any]]:
-        self.no_amplitude(obj)
         if getattr(obj, "useFlowSurfaceForce", False):
             self.warnings.append(
                 f"{_label(obj)}: the flow surface force (fluid-structure) is not supported; "
                 "ignored."
             )
             return []
-        components: dict[str, str] = {}
+        components: dict[str, Any] = {}
         for axis in _AXES:
             if getattr(obj, f"{axis}Free", True):
                 continue
@@ -1023,7 +1040,7 @@ class _Translator:
                 continue
             value = self.value(obj, f"{axis}Displacement", "m", 1e-3)
             if value is not None:
-                components[f"displacement_{axis}"] = quantity_text(value, "m")
+                components[f"displacement_{axis}"] = self.varying(obj, value, "m")
         if any(not getattr(obj, f"rot{axis}Free", True) for axis in _AXES):
             self.warnings.append(
                 f"{_label(obj)}: rotations act on beams and shells; ignored on solids."
@@ -1049,7 +1066,6 @@ class _Translator:
         return True
 
     def force(self, obj: Any) -> list[dict[str, Any]]:
-        self.no_amplitude(obj)
         if not self.faces_only(obj, "forces"):
             return []
         force = self.value(obj, "Force", "N", 1e-3)
@@ -1077,14 +1093,13 @@ class _Translator:
         # Total force over the total area (N/mm^2 -> Pa), along the unit direction.
         traction = force / area * 1e6
         components = {
-            f"traction_{axis}": quantity_text(traction * d / length, "Pa")
+            f"traction_{axis}": self.varying(obj, traction * d / length, "Pa")
             for axis, d in zip(_AXES, direction, strict=True)
             if abs(d / length) > 1e-15
         }
         return [{"type": "traction", "boundaries": [name], **components}]
 
     def pressure(self, obj: Any) -> list[dict[str, Any]]:
-        self.no_amplitude(obj)
         if not self.faces_only(obj, "pressures"):
             return []
         # FreeCAD's internal pressure unit is kg/(mm*s^2) = kPa.
@@ -1095,7 +1110,9 @@ class _Translator:
         # Same sign: a positive pressure pushes on the face; Reversed pulls.
         if getattr(obj, "Reversed", False):
             value = -value
-        return [{"type": "pressure", "boundaries": [name], "pressure": quantity_text(value, "Pa")}]
+        return [
+            {"type": "pressure", "boundaries": [name], "pressure": self.varying(obj, value, "Pa")}
+        ]
 
     def self_weight(self, objects: list[Any]) -> list[dict[str, Any]]:
         if not objects:
@@ -1581,7 +1598,8 @@ def translate(
         The Omphys solver object, with ``AnalysisType``, ``EndTime``,
         ``TimeStep``, ``TimeScheme``, ``OutputEvery``, ``ElementDegree``,
         ``EigenmodesCount``, ``Physics``, ``Coupling``, ``CouplingStrategy``,
-        ``MaterialModel`` and ``StressField``; missing properties take their defaults
+        ``MaterialModel``, ``Formulation`` and ``StressField``; missing properties take
+        their defaults
         (stationary, degree 1, physics and couplings from the constraints).
     name : str, optional
         The analysis label; becomes the model ``name`` (made a valid name).

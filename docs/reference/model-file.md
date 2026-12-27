@@ -4,7 +4,8 @@ A model is a YAML file. Check it with `omphys validate model.yaml`; get the JSON
 Schema for editor autocompletion with `omphys schema -o omphys.schema.json`.
 `omphys schema --modules` completes it with what the installed modules declare
 (ADR 0036): the boundary conditions, sources, options, degrees and parameters of each
-physics, the couplings' roles, the material properties each physics reads and the shapes of
+physics, the couplings' roles, the keys of each type of co-simulation, the material properties
+each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
 (`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`,
 `x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`, bounds) carry what JSON
