@@ -107,8 +107,9 @@ CONSTANT = "velocity_x: 1 mm/s"
 
 
 MONOLITHIC = (
-    "physics flow: a physics with several fields (velocity, pressure) is not solved in a "
-    "monolithic group yet; use coupling_strategy: segregated (ADR 0018, ADR 0033)"
+    "physics flow: heat reads pressure (source heat_source: power_density), in the same coupled "
+    "group, and the monolithic strategy does not take that, because the equations may give that "
+    "field up to a constant; use coupling_strategy: segregated (ADR 0018, ADR 0033)"
 )
 
 
@@ -306,17 +307,40 @@ def test_a_flow_that_reads_what_it_carries_is_a_coupled_group(tmp_path: Path) ->
     assert after == ("species",)  # solved once, with the converged flow
 
 
-@pytest.mark.parametrize("solver", ["", ", solver: {linear_solver: fieldsplit}"])
-def test_a_monolithic_group_is_refused(solver: str, tmp_path: Path) -> None:
-    step = f"{{type: stationary, coupling_strategy: monolithic{solver}}}"
-    report = _validate(tmp_path, viscosity=VISCOSITY, step=step)
-    assert f"study main, step 1: {MONOLITHIC}" in [p.message for p in report.problems]
-    assert not [p for p in report.problems if "linear_solver: iterative" in p.message]
-    assert _validate(tmp_path, step=step.replace(solver, "") if solver else step).ok
+@pytest.mark.parametrize("solver", ["direct", "iterative", "fieldsplit"])
+@pytest.mark.parametrize(
+    "step", ["type: stationary", "type: transient, scheme: bdf2, span: {end: 2 s, step: 1 s}"]
+)
+def test_a_monolithic_group_needs_the_direct_solver(
+    step: str, solver: str, tmp_path: Path
+) -> None:
+    text = f"{{{step}, coupling_strategy: monolithic, solver: {{linear_solver: {solver}}}}}"
+    report = _validate(tmp_path, viscosity=VISCOSITY, step=text)
+    if solver == "direct":
+        assert report.ok, report.problems
+        assert not report.warnings
+        return
+    [problem] = report.problems
+    assert problem.message == (
+        f"study main, step 1: physics flow: linear_solver {solver} is not available for a "
+        "physics with several fields yet (its matrix is indefinite); use direct, in a step of "
+        "its own if other physics need another solver (ADR 0033)"
+    )
 
 
-def test_the_solver_refuses_with_the_same_words(tmp_path: Path) -> None:
-    model = _validate(tmp_path, viscosity=VISCOSITY).model
+READING = (
+    f'{WHOLE}}}, {{type: heat_source, power_density: {{expression: "1e-3[W/m^3]*pressure/1[Pa]"}}'
+)
+
+
+def test_a_monolithic_group_whose_pressure_is_read(tmp_path: Path) -> None:
+    """The rule of the validation, which the solver calls too."""
+    step = "{type: stationary, coupling_strategy: monolithic}"
+    _refused(_validate(tmp_path, viscosity=VISCOSITY, heat=READING, step=step), MONOLITHIC)
+    assert _validate(tmp_path, heat=READING, step=step).ok  # not a group: the flow comes first
+    report = _validate(tmp_path, viscosity=VISCOSITY, heat=READING)
+    assert report.ok, report.problems  # segregated
+    model = report.model
     [step] = model.studies[0].steps
     groups = (("flow", "heat"),)
     refusal = model.coupled_fields_refusal

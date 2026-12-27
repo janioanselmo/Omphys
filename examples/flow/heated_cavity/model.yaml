@@ -61,7 +61,8 @@ studies:
   main:
     steps:
       - type: stationary
-        # above Ra = 1e4: {relaxation: 0.2, max_iterations: 200}
+        # above Ra = 1e4: {relaxation: 0.2, max_iterations: 200}, or, instead of this line,
+        # coupling_strategy: monolithic
         coupling: {acceleration: aitken}
 
 probes:

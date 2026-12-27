@@ -530,7 +530,7 @@ Decision 7 now holds for combined shapes, round primitives, CAD files and FreeCA
   corners were left untied, without a word (0.4 % of the effective conductivity of a coarse
   hexagon). They now follow the first of them.
 - **1D.** A point has no size to compare a gap with, so the round-off of a coordinate was an error.
-- **Not matched:** STL files (their facets are kept) and curved cells (`geometric_order: 2`, still refused).
+- **Not matched:** STL files (their facets are kept) and curved cells (`geometric_order: 2`), refused until the note below.
 
 Verification (serial and `mpirun -n 2`): laminates in 2D and 3D with layers that cut or touch the sides, 1e-8
 of the arithmetic and harmonic means; the square array of cylinders against
@@ -540,3 +540,28 @@ circle); a manufactured solution with a flux through divided sides, L2 2.13 (P1)
 H1 1.06 and 2.08. The nodes of the two sides are 1e-14 of a cell apart for spheres cut at the corners
 of a cube (1 m and 10 um), a sector with a channel through its cuts, a tube, a hexagonal prism, curved
 sides, a BREP file and a FreeCAD document.
+
+## Note (2026-12-27): curved cells
+
+`mesh.geometric_order: 2` was refused with constraints because the checks and the search of the two sides
+take the facets as flat, and nobody had measured what that does. What was found:
+
+- **Gmsh.** `setOrder` keeps the pairs of `setPeriodic`: the nodes in the middle of the edges match to
+  1e-14 of a cell, also on curved sides and after folded cells are repaired (the repair moves
+  inner nodes only).
+- **The checks of the two sides** use the convex hull of the nodes of a facet. The node of an edge is in it.
+- **The search** of the cell that holds a point (`dolfinx`, called by `dolfinx_mpc`) uses the convex
+  hull of the nodes of the cell. It finds the nodes of the mesh, so fields of degree 1 and 2 on matching
+  sides are tied one to one. Nodes of degree 3 along an edge that bulges out are outside every hull,
+  and `dolfinx_mpc` leaves them untied without a word; a point that is not a node may be given to a
+  cell it is not in.
+
+Decision: with curved cells every target node must follow a single source node, with weight 1. Otherwise the
+run stops: sides meshed apart, or degree 3 where an edge bulges out. Straight cells are solved as before.
+Several constraints on one physics still need planar targets.
+
+Verification (serial and `mpirun -n 2`): the array of cylinders above with P2 on curved cells, 2.7e-7 and
+2.4e-7 at the finest mesh (4.4e-4 and 4.3e-4 with straight ones), order 4.1; manufactured solutions with a flux
+through the sides, P2: between two arcs, L2 3.04 and H1 2.04; on a sector of 120 degrees with curved cuts,
+3.11 and 2.12. The series was read in the paper (eq. 76) and checked against a
+multipole system solved apart: 1.3e-7 apart at this fraction, which is what it leaves out.

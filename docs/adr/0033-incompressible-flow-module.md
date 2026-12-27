@@ -380,3 +380,38 @@ without sweeps. Alternatives left out:
   device) for every member, and a history that a rejected step gives back.
 
 Monolithic groups with a flow stay refused.
+
+Addendum (2026-12-27, proposed with the ticket `FLOW_MONOLITHIC`): **a flow in a monolithic group**.
+With `coupling_strategy: monolithic`, a group with a flow is one Newton's method on the block system
+of ADR 0018, in a stationary or transient step. Nothing changes in the model file or in what a run
+writes; only a refusal is lifted.
+
+- *Rows.* One row and one column per **field**, not per physics: the velocity, the pressure, the
+  temperature. A physics with several fields gives the group the rows that it has on its own, and
+  UFL derives the blocks between the physics. Groups without such a physics keep their code path.
+- *Scale of each row.* The rows of a physics are divided by one number, taken at the start of each
+  solve, so that the line search weighs a momentum equation in newton and a heat equation in watt
+  alike: the size of the terms of the momentum equations for a flow, the residual at the start for
+  one field. If Newton's method fails so, it is tried again with the rows as they are, and then by
+  the continuation.
+- *Convergence.* The two tests of the segregated loop, at each iteration: the residual of every
+  physics on its own scale, and the change of its field, both below `solver.relative_tolerance`. The
+  whole residual, which stops the groups without a flow, would hide a flow of small forces. An
+  algebraic field (the pressure) is not judged: its row is linear.
+- *Pressure known up to a constant.* The null space of the flow, padded with zeros, is given to the
+  block matrix, and the level is set after the solve, as for the flow on its own. It is a null space
+  only if nobody else in the group reads the pressure, so a group where one does is refused by the
+  validation, also where an `outlet` fixes the level: which one it is is known only once the system
+  is assembled. The segregated loop takes it.
+- *Report.* The entry of the group is that of any monolithic one (Newton's iterations, the residual
+  of each physics, the linear solver), with the last changes as well.
+
+Direct solver only: `fieldsplit` and `iterative` stay refused with a flow. Alternatives left out:
+
+- *the test and the scales of the groups without a flow*: their scale, the residual at zero fields,
+  is nothing for a buoyancy that starts from a uniform temperature, and for a temperature it is that
+  of its prescribed values, hundreds of kelvin where the walls differ by one;
+- *a pseudo-time step of its own for each field* in the continuation: tried at a Rayleigh number of
+  10⁷, it did not reach the solution in 100 steps, where the common one did in 82;
+- *a mean value of the pressure as an equation* (a Lagrange multiplier) instead of the null space: a
+  dense row, and one more unknown that no other path has.

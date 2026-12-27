@@ -1297,19 +1297,33 @@ class SimulationModel:
 
         For one solved on the coupled path (:meth:`solved_coupled`), whose ``groups`` are those
         of its cluster. ``None`` for a physics with one field, and where the solver takes it:
-        segregated, without a coupling that writes into it. What a transient step does not
-        advance with it: :meth:`shared_step_refusals`. The validation and the solver both
-        use it.
+        without a coupling that writes into it and, in a monolithic group, without another
+        member that reads an algebraic field of it (a pressure), which the equations may give
+        only up to a constant. What a transient step does not advance with it:
+        :meth:`shared_step_refusals`. The validation and the solver both use it.
         """
         setup = self.physics_setup(label)
         if writing := self.couplings_into(label):
             return setup.several_fields_refusal(
                 f"with a coupling that writes into it ({_listing(c.label for c in writing)})"
             )
-        together = any(len(g) > 1 and str(label) in map(str, g) for g in groups)
-        if together and strategy is CouplingStrategy.MONOLITHIC:
-            return setup.several_fields_refusal(
-                "in a monolithic group", "use coupling_strategy: segregated (ADR 0018, ADR 0033)"
+        if not setup.several_fields or strategy is not CouplingStrategy.MONOLITHIC:
+            return None
+        partners = {str(m) for g in groups if str(label) in map(str, g) for m in g}
+        algebraic = {v.name for v in setup.interface.variables if v.time_order == 0}
+        reads = [
+            f"{need.physics} reads {need.field} ({need.via})"
+            for need in self.field_needs()
+            if need.field in algebraic
+            and str(need.physics) in partners
+            and need.physics != setup.label
+        ]
+        if reads:
+            return (
+                f"physics {label}: {'; '.join(dict.fromkeys(reads))}, in the same coupled group, "
+                "and the monolithic strategy does not take that, because the equations may give "
+                "that field up to a constant; use coupling_strategy: segregated "
+                "(ADR 0018, ADR 0033)"
             )
         return None
 
@@ -3675,7 +3689,7 @@ def _check_fieldsplit(
     coupled group; the physics named in ``fieldsplit.blocks`` must be in one;
     ``schur`` splits groups of exactly two physics. With a physics of ``several_fields``
     in the step nothing is said here: :func:`_several_fields_in_step` already refuses the
-    solver, and a monolithic group is refused too.
+    solver.
     """
     solver: ProblemPath = (*path, "solver")
     if several_fields:
