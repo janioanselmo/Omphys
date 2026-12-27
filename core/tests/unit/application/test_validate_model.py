@@ -1393,3 +1393,39 @@ def test_a_physics_without_bodies_refuses_the_block() -> None:
     data = base()
     data["physics"]["heat"]["bodies"] = {"lump": data["geometry"]["regions"][0]}
     assert "toy_heat reports nothing per body" in messages(run(data))
+
+
+# ----------------------------------------------------------------- mesh.optimize
+
+
+def _optimized(value: bool, **geometry: Any) -> dict[str, Any]:
+    data = base()
+    data["geometry"].update(geometry)
+    data["mesh"] = {"optimize": value}
+    return data
+
+
+def test_mesh_optimize_reaches_the_model_and_is_off_by_default() -> None:
+    model = run(_optimized(True)).model
+    assert model is not None and model.mesh.optimize
+    model = run(base()).model
+    assert model is not None and not model.mesh.optimize
+
+
+@pytest.mark.parametrize(
+    ("geometry", "message"),
+    [
+        ({"space": "2d"}, "a 2d model has none"),
+        ({"space": "1d"}, "a 1d model has none"),
+        ({"source": {"mesh": "part.msh"}}, "does not apply to a ready-made mesh"),
+    ],
+)
+def test_mesh_optimize_is_refused_where_it_does_nothing(
+    geometry: dict[str, Any], message: str
+) -> None:
+    report = run(_optimized(True, **geometry))
+    [problem] = [p for p in report.problems if p.location == ("mesh", "optimize")]
+    assert message in problem.message
+    assert not [
+        p for p in run(_optimized(False, **geometry)).problems if p.location[:1] == ("mesh",)
+    ]

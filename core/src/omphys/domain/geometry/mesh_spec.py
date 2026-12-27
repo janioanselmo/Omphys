@@ -306,6 +306,9 @@ class MeshSpec:
     adaptive : AdaptiveRefinement or None, optional
         Refine the mesh where the error of the solution is large; only with
         first-order simplex cells. ``None``: one mesh, as built.
+    optimize : bool, optional
+        Improve the worst tetrahedra of the mesh once it is made, moving and
+        reconnecting the nodes inside the regions; their surfaces are kept.
 
     Raises
     ------
@@ -320,6 +323,7 @@ class MeshSpec:
     cell_shape: CellShape = CellShape.SIMPLEX
     refinements: tuple[MeshRefinement, ...] = ()
     adaptive: AdaptiveRefinement | None = None
+    optimize: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

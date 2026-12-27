@@ -10,7 +10,7 @@ from typing import Any, Protocol
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
-from omphys.infrastructure.gmsh.common import GmshPlan, build_mesh, model_tags
+from omphys.infrastructure.gmsh.common import GmshPlan, build_mesh, model_tags, optimizable
 from omphys.infrastructure.gmsh.csg import GmshCsgMesher
 from omphys.infrastructure.gmsh.freecad import GmshFreeCadMesher
 from omphys.infrastructure.gmsh.locations import SOURCE
@@ -126,6 +126,12 @@ class GmshQualityInspector:
             except Exception as error:
                 msg = f"Gmsh failed: {error}"
                 raise SimulationError(msg) from error
-            return mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale)
+            return mesh_quality(
+                gmsh,
+                plan.dimension,
+                region_tags,
+                scale=plan.scale,
+                optimized=model.mesh.optimize if optimizable(plan) else None,
+            )
         finally:
             gmsh.finalize()
