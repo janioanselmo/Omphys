@@ -109,6 +109,13 @@ from omphys.domain.study import (
     Transient,
 )
 
+TIME_ERROR_NOTE = (
+    "in a transient step the target is the error of the mesh, integrated over the time; the error "
+    "of the time steps is not estimated: compare with a run with a shorter step, or a smaller "
+    "tolerance"
+)
+"""What ``mesh.adaptive`` does not control in a transient step (ADR 0071)."""
+
 ProblemPath = tuple[str | int, ...]
 """Where a problem is in the model, as keys and indices, e.g. ``("physics", "heat")``.
 
@@ -550,7 +557,14 @@ class SimulationModel:
         Errors make the model invalid (they are raised on construction); warnings and notes
         are for the validation report.
         """
-        return self._setup_findings() + self._model_findings()
+        return self._setup_findings() + self._model_findings() + self._mesh_findings()
+
+    def _mesh_findings(self) -> tuple[Finding, ...]:
+        """Say what the target of an adaptive mesh leaves out in a transient step (ADR 0071)."""
+        steps = [step for study in self.studies for step in study.steps]
+        if self.mesh.adaptive is None or not any(isinstance(s, Transient) for s in steps):
+            return ()
+        return (Finding(f"mesh.adaptive: {TIME_ERROR_NOTE}", ("mesh", "adaptive"), Severity.NOTE),)
 
     def _model_findings(self) -> tuple[Finding, ...]:
         """Return what the rules that look at the whole model find, each finding once."""
@@ -2553,7 +2567,8 @@ class SimulationModel:
     def _check_adaptive(self) -> list[Located]:
         """Check that the mesh can be refined for this model (ADR 0062).
 
-        One stationary step, in 2D or 3D, with no periodic condition, state variable or
+        One stationary step, or a transient one of a single first-order physics verified for
+        it (ADR 0071), in 2D or 3D, with no periodic condition, state variable, event or
         co-simulation; each physics as :meth:`_not_adaptive` says.
         """
         if self.mesh.adaptive is None or not self.physics:
@@ -2563,10 +2578,12 @@ class SimulationModel:
             reason
             for present, reason in (
                 (self.geometry.space.dimension < 2, "a 1d model"),
+                (len(steps) > 1, "more than one study step"),
                 (
-                    len(steps) != 1 or not isinstance(steps[0], Stationary),
-                    "anything but one stationary step",
+                    not all(isinstance(step, Stationary | Transient) for step in steps),
+                    "an eigenvalue or buckling step",
                 ),
+                (bool(self.events), "events"),
                 (bool(self.constraints), "periodic constraints"),
                 (bool(self.state_variables or self.global_variables), "state variables"),
                 (self.co_simulation is not None, "co-simulation"),
@@ -2574,6 +2591,17 @@ class SimulationModel:
             if present
         ]
         refused += [reason for setup in self.physics for reason in self._not_adaptive(setup)]
+        if any(isinstance(step, Transient) for step in steps):
+            if len(self.physics) > 1:
+                refused.append("several physics in a transient step")
+            for setup in self.physics:
+                if setup.inertial:
+                    refused.append("inertia (a second-order time derivative)")
+                elif setup.interface.adaptive_mesh and not setup.interface.adaptive_transient:
+                    refused.append(
+                        f"a transient step of the physics type {setup.interface.name}, whose "
+                        "error estimate was not verified there,"
+                    )
         refused += [
             f"the coupling type {c.interface.name}, whose error estimate was not verified,"
             for c in self.couplings

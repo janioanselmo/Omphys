@@ -89,7 +89,8 @@ last one. The files are those of the last round.
 
 ### Refused
 
-(The notes of 2026-12-24 and 2026-12-27 lift some of these.) With a message, when the model is validated where possible: a physics whose estimate has not
+(The notes of 2026-12-24 and 2026-12-27 lift some of these, and ADR 0071 proposes transient
+steps.) With a message, when the model is validated where possible: a physics whose estimate has not
 been verified (below), 1D, curved cells and quadrilaterals or hexahedra, contacts,
 periodic conditions, state variables, more than one physics, fields that are not a single scalar, a physics on part of the regions, anything
 but one stationary step, co-simulation and non-local terms (radiation between surfaces).

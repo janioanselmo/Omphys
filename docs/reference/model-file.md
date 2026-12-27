@@ -52,7 +52,7 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
-  # adaptive: {target_energy_error: 0.02}   # stationary only; see "Adaptive refinement"
+  # adaptive: {target_energy_error: 0.02}   # one study step; see "Adaptive refinement"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
 
@@ -747,7 +747,7 @@ mesh:
 - It works with `heat_transfer`, `bioheat`, `electric_currents`,
   `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` and
   `solid_mechanics_plane_stress`, alone or together, on every region or on part of them, in one stationary
-  step, in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under `mpirun`. Curved cells,
+  step, and with `heat_transfer` alone in one transient step (below), in 2D (`2d_axisymmetric` too) and 3D, linear or not, and under `mpirun`. Curved cells,
   contacts, periodic conditions, state variables, co-simulation and radiation between
   surfaces are refused.
 - Solids: `linear_elastic` only, without `formulation: mixed`, and with a Poisson's ratio of at
@@ -782,6 +782,30 @@ mesh:
 - With `refinements`, the first mesh has them. A mesh file can be refined too, if its
   cells are straight.
 - `omphys verify` ignores it.
+
+**In a transient step** (ADR 0071), one mesh serves the whole step. The model is solved from the
+start of the step to its end, the squared error of the mesh is summed over the time, the cells
+with most of it are split, and the step is solved again from its start.
+
+- It works with `heat_transfer` alone, with both schemes and with fixed or adaptive time steps.
+  Refused: several physics, other physics, inertia, events, and more than one study step.
+- `target_energy_error` is the error **of the mesh**, integrated over the time and relative to
+  the solution integrated in the same way. **The error of the time steps is not estimated**:
+  `omphys validate`, the end of the run and the manifest (`time_error: not estimated`) say so.
+  Compare with a run with a shorter `span.step`, or a smaller `tolerance`.
+- `estimated_energy_error` is then the square root of an energy times a time.
+- It pays when what needs small cells stays in one place: a layer under a wall, a source that
+  does not move, a corner. When it moves, every cell on its way stays small during the whole step
+  and there is little or no gain over a uniform mesh.
+- The estimate is made after every time step, on every mesh, and takes most of the time of a
+  round. Against a uniform mesh with the same error, small 2D models ran 2 to 2.5 times faster
+  with elements of `degree: 1`, and no faster with `degree: 2`.
+- With an `advection` source that dominates over conduction in a cell, the estimate is larger
+  than the error (3.3 times in the coarsest case measured), and the mesh finer than needed.
+- Make the first mesh fine enough to see the initial field and the sources: what falls between
+  its nodes is not in the estimate either.
+
+`examples/thermal/oscillating_wall` refines the layer under a wall whose temperature oscillates.
 
 ### Curved cells
 

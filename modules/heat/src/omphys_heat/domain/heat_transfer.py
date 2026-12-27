@@ -168,6 +168,7 @@ def _partly_read(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 HEAT_TRANSFER = PhysicsInterface(
     name=Identifier("heat_transfer"),
     adaptive_mesh=True,
+    adaptive_transient=True,
     description=(
         "Heat transfer by conduction and advection by a given velocity, with convection "
         "and radiation on boundaries."

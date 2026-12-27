@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
@@ -40,7 +40,7 @@ from omphys.domain.study import (
 )
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx import progress as events
-from omphys.infrastructure.fenicsx.adaptive import Estimator, solve_adaptively
+from omphys.infrastructure.fenicsx.adaptive import Estimator, TimeEstimate, solve_adaptively
 from omphys.infrastructure.fenicsx.blocks import (
     BlockForms,
     BrokenField,
@@ -377,7 +377,8 @@ class FenicsxSolverBackend:
     ) -> SolveResult:
         """Body of :meth:`solve`, with the progress reporter current.
 
-        ``estimator`` is called after the solve of a stationary step (ADR 0062).
+        ``estimator`` is given the residual of the solution (ADR 0062), after each time step
+        of a transient one (ADR 0071).
         """
         require_constraints_support(model)  # ADR 0052
         if model.geometry.space is Space.AXISYMMETRIC:
@@ -1480,6 +1481,26 @@ class FenicsxSolverBackend:
 
                     rate = None if quasi_static else fem.Function(forms.space)  # ADR 0044
 
+                    on_step: Callable[[float, Any, float, float | None], None] | None = (
+                        None if history is None else measure
+                    )
+                    if estimator is not None:  # ADR 0071
+                        _refuse_nonlocal_estimate(label, extra)
+                        spatial = ufl.action(forms.a, uh) - forms.L
+                        if terms is not None:
+                            assert unknown is not None
+                            spatial = ufl.action(forms.a, unknown) - forms.L + terms.form
+                        estimate = estimator.over_time(
+                            context,
+                            forms,
+                            spatial,
+                            storage if mass is None else ufl.action(mass, uh),
+                            setup,
+                            uh if terms is None else unknown,
+                            step.span.start.si_value,
+                        )
+                        on_step = _estimated(estimate, on_step)
+
                     coupled_states = implicit_states([(context, partial(view.of, uh))])
                     with tracked:
                         tracked.start(step.span.start.si_value, view.of(uh))
@@ -1512,7 +1533,7 @@ class FenicsxSolverBackend:
                             constraint,
                             window=window,
                             nearly_null=nearly_null,
-                            solved=None if history is None else measure,
+                            solved=on_step,
                             elimination=elimination,
                             level=level,
                         )
@@ -1537,10 +1558,8 @@ class FenicsxSolverBackend:
                         )
             except SimulationError as error:
                 raise SimulationError(f"physics {label}: {error}", error.location) from error
-            if estimator is not None:
-                if extra:
-                    msg = f"physics {label}: mesh.adaptive does not support non-local terms yet"
-                    raise SimulationError(msg, ("mesh", "adaptive"))
+            if estimator is not None and instant is None:
+                _refuse_nonlocal_estimate(label, extra)
                 estimator(context, forms, residual, setup, uh)
             if instant is None:
                 shown = view.of(uh)
@@ -2578,6 +2597,26 @@ def _tested_gradient(gradient: Callable[[Any], Any], space: Any, previous: Any) 
     """
     form = gradient(previous)
     return None if form is None else tested_on(form, space)
+
+
+def _refuse_nonlocal_estimate(label: str, extra: Sequence[Any]) -> None:
+    if extra:
+        msg = f"physics {label}: mesh.adaptive does not support non-local terms yet"
+        raise SimulationError(msg, ("mesh", "adaptive"))
+
+
+def _estimated(
+    estimate: TimeEstimate, then: Callable[[float, Any, float, float | None], None] | None
+) -> Callable[[float, Any, float, float | None], None]:
+    """Return the ``solved`` of ``integrate`` that estimates the error of the mesh (ADR 0071)."""
+
+    def both(at: float, form: Any, flows: float, dt: float | None) -> None:
+        assert dt is not None  # only a quasi-static physics has no step, and it is refused
+        estimate.add(at, form, dt)
+        if then is not None:
+            then(at, form, flows, dt)
+
+    return both
 
 
 def _refuse_mixed(model: SimulationModel, labels: list[str], where: str) -> None:

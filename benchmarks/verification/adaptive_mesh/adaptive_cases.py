@@ -256,8 +256,11 @@ def exact(case: str, x: Any) -> Any:
     return to_ufl(EXACT[case], x)
 
 
-def to_ufl(expression: str, x: Any) -> Any:
-    """Read an expression of a model file, with lengths in m, at the coordinates ``x``."""
+def to_ufl(expression: str, x: Any, **more: Any) -> Any:
+    """Read an expression of a model file, with lengths in m, at the coordinates ``x``.
+
+    ``more`` are other names it may read (``t``).
+    """
     import ufl
 
     text = expression.replace("^", "**").replace("if(", "choose(")
@@ -276,6 +279,7 @@ def to_ufl(expression: str, x: Any) -> Any:
         "exp": ufl.exp,
         "atan2": ufl.atan2,
         "choose": ufl.conditional,
+        **more,
     }
     return eval(text, {"__builtins__": {}}, names)
 
