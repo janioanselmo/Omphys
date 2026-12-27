@@ -25,6 +25,11 @@ updates:
     groups:
       python-minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # Gmsh 5 declares the AGPL on PyPI (Gmsh 4: the GPL), and its API and 3D mesher changed.
+      # Ticket GMSH_5; the limit is also in gui/pyproject.toml, environment.yml and the recipes.
+      - dependency-name: "gmsh"
+        versions: [">=5"]
     commit-message:
       prefix: "build"
 
