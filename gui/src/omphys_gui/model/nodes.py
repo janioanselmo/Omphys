@@ -24,6 +24,8 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from omphys_gui.model.builder import refer, replace_names
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, unused_name
+from omphys_gui.model.names import SECTIONS as READ_BY_NAME
+from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
 
@@ -43,8 +45,12 @@ PARAMETERS = "parameters"
 MOST_BINDINGS = 200
 """How many ways to give the physics of a model to the roles of a coupling are checked."""
 
-RENAMED = (MATERIALS, PHYSICS, STUDIES, ("couplings",), ("constraints",), ("events",))
-"""The sections whose entries can have another name: nothing in a model names the last three."""
+RENAMED = (
+    *(MATERIALS, PHYSICS, STUDIES, ("couplings",), ("constraints",), ("events",)),
+    *((section,) for section in READ_BY_NAME),
+)
+"""The sections whose entries can have another name: nothing in a model names a coupling, a
+constraint or an event, and :mod:`~omphys_gui.model.names` follows what expressions read."""
 
 NAMED = (
     "parameters",
@@ -609,6 +615,8 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
     name, old, section = name.strip(), str(path[-1]), path[:-1]
     if name == old:
         return path
+    if section[0] in READ_BY_NAME:
+        return rename_read(document, path, name)
     if not _NAME.fullmatch(name):
         raise DocumentError(
             f"a name has letters, digits, _, - and ., and starts with a letter: {name!r}"
