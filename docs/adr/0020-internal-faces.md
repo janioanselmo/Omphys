@@ -645,6 +645,26 @@ physics:
   temperature of the face). Still refused: the physics' own field, a state or global variable, and
   a field that a contact condition of its physics breaks on the same interface.
 
+- **PR 8, fourth part: the elastic interface of solids (2026-12-26).** Decision (Jânio,
+  2026-12-24): mechanical contact is a linear spring layer; contact that opens and closes only
+  with a case that needs it. `omphys-solid` declares `elastic_interface` (`CONTACT`,
+  `INTERFACE`; `normal_stiffness` > 0 and `tangential_stiffness` >= 0, both required, N/m³,
+  varying in space and time) and adds `k_n ([u].n)([v].n) + k_t [u]_t.[v]_t` over the interface,
+  `[u] = u_a - u_b`. It resists tension as it does compression. The core solves a vector field on
+  the blocks: `split_blocks` zeroes vector arguments, `contact_flows` takes a component,
+  `BrokenFieldOutput` and the field on the whole mesh carry the shape, and the context gains
+  `boundary_facets` (the group's, for conditions on one component). The von Mises stress is
+  projected on each group and gathered in discontinuous elements. Only linear stationary steps
+  with the direct solver, alone: `SimulationModel.broken_vector_refusals` is the one rule, used by
+  the validation and by the solver, and the module refuses its nonlinear and mixed forms.
+  **Measured** (`test_solid_elastic_interface.py`, serial and `mpirun -n 2`): bars in series,
+  pulled and pushed, plane strain, plane stress, axisymmetric and 3D, and turned by 30 degrees,
+  `F (L1/E1 + 1/k_n + L2/E2)` to 1e-9; pure shear with `k_t` to 1e-9; MMS 2D with a jump in both
+  components, L2 rates 2.03 (P1) and 3.05 (P2), the force through the joint of order 1.8 (P1) and
+  3.3 (P2); distance to perfect contact proportional to `1/k`; two bars lose 1e-10 of the
+  displacement at `k = 1e6 E/h` (MUMPS). **Left:** transient steps, the iterative solver
+  (near-null space over the groups), couplings (thermal expansion), the monolithic group.
+
 ## Verification plan
 
 Class 1 (continuous field), serial and `mpirun -n 2` with the interface cut

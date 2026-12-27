@@ -452,6 +452,7 @@ class SimulationModel:
             *self._check_zero_needs_storage(),
             *self._check_monolithic_conditions(),
             *self._check_parts(),
+            *self._check_broken_vectors(),
             *self._check_constraints(),
             *self._check_adaptive(),
             *co_simulation_problems(
@@ -1038,6 +1039,52 @@ class SimulationModel:
             if solving:
                 problems.extend(self._several_fields_data(setup))
         return problems
+
+    def broken_vector_refusals(self, setup: PhysicsSetup, step: Step) -> tuple[str, ...]:
+        """Say why the solver does not take a vector field that jumps on an interface (ADR 0020).
+
+        Empty for a scalar field, or one without a contact condition. The solver takes such a
+        field alone, in a stationary step, with the direct solver. The validation and the
+        solver both use it.
+        """
+        vector = any(v.rank is FieldRank.VECTOR for v in setup.interface.variables)
+        if not vector or not any(kind.breaks_field for kind in _condition_kinds(setup)):
+            return ()
+        label = setup.label
+        coupled = any(label in c.physics for c in self.couplings) or any(
+            need.physics == label or label in self.solvers_of(need.field)
+            for need in self.field_needs()
+        )
+        exchanged = self.co_simulation is not None and label in self.co_simulation.physics
+        reasons = (
+            (not isinstance(step, Stationary), "is solved in stationary steps only"),
+            (
+                step.solver.linear_solver is not LinearSolver.DIRECT,
+                f"is not solved with linear_solver: {step.solver.linear_solver.value} yet; "
+                "use direct",
+            ),
+            (coupled, "is not coupled to other physics yet, nor read by them"),
+            (exchanged, "is not co-simulated yet"),
+            (bool(self.state_variables_of(label)), "does not take state variables yet"),
+        )
+        return tuple(
+            f"physics {label}: a vector field with a condition that breaks it on an interface "
+            f"{reason} (ADR 0020)"
+            for present, reason in reasons
+            if present
+        )
+
+    def _check_broken_vectors(self) -> list[Located]:
+        """Refuse a vector field that jumps on an interface where no step can solve it."""
+        found: dict[str, ProblemPath] = {}
+        for study in self.studies:
+            for number, step in enumerate(study.steps):
+                for setup in self.physics:
+                    if step.physics and setup.label not in step.physics:
+                        continue
+                    for message in self.broken_vector_refusals(setup, step):
+                        found.setdefault(message, ("studies", str(study.name), "steps", number))
+        return list(found.items())
 
     def _check_parts(self) -> list[Located]:
         """Refuse a field read from a physics on another part of the regions (ADR 0025).

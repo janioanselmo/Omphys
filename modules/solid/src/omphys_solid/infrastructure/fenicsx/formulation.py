@@ -222,6 +222,20 @@ equations leave it undetermined: the core gives it zero mean there
 :func:`pressure_note` and :func:`volume_error`. Inertia, eigenstrains (couplings)
 and contact interfaces are refused with the mixed form for now.
 
+Elastic interfaces (``elastic_interface``, ADR 0020): the displacement has one continuous
+space per group of regions, and the springs couple the groups. With :math:`[\mathbf{u}] =
+\mathbf{u}_a - \mathbf{u}_b` the jump and :math:`\mathbf{n}` the normal from the first
+region :math:`a` into the second :math:`b`, the left-hand side gains
+
+.. math::
+
+    \int_\Gamma k_n ([\mathbf{u}] \cdot \mathbf{n}) ([\mathbf{v}] \cdot \mathbf{n})
+    + k_t [\mathbf{u}]_t \cdot [\mathbf{v}]_t \, dS, \qquad
+    [\mathbf{u}]_t = [\mathbf{u}] - ([\mathbf{u}] \cdot \mathbf{n}) \mathbf{n},
+
+symmetric and linear, in tension as in compression. The stresses are projected onto one
+continuous space per group, so they jump at the interface too.
+
 Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise (DG0) fields
 of the regions' materials (``FenicsxContext.material_field``), so each region of the
 physics may have its own material; the displacement is continuous across their
@@ -236,6 +250,7 @@ pressure (the P1 unknown) stays continuous.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from functools import partial
 from typing import Any
 
@@ -252,9 +267,10 @@ from omphys.infrastructure.fenicsx import (
     LinearForms,
     NonlinearTerms,
 )
+from omphys.infrastructure.fenicsx.blocks import BrokenField, contact_interfaces
 from omphys.infrastructure.fenicsx.context import WeightedMeasure
 from omphys.infrastructure.fenicsx.near_nullspace import Mode
-from omphys_solid.domain import components
+from omphys_solid.domain import ELASTIC_INTERFACE, components
 
 FIELD = "displacement"
 EIGENSTRAIN_KEY = "solid.eigenstrain"
@@ -849,6 +865,8 @@ class SolidFenicsxFormulation:
                     continue  # a follower load: in the nonlinear terms
                 pressure = context.value(p.value("pressure"))
                 rhs += -pressure * ufl.dot(n, v) * context.ds(condition.boundaries)
+            elif kind == ELASTIC_INTERFACE:
+                continue  # couples the groups: in contact
             else:
                 msg = (
                     f"physics {setup.label}: boundary condition {kind} is not supported by "
@@ -877,6 +895,32 @@ class SolidFenicsxFormulation:
         unit = VOLUME_UNITS[context.boundary_measure_unit]
         level = LevelReport(pressure_note, partial(volume_error, unit))
         return LinearForms(FIELD, space, a, rhs, bcs, primary=0, level=level)
+
+    def contact(
+        self, context: FenicsxContext, setup: PhysicsSetup, spaces: Mapping[Identifier, Any]
+    ) -> Any:
+        """Build the springs of every ``elastic_interface`` (module docstring).
+
+        ``k_n ([u] . n)([v] . n) + k_t [u]_t . [v]_t`` over the interface, with ``[u]`` the
+        displacement of the first region less that of the second. ``None`` without one.
+        """
+        import ufl
+
+        form: Any = None
+        for condition in setup.boundary_conditions:
+            if str(condition.type) != ELASTIC_INTERFACE:
+                continue
+            k_n = context.value(condition.parameters.value("normal_stiffness"))
+            k_t = context.value(condition.parameters.value("tangential_stiffness"))
+            for name in condition.boundaries:
+                first, second = context.interface_sides(name)
+                n = context.interface_normal(name)
+                u = ufl.TrialFunction(spaces[first])("+") - ufl.TrialFunction(spaces[second])("-")
+                v = ufl.TestFunction(spaces[first])("+") - ufl.TestFunction(spaces[second])("-")
+                normal = ufl.dot(u, n) * ufl.dot(v, n)
+                term = (k_n * normal + k_t * (ufl.dot(u, v) - normal)) * context.dS([name])
+                form = term if form is None else form + term
+        return form
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build the inertia ``m(u, v) = rho u . v dx`` (ADR 0028), in kg/m^3 times the field.
@@ -1187,7 +1231,9 @@ class SolidFenicsxFormulation:
         (``cauchy_stress_<ij>``, module docstring), and in plane stress the
         ``out_of_plane_stretch``; a mixed one (ADR 0037) its
         pressure (``pressure``, the P1 unknown itself), and ``u`` is then the
-        mixed function of the displacement and the pressure.
+        mixed function of the displacement and the pressure. With an
+        ``elastic_interface`` the stress jumps there: it is continuous within each group
+        of regions only (discontinuous elements of the same degree on the whole mesh).
         """
         import ufl
 
@@ -1219,13 +1265,13 @@ class SolidFenicsxFormulation:
         quadrature = 2 * degree + QUADRATURE_EXTRA if hyperelastic else None
         element = self.stress_element(setup, degree)
         deviator = ufl.dev(sigma)
-        stress = project(
-            context,
-            ufl.sqrt(1.5 * ufl.inner(deviator, deviator)),
-            element,
-            f"omphys_vm_{setup.label}_",
-            quadrature,
-        )
+        von_mises = ufl.sqrt(1.5 * ufl.inner(deviator, deviator))
+        prefix = f"omphys_vm_{setup.label}_"
+        joints = contact_interfaces(setup)
+        if joints and not self.discontinuous(setup):
+            stress = project_by_group(context, joints, von_mises, degree, prefix)
+        else:
+            stress = project(context, von_mises, element, prefix, quadrature)
         derived.append(DerivedField("von_mises_stress", "Pa", stress))
         if pressure is not None:
             derived.append(pressure)
@@ -1365,15 +1411,59 @@ def project(
     """
     import ufl
     from dolfinx import fem
-    from dolfinx.fem.petsc import LinearProblem
 
-    space = fem.functionspace(context.mesh, element)
-    w, q = ufl.TrialFunction(space), ufl.TestFunction(space)
     dx = ufl.dx(domain=context.mesh)
     rhs_dx = dx if quadrature_degree is None else dx(degree=quadrature_degree)
+    return _solve_projection(
+        fem.functionspace(context.mesh, element), expression, dx, rhs_dx, prefix
+    )
+
+
+def project_by_group(
+    context: FenicsxContext,
+    interfaces: Sequence[Identifier],
+    expression: Any,
+    degree: int,
+    prefix: str,
+) -> Any:
+    """L2 projection that is continuous except across ``interfaces`` (ADR 0020).
+
+    :func:`project` onto continuous Lagrange elements on each group of regions joined by
+    other faces, gathered without loss in discontinuous elements on the whole mesh.
+    """
+    import ufl
+    from dolfinx import fem
+
+    broken = BrokenField(context, interfaces)
+    whole = fem.Function(fem.functionspace(context.mesh, ("DG", degree)))
+    cells = ufl.Measure("dx", domain=context.mesh, subdomain_data=context.cell_tags)
+    parts = []
+    for index, group in enumerate(broken.contexts):
+        dx = cells(tuple(context.region_tag(r) for r in group.regions()))
+        space = group.function_space(("Lagrange", degree))
+        parts.append(
+            _solve_projection(space, expression, dx, dx, f"{prefix}{index}_", context.entity_maps)
+        )
+    return broken.gather(parts, whole)
+
+
+def _solve_projection(
+    space: Any,
+    expression: Any,
+    dx: Any,
+    rhs_dx: Any,
+    prefix: str,
+    entity_maps: list[Any] | None = None,
+) -> Any:
+    """Solve the mass matrix of ``space`` for the projection of ``expression`` (see project)."""
+    import ufl
+    from dolfinx.fem.petsc import LinearProblem
+
+    w, q = ufl.TrialFunction(space), ufl.TestFunction(space)
     problem = LinearProblem(
         w * q * dx,
         expression * q * rhs_dx,
+        entity_maps=entity_maps,
         petsc_options={
             "ksp_type": "cg",
             "pc_type": "jacobi",
@@ -1439,13 +1529,10 @@ def _check_adaptive_mesh(context: FenicsxContext) -> None:
 
 def _fixed_bc(context: FenicsxContext, space: Any, boundaries: tuple[Identifier, ...]) -> Any:
     """Return a fixed support on the displacement sub-space of a mixed space (all zero)."""
-    import numpy as np
     from dolfinx import fem
 
     collapsed, _ = space.collapse()
-    facets = np.concatenate(
-        [context.facet_tags.find(context.facet_tag(b)) for b in boundaries]
-    ).astype(np.int32)
+    facets = context.boundary_facets(boundaries)
     dofs = fem.locate_dofs_topological((space, collapsed), context.dimension - 1, facets)
     return fem.dirichletbc(fem.Function(collapsed), dofs, space)
 
@@ -1458,14 +1545,11 @@ def _component_bc(
     value: Any,
 ) -> Any:
     """Dirichlet condition on one component of the displacement (constant or varying in space)."""
-    import numpy as np
     from dolfinx import fem
 
     sub = space.sub(index)
     collapsed, _ = sub.collapse()
-    facets = np.concatenate(
-        [context.facet_tags.find(context.facet_tag(b)) for b in boundaries]
-    ).astype(np.int32)
+    facets = context.boundary_facets(boundaries)
     dofs = fem.locate_dofs_topological((sub, collapsed), context.dimension - 1, facets)
     prescribed = fem.Function(collapsed)
     context.interpolate(prescribed, value, "a prescribed displacement", follow_time=True)

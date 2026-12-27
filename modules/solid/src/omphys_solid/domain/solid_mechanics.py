@@ -26,6 +26,14 @@ the load then acts on the free components only, since the test functions
 vanish along the fixed ones, and its part along the fixed components is taken
 up by the support (it shows in the reaction force, not in the displacement).
 
+Interfaces between two regions (ADR 0020): ``elastic_interface`` joins them by a
+linear spring layer without thickness. The displacement jumps by :math:`[\mathbf{u}] =
+\mathbf{u}_a - \mathbf{u}_b` and the traction, continuous, is :math:`-\boldsymbol{\sigma}
+\mathbf{n} = k_n ([\mathbf{u}] \cdot \mathbf{n}) \mathbf{n} + k_t [\mathbf{u}]_t`, with
+:math:`\mathbf{n}` from the first region of ``between`` (:math:`a`) into the second
+(:math:`b`) and the stiffnesses in N/m³. It is a bonded joint, not a contact that opens:
+it resists tension as it resists compression. Linear elasticity in stationary steps only.
+
 Vector data are given by component: ``displacement_x``, ``traction_y``,
 ``force_density_z``... with the coordinate names of the model's space (``x``,
 ``y`` in 2D; ``x``, ``y``, ``z`` in 3D; ``r``, ``z`` in 2D axisymmetric; see
@@ -208,7 +216,39 @@ BOUNDARY_CONDITIONS = (
         ),
         with_essential=True,
     ),
+    BoundaryConditionType(
+        Identifier("elastic_interface"),
+        BoundaryConditionKind.CONTACT,
+        (
+            _spec(
+                "normal_stiffness",
+                "N/m**3",
+                "Normal stiffness k_n (> 0), traction per unit of normal jump; the same in "
+                "tension and in compression.",
+                minimum=Quantity.of(0, "N/m**3"),
+                exclusive_minimum=True,
+                varies_in=SPACE_TIME,
+            ),
+            _spec(
+                "tangential_stiffness",
+                "N/m**3",
+                "Tangential stiffness k_t (>= 0), traction per unit of tangential jump; 0 "
+                "lets the sides slide freely.",
+                minimum=Quantity.of(0, "N/m**3"),
+                varies_in=SPACE_TIME,
+            ),
+        ),
+        description=(
+            "Linear springs between two regions (an adhesive, a joint): the displacement "
+            "jumps and the traction is k_n and k_t times the jump. A bonded joint: it also "
+            "resists tension and never opens."
+        ),
+        placement=Placement.INTERFACE,
+    ),
 )
+
+ELASTIC_INTERFACE = "elastic_interface"
+"""The condition that joins two regions by springs (ADR 0020)."""
 
 SOURCES = (
     SourceType(
@@ -448,6 +488,26 @@ def mixed_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
         )
 
 
+def elastic_interface_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse an ``elastic_interface`` outside linear elasticity in the displacement (ADR 0020).
+
+    The steps, solvers and couplings a jumping vector field does not take are the core's to
+    refuse (:meth:`~omphys.domain.model.SimulationModel.broken_vector_refusals`).
+    """
+    chosen = {str(o.name): setup.option(o.name) for o in setup.interface.options}
+    allowed = {"material_model": "linear_elastic", "formulation": "displacement"}
+    for index, condition in enumerate(setup.boundary_conditions):
+        if str(condition.type) != ELASTIC_INTERFACE:
+            continue
+        for name, only in allowed.items():
+            if chosen.get(name, only) != only:
+                yield Finding(
+                    f"{ELASTIC_INTERFACE} is solved with {name}: {only} only, not "
+                    f"{chosen[name]} (ADR 0020)",
+                    ("boundary_conditions", index, "type"),
+                )
+
+
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     description=(
@@ -460,7 +520,7 @@ SOLID_MECHANICS = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     quasi_static=True,
-    rules=(solid_rules, mixed_rules),
+    rules=(solid_rules, mixed_rules, elastic_interface_rules),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
 )
@@ -477,7 +537,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     quasi_static=True,
-    rules=(solid_rules,),
+    rules=(solid_rules, elastic_interface_rules),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
 )
