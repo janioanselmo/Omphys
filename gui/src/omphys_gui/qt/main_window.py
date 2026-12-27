@@ -8,7 +8,7 @@ from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import (
@@ -39,9 +39,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model import builder, nodes
+from omphys_gui.model import builder, freecad, nodes
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
+from omphys_gui.model.freecad import Choice
 from omphys_gui.model.geometry import (
     IMPORT_FILTER,
     PICK_KINDS,
@@ -87,6 +88,7 @@ from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.forms import FormWidget, NamesEditor
+from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
@@ -103,7 +105,7 @@ from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
 from omphys_gui.qt.uq import StudyPanel
-from omphys_gui.qt.workers import PreviewWorker, SchemaLoader, ValidationWorker
+from omphys_gui.qt.workers import LatestTask, PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
 from omphys_runner import (
@@ -113,6 +115,9 @@ from omphys_runner import (
     engine_file,
     progress_arguments,
 )
+
+if TYPE_CHECKING:
+    from omphys.interfaces.api import DocumentReport
 from omphys_runner.engine import host_path
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
 
@@ -215,6 +220,11 @@ class MainWindow(QMainWindow):
             self._validator.finished.connect(self._validated)
         self._previewer = PreviewWorker(self)
         self._previewer.finished.connect(self._previewed)
+        self._reader = LatestTask("omphys-freecad", self)
+        self._reader.finished.connect(self._document_read)
+        self._report: DocumentReport | None = None
+        self._report_key: tuple[Path, int] | None = None
+        self._choose_when_read = False
         self._preview_generation = 0
         self._preview_key: str | None = None
         self._last_preview: PreviewOutcome | None = None
@@ -711,7 +721,7 @@ class MainWindow(QMainWindow):
         form = None
         help_text = ""
         if node is not None and self._index is not None and self._document.data is not None:
-            spec = form_at(self._index, self._document.data, node.path)
+            spec = form_at(self._index, self._document.data, node.path, self._report)
             help_text = spec.description
             form = FormWidget(
                 spec,
@@ -726,7 +736,9 @@ class MainWindow(QMainWindow):
         self._highlight_form_names()
 
     def _names_to_pick(self, picks: str) -> tuple[str, ...]:
-        """Return the names a field offers: the model's, or the sides the preview found."""
+        """Return the names a field offers: the model's, the document's or the preview's sides."""
+        if picks in freecad.PICKS.values():
+            return freecad.labels(self._report, picks)
         if picks != "sides":
             return known_names(self._document.data, picks)
         preview = self._last_preview.preview if self._last_preview is not None else None
@@ -940,6 +952,9 @@ class MainWindow(QMainWindow):
         self.interfaces_action = QAction(self.tr("&Name interfaces..."), self)
         self.interfaces_action.triggered.connect(lambda _checked=False: self.name_interfaces())
         geometry_menu.addAction(self.interfaces_action)
+        self.document_action = QAction(self.tr("&Choose from FreeCAD document..."), self)
+        self.document_action.triggered.connect(lambda _checked=False: self.choose_from_document())
+        geometry_menu.addAction(self.document_action)
         geometry_menu.addSeparator()
         self.preview_action = QAction(self.tr("&Update preview"), self)
         self.preview_action.setShortcut(QKeySequence(Qt.Key.Key_F6))
@@ -1023,6 +1038,7 @@ class MainWindow(QMainWindow):
         self._flush_text()
         if self._document.data is None:
             return
+        self._read_freecad()
         if not self._document.value(("geometry", "source")):
             self._preview_generation += 1
             self.view.clear()
@@ -1047,7 +1063,10 @@ class MainWindow(QMainWindow):
         self.view.show_message(self.tr("Building the geometry preview..."))
 
     def import_geometry(self, path: str | Path | None = None) -> bool:
-        """Make a CAD, STL or Gmsh mesh file the geometry source, asking for it if not given."""
+        """Make a CAD, FreeCAD, STL or mesh file the geometry source, asking for it if not given.
+
+        For a FreeCAD document, once it is read, what it has is offered to choose from.
+        """
         if path is None:
             path = self.ask_geometry_path()
             if path is None:
@@ -1059,9 +1078,97 @@ class MainWindow(QMainWindow):
             self.report_error(str(error))
             return False
         self.log.write(self.tr("Geometry source: {0}").format(Path(path).name))
+        if "freecad" in source:
+            self._report_key = None  # read it again, also when it is the same file
+            self._choose_when_read = True
         self._document_changed()
         self.select_path(("geometry", "source"))
         return True
+
+    def _read_freecad(self) -> None:
+        """Read the FreeCAD document of the geometry in a thread, if it is another or changed."""
+        source = self._document.value(("geometry", "source"))
+        file = freecad.document_file(source, self._document.base_folder)
+        if file is None:
+            self._reader.drop()
+            self._report, self._report_key, self._choose_when_read = None, None, False
+            return
+        try:
+            key = (file, file.stat().st_mtime_ns)
+        except OSError:  # the reader says what is wrong
+            key = (file, 0)
+        if key == self._report_key:
+            return
+        if self._report_key is not None and self._report_key[0] != file:
+            self._report = None
+        self._report_key = key
+        self._reader.request(lambda: freecad.read_report(file))
+
+    def _document_read(self, number: int, result: object) -> None:
+        """Offer what the FreeCAD document has, or say why it cannot be read."""
+        if number != self._reader.number:
+            return
+        choose, self._choose_when_read = self._choose_when_read, False
+        before = self._report
+        failed = isinstance(result, Exception)
+        self._report = None if failed else cast("DocumentReport", result)
+        if self._report != before and self._selected == ("geometry",):
+            self._show_selected(force=True)
+        if self._report is None:
+            text = self.tr("The FreeCAD document cannot be read: {0}").format(result)
+            if choose:
+                self.report_error(text)
+            else:
+                self.log.write(text)
+            return
+        for reason in freecad.refused(self._report):
+            self.log.write(self.tr("Not used from the document: {0}").format(reason))
+        if choose:
+            self.choose_from_document()
+
+    def choose_from_document(self) -> bool:
+        """Offer the solids and named faces of the FreeCAD document as regions and boundaries.
+
+        Returns
+        -------
+        bool
+            Whether any was chosen. It is one edit to undo.
+        """
+        self._flush_text()
+        self._read_freecad()
+        report = self._report
+        if report is None:
+            self.report_error(
+                self.tr("The FreeCAD document is still being read, or cannot be: see the log.")
+                if self._report_key is not None
+                else self.tr("The geometry is not a FreeCAD document (Geometry > Import...).")
+            )
+            return False
+        solids, faces = freecad.choices(self._document, report)
+        if not solids and not faces:
+            self.report_error(self.tr("The model uses all that the document has."))
+            return False
+        regions, boundaries = self.ask_from_document(solids, faces)
+        if not regions and not boundaries:
+            return False
+        before = self._document.text
+        try:
+            freecad.choose(self._document, regions, boundaries)
+        except DocumentError as error:
+            self._document.set_text(before)
+            self.report_error(str(error))
+            return False
+        for name, label in (*regions, *boundaries):
+            self.log.write(self.tr("{0}: {1} of the document").format(name, label))
+        self._document_changed()
+        return True
+
+    def ask_from_document(
+        self, solids: Sequence[Choice], faces: Sequence[Choice]
+    ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+        """Ask what to take from a FreeCAD document (a dialog; tests replace it)."""
+        dialog = DocumentDialog(solids, faces, self)
+        return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else ([], [])
 
     def set_primitive(self, name: str) -> bool:
         """Make a Gmsh primitive the geometry source (with a starting size to edit)."""
@@ -1429,6 +1536,7 @@ class MainWindow(QMainWindow):
         data = self._document.data
         if data is None:
             return
+        self._read_freecad()
         key = json.dumps(
             [self._document.value((section,)) for section in ("geometry", "mesh", "parameters")],
             default=str,
@@ -1438,8 +1546,20 @@ class MainWindow(QMainWindow):
             return
         self._preview_key = key
         self._preview_problems = None  # of the geometry before; the next preview tells anew
-        if self.auto_preview:
-            self._preview_timer.start()
+        if not self.auto_preview:
+            return
+        if freecad.sets_cells(self._document.value(("geometry", "source"))):
+            # FreeCAD would open the document, which runs its add-ons: only when asked (ADR 0067)
+            self._preview_timer.stop()
+            self.view.show_message(
+                self.tr(
+                    "The model sets cells of the FreeCAD document: Update preview (F6) shows it, "
+                    "with FreeCAD if a value is not that of the file. Do it only with a document "
+                    "you trust."
+                )
+            )
+            return
+        self._preview_timer.start()
 
     def _previewed(self, generation: int, outcome: PreviewOutcome) -> None:
         if generation != self._preview_generation:
@@ -2114,6 +2234,7 @@ class MainWindow(QMainWindow):
             if self._validator is not None:
                 self._validator.shutdown()
             self._previewer.shutdown()
+            self._reader.shutdown()
             self.study_panel.shutdown()
             self.view.close_view()
             self.results_view.close_view()

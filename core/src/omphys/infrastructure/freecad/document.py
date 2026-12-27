@@ -199,7 +199,7 @@ class FreeCadDocument:
             If the label is missing or repeated, there is no solid, a hidden solid of a group
             is not an operand, something is a link, or FreeCAD did not recompute it.
         """
-        found = self._labelled(label, self._solid_labels(), "solids and groups")
+        found = self._labelled(label, self.solid_labels(), "solids and groups")
         if found.is_link:
             raise self._link_refused(found)
         if found.shape:
@@ -225,7 +225,7 @@ class FreeCadDocument:
             If the label is missing or repeated, the object is not a binder, it does not refer to
             faces only, it does not follow them, or FreeCAD did not recompute it.
         """
-        found = self._labelled(label, self._binder_labels(), "SubShapeBinders")
+        found = self._labelled(label, self.binder_labels(), "SubShapeBinders")
         if not found.is_binder:
             msg = (
                 f"{label} is a {found.kind}; faces are named by a SubShapeBinder "
@@ -333,7 +333,7 @@ class FreeCadDocument:
             item.label
             for item in self.objects.values()
             if item.name not in known
-            and not self._is_operand(item)
+            and not self.is_operand(item)
             and not self._inside_body(item)
             and not item.is_binder
             and self.has_solid(item)
@@ -422,7 +422,7 @@ class FreeCadDocument:
             if item.is_binder or item in solids or not self.has_solid(item):
                 continue
             if hidden:
-                if self._is_operand(item):
+                if self.is_operand(item):
                     continue
                 msg = (
                     f"{item.label}, in the group {group.label}, is hidden; show it, take it out "
@@ -447,7 +447,7 @@ class FreeCadDocument:
                 seen.add(name)
                 yield from self._leaves(item, hidden or not item.visible, seen)
 
-    def _is_operand(self, item: DocumentObject) -> bool:
+    def is_operand(self, item: DocumentObject) -> bool:
         """Whether another solid is made out of this one (a boolean, a fillet, a mirror...)."""
         if self._operands is None:
             self._operands = {
@@ -539,14 +539,16 @@ class FreeCadDocument:
         listed = ", ".join(dict.fromkeys(available)) or "(none)"
         raise self._error(f"no object is labelled {label}; {what} of the file: {listed}")
 
-    def _solid_labels(self) -> Iterator[str]:
+    def solid_labels(self) -> Iterator[str]:
+        """Labels that may stand for solids: objects, bodies and groups. Reads every shape."""
         for item in self.objects.values():
             if item.kind == "App::Origin" or item.is_binder or self._inside_body(item):
                 continue
             if self.has_solid(item) or (not item.shape and item.members is not None):
                 yield item.label
 
-    def _binder_labels(self) -> Iterator[str]:
+    def binder_labels(self) -> Iterator[str]:
+        """Labels of the binders."""
         return (item.label for item in self.objects.values() if item.is_binder)
 
     # ------------------------------------------------------------------------ errors

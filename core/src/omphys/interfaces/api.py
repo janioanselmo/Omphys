@@ -52,6 +52,9 @@ from omphys.domain.shared.quantity import use_registry_source
 from omphys.domain.sweep import Sweep
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
 from omphys.infrastructure.fenicsx.verification import FenicsxManufacturedSolver
+from omphys.infrastructure.freecad.errors import FreeCadError
+from omphys.infrastructure.freecad.report import DocumentReport as DocumentReport  # for the GUI
+from omphys.infrastructure.freecad.report import report_document
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
 from omphys.infrastructure.gmsh.csg import parse_csg_source
 from omphys.infrastructure.gmsh.freecad import CELLS, changes_cells, parse_freecad_source
@@ -865,6 +868,30 @@ def cad_entities(path: str | Path, unit: str | None = None) -> tuple[CadEntity, 
     if Path(path).suffix.lower() == STL_SUFFIX:
         return stl_inventory(Path(path), unit)
     return inventory(Path(path), unit)
+
+
+def freecad_document(path: str | Path) -> DocumentReport:
+    """List what a FreeCAD document offers a model (ADR 0067): its solids, faces and cells.
+
+    Use it to write ``geometry.source``: regions take the labels of solids and groups,
+    boundaries those of ``SubShapeBinder`` objects, and ``cells`` sets the cells with an
+    alias. What a run would refuse is listed with the reason. The file is only read: neither
+    Gmsh nor FreeCAD is needed.
+
+    Parameters
+    ----------
+    path : str or Path
+        The document (``.FCStd``).
+
+    Raises
+    ------
+    SimulationError
+        If the file is not a FreeCAD document that can be read.
+    """
+    try:
+        return report_document(Path(path))
+    except FreeCadError as error:
+        raise SimulationError(str(error)) from error
 
 
 def mesh_groups(path: str | Path, cell_data: str | None = None) -> tuple[MeshGroup, ...]:
