@@ -360,3 +360,23 @@ equation conserves the volume. Alternatives left out:
   can come later as another way to write the same force.
 
 Transient and monolithic groups with a flow stay refused.
+
+Addendum (2026-12-27, proposed with the ticket `FLOW_MODULE`, second stage): **a transient step takes
+such a group too**, with a fixed step of backward Euler or BDF2, or adaptive steps of backward Euler
+(the step doubling of ADR 0023 on the group). Every physics of the group takes the step's scheme, so
+BDF2 is now available for a physics with one field, but only in a group with one of several: on its
+own path it would need state variables, contact interfaces and an error estimate that nothing asks
+for yet. What does not advance with the order of the scheme is refused by the validation, not solved
+at a lower one: state variables and contact interfaces with BDF2, implicitly coupled state variables,
+solids with inertia. A group of one direction (the readers follow the flow) goes the same way,
+without sweeps. Alternatives left out:
+
+- *each physics with its own scheme* (Crank-Nicolson for the heat, BDF2 for the flow): both of
+  second order, but the coupling terms would be taken at different instants, and the order of the
+  whole would have to be shown for every pair;
+- *lagging the coupling by one step* (no sweeps): first order, or an extrapolation with a limit on
+  the step, for a saving that is small: a step that resolves the motion needs 3 to 5 sweeps;
+- *adaptive BDF2 for the group*: it needs the error estimate of the flow's own stepper (Milne's
+  device) for every member, and a history that a rejected step gives back.
+
+Monolithic groups with a flow stay refused.

@@ -30,9 +30,7 @@ from typing import Any
 
 import pytest
 
-from omphys.infrastructure.fenicsx import backend
-from omphys.infrastructure.fenicsx.fields_member import FieldsMember
-from omphys.interfaces.api import RunReport, run
+from omphys.interfaces.api import RunReport
 
 pytestmark = pytest.mark.integration
 
@@ -40,36 +38,6 @@ Solve = Callable[[str, str], tuple[RunReport, dict[str, Any]]]
 
 EXAMPLE = Path(__file__).parents[4] / "examples" / "flow" / "heated_cavity" / "model.yaml"
 CARRIED = "velocity_x: {expression: velocity_x}, velocity_y: {expression: velocity_y}"
-
-
-@pytest.fixture
-def solve(
-    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> Solve:
-    """Run a model through ``omphys run``; return the report and the solved functions by name."""
-    solutions: dict[str, Any] = {}
-    solve_cluster, build = backend.solve_cluster, FieldsMember.build
-
-    def keeping(*args: Any, **named: Any) -> Any:
-        result = solve_cluster(*args, **named)
-        for member in result.members:
-            solutions[str(member.setup.interface.variables[0].name)] = member.solution
-        return result
-
-    def building(member: FieldsMember) -> None:
-        build(member)
-        solutions.update(member.solved)
-
-    monkeypatch.setattr(backend, "solve_cluster", keeping)
-    monkeypatch.setattr(FieldsMember, "build", building)
-
-    def solved(name: str, text: str) -> tuple[RunReport, dict[str, Any]]:
-        solutions.clear()
-        report = run(write_model(name, text), shared_dir / name)
-        assert report.ok and report.result is not None, [str(p) for p in report.problems]
-        return report, dict(solutions)
-
-    return solved
 
 
 def _quantities(report: RunReport) -> dict[tuple[str, str], float]:

@@ -484,6 +484,8 @@ class FenicsxSolverBackend:
                                 label, step, cluster, plan.strategy
                             ):
                                 raise SimulationError(refusal)
+                        for refusal in model.shared_step_refusals(step, labels):
+                            raise SimulationError(refusal)
                         _refuse_mixed(model, labels, "coupled to other physics")
                         with single_threaded():
                             result = solve_cluster(

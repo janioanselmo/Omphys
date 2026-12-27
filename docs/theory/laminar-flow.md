@@ -156,8 +156,10 @@ velocity with the same settings as other physics. The error of a step is found f
 distance to the extrapolation of the steps before, without extra solves; only the first
 step is solved three times. `bdf2` steps grow by at most 2 at a time.
 
-Not yet with events, state variables, periodic conditions, co-simulation or other physics
-in the same step.
+**With other physics in the same step**, all are solved at every instant, in turn; see
+[A flow that reads what it carries](#a-flow-that-reads-what-it-carries).
+
+Not yet with events, state variables, periodic conditions or co-simulation of the flow itself.
 
 ## Outputs
 
@@ -196,7 +198,8 @@ sources:
 In a stationary step the flow is solved first and the others read it, unless the flow
 [reads them too](#a-flow-that-reads-what-it-carries); a later step, stationary or transient,
 reads the velocity at the end of the flow's step. A transient step with the flow and its
-readers is refused by `omphys validate`.
+readers solves the flow and then the readers at every instant, each reading the velocity of that
+instant.
 The flow may be solved on part of the regions and the temperature on all of them (conjugate
 heat transfer): then the advection names the fluid regions. Give every component: one left
 out is zero, and `omphys validate` warns about it.
@@ -227,7 +230,7 @@ whose corners are singular, 4 cells across:
 
 The body force $\mathbf{f}$ and the viscosity $\mu$ may read the fields of other physics: the
 temperature, a concentration. If those physics read the velocity, the flow and they are one
-coupled group of a stationary step.
+coupled group.
 
 **Buoyancy** in the Boussinesq approximation: the density varies in the weight only, linearly,
 
@@ -258,6 +261,26 @@ from them.
 The loop converges when the feedback is weak. In the cavity below it needs an acceleration
 from a Rayleigh number of about 10⁴ and a relaxation of 0.2 at 10⁵; see
 [how to couple a flow with the temperature](../how-to/couple-a-flow-with-the-temperature.md).
+
+**Transient steps.** The loop runs at every instant. All the physics of the step take one
+scheme, `backward_euler` or `bdf2`: with $c_0, c_1, c_2$ the weights
+[above](#transient-steps) and $m_i$ the mass of the physics $i$ (the stored enthalpy, where it
+is nonlinear),
+
+$$
+\frac{1}{\Delta t} m_i(c_0 u_i^{n+1} - c_1 u_i^n + c_2 u_i^{n-1}, v)
++ R_i(u_1^{n+1}, u_2^{n+1}, \dots; v) = 0 .
+$$
+
+Everything but the derivative is taken at the new instant, the velocity that carries the heat and
+the temperature that lifts the fluid included, so the group keeps the order of the scheme.
+`crank_nicolson` is refused, since the pressure cannot be averaged. The streamline stabilisation
+tests the derivative too, with the velocity of the new instant in every term of it.
+
+At the start the velocity is made consistent as above; the pressure at $t = 0$ is found with the
+other fields at their initial values, together with the quasi-static physics of the group (an
+electric potential). Not with an inertial solid, implicitly coupled state variables or, with
+`bdf2`, any state variable, a contact interface or adaptive steps: `omphys validate` refuses them.
 
 ## Verification
 
@@ -388,9 +411,38 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   own to $10^{-7}$; plain sweeps, relaxation, Aitken and Anderson agree to $10^{-6}$; a fluid at
   rest under a stable stratification converges.
 
+**In a transient step** (`test_flow_coupled_transient.py`):
+
+- a manufactured solution in the discrete spaces, whose error is that of time alone, with
+  buoyancy, a viscosity linear in the temperature, inertia and advection both ways. $L^2$ rates
+  between 16 and 32 steps:
+
+| Scheme | Velocity | Pressure | Temperature |
+| --- | --- | --- | --- |
+| `backward_euler` | 0.99 | 1.00 | 1.02 |
+| `bdf2` | 1.98 | 1.85 | 1.95 |
+
+- one linear in time, which both schemes integrate exactly, with the viscosity
+  $\propto e^{-0.8 (T - 2)}$: $L^2$ rates in space 2.92 (velocity), 2.00 (pressure) and 2.91
+  (temperature, P2);
+- convection between two tall walls, started by a temperature and a concentration that decay:
+  $w = \sum_i B_i (e^{-\kappa_i \pi^2 t} - e^{-\nu \pi^2 t}) \sin(\pi x) / (\pi^2 (\nu - \kappa_i))$;
+  20 `bdf2` steps give the velocity to 0.1 %, adaptive `backward_euler` steps with a tolerance of
+  10⁻³ to 0.6 %;
+- a box heated on one side reaches the stationary solution of the group to $10^{-6}$ (`bdf2`),
+  and nothing moves, the pressure included, when a transient step starts from it;
+- a flow that does not feel the temperature: equal to the flow on its own and, for the
+  temperature, to the one with the velocity given as an expression, to $10^{-8}$, also with a
+  thermal contact beside the flow;
+- a conductor at rest heated by its current (an electric potential in the group): the
+  recurrence of the scheme to $10^{-8}$; the same fluid with a heat capacity that rises with the
+  temperature stores the heat given to it, with `bdf2`, to $10^{-8}$.
+
+Three dimensions are not tested in a coupled group.
+
 ## Not yet
 
-A flow coupled to other physics in one transient step or by the monolithic strategy,
+A flow coupled to other physics by the monolithic strategy,
 iterative solvers, periodic conditions, eigenvalue studies and state variables: each is
 refused with a message.
 
