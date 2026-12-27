@@ -34,6 +34,7 @@ from omphys.domain.shared import (
     close_names,
     did_you_mean,
 )
+from omphys.domain.shared.quantity import unit_dimension
 
 ParameterValue = Quantity | Expression
 """A constant, or a value that varies (expression or table)."""
@@ -291,7 +292,7 @@ class ParameterSpec:
             )
             raise ExpressionError(msg)
         checked = check(value, self.scope_for(scope))
-        expected = Quantity.of(1, self.unit, difference=True).dimension
+        expected = unit_dimension(self.unit)
         if checked.dimension != expected:
             got = "its values have" if value.table else "the expression gives"
             msg = (

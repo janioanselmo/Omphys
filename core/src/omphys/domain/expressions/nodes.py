@@ -7,9 +7,11 @@ the node was parsed from, ``end`` excluded; errors show them as 1-based columns.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from itertools import pairwise
+from typing import Any
+from weakref import WeakValueDictionary
 
 from omphys.domain.materials import Extrapolation
 from omphys.domain.shared import Dimension, InvariantViolationError, Quantity, UnitError
@@ -356,12 +358,57 @@ def walk(node: Node) -> tuple[Node, ...]:
 
 
 @dataclass(frozen=True, slots=True)
+class Reading:
+    """What a tree mentions, whatever the scope: the outcome of a single walk over it."""
+
+    variables: tuple[str, ...]
+    derivatives: tuple[tuple[str, str], ...]
+    tests: tuple[str, ...]
+    external: tuple[ExternalDatum, ...]
+    vectors: bool
+    """Whether it uses one of :data:`VECTOR_FUNCTIONS`."""
+
+    @classmethod
+    def of(cls, root: Node) -> Reading:
+        """Read a tree."""
+        names: set[str] = set()
+        derivatives: set[tuple[str, str]] = set()
+        tests: set[str] = set()
+        external: list[ExternalDatum] = []
+        vectors = False
+        for node in walk(root):
+            if isinstance(node, Variable):
+                names.add(node.name)
+            elif isinstance(node, Derivative):
+                names.add(node.field)
+                derivatives.add((node.field, node.coordinate))
+            elif isinstance(node, TestFunction):
+                tests.add(node.field)
+            elif isinstance(node, Table):
+                names.add(node.variable)
+            elif isinstance(node, ExternalDatum):
+                external.append(node)
+            elif isinstance(node, Call) and node.function in VECTOR_FUNCTIONS:
+                vectors = True
+        return cls(
+            tuple(sorted(names)),
+            tuple(sorted(derivatives)),
+            tuple(sorted(tests)),
+            tuple(external),
+            vectors,
+        )
+
+
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class Expression:
     """A value that may vary in space, time or a solved field (ADR 0015).
 
     Build it with :meth:`parse` (text such as ``"20[degC] + 5[K/min]*t"``) or
     :meth:`tabulated`. It is checked against units and variables by
     :func:`omphys.domain.expressions.check`.
+
+    The value never changes, so what is learnt from its tree is kept with it, and
+    :meth:`parse` returns the same object for a text while something still uses it.
 
     Parameters
     ----------
@@ -373,6 +420,9 @@ class Expression:
 
     root: Node
     text: str = ""
+    _reading: Reading | None = field(default=None, init=False, repr=False, compare=False)
+    _checks: dict[Any, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
+    """Results of :func:`~omphys.domain.expressions.check` that passed; only for its use."""
 
     @classmethod
     def parse(cls, text: str) -> Expression:
@@ -386,7 +436,10 @@ class Expression:
         """
         from omphys.domain.expressions.parser import parse
 
-        return cls(parse(text), text)
+        found = _PARSED.get(text)
+        if found is None:
+            found = _PARSED[text] = cls(parse(text), text)
+        return found
 
     @classmethod
     def tabulated(cls, table: Table) -> Expression:
@@ -402,9 +455,18 @@ class Expression:
         return replace(self, root=_bound(self.root, external))
 
     @property
+    def reading(self) -> Reading:
+        """What the tree mentions, read once."""
+        found = self._reading
+        if found is None:
+            found = Reading.of(self.root)
+            object.__setattr__(self, "_reading", found)
+        return found
+
+    @property
     def external(self) -> tuple[ExternalDatum, ...]:
         """The external data used (ADR 0053), in the order of the text."""
-        return tuple(n for n in walk(self.root) if isinstance(n, ExternalDatum))
+        return self.reading.external
 
     @property
     def table(self) -> Table | None:
@@ -414,21 +476,17 @@ class Expression:
     @property
     def variables(self) -> tuple[str, ...]:
         """Names of the variables used, sorted, without repeats (``pi`` is a constant)."""
-        names = {n.name for n in walk(self.root) if isinstance(n, Variable)}
-        names.update(n.field for n in walk(self.root) if isinstance(n, Derivative))
-        names.update(n.variable for n in walk(self.root) if isinstance(n, Table))
-        return tuple(sorted(names))
+        return self.reading.variables
 
     @property
     def derivatives(self) -> tuple[tuple[str, str], ...]:
         """Every ``diff(field, coordinate)`` used, as sorted (field, coordinate) pairs."""
-        found = {(n.field, n.coordinate) for n in walk(self.root) if isinstance(n, Derivative)}
-        return tuple(sorted(found))
+        return self.reading.derivatives
 
     @property
     def tests(self) -> tuple[str, ...]:
         """Fields whose test function ``test(field)`` is used, sorted (ADR 0026, item 8)."""
-        return tuple(sorted({n.field for n in walk(self.root) if isinstance(n, TestFunction)}))
+        return self.reading.tests
 
     @property
     def fields(self) -> tuple[str, ...]:
@@ -450,3 +508,7 @@ class Expression:
         if isinstance(self.root, Table):
             return f"table in {self.root.variable} ({len(self.root.points)} points)"
         return self.text
+
+
+_PARSED: WeakValueDictionary[str, Expression] = WeakValueDictionary()
+"""Expressions in use, by text; an entry goes away with the last reference to its value."""

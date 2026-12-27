@@ -193,6 +193,8 @@ class _Checker:
     text: str
     scope: Scope
     warnings: list[ExpressionWarning] = field(default_factory=list)
+    known: dict[str, _Info] = field(default_factory=dict)
+    """Variables already found in the scope: a long expression repeats a few names."""
 
     def fail(self, message: str, node: Node, at: int | None = None) -> ExpressionError:
         if at is not None:
@@ -300,10 +302,14 @@ class _Checker:
         return self.table(node)
 
     def variable(self, node: Variable) -> _Info:
+        if (known := self.known.get(node.name)) is not None:
+            return known
         dimension = self.scope.dimension_of(node.name)
         if dimension is not None:
             is_field = node.name not in self.scope.coordinates and node.name != TIME
-            return _Info(False, dimension, None, is_field and dimension == TEMPERATURE)
+            info = _Info(False, dimension, None, is_field and dimension == TEMPERATURE)
+            self.known[node.name] = info
+            return info
         if node.name in COORDINATES:
             listed = ", ".join(self.scope.coordinates)
             msg = f"coordinate {node.name} does not exist in this model; coordinates: {listed}"
@@ -593,8 +599,34 @@ def _apply(name: str, constants: list[float | None]) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
+def _relevant(expression: Expression, scope: Scope) -> Scope:
+    """Return the part of a scope that decides the outcome of a check that passes.
+
+    The names the expression mentions, so that scopes that differ only in others give
+    one key. A vector function also depends on how many coordinates there are and on
+    which derivatives are allowed: then it is the whole scope.
+    """
+    reading = expression.reading
+    if reading.vectors:
+        return scope
+    names = {*reading.variables, *reading.tests}
+    along = {coordinate for _, coordinate in reading.derivatives}
+    of = {name for name, _ in reading.derivatives}
+    fields = dict(scope.fields)
+    return Scope(
+        tuple(c for c in COORDINATES if c in scope.coordinates and (c in names or c in along)),
+        tuple((name, fields[name]) for name in sorted(names) if name in fields),
+        tuple(sorted(of.intersection(scope.derivatives))),
+        scope.tests,
+    )
+
+
 def check(expression: Expression, scope: Scope | None = None) -> Checked:
     """Check the dimensions and variables of an expression.
+
+    A check that passes is kept with the expression, which is immutable, and is not
+    repeated for a scope that gives the names it mentions the same meaning. One that
+    fails is repeated, since its message may list the whole scope.
 
     Parameters
     ----------
@@ -616,6 +648,15 @@ def check(expression: Expression, scope: Scope | None = None) -> Checked:
         number or the other way round.
     """
     scope = scope or Scope()
+    key = _relevant(expression, scope)
+    passed: Checked | None = expression._checks.get(key)
+    if passed is None:
+        passed = expression._checks[key] = _check(expression, scope)
+    return passed
+
+
+def _check(expression: Expression, scope: Scope) -> Checked:
+    """Visit the whole tree (:func:`check`)."""
     checker = _Checker(expression.text, scope)
     info = checker.number(expression.root)
     if scope.tests:  # a weak contribution (ADR 0026, item 8)
