@@ -7,11 +7,18 @@ which makes the matrix indefinite. Holds under ``mpirun -n 2``.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from omphys.application.ports.simulation import SimulationError
 from omphys.infrastructure.fenicsx.complex_forms import ComplexPair, complex_blocks
+from omphys.infrastructure.fenicsx.constraints import FieldTie, TiedFields
+from omphys.infrastructure.fenicsx.elimination import BlockElimination
+from omphys.infrastructure.fenicsx.fields import FieldForms
+from omphys.infrastructure.fenicsx.fields_transient import _LinearSteps
 from omphys.infrastructure.fenicsx.symmetric import SymmetricFactor, without_zeros
 
 pytest.importorskip("dolfinx")
@@ -64,26 +71,37 @@ def _manufactured(domain: Any, degree: int) -> tuple[Any, list[Any]]:
     return blocks, bcs
 
 
-def _solve(blocks: Any, bcs: list[Any], *, symmetric: bool = True) -> tuple[list[Any], Any]:
+def _steps(blocks: Any, bcs: Sequence[Any] = (), **settings: Any) -> _LinearSteps:
+    """The solver of a block system; ``settings`` are those of ``FieldForms``."""
     from dolfinx import fem
-    from dolfinx.fem.petsc import LinearProblem, assemble_matrix
 
-    u = [fem.Function(s) for s in blocks.spaces]
-    problem = LinearProblem(
-        blocks.a,
-        blocks.L,
-        bcs=bcs,
-        u=u,
-        petsc_options=LU,
-        petsc_options_prefix=f"complex_{symmetric}_",
-        kind="mpi",
+    mesh = blocks.spaces[0].mesh
+    context: Any = SimpleNamespace(mesh=mesh, entity_maps=[], setup=SimpleNamespace(label="wave"))
+    forms = FieldForms(
+        ("real", "imag"), blocks.spaces, blocks.a, blocks.L, list(bcs), **settings
     )
-    if symmetric:
-        assemble_matrix(problem.A, problem.a, bcs=bcs)
-        problem.A.assemble()
-        SymmetricFactor(problem.solver).update(problem.A)
-    problem.solve()
-    return u, problem
+    return _LinearSteps(context, forms, [fem.Function(s) for s in blocks.spaces], LU, "complex_")
+
+
+def _solve(blocks: Any, bcs: Sequence[Any] = (), **settings: Any) -> list[Any]:
+    steps = _steps(blocks, bcs, **settings)
+    try:
+        steps.solve(reassemble=True)
+    finally:
+        steps.close()
+    return steps.u
+
+
+def _same(blocks: Any, bcs: Sequence[Any] = (), **settings: Any) -> None:
+    """The two factorisations give the same fields."""
+    import numpy as np
+
+    ours, reference = (
+        _solve(blocks, bcs, symmetric=symmetric, **settings) for symmetric in (True, False)
+    )
+    for f, g in zip(ours, reference, strict=True):
+        size = max(1e-300, float(np.abs(g.x.array).max(initial=0.0)))
+        assert np.abs(f.x.array - g.x.array).max(initial=0.0) < 1e-10 * size
 
 
 def _norm(form: Any, comm: Any) -> float:
@@ -100,7 +118,7 @@ def test_the_manufactured_solution(degree: int) -> None:
     errors = []
     for n in (32, 64):
         domain = _square(n)
-        u, _ = _solve(*_manufactured(domain, degree))
+        u = _solve(*_manufactured(domain, degree), symmetric=True)
         exact = _exact(ufl.SpatialCoordinate(domain), ufl.sin, ufl.cos, ufl.exp)
         errors.append(
             [_norm((f - e) ** 2 * ufl.dx, domain.comm) for f, e in zip(u, exact, strict=True)]
@@ -146,14 +164,145 @@ def test_the_blocks_are_those_of_the_complex_matrix(family: str) -> None:
     assert -dense[n:, n:] - 1j * dense[n:, :n] == pytest.approx(expected, abs=1e-12)
 
 
-def test_the_factorisation_gives_what_lu_gives() -> None:
-    import numpy as np
+@pytest.mark.parametrize("symmetric", [True, False])
+def test_the_solver_of_each_kind_of_matrix(symmetric: bool) -> None:
+    """A matrix not declared symmetric is factorised as before, itself and not a copy."""
+    steps = _steps(*_manufactured(_square(4), 1), symmetric=symmetric)
+    steps.solve(reassemble=True)
+    matrix = steps.problem.solver.getOperators()[0]
+    kind = steps.problem.solver.getPC().getType()
+    steps.close()
+    assert kind == ("cholesky" if symmetric else "lu")
+    assert (matrix.handle == steps.problem.A.handle) is not symmetric
 
-    data = _manufactured(_square(8), 2)
-    (u, problem), (reference, _) = _solve(*data), _solve(*data, symmetric=False)
-    assert problem.solver.getPC().getType() == "cholesky"
-    for f, g in zip(u, reference, strict=True):
-        assert np.abs(f.x.array - g.x.array).max() < 1e-11
+
+def test_the_factorisation_gives_what_lu_gives() -> None:
+    _same(*_manufactured(_square(8), 2))
+
+
+def test_a_coefficient_that_vanishes_and_comes_back() -> None:
+    """The pattern without zeros changes, so the matrix is analysed again."""
+    import numpy as np
+    import ufl
+    from dolfinx import fem
+
+    domain = _square(6)
+    loss = fem.Constant(domain, 2.0)
+    space = fem.functionspace(domain, ("Lagrange", 2))
+    x = ufl.SpatialCoordinate(domain)
+    blocks = complex_blocks(
+        space, _bilinear(1.0, ComplexPair(-3.0, loss)), lambda v: x[0] * v * ufl.dx
+    )
+    steps = _steps(blocks, symmetric=True)
+    entries, fields = [], []
+    for value in (2.0, 0.0, 2.0):
+        loss.value = value
+        steps.solve(reassemble=True)
+        entries.append(steps.problem.solver.getOperators()[0].getInfo()["nz_used"])
+        fields.append([f.x.array.copy() for f in steps.u])
+        for f, g in zip(steps.u, _solve(blocks), strict=True):
+            assert np.abs(f.x.array - g.x.array).max(initial=0.0) < 1e-11
+    steps.close()
+    assert entries[1] < 0.6 * entries[0]
+    assert entries[2] == entries[0]
+    comm = domain.comm
+    assert comm.allreduce(float(np.abs(fields[0][1]).max(initial=0.0))) > 1e-3
+    assert comm.allreduce(float(np.abs(fields[1][1]).max(initial=0.0))) == 0.0
+
+
+def test_a_matrix_that_is_not_symmetric_is_refused() -> None:
+    """One triangle is read, and the residual is that of the whole matrix as assembled."""
+    import ufl
+    from dolfinx import fem
+
+    space = fem.functionspace(_square(4), ("Lagrange", 1))
+
+    def a(u: Any, v: Any) -> Any:
+        return _bilinear(C, -K)(u, v) + 0.01 * u.dx(0) * v * ufl.dx
+
+    blocks = complex_blocks(space, a, lambda v: v * ufl.dx)
+    _solve(blocks)  # it has a solution
+    steps = _steps(blocks, symmetric=True)
+    with pytest.raises(SimulationError, match="physics wave.*does not satisfy the equations"):
+        steps.solve(reassemble=True)
+    measured = steps._check._matrix
+    assert measured.handle == steps.problem.A.handle
+    assert not measured.isSymmetric(1e-12)
+    steps.close()
+
+
+def test_a_field_known_up_to_a_constant() -> None:
+    """The row that holds the constant keeps the matrix symmetric."""
+    import ufl
+    from dolfinx import fem
+
+    space = fem.functionspace(_square(6), ("Lagrange", 2))
+    x = ufl.SpatialCoordinate(space.mesh)
+    blocks = complex_blocks(space, _bilinear(1.0, 0.0), lambda v: ufl.cos(ufl.pi * x[0]) * v * ufl.dx)
+    # the imaginary part gets a term of its own: only the real one has a free constant
+    u, v = ufl.TrialFunction(blocks.spaces[1]), ufl.TestFunction(blocks.spaces[1])
+    blocks.a[1][1] = blocks.a[1][1] - u * v * ufl.dx
+    steps = _steps(blocks, symmetric=True, constant=0)
+    steps.solve(reassemble=True)
+    assert steps.problem.A.isSymmetric(1e-12)
+    pinned = space.mesh.comm.allreduce(len(steps._pins.rows))
+    steps.close()
+    assert pinned == 1
+    _same(blocks, constant=0)
+
+
+def _periodic(spaces: Sequence[Any]) -> BlockElimination:
+    """Tie the values on ``x = 1`` to those on ``x = 0``, the same nodes on both."""
+    import numpy as np
+    from mpi4py import MPI
+
+    def relation(space: Any) -> FieldTie:
+        points = space.tabulate_dof_coordinates()
+        index_map = space.dofmap.index_map
+        own = np.arange(index_map.size_local)
+        numbers = index_map.local_to_global(own.astype(np.int32))
+        left, right = (own[np.abs(points[own, 0] - x) < 1e-9] for x in (0.0, 1.0))
+        pairs = zip(points[left, 1], numbers[left], strict=True)
+        sources = dict(
+            pair
+            for part in MPI.COMM_WORLD.allgather([(round(float(y), 9), int(n)) for y, n in pairs])
+            for pair in part
+        )
+        masters = np.array([sources[round(float(y), 9)] for y in points[right, 1]], np.int64)
+        none = np.empty(0, np.int64)
+        return FieldTie(
+            (right, np.arange(len(right)), masters, np.ones(len(right))),
+            (right, none, none, np.empty(0)),
+            None,
+        )
+
+    return BlockElimination(spaces, TiedFields([relation(s) for s in spaces], {}, []))
+
+
+def test_periodic_sides() -> None:
+    """The reduced matrix ``P^T A P`` is symmetric too."""
+    import ufl
+    from dolfinx import fem
+
+    space = fem.functionspace(_square(6), ("Lagrange", 2))
+    x = ufl.SpatialCoordinate(space.mesh)
+    blocks = complex_blocks(
+        space, _bilinear(C, K), lambda v: ComplexPair(x[0], x[1]) * v * ufl.dx
+    )
+    steps = _steps(blocks, symmetric=True, constraint=_periodic(blocks.spaces))
+    steps.solve(reassemble=True)
+    assert steps._reduced.matrix.isSymmetric(1e-12)
+    slaves = space.mesh.comm.allreduce(sum(map(len, steps.forms.constraint.slaves)))
+    steps.close()
+    assert slaves == 2 * 13
+    _same(blocks, constraint=_periodic(blocks.spaces))
+
+
+@pytest.mark.parametrize("name", ["nonlinear", "mass"])
+def test_what_a_symmetric_system_does_not_take(name: str) -> None:
+    space: Any = None
+    with pytest.raises(SimulationError, match="symmetric block system"):
+        FieldForms(("a",), [space], [[None]], [None], symmetric=True, **{name: [None]})
 
 
 def test_only_exact_zeros_off_the_diagonal_are_dropped() -> None:
@@ -172,8 +321,6 @@ def test_only_exact_zeros_off_the_diagonal_are_dropped() -> None:
 
 def test_an_iterative_solver_is_refused() -> None:
     from petsc4py import PETSc
-
-    from omphys.application.ports.simulation import SimulationError
 
     solver = PETSc.KSP().create()
     solver.getPC().setType("gamg")
