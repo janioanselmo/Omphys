@@ -6,8 +6,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from omphys.interfaces.api import validate, validate_text
+from omphys.interfaces.cli.main import app
 
 MODEL = """\
 schema_version: 1
@@ -95,3 +97,19 @@ def test_a_ready_made_mesh_takes_no_refinements(tmp_path: Path) -> None:
 def test_cells_other_than_simplices_are_refused() -> None:
     [problem] = validate_text(model(RECTANGLE, "{cell_shape: hypercube}")).problems
     assert problem.field == "mesh.cell_shape"
+
+
+def test_what_the_run_still_needs_is_said_and_changes_nothing_else(tmp_path: Path) -> None:
+    without = model(RECTANGLE).replace(f"  source: {RECTANGLE}\n", "")
+    report = validate_text(without)
+    [note] = report.notes
+    assert (note.field, report.warnings) == ("geometry", ())
+    assert "geometry.source" in note.message
+    report = validate_text(model("{cad: plate.step}"), tmp_path)
+    [warning] = report.warnings
+    assert (warning.field, warning.line, report.notes) == ("geometry.source.cad", 7, ())
+    assert "file not found" in warning.message
+    path = tmp_path / "model.yaml"
+    for text in (without, model("{cad: plate.step}")):
+        path.write_text(text, encoding="utf-8")
+        assert CliRunner().invoke(app, ["validate", str(path)]).exit_code == 0

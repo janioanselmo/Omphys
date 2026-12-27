@@ -753,6 +753,16 @@ here:
   others in the residual, and the relative test of Newton's method (ADR 0029) loosens by as much
   for the equations inside.
 
+### Note (2026-12-27): rules of the whole model
+
+`CouplingInterface.model_rules`, like `PhysicsInterface.model_rules` (ADR 0026): functions
+`(model, setup, step)`, called for each study step that solves a physics the coupling writes
+into, once nothing else is wrong in the model. Their paths start at the root of the file. The
+terms raise what the same functions find, so `omphys validate` and the run agree. First uses:
+`thermal_expansion` (a coefficient that is neither a constant nor a table in the temperature)
+and `joule_heating` (an electric contact with the temperature on one side only). The field is
+optional; a coupling without it behaves as before.
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

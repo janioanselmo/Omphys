@@ -9,7 +9,7 @@ that talks to the other program (a :class:`CoSimulationType`), and its ``setting
 opaque to the core.
 """
 
-from omphys.domain.cosimulation.checks import co_simulation_problems
+from omphys.domain.cosimulation.checks import IMPLICIT_EVENTS, co_simulation_problems
 from omphys.domain.cosimulation.keys import (
     CoSimulationKey,
     CoSimulationKeys,
@@ -25,6 +25,7 @@ from omphys.domain.cosimulation.setup import (
 from omphys.domain.cosimulation.types import CoSimulationType
 
 __all__ = [
+    "IMPLICIT_EVENTS",
     "CoSimulation",
     "CoSimulationInterface",
     "CoSimulationKey",

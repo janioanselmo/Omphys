@@ -55,6 +55,7 @@ from omphys.domain.coupling import CouplingSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx.backend import load_formulation
 from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTerm, RegionIntegrand
+from omphys_multiphysics.domain.joule_heating import one_sided_heat_refusal
 
 POWER_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
 """Unit of a volume integral of W/m^3, by the unit of the boundary measure."""
@@ -115,13 +116,9 @@ class JouleHeatingFenicsx:
         for name, power in heat_of(context, electric.context.setup, electric.u).items():
             interface = Identifier(name)
             sides = context.interface_sides(interface)
-            missing = [s for s in sides if s not in context.model.regions_of(context.setup)]
-            if missing and any(side in regions for side in sides):
-                msg = (
-                    f"the heat of the contact on interface {name} needs physics {heat.label} on "
-                    f"both sides, and it does not apply in {', '.join(map(str, missing))}"
-                )
-                raise SimulationError(msg)
+            label = context.setup.label
+            if refusal := one_sided_heat_refusal(context.model, setup, label, interface):
+                raise SimulationError(refusal)  # the validation says it too
             tests = [
                 heat.test(sign)
                 for sign, side in zip("+-", sides, strict=True)

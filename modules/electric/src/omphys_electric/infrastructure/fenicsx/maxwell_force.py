@@ -64,27 +64,14 @@ up in it: for an incompressible liquid at rest the result is the total force on 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.expressions import (
-    TABLE_TIME,
-    TIME,
-    Call,
-    Conditional,
-    Derivative,
-    Expression,
-    Interpolation,
-    Node,
-    Table,
-    Variable,
-)
-from omphys.domain.expressions.nodes import walk
-from omphys.domain.materials import ExpressionModel, PrincipalModel, TabulatedModel, scalar_parts
 from omphys.domain.physics import Body, BoundaryCondition, PhysicsSetup
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx import BoundaryIntegrand, FenicsxContext, StateQuantity
+from omphys_electric.domain.force_permittivity import force_refusals
 
 HELD = ("electric_potential", "ground", "floating_potential")
 """Conditions whose boundaries are surfaces of conductors."""
@@ -108,10 +95,7 @@ def force_axes(context: FenicsxContext) -> dict[int, str]:
 def check_permittivity(context: FenicsxContext, setup: PhysicsSetup, name: str) -> None:
     """Refuse a permittivity for which the volume integral would not give the force.
 
-    Accepted: constants (also tensors), and tables and expressions that are
-    continuous in each region: of the coordinates, the time, the global variables
-    and the fields of other physics (continuous in each region; a contact breaks them
-    only on interfaces, where the weights are zero).
+    What is accepted: :func:`~omphys_electric.domain.force_permittivity.force_refusals`.
 
     Parameters
     ----------
@@ -133,56 +117,10 @@ def check_permittivity(context: FenicsxContext, setup: PhysicsSetup, name: str) 
         material = context.model.material_of(region)
         if material is None:  # pragma: no cover - the model already checks this
             continue
-        for problem in _problems(context, material.get_property(name).model, own):
-            msg = f"physics {setup.label}: maxwell_force: the {name} of {material.id} {problem}"
+        given = material.get_property(name).model  # the validation says these reasons too
+        for reason in force_refusals(given, own, context.state_fields, context.global_fields):
+            msg = f"physics {setup.label}: maxwell_force: the {name} of {material.id} {reason}"
             raise SimulationError(f"{msg} (ADR 0049)")
-
-
-def _problems(context: FenicsxContext, model: Any, own: str) -> Iterator[str]:
-    """Reasons why a property model has no usable gradient, in words."""
-    expressions: list[Expression] = []
-    reads: set[str] = set()
-    for part in scalar_parts(model):
-        if isinstance(part, TabulatedModel):
-            reads.add(str(part.variable))
-        elif isinstance(part, ExpressionModel):
-            expressions.append(part.expression)
-    if isinstance(model, PrincipalModel):
-        expressions.extend(model.orientation.expressions)
-    for expression in expressions:
-        reads.update(expression.fields)
-    if own in reads:
-        yield (
-            f"reads {own}: the force on a dielectric that responds nonlinearly to the field "
-            "needs another stress; it may read the coordinates, the time and other fields"
-        )
-    for read in sorted(reads):
-        if read in context.state_fields:
-            yield f"reads the state variable {read}, which has no gradient"
-    for expression in expressions:
-        nodes = walk(expression.root)
-        if any(isinstance(n, Derivative) or _is_gradient(n) for n in nodes):
-            yield f"reads the gradient of a field ({expression}), which jumps between cells"
-        if any(_may_jump(n, context) for n in nodes):
-            yield (
-                f"may jump inside a region ({expression}): write a continuous change with min "
-                "and max instead of if, and a jump as two regions"
-            )
-
-
-def _is_gradient(node: Node) -> bool:
-    return isinstance(node, Call) and node.function == "grad"
-
-
-def _may_jump(node: Node, context: FenicsxContext) -> bool:
-    """Whether a node is an ``if`` (or a table with steps) decided by something not uniform."""
-    if isinstance(node, Conditional):
-        decided_by = {n.name for n in walk(node.condition) if isinstance(n, Variable)}
-    elif isinstance(node, Table) and node.interpolation is Interpolation.PREVIOUS:
-        decided_by = {node.variable}
-    else:
-        return False
-    return bool(decided_by - {TIME, TABLE_TIME, *context.global_fields})
 
 
 def conductor_forces(

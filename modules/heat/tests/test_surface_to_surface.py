@@ -175,9 +175,10 @@ def test_settings_default_and_are_read(tmp_path: Path) -> None:
         irradiation="lagged",
     )
     assert report.model.physics[0].discretization.degree == 2
-    assert "cache in ../shared-cache" in report.notes[-1].message
-    assert "checked to 99%" in report.notes[-1].message
-    assert report.notes[-1].message.endswith("irradiation lagged")
+    radiation = report.notes[-2]  # the last says there is no geometry source
+    assert "cache in ../shared-cache" in radiation.message
+    assert "checked to 99%" in radiation.message
+    assert radiation.message.endswith("irradiation lagged")
 
 
 def test_an_empty_block_keeps_the_defaults() -> None:

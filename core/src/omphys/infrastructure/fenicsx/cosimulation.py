@@ -35,10 +35,12 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import Enum
+from pathlib import Path
 from typing import Any, Protocol
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
+from omphys.domain.physics import Finding
 from omphys.domain.shared import Identifier
 from omphys.domain.study import StepController, Transient
 from omphys.infrastructure.fenicsx import progress
@@ -197,6 +199,24 @@ def load_participant(
         raise SimulationError(msg)
     participant: TimeWindowParticipant = found[kind].load()(model)
     return participant
+
+
+def participant_files(
+    model: SimulationModel, folder: Path, group: str = COSIMULATION_ENTRY_POINT_GROUP
+) -> list[Finding]:
+    """Return what the files of the model's co-simulation say against it, without its library.
+
+    A participant type may have a ``check_files(model, folder)`` that reads them (the
+    configuration of preCICE); the findings have paths under ``co_simulation``. Nothing for a
+    type without one, or that no installed module provides.
+    """
+    if model.co_simulation is None:
+        return []
+    found = {ep.name: ep for ep in entry_points(group=group)}
+    if model.co_simulation.type not in found:
+        return []
+    check = getattr(found[model.co_simulation.type].load(), "check_files", None)
+    return [] if check is None else list(check(model, folder))
 
 
 class ExternalFunction:

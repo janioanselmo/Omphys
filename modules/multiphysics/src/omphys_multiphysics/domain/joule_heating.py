@@ -19,10 +19,14 @@ or as an expression in space and time (a train of pulses switched on later).
 
 from __future__ import annotations
 
-from omphys.domain.coupling import CouplingInterface, CouplingRole, RoleField
+from collections.abc import Iterator
+
+from omphys.domain.coupling import CouplingInterface, CouplingRole, CouplingSetup, RoleField
 from omphys.domain.expressions import Dependence
-from omphys.domain.physics import FieldVariable, ParameterSpec
+from omphys.domain.model import SimulationModel
+from omphys.domain.physics import FieldVariable, Finding, ParameterSpec
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import Step
 
 ELECTRIC = Identifier("electric")
 """Role of the physics that solves the electric potential."""
@@ -32,6 +36,41 @@ POTENTIAL = Identifier("electric_potential")
 TEMPERATURE = Identifier("temperature")
 CONDUCTIVITY = Identifier("electrical_conductivity")
 DUTY_FACTOR = Identifier("duty_factor")
+CONTACTS = ("electrical_contact", "thin_resistive_layer")
+"""Conditions of electric currents that dissipate heat on an interface (ADR 0020)."""
+
+
+def one_sided_heat_refusal(
+    model: SimulationModel, setup: CouplingSetup, heat: Identifier, interface: Identifier
+) -> str | None:
+    """Refuse the heat of a contact with the temperature on one side only, or ``None``.
+
+    Half of it goes to each side. An interface away from the regions of the coupling
+    gives it no heat.
+    """
+    sides = model.geometry.boundary(interface).sides or ()
+    covered = model.regions_of(model.physics_setup(heat))
+    missing = [side for side in sides if side not in covered]
+    if not missing or not set(sides) & set(model.coupling_regions(setup)):
+        return None
+    return (
+        f"the heat of the contact on interface {interface} needs physics {heat} on "
+        f"both sides, and it does not apply in {', '.join(map(str, missing))}"
+    )
+
+
+def contact_needs(model: SimulationModel, setup: CouplingSetup, step: Step) -> Iterator[Finding]:
+    """Refuse an electric contact whose heat has the temperature on one side only."""
+    del step
+    electric, heat = (dict(setup.bindings)[role] for role in (ELECTRIC, HEAT))
+    for index, condition in enumerate(model.physics_setup(electric).boundary_conditions):
+        if str(condition.type) not in CONTACTS:
+            continue
+        for interface in condition.boundaries:
+            if refusal := one_sided_heat_refusal(model, setup, heat, interface):
+                where = ("physics", str(electric), "boundary_conditions", index, "boundaries")
+                yield Finding(refusal, where)
+
 
 JOULE_HEATING = CouplingInterface(
     name=Identifier("joule_heating"),
@@ -57,6 +96,7 @@ JOULE_HEATING = CouplingInterface(
     ),
     writes=(HEAT,),
     supports_contact=True,
+    model_rules=(contact_needs,),
     reads=(RoleField(ELECTRIC, POTENTIAL),),
     parameters=(
         ParameterSpec(

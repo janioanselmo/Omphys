@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from omphys.domain.cosimulation import CoSimulationInterface
+from omphys.domain.cosimulation import IMPLICIT_EVENTS, CoSimulationInterface
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
@@ -48,6 +48,8 @@ def cell_findings(model: SimulationModel) -> Iterable[Finding]:
             f"{', '.join(str(p) for p in setup.physics)}"
         )
         yield Finding(msg, ("interfaces",))
+    if setup.settings.exchange.implicit and any(model.events_of(p) for p in setup.physics):
+        yield Finding(IMPLICIT_EVENTS, ("exchange",))
     for interface, cell in zip(setup.interfaces, setup.settings.cells, strict=True):
         yield from _heat_findings(model, interface)
         yield from _current_findings(cell, step)
