@@ -157,12 +157,22 @@ def test_a_solid_with_an_elastic_interface_expands(tmp_path: Path) -> None:
     assert _jointed(tmp_path, (STATIONARY, two)) == []
     together = "[{type: stationary, coupling_strategy: monolithic}]"  # one way: no group
     assert _jointed(tmp_path, (STATIONARY, together)) == []
+    marched = "[{type: transient, physics: solid, span: {end: 1 s, step: 1 s}}]"
+    alone = "[{type: stationary, physics: heat}, " + marched[1:]
+    assert _jointed(tmp_path, (STATIONARY, alone)) == []
 
 
 REFUSED = {
-    "transient": (
-        [(STATIONARY, "[{type: transient, physics: solid, span: {end: 1 s, step: 1 s}}]")],
-        "is solved in stationary steps only",
+    "inertia": (
+        [
+            (STATIONARY, "[{type: transient, physics: solid, span: {end: 1 s, step: 1 s}}]"),
+            (
+                "solid_mechanics_plane_stress\n",
+                "solid_mechanics_plane_stress\n    dynamics: dynamic\n",
+            ),
+            ("poissons_ratio: 0.3", "poissons_ratio: 0.3\n      density: 7800 kg/m^3"),
+        ],
+        "is not solved with inertia (dynamics: dynamic) yet",
     ),
     "iterative": (
         [(STATIONARY, "[{type: stationary, solver: {linear_solver: iterative}}]")],
