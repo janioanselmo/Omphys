@@ -1,0 +1,16 @@
+{
+  "source": "Cantera 3.2.0, IdealGasConstPressureReactor(energy='off'), rtol 1e-12",
+  "temperature_K": 1000.0,
+  "pressure_Pa": 101325.0,
+  "time_s": 0.01,
+  "initial_mol_m3": {
+    "A": 1.2186581750806114e-05,
+    "B": 2.437316350161223e-06,
+    "D": 0.0
+  },
+  "final_mol_m3": {
+    "A": 1.3581349155770523e-06,
+    "B": 1.5837372920528777e-06,
+    "D": 5.8410164512743626e-06
+  }
+}

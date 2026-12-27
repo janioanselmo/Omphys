@@ -295,3 +295,39 @@ when the form is built, and the code of a source has no exponential. The couplin
 time (up to 31 exponentials in one form), so another temperature needs no compilation. One more
 object is compiled, the rates per region. With a temperature that is a field both ways have the
 exponentials; that cost was not measured. The second run is not slower beyond the scatter.
+
+## Note: rate constants of pressure and collision partners (PR 5, 2026-12-26)
+
+Decision 5 as written: one pressure and one bath composition, given by the user (`--pressure`,
+`--bath`) and written in the reaction file, whose format 2 is used only then; format 1 is still read.
+Details that it left open:
+
+- **A plain third body is not a table.** At fixed conditions it is Arrhenius's law again, with
+  $b - 1$ and $p/R \sum \varepsilon_i x_i$ in the factor: exact, and cheaper to compile.
+- **The tables are straight in $1/T$**, not in $T$ as those of ADR 0059, whose choice of points by the
+  error they follow. Arrhenius's law without a power of $T$ is then exact.
+- **A named partner outside the list of species is taken from the bath**, if it is there. A reaction
+  whose partners are all absent from the bath has no rate: it is left out and listed.
+- **Refused still:** explicit orders, Blowers-Masel, linear Burke, plasma rates, and a Chebyshev rate
+  outside its own limits. A P-log rate beyond its pressures keeps the end one, as Cantera does,
+  and the file says so.
+- **Leaving a table is reported by the coupling**, as the volume `outside_rate_tables`: the monitor
+  of the core (ADR 0024) follows the tables of materials only.
+
+**The limit of 100 K** (note of PR 2) stays for another reason. Since #492 the solver has a scale of
+its own for a system that comes to rest, and a transient closed box runs without the limit. Stationary
+problems do not: without it four cases of the manufactured solutions in space (coupling, P1 and P2,
+both strategies) do not converge. Probable cause, not confirmed: without an initial value they start
+from 0 K, where the rates have no value.
+
+**Cost of the tables**, measured on a shared 4-core notebook, so the times are indicative: three species
+and the temperature as a field, the 8 reactions of the test mechanism, of which 6 are tables, in 1D.
+
+| Rate constants | Points of the 6 tables | Generated code | First run (processor) | Second run |
+| --- | --- | --- | --- | --- |
+| all Arrhenius | none | 685 kB | 12 to 21 s | 5 to 8 s |
+| 800 K to 1500 K, error 1e-2 | 5 to 9 | 734 kB | 17 to 20 s | 6 to 8 s |
+| 800 K to 1500 K, error 1e-3 | 5 to 24 | 805 kB | 25 s | 8 s |
+| 300 K to 2500 K, error 1e-3 | 23 to 57 | 1051 kB | 33 s | 11 s |
+
+A whole mechanism with tens of tables was not run.

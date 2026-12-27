@@ -15,11 +15,13 @@ from typer.testing import CliRunner
 from omphys.domain.physics import SettingsError
 from omphys_chemistry.domain import (
     Arrhenius,
+    Conditions,
     Mechanism,
     MechanismFile,
     NasaPolynomial,
     Reaction,
     Species,
+    Tabulated,
     Variables,
     production_rates,
     reaction_data,
@@ -103,7 +105,9 @@ def test_unknown_limits_of_the_data_stay_unknown() -> None:
 @pytest.mark.parametrize(
     ("path", "value", "message"),
     [
-        (("schema_version",), 2, "reads the format 1, got 2"),
+        (("schema_version",), 3, "reads the formats 1 and 2, got 3"),
+        (("conditions",), {"pressure": "1 atm"}, "conditions need schema_version: 2"),
+        (("reactions", 0, "rate", "law"), "falloff-Troe", "unknown key 'law'"),
         (("species", "E", "termo"), {}, "did you mean thermo"),
         (("species", "E", "thermo", "low", 3), "x", "expected a number, got 'x'"),
         (("species", "E", "thermo", "pressure"), "1 K", "a value in Pa is needed"),
@@ -126,6 +130,82 @@ def test_what_is_wrong_is_said_where(path: tuple[Any, ...], value: Any, message:
         read_reactions(data)
     assert path[: len(caught.value.path)] == caught.value.path
     assert caught.value.path
+
+
+AT_CONDITIONS = MechanismFile(
+    Mechanism(
+        (Species("A", (("C", 1.0),)), Species("B", (("C", 1.0),))),
+        (
+            Reaction(
+                "2 A (+M) => 2 B (+M)",
+                (("A", 2.0),),
+                (("B", 2.0),),
+                Tabulated((300.0, 500.25, 1000.0), (1.5, 2.25, 4.0), 8e-4),
+                law="falloff-Troe",
+            ),
+            Reaction(
+                "B + M => A + M",
+                (("B", 1.0),),
+                (("A", 1.0),),
+                Arrhenius(12.5, -1.0, 0.0),
+                law="three-body-Arrhenius",
+            ),
+        ),
+    ),
+    "made.yaml",
+    "gas",
+    "ab" * 32,
+    "no program",
+    conditions=Conditions(2e5, (("N2", 0.75), ("NO", 0.25))),
+    idle=("A (+X) => B (+X)",),
+)
+
+
+def test_rates_at_fixed_conditions_are_written_and_read() -> None:
+    text = reaction_file(AT_CONDITIONS)
+    data = yaml.safe_load(text)
+    assert data["schema_version"] == 2
+    assert read_reactions(data) == AT_CONDITIONS
+    assert yaml.safe_load(reaction_file(NITROGEN))["schema_version"] == 1
+
+    data["reactions"][0]["rate"]["unit"] = "L/(mol*s)"
+    rate = read_reactions(data).mechanism.reactions[0].rate
+    assert isinstance(rate, Tabulated)
+    assert rate.logarithm(300.0) == pytest.approx(1.5 - math.log(1000))
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "message"),
+    [
+        (("conditions", "pressure"), "0 Pa", "the pressure must be positive"),
+        (("conditions", "bath", "N2"), 0.5, "add up to 0.75, not 1"),
+        (("reactions", 0, "rate", "ln_k"), [1, 2], "3 temperatures and 2 values"),
+        (("reactions", 0, "rate", "temperatures_K"), [300, 300, 400], "must increase"),
+        (("reactions", 0, "rate", "temperatures_K"), [50, 300, 400], "starts at 100 K or above"),
+        (("reactions", 0, "rate", "unit"), "1/s", "a value in m"),
+        (("reactions", 0, "rate", "A"), "1 1/s", "unknown key 'A'"),
+        (("reactions", 1, "rate", "law"), "", "expected a text"),
+    ],
+)
+def test_wrong_conditions_and_tables_are_said_where(
+    path: tuple[Any, ...], value: Any, message: str
+) -> None:
+    data = yaml.safe_load(reaction_file(AT_CONDITIONS))
+    place = data
+    for key in path[:-1]:
+        place = place[key]
+    place[path[-1]] = value
+    with pytest.raises(SettingsError, match=message) as caught:
+        read_reactions(data)
+    assert caught.value.path
+    assert path[: len(caught.value.path)] == caught.value.path
+
+
+def test_rates_at_fixed_conditions_need_them() -> None:
+    data = yaml.safe_load(reaction_file(AT_CONDITIONS))
+    del data["conditions"]
+    with pytest.raises(SettingsError, match="give the conditions where it holds"):
+        read_reactions(data)
 
 
 def test_the_whole_must_make_sense() -> None:
