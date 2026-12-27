@@ -342,3 +342,21 @@ Editorial note (2026-12-12): product names of commercial reference codes were re
 Amendment (Jânio, 2026-12-24): heat and species read the velocity by component
 (ADR 0063), instead of the coupling `flow_advection` of decision 8, which may come later as a
 shorter way to write the same thing.
+
+Addendum (2026-12-27, proposed with the ticket `FLOW_MODULE`): a flow that depends on what it carries
+(buoyancy, a viscosity that depends on the temperature) is solved in a stationary step as **one member
+of the segregated group** of ADR 0018, velocity and pressure together by the Newton's method of this
+ADR, the others held. The loop judges the momentum residual and the change of the velocity; the
+pressure has no evolution of its own and is judged through the momentum equations. Buoyancy is a
+`body_force` that reads the temperature (Boussinesq), not a `density` that does: the continuity
+equation conserves the volume. Alternatives left out:
+
+- *velocity and pressure as two members of the group*: the pressure has no equation of its own,
+  and iterating between them is a splitting scheme, with a splitting error or a slow loop;
+- *a monolithic group now*: the block system of ADR 0018 has one row per physics, so its scaling,
+  its convergence test and its field splits would all change. It is the natural next step for
+  strong buoyancy, where the loop needs many sweeps (95 at a Rayleigh number of 10⁵);
+- *a `boussinesq` source with reference density, expansion and gravity*: shorter to write, but it
+  can come later as another way to write the same force.
+
+Transient and monolithic groups with a flow stay refused.

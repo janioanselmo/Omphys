@@ -331,11 +331,13 @@ def test_modes_about_a_stress_that_an_antiperiodic_constraint_reverses() -> None
 # -------------------------------------------------------------------------------- flow
 
 
-def test_a_flow_needs_its_properties_in_space_only() -> None:
+def test_a_flow_needs_its_density_in_space_only() -> None:
     both = {"heat": HEAT, "flow": physics("laminar_flow")}
     viscosity = "materials.m.properties.dynamic_viscosity"
     varying = {"dynamic_viscosity": table("1 Pa*s", "2 Pa*s")}
-    refused(problems(both, material=varying), viscosity, SPACE_ONLY)
+    assert not problems(both, material=varying)
+    timed = {"dynamic_viscosity": of("1[Pa*s]*(1 + t/1[s])")}
+    refused(problems(both, material=timed), viscosity, "may read the coordinates and the fields")
     assert not problems(both, material={"dynamic_viscosity": of("1[Pa*s]*(1 + x/1[m])")})
     lighter = {"density": table("1000 kg/m^3", "900 kg/m^3")}
     refused(problems(both, material=lighter), DENSITY, SPACE_ONLY)
