@@ -51,7 +51,8 @@ def png(image: QImage) -> bytes:
     """Return ``image`` as a PNG file."""
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    image.save(buffer, b"PNG")
+    # Qt for Python takes text here at run time and refuses the bytes its type stubs ask for.
+    image.save(buffer, "PNG")  # type: ignore[call-overload]
     return bytes(buffer.data().data())
 
 

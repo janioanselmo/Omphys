@@ -41,7 +41,8 @@ def test_the_ico_is_the_drawing(qapp: object, size: int) -> None:
     assert spec is not None and spec.loader is not None
     make_icons = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(make_icons)
-    drawn = make_icons.render(size)
+    drawn = QImage.fromData(make_icons.png(make_icons.render(size)))
+    drawn = drawn.convertToFormat(QImage.Format.Format_ARGB32)
     kept = icon.app_icon().pixmap(QSize(size, size), 1.0).toImage()
     kept = kept.convertToFormat(QImage.Format.Format_ARGB32)
     apart = [
