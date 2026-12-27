@@ -380,6 +380,7 @@ def _check_heat_flows(
     assert moved["before"] == pytest.approx(at_left - 1e-6 * slopes[0], rel=1e-7)
     assert moved["after"] == pytest.approx(at_right + 1e-6 * slopes[1], rel=1e-7)
     # Held across the bars too (nu = 0): s_x = stress, s_y = -E alpha theta, of its own side.
+    # The projection of its square root is not exact; a mean of the two sides would be 7 % off.
     found = _aggregates(manifest, "von_mises_stress")
     for region, young, alpha, ends in (
         ("left", E_1, A_1, (hot, sides[0])),
@@ -388,10 +389,10 @@ def _check_heat_flows(
         across = [-young * alpha * theta for theta in ends]
         values = [math.sqrt(stress**2 - stress * s + s**2) for s in across]
         print(region, values, found[(region, "min")], found[(region, "max")])
-        assert found[(region, "max")] == pytest.approx(max(values), rel=2e-3)
+        assert found[(region, "max")] == pytest.approx(max(values), rel=6e-3)
         if min(across) < stress / 2 < max(across):  # the least is inside the bar
             values.append(math.sqrt(0.75) * abs(stress))
-        assert found[(region, "min")] == pytest.approx(min(values), rel=2e-3)
+        assert found[(region, "min")] == pytest.approx(min(values), rel=6e-3)
 
 
 SLIDING = [_held("x", "start", "end"), _held("y", "low", "high")]
