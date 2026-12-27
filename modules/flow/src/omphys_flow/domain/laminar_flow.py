@@ -46,11 +46,12 @@ from omphys.domain.physics import (
     Source,
     SourceType,
 )
+from omphys.domain.property_needs import missing_properties, space_only
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
+from omphys.domain.study import Step, Transient
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
-    from omphys.domain.study import Step
 
 AXES = ("x", "y", "z", "r")
 """Every component name a vector parameter may carry; :func:`components` says which apply."""
@@ -312,6 +313,27 @@ def free_boundary_rule(
         yield Finding(pressure_point_refusal(fixed_by), path)
 
 
+def property_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse properties the step needs that are missing, or vary with more than space.
+
+    The viscosity in every step; the density with inertia, with gravity and in a transient step,
+    on every region of the fluid. The solver takes the same messages.
+    """
+    yield from space_only(model, setup, ("dynamic_viscosity",))
+    needed_by = [
+        what
+        for what, holds in (
+            ("inertia: true", setup.option("inertia") == "true"),
+            ("gravity", any(str(source.type) == "gravity" for source in setup.sources)),
+        )
+        if holds
+    ]
+    if needed_by:
+        yield from missing_properties(model, setup, ("density",), " and ".join(needed_by))
+    if needed_by or isinstance(step, Transient):
+        yield from space_only(model, setup, ("density",))
+
+
 def pressure_point_refusal(fixed_by: str) -> str:
     """Say why a flow whose pressure level ``fixed_by`` fixes takes no ``pressure_point``.
 
@@ -383,7 +405,7 @@ LAMINAR_FLOW = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(2, 3),
     rules=(flow_rules,),
-    model_rules=(free_boundary_rule,),
+    model_rules=(free_boundary_rule, property_needs),
     options=(INERTIA,),
 )
 """The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""

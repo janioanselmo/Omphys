@@ -788,6 +788,11 @@ class PhysicsSetup:
         return self.dynamics is Dynamics.QUASI_STATIC
 
     @property
+    def inertial(self) -> bool:
+        """Whether transient steps solve the physics with inertia (generalized-alpha, ADR 0028)."""
+        return not self.quasi_static and any(v.time_order == 2 for v in self.interface.variables)
+
+    @property
     def several_fields(self) -> bool:
         """Whether the physics solves more than one field, so with one block per field."""
         return len(self.interface.variables) > 1

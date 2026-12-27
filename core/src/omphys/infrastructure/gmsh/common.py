@@ -39,6 +39,14 @@ GEOMETRIC_ORDER: Location = ("mesh", "geometric_order")
 """Key path of the order of the cells' geometry."""
 
 
+class MissingFileError(SimulationError):
+    """The file of ``geometry.source`` is not there (yet): a script may still write it.
+
+    Raised once the rest of the source was checked. The run stops; the validation does not
+    count it as a problem of the model.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class GmshPlan:
     """How to build a model's named geometry in Gmsh, checked and ready to run.

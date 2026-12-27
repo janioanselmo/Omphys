@@ -95,7 +95,9 @@ from collections.abc import Iterable
 
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
+    BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
     CarryingVelocity,
@@ -106,10 +108,13 @@ from omphys.domain.physics import (
     PhysicsSetup,
     Placement,
     Severity,
+    Source,
     SourceType,
     components_read,
 )
+from omphys.domain.property_needs import follows_solution
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import EigenStep, Step, Transient
 from omphys_species.domain.immobile_exchange import (
     IMMOBILE_EXCHANGE_SOURCE,
     immobile_exchange_rules,
@@ -217,6 +222,82 @@ def _velocity_of_others(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
                     f"advection: {name} may not depend on the concentration it carries",
                     ("sources", index, name),
                 )
+
+
+def _advection_components(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
+    """Check the advection: at most one, with velocities along the coordinates of the space."""
+    indices = [i for i, s in enumerate(setup.sources) if str(s.type) == "advection"]
+    if len(indices) > 1:
+        yield Finding(f"at most one advection source, got {len(indices)}", ("sources",))
+    allowed = [f"velocity_{name}" for name in space.coordinates]
+    for index in indices:
+        for name in map(str, setup.sources[index].parameters.names):
+            if name.startswith("velocity_") and name not in allowed:
+                yield Finding(
+                    f"advection: {name} is not a coordinate of the {space.value} space; "
+                    f"velocity components: {', '.join(allowed)}",
+                    ("sources", index, name),
+                )
+
+
+def stabilised_storage(setup: PhysicsSetup, step: Step) -> Iterable[Finding]:
+    """Refuse SUPG asked for with a velocity that depends on time, in a transient step (ADR 0040).
+
+    The model calls it (``step_rules``), and the solver too.
+    """
+    if not isinstance(step, Transient):
+        return
+    for index, source in enumerate(setup.sources):
+        p = source.parameters
+        if str(source.type) != "advection" or "streamline_stabilization" not in p:
+            continue
+        given = p.value("streamline_stabilization")
+        velocity = [p.value(n) for n in map(str, p.names) if n.startswith("velocity_")]
+        timed = any(
+            isinstance(v, Expression) and Dependence.TIME in v.depends_on() for v in velocity
+        )
+        if timed and isinstance(given, Quantity) and given.si_value > 0:
+            yield Finding(
+                "SUPG (streamline_stabilization) in a transient step needs a velocity that does "
+                "not depend on time",
+                ("sources", index, "streamline_stabilization"),
+            )
+
+
+def eigen_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterable[Finding]:
+    """Refuse what makes the transport nonlinear, in an eigenvalue step (ADR 0028).
+
+    A diffusivity, a production or a flux that depends on the concentration, and the
+    nonlinear reactions. The model calls it (``model_rules``), and the solver too.
+    """
+    if not isinstance(step, EigenStep):
+        return
+    label = str(setup.label)
+    own = {str(variable.name) for variable in setup.interface.variables}
+    found: list[tuple[str, tuple[str | int, ...]]] = []
+    if region := follows_solution(model, setup, "diffusivity"):
+        path = model.property_path(region, "diffusivity")
+        found.append(("diffusivity that depends on the solution or on time", path))
+    items: list[tuple[str, int, Source | BoundaryCondition]] = [
+        *(("sources", i, source) for i, source in enumerate(setup.sources)),
+        *(("boundary_conditions", i, bc) for i, bc in enumerate(setup.boundary_conditions)),
+    ]
+    for key, index, item in items:
+        here = ("physics", label, key, index)
+        if str(item.type) in NONLINEAR_REACTIONS:
+            found.append((str(item.type), here))
+        elif str(item.type) in ("diffusion", "species_source", "molar_flux") and any(
+            isinstance(value := item.parameters.value(name), Expression)
+            and own & set(value.fields)
+            for name in item.parameters.names
+        ):
+            found.append((f"{item.type} that depends on the concentration", here))
+    for what, where in found:
+        yield Finding(
+            f"it has nonlinear terms ({what}); eigenvalue steps linearised around the previous "
+            "step's solution come later (ADR 0028, section 5)",
+            where,
+        )
 
 
 def _partly_read(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
@@ -533,9 +614,12 @@ SPECIES_TRANSPORT = PhysicsInterface(
     rules=(
         _arrhenius_complete,
         _velocity_of_others,
+        _advection_components,
         _partly_read,
         _fixed_by_others,
         _partition_without_exchange,
         immobile_exchange_rules,
     ),
+    step_rules=(stabilised_storage,),
+    model_rules=(eigen_needs,),
 )

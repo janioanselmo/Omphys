@@ -413,15 +413,8 @@ def solve_modes(
             "stiffness, which its formulation does not offer"
         )
         raise SimulationError(msg)
-    reversing = [str(c.name) for c in model.constraints_of(label) if c.antiperiodic]
-    if about_state and reversing:
-        msg = (
-            f"physics {label}: {_with_prestress(kind, prestressed)} is not possible with the "
-            f"antiperiodic constraint {', '.join(reversing)}: the stress of the previous step "
-            "changes sign from one side to the other, and with it the geometric stiffness, so "
-            "the modes of the body do not follow the constraint; model the whole period"
-        )
-        raise SimulationError(msg)
+    if refusal := model.reversed_stress_refusal(label, step):
+        raise SimulationError(refusal)  # the validation says it too
     terms_of = getattr(formulation, "nonlocal_terms", None)
     if terms_of is not None and terms_of(context, setup, probe):
         msg = f"physics {label}: non-local terms cannot be solved in a {kind} step yet"

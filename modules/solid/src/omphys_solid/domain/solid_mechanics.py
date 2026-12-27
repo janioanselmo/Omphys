@@ -107,6 +107,8 @@ from collections.abc import Iterator
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.geometry import Space
+from omphys.domain.materials import ConstantModel
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -124,8 +126,9 @@ from omphys.domain.physics import (
     Source,
     SourceType,
 )
+from omphys.domain.property_needs import missing_properties, models_of, space_only
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
-from omphys.domain.study import Buckling, Step
+from omphys.domain.study import Buckling, Eigenfrequency, Eigenvalue, Step, Transient
 
 AXES = ("x", "y", "z", "r")
 """Every component name a vector parameter may carry; :func:`components` says which apply."""
@@ -555,6 +558,77 @@ def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
         )
 
 
+ADAPTIVE_POISSON = 0.45
+"""Largest Poisson's ratio of ``mesh.adaptive``, except in plane stress (ADR 0062)."""
+
+
+def adaptive_poisson_refusal(largest: float) -> str | None:
+    """Refuse ``mesh.adaptive`` with a Poisson's ratio above what was verified (ADR 0062).
+
+    The validation says it of the constant ones; the solver, of those that vary in space too.
+    """
+    if largest <= ADAPTIVE_POISSON * (1 + 1e-12):
+        return None
+    return (
+        f"mesh.adaptive takes a poissons_ratio of at most {ADAPTIVE_POISSON:g}, and it is "
+        f"{largest:g} here: towards 0.5 its estimate falls below the error; refine with "
+        "mesh.refinements instead (ADR 0062)"
+    )
+
+
+def poisson_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a constant Poisson's ratio of 0.5 without the mixed formulation (ADR 0037)."""
+    del step
+    mixable = any(option.mixed for option in setup.interface.options)  # not in plane stress
+    adaptive = mixable and model.mesh.adaptive is not None
+    for region, material, given in models_of(model, setup, "poissons_ratio"):
+        if not isinstance(given, ConstantModel):
+            continue
+        path = model.property_path(region, "poissons_ratio")
+        if given.value.si_value >= 0.5 and not setup.mixed:
+            advice = (
+                "needs the mixed formulation: options: {formulation: mixed} and "
+                "discretization: {degree: 2}"
+                if mixable
+                else "is not solved in plane stress yet; use a value below 0.5"
+            )
+            yield Finding(
+                f"material {material.id}: poissons_ratio 0.5 (incompressible) {advice}", path
+            )
+        elif adaptive and (refusal := adaptive_poisson_refusal(given.value.si_value)):
+            yield Finding(refusal, path)
+
+
+def property_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse properties the step needs that are missing, or vary with more than space.
+
+    The stiffness in every step; the density with gravity (on every region of the physics),
+    with inertia and for the natural modes.
+    """
+    yield from space_only(model, setup, ("youngs_modulus", "poissons_ratio"))
+    gravity = any(str(source.type) == "gravity" for source in setup.sources)
+    if gravity:
+        yield from missing_properties(model, setup, ("density",), "gravity")
+    inertia = isinstance(step, Transient) and setup.inertial
+    if gravity or inertia or isinstance(step, Eigenfrequency | Eigenvalue):
+        yield from space_only(model, setup, ("density",))
+
+
+def hyperelastic_inertia(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse a hyperelastic solid with inertia in a coupled group (ADR 0028)."""
+    material = setup.option("material_model")
+    if material == "linear_elastic" or not isinstance(step, Transient) or not setup.inertial:
+        return
+    if model.solved_with(setup.label, step) is not None:
+        yield Finding(
+            f"material_model {material} with inertia is not solved in a coupled group yet; "
+            "solve it on its own, or without inertia (ADR 0028)",
+            ("physics", str(setup.label), "options", "material_model"),
+        )
+
+
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     description=(
@@ -570,6 +644,7 @@ SOLID_MECHANICS = PhysicsInterface(
     rules=(solid_rules, mixed_rules, elastic_interface_rules),
     step_rules=(mixed_buckling_rule,),
     static_rules=(support_rules,),
+    model_rules=(poisson_needs, property_needs, hyperelastic_inertia),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
     buckling=True,
@@ -589,6 +664,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     quasi_static=True,
     rules=(solid_rules, elastic_interface_rules),
     static_rules=(support_rules,),
+    model_rules=(poisson_needs, property_needs, hyperelastic_inertia),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
     buckling=True,

@@ -91,10 +91,10 @@ def _shared(**sides: str) -> str:
     )
 
 
-def _validate(folder: Path, physics: str, *steps: str, extra: str = "") -> Any:
+def _validate(folder: Path, physics: str, *steps: str, extra: str = "", model: str = MODEL) -> Any:
     path = folder / "model.yaml"
     studies = "studies:\n  main:\n    steps:\n" + "".join(f"      - {s}\n" for s in steps)
-    path.write_text(MODEL + physics + extra + studies, encoding="utf-8")
+    path.write_text(model + physics + extra + studies, encoding="utf-8")
     return validate(path)
 
 
@@ -281,7 +281,11 @@ def test_modes_that_read_a_field_of_other_regions(tmp_path: Path) -> None:
     )
     assert problem.message == f"study main, step 2: {message}"
     assert problem.location == ("studies", "main", "steps", 1)
-    everywhere = _validate(tmp_path, ELECTRIC + _reader("[body, frame]"), *steps)
+    [problem] = _validate(tmp_path, ELECTRIC + _reader("[body, frame]"), *steps).problems
+    assert "it has nonlinear terms (heat_source that depends on a field)" in problem.message
+    table = "{table: {electric_potential: [0 V, 1 V], value: [1 W/(m*K), 2 W/(m*K)]}}"
+    linear = MODEL.replace("thermal_conductivity: 1 W/(m*K)", f"thermal_conductivity: {table}")
+    everywhere = _validate(tmp_path, ELECTRIC + HEAT, *steps, model=linear)
     assert everywhere.ok, everywhere.problems
     solved = _validate(tmp_path, ELECTRIC + _reader("[body]"), steps[0])
     assert solved.ok, solved.problems  # the read is refused to modes only

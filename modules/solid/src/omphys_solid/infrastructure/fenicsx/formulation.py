@@ -256,7 +256,6 @@ from functools import partial
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.materials import ConstantModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier, InvariantViolationError, UnknownEntityError
 from omphys.infrastructure.fenicsx import (
@@ -273,6 +272,7 @@ from omphys.infrastructure.fenicsx.context import WeightedMeasure
 from omphys.infrastructure.fenicsx.near_nullspace import Mode
 from omphys.infrastructure.fenicsx.supports import RigidMotions
 from omphys_solid.domain import ELASTIC_INTERFACE, components
+from omphys_solid.domain.solid_mechanics import adaptive_poisson_refusal, poisson_needs
 
 FIELD = "displacement"
 EIGENSTRAIN_KEY = "solid.eigenstrain"
@@ -321,8 +321,6 @@ SUPPORT_ADVICE = (
     "when the loads balance"
 )
 """What to do about parts whose supports leave a rigid motion free; ``joint``, with springs."""
-ADAPTIVE_POISSON = 0.45
-"""Largest Poisson's ratio of ``mesh.adaptive``, except in plane stress (ADR 0062)."""
 
 
 class SolidFenicsxFormulation:
@@ -387,16 +385,8 @@ class SolidFenicsxFormulation:
         """
         young = context.material_field("youngs_modulus")
         nu = context.material_field("poissons_ratio")
-        for region in context.regions():
-            material = context.model.material_of(region)
-            model = None if material is None else material.get_property("poissons_ratio").model
-            if isinstance(model, ConstantModel) and model.value.si_value >= 0.5:
-                msg = (
-                    f"material {material.id if material else '?'}: poissons_ratio 0.5 "
-                    "(incompressible) needs the mixed formulation: options: {formulation: "
-                    "mixed} and discretization: {degree: 2}"
-                )
-                raise SimulationError(msg)
+        for finding in poisson_needs(context.model, context.setup, context.step):
+            raise SimulationError(finding.message, finding.path)  # the validation says it too
         mu = young / (2 * (1 + nu))
         lam = young * nu / ((1 + nu) * (1 - 2 * nu))
         if self.plane_stress and reduced:
@@ -1545,12 +1535,8 @@ def _check_adaptive_mesh(context: FenicsxContext) -> None:
         )
     )
     largest = context.mesh.comm.allreduce(float(np.max(nu.x.array, initial=-1.0)), op=MPI.MAX)
-    if largest > ADAPTIVE_POISSON * (1 + 1e-12):
-        msg = (
-            f"physics {context.setup.label}: mesh.adaptive takes a poissons_ratio of at most "
-            f"{ADAPTIVE_POISSON:g}, and it is {largest:g} here: towards 0.5 its estimate falls "
-            "below the error; refine with mesh.refinements instead (ADR 0062)"
-        )
+    if refusal := adaptive_poisson_refusal(largest):
+        msg = f"physics {context.setup.label}: {refusal}"
         raise SimulationError(msg, ("mesh", "adaptive"))
 
 

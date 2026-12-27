@@ -31,7 +31,7 @@ from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Finding, PhysicsSetup, SettingsError, Severity
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
-from omphys.domain.study import EigenStep, Step
+from omphys.domain.study import EigenStep, Step, Transient
 
 CONDITION = Identifier("surface_to_surface")
 """Name of the boundary condition type (and of its ``discretization`` block)."""
@@ -481,24 +481,63 @@ def radiation_in_a_group(
     calls it (``model_rules``), and the solver too.
     """
     index = next((i for i, c in enumerate(setup.boundary_conditions) if c.type == CONDITION), None)
-    study = next((s for s in model.studies if step in s.steps), None)
-    if index is None or study is None or isinstance(step, EigenStep):
+    if index is None or isinstance(step, EigenStep):
         return
-    for cluster in model.solve_order(step, model.solve_plan(study, step)):
-        labels = [label for group in cluster for label in group]
-        if setup.label not in labels or not model.solved_coupled(labels):
-            continue
-        others = ", ".join(str(label) for label in labels if label != setup.label)
-        why = (
-            f"the step solves it together with {others}"
-            if others
-            else "a coupling writes into it, or it reads a field solved on other regions"
-        )
+    others = model.solved_with(setup.label, step)
+    if others is None:
+        return
+    why = (
+        f"the step solves it together with {', '.join(map(str, others))}"
+        if others
+        else "a coupling writes into it, or it reads a field solved on other regions"
+    )
+    yield Finding(
+        f"surface_to_surface is not solved in a coupled group yet, and {why}; solve it in a "
+        "step of its own, without a coupling: it may read the fields of earlier steps solved "
+        "on the same regions (ADR 0018, ADR 0022)",
+        ("physics", str(setup.label), "boundary_conditions", index, "type"),
+    )
+
+
+def radiation_limits(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse surface-to-surface radiation with what its view factors and update do not take.
+
+    Second-order cells, ``mesh.adaptive``, a periodic constraint on the temperature, and a
+    lagged irradiation in a transient step. The model calls it (``model_rules``), and the
+    solver too.
+    """
+    index = next((i for i, c in enumerate(setup.boundary_conditions) if c.type == CONDITION), None)
+    if index is None:
+        return
+    if model.mesh.geometric_order != 1:
         yield Finding(
-            f"surface_to_surface is not solved in a coupled group yet, and {why}; solve it in a "
-            "step of its own, without a coupling: it may read the fields of earlier steps solved "
-            "on the same regions (ADR 0018, ADR 0022)",
-            ("physics", str(setup.label), "boundary_conditions", index, "type"),
+            "surface_to_surface: the view factors are those of flat facets, so it needs straight "
+            "cells (mesh.geometric_order: 1)",
+            ("mesh", "geometric_order"),
+        )
+    if model.mesh.adaptive is not None:
+        yield Finding(
+            "mesh.adaptive does not support surface_to_surface yet; refine with mesh.refinements "
+            "instead (ADR 0022, ADR 0062)",
+            ("mesh", "adaptive"),
+        )
+    here = ("physics", str(setup.label))
+    if constraints := model.constraints_of(setup.label):
+        yield Finding(
+            "surface_to_surface is not supported yet with the periodic constraint "
+            f"{', '.join(str(c.name) for c in constraints)} (ADR 0022, ADR 0052)",
+            (*here, "boundary_conditions", index, "type"),
+        )
+    settings = setup.discretization.section(CONDITION)
+    if (
+        isinstance(step, Transient)
+        and isinstance(settings, SurfaceToSurfaceSettings)
+        and settings.irradiation == "lagged"
+    ):
+        yield Finding(
+            "surface_to_surface: the lagged irradiation is not available in transient steps (a "
+            "lag over a time step loses stability and order); use the exact one (the default)",
+            (*here, "discretization", str(CONDITION), "irradiation"),
         )
 
 
