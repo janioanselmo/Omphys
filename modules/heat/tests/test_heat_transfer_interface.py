@@ -184,9 +184,11 @@ geometry:
   regions: [fluid, wall]
   boundaries: [inlet, outlet]
   source:
-    primitive: rectangle
-    size: [1 m, 1 m]
-    sides: {{inlet: xmin, outlet: xmax}}
+    shapes:
+      a: {{primitive: rectangle, size: [1 m, 0.5 m]}}
+      b: {{primitive: rectangle, size: [1 m, 0.5 m], origin: [0 m, 0.5 m]}}
+    regions: {{fluid: a, wall: b}}
+    boundaries: {{inlet: a.ymin, outlet: b.ymax}}
 materials:
   m:
     regions: [fluid, wall]

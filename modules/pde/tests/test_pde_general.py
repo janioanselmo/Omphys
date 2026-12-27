@@ -15,7 +15,12 @@ geometry:
   space: 2d
   regions: [gel, tissue]
   boundaries: [coating, outer]
-  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{coating: xmin, outer: xmax}}}}
+  source:
+    shapes:
+      a: {{primitive: rectangle, size: [1 m, 0.5 m]}}
+      b: {{primitive: rectangle, size: [1 m, 0.5 m], origin: [0 m, 0.5 m]}}
+    regions: {{gel: a, tissue: b}}
+    boundaries: {{coating: [a.xmin, b.xmin], outer: [a.xmax, b.xmax]}}
 physics:
   other:
     type: pde

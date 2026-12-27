@@ -53,6 +53,7 @@ from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.common import (
     GEOMETRIC_ORDER,
     GmshPlan,
+    MissingFileError,
     check_mesh_settings,
     mesh_plan,
     model_tags,
@@ -161,7 +162,7 @@ def parse_mesh_source(
         raise SimulationError(msg, (*SOURCE, "cell_data"))
     if not path.is_file():
         msg = f"geometry.source.mesh: file not found: {path}"
-        raise SimulationError(msg, (*SOURCE, "mesh"))
+        raise MissingFileError(msg, (*SOURCE, "mesh"))
     if spec.unit is None and suffix != ".msh":
         msg = (
             f"geometry.source.unit is required for a {suffix} file, which does not say its "

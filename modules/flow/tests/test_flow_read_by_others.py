@@ -136,7 +136,9 @@ def test_a_two_way_coupling_is_refused(tmp_path: Path) -> None:
 def test_a_flow_that_reads_a_field_of_another_mesh_is_refused(tmp_path: Path) -> None:
     """One way only, but the backend solves it on the coupled path."""
     changes = {"viscosity": VISCOSITY, "heat": CONSTANT, "species": CONSTANT}
-    assert _validate(tmp_path, **changes).ok
+    [problem] = _validate(tmp_path, **changes).problems  # on one mesh the order is no trouble
+    assert problem.location == ("materials", "water", "properties", "dynamic_viscosity")
+    assert "needs it constant here, or varying only in space" in problem.message
     text = MODEL.replace("regions: [fluid]", "regions: [fluid, slab]")
     text = text.replace("regions: fluid", "regions: [fluid, slab]")
     text = text.replace("type: laminar_flow", "type: laminar_flow\n    regions: [fluid]")

@@ -23,7 +23,6 @@ from omphys.domain.materials import (
     ConstantModel,
     EulerZYX,
     ExpressionModel,
-    Extrapolation,
     Material,
     Orientation,
     PrincipalModel,
@@ -35,6 +34,12 @@ from omphys.domain.materials import (
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.physics.parameters import ParameterValue
+from omphys.domain.property_needs import (
+    beyond_space,
+    held_ends_refusal,
+    names_read,
+    space_only_refusal,
+)
 from omphys.domain.shared import Identifier, Quantity, UnknownEntityError
 from omphys.domain.study import (
     Buckling,
@@ -1569,14 +1574,7 @@ class FenicsxContext:
         each expression, plus ``"t"`` when an expression reads the time; for an
         anisotropic property, those of its principal values (ADR 0048).
         """
-        found: set[str] = set()
-        for _, _, model in self._scalar_models(name):
-            found.update(str(v) for v in model.variables)
-            if isinstance(model, ExpressionModel) and (
-                Dependence.TIME in model.expression.depends_on()
-            ):
-                found.add("t")
-        return frozenset(found)
+        return frozenset().union(*(names_read(m) for _, _, m in self._property_models(name)))
 
     def material_nonlinear(self, name: str, field: str) -> bool:
         """Whether a property belongs in Newton's residual rather than in the bilinear form.
@@ -1616,26 +1614,13 @@ class FenicsxContext:
         expression: Any = values
         for region, material, model in self._property_models(name):
             cells = self.cell_tags.find(self.region_tag(region))
-            if (
-                isinstance(model, ExpressionModel)
-                and not model.expression.fields
-                and (Dependence.TIME not in model.expression.depends_on())
-            ):
+            if isinstance(model, ExpressionModel) and beyond_space(model) is None:
                 expression = expression + self._region_indicator(cells) * self._expression_ufl(
                     model, {}
                 )
                 continue
-            if not isinstance(model, ConstantModel):
-                what = (
-                    f"tabulated in {model.variable}"
-                    if isinstance(model, TabulatedModel)
-                    else f"an expression of time or of a field ({model.expression})"
-                )
-                msg = (
-                    f"material {material.id}: {name} is {what}; the physics "
-                    f"{self.setup.label} needs it constant here, or varying only in space"
-                )
-                raise SimulationError(msg)
+            if refusal := space_only_refusal(material, name, model, self.setup.label):
+                raise SimulationError(refusal)
             values.x.array[cells] = model.value.si_value
         values.x.scatter_forward()
         return expression
@@ -1833,20 +1818,11 @@ class FenicsxContext:
         if isinstance(model, ConstantModel):
             return self.constant(model.value)
         if fields is None and (
-            isinstance(model, TabulatedModel)
-            or model.expression.fields
-            or Dependence.TIME in model.expression.depends_on()
+            refusal := space_only_refusal(
+                material, f"a principal value of {name}", model, self.setup.label
+            )
         ):
-            what = (
-                f"tabulated in {model.variable}"
-                if isinstance(model, TabulatedModel)
-                else f"an expression of time or of a field ({model.expression})"
-            )
-            msg = (
-                f"material {material.id}: a principal value of {name} is {what}; the "
-                f"physics {self.setup.label} needs it constant here, or varying only in space"
-            )
-            raise SimulationError(msg)
+            raise SimulationError(refusal)
         if isinstance(model, ExpressionModel):
             try:
                 return self._expression_ufl(model, fields or {})
@@ -1997,12 +1973,8 @@ class FenicsxContext:
                 f"(it has {solved})"
             )
             raise SimulationError(msg)
-        if model.extrapolation is Extrapolation.ERROR:
-            msg = (
-                f"material {material.id}: the table of {name} refuses extrapolation; "
-                "the FEniCSx backend holds the end values (extrapolation: constant)"
-            )
-            raise SimulationError(msg)
+        if refusal := held_ends_refusal(material, name, model):
+            raise SimulationError(refusal)
 
     def region_cells(self, region: Identifier) -> Any:
         """Cells of a region, on the mesh of :meth:`function_space` (local and ghost).

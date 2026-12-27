@@ -162,9 +162,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.expressions import Dependence, Expression, constant_value
+from omphys.domain.expressions import Expression, constant_value
 from omphys.domain.materials import TabulatedModel
-from omphys.domain.physics import PhysicsSetup, Source
+from omphys.domain.physics import ModelRule, PhysicsSetup, Source
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary
@@ -182,6 +182,15 @@ from omphys.infrastructure.fenicsx import (
 )
 from omphys.infrastructure.fenicsx.user_state import reaction_measure
 from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION, HIGH_DEGREE
+from omphys_heat.domain.needs import (
+    CAPACITY,
+    advection_needs,
+    convection_is_nonlinear,
+    eigen_needs,
+    reads_field,
+    reads_time,
+    storage_needs,
+)
 from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
 
 FIELD = "temperature"
@@ -192,32 +201,11 @@ HEAT_FLOW_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
 """Unit of the boundary heat flow, by the unit of the boundary measure."""
 REFERENCE_TEMPERATURE = 298.15
 """Temperature where the enthalpy H(T) of a tabulated heat capacity is zero, in K (ADR 0024)."""
-CAPACITY = ("density", "heat_capacity")
-"""Material properties whose product is the heat capacity per unit volume, in J/(m^3*K)."""
 
 
 def _own(tables: Iterable[TabulatedModel]) -> tuple[TabulatedModel, ...]:
     """Return the tables in the temperature itself (one in another field is linear in T)."""
     return tuple(table for table in tables if str(table.variable) == FIELD)
-
-
-def _on_field(*values: ParameterValue) -> bool:
-    """Whether any of the values depends on the temperature."""
-    return any(Dependence.FIELD in FenicsxContext.depends_on(v) for v in values)
-
-
-def _convection_is_nonlinear(h: ParameterValue, t_ext: ParameterValue) -> bool:
-    """Whether a convection term goes to ``nonlinear``: h(T), h(t) or T_ext(T).
-
-    ``h`` multiplies the unknown, so an ``h`` that depends on time would make
-    the bilinear form change in time; Newton's method takes it instead.
-    """
-    return _on_field(h, t_ext) or Dependence.TIME in FenicsxContext.depends_on(h)
-
-
-def _timed(*values: ParameterValue) -> bool:
-    """Whether any of the values depends on time."""
-    return any(Dependence.TIME in FenicsxContext.depends_on(v) for v in values)
 
 
 @dataclass(slots=True)
@@ -281,6 +269,7 @@ class HeatFenicsxFormulation:
         import ufl
         from dolfinx import default_scalar_type, fem
 
+        _refuse(eigen_needs, context, setup)
         space = context.function_space(("Lagrange", self.element_degree(context)))
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
@@ -308,12 +297,12 @@ class HeatFenicsxFormulation:
                 bcs.append(context.dirichlet(space, condition.boundaries, p.value("temperature")))
             elif kind == "heat_flux":
                 q = p.value("heat_flux")
-                if not _on_field(q):
+                if not reads_field(q):
                     rhs += context.value(q) * v * context.ds(condition.boundaries)
             elif kind == "convection":
                 h = p.value("heat_transfer_coefficient")
                 t_ext = p.value("external_temperature")
-                if _convection_is_nonlinear(h, t_ext):
+                if convection_is_nonlinear(h, t_ext):
                     continue
                 h_ufl = context.value(h)
                 ds = context.ds(condition.boundaries)
@@ -336,7 +325,7 @@ class HeatFenicsxFormulation:
             if str(source.type) != "heat_source":
                 continue
             power = source.parameters.value("power_density")
-            if not _on_field(power):
+            if not reads_field(power):
                 dx_s = reaction_measure(context, source, heat_sources, source.regions)
                 rhs += context.value(power) * v * dx_s
                 shared = _shared(context, advection, source.regions)
@@ -400,18 +389,13 @@ class HeatFenicsxFormulation:
         import ufl
 
         t, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        _refuse(storage_needs, context, setup)
         rho = context.material_field("density")
         c_p = context.material_field("heat_capacity")
         form = rho * c_p * t * v * context.dx()
         advection = self._advection(context, setup)
         test = self._streamline_test(context, setup, advection, v)
         if advection is not None and test is not None:
-            if advection.timed:
-                msg = (
-                    f"physics {setup.label}: SUPG (streamline_stabilization) in a transient "
-                    "step needs a velocity that does not depend on time"
-                )
-                raise SimulationError(msg)
             form = form + test.tested(context, advection.capacity * t, advection.regions)
             form = test.shared(context, form)
         return form
@@ -436,6 +420,7 @@ class HeatFenicsxFormulation:
 
         if not any(context.material_tables(name) for name in CAPACITY):
             return None
+        _refuse(storage_needs, context, setup)
         v = ufl.TestFunction(u.function_space)
         h = context.material_integral(CAPACITY, {FIELD: u}, REFERENCE_TEMPERATURE)
         return h * v * context.dx()
@@ -482,12 +467,12 @@ class HeatFenicsxFormulation:
                 eps = context.value(p.value("emissivity"), fields)
                 t_amb = context.value(p.value("ambient_temperature"), fields)
                 terms.append(eps * STEFAN_BOLTZMANN * (u**4 - t_amb**4) * v * ds)
-            elif kind == "heat_flux" and _on_field(p.value("heat_flux")):
+            elif kind == "heat_flux" and reads_field(p.value("heat_flux")):
                 terms.append(-context.value(p.value("heat_flux"), fields) * v * ds)
             elif kind == "convection":
                 h = p.value("heat_transfer_coefficient")
                 t_ext = p.value("external_temperature")
-                if _convection_is_nonlinear(h, t_ext):
+                if convection_is_nonlinear(h, t_ext):
                     h_ufl = context.value(h, fields)
                     terms.append(h_ufl * (u - context.value(t_ext, fields)) * v * ds)
         advection = self._advection(context, setup)
@@ -497,7 +482,7 @@ class HeatFenicsxFormulation:
             if str(source.type) != "heat_source":
                 continue
             power = source.parameters.value("power_density")
-            if _on_field(power):
+            if reads_field(power):
                 power_ufl = context.value(power, fields)
                 dx_s = reaction_measure(context, source, heat_sources, source.regions)
                 terms.append(-power_ufl * v * dx_s)
@@ -653,13 +638,6 @@ class HeatFenicsxFormulation:
             return context.material_tensor_field(CONDUCTIVITY)
         if not context.material_nonlinear(CONDUCTIVITY, FIELD):
             return context.material_tensor_expression(CONDUCTIVITY, {})
-        if context.material_expressions(CONDUCTIVITY):
-            msg = (
-                "advection with streamline stabilisation needs a reference conductivity: a "
-                "thermal_conductivity given as an expression of the temperature, time, a state "
-                "or a global variable is not supported with it yet (ADR 0045); use a table"
-            )
-            raise SimulationError(msg)
         tables = context.material_tables(CONDUCTIVITY)
         points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
         middle = context.constant(Quantity.of(0.5 * (min(points) + max(points)), "K"))
@@ -684,6 +662,7 @@ class HeatFenicsxFormulation:
         if len(sources) > 1:
             msg = f"physics {setup.label}: at most one advection source, got {len(sources)}"
             raise SimulationError(msg)
+        _refuse(advection_needs, context, setup)
         [source] = sources
         p = source.parameters
         allowed = [f"velocity_{name}" for name in context.coordinates]
@@ -702,7 +681,7 @@ class HeatFenicsxFormulation:
             context.constant(Quantity.of(0, "m/s")) if value is None else context.value(value)
             for value in values
         ]
-        timed = _timed(*(value for value in values if value is not None))
+        timed = reads_time(*(value for value in values if value is not None))
         return _Advection(
             ufl.as_vector(components),
             _capacity(context, setup),
@@ -818,6 +797,12 @@ class HeatFenicsxFormulation:
         return BoundaryIntegrand(name, HEAT_FLOW_UNITS[context.boundary_measure_unit], flux)
 
 
+def _refuse(rule: ModelRule, context: FenicsxContext, setup: PhysicsSetup) -> None:
+    """Raise what a rule of the domain finds; the validation says it too."""
+    for finding in rule(context.model, setup, context.step):
+        raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
+
+
 def _velocity_given(setup: PhysicsSetup) -> list[ParameterValue]:
     """Return the velocity components the advection source of a setup gives."""
     return [
@@ -838,7 +823,7 @@ def _supg_factor(context: FenicsxContext, setup: PhysicsSetup) -> float:
         return given.si_value
     # on by default, save where the stabilised mass would change in time
     transient = not isinstance(context.step, Stationary)
-    timed = _timed(*_velocity_given(setup))
+    timed = reads_time(*_velocity_given(setup))
     return 0.0 if timed and transient else DEFAULT_STREAMLINE_STABILIZATION
 
 
@@ -852,12 +837,6 @@ def _capacity(context: FenicsxContext, setup: PhysicsSetup) -> Any:
     """
     parts = []
     for name in CAPACITY:
-        if context.material_nonlinear(name, FIELD):
-            msg = (
-                f"physics {setup.label}: advection needs {name} that does not depend on "
-                "the temperature, time, a state or a global variable (ADR 0040, ADR 0045)"
-            )
-            raise SimulationError(msg)
         parts.append(
             context.material_expression(name, {})
             if context.material_varies(name)
@@ -989,7 +968,7 @@ def _known_value(
     folded = constant_value(value)
     if folded is not None:
         return folded
-    if _on_field(value):
+    if reads_field(value):
         return None
     from dolfinx import fem
     from mpi4py import MPI
