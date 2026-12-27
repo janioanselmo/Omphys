@@ -77,5 +77,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0069-electrodes-switched-during-a-run
 0070-solubility-jump-between-materials
 0071-one-adaptive-mesh-for-a-transient-step
+0072-high-frequency-electromagnetics
 template
 ```
