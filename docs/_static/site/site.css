@@ -193,10 +193,17 @@ figcaption b { color: var(--ink); }
   .tabs a { padding: .75rem 0; border-bottom: 1px solid #2b5350; }
   .tabs a[aria-current] { border-color: var(--amber); }
   html:not(.js) .menu { display: none; }
+  html:not(.js) .page-home .top { position: static; background: var(--deep); }
 }
 @media (max-width: 639px) {
   .pause { margin-left: 0; padding-left: 0; }
   .physics-list div { grid-template-columns: 1fr; }
+}
+@media (max-width: 359px) {
+  .top-row { gap: .5rem .7rem; }
+  .brand { font-size: 1.15rem; }
+  .brand .mark { width: 1.8rem; }
+  .tools { gap: .5rem; font-size: .9rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -246,7 +253,7 @@ section > pre, .split pre, .system pre { background: var(--deep); color: #e6efea
 .system > div { min-width: 0; }
 
 /* About */
-.contact-grid { display: grid; gap: 2.4rem 4rem; margin-top: 2.5rem; }
+.contact-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.4rem 4rem; margin-top: 2.5rem; }
 .contact h3 { font-size: 1.5rem; margin-bottom: .7rem; }
 .contact p { max-width: 32rem; margin-bottom: .5rem; }
 .phone a { font: 800 clamp(2rem, 4.2vw, 3.6rem)/1.1 var(--display); letter-spacing: -.035em; color: var(--ink); text-decoration: none; }
@@ -271,3 +278,5 @@ section > pre, .split pre, .system pre { background: var(--deep); color: #e6efea
   .rows article { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr) 11.5rem; align-items: baseline; }
 }
 @media (max-width: 899px) { .head-mesh { display: none; } }
+.contact p a { overflow-wrap: anywhere; }
+html:not(.js) video::-webkit-media-controls { display: none !important; }
