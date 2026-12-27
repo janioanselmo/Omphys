@@ -60,6 +60,7 @@ from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
 from omphys.infrastructure.gmsh.preview import GmshPreviewer
 from omphys.infrastructure.gmsh.stl import STL_SUFFIX, stl_inventory
+from omphys.infrastructure.io.geometry_files import HashedGeometryFiles
 from omphys.infrastructure.io.manifest import (
     CsvTableWriter,
     JsonManifestReader,
@@ -548,7 +549,8 @@ def sweep(
     the point's parameter values, in ``<output_dir>/point_<i>``, and the
     scalar results (probes, boundary quantities, field ranges, modes) go to
     ``sweep.json`` and ``sweep.csv``. Points finished by an earlier sweep of
-    the same model are not solved again unless ``restart``. Needs the FEM engine.
+    the same model, with the same content of the files it names, are not solved
+    again unless ``restart``. Needs the FEM engine.
 
     Parameters
     ----------
@@ -633,6 +635,7 @@ def sweep(
             materials=library,
             runner=runner,
             manifests=JsonManifestReader(),
+            geometry_files=HashedGeometryFiles(),
             manifest_writer=JsonManifestWriter(),
             table_writer=CsvTableWriter(),
             core_version=__version__,

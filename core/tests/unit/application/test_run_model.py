@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -234,7 +235,11 @@ def test_manifest_says_where_a_library_material_came_from(tmp_path: Path) -> Non
     path.write_text(MODEL.replace(STEEL, "{regions: rod, library: metals/steel}"), "utf-8")
     manifest = _run(path, tmp_path / "out", library=[file.parents[1]]).manifest
     assert manifest["library_materials"] == {
-        "steel": {"library": "metals/steel", "file": str(file)}
+        "steel": {
+            "library": "metals/steel",
+            "file": str(file),
+            "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
+        }
     }
     path.write_text(MODEL, encoding="utf-8")
     assert "library_materials" not in _run(path, tmp_path / "out").manifest

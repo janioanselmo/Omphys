@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import warnings
 from collections.abc import Iterable
 from pathlib import Path
@@ -34,6 +35,7 @@ class YamlMaterialLibrary:
         self._reader = reader or YamlDocumentReader()
         self._cache: dict[MaterialId, Material] = {}
         self._files: dict[MaterialId, Path] = {}
+        self._hashes: dict[MaterialId, str] = {}
 
     def get(self, material_id: MaterialId) -> Material:
         """Load a material, checking its file against the schema and RNF-04.
@@ -52,9 +54,11 @@ class YamlMaterialLibrary:
         for root in self._roots:
             path = root.joinpath(*str(material_id).split("/")).with_suffix(".yaml")
             if path.is_file():
+                sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
                 material = self._load(path, material_id)
                 self._cache[material_id] = material
                 self._files[material_id] = path
+                self._hashes[material_id] = sha256
                 return material
         searched = ", ".join(str(r) for r in self._roots) or "(no folder given)"
         msg = f"unknown material {str(material_id)!r}; searched: {searched}"
@@ -64,6 +68,10 @@ class YamlMaterialLibrary:
         """Return the file a material was read from; ``None`` if this library did not give it."""
         file = self._files.get(material_id)
         return None if file is None else str(file)
+
+    def sha256(self, material_id: MaterialId) -> str | None:
+        """Return the SHA-256 of the file named by :meth:`origin`, as it was when it was read."""
+        return self._hashes.get(material_id)
 
     def _load(self, path: Path, material_id: MaterialId) -> Material:
         document = self._reader.read(path)

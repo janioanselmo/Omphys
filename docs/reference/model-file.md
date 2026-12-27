@@ -3101,7 +3101,8 @@ model without its `sweep` block.
 
 **Sweeps.** At most 10 000 points. `omphys sweep` validates every point, then solves
 each in `<output>/point_<i>/` and writes `sweep.csv` and `sweep.json`; points already
-solved for the same model and values are skipped (`--restart` solves them again);
+solved for the same model, values and content of the files the model names (geometry,
+library materials, data of the couplings) are skipped (`--restart` solves them again);
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
@@ -3187,4 +3188,4 @@ those given with `--materials`, then `materials/` and `data/materials/` next to
 the model file and in the current folder, and last the library that comes with Omphys
 ([its materials](materials.md)). The first file found wins: to change a shipped material, put
 a file with the same id in `materials/`, beside the model. The run's `manifest.json` says under
-`library_materials` which file each one came from.
+`library_materials` which file each one came from, with its SHA-256.
