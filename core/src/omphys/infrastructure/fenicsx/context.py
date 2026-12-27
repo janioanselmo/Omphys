@@ -958,6 +958,7 @@ class FenicsxContext:
         self._followers: list[Callable[[], None]] = []  # called last by :meth:`update`
         self._field_conditions: list[FieldCondition] = []  # essential values that read fields
         self._used_properties: list[str] = []  # material properties the forms asked for
+        self._optional_properties: set[str] = set()  # those a material may leave out
         self.entity_maps: list[Any] = []
         """dolfinx entity maps of the sub-meshes the forms' spaces live on (ADR 0020, J2).
 
@@ -994,6 +995,12 @@ class FenicsxContext:
         step that integrated the field in time (ADR 0044: the displacement current
         of the electroquasistatic formulation); ``None`` otherwise (a stationary
         step, a quasi-static physics, a coupled group or a broken field).
+        """
+        self.solved: dict[str, Any] = {}
+        """The solution of every field of the physics, by name, for what is derived from it.
+
+        Set by the backend before ``derived_fields``, ``region_quantities`` and
+        ``scalar_quantities``, whose ``u`` is the first field only (ADR 0033).
         """
         self.state_fields: dict[str, Any] = {}
         """UFL of the user state variables (ADR 0042) the forms may read, by name.
@@ -1550,8 +1557,16 @@ class FenicsxContext:
         """
         return tuple(self._used_properties)
 
-    def _property_models(self, name: str) -> list[tuple[Identifier, Material, Any]]:
-        """(region, material, property model) of a property over the physics' regions."""
+    def _property_models(
+        self, name: str, *, optional: bool = False
+    ) -> list[tuple[Identifier, Material, Any]]:
+        """(region, material, property model) of a property over the physics' regions.
+
+        Those whose material does not give it are left out if ``optional``, now or in an
+        earlier call.
+        """
+        if optional:
+            self._optional_properties.add(name)
         if name not in self._used_properties:
             self._used_properties.append(name)
         models = []
@@ -1560,6 +1575,8 @@ class FenicsxContext:
             if material is None:  # pragma: no cover - the model already checks this
                 msg = f"region {region} has no material"
                 raise SimulationError(msg)
+            if name in self._optional_properties and not material.has_property(name):
+                continue
             try:
                 prop = material.get_property(name)
             except UnknownEntityError as error:
@@ -1632,18 +1649,25 @@ class FenicsxContext:
         moving = {"t", *self.state_fields, *self.global_fields}
         return field in reads or bool(reads & moving)
 
-    def material_field(self, name: str) -> Any:
+    def material_field(self, name: str, default: float | None = None) -> Any:
         """Field of a material property over the physics' regions, for any form.
 
         A cell-wise (DG0) function of the constant values; where a region gives
         the property as an expression of space only (ADR 0045), that expression
         times the region's indicator is added, so the result is UFL.
 
+        Parameters
+        ----------
+        name : str
+            The property.
+        default : float, optional
+            Its SI value in the regions whose material does not give it.
+
         Raises
         ------
         SimulationError
-            If a region's material lacks the property, or the property is
-            tabulated or an expression of time or of a field (use
+            If a region's material lacks the property and there is no ``default``, or the
+            property is tabulated or an expression of time or of a field (use
             :meth:`material_expression`, and :meth:`material_nonlinear` to place it),
             or a tensor (use :meth:`material_tensor_field`, ADR 0048).
         """
@@ -1653,7 +1677,9 @@ class FenicsxContext:
         space = fem.functionspace(self.mesh, ("DG", 0))
         values = fem.Function(space, name=name)
         expression: Any = values
-        for region, material, model in self._property_models(name):
+        if default is not None:
+            values.x.array[:] = default
+        for region, material, model in self._property_models(name, optional=default is not None):
             cells = self.cell_tags.find(self.region_tag(region))
             if isinstance(model, ExpressionModel) and beyond_space(model) is None:
                 expression = expression + self._region_indicator(cells) * self._expression_ufl(
