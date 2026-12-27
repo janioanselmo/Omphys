@@ -42,16 +42,19 @@ def in_words(name: str) -> str:
 def choice_text(value: Any) -> str:
     """Return a value of a list of choices in words.
 
-    One of up to three letters is most often an abbreviation (``lu``, ``amg``), so it stays.
+    One of up to three letters is most often an abbreviation (``lu``, ``amg``), so it stays; a
+    flag reads yes or no.
 
     Examples
     --------
     >>> [choice_text(value) for value in ("quasi_static", "2d", "lu", True, 2, None)]
-    ['Quasi static', '2D', 'lu', 'True', '2', '']
+    ['Quasi static', '2D', 'lu', 'Yes', '2', '']
     """
     if value is None:
         return ""
     text = str(value)
+    if text.lower() in ("true", "false"):
+        return "Yes" if text.lower() == "true" else "No"
     return text if len(text) <= 3 and text.isalpha() else in_words(text)
 
 
