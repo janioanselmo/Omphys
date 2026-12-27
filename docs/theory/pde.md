@@ -105,6 +105,27 @@ with $\mathcal{R}$ the spatial part of the residual: the difference of the
 stored quantity is not θ-weighted, so it is conserved exactly from step to
 step (ADR 0024), and Crank–Nicolson stays second order.
 
+With $e_a$ (`mass`) the equation is of second order in time,
+
+$$
+\int_\Omega e_a \partial_{tt} u\, v + \int_\Omega d_a \partial_t u\, v + a(u, v)
++ N(u; v) = L(v),
+$$
+
+and a transient step solves it by the generalized-$\alpha$ method of the solids
+([solid mechanics](solid-mechanics.md), ADR 0028): the spatial terms and the damping at
+$t_{n+1-\alpha_f}$, the inertia at $t_{n+1-\alpha_m}$, second order for every $\rho_\infty$.
+Multiplying by $\partial_t u$ gives the balance the manifest lists, for a symmetric $a$ that does
+not depend on time:
+
+$$
+\frac{d}{dt}\Big(\tfrac12 \int_\Omega e_a (\partial_t u)^2 + \tfrac12 a(u, u)\Big)
++ \int_\Omega d_a (\partial_t u)^2 = L(\partial_t u) ,
+$$
+
+which the scheme keeps to round-off with $\rho_\infty = 1$. Its `flow` is the residual with the
+inertia and the damping of the end of the step.
+
 ## Assumptions and limits
 
 - One scalar field per physics; systems are several `pde` physics coupled
@@ -112,8 +133,8 @@ step (ADR 0024), and Crank–Nicolson stays second order.
   gradients (ADR 0018; ADR 0026, item 7). No off-diagonal time terms.
 - No stabilisation: a cell Péclet number $|\beta| h / (2c)$ above 1 gives
   oscillations; `omphys run` notes the largest one when it exceeds 1.
-- `damping` and `mass` may vary in space only; `mass` is refused in transient steps, and
-  with `damping` or `storage` in eigenfrequency steps.
+- `damping` and `mass` may vary in space only. `mass` is refused with `storage`, with `damping`
+  in eigenfrequency steps, and in a transient step where a region has none.
 - `storage` may vary in space and with the physics' own field only (not in
   time, not with `diff`, not with other physics' fields).
 
@@ -124,6 +145,14 @@ step (ADR 0024), and Crank–Nicolson stays second order.
   (P1) and 4 (P2) with the repeated pair; a string of two densities,
   $\omega = 2 \arctan \sqrt 2$; the general form about a stationary solution; convection
   refused.
+
+- **Second order in time** (`test_pde_inertia.py`, ADR 0028), serial and `mpirun -n 2`: the
+  wave, telegraph and Klein–Gordon equations (and both terms together) against the closed form
+  of a mode on a line and a square; manufactured solutions in time (rate 2) and space (P1, P2)
+  with convection, boundary absorption, a cubic term and an axisymmetric body; the energy
+  balance to round-off; two densities, a periodic travelling wave, Rayleigh damping, the general
+  and the weak form, adaptive steps; plane elasticity as two coupled equations against
+  `solid_mechanics`, to $5 \times 10^{-11}$.
 
 Tests in `modules/pde/tests/integration/`, serial and `mpirun -n 2`:
 

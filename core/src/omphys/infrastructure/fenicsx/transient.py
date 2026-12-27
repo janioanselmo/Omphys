@@ -67,6 +67,8 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.physics import PhysicsSetup
+from omphys.domain.shared import si_symbol
 from omphys.domain.study import StepController, StepStatistics, TimeScheme, Transient
 from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.blocks import (
@@ -1392,7 +1394,7 @@ def alpha_parameters(spectral_radius: float) -> tuple[float, float, float, float
     return alpha_m, alpha_f, beta, gamma
 
 
-def _at_the_end(new: Any, old: Any, alpha_m: float, alpha_f: float) -> Any:
+def at_the_end(new: Any, old: Any, alpha_m: float, alpha_f: float) -> Any:
     r"""Acceleration at :math:`t_{n+1}`, of second order, from two of generalized-alpha's.
 
     The scheme's :math:`a_{n+1}` follows the acceleration of the instant
@@ -1402,12 +1404,45 @@ def _at_the_end(new: Any, old: Any, alpha_m: float, alpha_f: float) -> Any:
     return new + (alpha_f - alpha_m) * (new - old)
 
 
+def viscous_form(
+    formulation: Any, context: FenicsxContext, setup: PhysicsSetup, space: Any
+) -> Any | None:
+    """Return the formulation's own damping form (:class:`~.context.ViscousDamping`), if any."""
+    build = getattr(formulation, "viscous_damping", None)
+    return None if build is None else build(context, setup, space)
+
+
+def energy_unit(context: FenicsxContext, setup: PhysicsSetup) -> str | None:
+    """SI unit of the energies of a physics with inertia; ``None`` for joules by definition.
+
+    An equation that declares the unit of its residual (a ``pde``) has energies in that unit
+    times the field's times a volume, which need not be joules.
+    """
+    residual = setup.interface.residual_unit
+    if residual is None:
+        return None
+    field = setup.interface.variables[0].unit
+    return si_symbol(f"({residual})*({field})*{context.volume_measure_unit}") or "1"
+
+
+def energy_entry(
+    at: float, stepper: Any, unit: str | None, energies: tuple[float, float]
+) -> dict[str, float]:
+    """Return the energies of an instant for the manifest, named with ``_J`` where they are J."""
+    names = ("kinetic", "strain", "work", "dissipated")
+    values = (*energies, stepper.work, stepper.dissipated)
+    suffix = "_J" if unit is None else ""
+    entry = {name + suffix: value for name, value in zip(names, values, strict=True)}
+    return {"time_s": at, **entry}
+
+
 class GeneralizedAlphaStepper:
     r"""Advance a linear second-order physics in time by generalized-alpha (ADR 0028).
 
     Solves :math:`M \ddot u + C \dot u + K u = F(t)` with :math:`K` from ``forms.a``,
     :math:`F(t)` from ``forms.L``, :math:`M` from the formulation's ``mass`` and
-    Rayleigh damping :math:`C = a_M M + b_K K`. Each step balances
+    damping :math:`C = a_M M + b_K K + C_v`, Rayleigh's and the formulation's own. Each step
+    balances
     :math:`M a_{n+1-\alpha_m} + C v_{n+1-\alpha_f} + K u_{n+1-\alpha_f} =
     F(t_{n+1-\alpha_f})` with Newmark's updates, written for the unknown
     displacement :math:`u_{n+1}` so that Dirichlet conditions (at
@@ -1438,6 +1473,9 @@ class GeneralizedAlphaStepper:
         Interpolates time-dependent Dirichlet data at the constant ``time``.
     rayleigh : tuple of float, optional
         :math:`(a_M, b_K)`, in 1/s and s; no damping by default.
+    viscous : Any, optional
+        UFL bilinear form of :math:`C_v`, of a term in the first time derivative
+        (:class:`~.context.ViscousDamping`).
     constraint : Any, optional
         The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of the
         physics' periodic conditions (ADR 0052): the initial acceleration and every step are solved
@@ -1459,6 +1497,7 @@ class GeneralizedAlphaStepper:
         rayleigh: tuple[float, float] = (0.0, 0.0),
         constraint: Any = None,
         nearly_null: NearNullspace | None = None,
+        viscous: Any = None,
     ) -> None:
         """Compile the forms; :meth:`start` computes the initial acceleration."""
         import ufl
@@ -1473,7 +1512,7 @@ class GeneralizedAlphaStepper:
         self.state = state
         self.velocity = velocity
         self.acceleration = fem.Function(space, name="acceleration")
-        self.end_acceleration = fem.Function(space)  # see _at_the_end
+        self.end_acceleration = fem.Function(space)  # see at_the_end
         self.update = update
         self.options = dict(petsc_options)
         self.prefix = prefix
@@ -1484,17 +1523,23 @@ class GeneralizedAlphaStepper:
         self.stiffness_weight = fem.Constant(mesh, default_scalar_type(1.0))
         self.on_mass = fem.Function(space)  # known part of the step that M acts on
         self.on_stiffness = fem.Function(space)  # and the part K acts on
-        self.lhs = self.system.compile_lhs(
-            [[self.mass_weight * mass + self.stiffness_weight * forms.a]]
-        )
-        self.rhs = fem.form(
-            forms.L + ufl.action(mass, self.on_mass) + ufl.action(forms.a, self.on_stiffness)
-        )
+        effective = self.mass_weight * mass + self.stiffness_weight * forms.a
+        known = forms.L + ufl.action(mass, self.on_mass) + ufl.action(forms.a, self.on_stiffness)
+        self.on_viscous: Any = None  # and the part C_v acts on
+        if viscous is not None:
+            self.viscous_weight = fem.Constant(mesh, default_scalar_type(1.0))
+            self.on_viscous = fem.Function(space)
+            effective += self.viscous_weight * viscous
+            known += ufl.action(viscous, self.on_viscous)
+        self.lhs = self.system.compile_lhs([[effective]])
+        self.rhs = fem.form(known)
         initial = forms.L - ufl.action(forms.a, state)
         if self.damping_mass:
             initial -= self.damping_mass * ufl.action(mass, velocity)
         if self.damping_stiffness:
             initial -= self.damping_stiffness * ufl.action(forms.a, velocity)
+        if viscous is not None:
+            initial -= ufl.action(viscous, velocity)
         self.initial_rhs = fem.form(initial)
         self.mass_form = fem.form(mass)
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
@@ -1512,11 +1557,14 @@ class GeneralizedAlphaStepper:
                 ufl.action(forms.a, self.mid_velocity), self.increment
             )
             dissipation = stiffness if dissipation is None else dissipation + stiffness
+        if viscous is not None:
+            lost = ufl.action(ufl.action(viscous, self.mid_velocity), self.increment)
+            dissipation = lost if dissipation is None else dissipation + lost
         self.dissipation = None if dissipation is None else fem.form(dissipation)
         self.work = 0.0
         """Work of the loads of ``L`` since the start, in J (J/m in plane 2D)."""
         self.dissipated = 0.0
-        """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
+        """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = ufl.action(forms.a, state) - forms.L
         """UFL residual ``a(u) - L`` at the state, for the boundary reactions (no inertia)."""
         self.balance = self.residual + ufl.action(mass, self.end_acceleration)
@@ -1525,6 +1573,8 @@ class GeneralizedAlphaStepper:
             self.balance += self.damping_mass * ufl.action(mass, velocity)
         if self.damping_stiffness:
             self.balance += self.damping_stiffness * ufl.action(forms.a, velocity)
+        if viscous is not None:
+            self.balance += ufl.action(viscous, velocity)
         self.vector = self.system.create_vector()
         self.solution = self.system.create_vector()
         self.operator: _Operator | None = None
@@ -1606,6 +1656,8 @@ class GeneralizedAlphaStepper:
         damping = (1 - a_f) * gamma / (beta * dt)
         self.mass_weight.value = (1 - a_m) / (beta * dt**2) + damping * self.damping_mass
         self.stiffness_weight.value = (1 - a_f) + damping * self.damping_stiffness
+        if self.on_viscous is not None:
+            self.viscous_weight.value = damping
         matrix = self.system.assemble_matrix(self.lhs)
         if self.nearly_null is not None:
             self.nearly_null.attach(matrix)
@@ -1638,6 +1690,8 @@ class GeneralizedAlphaStepper:
             (1 - a_m) * (c0 * u0 + c1 * v0 + c2 * a0) - a_m * a0 + self.damping_mass * on_damping
         )
         self.on_stiffness.x.array[:] = self.damping_stiffness * on_damping - a_f * u0
+        if self.on_viscous is not None:
+            self.on_viscous.x.array[:] = on_damping
         self.time.value = new_time
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
@@ -1648,7 +1702,7 @@ class GeneralizedAlphaStepper:
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
-        self.end_acceleration.x.array[:] = _at_the_end(a, a0, a_m, a_f)
+        self.end_acceleration.x.array[:] = at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u - u0
@@ -1726,7 +1780,7 @@ class NewtonAlphaStepper:
 
     Parameters
     ----------
-    forms, mass, time, velocity, spectral_radius, update, rayleigh
+    forms, mass, time, velocity, spectral_radius, update, rayleigh, viscous
         As in :class:`GeneralizedAlphaStepper`.
     state : Any
         The dolfinx function ``nonlinear`` is built on, with :math:`u^n`; each
@@ -1778,6 +1832,7 @@ class NewtonAlphaStepper:
         unknown: Any = None,
         constraint: Any = None,
         nearly_null: NearNullspace | None = None,
+        viscous: Any = None,
     ) -> None:
         """Build the residual of a step, its Newton solver and the energy forms."""
         import ufl
@@ -1795,7 +1850,7 @@ class NewtonAlphaStepper:
         self.state = state
         self.velocity = velocity
         self.acceleration = fem.Function(space, name="acceleration")
-        self.end_acceleration = fem.Function(space)  # see _at_the_end
+        self.end_acceleration = fem.Function(space)  # see at_the_end
         self.update = update
         self.options = dict(options)
         self.prefix = prefix
@@ -1820,7 +1875,10 @@ class NewtonAlphaStepper:
         residual = self.mass_weight * ufl.action(mass, u) + ufl.action(mass, self.on_mass)
         start = -spatial
         dissipation = None
-        for coefficient, form in ((self.damping_mass, mass), (self.damping_stiffness, stiffness)):
+        damped = [(self.damping_mass, mass), (self.damping_stiffness, stiffness)]
+        if viscous is not None:
+            damped.append((1.0, viscous))
+        for coefficient, form in damped:
             if not coefficient:
                 continue
             residual += coefficient * (
@@ -1862,7 +1920,7 @@ class NewtonAlphaStepper:
         self.work = 0.0
         """Work of the loads of ``L`` since the start, in J (J/m in plane 2D)."""
         self.dissipated = 0.0
-        """Energy taken out by the Rayleigh damping since the start, in J (J/m in plane 2D)."""
+        """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = spatial
         """UFL residual ``a(u) - L + N(u)`` at the state, for the boundary reactions."""
         self.balance = ufl.action(mass, self.end_acceleration) - start
@@ -1982,7 +2040,7 @@ class NewtonAlphaStepper:
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
-        self.end_acceleration.x.array[:] = _at_the_end(a, a0, a_m, a_f)
+        self.end_acceleration.x.array[:] = at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u - u0
@@ -2041,6 +2099,7 @@ def integrate_second_order(
     constraint: Any = None,
     nearly_null: NearNullspace | None = None,
     window: WindowMarch | None = None,
+    viscous: Any = None,
 ) -> SecondOrderStepper:
     """Integrate a second-order physics over a transient step (ADR 0028).
 
@@ -2048,7 +2107,7 @@ def integrate_second_order(
     ----------
     context : FenicsxContext
         Context of the physics; its ``time`` follows the integration.
-    forms, mass, state, velocity, rayleigh
+    forms, mass, state, velocity, rayleigh, viscous
         As in :class:`GeneralizedAlphaStepper`; ``state`` and ``velocity`` hold
         the initial values and end with the final ones.
     step : Transient
@@ -2115,6 +2174,7 @@ def integrate_second_order(
             unknown,
             constraint,
             nearly_null=nearly_null,
+            viscous=viscous,
         )
         stepper.newton.continuation = step.adaptive is None  # adaptive: shrink the step
     else:
@@ -2131,6 +2191,7 @@ def integrate_second_order(
             rayleigh,
             constraint,
             nearly_null=nearly_null,
+            viscous=viscous,
         )
     with stepper, window or nullcontext():
         stepper.start(times[0])
