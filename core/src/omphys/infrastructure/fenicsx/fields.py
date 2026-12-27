@@ -182,6 +182,14 @@ class FieldForms:
     advice : str, optional
         What to try when a stationary solve does not converge, in the words of the
         physics; it completes "try ...".
+    symmetric : bool
+        The block matrix is symmetric, definite or not: a direct solver factorises it as such
+        (:mod:`~omphys.infrastructure.fenicsx.symmetric`). For a stationary linear system.
+
+    Raises
+    ------
+    SimulationError
+        If a ``symmetric`` system has a ``mass`` or ``nonlinear`` terms.
     """
 
     names: tuple[str, ...]
@@ -197,6 +205,13 @@ class FieldForms:
     update: Callable[[], None] | None = None
     constraint: BlockElimination | None = None
     advice: str = STATIONARY_ADVICE
+    symmetric: bool = False
+
+    def __post_init__(self) -> None:
+        """Refuse what no test covers with a symmetric matrix."""
+        if self.symmetric and (self.nonlinear is not None or self.mass is not None):
+            msg = "a symmetric block system takes no nonlinear terms and no mass"
+            raise SimulationError(msg)
 
 
 class SeveralFields(Protocol):

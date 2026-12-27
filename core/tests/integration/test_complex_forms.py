@@ -77,9 +77,7 @@ def _steps(blocks: Any, bcs: Sequence[Any] = (), **settings: Any) -> _LinearStep
 
     mesh = blocks.spaces[0].mesh
     context: Any = SimpleNamespace(mesh=mesh, entity_maps=[], setup=SimpleNamespace(label="wave"))
-    forms = FieldForms(
-        ("real", "imag"), blocks.spaces, blocks.a, blocks.L, list(bcs), **settings
-    )
+    forms = FieldForms(("real", "imag"), blocks.spaces, blocks.a, blocks.L, list(bcs), **settings)
     return _LinearSteps(context, forms, [fem.Function(s) for s in blocks.spaces], LU, "complex_")
 
 
@@ -223,7 +221,7 @@ def test_a_matrix_that_is_not_symmetric_is_refused() -> None:
     blocks = complex_blocks(space, a, lambda v: v * ufl.dx)
     _solve(blocks)  # it has a solution
     steps = _steps(blocks, symmetric=True)
-    with pytest.raises(SimulationError, match="physics wave.*does not satisfy the equations"):
+    with pytest.raises(SimulationError, match=r"physics wave.*does not satisfy the equations"):
         steps.solve(reassemble=True)
     measured = steps._check._matrix
     assert measured.handle == steps.problem.A.handle
@@ -238,7 +236,9 @@ def test_a_field_known_up_to_a_constant() -> None:
 
     space = fem.functionspace(_square(6), ("Lagrange", 2))
     x = ufl.SpatialCoordinate(space.mesh)
-    blocks = complex_blocks(space, _bilinear(1.0, 0.0), lambda v: ufl.cos(ufl.pi * x[0]) * v * ufl.dx)
+    blocks = complex_blocks(
+        space, _bilinear(1.0, 0.0), lambda v: ufl.cos(ufl.pi * x[0]) * v * ufl.dx
+    )
     # the imaginary part gets a term of its own: only the real one has a free constant
     u, v = ufl.TrialFunction(blocks.spaces[1]), ufl.TestFunction(blocks.spaces[1])
     blocks.a[1][1] = blocks.a[1][1] - u * v * ufl.dx
@@ -286,9 +286,7 @@ def test_periodic_sides() -> None:
 
     space = fem.functionspace(_square(6), ("Lagrange", 2))
     x = ufl.SpatialCoordinate(space.mesh)
-    blocks = complex_blocks(
-        space, _bilinear(C, K), lambda v: ComplexPair(x[0], x[1]) * v * ufl.dx
-    )
+    blocks = complex_blocks(space, _bilinear(C, K), lambda v: ComplexPair(x[0], x[1]) * v * ufl.dx)
     steps = _steps(blocks, symmetric=True, constraint=_periodic(blocks.spaces))
     steps.solve(reassemble=True)
     assert steps._reduced.matrix.isSymmetric(1e-12)

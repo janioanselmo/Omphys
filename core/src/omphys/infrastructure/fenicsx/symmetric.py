@@ -25,7 +25,7 @@ __all__ = ["SymmetricFactor", "without_zeros"]
 def without_zeros(matrix: Any) -> Any:
     """Return a copy of a matrix without the entries that are exactly zero (collective).
 
-    The entries of the diagonal stay, zero or not.
+    The entries of the diagonal stay, zero or not, and so do the null spaces attached to it.
     """
     import numpy as np
     from petsc4py import PETSc
@@ -41,6 +41,11 @@ def without_zeros(matrix: Any) -> Any:
         comm=matrix.comm,
     )
     copy.assemble()
+    # PETSc's solver takes these from its matrix, and shifts the solution by them
+    if kernel := matrix.getNullSpace():
+        copy.setNullSpace(kernel)
+    if kernel := matrix.getTransposeNullSpace():
+        copy.setTransposeNullSpace(kernel)
     return copy
 
 
