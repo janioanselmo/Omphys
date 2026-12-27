@@ -110,6 +110,23 @@ def _refresh_choices(obj: Any, name: str, choices: list[str]) -> None:
     setattr(obj, name, value if value in choices else choices[0])
 
 
+def _show_saved_frames(solver: Any) -> None:
+    """Make the solver's pipelines show the ``Frame`` they were saved with.
+
+    FreeCAD (1.1.4) restores the property but shows the data of the first frame until the
+    pipeline itself is recomputed.
+    """
+    parent = getattr(solver, "getParentGroup", lambda: None)()
+    for obj in getattr(parent, "Group", ()):
+        if not obj.isDerivedFrom("Fem::FemPostPipeline"):
+            continue
+        if not obj.Name.startswith(f"{solver.Name}_"):
+            continue
+        if len(obj.getEnumerationsOfProperty("Frame") or []) > 1:
+            obj.recompute()
+            obj.purgeTouched()
+
+
 class Proxy:
     """Proxy of the Omphys solver object (the parts of ``solverbase.Proxy`` FEM uses)."""
 
@@ -123,8 +140,9 @@ class Proxy:
         add_properties(obj)
 
     def onDocumentRestored(self, obj: Any) -> None:  # noqa: N802 - FreeCAD's name
-        """Add properties introduced by newer versions of the add-on."""
+        """Add properties introduced by newer versions of the add-on; show the saved frames."""
         add_properties(obj)
+        _show_saved_frames(obj)
 
     def createMachine(self, obj: Any, directory: str, testmode: bool = False) -> Any:  # noqa: N802
         """Return the ``femsolver.run.Machine`` with the Omphys tasks."""
