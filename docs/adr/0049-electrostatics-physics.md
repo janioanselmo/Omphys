@@ -384,3 +384,23 @@ refused where a body touches an electrode.
 5. **Two bodies that touch** each get the force from the stress in the other one at the shared
    surface; the two do not add up to the force on the pair, which is a body of its own.
 6. **Permittivity:** the rules of item 3 of this addendum, in every region of the physics.
+
+## Addendum (2026-12-26): thin layers in transient steps, with floating conductors and terminals
+
+Implemented in the ticket `ELECTROSTATICS_EXTRAS`; it lifts items 2 and 3 of the addendum of
+2026-12-23.
+
+1. **Transient steps.** A quasi-static physics with a broken field is solved at each instant of
+   the span (ADR 0020, PR 8, third part); the physics' own refusal is removed. `d(t)` and
+   `ε_l(t)` go through Newton's method.
+2. **Floating conductors and terminals.** The superposition of decision 4 runs on the block
+   system of the continuity groups: the same matrix, factorised once, with one potential per
+   group and the layers in the off-diagonal blocks. The charge of a conductor is the sum over the
+   groups it touches. `stationary` is still called once per group: the first call solves for all
+   of them, reached through its context, and the others read the potentials. No change to the
+   formulation protocol or to the model file.
+3. **Still refused.** A floating conductor in a transient step, as without a layer; and the
+   capacitance matrix, computed once per step, of a layer that varies in time in a transient step.
+4. **In the core**, a physics with a broken field solved alone now passes on the notes and
+   matrices its formulation leaves, which were dropped.
+
