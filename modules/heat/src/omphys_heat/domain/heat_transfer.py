@@ -65,6 +65,7 @@ from omphys.domain.physics import (
 from omphys.domain.shared import Identifier, Quantity
 from omphys_heat.domain.surface_to_surface import (
     CONDITION,
+    radiation_across_contacts,
     read_settings,
     surface_to_surface_rules,
 )
@@ -385,4 +386,5 @@ HEAT_TRANSFER = PhysicsInterface(
         ),
     ),
     rules=(surface_to_surface_rules, advection_rules, _partly_read),
+    model_rules=(radiation_across_contacts,),
 )

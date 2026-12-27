@@ -56,6 +56,7 @@ JOULE_HEATING = CouplingInterface(
         ),
     ),
     writes=(HEAT,),
+    supports_contact=True,
     reads=(RoleField(ELECTRIC, POTENTIAL),),
     parameters=(
         ParameterSpec(
