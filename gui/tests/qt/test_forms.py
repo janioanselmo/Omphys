@@ -99,7 +99,7 @@ def test_a_flag_choice_reads_quoted_and_plain_values(qtbot: QtBot) -> None:
     assert shown[1:] == ["Yes", "No"]
     for value in ("false", False):
         editor.set_value(value)
-        assert editor.combo.currentText() == "false"
+        assert editor.combo.currentText() == "No"
     assert editor.combo.count() == 3
     with qtbot.waitSignal(editor.committed) as signal:
         editor.choose(True)
