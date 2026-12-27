@@ -91,6 +91,15 @@ free name, its form opens, and the first field that must be filled in has the ke
   `participant`, `configuration` and the `mesh` of the interface). After that, the menu adds another
   *interface* and the optional keys of the type (`exchange`, `at_limit` and `initial_soc` of a
   battery cell).
+  The form of an interface has the data it **reads** and **writes**, one box for each, with *Add*
+  and *Remove* (the last one removed takes the key with it). *Data* is the name in the other
+  program. For what is read, give the name that the expressions of the model use and the unit; for
+  what is written, choose a `field` of the physics, whose name is offered, or a `flux`, with its
+  name (`heat_flow`, `reaction_force`) and whether it is given as a `density` or `nodal`. An
+  interface of regions has the short form, a name and its unit. **Exchange** shows the
+  tolerance and the number of iterations once its scheme is `implicit`: `exchange: implicit` stays a
+  word in the file until one of them is filled in. Expressions that read a name do not follow it when
+  it is changed here: *Problems* says which.
 - **Parameter...** asks for a name and a value, `k = 14.9 W/(m*K)`, to be used in the model as `$k`.
 
 Values that the modules give a default for come filled in, with their unit. The others are left
@@ -511,11 +520,10 @@ From the repository, with the development environment: `uv sync`, then
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
 
-- **Building the model:** what an interface of a co-simulation reads and writes, and a role of a
-  coupling that takes several physics, are edited as small YAML blocks in their forms. The details
-  of an `exchange` (`{scheme: implicit, tolerance: 1 mK}`) are started in the YAML tab. A type of
-  co-simulation of another author that does not declare its keys shows them as YAML blocks too, and
-  the menu offers those that *Problems* asks for.
+- **Building the model:** a role of a coupling that takes several physics is edited as a small YAML
+  block in its form. The names of the flows that a physics reports for its boundaries are typed,
+  not chosen. A type of co-simulation of another author has what it writes as a YAML block and, if it
+  does not declare its keys, those too; the menu offers the ones that *Problems* asks for.
 - **Results:** no probe at a point typed or clicked after the run (put it in the model's
   `probes`, or draw a line through it), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
