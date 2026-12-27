@@ -94,8 +94,8 @@ free name, its form opens, and the first field that must be filled in has the ke
   The form of an interface has the data it **reads** and **writes**, one box for each, with *Add*
   and *Remove* (the last one removed takes the key with it). *Data* is the name in the other
   program. For what is read, give the name that the expressions of the model use and the unit; for
-  what is written, choose a `field` of the physics, whose name is offered, or a `flux`, with its
-  name (`heat_flow`, `reaction_force`) and whether it is given as a `density` or `nodal`. An
+  what is written, choose a `field` of the physics or a `flux`, whose names are offered
+  (`heat_flow`, `reaction_force`), and whether a flux is given as a `density` or `nodal`. An
   interface of regions has the short form, a name and its unit. **Exchange** shows the
   tolerance and the number of iterations once its scheme is `implicit`: `exchange: implicit` stays a
   word in the file until one of them is filled in. Expressions that read a name do not follow it when

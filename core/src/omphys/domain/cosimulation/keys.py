@@ -105,6 +105,22 @@ class SettingSpec:
         return low and (self.maximum is None or value <= self.maximum)
 
 
+@dataclass(frozen=True, slots=True)
+class FlagSpec:
+    """A key that takes ``true`` or ``false``, in an entry of ``read`` or ``write``.
+
+    Parameters
+    ----------
+    name : Identifier
+        The key.
+    description : str, optional
+        What ``true`` means, in one line.
+    """
+
+    name: Identifier
+    description: str = ""
+
+
 CoSimulationKey = ParameterSpec | SettingSpec
 """A key of a co-simulation: a quantity with its unit, or a text, a choice or a number.
 
@@ -123,11 +139,17 @@ class CoSimulationKeys:
         Keys beside ``type``, ``study``, ``step`` and ``interfaces``.
     interface : tuple of ParameterSpec or SettingSpec, optional
         Keys of each interface beside ``physics``, ``boundaries``, ``regions``, ``read`` and
-        ``write``. What an entry of ``read`` or ``write`` holds is not declared.
+        ``write``.
     place : ExchangePlace, optional
         What an interface names; the other one is refused by the type. Boundaries by default.
     writes : bool, optional
         Whether an interface takes ``write``. ``True`` by default.
+    read_flags : tuple of FlagSpec, optional
+        Keys of an entry of ``read`` beside ``name``, ``unit`` and ``vector``.
+    flux_forms : tuple of FlagSpec, optional
+        For a type whose entries of ``write`` are ``{field: ...}`` or ``{flux: ...}``: the ways
+        to give a boundary flow, of which exactly one is ``true``. Empty (the default): what an
+        entry of ``write`` holds is not declared.
 
     Raises
     ------
@@ -139,16 +161,22 @@ class CoSimulationKeys:
     interface: tuple[CoSimulationKey, ...] = ()
     place: ExchangePlace = ExchangePlace.BOUNDARIES
     writes: bool = True
+    read_flags: tuple[FlagSpec, ...] = ()
+    flux_forms: tuple[FlagSpec, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "block", tuple(self.block))
         object.__setattr__(self, "interface", tuple(self.interface))
+        object.__setattr__(self, "read_flags", tuple(self.read_flags))
+        object.__setattr__(self, "flux_forms", tuple(self.flux_forms))
         _check_unique(self.block, ("type", "study", "step", "interfaces"))
         _check_unique(self.interface, ("physics", "boundaries", "regions", "read", "write"))
+        _check_unique(self.read_flags, ("name", "unit", "vector"))
+        _check_unique(self.flux_forms, ("field", "flux"))
 
 
-def _check_unique(keys: Iterable[CoSimulationKey], taken: tuple[str, ...] = ()) -> None:
+def _check_unique(keys: Iterable[CoSimulationKey | FlagSpec], taken: tuple[str, ...] = ()) -> None:
     counts = Counter((*taken, *(str(key.name) for key in keys)))
     for name, count in counts.items():
         if count > 1:

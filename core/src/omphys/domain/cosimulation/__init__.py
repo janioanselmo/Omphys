@@ -14,6 +14,7 @@ from omphys.domain.cosimulation.keys import (
     CoSimulationKey,
     CoSimulationKeys,
     ExchangePlace,
+    FlagSpec,
     SettingKind,
     SettingSpec,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "CoSimulationType",
     "ExchangePlace",
     "ExternalField",
+    "FlagSpec",
     "SettingKind",
     "SettingSpec",
     "co_simulation_problems",
