@@ -46,12 +46,18 @@ T_REF, T_HOT, T_COLD = 300.0, 400.0, 320.0  # K
 
 
 def _mesh(
-    path: Path, size: float, lengths: tuple[float, ...] = (L_1, L_2), dimension: int = 2
+    path: Path,
+    size: float,
+    lengths: tuple[float, ...] = (L_1, L_2),
+    dimension: int = 2,
+    axis: int = 0,
+    whole: bool = False,
 ) -> None:
     """Blocks in a row along x, 1 m high: ``left``, ``right`` and maybe ``beyond``.
 
     Outer faces: ``start`` and ``end`` across x, ``low`` (y = 0), ``high``, ``sides`` (z);
     ``around_left`` and ``around_right`` instead for ``size`` < 0 (all of each block's).
+    ``axis`` 1 swaps x and y (2D); with ``whole``, ``low`` and ``high`` go on along ``beyond``.
     """
     import gmsh
     from mpi4py import MPI
@@ -66,6 +72,8 @@ def _mesh(
             for length in lengths:
                 if dimension == 3:
                     tags.append(occ.addBox(start, 0, 0, length, 1, 1))
+                elif axis == 1:
+                    tags.append(occ.addRectangle(0, start, 0, 1, length))
                 else:
                     tags.append(occ.addRectangle(start, 0, 0, length, 1))
                 start += length
@@ -78,9 +86,10 @@ def _mesh(
             groups: dict[str, list[int]] = {}
             for _, tag in gmsh.model.getEntities(dimension - 1):
                 x, y, z = occ.getCenterOfMass(dimension - 1, tag)
+                x, y = (y, x) if axis == 1 else (x, y)
                 if any(abs(x - joint) < 1e-9 for joint in joints):
                     continue
-                if len(joints) == 2 and joints[1] < x < start - 1e-9:
+                if not whole and len(joints) == 2 and joints[1] < x < start - 1e-9:
                     continue  # beside the third block: insulated, and not of the solid
                 if size < 0:
                     name = "around_left" if x < joints[0] else "around_right"
@@ -153,7 +162,7 @@ couplings:
     reference_temperature: {ref!r} K
 studies:
   main: {{steps: [{steps}]}}
-output: {{region_aggregates: [von_mises_stress, temperature]}}
+output: {{region_aggregates: [von_mises_stress, temperature]{output}}}
 probes:
 {probes}
 """
@@ -210,6 +219,7 @@ def _text(
         "cold": T_COLD,
         "ref": T_REF,
         "thermal": "",
+        "output": "",
         **given,
     }
     if values["thermal"]:
@@ -531,6 +541,270 @@ def test_an_expansion_coefficient_that_reads_the_temperature(
     assert _forces(manifest)["end"] == pytest.approx(stress, rel=1e-8)
 
 
+def test_axisymmetric_bars(write_model: Write, shared_dir: Path, probe_rows: Rows) -> None:
+    """Cylinders one on the other, held along z: a uniaxial stress whatever nu, free radially."""
+    _mesh(shared_dir / "column.msh", 0.3, axis=1)
+    theta, r = 100.0, 0.4
+    out = shared_dir / "column_out"
+    text = _text(
+        "column",
+        "column.msh",
+        [_held("z", "start", "end"), _held("r", "low"), _joint(k_t=0.0)],
+        {"before": (r, L_1 - 1e-6), "after": (r, L_1 + 1e-6)},
+        space="2d_axisymmetric",
+        physics="solid_mechanics",
+        hot=T_REF + theta,
+        cold=T_REF + theta,
+        nu=0.3,
+    )
+    manifest = _run(write_model("column", text), out)
+    stress = _stress(theta, theta)
+    forces = _forces(manifest, "z")
+    assert forces["end"] == pytest.approx(math.pi * stress, rel=1e-8)
+    assert forces[("left", "right")] == pytest.approx(math.pi * stress, rel=1e-8)
+    rows = probe_rows(out / "main_solid_probes.csv")
+    along, radial = _displacements(rows, 1), _displacements(rows, 0)
+    slopes = [stress / E_1 + A_1 * theta, stress / E_2 + A_2 * theta]
+    assert along["before"] == pytest.approx(slopes[0] * (L_1 - 1e-6), rel=1e-8)
+    assert along["after"] == pytest.approx(-slopes[1] * (L_2 - 1e-6), rel=1e-8)
+    assert radial["before"] == pytest.approx(r * (A_1 * theta - 0.3 * stress / E_1), rel=1e-8)
+    assert radial["after"] == pytest.approx(r * (A_2 * theta - 0.3 * stress / E_2), rel=1e-8)
+    found = _aggregates(manifest, "von_mises_stress")
+    assert found[("left", "max")] == pytest.approx(abs(stress), rel=1e-8)
+    assert found[("right", "min")] == pytest.approx(abs(stress), rel=1e-8)
+
+
+def test_a_ring_glued_around_a_cylinder(
+    write_model: Write, shared_dir: Path, probe_rows: Rows
+) -> None:
+    """The normal of the joint is radial, plane strain, nu = 0 (Lame).
+
+    Inside ``u = A r`` with ``E_1 (A - A_1 theta) = -p``; in the ring ``u = B r + C / r`` with
+    ``B - A_2 theta = C / b^2`` (free outside) and ``p = E_2 C (1/a^2 - 1/b^2)``; at the joint
+    ``p = k_n (u_a - u_b)``.
+    """
+    theta, a, b = 100.0, L_1, L_1 + L_2
+    softer, k_n = (E_1 / 100, E_2 / 100), K_N / 1000  # as soft as each other
+    _mesh(shared_dir / "ring.msh", 0.1)
+    out = shared_dir / "ring_out"
+    text = _text(
+        "ring",
+        "ring.msh",
+        [_held("z", "low", "high"), _joint(k_n)],
+        {"before": (a - 1e-9, 0.4), "after": (a + 1e-9, 0.4), "end": (b, 0.4)},
+        space="2d_axisymmetric",
+        physics="solid_mechanics",
+        hot=T_REF + theta,
+        cold=T_REF + theta,
+        e1=softer[0],
+        e2=softer[1],
+    ).replace("{type: temperature, boundaries: start,", "{type: temperature, boundaries: low,")
+    manifest = _run(write_model("ring", text), out)
+    c = 1 / (softer[1] * (1 / a**2 - 1 / b**2))  # per unit of pressure
+    give = a / softer[0] + c * (a / b**2 + 1 / a) + 1 / k_n
+    pressure = (A_1 - A_2) * theta * a / give  # negative: the ring grows more and pulls
+    moved = _displacements(probe_rows(out / "main_solid_probes.csv"))
+    inside = a * (A_1 * theta - pressure / softer[0])
+    assert moved["before"] == pytest.approx(inside, rel=1e-5)
+    assert moved["before"] - moved["after"] == pytest.approx(pressure / k_n, rel=1e-4)
+    assert moved["end"] == pytest.approx(b * A_2 * theta + 2 * c * pressure / b, rel=1e-5)
+    through = _forces(manifest, "r")[("left", "right")]
+    assert through == pytest.approx(-pressure * 2 * math.pi * a, rel=1e-4)
+
+
+def test_two_joints(write_model: Write, shared_dir: Path, probe_rows: Rows) -> None:
+    """Three bars, two joints of different k and R_c: both fields jump twice."""
+    _mesh(shared_dir / "three.msh", 0.1, (L_1, L_2, L_3), whole=True)
+    k_2, r_2 = K_N / 4, 2 * R_C
+    out = shared_dir / "three_out"
+    at = {"before": L_1 - 1e-6, "after": L_1 + 1e-6}
+    at |= {"before2": L_1 + L_2 - 1e-6, "after2": L_1 + L_2 + 1e-6}
+    second = _joint(k_2).replace("boundaries: joint", "boundaries: seam")
+    contact = CONTACT.replace("joint", "seam").replace(str(R_C), str(r_2))
+    text = _text(
+        "three",
+        "three.msh",
+        [_held("x", "start", "end"), _held("y", "low", "high"), _joint(), second],
+        {p: (x, 0.4) for p, x in at.items()},
+        regions="left, right, beyond",
+        second="right, beyond",
+        thermal=f"{CONTACT}\n      - {contact}",
+    )
+    for old, new in (
+        ("    regions: [left, right]\n", ""),
+        ("[left, right]}\n", "[left, right]}\n    seam: {between: [right, beyond]}\n"),
+    ):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    manifest = _run(write_model("three", text), out)
+    flux = (T_HOT - T_COLD) / (L_1 / C_1 + R_C + L_2 / C_2 + r_2 + L_3 / C_2)
+    drops = [flux * d for d in (L_1 / C_1, R_C, L_2 / C_2, r_2, L_3 / C_2)]
+    theta = [T_HOT - T_REF]
+    for drop in drops:
+        theta.append(theta[-1] - drop)
+    means = [(theta[i] + theta[i + 1]) / 2 for i in (0, 2, 4)]
+    grown = [a * m * d for a, m, d in zip((A_1, A_2, A_2), means, (L_1, L_2, L_3), strict=True)]
+    stress = -sum(grown) / (L_1 / E_1 + 1 / K_N + L_2 / E_2 + 1 / k_2 + L_3 / E_2)
+    forces = _forces(manifest)
+    for sides in (("left", "right"), ("right", "beyond")):
+        assert forces[sides] == pytest.approx(stress, rel=1e-8), sides
+    moved = _displacements(probe_rows(out / "main_solid_probes.csv"))
+    slopes = [
+        stress / young + alpha * theta[i]
+        for young, alpha, i in ((E_1, A_1, 1), (E_2, A_2, 2), (E_2, A_2, 3), (E_2, A_2, 4))
+    ]
+    ends = [grown[0] + stress * L_1 / E_1, -grown[2] - stress * L_3 / E_2]
+    assert moved["before"] == pytest.approx(ends[0] - 1e-6 * slopes[0], rel=1e-7)
+    assert moved["after"] == pytest.approx(ends[0] + stress / K_N + 1e-6 * slopes[1], rel=1e-7)
+    assert moved["before2"] == pytest.approx(ends[1] - stress / k_2 - 1e-6 * slopes[2], rel=1e-7)
+    assert moved["after2"] == pytest.approx(ends[1] + 1e-6 * slopes[3], rel=1e-7)
+
+
+# ------------------------------------------------------------------- transient steps
+
+RHO_C = 1000.0 * 500.0  # J/(m^3 K)
+SPAN = "span: {end: 400 s, step: 100 s}"
+MARCHES = {
+    "fixed": f"{{type: transient, {SPAN}}}",
+    "crank_nicolson": f"{{type: transient, {SPAN}, scheme: crank_nicolson}}",
+    "adaptive": f"{{type: transient, {SPAN}, adaptive: {{tolerance: 1e-3}}}}",
+}
+
+
+def _histories(
+    out: Path, probe_rows: Rows, step: str = ""
+) -> dict[float, tuple[float, dict[str, float]]]:
+    """Force that the right bar makes on the left one and displacements, at every instant."""
+    rows = probe_rows(out / f"main{step}_solid_probes.csv")
+    forces = {
+        float(r["time [s]"]): float(r["value"])
+        for r in probe_rows(out / f"main{step}_solid_boundaries.csv")
+        if (r["quantity"], r["from"]) == ("reaction_force_x", "left")
+    }
+    found = {}
+    for time in sorted({float(r["time [s]"]) for r in rows}):
+        found[time] = (
+            forces[time],
+            _displacements([r for r in rows if float(r["time [s]"]) == time]),
+        )
+    return found
+
+
+@pytest.mark.parametrize("contact", [True, False], ids=["both_jump", "only_the_joint"])
+@pytest.mark.parametrize("march", MARCHES)
+def test_bars_heated_evenly_in_time(
+    march: str, contact: bool, write_model: Write, shared_dir: Path, probe_rows: Rows
+) -> None:
+    """Insulated and heated by q: ``theta = q t / (rho c)`` at each instant, in any scheme."""
+    _mesh(shared_dir / "even.msh", 0.3)
+    power = 1.0e5  # W/m^3
+    text = _text(
+        "even",
+        "even.msh",
+        [*SLIDING, _joint()],
+        NEAR,
+        thermal=CONTACT if contact else "",
+        steps=MARCHES[march],
+        output=", boundary_series: true",
+    )
+    head, rest = text.split("      - {type: temperature, boundaries: start")
+    rest = rest[rest.index("K}\n", rest.index("boundaries: end")) + 3 :]
+    text = head + rest
+    if not contact:
+        text = text.replace("    boundary_conditions:\n\n", "")
+    source = f"    sources: [{{type: heat_source, power_density: {power!r} W/m^3, "
+    source += "regions: [left, right]}]\n"
+    text = text.replace("  solid:\n", f"{source}  solid:\n", 1)
+    out = shared_dir / "even_out"
+    _run(write_model("even", text), out)
+    found = _histories(out, probe_rows)
+    assert list(found) == pytest.approx([0.0, 100.0, 200.0, 300.0, 400.0])
+    for time, (force, moved) in found.items():
+        theta = power * time / RHO_C
+        stress = _stress(theta, theta)
+        scale = abs(_stress(80.0, 80.0))
+        assert force == pytest.approx(stress, abs=1e-8 * scale), time
+        jump = stress / K_N + 1e-6 * (stress / E_1 + A_1 * theta + stress / E_2 + A_2 * theta)
+        assert moved["after"] - moved["before"] == pytest.approx(jump, abs=1e-8 * scale / K_N)
+
+
+@pytest.mark.parametrize("march", ["fixed", "adaptive"])
+def test_heat_that_reaches_the_joint_in_time(
+    march: str, write_model: Write, shared_dir: Path, probe_rows: Rows
+) -> None:
+    """One end is heated at t = 0: the force at each instant is that of the means of that instant.
+
+    Whatever the error in time of the temperature, since the bars take its field exactly.
+    """
+    _mesh(shared_dir / "reach.msh", 0.1)
+    out = shared_dir / "reach_out"
+    steps = MARCHES[march].replace("400 s, step: 100 s", "8000 s, step: 2000 s")
+    text = _text(
+        "reach",
+        "reach.msh",
+        [*SLIDING, _joint()],
+        NEAR,
+        thermal=CONTACT,
+        steps=steps,
+        output=", boundary_series: true",
+    )
+    manifest = _run(write_model("reach", text), out)
+    found = _histories(out, probe_rows)
+    means = {
+        (float(r["time [s]"]), r["region"]): float(r["value"])
+        for r in probe_rows(out / "main_heat_regions.csv")
+        if r["quantity"] == "temperature_mean"
+    }
+    forces = []
+    for time, (force, _) in found.items():
+        stress = _stress(means[(time, "left")] - T_REF, means[(time, "right")] - T_REF)
+        assert force == pytest.approx(stress, rel=1e-8, abs=1e-6), time  # Pa; zero at the start
+        forces.append(force)
+    assert len(forces) == 5
+    assert abs(forces[-1]) > 1.2 * abs(forces[1])  # still changing
+    assert manifest["engine"]["coupling"][0]["solves"] >= 5
+
+
+def test_the_end_of_a_transient_step_is_the_stationary_solution(
+    write_model: Write, shared_dir: Path, probe_rows: Rows
+) -> None:
+    """Both in one study: the transient one starts from the other solution, colder."""
+    _mesh(shared_dir / "ends.msh", 0.1)
+    out = shared_dir / "ends_out"
+    still = "{type: stationary}"
+    steps = f"{still}, {{type: transient, span: {{end: 1e15 s, step: 2.5e14 s}}}}"
+    text = _text(
+        "ends",
+        "ends.msh",
+        [*SLIDING, _joint()],
+        NEAR,
+        thermal=CONTACT,
+        steps=steps,
+        output=", boundary_series: true",
+    )
+    hot = f"temperature: {T_HOT!r} K}}"
+    assert text.count(hot) == 1
+    ramp = f"{T_COLD!r}[K] + {T_HOT - T_COLD!r}[K]*min(t/5e14[s], 1)"
+    ramped = text.replace(hot, f'temperature: {{expression: "{ramp}"}}}}')
+    manifest = _run(write_model("ends", ramped), out)
+    last = _histories(out, probe_rows, "_step2")[1e15]
+    ends = {
+        (q["region"], q["step"]): q["value"]
+        for q in manifest["region_quantities"]
+        if q["name"] == "von_mises_stress_max"
+    }
+    alone = shared_dir / "alone_out"
+    reference = _run(write_model("alone", text.replace(steps, still)), alone)
+    moved = _displacements(probe_rows(alone / "main_solid_probes.csv"))
+    assert last[0] == pytest.approx(_forces(reference)[("left", "right")], rel=1e-8)
+    for probe, value in moved.items():
+        assert last[1][probe] == pytest.approx(value, rel=1e-8), probe
+    stresses = _aggregates(reference, "von_mises_stress")
+    for region in ("left", "right"):
+        assert ends[(region, 2)] == pytest.approx(stresses[(region, "max")], rel=1e-8)
+        assert ends[(region, 1)] < ends[(region, 2)]
+
+
 def test_a_free_part_is_an_error(write_model: Write, shared_dir: Path) -> None:
     """Without shear stiffness nothing holds the right bar along y (``supports``)."""
     _mesh(shared_dir / "loose.msh", 0.3)
@@ -612,6 +886,8 @@ def _expressions(index: int) -> dict[str, str]:
     }
 
 
+STORED = 10.0  # rho c of the transient manufactured solution, in J/(m^3 K)
+
 MMS = """\
 schema_version: 1
 name: {name}
@@ -633,7 +909,7 @@ physics:
 {temperatures}
     sources:
 {heats}
-  solid:
+{start}  solid:
     type: solid_mechanics
     discretization: {{degree: {degree}}}
     boundary_conditions:
@@ -647,22 +923,41 @@ couplings:
     physics: {{heat: heat, solid: solid}}
     reference_temperature: 300 K
 studies:
-  main: {{steps: [{{type: stationary}}]}}
+  main: {{steps: [{step}]}}
 """
 
 
-def _mms_text(name: str, degree: int, between: str) -> str:
+def _mms_text(
+    name: str,
+    degree: int,
+    between: str,
+    step: str = "{type: stationary}",
+    growth: tuple[str, str] | None = None,
+) -> str:
+    """Model file of the manufactured solution, all of it times ``growth`` ``(g, dg/dt)`` if given.
+
+    ``g`` is zero at the start: without inertia the forces grow as ``g``, and the heat source
+    takes the storage ``rho c dg/dt theta`` too.
+    """
     lines: dict[str, list[str]] = {
         k: [] for k in ("materials", "temperatures", "heats", "displacements", "loads")
     }
     for index, region in enumerate(("left", "right")):
         e = _expressions(index)
+        stored = ""
+        if growth is not None:
+            g, rate = growth
+            heating = e["t"].removeprefix("300[K] + ")
+            e = {k: f"({g})*{v}" for k, v in e.items()}
+            e["t"] = f"300[K] + ({g})*{heating}"
+            e["heat"] += f" + {STORED!r}[J/(m^3*K)]*({rate})*{heating}"
+            stored = f", density: {STORED!r} kg/m^3, heat_capacity: 1 J/(kg*K)"
         mu, nu = MU[index], NU[index]
         lines["materials"].append(
             f"  m{index}: {{regions: {region}, properties: {{"
             f"youngs_modulus: {2 * mu * (1 + nu)!r} Pa, poissons_ratio: {nu}, "
             f"thermal_expansion_coefficient: {ALPHA[index]} 1/K, "
-            f"thermal_conductivity: {COND[index]} W/(m*K)}}}}"
+            f"thermal_conductivity: {COND[index]} W/(m*K){stored}}}}}"
         )
         lines["temperatures"].append(
             f"      - {{type: temperature, boundaries: around_{region}, "
@@ -686,6 +981,8 @@ def _mms_text(name: str, degree: int, between: str) -> str:
         name=name,
         degree=degree,
         between=between,
+        step=step,
+        start="" if growth is None else "    initial: {temperature: 300 K}\n",
         r=RESISTANCE,
         joint=_joint(JUMP_N, JUMP_T),
         **{k: "\n".join(v) for k, v in lines.items()},
@@ -729,8 +1026,8 @@ def _solve(path: Path) -> tuple[dict[str, Any], list[Any]]:
     return states, result.members[1].quantities
 
 
-def _errors(states: dict[str, Any], degree: int) -> tuple[float, float]:
-    """L2 errors of the displacement and of the temperature."""
+def _errors(states: dict[str, Any], degree: int, grown: float = 1.0) -> tuple[float, float]:
+    """L2 errors of the displacement and of the temperature, the solution times ``grown``."""
     import ufl
     from dolfinx import fem
     from mpi4py import MPI
@@ -742,8 +1039,8 @@ def _errors(states: dict[str, Any], degree: int) -> tuple[float, float]:
     for index, c in enumerate(_manufactured()[0]):
         s = x[0] - index
         p = (c["p0"] + c["p1"] * s + c["p2"] * s**2) * sine
-        u.append((p, (c["q0"] + c["q1"] * s) * cosine))
-        t.append(300 + (c["t0"] + c["t1"] * s) * sine)
+        u.append((grown * p, grown * (c["q0"] + c["q1"] * s) * cosine))
+        t.append(300 + grown * (c["t0"] + c["t1"] * s) * sine)
     left = ufl.lt(x[0], 1.0)
     exact = ufl.as_vector([ufl.conditional(left, a, b) for a, b in zip(*u, strict=True)])
     dx = ufl.dx(domain=mesh, metadata={"quadrature_degree": 2 * degree + 4})
@@ -780,3 +1077,44 @@ def test_mms_with_both_jumps_converges(
     assert forces[-1] < 2e-3 * abs(pull), (forces, pull)
     # Superconvergent, but the error changes sign: over the three refinements together.
     assert math.log2(forces[0] / forces[-1]) > 3 * 1.5 * degree, forces
+
+
+@pytest.mark.parametrize("degree", [1, 2])
+def test_transient_mms_converges_in_space(
+    degree: int, write_model: Write, shared_dir: Path
+) -> None:
+    """It grows as t, which backward Euler takes exactly: only the error in space is left."""
+    errors = []
+    step = "{type: transient, span: {end: 2 s, step: 1 s}}"
+    for cells in (4, 8, 16):
+        name = f"mms_space_{cells}"
+        _mesh(shared_dir / f"{name}.msh", -1.0 / cells, (1.0, 1.0))
+        text = _mms_text(name, degree, "left, right", step, ("t/1[s]", "1[1/s]"))
+        errors.append(_errors(_solve(write_model(name, text))[0], degree, 2.0))
+    print(f"transient MMS in space P{degree}: {errors}")
+    for field in zip(*errors, strict=True):
+        rates = [math.log2(a / b) for a, b in pairwise(field)]
+        print("rates", rates)
+        assert rates[-1] == pytest.approx(degree + 1, abs=0.2), (field, rates)
+
+
+@pytest.mark.parametrize(("scheme", "order"), [("backward_euler", 1), ("crank_nicolson", 2)])
+def test_transient_mms_converges_in_time(
+    scheme: str, order: int, write_model: Write, shared_dir: Path
+) -> None:
+    """It grows as sin(6 t), fast enough for the error in time to exceed that in space.
+
+    The displacement converges as the temperature that it follows.
+    """
+    errors = []
+    _mesh(shared_dir / "mms_time.msh", -1.0 / 16, (1.0, 1.0))
+    for number in (8, 16, 32):
+        step = f"{{type: transient, span: {{end: 1 s, step: {1 / number} s}}, scheme: {scheme}}}"
+        growth = "sin(6*t/1[s])", "6[1/s]*cos(6*t/1[s])"
+        text = _mms_text("mms_time", 2, "left, right", step, growth)
+        errors.append(_errors(_solve(write_model("mms_time", text))[0], 2, math.sin(6.0)))
+    print(f"transient MMS in time, {scheme}: {errors}")
+    for field in zip(*errors, strict=True):
+        rates = [math.log2(a / b) for a, b in pairwise(field)]
+        print("rates", rates)
+        assert rates[-1] == pytest.approx(order, abs=0.25), (field, rates)

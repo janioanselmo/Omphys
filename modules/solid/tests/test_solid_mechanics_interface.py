@@ -704,6 +704,7 @@ def _joint(tmp_path: Path, **given: str) -> list[str]:
         {"physics": "solid_mechanics_plane_stress"},
         {"extra": "discretization: {degree: 2}"},
         {"extra": "options: {stress_field: discontinuous}"},
+        {"step": f"{{type: transient, {SPAN}}}"},
         {"stiffness": "normal_stiffness: 1 MPa/mm, tangential_stiffness: 0 N/m^3"},
         {
             "stiffness": 'normal_stiffness: {expression: "1e12[N/m^3]*(1 + y/1[m])"}, '
@@ -748,15 +749,17 @@ def test_an_elastic_interface_validates(given: dict[str, str], tmp_path: Path) -
             {"extra": "{options: {formulation: mixed}, discretization: {degree: 2}}"},
             "solved with formulation: displacement only, not mixed",
         ),
-        ({"step": f"{{type: transient, {SPAN}}}"}, "solved in stationary steps only"),
         (
             {"extra": "dynamics: dynamic", "step": f"{{type: transient, {SPAN}}}"},
-            "solved in stationary steps only",
+            "is not solved with inertia (dynamics: dynamic) yet",
         ),
-        ({"step": "{type: eigenfrequency, modes: 3}"}, "solved in stationary steps only"),
+        (
+            {"step": "{type: eigenfrequency, modes: 3}"},
+            "solved in stationary and transient steps only",
+        ),
         (
             {"step": "{type: stationary}, {type: buckling, modes: 1}"},
-            "solved in stationary steps only",
+            "solved in stationary and transient steps only",
         ),
         (
             {"step": "{type: stationary, solver: {linear_solver: iterative}}"},

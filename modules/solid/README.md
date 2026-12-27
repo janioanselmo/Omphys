@@ -64,8 +64,8 @@ with zero mean, with a note in the run. Example: `examples/solid/rubber_pad`.
 
 Elastic interfaces (ADR 0020): `elastic_interface` joins two regions by linear springs
 (`normal_stiffness`, `tangential_stiffness` in N/m³), so the displacement jumps there: a bonded
-joint that resists tension too, not a contact that opens. Linear elasticity, stationary steps,
-also with `thermal_expansion`.
+joint that resists tension too, not a contact that opens. Linear elasticity, stationary steps
+and transient ones without inertia, also with `thermal_expansion`.
 
 Not yet: dynamics with the mixed model or with a hyperelastic model in a coupled group,
 thermal expansion and other couplings with the mixed form, buckling of

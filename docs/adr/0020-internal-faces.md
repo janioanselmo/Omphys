@@ -679,6 +679,14 @@ physics:
   MMS with both jumps, L2 rates 2.03 (P1) and 3.06 (P2). **Left:** transient steps, the iterative solver, a physics that
   reads the displacement.
 
+- **PR 8, sixth part: transient steps without inertia (2026-12-27).** A vector field that jumps
+  is solved at every instant of a transient step, alone or in the coupled path, by the
+  quasi-static march the other fields have (ADR 0018), with fixed and adaptive steps; the
+  check of the supports counts a stiffness that varies in time, at the start of the step. The
+  steps of the solid alone follow the output instants: `adaptive` does not apply to it. A zero
+  block between two groups that share no interface is built with the entity maps, so that
+  Newton's method solves three groups in a row (tested for a scalar field too). **Left:** inertia, the iterative solver, a physics that reads the displacement.
+
 - **PR 8, the refusals in the validation (2026-12-27).** `omphys validate` now says what only the
   run refused of a field that jumps, with the rule the solver asks. A coupling declares in its
   interface what its terms declare (`CouplingInterface.supports_contact`, a test compares the two):

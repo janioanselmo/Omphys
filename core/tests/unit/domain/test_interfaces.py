@@ -386,4 +386,4 @@ def test_a_vector_field_that_jumps_is_solved_in_plain_stationary_steps() -> None
     [refused] = checked.broken_vector_refusals(vector, iterative)
     assert "linear_solver: iterative" in refused
     [refused] = checked.broken_vector_refusals(vector, Eigenfrequency(modes=1))
-    assert "stationary steps only" in refused
+    assert "stationary and transient steps only" in refused
