@@ -133,7 +133,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- A steady flow without inertia in a fluid with no opening could, on some meshes and processors, come out wrong without a warning (versions 1.1.0 and 1.2.0; 2 of 216 measured cases on two processors): the solver did not always see that the level of the pressure is free. One row now holds that level, and every linear solve of a flow is checked: a field that does not satisfy the equations stops the run (#561).
+- A steady flow without inertia in a fluid with no opening could, on some meshes and processors, come out wrong without a warning (versions 1.1.0 and 1.2.0; up to 2 of 216 measured cases, depending on the processor): the solver did not always see that the level of the pressure is free. One row now holds that level, and every linear solve of a flow is checked: a field that does not satisfy the equations stops the run (#561).
 - The model file reference said adaptive steps with inertia were for linear physics only and not available in coupled groups (#544).
 - `mesh.adaptive` with a uniform scalar field stops at the first mesh; it used to refine until a limit, comparing round-off with round-off (#542).
 - A fluid in separate parts, with a solid between them, gets one pressure level for each part whose boundaries all prescribe the velocity: zero mean over the part, or the value of `pressure_point`. Before, the levels came from the round-off of the solver. Velocities that balance over all the parts but not in each one are now refused (#543).
