@@ -177,6 +177,20 @@ Each group of regions joined by other faces has its own displacement, on its own
 mesh, and one linear system couples them. `von_mises_stress` is continuous within each group
 and jumps across the interface.
 
+With `thermal_expansion` each group carries the thermal strain of its own cells, so where a
+`thermal_contact` makes the temperature jump on the same interface each side strains with its
+own temperature; $\boldsymbol{\sigma}$ above is then the stress left after that strain. Two bars
+between fixed supports, with mean heatings $\bar\theta_i$, show what the joint does:
+
+$$
+\sigma = -\frac{\alpha_1 \bar\theta_1 L_1 + \alpha_2 \bar\theta_2 L_2}
+{L_1/E_1 + L_2/E_2 + 1/k_n},
+\qquad u_b - u_a = \frac{\sigma}{k_n} .
+$$
+
+The springs themselves do not expand: the free thermal growth of the adhesive through its
+thickness, $\alpha_l \, \theta \, d$, is left out, small next to that of the parts.
+
 ### Supports and rigid motions
 
 A rigid motion (a translation, or an infinitesimal rotation) strains nothing, so without
@@ -841,7 +855,14 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
   - with $k$ from $10^{13}$ to $10^{16}$ N/m³ the solution goes to that of perfect contact as
     $1/k$ (1.1e-2 to 1.1e-5);
   - the reactions balance the loads and the two sides of the joint take opposite forces, to
-    $10^{-8}$; the stress of blocks side by side is each one's own up to the interface.
+    $10^{-8}$; the stress of blocks side by side is each one's own up to the interface;
+  - with `thermal_expansion` (`omphys-multiphysics`, `test_thermal_expansion_joint.py`):
+    two bars of different $\alpha$ and $E$ between fixed supports, heated evenly (plane stress,
+    plane strain, 3D), force and jump of the formula above to $10^{-7}$ or better; free expansion
+    without stress ($10^{-8}$ of the restrained one); heat through a `thermal_contact` on the
+    same interface (a jump of about 13 K), force and displacements on both sides to $10^{-7}$ and
+    the stress at the interface that of each side's own temperature; manufactured temperature and
+    displacement that both jump: L2 rates of the displacement 2.03 (P1) and 3.06 (P2).
 - **Hyperelastic thermal expansion** (`test_solid_hyperelastic_eigenstrain.py`;
   coupled runs in `omphys-multiphysics`, `test_thermal_expansion_hyperelastic.py`),
   serial and `mpirun -n 2`:

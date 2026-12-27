@@ -980,23 +980,28 @@ class _Translator:
         return physics
 
     def check_solid_formulation(self, model: dict[str, Any]) -> None:
-        """Say how to get the mixed formulation an incompressible material needs (ADR 0037).
+        """Say which solver properties an incompressible material needs (ADR 0037).
 
-        Read from the finished model: the solver has no property for ``formulation``, so it
-        comes from ``ExtraYaml``.
+        Read from the finished model, since ``ExtraYaml`` may set any of them.
         """
-        label = self.labels["solid"]
-        document = (model.get("physics") or {}).get(label)
-        options = document.get("options") if isinstance(document, dict) else None
-        if (
-            isinstance(options, dict)
-            and options.get("material_model") == INCOMPRESSIBLE_MODEL
-            and options.get("formulation") != "mixed"
-        ):
+        document = (model.get("physics") or {}).get(self.labels["solid"])
+        if not isinstance(document, dict):
+            return
+        options = document.get("options")
+        discretization = document.get("discretization")
+        options = options if isinstance(options, dict) else {}
+        discretization = discretization if isinstance(discretization, dict) else {}
+        mixed = options.get("formulation") == "mixed"
+        incompressible = options.get("material_model") == INCOMPRESSIBLE_MODEL
+        if incompressible and not mixed:
             self.errors.append(
-                f"MaterialModel {INCOMPRESSIBLE_MODEL} needs the mixed formulation, which has no "
-                "property on the solver: set ElementDegree to 2 and add to ExtraYaml the line "
-                f"physics: {{{label}: {{options: {{formulation: mixed}}}}}}"
+                f"MaterialModel {INCOMPRESSIBLE_MODEL} needs the mixed formulation: set the "
+                "solver's Formulation to mixed and its ElementDegree to 2."
+            )
+        elif mixed and discretization.get("degree", 1) != 2:
+            self.errors.append(
+                "Formulation mixed is solved with elements of degree 2: set the solver's "
+                "ElementDegree to 2."
             )
 
     def fixed(self, obj: Any) -> list[dict[str, Any]]:
@@ -1581,7 +1586,8 @@ def translate(
         The Omphys solver object, with ``AnalysisType``, ``EndTime``,
         ``TimeStep``, ``TimeScheme``, ``OutputEvery``, ``ElementDegree``,
         ``EigenmodesCount``, ``Physics``, ``Coupling``, ``CouplingStrategy``,
-        ``MaterialModel`` and ``StressField``; missing properties take their defaults
+        ``MaterialModel``, ``Formulation`` and ``StressField``; missing properties take
+        their defaults
         (stationary, degree 1, physics and couplings from the constraints).
     name : str, optional
         The analysis label; becomes the model ``name`` (made a valid name).

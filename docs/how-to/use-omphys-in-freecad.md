@@ -164,12 +164,15 @@ version than the engine reports.
   not supported (Check reports them).
 - Large deformations: the solver's `MaterialModel` picks `saint_venant_kirchhoff` or
   `neo_hookean` instead of `linear_elastic`, with the same Young's modulus and
-  Poisson's ratio. `incompressible_neo_hookean` (rubber) also needs the mixed
-  formulation, which has no property yet: set `ElementDegree` to 2 and add
-  `physics: {solid: {options: {formulation: mixed}}}` to `ExtraYaml`.
+  Poisson's ratio.
+- Nearly incompressible materials (Poisson's ratio up to 0.5): set the solver's
+  `Formulation` to `mixed` and `ElementDegree` to 2, with `linear_elastic` or, for
+  rubber, `incompressible_neo_hookean`, which needs both. The whole load goes in one
+  step of a Stationary analysis, so a large stretch may not converge (a rubber bar
+  stretched by 5 % does, by 10 % does not, on a 10 mm mesh).
 - `StressField` `discontinuous` writes the stresses cell by cell, which keeps the
   jump between two materials; `continuous` (the default) smooths it.
-- Both are written to `model.yaml` only when they are not the default, so older
+- The three are written to `model.yaml` only when they are not the default, so older
   documents give the same model.
 - Use `ElementDegree` 2 for bending: linear elements lock in shear.
 - Results: the displacement (`SolverOmphys_main_solid`, a vector in m: add a

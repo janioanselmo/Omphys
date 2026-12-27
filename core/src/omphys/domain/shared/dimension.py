@@ -39,6 +39,8 @@ def exponent(value: float | Fraction) -> Fraction:
     if isinstance(value, bool) or not isinstance(value, int | float | Fraction):
         msg = f"a dimension exponent must be a real number, got {value!r}"
         raise InvariantViolationError(msg)
+    if type(value) is Fraction and value.denominator <= _MAX_DENOMINATOR:
+        return value  # already exact: the case of every product of two dimensions
     try:
         return Fraction(value).limit_denominator(_MAX_DENOMINATOR)
     except (OverflowError, ValueError) as error:

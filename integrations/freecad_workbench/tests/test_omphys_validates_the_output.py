@@ -178,12 +178,11 @@ def test_a_solid_model_with_every_mechanical_constraint_is_valid(
 def test_every_solid_option_is_valid(fc: Any, tmp_path: Path, model: str, stress: str) -> None:
     box = fc.Part()
     members = [fc.mesh(box), fc.material(card=dict(_COPPER)), *_mechanical(fc, box)]
-    extra = "physics: {solid: {options: {formulation: mixed}}}"
     solver = fc.solver(
         MaterialModel=model,
         StressField=stress,
         ElementDegree="2",
-        ExtraYaml=[extra] if model.startswith("incompressible") else [],
+        Formulation="mixed" if model.startswith("incompressible") else "displacement",
     )
     report = _validate(tmp_path, translate(members, solver, name="block"))
     assert report.ok, report.problems
