@@ -72,6 +72,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` refuses, as the run does, `surface_to_surface` radiation of a temperature solved in a coupled group, and a `pressure_point` next to a boundary without a condition (#518).
 - Validating a model with many coupled fields is about four times faster or more (20 species with a full network of reactions written as sources: 20.8 s to 5.0 s; a chain of 30: 7.5 s to 1.1 s): each expression is parsed, walked and checked once. Reports are unchanged (#514).
 - `omphys validate` refuses, at the line of the file, what only the run refused: a floating conductor or a capacitance matrix that reads a field solved in its own step and, with a condition that breaks the field on an interface, state variables, `surface_to_surface` radiation, the `thermal_damage` of `bioheat` in a transient step, and a coupling that declares it does not take such a field (#510).
 - The first run of coupled models compiles much faster: a residual and its Jacobian blocks are now compiled as one module instead of one per form, and blocks of fields an equation does not read are not compiled. A `monolithic` group of 10 reacting species went from 200 s to 79 s, and one of 30, which had not finished in 50 minutes on a finer mesh, takes 4 to 7 (busy notebook, coarse mesh). Results are unchanged. The forms of nonlinear solves are compiled once more after updating (#505).
