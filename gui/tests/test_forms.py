@@ -5,10 +5,11 @@ from typing import Any
 
 import pytest
 
-from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.forms import (
     REMOVE,
     FieldKind,
+    FieldSpec,
     apply_edit,
     form_at,
     known_names,
@@ -154,7 +155,7 @@ CO_SIMULATION = """\
 co_simulation:
   type: precice                 # the coupling library
   study: steady
-  participant: Solid            # a key of the type: no form field
+  participant: Solid            # a key of the type
   configuration: precice-config.xml
   interfaces:
     skin:
@@ -181,7 +182,7 @@ def test_the_co_simulation_block_has_a_node_and_survives_an_edit(
     assert saved.data["name"] == "renamed"
     assert dict(saved.data["co_simulation"]) == {**before, "step": 2}
     assert "# the coupling library" in saved.text
-    assert "# a key of the type: no form field" in saved.text
+    assert "# a key of the type" in saved.text
 
 
 def test_every_example_node_has_a_form(index: SchemaIndex, examples: Path) -> None:
@@ -235,3 +236,35 @@ def test_yaml_value_writes_flow_lists_and_short_maps() -> None:
     document.set_value(("names",), yaml_value(["x", "y"]))
     document.set_value(("value",), yaml_value({"expression": "2*x"}))
     assert document.text == "a: 1\nnames: [x, y]\nvalue: {expression: 2*x}\n"
+
+
+def test_the_keys_of_a_co_simulation_are_fields_of_its_form(
+    index: SchemaIndex, examples: Path
+) -> None:
+    pytest.importorskip("omphys_battery")
+    pytest.importorskip("omphys_cosim")
+    document = ModelDocument.open(examples / "multiphysics/battery_discharge/model.yaml")
+    block = ("co_simulation",)
+    cell = (*block, "interfaces", "lg_m50")
+
+    def fields(path: KeyPath) -> dict[str, FieldSpec]:
+        return {spec.key: spec for spec in form_at(index, document.data, path).fields}
+
+    of_block, of_cell = fields(block), fields(cell)
+    assert of_block["type"].choices == ("battery_cell", "precice")
+    assert (of_block["exchange"].kind, of_block["at_limit"].kind) == (FieldKind.CHOICE,) * 2
+    assert of_block["exchange"].choices == ("explicit", "implicit")
+    assert of_cell["model"].choices == ("SPM", "SPMe", "DFN") and of_cell["model"].required
+    current = of_cell["current"]
+    assert (current.kind, current.unit, current.tables_only) == (FieldKind.QUANTITY, "A", True)
+    assert of_cell["initial_soc"].allows_number and of_cell["initial_soc"].default == 1.0
+    assert not {"boundaries", "write"} & set(of_cell)  # a cell has no use for them
+    document.set_value((*block, "exchange"), {"scheme": "implicit"})
+    exchange = fields(block)["exchange"]
+    assert exchange.kind is FieldKind.GROUP
+    assert [spec.key for spec in exchange.fields] == ["scheme", "tolerance", "max_iterations"]
+    assert apply_edit(document, index, (*block, "type"), "precice")
+    assert set(document.value(block)) == {"type", "study", "interfaces"}
+    assert set(document.value(cell)) == {"physics", "read"}
+    assert {"participant", "configuration"} <= set(fields(block))
+    assert "mesh" in fields(cell) and "regions" not in fields(cell)

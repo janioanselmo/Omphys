@@ -10,6 +10,13 @@ opaque to the core.
 """
 
 from omphys.domain.cosimulation.checks import co_simulation_problems
+from omphys.domain.cosimulation.keys import (
+    CoSimulationKey,
+    CoSimulationKeys,
+    ExchangePlace,
+    SettingKind,
+    SettingSpec,
+)
 from omphys.domain.cosimulation.setup import (
     CoSimulation,
     CoSimulationInterface,
@@ -20,7 +27,12 @@ from omphys.domain.cosimulation.types import CoSimulationType
 __all__ = [
     "CoSimulation",
     "CoSimulationInterface",
+    "CoSimulationKey",
+    "CoSimulationKeys",
     "CoSimulationType",
+    "ExchangePlace",
     "ExternalField",
+    "SettingKind",
+    "SettingSpec",
     "co_simulation_problems",
 ]

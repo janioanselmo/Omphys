@@ -365,7 +365,7 @@ class QuantityEditor(FieldEditor):
         self.mode = CompactBox(self, 5)
         self.mode.setAccessibleName(self.tr("{0}: form").format(spec.title))
         self.mode.addItem(self.tr("value"), self.VALUE)
-        if spec.varies_in:
+        if spec.varies_in and not spec.tables_only:
             self.mode.addItem(self.tr("expression"), self.EXPRESSION)
         self.mode.addItem(self.tr("YAML"), self.YAML_TEXT)
         self.mode.activated.connect(self._mode_changed)
@@ -410,7 +410,8 @@ class QuantityEditor(FieldEditor):
     def set_value(self, value: Any) -> None:  # noqa: D102
         super().set_value(value)
         self.unit.blockSignals(True)
-        if isinstance(value, Mapping) and set(value) == {"expression"} and self.spec.varies_in:
+        expressions = self.mode.findData(self.EXPRESSION) >= 0
+        if isinstance(value, Mapping) and set(value) == {"expression"} and expressions:
             self.expression.setText(str(value["expression"]))
             self._show_mode(self.EXPRESSION)
         elif isinstance(value, Mapping):

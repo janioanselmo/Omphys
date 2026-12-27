@@ -4,7 +4,14 @@ from dataclasses import replace
 
 import pytest
 
-from omphys.domain.cosimulation import CoSimulation, CoSimulationInterface, ExternalField
+from omphys.domain.cosimulation import (
+    CoSimulation,
+    CoSimulationInterface,
+    CoSimulationKeys,
+    ExternalField,
+    SettingKind,
+    SettingSpec,
+)
 from omphys.domain.expressions import Dependence, Expression, check
 from omphys.domain.geometry import Boundary, Geometry, Region, Space
 from omphys.domain.model import ModelValidationError, SimulationModel
@@ -287,3 +294,33 @@ def test_the_physics_must_be_solved_in_the_regions_of_the_interface() -> None:
     elsewhere = replace(setup(), regions=(i("base"),))
     found = problems(physics=(elsewhere,), co_simulation=CELLS)
     assert any("physics heat is not solved in region plate" in p for p in found)
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"default": "a"}, "only an optional key"),
+        ({"required": False, "choices": ("a", "b"), "default": "c"}, "'c' is not a value"),
+        ({"minimum": 0.0}, "bounds are for numbers"),
+        ({"kind": SettingKind.NUMBER, "choices": ("a",)}, "choices for texts"),
+        ({"settings": (SettingSpec(i("scheme")),)}, "only a choice"),
+    ],
+)
+def test_a_key_that_contradicts_itself_is_refused(options: dict, message: str) -> None:
+    with pytest.raises(InvariantViolationError, match=message):
+        SettingSpec(i("key"), **options)
+
+
+def test_what_a_declared_key_takes() -> None:
+    count = SettingSpec(i("n"), kind=SettingKind.INTEGER, minimum=2)
+    assert [count.takes(v) for v in (2, 1, 2.5, True, "2", None)] == [True] + [False] * 5
+    share = SettingSpec(i("x"), kind=SettingKind.NUMBER, minimum=0, maximum=1)
+    assert [share.takes(v) for v in (0, 0.5, 1.1, float("nan"))] == [True, True, False, False]
+    assert SettingSpec(i("t")).takes("any") and not SettingSpec(i("t")).takes(1)
+
+
+def test_a_type_declares_each_key_once_and_none_of_the_core() -> None:
+    key = SettingSpec(i("mesh"))
+    for wrong in ({"block": (key, key)}, {"interface": (SettingSpec(i("read")),)}):
+        with pytest.raises(InvariantViolationError, match="declared twice"):
+            CoSimulationKeys(**wrong)

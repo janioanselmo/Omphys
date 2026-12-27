@@ -6,16 +6,92 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from omphys.domain.expressions import Interpolation, Table
+from omphys.domain.cosimulation import (
+    CoSimulationKeys,
+    ExchangePlace,
+    SettingKind,
+    SettingSpec,
+)
+from omphys.domain.expressions import Dependence, Interpolation, Table
 from omphys.domain.materials import Extrapolation
+from omphys.domain.physics import ParameterSpec
 from omphys.domain.physics.discretization import SettingsError
-from omphys.domain.shared import DomainError, Quantity
+from omphys.domain.shared import DomainError, Identifier, Quantity
 from omphys_battery.domain.current import Current
 
 MODELS = ("SPM", "SPMe", "DFN")
 """Electrochemical models: single particle, the same with electrolyte, Doyle-Fuller-Newman."""
 
 KIND = "co_simulation of type battery_cell"
+
+LIMITS = ("error", "stop")
+"""What a cell that reaches a limit does to the run."""
+
+SCHEMES = ("explicit", "implicit")
+"""How the cells and the heat equation agree in each time window."""
+
+SCHEME = SettingSpec(Identifier("scheme"), "how each time window is solved", choices=SCHEMES)
+MAX_ITERATIONS = SettingSpec(
+    Identifier("max_iterations"),
+    "solutions of a window after which the run gives up",
+    required=False,
+    kind=SettingKind.INTEGER,
+    minimum=2,
+    default=20,
+)
+IMPLICIT = (
+    ParameterSpec(
+        Identifier("tolerance"),
+        "K",
+        required=False,
+        minimum=Quantity.of(0, "K"),
+        exclusive_minimum=True,
+        description="largest difference of temperature between two solutions of a window",
+    ),
+    MAX_ITERATIONS,
+)
+"""The keys of an implicit exchange only."""
+
+MODEL = SettingSpec(Identifier("model"), f"one of {', '.join(MODELS)}", choices=MODELS)
+PARAMETERS = SettingSpec(Identifier("parameters"), "the name of a parameter set")
+CURRENT = ParameterSpec(
+    Identifier("current"),
+    "A",
+    varies_in=frozenset({Dependence.TIME}),
+    description="a constant or a table in time, positive on discharge",
+)
+INITIAL_SOC = SettingSpec(
+    Identifier("initial_soc"),
+    "state of charge at the start, from 0 (empty) to 1 (full)",
+    required=False,
+    kind=SettingKind.NUMBER,
+    minimum=0.0,
+    maximum=1.0,
+    default=1.0,
+)
+KEYS = CoSimulationKeys(
+    block=(
+        SettingSpec(
+            Identifier("exchange"),
+            "implicit repeats each time window until the cells and the heat equation agree",
+            required=False,
+            choices=SCHEMES,
+            default="explicit",
+            settings=(SCHEME, *IMPLICIT),
+        ),
+        SettingSpec(
+            Identifier("at_limit"),
+            "what a cell that reaches a voltage limit is: an error, or the end of the run",
+            required=False,
+            choices=LIMITS,
+            default="error",
+        ),
+    ),
+    interface=(MODEL, PARAMETERS, CURRENT, INITIAL_SOC),
+    place=ExchangePlace.REGIONS,
+    writes=False,
+)
+"""The keys of the type ``battery_cell``, which :func:`read_settings` checks with."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +168,7 @@ def _current(value: object, path: tuple[str, ...]) -> Current:
     """Read a current: a constant or a table in time."""
     try:
         if not isinstance(value, Mapping):
-            return Current.constant(_quantity(value, "A", "current").si_value)
+            return Current.constant(_quantity(value, CURRENT.unit, "current").si_value)
         return Current(_table(value))
     except DomainError as error:
         raise SettingsError(str(error), path) from error
@@ -123,7 +199,7 @@ def _table(value: Mapping[str, Any]) -> Table:
     return Table(
         "time",
         tuple(_quantity(t, "s", "current, time") for t in given["time"]),
-        tuple(_quantity(i, "A", "current, value") for i in given["value"]),
+        tuple(_quantity(i, CURRENT.unit, "current, value") for i in given["value"]),
         Interpolation(value.get("interpolation", Interpolation.LINEAR.value)),
         Extrapolation(value.get("extrapolation", Extrapolation.CONSTANT.value)),
     )
@@ -134,10 +210,10 @@ def _exchange(value: object) -> Exchange:
     path = ("exchange",)
     block = value if isinstance(value, Mapping) else {"scheme": value}
     scheme = block.get("scheme")
-    if scheme not in ("explicit", "implicit"):
+    if scheme not in SCHEMES:
         msg = f"exchange: expected the scheme explicit or implicit, got {scheme!r}"
         raise SettingsError(msg, path)
-    known = {"scheme", "tolerance", "max_iterations"} if scheme == "implicit" else {"scheme"}
+    known = {"scheme"} | ({str(k.name) for k in IMPLICIT} if scheme == "implicit" else set())
     for key in block:
         if key not in known:
             msg = f"unknown key {key!r}; keys of an {scheme} exchange: {', '.join(sorted(known))}"
@@ -154,14 +230,15 @@ def _exchange(value: object) -> Exchange:
         if not tolerance > 0:
             msg = "tolerance: expected a temperature difference above zero"
             raise SettingsError(msg, where)
-    if isinstance(most, bool) or not isinstance(most, int) or most < 2:
+    if not MAX_ITERATIONS.takes(most):
         msg = f"max_iterations: expected a whole number from 2, got {most!r}"
         raise SettingsError(msg, (*path, "max_iterations"))
+    assert isinstance(most, int)
     return Exchange(found.implicit, tolerance, most)
 
 
 def _charge(value: object, path: tuple[str, ...]) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value <= 1:
+    if not isinstance(value, int | float) or not INITIAL_SOC.takes(value):
         msg = f"initial_soc: expected a number from 0 (empty) to 1 (full), got {value!r}"
         raise SettingsError(msg, path)
     return float(value)
@@ -204,14 +281,14 @@ def read_settings(raw: object) -> BatterySettings:
     """
     assert isinstance(raw, Mapping)  # the core has read the block
     for key in raw:
-        if key not in ("interfaces", "exchange", "at_limit"):
+        if key not in ("interfaces", *(str(k.name) for k in KEYS.block)):
             msg = (
                 f"unknown key {key!r}; a {KIND} takes 'exchange' and 'at_limit', and each cell is "
                 "described in its interface"
             )
             raise SettingsError(msg, (str(key),))
     at_limit = raw.get("at_limit", "error")
-    if at_limit not in ("error", "stop"):
+    if at_limit not in LIMITS:
         msg = f"at_limit: expected error or stop, got {at_limit!r}"
         raise SettingsError(msg, ("at_limit",))
     cells = tuple(_cell(name, block) for name, block in raw["interfaces"].items())
@@ -222,7 +299,7 @@ def read_settings(raw: object) -> BatterySettings:
 def _cell(name: str, block: Mapping[str, Any]) -> CellSettings:
     """Read the interface of a cell."""
     path = ("interfaces", name)
-    known = ("regions", "physics", "read", "model", "parameters", "current", "initial_soc")
+    known = ("regions", "physics", "read", *(str(k.name) for k in KEYS.interface))
     for key, value in block.items():
         if key == "boundaries" and value:
             msg = "a cell heats regions: name regions, not boundaries"
@@ -238,13 +315,13 @@ def _cell(name: str, block: Mapping[str, Any]) -> CellSettings:
         raise SettingsError(msg, path)
     _one_heat(block, path)
     listed = ", ".join(MODELS)
-    model = _name(block, "model", f"one of {listed}", path)
+    model = _name(block, "model", MODEL.description, path)
     if model not in MODELS:
         msg = f"unknown model {model!r}; models: {listed}"
         raise SettingsError(msg, (*path, "model"))
-    parameters = _name(block, "parameters", "the name of a parameter set", path)
+    parameters = _name(block, "parameters", PARAMETERS.description, path)
     if block.get("current") is None:
-        msg = f"a {KIND} needs 'current': a constant or a table in time, positive on discharge"
+        msg = f"a {KIND} needs 'current': {CURRENT.description}"
         raise SettingsError(msg, path)
     return CellSettings(
         name,
