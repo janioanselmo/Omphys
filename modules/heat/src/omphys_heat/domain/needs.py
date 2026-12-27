@@ -200,8 +200,8 @@ def eigen_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iter
 
 
 def advected_modes(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse an advection in an eigenvalue step, or warn of it (:func:`transport_in_modes`)."""
-    yield from transport_in_modes(model, setup, step, CONDUCTIVITY, CAPACITY)
+    """Refuse a velocity that depends on time in an eigenvalue step."""
+    yield from transport_in_modes(setup, step)
 
 
 def nonlinear_here(what: str, path: tuple[str | int, ...]) -> Finding:

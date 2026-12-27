@@ -750,7 +750,7 @@ def test_scalar_results_names() -> None:
                 "mass_unit": "kg/m",
             },
             {"physics": "solid", "mode": 2, "frequency": 50.0, "modal_mass_note": "turned"},
-            {"physics": "heat", "mode": 1, "decay_rate": 0.5},
+            {"physics": "heat", "mode": 1, "decay_rate": 0.5, "oscillation_frequency": 0.2},
         ],
         "mesh": {"cells": 8, "vertices": 9},
     }
@@ -765,6 +765,7 @@ def test_scalar_results_names() -> None:
         "mode.solid.1.effective_mass_y": (9.5, "kg/m"),
         "mode.solid.2.frequency": (50.0, "Hz"),
         "mode.heat.1.decay_rate": (0.5, "1/s"),
+        "mode.heat.1.oscillation_frequency": (0.2, "Hz"),
         "mesh.cells": (8.0, ""),
         "mesh.vertices": (9.0, ""),
     }

@@ -266,7 +266,9 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     the pair and ``flag`` is ``rigid``, ``unstable`` (a negative ``omega^2`` under a
     prestress, with ``frequency`` ``None``), ``reversed`` or empty. A natural mode of
     a displacement adds its modal mass (:func:`_modal_mass_entry`), or
-    ``modal_mass_note``, the reason why it is not available.
+    ``modal_mass_note``, the reason why it is not available. A mode of a field carried by a
+    flow adds ``eigenvalue_imaginary`` and ``eigenvalue_error`` (1/s) and
+    ``oscillation_frequency`` (Hz), with the flags ``oscillating`` and ``sensitive``.
     """
     entry: dict[str, Any] = {
         "study": mode.study,
@@ -290,6 +292,11 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["decay_rate"] = entry["eigenvalue"]
         entry["time_constant"] = mode.time_constant
         entry["time_constant_unit"] = "s"
+        if mode.imaginary is not None:
+            entry["eigenvalue_imaginary"] = mode.imaginary
+            entry["oscillation_frequency"] = mode.oscillation_frequency
+            entry["oscillation_frequency_unit"] = "Hz"
+            entry["eigenvalue_error"] = mode.error
     entry["residual"] = mode.residual
     entry["flag"] = mode.flag
     entry.update(_modal_mass_entry(mode))
@@ -356,13 +363,28 @@ EIGENVALUE_COLUMNS = (
 )
 """Columns of the eigenvalue table, one row per mode of every eigenvalue step."""
 
+_OSCILLATION_COLUMNS = {
+    "eigenvalue_imaginary_1_s": "eigenvalue_imaginary",
+    "oscillation_frequency_Hz": "oscillation_frequency",
+    "eigenvalue_error_1_s": "eigenvalue_error",
+}
+"""Last columns of the table of a run with non-symmetric modes, and their manifest keys."""
+
+
+def eigenvalue_columns(modes: tuple[ModeSummary, ...]) -> tuple[str, ...]:
+    """Columns of the table: :data:`EIGENVALUE_COLUMNS`, and those of fields carried by a flow."""
+    if all(mode.imaginary is None for mode in modes):
+        return EIGENVALUE_COLUMNS
+    return (*EIGENVALUE_COLUMNS, *_OSCILLATION_COLUMNS)
+
 
 def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
-    """Rows of ``<name>_eigenvalues.csv`` (:data:`EIGENVALUE_COLUMNS`); empty cells as ``""``.
+    """Rows of ``<name>_eigenvalues.csv`` (:func:`eigenvalue_columns`); empty cells as ``""``.
 
     The values are those of the manifest's ``modes`` list, in SI.
     """
     rows: list[list[Any]] = []
+    more = eigenvalue_columns(modes)[len(EIGENVALUE_COLUMNS) :]
     for mode in modes:
         entry = _mode_entry(mode)
         rows.append(
@@ -382,6 +404,7 @@ def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
                 mode.residual,
                 mode.flag,
                 *(_cell(entry.get(name)) for name in MODAL_MASS_COLUMNS),
+                *(_cell(entry.get(_OSCILLATION_COLUMNS[name])) for name in more),
             ]
         )
     return rows
@@ -615,7 +638,7 @@ def _run_model(
     files = [str(p) for p in result.files]
     if result.modes and table_writer is not None:
         table = output_dir / EIGENVALUE_TABLE.format(name=model.name)
-        table_writer.write(table, EIGENVALUE_COLUMNS, eigenvalue_rows(result.modes))
+        table_writer.write(table, eigenvalue_columns(result.modes), eigenvalue_rows(result.modes))
         files.append(str(table))
     manifest: dict[str, Any] = {
         "omphys_version": core_version,

@@ -466,6 +466,45 @@ def test_manifest_entries_of_modes() -> None:
     ]
 
 
+def test_modes_of_a_field_carried_by_a_flow() -> None:
+    import math
+
+    from omphys.application.use_cases.run_model import (
+        EIGENVALUE_COLUMNS,
+        _mode_entry,
+        eigenvalue_columns,
+        eigenvalue_rows,
+    )
+    from omphys.interfaces.cli.main import _mode_lines
+
+    where = ("decay", 1, "heat", "temperature", "eigenvalue")
+    still = ModeSummary(*where, 1, 0.5, 1e-12)
+    real = ModeSummary(*where, 1, 1.0, 1e-12, imaginary=0.0, error=1e-9)
+    first = ModeSummary(*where, 2, 2.0, 1e-12, imaginary=math.pi, error=1e-9)
+    second = ModeSummary(*where, 3, 2.0, 1e-12, imaginary=-math.pi, error=1e-9)
+    lost = ModeSummary(*where, 4, 3.0, 1e-12, imaginary=0.0, error=None)
+    off = ModeSummary(*where, 5, 4.0, 1e-12, imaginary=1.0, error=0.1)
+    modes = (real, first, second, lost, off)
+    assert [m.flag for m in modes] == ["", "oscillating", "oscillating", *["sensitive"] * 2]
+    entry = _mode_entry(second)
+    assert (entry["eigenvalue_imaginary"], entry["eigenvalue_error"]) == (-math.pi, 1e-9)
+    assert (entry["decay_rate"], entry["oscillation_frequency"]) == (2.0, 0.5)
+    assert "eigenvalue_imaginary" not in _mode_entry(still)
+    assert _mode_lines(modes) == [
+        "heat: decay rates (study decay, step 1): 1, 2 (oscillates at 0.5 Hz), "
+        "2 (oscillates at 0.5 Hz), 3 (sensitive), 4 (oscillates at 0.1592 Hz, sensitive) 1/s"
+    ]
+    columns = eigenvalue_columns((still,))
+    assert tuple(columns) == tuple(EIGENVALUE_COLUMNS)  # as before, without a flow
+    assert len(eigenvalue_rows((still,))[0]) == len(columns)
+    columns = eigenvalue_columns((still, second))
+    rows = [dict(zip(columns, row, strict=True)) for row in eigenvalue_rows((still, second))]
+    new = ("eigenvalue_imaginary_1_s", "oscillation_frequency_Hz", "eigenvalue_error_1_s")
+    assert tuple(columns)[-3:] == new
+    assert [rows[0][name] for name in new] == ["", "", ""]
+    assert [rows[1][name] for name in new] == [-math.pi, 0.5, 1e-9]
+
+
 def test_modal_mass_in_the_manifest_and_the_table() -> None:
     from omphys.application.ports import ModalMass
     from omphys.application.use_cases.run_model import (
