@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A solid whose supports leave a rigid motion free is refused with a message that names the parts, the motion and what to add; before, the direct solver could return a meaningless displacement without a warning. `omphys validate` already refuses a stationary or quasi-static solid when no condition holds a translation. A motion held by almost no stiffness, or a free rotation of a hyperelastic solid, gives a note (#502).
 - `omphys-chemistry`: rate constants that depend on the pressure or on collision partners (falloff, chemically activated, P-log, Chebyshev, third bodies), taken by `python -m omphys_chemistry` at one `--pressure` and one `--bath` composition. A third body keeps Arrhenius's law; the others become tables of ln k over a `--table-range`, with the interpolation error measured and written in the reaction file (format 2; format 1 is still read). `omphys validate` warns of a constant temperature outside the tables, and a run reports the volume outside them (`outside_rate_tables`) (#504).
 - GUI: *Rename...* (F2) also renames parameters, state and global variables and probes, wherever the model reads them: `$name` values, expressions (whole names only, not units), tables, the sweep, events, `region_aggregates` and results asked for by name. Comments and layout stay, and one Undo takes it all back (#499).
 - `omphys-battery`, `omphys-chemistry` and `omphys-cosim` are published on PyPI from this release, as previews, and are in the engine image and the installers. The programs they work with stay optional: `pip install "omphys-battery[pybamm]"`, `pip install "omphys-chemistry[cantera]"`, and preCICE from conda-forge (#494).
@@ -63,6 +64,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A static solid without enough supports no longer runs, even if its loads balance: add supports that only stop the free motions, which then carry no force (#502).
 - `omphys sweep` and `omphys uq` say which finished points they kept from another version or commit of Omphys or of a module the model uses, in the output, the `warning` event and the `notes` of `sweep.json`; `--restart` solves them again (#496).
 - `omphys validate` refuses, at the line at fault, what only the run refused: a `buckling` step of a physics without a geometric stiffness, `formulation: mixed` of a solid that is coupled, periodic or co-simulated, the buckling of `incompressible_neo_hookean`, a co-simulation of a coupled group or of several physics, modes that read a field of other regions, and `pressure_point` next to an `outlet` or a `pressure`. A flow with `linear_solver: fieldsplit` gets one advice instead of two that disagree. Modules declare `PhysicsInterface.buckling` and `PhysicsOption.mixed`; a third-party physics that buckles must now say `buckling=True` (#493).
 - In the interface, a material file that cannot be read hides the one of the same name in the folders searched after it, as in `omphys validate` (#490).
