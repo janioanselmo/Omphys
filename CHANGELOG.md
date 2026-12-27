@@ -88,6 +88,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `mesh.adaptive` follows curved sides: the nodes it adds on a curved boundary, or on a curved face between two regions, are moved onto the geometry (primitives, `shapes`, CAD files and FreeCAD documents). Before, the mesh kept the polygon of the first round, so the error stopped falling and the estimate did not see it; results on curved geometries change. The manifest has `engine.adaptive.curved_sides` (`nodes_moved`, `nodes_left`, `largest_gap_m`). STL surfaces and mesh files keep their facets (ADR 0062, #538).
 - `omphys validate` refuses what only the run refused: `convection` of a `pde` in an `eigenfrequency` or `buckling` step (unless `conservative_convection` equals it), a state variable or immobile concentration read in the same step by a physics on other regions, and a `pde` equation that reads an immobile concentration in the same stationary step (#539).
 - `omphys validate` refuses only `normalization: stiffness` in a `buckling` step of `incompressible_neo_hookean`, no longer the step (#533).
 - Periodic sides that are not the image of each other stop the meshing of shapes, CAD files and FreeCAD documents, with the name of a face without a counterpart. Give the translation to seven digits or more (#532).
@@ -122,6 +123,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `mesh.adaptive` raised an `AttributeError` at the first refinement of a model that names no boundary and no interface (#538).
 - A periodic source that reached beyond its target was accepted, and the rest of it was insulated without a word; it is now refused, except for a physics on part of the regions (#532).
 - Corners that several periodic maps bring back to themselves (a hexagon with alternate sources) were left untied without a word (#532).
 - A periodic condition in 1D was refused because of the round-off of a coordinate (#532).
