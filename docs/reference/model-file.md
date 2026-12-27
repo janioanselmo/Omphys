@@ -2746,9 +2746,14 @@ share a boundary with a `prescribed_displacement` (a loaded roller): the load ac
 on the free components, and its part along the fixed ones goes to the reaction.
 
 For laminar flow (`laminar_flow`), the velocities, the pressures and the sources may
-vary in space and time; the coordinates and the pressure of `pressure_point` are constants. Other physics read its velocity by
-component (`velocity_x`, or `velocity_r` and `velocity_z` in axisymmetric models), one way. See the
-[theory page](../theory/laminar-flow.md).
+vary in space and time, and the sources (`body_force`, `gravity`) also in the fields of other
+physics, such as the `temperature` (buoyancy); the coordinates and the pressure of
+`pressure_point` are constants. The material `dynamic_viscosity` may be a table or an expression
+in space and in the fields of other physics; the `density` may vary in space only. Neither may
+read the flow's own fields. Other physics read its velocity by component (`velocity_x`, or
+`velocity_r` and `velocity_z` in axisymmetric models). See the
+[theory page](../theory/laminar-flow.md) and
+[how to couple a flow with the temperature](../how-to/couple-a-flow-with-the-temperature.md).
 
 For species transport (`species_transport`), the boundary values, the
 coefficients of a `partition` (not in the species' own concentration), the
@@ -2930,13 +2935,14 @@ A vector field of another physics is read by component, `<field>_<coordinate>`:
 where a number is needed is refused. Conditions, sources and parameters that may read a
 field may read components; material properties, state variables, events and region integrals
 may not yet. When a stationary step has a flow and physics that read it, the flow is solved
-first; in a transient step, solve the flow in an earlier step. Give every component of an
+first, or together with them if it reads their fields too (a coupled group, `segregated`); in a
+transient step, solve the flow in an earlier step. Give every component of an
 `advection`: one left out is zero, and `omphys validate` warns about it. With a flow of
 degree k, use a temperature or concentration of degree up to k - 1 (the defaults do): above
 it, the energy balance or a uniform concentration holds only to the discretisation error;
 `omphys validate` warns about it and the run says so in a note. A transient step cannot solve
-the flow together with the physics that read its velocity, nor can the flow depend on what it
-carries: `omphys validate` refuses both; solve the flow in an earlier step.
+the flow together with the physics that read its velocity, nor can `monolithic` solve a group
+with a flow: `omphys validate` refuses both.
 
 ## Co-simulation with another program
 
@@ -3233,7 +3239,10 @@ more than one step solves it.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events, state variables or periodic constraints,
-  in a co-simulation, or coupled to other physics in one step; each message says what to do.
+  in a co-simulation, or coupled to other physics in a transient step, in a `monolithic` group
+  or by a `couplings` entry that writes into it; each message says what to do.
+- A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
+  `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not coupled to other physics, periodic or
   co-simulated, and with `incompressible_neo_hookean` it takes no `buckling` step.
 - A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a

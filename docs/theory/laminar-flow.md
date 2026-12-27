@@ -7,7 +7,8 @@ Stokes equations. This page follows the code:
 - declarative interface (fields, conditions, sources, properties, units):
   `modules/flow/src/omphys_flow/domain/laminar_flow.py`;
 - weak form (FEniCSx): `modules/flow/src/omphys_flow/infrastructure/fenicsx/formulation.py`;
-- solution of several fields together: `core/src/omphys/infrastructure/fenicsx/fields.py`.
+- solution of several fields together: `core/src/omphys/infrastructure/fenicsx/fields.py`, and
+  in a coupled group `core/src/omphys/infrastructure/fenicsx/fields_member.py`.
 
 ## Strong form
 
@@ -192,10 +193,10 @@ sources:
     velocity_y: {expression: velocity_y}
 ```
 
-The coupling is one way. In a stationary step the flow is solved first and the others read
-it; a later step, stationary or transient, reads the velocity at the end of the flow's step.
-A transient step with the flow and its readers, and a flow that depends on what it carries,
-are refused by `omphys validate`.
+In a stationary step the flow is solved first and the others read it, unless the flow
+[reads them too](#a-flow-that-reads-what-it-carries); a later step, stationary or transient,
+reads the velocity at the end of the flow's step. A transient step with the flow and its
+readers is refused by `omphys validate`.
 The flow may be solved on part of the regions and the temperature on all of them (conjugate
 heat transfer): then the advection names the fluid regions. Give every component: one left
 out is zero, and `omphys validate` warns about it.
@@ -221,6 +222,42 @@ whose corners are singular, 4 cells across:
 | P1 on P2-P1 | $10^{-13}$ | $10^{-14}$ |
 | P2 on P2-P1 | $2 \cdot 10^{-3}$ | 11 % |
 | P2 on P3-P2 | $10^{-12}$ | $10^{-13}$ |
+
+## A flow that reads what it carries
+
+The body force $\mathbf{f}$ and the viscosity $\mu$ may read the fields of other physics: the
+temperature, a concentration. If those physics read the velocity, the flow and they are one
+coupled group of a stationary step.
+
+**Buoyancy** in the Boussinesq approximation: the density varies in the weight only, linearly,
+
+$$
+\mathbf{f} = -\rho_0 \beta (T - T_0) \, \mathbf{g}, \qquad \beta \Delta T \ll 1 ,
+$$
+
+given as a `body_force`. The constant part $\rho_0 \mathbf{g}$ only adds a hydrostatic
+pressure; leave it out, or give it with `gravity`. A `density` that depends on the temperature
+is refused: the continuity equation here conserves the volume.
+
+**Viscosity**: $\mu(T)$ as a table or an expression, in the full stress
+$2 \mu(T) \boldsymbol{\varepsilon}(\mathbf{u})$. The energy equation has no heat of viscous
+friction.
+
+**Solution.** The group is solved by the segregated loop of
+[coupled physics](multiphysics.md#segregated-strategy-fixed-point): the flow, velocity and
+pressure together with the other fields held, by the Newton's method above; then the
+temperature, linear for a given velocity; and so on. The first solve starts from the Stokes
+flow, or from the velocity of an earlier step, the next ones from the last flow. The loop
+judges the flow by the residual of its momentum equations and by the change of its velocity.
+The pressure has no test of its own: it enters the momentum equations. The velocity of a fluid
+at rest is round-off, whose relative change never falls, so a change counts only if its viscous
+forces are above the round-off of the other terms of the momentum equations. Aitken's and
+Anderson's mixing act on the velocity and on the other physics' fields; the pressure follows
+from them.
+
+The loop converges when the feedback is weak. In the cavity below it needs an acceleration
+from a Rayleigh number of about 10⁴ and a relaxation of 0.2 at 10⁵; see
+[how to couple a flow with the temperature](../how-to/couple-a-flow-with-the-temperature.md).
 
 ## Verification
 
@@ -317,15 +354,50 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 - a slab heated on one side and cooled by the flow on the other (flow on one region,
   temperature on both): equal to the one with the given velocity to $10^{-9}$.
 
+**A flow that reads what it carries** (`test_flow_coupled.py`, stationary):
+
+- a manufactured solution with buoyancy, a viscosity $\propto e^{-0.8 (T - 2)}$, inertia and
+  advection, all acting both ways. With P2 for the temperature the $L^2$ rates are 2.98
+  (velocity), 2.05 (pressure) and 3.01 (temperature); with P1, 2.04, 2.00 and 1.99: the error of
+  the temperature, through the buoyancy, is an error of the velocity;
+- the side-heated square cavity of air against de Vahl Davis (1983, table V), Prandtl number
+  0.71, 40 cells per side, P1 for the temperature (18 964 unknowns). Velocities by $\alpha / L$,
+  in brackets the position by $L$:
+
+| Ra | | Largest $u$, $x = L/2$ | Largest $v$, $y = L/2$ | Mean Nusselt number | Sweeps |
+| --- | --- | --- | --- | --- | --- |
+| 10³ | benchmark | 3.649 (0.813) | 3.697 (0.178) | 1.118 | |
+| | Omphys | 3.650 (0.813) | 3.698 (0.178) | 1.118 | 9, Aitken |
+| 10⁴ | benchmark | 16.178 (0.823) | 19.617 (0.119) | 2.243 | |
+| | Omphys | 16.205 (0.823) | 19.643 (0.120) | 2.246 | 16, Aitken |
+| 10⁵ | benchmark | 34.73 (0.855) | 68.59 (0.066) | 4.519 | |
+| | Omphys | 34.95 (0.855) | 68.90 (0.065) | 4.527 | 95, relaxation 0.2 |
+
+  The paper estimates its own error at 0.1, 0.2 and 0.3 %. FINE
+- Couette flow with $\mu \propto e^{-(T - T_0)}$ between walls at two temperatures, against
+  $u = U (e^{b s} - 1) / (e^{b} - 1)$, $b = 2$: the $L^2$ error falls 14 times when the cells are
+  halved (P3), and the force on the wall is right to 2·10⁻⁶;
+- convection between two tall walls, half of the buoyancy from the temperature and half from a
+  concentration (a group of three physics), with and without inertia: the cubic profile to
+  $10^{-8}$ or better with P3;
+- a pipe driven by the buoyancy of a warm fluid (axisymmetric), to $10^{-7}$;
+- a cavity behind a solid wall that conducts well (flow on one region, temperature on both)
+  equals the cavity without it, to $10^{-3}$;
+- a flow that does not feel the temperature, solved in a group, equals the one solved on its
+  own to $10^{-7}$; plain sweeps, relaxation, Aitken and Anderson agree to $10^{-6}$; a fluid at
+  rest under a stable stratification converges.
+
 ## Not yet
 
-Buoyancy, a viscosity that depends on the temperature and any other coupling that acts
-back on the flow, a transient flow that carries heat or species in the same step,
+A flow coupled to other physics in one transient step or by the monolithic strategy,
 iterative solvers, periodic conditions, eigenvalue studies and state variables: each is
 refused with a message.
 
 ## References
 
+- G. de Vahl Davis, "Natural convection of air in a square cavity: a bench mark numerical
+  solution", *Int. J. Numer. Meth. Fluids* 3, 249-264, 1983.
+  <https://doi.org/10.1002/fld.1650030305>
 - L. S. G. Kovasznay, "Laminar flow behind a two-dimensional grid", *Math. Proc. Camb.
   Phil. Soc.* 44, 58-62, 1948. <https://doi.org/10.1017/S0305004100023999>
 - U. Ghia, K. N. Ghia, C. T. Shin, "High-Re solutions for incompressible flow using the

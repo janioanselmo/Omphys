@@ -8,22 +8,19 @@ from typing import Any
 
 import pytest
 
-from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Expression
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
-    Discretization,
     FieldRank,
     FieldVariable,
-    PhysicsSetup,
     components_read,
     vector_components,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.study import CouplingStrategy
 from omphys.infrastructure.fenicsx.backend import _in_solve_order
 from omphys.infrastructure.fenicsx.components import velocity_read, with_components
 from omphys.infrastructure.fenicsx.context import FenicsxContext
-from omphys.infrastructure.fenicsx.fields import refuse_several_fields
 from omphys.interfaces.api import validate
 from omphys_flow.domain import LAMINAR_FLOW
 
@@ -106,35 +103,67 @@ def test_a_stationary_step_solves_the_flow_first_and_on_its_own(tmp_path: Path) 
 
 REFUSED = (
     "physics flow: a physics with several fields (velocity, pressure) is not solved coupled "
-    "to other physics yet; solve it on its own, in a stationary or transient step (ADR 0033): "
-    "a later step may read its fields (ADR 0063)"
+    "to other physics in a transient step yet; solve it on its own, in a stationary or "
+    "transient step (ADR 0033): a later step may read its fields (ADR 0063)"
 )
 VISCOSITY = "{table: {temperature: [280 K, 360 K], value: [1.4 mPa*s, 0.3 mPa*s]}}"
 CONSTANT = "velocity_x: 1 mm/s"
 
 
-def _refused(report: Any, step: int = 1) -> None:
-    """Check the only problem: the words of the run, at the step, with its line."""
+MONOLITHIC = (
+    "physics flow: a physics with several fields (velocity, pressure) is not solved in a "
+    "monolithic group yet; use coupling_strategy: segregated (ADR 0018, ADR 0033)"
+)
+
+
+def _refused(report: Any, message: str = REFUSED) -> None:
+    """Check the only problem: at the step, with its line."""
     [problem] = report.problems
-    assert problem.message == f"study main, step {step}: {REFUSED}"
-    assert problem.location[:4] == ("studies", "main", "steps", step - 1)
+    assert problem.message == f"study main, step 1: {message}"
+    assert problem.location[:4] == ("studies", "main", "steps", 0)
     assert problem.line == len(MODEL.splitlines())  # where the steps are
-    flow = PhysicsSetup(Identifier("flow"), LAMINAR_FLOW, discretization=Discretization(2))
-    with pytest.raises(SimulationError) as error:
-        refuse_several_fields(flow, "coupled to other physics")
-    assert str(error.value) == REFUSED
 
 
 def test_a_transient_step_with_its_readers_is_refused(tmp_path: Path) -> None:
     _refused(_validate(tmp_path, step=TRANSIENT))
 
 
-def test_a_two_way_coupling_is_refused(tmp_path: Path) -> None:
-    _refused(_validate(tmp_path, viscosity=VISCOSITY))
+def test_a_flow_that_reads_what_it_carries_is_a_coupled_group(tmp_path: Path) -> None:
+    report = _validate(tmp_path, viscosity=VISCOSITY)
+    assert report.ok, report.problems
+    assert report.model is not None
+    [[group, after]] = _order(report.model)
+    assert sorted(group) == ["flow", "heat"]
+    assert after == ("species",)  # solved once, with the converged flow
 
 
-def test_a_flow_that_reads_a_field_of_another_mesh_is_refused(tmp_path: Path) -> None:
-    """One way only, but the backend solves it on the coupled path."""
+@pytest.mark.parametrize("solver", ["", ", solver: {linear_solver: fieldsplit}"])
+def test_a_monolithic_group_is_refused(solver: str, tmp_path: Path) -> None:
+    step = f"{{type: stationary, coupling_strategy: monolithic{solver}}}"
+    report = _validate(tmp_path, viscosity=VISCOSITY, step=step)
+    assert f"study main, step 1: {MONOLITHIC}" in [p.message for p in report.problems]
+    assert not [p for p in report.problems if "linear_solver: iterative" in p.message]
+    assert _validate(tmp_path, step=step.replace(solver, "") if solver else step).ok
+
+
+def test_the_solver_refuses_with_the_same_words(tmp_path: Path) -> None:
+    model = _validate(tmp_path, viscosity=VISCOSITY).model
+    [step] = model.studies[0].steps
+    groups = (("flow", "heat"),)
+    refusal = model.coupled_fields_refusal
+    assert refusal("flow", step, groups, CouplingStrategy.SEGREGATED) is None
+    assert refusal("heat", step, groups, CouplingStrategy.MONOLITHIC) is None
+    assert refusal("flow", step, groups, CouplingStrategy.MONOLITHIC) == MONOLITHIC
+    alone = (("heat",), ("flow",))  # solved together, but one way
+    assert refusal("flow", step, alone, CouplingStrategy.MONOLITHIC) is None
+    [later] = (
+        _validate(tmp_path, step=TRANSIENT, heat=CONSTANT, species=CONSTANT).model.studies[0].steps
+    )
+    assert refusal("flow", later, groups, CouplingStrategy.SEGREGATED) == REFUSED
+
+
+def test_a_flow_that_reads_a_field_of_another_mesh(tmp_path: Path) -> None:
+    """One way only, but the backend solves it on the coupled path: not in a transient step."""
     changes = {"viscosity": VISCOSITY, "heat": CONSTANT, "species": CONSTANT}
     assert _validate(tmp_path, **changes).ok
     text = MODEL.replace("regions: [fluid]", "regions: [fluid, slab]")
@@ -143,8 +172,65 @@ def test_a_flow_that_reads_a_field_of_another_mesh_is_refused(tmp_path: Path) ->
     path = tmp_path / "parts.yaml"
     values = {"space": "2d", "step": "{type: stationary}", **changes}
     path.write_text(text.format(**values), encoding="utf-8")
+    assert validate(path).ok
+    values["step"] = TRANSIENT
+    path.write_text(text.format(**values), encoding="utf-8")
     messages = [p.message for p in validate(path).problems]
     assert f"study main, step 1: {REFUSED}" in messages
+
+
+@pytest.mark.parametrize(
+    ("changes", "message", "location"),
+    [
+        (
+            {"viscosity": '{expression: "1[Pa*s]*(1 + t/1[s])"}'},
+            "dynamic_viscosity may read the coordinates and the fields of other physics, not t",
+            ("materials", "water", "properties", "dynamic_viscosity"),
+        ),
+        (
+            {"viscosity": '{expression: "1[Pa*s]*(1 + pressure/1[Pa])"}'},
+            "dynamic_viscosity may read the coordinates and the fields of other physics, not "
+            "pressure",
+            ("materials", "water", "properties", "dynamic_viscosity"),
+        ),
+        (
+            {"density": '{expression: "1000[kg/m^3]*(1 - (temperature/1[K] - 300)/3000)"}'},
+            "the density of a flow may vary in space only, not with temperature; give buoyancy "
+            "as a body_force",
+            ("materials", "water", "properties", "density"),
+        ),
+        (
+            {"force": '{expression: "1[N/m^3]*pressure/1[Pa]"}'},
+            "source body_force: force_density_y may read the fields of other physics, not "
+            "pressure",
+            ("physics", "flow", "sources", 0, "force_density_y"),
+        ),
+    ],
+)
+def test_what_the_flow_may_not_read(
+    changes: dict[str, str], message: str, location: tuple[Any, ...], tmp_path: Path
+) -> None:
+    """The model's rule, which the solver calls too, or a check of the core before it."""
+    text = MODEL.replace("density: 1000 kg/m^3", "density: {density}").replace(
+        "    initial: {{velocity: 0 m/s}}",
+        "    initial: {{velocity: 0 m/s}}\n    sources: [{{type: body_force, "
+        "force_density_y: {force}}}]",
+    )
+    values = {
+        "space": "2d",
+        "viscosity": "1 mPa*s",
+        "density": "1000 kg/m^3",
+        "force": '{expression: "1[N/m^3]*(temperature/1[K] - 300)"}',
+        "heat": CONSTANT,
+        "species": CONSTANT,
+        "step": "{type: stationary}",
+    }
+    path = tmp_path / "reads.yaml"
+    path.write_text(text.format(**values), encoding="utf-8")
+    assert validate(path).ok
+    path.write_text(text.format(**{**values, **changes}), encoding="utf-8")
+    problems = {tuple(p.location): p.message for p in validate(path).problems}
+    assert message in problems[location], problems
 
 
 @pytest.mark.parametrize(

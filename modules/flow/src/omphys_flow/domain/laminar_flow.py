@@ -22,6 +22,9 @@ pressure), ``pressure`` (normal stress :math:`-p_0 \mathbf{n}`), ``symmetry`` an
 velocity and the pressure is otherwise fixed only up to a constant). A boundary
 without a condition is free of stress. Vector data are given by component with the
 coordinate names of the model's space (``velocity_x``, ``force_density_z``). The
+sources and the viscosity may read the fields of other physics, such as the temperature
+(buoyancy, see ``docs/theory/laminar-flow.md``); :func:`reads_rule` says what else they
+may not read. The
 weak form lives in ``omphys_flow.infrastructure.fenicsx``; this module is pure Python.
 """
 
@@ -30,8 +33,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
-from omphys.domain.expressions import Dependence
+from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
+from omphys.domain.materials import ExpressionModel
 from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -57,6 +61,7 @@ AXES = ("x", "y", "z", "r")
 
 SPACE = frozenset({Dependence.SPACE})
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
+ANYTHING = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
 
 
 def components(space: Space) -> tuple[str, ...]:
@@ -174,12 +179,15 @@ BOUNDARY_CONDITIONS = (
 SOURCES = (
     SourceType(
         Identifier("body_force"),
-        _vector("force_density", "N/m**3", "Body force per unit volume"),
-        description="Body force per unit volume f; components left out are zero.",
+        _vector("force_density", "N/m**3", "Body force per unit volume", ANYTHING),
+        description=(
+            "Body force per unit volume f; components left out are zero. It may read the "
+            "fields of other physics, such as the temperature (buoyancy)."
+        ),
     ),
     SourceType(
         Identifier("gravity"),
-        _vector("acceleration", "m/s**2", "Gravitational acceleration"),
+        _vector("acceleration", "m/s**2", "Gravitational acceleration", ANYTHING),
         description="Weight rho g, with the material's density; components left out are zero.",
     ),
 )
@@ -188,7 +196,7 @@ MATERIAL_PROPERTIES = (
     _spec(
         "dynamic_viscosity",
         "Pa*s",
-        "Dynamic viscosity mu.",
+        "Dynamic viscosity mu; it may depend on the fields of other physics.",
         minimum=Quantity.of(0, "Pa*s"),
         exclusive_minimum=True,
     ),
@@ -312,6 +320,60 @@ def free_boundary_rule(
         yield Finding(pressure_point_refusal(fixed_by), path)
 
 
+def reads_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse what the sources and the material properties of a flow may not read.
+
+    They may read the fields of other physics, in any step that has them (an earlier one, or
+    the same one: a coupled group). Not the flow's own fields, nor a global variable, whose
+    history an event writes while another physics is solved; the viscosity, not the time either;
+    the density, nothing but the coordinates: the volume is conserved, not the mass, so its
+    change with the temperature is a ``body_force``. The model calls it (``model_rules``), and
+    the solver too.
+    """
+    del step
+    own = {str(v.name) for v in setup.interface.variables}
+    shared = {str(g.name) for g in model.global_variables}
+    base = ("physics", str(setup.label), "sources")
+    for index, source in enumerate(setup.sources):
+        for name, value in source.parameters.items:
+            if not isinstance(value, Expression):
+                continue
+            if refused := sorted((own | shared) & set(value.fields)):
+                yield Finding(
+                    f"source {source.type}: {name} may read the fields of other physics, not "
+                    f"{', '.join(refused)} (ADR 0033)",
+                    (*base, index, str(name)),
+                )
+    seen: set[tuple[str, str]] = set()
+    for region in model.regions_of(setup):
+        material = model.material_of(region)
+        for key in ("dynamic_viscosity", "density"):
+            if material is None or not material.has_property(key):
+                continue
+            if (found := (str(material.id), key)) in seen:
+                continue
+            seen.add(found)
+            law = material.get_property(key).model
+            read = {str(v) for v in law.variables}
+            if isinstance(law, ExpressionModel) and Dependence.TIME in law.expression.depends_on():
+                read.add("t")
+            if key == "density" and read:
+                message = (
+                    f"material {material.id}: the density of a flow may vary in space only, not "
+                    f"with {', '.join(sorted(read))}; give buoyancy as a body_force, "
+                    "-rho0*g*(1 - beta*(T - T0)) along the vertical (ADR 0033)"
+                )
+            elif refused := sorted(read & (own | shared | {"t"})):
+                message = (
+                    f"material {material.id}: dynamic_viscosity may read the coordinates and "
+                    f"the fields of other physics, not {', '.join(refused)} (ADR 0033)"
+                )
+            else:
+                continue
+            label = next((a.label for a in model.materials if region in a.regions), None)
+            yield Finding(message, ("materials", str(label), "properties", key))
+
+
 def pressure_point_refusal(fixed_by: str) -> str:
     """Say why a flow whose pressure level ``fixed_by`` fixes takes no ``pressure_point``.
 
@@ -383,7 +445,7 @@ LAMINAR_FLOW = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(2, 3),
     rules=(flow_rules,),
-    model_rules=(free_boundary_rule,),
+    model_rules=(free_boundary_rule, reads_rule),
     options=(INERTIA,),
 )
 """The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""

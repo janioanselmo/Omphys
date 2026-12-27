@@ -23,6 +23,10 @@ flow satisfies. A ``pressure`` boundary keeps the symmetric stress. The two fiel
 two blocks (:class:`~omphys.infrastructure.fenicsx.fields.FieldForms`); Newton's method
 starts from the Stokes flow, with the Jacobian UFL derives.
 
+The body force and the viscosity may read the fields of other physics, solved before or in
+the same coupled group (a buoyancy, a viscosity that falls with the temperature): both are
+data of the flow's equations, in which the other fields are held.
+
 On ``2d_axisymmetric`` models (no swirl) the velocity is :math:`(u_r, u_z)`, the strain
 gains :math:`\varepsilon_{\theta\theta} = u_r / r`, the divergence :math:`u_r / r`, and
 :math:`u_r = 0` is imposed on the axis, which a regular field requires.
@@ -91,7 +95,11 @@ from omphys.infrastructure.fenicsx import (
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys.infrastructure.fenicsx.nonlinear import MAX_PSEUDO_STEPS
 from omphys_flow.domain import components
-from omphys_flow.domain.laminar_flow import free_boundary_rule, pressure_point_refusal
+from omphys_flow.domain.laminar_flow import (
+    free_boundary_rule,
+    pressure_point_refusal,
+    reads_rule,
+)
 
 VELOCITY = "velocity"
 PRESSURE = "pressure"
@@ -127,7 +135,9 @@ class FlowFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For a 1D model, a velocity degree below 2, a ``normal_velocity`` on a
+            For a 1D model, a source or a property that reads what it may not
+            (:func:`~omphys_flow.domain.laminar_flow.reads_rule`), a velocity degree below
+            2, a ``normal_velocity`` on a
             boundary that is not flat, a ``pressure_point`` where the pressure is
             already fixed, or prescribed velocities with a net flow into a closed
             domain.
@@ -136,6 +146,8 @@ class FlowFenicsxFormulation:
         from dolfinx import default_scalar_type, fem
 
         axes = self.axes(context)
+        for finding in reads_rule(context.model, setup, context.step):  # the validation too
+            raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
         size = len(axes)
         degree = context.degree
         if degree < 2:
@@ -151,7 +163,7 @@ class FlowFenicsxFormulation:
         n = ufl.FacetNormal(context.mesh)
         dx = context.dx()
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
-        mu = context.material_field("dynamic_viscosity")
+        mu = context.material_expression("dynamic_viscosity", {})
 
         a00 = 2 * mu * ufl.inner(self.strain(context, u), self.strain(context, v)) * dx
         a01 = -p * self.divergence(context, v) * dx
@@ -263,7 +275,7 @@ class FlowFenicsxFormulation:
         velocity, pressure = u
         n = ufl.FacetNormal(context.mesh)
         flow = ufl.dot(velocity, n)
-        mu = context.material_field("dynamic_viscosity")
+        mu = context.material_expression("dynamic_viscosity", {})
         push = pressure * n - 2 * mu * ufl.dot(ufl.sym(ufl.grad(velocity)), n)  # -sigma n
         items: list[BoundaryIntegrand | BoundaryReaction] = [
             BoundaryIntegrand("volumetric_flow", FLOW_UNITS[measure], flow)

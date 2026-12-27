@@ -971,9 +971,10 @@ class SimulationModel:
 
         In a stationary step, groups that only depend one way give the same result
         solved one after the other, each reading the results before it (ADR 0063); so
-        a cluster with a physics of several fields (a velocity and a pressure), which the
-        coupled path does not solve, is split into its groups. A transient step keeps the
-        cluster: the readers would see only the last instant.
+        a cluster where a physics of several fields (a velocity and a pressure) is alone in
+        its group is split into its groups. One that depends on its readers too (buoyancy)
+        stays with them. A transient step keeps the cluster: the readers would see only the
+        last instant.
         """
         found: list[tuple[tuple[Identifier, ...], ...]] = []
         for cluster in plan.clusters:
@@ -1170,12 +1171,41 @@ class SimulationModel:
         """Say why the solver does not take a physics with several fields in a step (ADR 0033).
 
         Of the step (its type, scheme and linear solver) and of what the model gives the
-        physics (events, state variables); periodic constraints, co-simulation and coupled
-        physics are refused apart. Empty for a physics with one field. The validation
+        physics (events, state variables); periodic constraints, co-simulation and what a
+        coupled group does not take (:meth:`coupled_fields_refusal`) are refused apart.
+        Empty for a physics with one field. The validation
         reports the same messages, located.
         """
         found = (*_several_fields_in_step(setup, step), *self._several_fields_data(setup))
         return tuple(message for message, _ in found)
+
+    def coupled_fields_refusal(
+        self,
+        label: Identifier | str,
+        step: Step,
+        groups: Iterable[Sequence[Identifier | str]],
+        strategy: CouplingStrategy,
+    ) -> str | None:
+        """Say why a physics with several fields is not solved coupled to others (ADR 0033).
+
+        For one solved on the coupled path (:meth:`solved_coupled`), whose ``groups`` are those
+        of its cluster. ``None`` for a physics with one field, and where the solver takes it:
+        a stationary step, segregated, without a coupling that writes into it. The validation
+        and the solver both use it.
+        """
+        setup = self.physics_setup(label)
+        if isinstance(step, Transient):
+            return setup.several_fields_refusal("coupled to other physics in a transient step")
+        if writing := self.couplings_into(label):
+            return setup.several_fields_refusal(
+                f"with a coupling that writes into it ({_listing(c.label for c in writing)})"
+            )
+        together = any(len(g) > 1 and str(label) in map(str, g) for g in groups)
+        if together and strategy is CouplingStrategy.MONOLITHIC:
+            return setup.several_fields_refusal(
+                "in a monolithic group", "use coupling_strategy: segregated (ADR 0018, ADR 0033)"
+            )
+        return None
 
     # ------------------------------------------------------------ checks
 
@@ -1336,7 +1366,7 @@ class SimulationModel:
         return [refusal for refusal in refusals if refusal]
 
     def _coupled_refusals(self, step: Step, plan: SolvePlan) -> list[str]:
-        """Refuse several fields and mixed formulations on the coupled path.
+        """Refuse mixed formulations, and some physics of several fields, on the coupled path.
 
         See :meth:`solved_coupled`.
         """
@@ -1347,7 +1377,9 @@ class SimulationModel:
                 continue
             where = "coupled to other physics"
             for setup in map(self.physics_setup, labels):
-                found = setup.several_fields_refusal(where) or setup.mixed_refusal(where)
+                found = self.coupled_fields_refusal(
+                    setup.label, step, cluster, plan.strategy
+                ) or setup.mixed_refusal(where)
                 if found:
                     refusals.append(found)
         return refusals
@@ -3182,19 +3214,18 @@ def _check_fieldsplit(
     physics: the step must be solved by the monolithic strategy and have a
     coupled group; the physics named in ``fieldsplit.blocks`` must be in one;
     ``schur`` splits groups of exactly two physics. With a physics of ``several_fields``
-    in the step, :func:`_several_fields_in_step` already refuses the solver, so what is
-    said here must not advise another one that it refuses too.
+    in the step nothing is said here: :func:`_several_fields_in_step` already refuses the
+    solver, and a monolithic group is refused too.
     """
     solver: ProblemPath = (*path, "solver")
-    if several_fields and not plan.coupled:
+    if several_fields:
         return []
-    other = LinearSolver.DIRECT if several_fields else LinearSolver.ITERATIVE
     if plan.strategy is not CouplingStrategy.MONOLITHIC:
         return [
             (
                 f"{where}: linear_solver fieldsplit preconditions the block system of the "
                 f"monolithic strategy, and the step is solved {plan.strategy.value}; set "
-                f"coupling_strategy: monolithic, or use linear_solver: {other.value}",
+                "coupling_strategy: monolithic, or use linear_solver: iterative",
                 (*solver, "linear_solver"),
             )
         ]
