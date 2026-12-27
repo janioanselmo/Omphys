@@ -8,13 +8,17 @@ temperature (600 K everywhere):
 - the heat in an earlier step: ``V_f`` and the capacitance against the closed form, 1e-10;
 - both in one step, segregated or monolithic: refused with a message;
 - the capacitance matrix alone, with a space charge that reads the temperature: accepted in
-  one step, since the matrix leaves the charges out.
+  one step, since the matrix leaves the charges out;
+- a transient step with the potential of the electrode and the charge of the plate changing in
+  time, and the heat reading the potential in the same step: ``V_f`` at each instant, with
+  and without a thin layer (ADR 0020), segregated or monolithic.
 
 Each check holds under ``mpirun -n 2``.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -124,6 +128,77 @@ def test_the_field_of_an_earlier_step_is_read_as_it_is(
     if "terminal" in given:
         [entry] = result.info["matrices"]
         assert entry["values"] == [[pytest.approx(C_1 * C_2 / (C_1 + C_2), rel=1e-10)]]
+
+
+MOVING = """\
+schema_version: 1
+name: moving
+geometry:
+  space: 1d
+  regions: [first, second]
+  boundaries: [left, right]
+  interfaces: {joint: {between: [first, second]}}
+  source:
+    primitive: interval
+    layers: {first: 1 mm, second: 3 mm}
+    sides: {left: xmin, right: xmax}
+mesh: {max_size: 0.25 mm}
+materials:
+  a:
+    regions: first
+    properties: {relative_permittivity: 4, thermal_conductivity: 1 W/(m*K), density: 1 kg/m^3,
+                 heat_capacity: 1 J/(kg*K)}
+  b:
+    regions: second
+    properties: {relative_permittivity: 5, thermal_conductivity: 1 W/(m*K), density: 1 kg/m^3,
+                 heat_capacity: 1 J/(kg*K)}
+physics:
+  ht:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: right, temperature: 300 K}
+    sources:
+      - {type: heat_source, power_density: {expression: "electric_potential*1e6[W/(m^3*V)]"}}
+    initial: {temperature: 300 K}
+  es:
+    type: electrostatics
+    boundary_conditions:
+      - {type: electric_potential, boundaries: right,
+         electric_potential: {expression: "2[V] + 8[V/s]*t"}}
+      - {type: floating_potential, boundaries: left, charge: {expression: "1e-7[C]*cos(t/1[s])"}}
+LAYER
+studies:
+  main: {steps: [{type: transient, span: {end: 1 s, step: 0.5 s}}], coupling_strategy: STRATEGY}
+probes: {plate: {point: [0 mm]}}
+"""
+
+
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+@pytest.mark.parametrize("film", [False, True], ids=["bare", "layer"])
+def test_a_floating_conductor_in_a_coupled_transient_step(
+    film: bool,
+    strategy: str,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    layer = (
+        "      - {type: thin_dielectric_layer, boundaries: joint, thickness: 0.1 mm, "
+        "relative_permittivity: 2}"
+    )
+    text = MOVING.replace("LAYER", layer if film else "").replace("STRATEGY", strategy)
+    out = shared_dir / "moving_out"
+    _solve(write_model("moving", text), out)
+    rows = probe_rows(out / "main_es_probes.csv")
+    assert [float(r["time [s]"]) for r in rows] == [0.0, 0.5, 1.0]
+    series = (1e-3 / 4 + 3e-3 / 5 + (1e-4 / 2 if film else 0.0)) / EPS0  # V m^2/C
+    errors = []
+    for row in rows:
+        t = float(row["time [s]"])
+        exact = 2 + 8 * t + 1e-7 * math.cos(t) * series
+        errors.append(abs(float(row["electric_potential [V]"]) / exact - 1))
+    print(f"coupled, {strategy}, layer {film}: V_f to {max(errors):.1e}")
+    assert max(errors) < 1e-9
 
 
 @pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
