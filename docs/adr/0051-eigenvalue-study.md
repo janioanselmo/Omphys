@@ -425,9 +425,16 @@ matrix that is not symmetric. It was refused; it is now solved:
    form gave no factor ahead of the physical one from `ν = 0.33` to 0.49. `omphys validate` warns
    from `ν = 0.33`, the onset with up to 32 cells across. It cannot know the strain at the
    reference load: a slender column at `ν = 0.49` has no spurious factor among the first.
-   `saint_venant_kirchhoff` does the same (−0.30 at `ν = 0.49`, 4 cells, 0.3 `μ`) and gets no
-   warning; in plane stress one came
-   first only at `ν = 0.49` with 32 cells (measured at 0.33, 0.40 and 0.49).
+   In plane stress one came first only at `ν = 0.49` with 32 cells (measured at 0.33, 0.40 and
+   0.49).
+
+   `saint_venant_kirchhoff` does the same, later: under 0.25 `μ`, 0.93 to 1.11 times the critical
+   load, with 32 cells the spurious and physical factors are −2.27 and 0.93 at `ν = 0.30`, −1.10
+   and 1.06 at 0.39, −1.00 and 1.07 at 0.40, −0.72 and 1.11 at 0.43; with 16 cells a spurious one
+   comes first at 0.43, not at 0.40, and with 4 and 8 cells at none up to 0.43. The warning
+   starts at `ν = 0.40`, the same criterion. It has no mixed form (`incompressible_neo_hookean`
+   is another law), so the warning advises two meshes: the physical factor changed by less than
+   0.7 % from 4 to 32 cells, the spurious one at `ν = 0.40` from −1.81 (8 cells) to −1.00.
 
 ## Alternatives considered
 

@@ -1270,6 +1270,8 @@ the reference load until the factor is close to 1 when the strains are not small
 `neo_hookean` gives spurious negative factors. `omphys validate` warns of it from `ν = 0.33`,
 where they came first in the measurements of ADR 0051; a finer mesh brings them out at a lower
 `ν` (0.30 with 100 cells across), so compare a negative first factor with the mixed form.
+`saint_venant_kirchhoff` does the same from `ν = 0.40`; it has no mixed form, so compare two
+meshes: a false factor comes nearer to zero on the finer one, the physical one stays.
 
 ### Prestressed modes
 
@@ -3314,7 +3316,7 @@ more than one step solves it.
   `conservative_convection` does not equal: the operator would not be symmetric. Where a
   coefficient reads the field, or both are different expressions, only the run knows.
 - A warning for a `buckling` step of `neo_hookean` in the displacement form with
-  `poissons_ratio` of 0.33 or more ([buckling steps](#buckling-steps)).
+  `poissons_ratio` of 0.33 or more, or of `saint_venant_kirchhoff` with 0.40 or more ([buckling steps](#buckling-steps)).
 - Physics of an eigenvalue step that read a field of another physics are on the same regions
   as it.
 - State variables (also the immobile concentration of an `immobile_exchange`) read by another
