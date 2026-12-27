@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.study import CouplingStrategy
 from omphys.infrastructure.fenicsx.backend import _refuse_mixed
 from omphys.interfaces.api import validate
 
@@ -145,7 +146,9 @@ def test_buckling_of_the_mixed_neo_hookean(tmp_path: Path) -> None:
     steps = ("{type: stationary, physics: [solid]}", "{type: buckling, physics: [solid]}")
     heated = "{type: stationary, physics: [heat]}"
     report = _validate(tmp_path, HEAT + _solid(RUBBER), heated, *steps, extra=EXPANSION)
-    assert any("mixed formulation" in p.message for p in report.problems), report.problems
+    assert any("solves each physics on its own" in p.message for p in report.problems), (
+        report.problems
+    )
     solid = _solid(RUBBER).replace("boundaries: left", "boundaries: top")
     report = _validate(tmp_path, solid, *BUCKLING, extra=PERIODIC)
     assert any("mixed formulation" in p.message for p in report.problems), report.problems
@@ -196,16 +199,33 @@ def _refused_by_the_run(folder: Path, where: str) -> str:
     ids=["together", "one_after_the_other"],
 )
 def test_a_mixed_solid_coupled_to_heat(steps: tuple[str, ...], tmp_path: Path) -> None:
-    [problem] = _validate(tmp_path, HEAT + _solid(MIXED), *steps, extra=EXPANSION).problems
-    message = (
-        "physics solid: a mixed formulation (formulation: mixed) is not solved coupled to other "
-        "physics yet (ADR 0037); choose another, or solve the physics on its own"
+    """Taken when linear; the rubber is refused wherever a coupling writes into it."""
+    report = _validate(tmp_path, HEAT + _solid(MIXED), *steps, extra=EXPANSION)
+    assert report.ok, report.problems
+    [problem] = _validate(tmp_path, HEAT + _solid(RUBBER), *steps, extra=EXPANSION).problems
+    assert "with a mixed formulation is not solved coupled to other physics yet" in problem.message
+    assert problem.location == ("physics", "solid", "options", "material_model")
+
+
+def test_a_mixed_solid_in_a_monolithic_group(tmp_path: Path) -> None:
+    heat = HEAT.rstrip("\n") + (
+        "\n    sources: [{type: heat_source, regions: body, power_density: "
+        '{expression: "displacement_x*1[W/m^4]"}}]\n'
     )
-    assert problem.message == f"study main, step {len(steps)}: {message}"
-    assert problem.location == ("studies", "main", "steps", len(steps) - 1, "physics")
-    assert _refused_by_the_run(tmp_path, "coupled to other physics") == message
-    plain = _validate(tmp_path, HEAT + _solid(""), *steps, extra=EXPANSION)
-    assert plain.ok, plain.problems
+    step = "{{type: stationary, coupling_strategy: {}}}"
+    text = heat + _solid(MIXED)
+    report = _validate(tmp_path, text, step.format("segregated"), extra=EXPANSION)
+    assert report.ok, report.problems
+    [problem] = _validate(tmp_path, text, step.format("monolithic"), extra=EXPANSION).problems
+    message = (
+        "physics solid: a mixed formulation (formulation: mixed) is not solved in a monolithic "
+        "group yet (ADR 0037); use coupling_strategy: segregated (ADR 0018)"
+    )
+    assert problem.message == f"study main, step 1: {message}"
+    groups = [("heat", "solid")]
+    assert (
+        report.model.mixed_group_refusal("solid", groups, CouplingStrategy.MONOLITHIC) == message
+    )
 
 
 def test_a_mixed_solid_with_a_periodic_constraint(tmp_path: Path) -> None:
@@ -301,7 +321,7 @@ def test_modes_that_read_a_field_of_other_regions(tmp_path: Path) -> None:
     assert model.eigen_read_refusals("electric") == ()
 
 
-# ------------------------------------------------------------- false factors of neo_hookean
+# ------------------------------------------------------------- false load factors
 
 
 @pytest.mark.parametrize(
@@ -310,11 +330,13 @@ def test_modes_that_read_a_field_of_other_regions(tmp_path: Path) -> None:
         ("0.3", "material_model: neo_hookean", False),
         ("0.33", "material_model: neo_hookean", True),
         ("0.49", "material_model: neo_hookean", True),
+        ("0.39", "material_model: saint_venant_kirchhoff", False),
+        ("0.40", "material_model: saint_venant_kirchhoff", True),
         ("0.49", "material_model: linear_elastic", False),
         ("0.49", RUBBER, False),
     ],
 )
-def test_a_warning_where_neo_hookean_gives_false_load_factors(
+def test_a_warning_where_a_hyperelastic_model_gives_false_load_factors(
     ratio: str, options: str, warned: bool, tmp_path: Path
 ) -> None:
     model = MODEL.replace("poissons_ratio: 0.3", f"poissons_ratio: {ratio}")
@@ -324,6 +346,7 @@ def test_a_warning_where_neo_hookean_gives_false_load_factors(
     assert len(found) == int(warned)
     if warned:
         assert "incompressible_neo_hookean" in found[0].message
+        assert ("another material" in found[0].message) == ("saint" in options)
         assert found[0].location == ("materials", "m", "properties", "poissons_ratio")
     report = _validate(tmp_path, _solid(options), BUCKLING[0], model=model)
     assert not any("load factors" in w.message for w in report.warnings)

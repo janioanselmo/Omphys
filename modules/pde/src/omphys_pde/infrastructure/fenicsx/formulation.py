@@ -79,6 +79,7 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.physics import ParameterValue, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import EigenStep
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -130,6 +131,9 @@ class PdeFenicsxFormulation:
 
     supports_axisymmetric = True
     """The forms hold on 2d_axisymmetric models (weighted measures)."""
+
+    flows_with_inertia = True
+    """The ``flow`` of a step with ``mass`` balances the time derivatives too."""
 
     def __init__(self, degree: int | None = None) -> None:
         """Store the fixed element degree, if any."""
@@ -183,19 +187,39 @@ class PdeFenicsxFormulation:
         Raises
         ------
         SimulationError
-            With both ``mass`` and a first time derivative (damped modes, ADR 0051).
+            With ``mass`` and ``storage``, or, in an eigenvalue step, ``damping`` (damped
+            modes, ADR 0051).
         """
+        form = _form(setup)
+        damped = form.given("damping") and isinstance(context.step, EigenStep)
+        if form.inertial and (damped or form.given("storage")):
+            msg = (
+                f"physics {setup.label}: mass (e_a) together with a first time derivative "
+                "(damping in an eigenvalue step, storage) is not solved yet (ADR 0051)"
+            )
+            raise SimulationError(msg)
+        return self._density(context, form, "mass" if form.inertial else "damping", space)
+
+    def viscous_damping(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any
+    ) -> Any | None:
+        """Build ``c(u, v) = d_a u v dx`` next to ``mass`` (ADR 0028); ``None`` without either."""
+        form = _form(setup)
+        if not form.inertial or not form.given("damping"):
+            return None
+        return self._density(context, form, "damping", space)
+
+    def conserves_energy(self, setup: PhysicsSetup) -> bool:
+        """Whether the spatial operator comes from an energy (a symmetric one)."""
+        return _form(setup).symmetric
+
+    def _density(
+        self, context: FenicsxContext, form: CoefficientForm, name: str, space: Any
+    ) -> Any:
+        """Build ``d u v dx`` of a coefficient that varies in space only."""
         import ufl
         from dolfinx import default_scalar_type, fem
 
-        form = _form(setup)
-        if form.inertial and (form.given("damping") or form.given("storage")):
-            msg = (
-                f"physics {setup.label}: mass (e_a) together with a first time derivative "
-                "(damping, storage) is not solved yet (ADR 0051)"
-            )
-            raise SimulationError(msg)
-        name = "mass" if form.inertial else "damping"
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         zero = fem.Constant(context.mesh, default_scalar_type(0.0))
         m: Any = zero * u * v * context.dx()

@@ -392,6 +392,17 @@ transient ones without inertia), each side with its own thermal strain; see
 thermal strain is then multiplied by the stiffness of the same temperature. See
 [a stiffness that follows the temperature](solid-mechanics.md#a-stiffness-that-follows-the-temperature).
 
+**Incompressible solids.** A linear solid with `formulation: mixed` takes the thermal strain in
+the equation of its pressure, up to $\nu = 0.5$
+([theory](solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
+Measured (`test_thermal_expansion_mixed.py`; same with `mpirun -n 2`), P2-P1:
+
+| Case | Result |
+| --- | --- |
+| Thick cylinder above, cells of 10 and 5 mm, ν = 0.3, 0.499, 0.5 | L2 errors at ν = 0.5: **u** 1.3e-5 and 1.9e-6, p 6.7e-4 and 1.8e-4 (0.3: 1.5e-6 and 1.7e-4); axial force 1.2e-8; von Mises at the bore 6e-4 |
+| MMS, plane strain (ν = 0.499, 0.5) and 3D (0.5), T from its source | L2 rates: **u** 3.01, p 2.09 in 2D; **u** 2.80, p 2.06 between the finer 3D meshes (1/6, 1/12) |
+| Free expansion, ν = 0.5: 3D, axisymmetric; plane strain (1.5 αΔT **x**, σ_zz = −EαΔT) | displacement to 1e-9, stresses below 1e-9 EαΔT |
+
 **With inertia.** A solid with `dynamics: dynamic` is a generalized-α member of
 the coupled loop (ADR 0028): its rows are M a_{n+1−α_m} + C v_{n+1−α_f} +
 (1 − α_f) R(u_{n+1}, t_{n+1}) + α_f R(u_n, t_n), R the stationary residual with

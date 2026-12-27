@@ -219,8 +219,17 @@ components of the neo-Hookean). At :math:`\nu = 0.5`, with the normal displaceme
 prescribed on the whole boundary of a body, a uniform pressure does no work and the
 equations leave it undetermined: the core gives it zero mean there
 (:mod:`~omphys.infrastructure.fenicsx.free_level`), with the words of
-:func:`pressure_note` and :func:`volume_error`. Inertia, eigenstrains (couplings)
-and contact interfaces are refused with the mixed form for now.
+:func:`pressure_note` and :func:`volume_error`. Inertia and contact interfaces are refused
+with the mixed form for now.
+
+An eigenstrain :math:`\boldsymbol{\varepsilon}^*` enters the linear mixed form through both
+equations, :math:`\boldsymbol{\varepsilon}` being replaced by :math:`\boldsymbol{\varepsilon}
+- \boldsymbol{\varepsilon}^*`: ``add(eps, v)`` returns :math:`2 \mu \operatorname{dev}
+\boldsymbol{\varepsilon}^* : \boldsymbol{\varepsilon}(\mathbf{v}) - q \operatorname{tr}
+\boldsymbol{\varepsilon}^*`, with ``v`` the mixed test function. A thermal strain has no
+deviator, so it loads the constraint alone: :math:`\operatorname{tr} \boldsymbol{\varepsilon}
++ p / K = 3 \alpha \Delta T`, finite at :math:`\nu = 0.5`, and :math:`p` is still minus the
+mean stress. The ``incompressible_neo_hookean`` takes none yet.
 
 Elastic interfaces (``elastic_interface``, ADR 0020): the displacement has one continuous
 space per group of regions, and the springs couple the groups. With :math:`[\mathbf{u}] =
@@ -720,16 +729,26 @@ class SolidFenicsxFormulation:
 
         def add(eps: Any, v: Any) -> Any:
             if self.mixed(context.setup):
-                msg = (
-                    f"physics {context.setup.label}: an eigenstrain (thermal expansion) with "
-                    "formulation mixed is not available yet (ADR 0037)"
-                )
-                raise SimulationError(msg)
+                return mixed(eps, v)
             if self.hyperelastic(context.setup):
                 return hyperelastic(eps, v)
             added.append(eps)
             lam, mu = self.lame(context)  # again: the members' functions, not placeholders
             return ufl.inner(self.eigenstress(context, eps, lam, mu), self.strain(context, v))
+
+        def mixed(eps: Any, test: Any) -> Any:
+            """``2 mu dev(eps) : eps(v) - q tr(eps)``, with the mixed test function."""
+            if self.hyperelastic(context.setup):
+                msg = (
+                    f"physics {context.setup.label}: an eigenstrain (thermal expansion) with "
+                    f"formulation mixed takes material_model {LINEAR} only (ADR 0037)"
+                )
+                raise SimulationError(msg)
+            added.append(eps)
+            mu, _ = self.shear_and_compliance(context)
+            v, q = ufl.split(test)
+            shear = 2 * mu * ufl.inner(ufl.dev(eps), self.strain_3d(context, v))
+            return shear - q * ufl.tr(eps)
 
         def hyperelastic(eps: Any, v: Any) -> Any:
             """``(P(F) - P(F; F_s)) : grad v``: the coupling subtracts it (module docstring)."""
@@ -939,7 +958,12 @@ class SolidFenicsxFormulation:
         if not mixed:
             return LinearForms(FIELD, space, a, rhs, bcs, held=held)
         unit = VOLUME_UNITS[context.boundary_measure_unit]
-        level = LevelReport(pressure_note, partial(volume_error, unit))
+        strains = self._eigenstrains(context)  # the couplings add theirs later
+        level = LevelReport(
+            pressure_note,
+            partial(volume_error, unit, strains),
+            lambda: STRAIN_NOISE if strains else 0.0,
+        )
         return LinearForms(FIELD, space, a, rhs, bcs, primary=0, level=level)
 
     def contact(
@@ -1041,11 +1065,17 @@ class SolidFenicsxFormulation:
         return trial, test
 
     def mixed_stress(self, context: FenicsxContext, u: Any, p: Any) -> Any:
-        """3x3 stress of the linear mixed form, ``2 mu dev(eps) - p I``, in Pa."""
+        """3x3 stress of the linear mixed form, ``2 mu dev(eps) - p I``, in Pa.
+
+        ``eps`` is the strain less the eigenstrains, whose traces are already in ``p``.
+        """
         import ufl
 
         mu, _ = self.shear_and_compliance(context)
-        return 2 * mu * ufl.dev(self.strain_3d(context, u)) - p * ufl.Identity(3)
+        eps = self.strain_3d(context, u)
+        for strain in self._eigenstrains(context):
+            eps = eps - strain
+        return 2 * mu * ufl.dev(eps) - p * ufl.Identity(3)
 
     def near_nullspace(
         self, context: FenicsxContext, setup: PhysicsSetup, space: Any
@@ -1376,13 +1406,27 @@ def pressure_note(regions: tuple[str, ...]) -> str:
     )
 
 
-def volume_error(unit: str, value: float, regions: tuple[str, ...]) -> str:
+STRAIN_NOISE = 1e-9
+"""Mean thermal strain of an enclosed incompressible body that is error of its temperature."""
+
+
+def volume_error(
+    unit: str, eigenstrains: Sequence[Any], value: float, regions: tuple[str, ...]
+) -> str:
     """Error for displacements that change the volume of an enclosed incompressible body.
 
     ``value`` is minus the change of volume, in ``unit``: the constraint's rows are
-    ``-q (tr eps)`` or ``-q (J - 1)``.
+    ``-q (tr eps)`` or ``-q (J - 1)``. With ``eigenstrains`` (those of the couplings so far), it
+    is their growth less that change.
     """
     where = f" ({', '.join(regions)})" if regions else ""
+    if eigenstrains:
+        return (
+            f"an incompressible body{where} is enclosed by prescribed displacements, and its "
+            f"thermal expansion does not fit: the growth of the material and that of the space "
+            f"it is given differ by {value:.6g} {unit}; leave a side free or loaded, or use "
+            "poissons_ratio below 0.5"
+        )
     return (
         "the displacements prescribed around an incompressible body"
         f"{where} change the volume by {-value:.6g} {unit}, which it cannot "

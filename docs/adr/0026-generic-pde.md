@@ -1205,4 +1205,14 @@ to this note; the choices:
   written without a factor r, the measures carry 2πr), 3e-15.
 - Still open: `by_region` and vector literals in the weak form, a time derivative such as `ut`.
 
+## Implementation notes (`mass` in transient steps, 2026-12-27)
+
+- `mass` (e_a) is solved in transient steps, by the generalized-α of ADR 0028 (its note of the
+  same date has the design and the measurements), with `damping`, `absorption`, convection,
+  Newton's terms, the general and the weak form, and an initial rate (`<field>_rate`). This
+  replaces the refusal of the first version. `damping` next to `mass` has the `term` `c`
+  in the manifest (it was `none`).
+- Still refused: `storage` next to `mass`; damped modes (ADR 0051); a region without `mass`;
+  terms that read the own field, in a coupled group; co-simulation.
+
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

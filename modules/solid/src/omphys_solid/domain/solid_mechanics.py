@@ -581,31 +581,44 @@ def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
 BUCKLING_POISSON = 0.33
 """Poisson's ratio from which :func:`compressible_buckling` warns (measured, ADR 0051)."""
 
+BUCKLING_POISSON_SAINT_VENANT = 0.40
+"""The same for ``saint_venant_kirchhoff`` (measured, ADR 0051)."""
+
 
 def compressible_buckling(
     model: SimulationModel, setup: PhysicsSetup, step: Step
 ) -> Iterator[Finding]:
-    """Warn of false negative load factors of ``neo_hookean`` in the displacement form.
+    """Warn of false negative load factors of the hyperelastic models in the displacement form.
 
-    Its volumetric stiffness, extrapolated in the load, turns negative before the shape
+    Their volumetric stiffness, extrapolated in the load, turns negative before the shape
     buckles when the strains of the reference load are finite. Of the constants and of the
     tables, as :func:`poisson_needs`.
     """
-    if (
-        not isinstance(step, Buckling)
-        or setup.mixed
-        or setup.option("material_model") != "neo_hookean"
-    ):
+    if not isinstance(step, Buckling) or setup.mixed:
+        return
+    kind = setup.option("material_model")
+    if kind == "neo_hookean":
+        start = BUCKLING_POISSON
+        advice = (
+            "compare it with options: {material_model: incompressible_neo_hookean, "
+            "formulation: mixed} and discretization: {degree: 2}"
+        )
+    elif kind == "saint_venant_kirchhoff":
+        start = BUCKLING_POISSON_SAINT_VENANT
+        advice = (
+            "compare two meshes: a false factor comes nearer to zero on the finer one, the "
+            "physical one stays; formulation: mixed has no form of this material model, only "
+            "of incompressible_neo_hookean, which is another material"
+        )
+    else:
         return
     for region, material, given in models_of(model, setup, "poissons_ratio"):
         largest = _largest(given)
-        if largest is not None and BUCKLING_POISSON * (1 - 1e-12) <= largest < 0.5:
+        if largest is not None and start * (1 - 1e-12) <= largest < 0.5:
             yield Finding(
-                f"material {material.id}: buckling of material_model neo_hookean with "
+                f"material {material.id}: buckling of material_model {kind} with "
                 f"poissons_ratio {largest:g} may give false negative load factors ahead of the "
-                "physical one at finite strains, the more so on fine meshes; compare it with "
-                "options: {material_model: incompressible_neo_hookean, formulation: mixed} and "
-                "discretization: {degree: 2} (ADR 0051)",
+                f"physical one at finite strains, the more so on fine meshes; {advice} (ADR 0051)",
                 model.property_path(region, "poissons_ratio"),
                 Severity.WARNING,
             )
@@ -745,6 +758,21 @@ def hyperelastic_inertia(
         )
 
 
+def mixed_hyperelastic_group(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse a mixed hyperelastic solid coupled to other physics (ADR 0037)."""
+    material = setup.option("material_model")
+    if material == "linear_elastic" or not setup.mixed:
+        return
+    if model.solved_with(setup.label, step) is not None:
+        yield Finding(
+            f"material_model {material} with a mixed formulation is not solved coupled to other "
+            "physics yet; use linear_elastic, or solve it on its own (ADR 0037)",
+            ("physics", str(setup.label), "options", "material_model"),
+        )
+
+
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     description=(
@@ -760,7 +788,13 @@ SOLID_MECHANICS = PhysicsInterface(
     rules=(solid_rules, mixed_rules, elastic_interface_rules),
     step_rules=(mixed_buckling_rule,),
     static_rules=(support_rules,),
-    model_rules=(poisson_needs, property_needs, hyperelastic_inertia, compressible_buckling),
+    model_rules=(
+        poisson_needs,
+        property_needs,
+        hyperelastic_inertia,
+        compressible_buckling,
+        mixed_hyperelastic_group,
+    ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
     buckling=True,

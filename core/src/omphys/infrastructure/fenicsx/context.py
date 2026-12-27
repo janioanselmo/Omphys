@@ -102,10 +102,14 @@ class LevelReport:
     excess : callable
         ``excess(value, regions)``: the error when the prescribed values admit no solution;
         ``value`` is the sum of the residual's auxiliary rows over the body, in SI units.
+    noise : callable
+        ``noise()``: the part of that sum, per unit volume of the body, that is round-off of
+        what a coupling writes into the rows (a temperature less its reference); 0 by default.
     """
 
     note: Callable[[tuple[str, ...]], str]
     excess: Callable[[float, tuple[str, ...]], str]
+    noise: Callable[[], float] = float
 
 
 @dataclass(slots=True)
@@ -628,6 +632,30 @@ class StoredEnergy(Protocol):
         ...
 
 
+class ViscousDamping(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: a first time derivative next to inertia.
+
+    Used by a transient step with inertia (ADR 0028), which solves
+    ``m(d2u/dt2, v) + c(du/dt, v) + a(u, v) = L(v)``; the setup's Rayleigh damping adds to it.
+    """
+
+    def viscous_damping(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any
+    ) -> Any | None:
+        """Return the bilinear form ``c(u, v)`` that multiplies ``du/dt``, or ``None``.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`FenicsxFormulation.stationary`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        space : Any
+            The space of the stationary forms (trial and test functions).
+        """
+        ...
+
+
 class DiscreteGradient(Protocol):
     """Optional part of a :class:`FenicsxFormulation`: an energy-conserving step of its terms.
 
@@ -756,6 +784,12 @@ class FenicsxFormulation(Protocol):
 
     A formulation may also define ``derived_fields`` (see :class:`DerivedFields`):
     fields computed from the solution (a stress), written next to it.
+
+    A formulation may also define ``viscous_damping`` (see :class:`ViscousDamping`): a term in
+    the first time derivative of a field with inertia. With ``flows_with_inertia = True`` the
+    boundary flows of such a step balance its inertia and damping too; without it they are those
+    of ``a(u, v) - L(v)`` alone. ``conserves_energy(setup)`` says whether ``a`` comes from an
+    energy (``True`` without it).
 
     A formulation may also define ``state_variables`` (see :class:`StateVariables`):
     fields accumulated in time from the solution (a thermal damage), advanced by
