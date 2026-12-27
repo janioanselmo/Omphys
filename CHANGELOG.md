@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Fields in H(curl) and H(div) (Nédélec and Raviart-Thomas elements) are written to XDMF, VTX and VTK through a discontinuous Lagrange copy of their degree, exact on straight cells; on curved ones a note says that it is interpolated. No physics uses them yet: they are for the high-frequency module of ADR 0072 (#572).
 - A flow with periodic sides is solved in a segregated coupled group with the heat or the species it carries, stationary or transient (buoyancy or one way). A `monolithic` group with periodic constraints is still refused (ADR 0052, #569).
 - `mesh.optimize: true` improves the worst tetrahedra of a 3D mesh once it is made, with the Netgen optimiser that comes in Gmsh. The surface mesh does not change, so boundaries, interfaces and periodic sides stay as they were. Off by default: meshing takes 3 to 6 times the CPU, and the number of cells may change. 1D and 2D models and ready-made meshes are refused. The `poor mesh` warning names the key where it would act (#570).
 - GUI: what an interface of a co-simulation reads and writes, and the details of an implicit `exchange`, have fields of their own, with buttons to add and remove data; no YAML is needed (#565).
