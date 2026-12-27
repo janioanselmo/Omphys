@@ -10,8 +10,14 @@ All notable changes to this project are documented here. The format follows
 
 - `thermal_expansion` of a solid with `material_model: incompressible_neo_hookean` (`formulation: mixed`), up to `poissons_ratio: 0.5`, in 3D, axisymmetric and plane strain, with the temperature of an earlier step, of the same step or of a segregated group (ADR 0037, #555).
 
+### Changed
+
+- `mesh.adaptive` with several physics was measured in 3D and axisymmetric models, and close to a thermal runaway, where the estimate on a coarse mesh may be far below the error; the reference says so. The warning of a run that stops at a limit says when the solution has no positive energy to compare with (ADR 0062, #553).
+
 ### Fixed
 
+- `joule_heating` into `bioheat` no longer stops after solving when a heated material has no constant `density`: the output `specific_absorption_rate` is left out, with a note that names the regions (#553).
+- Notes that a physics leaves while computing its derived fields reach the manifest (#553).
 - An incompressible body held all around, in a segregated loop, is refused only if its thermal expansion does not fit at the final temperature, not at the first sweep; affects 1.3.0 (#555).
 
 ## [1.3.0] - 2026-12-27
