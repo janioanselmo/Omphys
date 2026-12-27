@@ -409,8 +409,8 @@ $\mathbf{M} \ddot{\mathbf{u}} + \mathbf{C} \dot{\mathbf{u}} + \mathbf{K} \mathbf
 $\mathbf{C} = a_M \mathbf{M} + b_K \mathbf{K}$. The displacement and the velocity start
 at rest unless `initial` gives them (whole or by component, `velocity_x`; constants or
 expressions in space). The manifest lists the kinetic and strain energies, the work of the
-loads and the energy the damping took out, which balance exactly with
-$\rho_\infty = 1$. With `thermal_expansion` the solid is a dynamic member of the coupled
+loads and of the supports that move and the energy the damping took out, which balance exactly
+with $\rho_\infty = 1$. With `thermal_expansion` the solid is a dynamic member of the coupled
 loop (thermal shock).
 
 The hyperelastic models (`saint_venant_kirchhoff`, `neo_hookean`; 3D, plane strain, plane
@@ -422,7 +422,8 @@ $\rho_\infty = 1$ the internal force of the step is instead a discrete gradient 
 strain energy, $\mathbf{F}_m \bar{\mathbf{S}}$ with the second Piola-Kirchhoff stress
 averaged along the straight path from $\mathbf{C}_n$ to $\mathbf{C}_{n+1}$ (Gonzalez 2000;
 for Saint Venant-Kirchhoff the energy-momentum method of Simo and Tarnow 1992), which
-conserves the energy of a free body to Newton's tolerance: the
+conserves the energy of a free body to Newton's tolerance (for neo-Hookean, up to the
+quadrature of that average, three points: 6e-7 of the work in a block pressed in 10 steps): the
 plain midpoint rule does not, and on a large-amplitude swinging cantilever its energy grew
 every period until it blew up. The manifest's `strain_J` is then $\int \psi \, dX$ and its
 entry says `nonlinear: true` and `energy_conserving`. Rayleigh stiffness damping uses the

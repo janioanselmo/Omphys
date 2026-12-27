@@ -881,5 +881,34 @@ are to be checked against the reference code in the verification PRs.
   1e-15 of the work with ρ∞ = 1; at the reference temperature, the motion, reactions and energies
   of the solid alone; a cubic `pde` beside another field, as alone to 5e-11; two that pull each
   other, order 2.00, and in adaptive steps the error of one alone.
+- 2026-12-27 (work of the reactions; author's request, details chosen by the implementation).
+  **What `work` counts.** The work of the reactions of prescribed values that move, and of a
+  follower pressure, join that of the loads, in the solids and in a `pde`, alone and in a group.
+  The reaction is that of the note above (`step_residual`), at the prescribed degrees of freedom
+  only, times what each moved in the step (`ReactionWork`): what the solver leaves at the free
+  ones stays visible in the balance. *Rejected:* the whole residual times the step's motion,
+  shorter, but the balance would then close whatever the solver did. Under a periodic condition
+  the motion that the free degrees of freedom give is taken out first, followers included, so the
+  forces that tie two sides count once, over the prescribed motion. The part of a nonlinear
+  physics that is a load is `NonlinearTerms.loads`. An adaptive step that is rejected, a window
+  repeated by a co-simulation and a step repeated for an implicit state variable put the work
+  back; that last one did not put the velocity and the acceleration back either (corrected).
+  **Manifest.** Two keys more, the others as they were: `prescribed_work_J`, the part of `work_J`
+  of the prescribed values (`work_J` less it is what was reported before, less the follower
+  pressure), and `work_of`, what `work` counts.
+  **Order.** The force is that of `t_{n+1−α_f}`, as for the loads: with ρ∞ < 1 that is not the
+  middle of the step and the work is of first order.
+  Measured (`test_solid_dynamic_reactions.py`, `test_solid_periodic.py`,
+  `test_thermal_expansion_dynamic.py`, `test_periodic_segregated.py`, `test_pde_inertia.py`):
+  with ρ∞ = 1 the balance closes to 4e-14 of the work or better in linear solids, 9e-13 in Saint
+  Venant–Kirchhoff, 1e-14 in a `pde` (linear, cubic, two in a group), fixed steps and adaptive
+  ones with rejected attempts, alone and with a heated bar in a group. Neo-Hookean: 1e-10 to 6e-7,
+  by the size of the step; it is the three-point average of the stress (`PATH_POINTS`), and with
+  eight points it is 4e-14. The work of the reaction is force times motion, step by step, to
+  1e-15; the force that shakes a bar, against the closed form, order 2.00; a constant follower
+  pressure, −p times the change of area, to 1e-15. A sector of 120° whose rim moves or is
+  pressed, its ends on the periodic cuts, does a third of the work of the whole circle, linear
+  and neo-Hookean, in a group with heat. A neo-Hookean bar with a known motion in a group,
+  adaptive steps: error against tolerance with slope 0.57 (2/3).
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

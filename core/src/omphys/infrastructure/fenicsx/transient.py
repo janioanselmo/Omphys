@@ -1428,12 +1428,25 @@ def energy_unit(context: FenicsxContext, setup: PhysicsSetup) -> str | None:
 def energy_entry(
     at: float, stepper: Any, unit: str | None, energies: tuple[float, float]
 ) -> dict[str, float]:
-    """Return the energies of an instant for the manifest, named with ``_J`` where they are J."""
-    names = ("kinetic", "strain", "work", "dissipated")
-    values = (*energies, stepper.work, stepper.dissipated)
+    """Return the energies of an instant for the manifest, named with ``_J`` where they are J.
+
+    ``prescribed_work`` is the part of ``work`` done by the prescribed values that move.
+    """
+    names = ("kinetic", "strain", "work", "dissipated", "prescribed_work")
+    values = (*energies, stepper.work, stepper.dissipated, stepper.reactions.work)
     suffix = "_J" if unit is None else ""
     entry = {name + suffix: value for name, value in zip(names, values, strict=True)}
     return {"time_s": at, **entry}
+
+
+def work_of(terms: NonlinearTerms | None, couplings: Sequence[Any] = ()) -> list[str]:
+    """Say in the manifest what the work of a physics with inertia counts."""
+    found = ["loads"]
+    if terms is not None and terms.loads is not None:
+        found.append("follower loads")
+    if couplings:
+        found.append("couplings")
+    return [*found, "prescribed values"]
 
 
 def prescribed(bcs: Sequence[Any], owned: int) -> Any:
@@ -1449,6 +1462,86 @@ def prescribed(bcs: Sequence[Any], owned: int) -> Any:
     fixed = [np.asarray(bc.dof_indices()[0]) for bc in bcs]
     every = np.concatenate(fixed) if fixed else np.zeros(0, dtype=np.int32)
     return every[every < owned]
+
+
+class ReactionWork:
+    r"""Work of the reactions of prescribed values that move, step by step (ADR 0028).
+
+    A step that balanced the residual :math:`r` (:attr:`GeneralizedAlphaStepper.step_residual`)
+    needed the reaction :math:`r_i` at each prescribed degree of freedom, which moved by
+    :math:`\Delta u_i`: the work is :math:`\sum_i r_i \Delta u_i`, over those only, so what
+    the solver left at the free ones is not hidden in it. With a periodic condition the
+    prescribed part is what is left of :math:`\Delta u` without the motion that the free
+    degrees of freedom give, to themselves and to the ones that follow them: the forces that
+    tie two sides do no work over the free motion and are counted once over the prescribed one.
+
+    Parameters
+    ----------
+    residual : Any
+        UFL residual of the last step solved.
+    space : Any
+        The formulation's space, of ``residual``'s test function.
+    bcs : sequence
+        The Dirichlet conditions.
+    constraint : PeriodicSpace, optional
+        The periodic conditions of the physics.
+    maps : Any, optional
+        Entity maps of the forms.
+    """
+
+    def __init__(
+        self,
+        residual: Any,
+        space: Any,
+        bcs: Sequence[Any],
+        constraint: Any = None,
+        maps: Any = None,
+    ) -> None:
+        """Keep the parts; the form is compiled at the first step that moves a value."""
+        from dolfinx import fem
+
+        self.work = 0.0
+        """Work since the start, in the unit of the energies."""
+        self._residual, self._maps, self._constraint = residual, maps, constraint
+        self._moved = fem.Function(space)
+        dofmap = space.dofmap
+        self._fixed = prescribed(
+            bcs, (dofmap.index_map.size_local + dofmap.index_map.num_ghosts) * dofmap.index_map_bs
+        )
+        self._owned = dofmap.index_map.size_local * dofmap.index_map_bs
+        self._form: Any = None
+
+    def add(self, increment: Any) -> float:
+        """Return the work of the step that moved the field by ``increment``, and count it."""
+        import numpy as np
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        comm = increment.function_space.mesh.comm
+        fixed = increment.x.array[self._fixed]
+        if not comm.allreduce(bool(np.any(fixed)), op=MPI.LOR):
+            return 0.0
+        moved = self._moved.x.array
+        if self._constraint is None:
+            moved[:] = 0.0
+            moved[self._fixed] = fixed
+        else:
+            from omphys.infrastructure.fenicsx.constraints import copy_owned
+
+            free = fem.Function(self._constraint.space)
+            copy_owned(free, increment)
+            free.x.array[self._fixed[self._fixed < self._owned]] = 0.0
+            free.x.scatter_forward()
+            self._constraint.complete(free, offset=False)
+            copy_owned(self._moved, free)
+            moved[:] = increment.x.array - moved
+        if self._form is None:
+            import ufl
+
+            self._form = fem.form(ufl.action(self._residual, self._moved), entity_maps=self._maps)
+        work = float(comm.allreduce(fem.assemble_scalar(self._form), op=MPI.SUM))
+        self.work += work
+        return work
 
 
 class GeneralizedAlphaStepper:
@@ -1586,7 +1679,9 @@ class GeneralizedAlphaStepper:
             dissipation = lost if dissipation is None else dissipation + lost
         self.dissipation = None if dissipation is None else fem.form(dissipation)
         self.work = 0.0
-        """Work of the loads of ``L`` since the start, in J (J/m in plane 2D)."""
+        """Work of the loads and of the reactions of moving prescribed values since the start,
+        in J (J/m in plane 2D)."""
+        self.reactions = ReactionWork(self.step_residual, space, self.bcs, constraint)
         self.dissipated = 0.0
         """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = ufl.action(forms.a, state) - forms.L
@@ -1733,6 +1828,7 @@ class GeneralizedAlphaStepper:
         self.increment.x.array[:] = u - u0
         self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
         self.work += self._total(self.load_work)  # with the loads still at t_{n+1-alpha_f}
+        self.work += self.reactions.add(self.increment)
         if self.dissipation is not None:
             self.dissipated += self._total(self.dissipation)
         self.time.value = new_time
@@ -1755,8 +1851,8 @@ class GeneralizedAlphaStepper:
         for ``rho_inf = 1`` (each step: the step's displacement times the
         balance at :math:`t_{n+1/2}`); below 1, the difference is the energy the
         scheme's numerical dissipation removed. :attr:`work` is the work of the
-        loads in ``L`` (sources, tractions) at :math:`t_{n+1-\alpha_f}`, not
-        that of the reactions of a moving prescribed displacement.
+        loads in ``L`` (sources, tractions) at :math:`t_{n+1-\alpha_f}` and of
+        the reactions of a moving prescribed displacement (:class:`ReactionWork`).
         """
         return self._total(self.kinetic), self._total(self.strain)
 
@@ -1837,6 +1933,9 @@ class NewtonAlphaStepper:
     constraint : Any, optional
         The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of the
         physics' periodic conditions (ADR 0052); needs ``unknown``.
+    follower : Any, optional
+        The part of ``nonlinear`` that is a load (:attr:`~.context.NonlinearTerms.loads`):
+        its work goes to :attr:`work`.
     """
 
     def __init__(
@@ -1858,6 +1957,7 @@ class NewtonAlphaStepper:
         constraint: Any = None,
         nearly_null: NearNullspace | None = None,
         viscous: Any = None,
+        follower: Any = None,
     ) -> None:
         """Build the residual of a step, its Newton solver and the energy forms."""
         import ufl
@@ -1940,13 +2040,20 @@ class NewtonAlphaStepper:
         quadratic = 0.5 * ufl.action(ufl.action(forms.a, u), u)
         self.stored = fem.form(quadratic + energy if energy is not None else quadratic)
         self.internal_work = None
+        loads = forms.L
+        if follower is not None:  # like the other terms, at the generalized midpoint
+            follower = ufl.replace(follower, middle)
+            loads = loads - follower
         if energy is None:  # the internal work of the nonlinear terms, step by step
-            self.internal_work = fem.form(ufl.action(internal_step, self.increment))
+            internal = internal_step if follower is None else internal_step - follower
+            self.internal_work = fem.form(ufl.action(internal, self.increment))
         self.accumulated = 0.0
-        self.load_work = fem.form(ufl.action(forms.L, self.increment))
+        self.load_work = fem.form(ufl.action(loads, self.increment))
         self.dissipation = None if dissipation is None else fem.form(dissipation)
         self.work = 0.0
-        """Work of the loads of ``L`` since the start, in J (J/m in plane 2D)."""
+        """Work of the loads and of the reactions of moving prescribed values since the start,
+        in J (J/m in plane 2D)."""
+        self.reactions = ReactionWork(self.step_residual, space, self.bcs, constraint)
         self.dissipated = 0.0
         """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = spatial
@@ -2075,6 +2182,7 @@ class NewtonAlphaStepper:
         self.increment.x.array[:] = u - u0
         self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
         self.work += self._total(self.load_work)  # with the loads still at t_{n+1-alpha_f}
+        self.work += self.reactions.add(self.increment)
         if self.internal_work is not None:
             self.accumulated += self._total(self.internal_work)
         if self.dissipation is not None:
@@ -2204,6 +2312,7 @@ def integrate_second_order(
             constraint,
             nearly_null=nearly_null,
             viscous=viscous,
+            follower=nonlinear.loads,
         )
         stepper.newton.continuation = step.adaptive is None  # adaptive: shrink the step
     else:
@@ -2387,13 +2496,16 @@ class _Motion:
         _restore_totals(self._stepper, totals)
 
 
-def _totals(stepper: SecondOrderStepper) -> tuple[float, float, float]:
-    """Return the running work, dissipation and (Newton) internal work of a stepper."""
-    return stepper.work, stepper.dissipated, getattr(stepper, "accumulated", 0.0)
+def _totals(stepper: SecondOrderStepper) -> tuple[float, float, float, float]:
+    """Return the running works (all, prescribed), dissipation and (Newton) internal work."""
+    internal = getattr(stepper, "accumulated", 0.0)
+    return stepper.work, stepper.reactions.work, stepper.dissipated, internal
 
 
-def _restore_totals(stepper: SecondOrderStepper, totals: tuple[float, float, float]) -> None:
+def _restore_totals(
+    stepper: SecondOrderStepper, totals: tuple[float, float, float, float]
+) -> None:
     """Put back the totals of :func:`_totals` after a rejected step."""
-    stepper.work, stepper.dissipated = totals[0], totals[1]
+    stepper.work, stepper.reactions.work, stepper.dissipated, internal = totals
     if isinstance(stepper, NewtonAlphaStepper):
-        stepper.accumulated = totals[2]
+        stepper.accumulated = internal

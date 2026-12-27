@@ -111,9 +111,9 @@ the second Piola-Kirchhoff stress averaged along the straight path from
 (:meth:`SolidFenicsxFormulation.discrete_gradient`; Gonzalez 2000, the average
 vector field of Quispel and McLaren 2008; for Saint Venant-Kirchhoff the
 energy-momentum method of Simo and Tarnow 1992), so the energy of a free body is
-conserved to Newton's tolerance; the midpoint rule let it grow. The work balance
-counts the dead loads; the follower pressure is not conservative, and its work
-is not in ``work_J``.
+conserved to Newton's tolerance; the midpoint rule let it grow. The follower pressure
+has no energy in general: it is a load (``NonlinearTerms.loads``), whose work the
+manifest counts with that of the dead loads.
 
 An eigenstrain :math:`\boldsymbol{\varepsilon}^*` (thermal expansion) enters a
 hyperelastic model by the multiplicative split of the deformation gradient
@@ -1193,7 +1193,10 @@ class SolidFenicsxFormulation:
         F, P, _ = self.kinematics(context, setup, u, lam, mu)  # noqa: N806
         dx = with_degree(context.dx(), quadrature)
         form = ufl.inner(P, self.gradient_3d(context, v)) * dx
-        return NonlinearTerms(form + self._follower(context, setup, F, v, quadrature), 0.0)
+        follower = self._follower(context, setup, F, v, quadrature)
+        if isinstance(follower, int):  # 0 without pressures
+            return NonlinearTerms(form, 0.0)
+        return NonlinearTerms(form + follower, 0.0, loads=follower)
 
     def stored_energy(self, context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Any | None:
         """Return the strain energy of a hyperelastic setup, in J (J/m in plane 2D).
