@@ -322,6 +322,13 @@ physics:
   `solver` settings and the same continuation as without contact. A
   `contact_resistance` that varies in time is also solved by Newton's method
   in a transient step (the linear scheme reuses one matrix).
+- **Not yet.** `omphys validate` refuses, for every contact condition of this section, an
+  eigenvalue step, the co-simulated step, a `monolithic` group (use `segregated`), and
+  reading the field of a physics solved before: in an earlier step, or a flow solved first in
+  the same stationary step. Solved in the same step, segregated, the physics reads the others
+  and they read it; a later step may read its field too. `events` are refused too. Only the
+  run refuses state variables of the physics, and a coupling other than `joule_heating` and
+  the `reactions` of a chemistry file.
 - **Small `R_c`.** The contact adds `1/R_c` to the matrix next to `k/h` (`h`
   the element size), so the matrix gets ill-conditioned when `R_c` is much
   smaller than `h/k`. Measured on a 1D copper/steel wall (`k/h = 6400
@@ -407,8 +414,7 @@ matrix is computed once per step, so a layer that varies in time is refused with
 transient step. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 
-- **Not yet** (refused with a message): a physics with a contact in a monolithic group
-  or in a coupling other than `joule_heating`, and with `events`.
+- **Not yet:** what [contact resistance](#contact-resistance) lists.
 
 Example: `examples/electric/busbar_joint`. Theory:
 [electric currents](../theory/electric-currents.md#contact-resistance).
