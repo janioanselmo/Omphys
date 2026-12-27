@@ -595,13 +595,41 @@ class PhysicsDoc(_Strict):
 # --------------------------------------------------------------------------- couplings
 
 
+def _role_physics(value: Any) -> Any:
+    """Check what a role is bound to: a physics label, or one label per name."""
+    if not isinstance(value, dict):
+        if isinstance(value, str):
+            return value
+        msg = f"expected a physics label, or one per name ({{name: label}}), got {value!r}"
+        raise ValueError(msg)
+    for name, label in value.items():
+        if isinstance(name, bool):  # YAML 1.1 reads NO, a name of chemistry, as false
+            msg = f"a name was read as {str(name).lower()}; write it in quotes, e.g. 'NO': c_no"
+            raise ValueError(msg)
+        if not isinstance(name, str) or not name:
+            msg = f"expected a name, got {name!r}; write it in quotes"
+            raise ValueError(msg)
+        if not isinstance(label, str):
+            msg = f"{name}: expected a physics label, got {label!r}"
+            raise ValueError(msg)
+    if not value:
+        msg = "expected at least one physics"
+        raise ValueError(msg)
+    return value
+
+
+PhysicsLabel = Annotated[str, Field(json_schema_extra=picks("physics"))]
+
+
 class CouplingDoc(BaseModel):
     """A coupling between physics (ADR 0018): its ``type``, role bindings and parameters.
 
     ``physics`` maps each role of the coupling type to a physics label, e.g.
-    ``{type: joule_heating, physics: {electric: electric, heat: heat}}``;
+    ``{type: joule_heating, physics: {electric: electric, heat: heat}}``, or, for a
+    role that takes several physics, to one label per name (``{species: {A: c_a, B: c_b}}``);
     ``regions`` (optional) restricts it, by default to where every bound
-    physics applies. Every other key is a parameter of the coupling type.
+    physics applies. Every other key is a parameter of the coupling type, or
+    names the file of data it reads.
     """
 
     model_config = ConfigDict(
@@ -609,9 +637,10 @@ class CouplingDoc(BaseModel):
     )
 
     type: str
-    physics: dict[str, Annotated[str, Field(json_schema_extra=picks("physics"))]] = Field(
-        min_length=1
-    )
+    physics: dict[
+        str,
+        Annotated[PhysicsLabel | dict[str, PhysicsLabel], BeforeValidator(_role_physics)],
+    ] = Field(min_length=1)
     regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
 
 

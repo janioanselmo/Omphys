@@ -1,4 +1,4 @@
-"""``python -m omphys_chemistry``: a model fragment from a mechanism file (ADR 0064)."""
+"""``python -m omphys_chemistry``: a reaction file, or a model fragment, from a mechanism."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import typer
 from omphys.domain.shared import DomainError, Quantity
 from omphys_chemistry.domain import MechanismError, Variables, field_name
 from omphys_chemistry.infrastructure.cantera_reader import read_mechanism
-from omphys_chemistry.infrastructure.fragment import HEAT_LABEL, model_fragment
+from omphys_chemistry.infrastructure.fragment import HEAT_LABEL, model_fragment, reaction_file
 
 app = typer.Typer(add_completion=False)
 
@@ -49,11 +49,14 @@ def _command(
     temperature: str,
     heat: bool,
     drop_others: bool,
+    reactions: bool,
 ) -> str:
-    """Return the command that writes the same fragment, without the folders of this machine."""
+    """Return the command that writes the same text, without the folders of this machine."""
     parts = ["python", "-m", "omphys_chemistry", Path(mechanism).name, "--phase", phase]
     for text in species:
         parts += ["--species", text]
+    if reactions:
+        parts.append("--reactions")
     if temperature != "temperature":
         parts += ["--temperature", temperature]
     if heat:
@@ -95,6 +98,14 @@ def fragment_command(
             help="Leave out the reactions with a species outside the list, and say which.",
         ),
     ] = False,
+    reactions: Annotated[
+        bool,
+        typer.Option(
+            "--reactions",
+            help="Write the file that the coupling 'reactions' reads, instead of a fragment. "
+            "The model then says the fields, the temperature and whether there is heat.",
+        ),
+    ] = False,
     output: Annotated[
         Path | None,
         typer.Option("--output", "-o", help="File to write (default: standard output)."),
@@ -103,14 +114,21 @@ def fragment_command(
         bool, typer.Option("--force", help="Replace a file that has other content.")
     ] = False,
 ) -> None:
-    r"""Write the reactions of a mechanism as sources of an Omphys model (ADR 0064).
+    r"""Write the reactions of a mechanism for an Omphys model (ADR 0064).
 
-    Irreversible and reversible Arrhenius reactions become the production rate of each species
-    and, if asked, the heat released: a fragment to review and paste into a model file. Needs
+    With --reactions, the file of data that the coupling 'reactions' reads. Without it, a
+    fragment to review and paste into a model file: the irreversible and reversible Arrhenius
+    reactions as the production rate of each species and, if asked, the heat released. Needs
     Cantera: pip install "omphys-chemistry\[cantera]"; running the model does not.
     """
     try:
         pairs = _named(species)
+        if reactions and (heat or temperature != "temperature" or any("=" in s for s in species)):
+            msg = (
+                "--reactions writes only the reactions: give the fields, the temperature and "
+                "the heat in the model, not with NAME=FIELD, --temperature or --heat"
+            )
+            raise MechanismError(msg)
         variables = Variables(tuple(pairs), _temperature(temperature))
         if heat and HEAT_LABEL in dict(pairs).values():
             msg = f"{HEAT_LABEL!r} is the label of the heat physics; name that field otherwise"
@@ -125,8 +143,13 @@ def fragment_command(
             temperature=temperature,
             heat=heat,
             drop_others=drop_others,
+            reactions=reactions,
         )
-        text = model_fragment(found, variables, heat=heat, command=command)
+        text = (
+            reaction_file(found, command=command)
+            if reactions
+            else model_fragment(found, variables, heat=heat, command=command)
+        )
         if output is not None:
             _write(output, text, overwrite=force)
     except (DomainError, OSError) as error:

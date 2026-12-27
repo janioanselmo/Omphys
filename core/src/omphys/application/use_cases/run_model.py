@@ -15,8 +15,8 @@ from omphys.application.dto.convert import Problem
 from omphys.application.dto.migration import CORE_SCOPE
 from omphys.application.ports.catalogs import (
     CouplingCatalog,
-    MaterialRepository,
     PhysicsCatalog,
+    TraceableMaterials,
 )
 from omphys.application.ports.documents import DocumentReader
 from omphys.application.ports.progress import NullProgress, ProgressReporter
@@ -39,6 +39,7 @@ from omphys.application.ports.simulation import (
 from omphys.application.ports.sweep import TableWriter
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
+from omphys.domain.coupling import RecordedData
 from omphys.domain.materials import ExpressionModel, PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, RecordedSpecification
@@ -101,6 +102,15 @@ def source_fingerprint(data: Any) -> str:
     if isinstance(data, dict):
         data = {k: v for k, v in data.items() if k != "sweep"}
     return model_fingerprint(data)
+
+
+def library_entry(model: SimulationModel, materials: TraceableMaterials) -> dict[str, Any]:
+    """Manifest entry of the materials taken from a library, by label: the id and the file."""
+    return {
+        str(assignment.label): {"library": str(assignment.material.id), "file": origin}
+        for assignment in model.materials
+        if (origin := materials.origin(assignment.material.id)) is not None
+    }
 
 
 def parameters_entry(parameters: tuple[ModelParameter, ...]) -> dict[str, Any]:
@@ -422,7 +432,7 @@ def run_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     mesher: GeometryMesher,
     solver: SolverBackend,
     manifest_writer: ManifestWriter,
@@ -538,7 +548,7 @@ def _run_model(
     *,
     reader: DocumentReader,
     catalog: PhysicsCatalog,
-    materials: MaterialRepository,
+    materials: TraceableMaterials,
     mesher: GeometryMesher,
     solver: SolverBackend,
     manifest_writer: ManifestWriter,
@@ -628,7 +638,9 @@ def _run_model(
             **({"quality": dict(mesh.quality)} if mesh.quality else {}),
         },
         "physics": {str(setup.label): _physics_entry(setup) for setup in model.physics},
+        **({"library_materials": used} if (used := library_entry(model, materials)) else {}),
         **({"anisotropic_materials": aniso} if (aniso := anisotropic_entry(model)) else {}),
+        **({"coupling_data": data} if (data := coupling_data_entry(model)) else {}),
         **({"property_models": laws} if (laws := property_model_entry(model)) else {}),
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         "engine": dict(result.info),
@@ -673,6 +685,28 @@ def _provenance_entry(source: ProvenanceSource, model: SimulationModel) -> dict[
     if model.co_simulation is None:
         return dict(source.describe(physics, couplings))
     return dict(source.describe(physics, couplings, [model.co_simulation.type]))
+
+
+def coupling_data_entry(model: SimulationModel) -> dict[str, Any]:
+    """Manifest entry of the files the couplings read (ADR 0064), by coupling label.
+
+    Each file with its hash, which the model's own fingerprint does not cover, and what
+    its content says of itself.
+    """
+    return {
+        str(coupling.label): {
+            "type": str(coupling.interface.name),
+            "file": coupling.data.file,
+            "sha256": coupling.data.sha256,
+            **(
+                coupling.data.content.record()
+                if isinstance(coupling.data.content, RecordedData)
+                else {}
+            ),
+        }
+        for coupling in model.couplings
+        if coupling.data is not None
+    }
 
 
 def anisotropic_entry(model: SimulationModel) -> dict[str, Any]:

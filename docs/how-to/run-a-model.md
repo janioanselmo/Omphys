@@ -141,6 +141,16 @@ A wheel or conda package has no commit: its version names it. Without git, or
 outside a work tree, the entry carries the version only and the run goes on.
 `omphys report` prints the same as a `Packages:` line.
 
+`library_materials` says, for each material of the model taken from a library, its id and the
+file it was read from: yours, or the one that comes with Omphys:
+
+```json
+"library_materials": {
+  "tissue": {"library": "bio/liver",
+             "file": "/home/me/model/materials/bio/liver.yaml"}
+}
+```
+
 ### Check the quality of the mesh
 
 Every run measures the cells of the mesh with Gmsh, before it is split among

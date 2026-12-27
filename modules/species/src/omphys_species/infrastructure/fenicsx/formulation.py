@@ -98,6 +98,28 @@ that reads other fields only stays on the right-hand side. A ``concentration`` t
 the field of another physics is evaluated at the nodes before each solve
 (``FenicsxContext.dirichlet``).
 
+**Partition between two regions** (ADR 0070). A ``partition`` on an interface between a first
+region :math:`a` and a second :math:`b` breaks the concentration along it: the backend solves
+one per side (ADR 0020, J2) and :meth:`SpeciesFenicsxFormulation.contact` couples them by the
+flux from :math:`a` into :math:`b`, the same on both sides,
+
+.. math::
+
+    \int_\Gamma k \, (c_a - K c_b)(v_a - v_b) \, dS .
+
+Without a ``transfer_coefficient`` the sides are at equilibrium, :math:`c_a = K c_b`, by a
+coefficient :data:`EQUILIBRIUM` times what the cells beside the interface conduct,
+
+.. math::
+
+    k = \beta \, \frac{g_a g_b}{g_a + g_b}, \qquad g_a = \frac{D_a}{h_a}, \quad
+    g_b = \frac{D_b}{K h_b},
+
+with :math:`D` along the normal. The flux is at most what the poorer side conducts over its
+length :math:`L`, so :math:`c_a - K c_b` is left at about :math:`h / (\beta L)` of the
+difference that drives it, far below the discretisation error, on any mesh. The state
+:math:`c = 0` leaves no residual from the term, so it does not loosen Newton's test.
+
 **No diffusion.** A diffusivity of zero, which the model takes in transient steps only,
 leaves the forms as they are; the SUPG parameter is then its limit :math:`s h_e / (2
 |\mathbf{u}|)`.
@@ -135,6 +157,7 @@ methods.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -162,6 +185,7 @@ from omphys_species.domain.species_transport import (
     DEFAULT_STREAMLINE_STABILIZATION,
     HIGH_DEGREE,
     NONLINEAR_REACTIONS,
+    PARTITION,
 )
 
 FIELD = "concentration"
@@ -173,6 +197,12 @@ MOLAR_FLOW_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
 """Unit of the boundary molar flow, by the unit of the boundary measure."""
 SMALLEST_DIFFUSIVITY = 1e-200
 """Floor of the diffusivity in the SUPG parameter, in m^2/s: no quotient by zero."""
+EQUILIBRIUM = 1.0e6
+"""Transfer coefficient of an equilibrium partition over the conductance of the cells beside it.
+
+Large enough for a jump of ``c_a - K c_b`` near 1e-6 of the difference over one cell, small
+enough for the direct solver's round-off (measured in ADR 0070).
+"""
 GAS_CONSTANT = 8.314462618
 """Molar gas constant R, in J/(mol*K) (exact since the 2019 SI)."""
 
@@ -272,6 +302,8 @@ class SpeciesFenicsxFormulation:
                 k_m = context.value(p.value("mass_transfer_coefficient"))
                 c_ext = context.value(p.value("external_concentration"))
                 rhs += k_m * c_ext * v * context.ds(condition.boundaries)
+            elif kind == PARTITION:
+                continue  # in :meth:`contact`
             elif kind != "outflow":  # outflow and the k_m c v term are in _operator
                 msg = (
                     f"physics {setup.label}: boundary condition {kind} is not supported by "
@@ -295,6 +327,43 @@ class SpeciesFenicsxFormulation:
         if test is not None:
             a, rhs = test.shared(context, a), test.shared(context, rhs)
         return LinearForms(field_name(setup), space, a, rhs, bcs)
+
+    def contact(
+        self, context: FenicsxContext, setup: PhysicsSetup, spaces: Mapping[Identifier, Any]
+    ) -> Any:
+        """Build ``k (c_a - K c_b)(v_a - v_b) dS`` over every interface with a partition.
+
+        ``c_a``, ``v_a`` live in the space of the interface's first region (its ``'+'``
+        side in :meth:`FenicsxContext.dS`), ``c_b``, ``v_b`` in that of the second; ``k``
+        in m/s is the ``transfer_coefficient``, or without it one that leaves the sides
+        at equilibrium (see the module docstring). ``None`` without a partition.
+        """
+        import ufl
+
+        form: Any = None
+        for condition in setup.boundary_conditions:
+            if str(condition.type) != PARTITION:
+                continue
+            p = condition.parameters
+            # the fields read are continuous across the interface: either side gives them
+            ratio = context.value(p.value("partition_coefficient"))("+")
+            if "transfer_coefficient" in p:
+                k = context.value(p.value("transfer_coefficient"))("+")
+            else:
+                normal = ufl.FacetNormal(context.mesh)
+                along = context.along(self._reference_diffusivity(context, setup), normal)
+                conductance = along / context.cell_diameter
+                first_side, second_side = conductance("+"), conductance("-") / ratio
+                total = ufl.max_value(first_side + second_side, SMALLEST_DIFFUSIVITY)
+                k = EQUILIBRIUM * first_side * second_side / total
+            for name in condition.boundaries:
+                first, second = context.interface_sides(name)
+                c_a, v_a = ufl.TrialFunction(spaces[first]), ufl.TestFunction(spaces[first])
+                c_b, v_b = ufl.TrialFunction(spaces[second]), ufl.TestFunction(spaces[second])
+                flux = k * (c_a("+") - ratio * c_b("-"))
+                term = flux * (v_a("+") - v_b("-")) * context.dS([name])
+                form = term if form is None else form + term
+        return form
 
     def mass(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> Any:
         """Build ``m(c, v) = c v dx`` (plus ``c tau u . grad v`` with SUPG), in mol/m^3.

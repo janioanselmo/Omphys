@@ -7,7 +7,8 @@ kinetics (the enthalpy of reaction dH being constant),
 
 With these two relations one equation is left, ``D_E c_E'' = r(c_E)``, solved here by the
 shooting method: a fourth-order Runge-Kutta march from the centre, whose concentration is found
-by bisection.
+by bisection. The model with the coupling ``reactions`` must give the same, and as the rate and the
+heat of the whole slab the flows at its surface.
 """
 
 from __future__ import annotations
@@ -83,14 +84,14 @@ def _rows(path: Path) -> list[dict[str, str]]:
     return result
 
 
-def test_the_example_matches_the_shooting_solution(
-    shared_dir: Path,
-) -> None:
+@pytest.mark.parametrize("name", ["model.yaml", "model_coupling.yaml"])
+def test_the_example_matches_the_shooting_solution(name: str, shared_dir: Path) -> None:
     from mpi4py import MPI
 
-    path = shared_dir / "model.yaml"
+    path = shared_dir / name
     if MPI.COMM_WORLD.rank == 0:
-        shutil.copy(EXAMPLE / "model.yaml", path)
+        shutil.copy(EXAMPLE / name, path)
+        shutil.copy(EXAMPLE / "reactions.yml", shared_dir)
     MPI.COMM_WORLD.barrier()
     report = run(path, shared_dir / "out")
     assert report.ok, [str(p) for p in report.problems]
@@ -115,3 +116,8 @@ def test_the_example_matches_the_shooting_solution(
     assert flows["c_e", "molar_flow"] == pytest.approx(-uptake, rel=1e-6)
     assert flows["c_p", "molar_flow"] == pytest.approx(uptake, rel=1e-6)
     assert flows["heat", "heat_flow"] == pytest.approx(-DH * uptake, rel=1e-6)
+    if name == "model_coupling.yaml":
+        [entry] = report.result.info["coupling"]
+        made = {q["name"]: q["value"] for q in entry["quantities"] if q["region"] is None}
+        assert made["reaction_rate_1"] == pytest.approx(uptake, rel=1e-6)
+        assert made["reaction_heat"] == pytest.approx(-DH * uptake, rel=1e-6)

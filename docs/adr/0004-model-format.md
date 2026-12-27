@@ -33,3 +33,9 @@ from the previous `schema_version` (RNF-10). Pydantic stays out of the domain.
 - 2026-12-09 (ADR 0031): the optional top-level blocks `parameters` and `sweep`, and
   values written `$name` or `$(expression)`, are added to `schema_version: 1`;
   additions only, no migration.
+- 2026-12-26: the material library of `library:` goes inside the `omphys` package, so an
+  installation has it. The files stay once in the repository, in `data/materials`; a build hook
+  (`core/hatch_build.py`) puts them in the source distribution and the wheel, as
+  `omphys/data/materials`, and an editable install reads them from the checkout. They are
+  searched last, after the folders given, those of the model and those of the current folder: a
+  user's file wins. The manifest names the file of each one (`library_materials`).

@@ -75,7 +75,7 @@ coupled group, solved to a fixed point at each of the 24 steps of 5 s.
 omphys run examples/bio/rf_ablation/model.yaml
 ```
 
-Run it from the repository root (the liver comes from `data/materials/bio`); it
+The liver comes from the material library of Omphys (`data/materials/bio`). It
 takes about 40 s. In `examples/bio/rf_ablation/results/rf_ablation/manifest.json`:
 
 - `boundary_quantities`: the current through `active_tip`, −0.13510 A (leaving

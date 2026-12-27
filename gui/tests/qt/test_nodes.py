@@ -1,0 +1,233 @@
+"""Adding, renaming and removing nodes of the model in the window, without the YAML tab."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtWidgets import QMenu, QWidget
+from pytestqt.qtbot import QtBot
+
+from omphys_gui.model.document import NEW_MODEL, KeyPath, ModelDocument
+from omphys_gui.model.library import library_materials
+from omphys_gui.model.validation import validate
+from omphys_gui.qt.forms import NamesEditor, QuantityEditor
+from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.qt.nodes import MaterialDialog
+
+WALL = NEW_MODEL.replace("regions: []", "regions: [wall]").replace("ies: []", "ies: [hot, cold]")
+
+
+@pytest.fixture
+def window(qtbot: QtBot, complete_schema: dict[str, Any]) -> MainWindow:
+    main = MainWindow(
+        ModelDocument(WALL), schema=complete_schema, live_validation=False, render_3d=False
+    )
+    qtbot.addWidget(main)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    errors: list[str] = []
+    main.report_error = errors.append  # type: ignore[method-assign]
+    main.errors = errors  # type: ignore[attr-defined]
+    main.show()
+    return main
+
+
+def _menu(window: MainWindow, kind: str) -> QMenu:
+    """Open a menu of the button Add."""
+    window.model_panel.add_menu.aboutToShow.emit()
+    for action in window.model_panel.add_menu.actions():
+        if action.text().replace("&", "").startswith(kind):
+            inner = action.menu()
+            assert isinstance(inner, QMenu)
+            inner.aboutToShow.emit()
+            return inner
+    raise AssertionError(kind)
+
+
+def _add(window: MainWindow, kind: str, text: str) -> None:
+    action = next(a for a in _menu(window, kind).actions() if a.text().replace("&", "") == text)
+    action.trigger()
+
+
+def _quantity(window: MainWindow, path: KeyPath, number: str, unit: str) -> None:
+    assert window.form is not None
+    editor = window.form.editor(path)
+    assert isinstance(editor, QuantityEditor), path
+    editor.unit.setCurrentText(unit)
+    editor.number.setText(number)
+    editor.number.editingFinished.emit()
+
+
+def _names(window: MainWindow, path: KeyPath, text: str) -> None:
+    assert window.form is not None
+    editor = window.form.editor(path)
+    assert isinstance(editor, NamesEditor), path
+    editor.line.setText(text)
+    editor.line.editingFinished.emit()
+
+
+def test_a_model_from_the_buttons_and_the_forms_alone(window: MainWindow, qtbot: QtBot) -> None:
+    window.tabs.setCurrentWidget(window.yaml_editor)
+    _add(window, "Material", "With its own properties")
+    assert window.selected_path == ("materials", "material")
+    assert window.tabs.currentWidget() is window.settings
+    _add(window, "Physics", "heat_transfer")
+    assert window.selected_path == ("physics", "heat_transfer")
+    _add(window, "Boundary condition", "temperature")
+    here: KeyPath = ("physics", "heat_transfer", "boundary_conditions", 0)
+    assert window.selected_path == here
+    _names(window, (*here, "boundaries"), "hot")
+    _quantity(window, (*here, "temperature"), "200", "degC")
+    _add(window, "Boundary condition", "convection")
+    here = (*here[:-1], 1)
+    _names(window, (*here, "boundaries"), "cold")
+    _quantity(window, (*here, "heat_transfer_coefficient"), "50", "W/(m^2*K)")
+    _quantity(window, (*here, "external_temperature"), "20", "degC")
+    _add(window, "Study", "stationary")
+    assert window.selected_path == ("studies", "study", "steps", 0)
+    window.select_path(("materials", "material"))
+    _quantity(
+        window, ("materials", "material", "properties", "thermal_conductivity"), "15", "W/(m*K)"
+    )
+    assert validate(window.document.text).ok, window.document.text
+    assert window.errors == []  # type: ignore[attr-defined]
+
+
+def test_the_keyboard_goes_to_what_is_missing(window: MainWindow, qtbot: QtBot) -> None:
+    window.activateWindow()
+    _add(window, "Physics", "heat_transfer")
+    _add(window, "Boundary condition", "temperature")
+    path = (*(window.selected_path or ()), "boundaries")
+    asked: list[QWidget] = []
+    window.settings.keep_in_sight = asked.append  # type: ignore[method-assign]
+    qtbot.waitUntil(lambda: bool(asked))
+    assert window.form is not None and asked[-1] is window.form.widget_of(path)
+
+
+def test_each_action_is_one_undo(window: MainWindow) -> None:
+    texts = [window.document.text]
+    _add(window, "Physics", "heat_transfer")
+    texts.append(window.document.text)
+    _add(window, "Source", "heat_source")
+    texts.append(window.document.text)
+    window.select_path(("physics", "heat_transfer"))
+    window.ask_new_name = lambda _old: "heat"  # type: ignore[method-assign]
+    assert window.rename_selected()
+    assert window.selected_path == ("physics", "heat")
+    texts.append(window.document.text)
+    assert window.remove_selected()
+    assert window.selected_path == ("physics",)
+    assert window.document.text == WALL
+    for text in reversed(texts):
+        window.undo()
+        assert window.document.text == text
+
+
+def test_the_menus_follow_the_selection(window: MainWindow) -> None:
+    def texts() -> dict[str, bool]:
+        window.model_panel.add_menu.aboutToShow.emit()
+        return {
+            a.text().replace("&", ""): a.isEnabled() for a in window.model_panel.add_menu.actions()
+        }
+
+    assert texts()["Boundary condition (select a physics)"] is False
+    _add(window, "Physics", "heat_transfer")
+    _add(window, "Physics", "electrostatics")
+    assert texts()["Boundary condition of electrostatics"] is True
+    window.select_path(("geometry",))
+    assert texts()["Source (select a physics)"] is False
+    _add(window, "Study", "stationary")
+    assert texts()["Step of study"] is True  # the only study, named "study"
+
+
+def test_what_can_be_done_with_the_selected_node(window: MainWindow) -> None:
+    panel = window.model_panel
+    _add(window, "Physics", "heat_transfer")
+    assert panel.rename_button.isEnabled() and panel.remove_button.isEnabled()
+    _add(window, "Boundary condition", "temperature")
+    assert not panel.rename_button.isEnabled() and panel.remove_button.isEnabled()
+    window.select_path(("mesh",))
+    assert not panel.rename_button.isEnabled() and not panel.remove_button.isEnabled()
+    window.model_menu.aboutToShow.emit()
+    actions = window.model_menu.actions()
+    assert actions[-2:] == [panel.rename_action, panel.remove_action]
+    assert [a.text().replace("&", "") for a in actions][:2] == ["Material", "Physics"]
+
+
+def test_the_keys_of_the_tree(window: MainWindow, qtbot: QtBot) -> None:
+    _add(window, "Physics", "heat_transfer")
+    window.ask_new_name = lambda _old: "heat"  # type: ignore[method-assign]
+    window.activateWindow()
+    window.tree.setFocus()
+    qtbot.waitUntil(window.tree.hasFocus)
+    qtbot.keyClick(window.tree, Qt.Key.Key_F2)
+    assert window.selected_path == ("physics", "heat")
+    window.tree.setFocus()
+    qtbot.keyClick(window.tree, Qt.Key.Key_Delete)
+    assert window.document.text == WALL
+
+
+def test_the_shapes_are_renamed_and_removed_from_the_tree_too(window: MainWindow) -> None:
+    window.new_model()
+    assert window.add_shape("box")
+    window.ask_new_name = lambda _old: "block"  # type: ignore[method-assign]
+    assert window.rename_selected()
+    assert window.document.value(("geometry", "source", "regions", "box")) == "block"
+    assert window.remove_selected()
+    assert not window.document.value(("geometry", "source", "shapes"))
+
+
+def test_a_right_click_selects_and_offers(window: MainWindow, qtbot: QtBot) -> None:
+    window.select_path(("physics",))
+    place = window.tree.visualRect(window.tree.currentIndex()).center()
+    window.select_path(())
+    window.tree.customContextMenuRequested.emit(QPoint(place))
+    assert window.selected_path == ("physics",)
+    menus = [m for m in window.model_panel.findChildren(QMenu) if m.isVisible()]
+    assert any(window.model_panel.remove_action in menu.actions() for menu in menus)
+    for menu in menus:
+        menu.close()
+
+
+def test_a_material_of_the_library(window: MainWindow, examples: Path, qtbot: QtBot) -> None:
+    dialog = MaterialDialog(library_materials(examples.parent))
+    qtbot.addWidget(dialog)
+    row = next(i for i in range(dialog.list.count()) if "copper" in dialog.list.item(i).text())
+    dialog.list.setCurrentRow(row)
+    assert dialog.chosen() == "metals/copper"
+    assert "thermal_conductivity" in dialog.details.toPlainText()
+    window.ask_library_material = dialog.chosen  # type: ignore[method-assign]
+    _add(window, "Material", "From the library...")
+    assert yaml.safe_load(window.document.text)["materials"] == {
+        "copper": {"library": "metals/copper", "regions": "wall"}
+    }
+
+
+def test_without_a_library_the_folders_are_named(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    package = tmp_path / "root" / "core" / "src" / "omphys"  # one without its library
+    monkeypatch.setattr("omphys.infrastructure.material_db.folders._PACKAGE", package)
+    assert not window.add_node("library")
+    [message] = window.errors  # type: ignore[attr-defined]
+    assert str((tmp_path / "materials").resolve()) in message
+
+
+def test_a_text_that_cannot_be_read_is_left_alone(window: MainWindow) -> None:
+    window.yaml_editor.setPlainText("name: [broken\n")
+    assert not window.add_node("materials")
+    assert window.document.text == "name: [broken\n"
+    assert "YAML" in window.errors[0]  # type: ignore[attr-defined]
+
+
+def test_before_the_modules_are_read(qtbot: QtBot) -> None:
+    window = MainWindow(load_schema=False, live_validation=False, render_3d=False)
+    qtbot.addWidget(window)
+    window.confirm_discard = lambda: True  # type: ignore[method-assign]
+    window.model_panel.add_menu.aboutToShow.emit()
+    [material, waiting] = window.model_panel.add_menu.actions()
+    assert material.isEnabled() and not waiting.isEnabled()
