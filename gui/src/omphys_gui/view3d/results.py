@@ -519,7 +519,7 @@ class ResultsScene:
         corners = np.vstack(boxes) if boxes else np.zeros((1, 3))
         camera = self.plotter.camera
         camera.SetWindowCenter(0.0, 0.0)
-        matrix = pv.array_from_vtkmatrix(
+        matrix: Any = pv.array_from_vtkmatrix(
             camera.GetCompositeProjectionTransformMatrix(1.0, -1.0, 1.0)
         )
         seen = np.column_stack((corners, np.ones(len(corners)))) @ matrix.T

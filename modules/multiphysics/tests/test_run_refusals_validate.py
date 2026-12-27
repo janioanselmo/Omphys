@@ -318,7 +318,7 @@ def test_modes_that_read_a_field_of_other_regions(tmp_path: Path) -> None:
     assert model.eigen_read_refusals("electric") == ()
 
 
-# ------------------------------------------------------------- false factors of neo_hookean
+# ------------------------------------------------------------- false load factors
 
 
 @pytest.mark.parametrize(
@@ -327,11 +327,13 @@ def test_modes_that_read_a_field_of_other_regions(tmp_path: Path) -> None:
         ("0.3", "material_model: neo_hookean", False),
         ("0.33", "material_model: neo_hookean", True),
         ("0.49", "material_model: neo_hookean", True),
+        ("0.39", "material_model: saint_venant_kirchhoff", False),
+        ("0.40", "material_model: saint_venant_kirchhoff", True),
         ("0.49", "material_model: linear_elastic", False),
         ("0.49", RUBBER, False),
     ],
 )
-def test_a_warning_where_neo_hookean_gives_false_load_factors(
+def test_a_warning_where_a_hyperelastic_model_gives_false_load_factors(
     ratio: str, options: str, warned: bool, tmp_path: Path
 ) -> None:
     model = MODEL.replace("poissons_ratio: 0.3", f"poissons_ratio: {ratio}")
@@ -341,6 +343,7 @@ def test_a_warning_where_neo_hookean_gives_false_load_factors(
     assert len(found) == int(warned)
     if warned:
         assert "incompressible_neo_hookean" in found[0].message
+        assert ("another material" in found[0].message) == ("saint" in options)
         assert found[0].location == ("materials", "m", "properties", "poissons_ratio")
     report = _validate(tmp_path, _solid(options), BUCKLING[0], model=model)
     assert not any("load factors" in w.message for w in report.warnings)
