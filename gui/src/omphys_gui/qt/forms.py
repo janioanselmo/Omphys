@@ -588,7 +588,6 @@ class Fold(QWidget):
         self._severity: Severity | None = None
         self.button = QToolButton(self)
         self.button.setCheckable(True)
-        self.button.setAutoRaise(True)
         self.button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.button.setToolTip(", ".join(spec.title for spec in self._fields))

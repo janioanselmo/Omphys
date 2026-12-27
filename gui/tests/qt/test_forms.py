@@ -9,6 +9,7 @@ from pytestqt.qtbot import QtBot
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.forms import REMOVE, FieldKind, FieldSpec, form_at
 from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.validation import Finding, Severity
 from omphys_gui.qt.forms import (
     ChoiceEditor,
     FormWidget,
@@ -104,6 +105,42 @@ def test_a_flag_choice_reads_quoted_and_plain_values(qtbot: QtBot) -> None:
     with qtbot.waitSignal(editor.committed) as signal:
         editor.choose(True)
     assert signal.args == [True]
+
+
+def test_what_is_folded_away_says_what_it_has(window: MainWindow, qtbot: QtBot) -> None:
+    path = ("physics", "tissue")
+    window._form_edited((*path, "discretization"), REMOVE)
+    window.select_path(path)
+    assert window.form is not None
+    (fold,) = window.form.folds
+    assert fold.button.text() == "Advanced" and not fold.button.isChecked()
+    assert fold.inside.isHidden() and "Discretization" in fold.button.toolTip()
+    fold.button.click()
+    assert not fold.inside.isHidden()
+    window._form_edited((*path, "discretization", "degree"), 2)
+    fold.button.click()
+    assert fold.inside.isHidden() and "Discretization" in fold.button.text()
+    window.select_path(("materials", "muscle"))
+    window.select_path(path)
+    assert not window.form.folds[0].inside.isHidden()  # it is filled in: it opens
+
+
+def test_a_problem_in_a_fold_opens_it_and_so_does_going_to_a_field(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    path = ("physics", "tissue")
+    window._form_edited((*path, "discretization"), REMOVE)
+    window.select_path(path)
+    assert window.form is not None
+    (fold,) = window.form.folds
+    degree = (*path, "discretization", "degree")
+    window.form.mark([Finding(Severity.ERROR, "no such degree", degree)])
+    assert not fold.inside.isHidden() and fold.button.text().startswith("✖")
+    fold.button.click()
+    window.form.mark([Finding(Severity.ERROR, "no such degree", degree)])
+    assert fold.inside.isHidden()  # closed by hand: it stays so, with the sign
+    window.form.mark([])
+    assert window.form.widget_of(degree) is not None and not fold.inside.isHidden()
 
 
 def test_unit_box_converts_the_number(qtbot: QtBot) -> None:

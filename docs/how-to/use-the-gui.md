@@ -477,8 +477,11 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | `type` of a condition, source or study step | changing it changes the form; keys the new type does not know go away, the others (`boundaries`) stay |
 | a PDE's `equation`, tables, point lists, anything else | a YAML block, read when it loses focus or with *Apply* |
 
-A material's form lists only the properties a physics of the model reads (all of them while
-the model has no physics). Edits are written into the YAML at once, with the file's comments
+Settings that most models leave alone (*Discretization*, *Damping*, the solver of a step) are under
+**Advanced**, at the end of the form. A material's form lists the properties that a physics or a
+coupling of the model reads and those it already has; **Show all** has the others. Either opens by
+itself where something in it is filled in or has a problem and, closed, names what is filled in.
+Edits are written into the YAML at once, with the file's comments
 kept; the YAML tab shows them.
 
 ## Install and start

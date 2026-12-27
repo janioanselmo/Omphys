@@ -1363,14 +1363,13 @@ class MainWindow(QMainWindow):
         if form is None:
             return
         for spec in form.spec.walk():
-            widget = form.widget_of(spec.path)
             wanted = spec.path[len(form.spec.path) :][:1]
             top = form.spec.find((*form.spec.path, *wanted))
             needed = spec.required and (top is None or top.required or spec.path[-2] in chosen)
             needed = needed or (wanted == spec.path[-1:] and spec.key in chosen)
-            if not needed or widget is None:
+            if not needed or self._document.value(spec.path):
                 continue
-            if not self._document.value(spec.path):
+            if (widget := form.widget_of(spec.path)) is not None:
                 self.settings.keep_in_sight(widget)
                 return
 

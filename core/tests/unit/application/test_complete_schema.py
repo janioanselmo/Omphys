@@ -418,3 +418,19 @@ def test_what_is_read_and_written_is_told_and_restricts_nothing() -> None:
 def test_a_flow_is_declared_once() -> None:
     with pytest.raises(InvariantViolationError, match="repeats boundary flows: light"):
         replace(GLOW, boundary_flows=(Identifier("light"), Identifier("light")))
+
+
+def test_advanced_fields_are_marked_and_nothing_required_is(schema: dict[str, Any]) -> None:
+    """``x-omphys-advanced`` is a hint for forms, on fields that may be left out."""
+    marked = {
+        (name, key)
+        for name, definition in schema["$defs"].items()
+        for key, rule in definition.get("properties", {}).items()
+        if isinstance(rule, dict) and rule.get("x-omphys-advanced")
+    }
+    assert {("PhysicsDoc", "discretization"), ("MeshDoc", "adaptive")} <= marked
+    assert not [(n, k) for n, k in marked if k in schema["$defs"][n].get("required", ())]
+
+
+def test_only_a_configured_physics_takes_an_equation(schema: dict[str, Any]) -> None:
+    assert _errors(schema, _model(equation={"diffusion": 1}))

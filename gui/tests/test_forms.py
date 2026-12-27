@@ -83,7 +83,7 @@ def test_bio_example_form_shows_its_differentials(index: SchemaIndex, examples: 
     assert fields["degree"].choices == (1, 2, 3)
     assert {"boundary_conditions", "sources"}.isdisjoint(fields)
     material = form_at(index, data, ("materials", "muscle"))
-    properties = {spec.path[-1] for spec in material.walk() if len(spec.path) == 4}
+    properties = {s.path[-1] for s in material.walk() if len(s.path) == 4 and not s.unread}
     assert {"blood_perfusion_rate", "metabolic_heat", "thermal_conductivity"} <= properties
     assert "youngs_modulus" not in properties  # read by no physics of this model
 
@@ -95,6 +95,39 @@ def test_flow_form_shows_its_flag_once_and_its_default_degree(index: SchemaIndex
     assert fields["inertia"].choices == (True, False)
     assert fields["inertia"].default == "true"
     assert (fields["degree"].choices, fields["degree"].default) == ((2, 3), 2)
+
+
+def test_a_form_folds_what_most_models_leave_alone(index: SchemaIndex) -> None:
+    fields = {
+        s.key: s for s in form_at(index, model_with("heat_transfer"), ("physics", "p")).fields
+    }
+    assert [key for key, spec in fields.items() if not spec.advanced] == [
+        "type",
+        "regions",
+        "initial",
+    ]
+    assert {"field", "discretization", "dynamics", "damping"} == {
+        key for key, spec in fields.items() if spec.advanced
+    }
+    assert "equation" in {
+        s.key for s in form_at(index, model_with("pde"), ("physics", "p")).fields
+    }
+
+
+def test_a_material_has_the_properties_that_are_read_and_those_it_has(index: SchemaIndex) -> None:
+    data = model_with("heat_transfer")
+    data["materials"] = {"m": {"regions": "a", "properties": {"youngs_modulus": "1 GPa"}}}
+    path = ("materials", "m", "properties")
+
+    def shown() -> set[str]:
+        fields = [s for s in form_at(index, data, path[:2]).walk() if s.path[:-1] == path]
+        assert len(fields) >= 14  # the others are there, folded
+        return {s.key for s in fields if not s.unread}
+
+    heat = {"density", "heat_capacity", "thermal_conductivity"}
+    assert shown() == heat | {"youngs_modulus"}
+    data["physics"] = {}
+    assert shown() == {"youngs_modulus"}
 
 
 def test_bodies_are_a_block_of_the_physics_that_reports_them(index: SchemaIndex) -> None:
