@@ -21,6 +21,10 @@ the symmetric problem. What it then finds, ``v``, is an eigenvector only up to t
 deflated: ``(K - lambda M) v`` is a combination of the ``M phi_j``, and ``v`` plus that of
 the ``phi_j / (lambda - lambda_j)`` cancels it.
 
+**Symmetric but indefinite.** The buckling of a nonlinear model in a mixed formulation has two
+symmetric matrices, none definite, and may have complex pairs too. The left vectors are then
+the right ones, and the transposed problem is not solved.
+
 ``slepc4py`` and ``petsc4py`` are imported inside the functions.
 """
 
@@ -31,7 +35,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from omphys.application.ports.eigen import EigenPairs, EigenRequest
+from omphys.application.ports.eigen import EigenPairs, EigenProblem, EigenRequest
 from omphys.application.ports.simulation import SimulationError
 from omphys.infrastructure.fenicsx.eigen import (
     NOTHING_LEFT,
@@ -111,6 +115,9 @@ def solve_nonsymmetric(a: Any, b: Any, request: EigenRequest) -> EigenPairs:
     from petsc4py import PETSc
 
     modes, converged, met = _search(a, b, request, request.count)
+    if request.problem is EigenProblem.INDEFINITE:  # symmetric: the left vectors are the right
+        errors, residuals = _errors(a, b, b, modes, modes, met)
+        return _as_pairs(modes, converged, errors, residuals)
     transposed = a.transpose(PETSc.Mat()), b.transpose(PETSc.Mat())
     left: list[_Mode] = []
     try:
@@ -121,6 +128,13 @@ def solve_nonsymmetric(a: Any, b: Any, request: EigenRequest) -> EigenPairs:
             mode.destroy()
         for matrix in transposed:
             matrix.destroy()
+    return _as_pairs(modes, converged, errors, residuals)
+
+
+def _as_pairs(
+    modes: Sequence[_Mode], converged: int, errors: Sequence[float], residuals: Sequence[float]
+) -> EigenPairs:
+    """Return the modes in ascending order, the two vectors of a pair one after the other."""
     order = sorted(range(len(modes)), key=lambda i: (modes[i].value.real, modes[i].value.imag))
     values, imaginary, vectors, found, sizes = [], [], [], [], []
     for i in order:

@@ -1243,10 +1243,15 @@ A hyperelastic solid (`material_model` other than `linear_elastic`) has no
 separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
 and `K_σ` as the change of the tangent up to the reference load. Refused for
 now, with a message: physics without a geometric stiffness (or nonlinear
-terms), a tangent that is not symmetric (follower pressure) and
-`material_model: incompressible_neo_hookean` (raise the load until the frequency of a
-prestressed mode reaches zero instead). `formulation: mixed` with `linear_elastic` is
-solved.
+terms) and a tangent that is not symmetric (follower pressure). `formulation: mixed` is
+solved, with `linear_elastic` and with `incompressible_neo_hookean`; the latter takes no
+`normalization: stiffness` and no body enclosed by its prescribed displacements at
+`ν = 0.5`, and leaves out complex factors, with a note.
+
+With a hyperelastic model the factor is exact when it is 1, and an estimate otherwise: raise
+the reference load until the factor is close to 1 when the strains are not small. Near
+`ν = 0.5` use `incompressible_neo_hookean`: at finite strains the displacement form of
+`neo_hookean` gives spurious negative factors.
 
 ### Prestressed modes
 
@@ -3282,7 +3287,8 @@ more than one step solves it.
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not coupled to other physics, periodic or
-  co-simulated, and with `incompressible_neo_hookean` it takes no `buckling` step.
+  co-simulated, and with `incompressible_neo_hookean` a `buckling` step takes no
+  `normalization: stiffness`.
 - A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
   `pde` whose equation or conditions read its field).
 - Physics of an eigenvalue step that read a field of another physics are on the same regions
