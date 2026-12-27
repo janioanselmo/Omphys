@@ -699,6 +699,21 @@ def hyperelastic_inertia(
         )
 
 
+def mixed_hyperelastic_group(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse a mixed hyperelastic solid coupled to other physics (ADR 0037)."""
+    material = setup.option("material_model")
+    if material == "linear_elastic" or not setup.mixed:
+        return
+    if model.solved_with(setup.label, step) is not None:
+        yield Finding(
+            f"material_model {material} with a mixed formulation is not solved coupled to other "
+            "physics yet; use linear_elastic, or solve it on its own (ADR 0037)",
+            ("physics", str(setup.label), "options", "material_model"),
+        )
+
+
 SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     description=(
@@ -714,7 +729,12 @@ SOLID_MECHANICS = PhysicsInterface(
     rules=(solid_rules, mixed_rules, elastic_interface_rules),
     step_rules=(mixed_buckling_rule,),
     static_rules=(support_rules,),
-    model_rules=(poisson_needs, property_needs, hyperelastic_inertia),
+    model_rules=(
+        poisson_needs,
+        property_needs,
+        hyperelastic_inertia,
+        mixed_hyperelastic_group,
+    ),
     options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
     adaptive_mesh=True,
     buckling=True,

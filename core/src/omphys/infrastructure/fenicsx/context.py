@@ -102,10 +102,14 @@ class LevelReport:
     excess : callable
         ``excess(value, regions)``: the error when the prescribed values admit no solution;
         ``value`` is the sum of the residual's auxiliary rows over the body, in SI units.
+    noise : callable
+        ``noise()``: the part of that sum, per unit volume of the body, that is round-off of
+        what a coupling writes into the rows (a temperature less its reference); 0 by default.
     """
 
     note: Callable[[tuple[str, ...]], str]
     excess: Callable[[float, tuple[str, ...]], str]
+    noise: Callable[[], float] = float
 
 
 @dataclass(slots=True)

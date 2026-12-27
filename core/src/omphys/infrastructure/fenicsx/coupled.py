@@ -135,6 +135,12 @@ the last one. Measured (27/12/2026: a side-heated cavity, Rayleigh number 1e4, 2
 side, BDF2, no relaxation): with 180 steps per diffusion time 3.1 sweeps an instant
 against 3.4; with 18 steps, too long to follow the start, 5.5 against 5.0.
 
+A field solved in a mixed space
+-------------------------------
+A solid solved for its displacement and its pressure (ADR 0037) is a member too
+(:class:`~omphys.infrastructure.fenicsx.mixed_member.MixedMember`), if its equations are linear
+in its own unknowns: alone in its group, whatever the strategy, or in a segregated one.
+
 Periodic conditions
 -------------------
 A member with periodic conditions (ADR 0052) is solved, like a physics on its own,
@@ -210,6 +216,7 @@ from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
+from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
@@ -398,6 +405,20 @@ class _Member:
         return {self.field_name: self.u}
 
     @property
+    def shown(self) -> Any:
+        """The field as a function of its own space, for outputs, probes and summaries."""
+        return self.u
+
+    def start_view(self) -> FieldView | None:
+        """Return the view of the field in a mixed space, for the initial values (ADR 0037)."""
+        return None
+
+    def flow_rows(self, residual: Any) -> tuple[Any, list[Any]]:
+        """Return the residual and the conditions the boundary reactions are taken from."""
+        assert self.forms is not None
+        return residual, self.forms.bcs
+
+    @property
     def own_names(self) -> tuple[str, ...]:
         """Names of its own fields, which it does not read as those of other physics."""
         return (self.field_name,)
@@ -565,7 +586,7 @@ class _Member:
     @property
     def written(self) -> Any:
         """What :meth:`output` writes: the field."""
-        return self.u
+        return self.shown
 
     def compile(
         self,
@@ -688,7 +709,7 @@ class _Member:
         guess: float | None = None
         if self.quasi_static or self.dynamic:
             guess = self.terms.guess if self.terms is not None else 0.0
-        _set_start(self.u, self.context, previous, guess)
+        _set_start(self.u, self.context, previous, guess, self.start_view())
         self.u.x.scatter_forward()
         if self.quasi_static or self.dynamic:
             self.fix()
@@ -1443,6 +1464,7 @@ def solve_cluster(
     from omphys.infrastructure.fenicsx.fields_block import FieldsBlock
     from omphys.infrastructure.fenicsx.fields_member import FieldsMember
     from omphys.infrastructure.fenicsx.fields_transient import PROBE_STEP, bdf2_weights
+    from omphys.infrastructure.fenicsx.mixed_member import MixedMember
     from omphys.infrastructure.fenicsx.reaction import Reactions
 
     labels = [label for group in groups for label in group]
@@ -1466,6 +1488,8 @@ def solve_cluster(
     def kind(setup: PhysicsSetup) -> type[_Member]:
         if setup.several_fields:
             return FieldsMember
+        if setup.mixed:
+            return MixedMember
         return BrokenMember if contact_interfaces(setup) else _Member
 
     members = {
@@ -1664,7 +1688,7 @@ def solve_cluster(
                 continue
             sign = -1.0 if item.inward else 1.0
             if label not in reactions:  # compiled once: the residual is one form
-                reactions[label] = Reactions(member.context, residual, member.forms.bcs)
+                reactions[label] = Reactions(member.context, *member.flow_rows(residual))
             try:
                 flows, inner = reactions[label](item.component)
             except SimulationError as error:
@@ -1748,10 +1772,10 @@ def solve_cluster(
             for label, member in members.items():
                 outputs[label].write(member.written, at)
                 if label in samplers:
-                    samplers[label].write(member.u, at)
+                    samplers[label].write(member.shown, at)
                 for record in further[label]:
                     record.write(at)
-                series[label].write(at, member.u, together())
+                series[label].write(at, member.shown, together())
                 if label in tracked:
                     tracked[label].write(at)
                 if label in histories:
@@ -1788,11 +1812,11 @@ def solve_cluster(
             measure(float(clock.value))
             coupling_tables.observe()
             for label, member in members.items():
-                monitors[label].observe(member.u)
+                monitors[label].observe(member.shown)
                 for record in further[label]:
                     record.observe()
                 if label in tracked:
-                    tracked[label].advance(float(clock.value), member.u)
+                    tracked[label].advance(float(clock.value), member.shown)
 
         try:
             for fields in several:
@@ -1805,7 +1829,7 @@ def solve_cluster(
                 for label, member in members.items():
                     outputs[label].write(member.written)
                     if label in samplers:
-                        samplers[label].write(member.u, now)
+                        samplers[label].write(member.shown, now)
                     for record in further[label]:
                         record.write(now, stationary=True)
                 solved: list[Any] = []
@@ -1814,7 +1838,7 @@ def solve_cluster(
                     solved.extend(rows if isinstance(rows, list) else [rows])
                 for label, member in members.items():  # ADR 0061: before the series read them
                     accumulated[label] = StateVariableOutput(
-                        settle_steady(member.context, member.u, solved),
+                        settle_steady(member.context, member.shown, solved),
                         label,
                         output_dir,
                         member.stem,
@@ -1824,7 +1848,7 @@ def solve_cluster(
                         partial(_state_series, model, member.context, member.setup, output_dir),
                     ).once(now)
                 for label, member in members.items():
-                    series[label].write(now, member.u, together())
+                    series[label].write(now, member.shown, together())
                 powers.evaluate(now)
             else:
                 times = step.span.times
@@ -1853,7 +1877,7 @@ def solve_cluster(
                         )
                 for label, member in members.items():
                     variables = state_variables_of(
-                        member.formulation, member.context, member.setup, member.u
+                        member.formulation, member.context, member.setup, member.shown
                     )
                     if not variables:
                         continue
@@ -1878,7 +1902,7 @@ def solve_cluster(
                             ),
                         )
                     )
-                    tracked[label].start(times[0], member.u)
+                    tracked[label].start(times[0], member.shown)
                 observe()
                 write(times[0])
                 startup = STARTUP_STEPS if theta is not None else 0
@@ -2018,7 +2042,7 @@ def solve_cluster(
                     "files": [f for output, _ in rates[label] for f in output.files],
                 }
             )
-        u = member.u
+        u = member.shown
         space = u.function_space
         comm = space.mesh.comm
         owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
@@ -2042,7 +2066,7 @@ def solve_cluster(
                 quantities,
                 samplers.get(label),
                 monitors[label].departures(),
-                u,
+                member.u,
                 member.context.store,
                 accumulated.get(label, DerivedOutput()),
                 [record.result(instants[label]) for record in further[label]],
@@ -2388,7 +2412,7 @@ class _Accelerator:
 
 def _current(member: _Member) -> Callable[[], Any]:
     """Return a function giving the member's current solution (the implicit coupling reads it)."""
-    return lambda: member.u
+    return lambda: member.shown
 
 
 def _march_adaptive(
@@ -2697,7 +2721,7 @@ def _add_coupling_terms(
 
     done: list[tuple[Any, CoupledGroup]] = []
     seen: set[str] = set()
-    fields = {**frozen, **{m.field_name: m.u for m in members.values()}}
+    fields = {**frozen, **{m.field_name: m.solved[m.field_name] for m in members.values()}}
     for member in members.values():
         for coupling in model.couplings_into(member.label):
             if str(coupling.label) in seen:
@@ -2710,8 +2734,9 @@ def _add_coupling_terms(
                     part = members[label]
                     assert part.forms is not None
                     space = part.forms.space
+                    field_now = part.solved[part.field_name]
                     roles[role] = RolePart(
-                        label, part.context, part.u, ufl.TestFunction(space), space
+                        label, part.context, field_now, ufl.TestFunction(space), space
                     )
                     continue
                 result = states.get(label)

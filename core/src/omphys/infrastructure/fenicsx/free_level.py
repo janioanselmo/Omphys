@@ -427,7 +427,9 @@ class FreeLevel:
         lift.array[: self._owned] *= mixed_signs(first, self._owned)
         lift.scatter_forward()
         along = self._sums(np.abs(_rows(self._residual, self._owned)))
-        wrong = self.free & (np.abs(excess) > EXCESS_TOLERANCE * size + ROUND_OFF * along)
+        allowed = EXCESS_TOLERANCE * size + ROUND_OFF * along
+        allowed += self.report.noise() * self._volumes
+        wrong = self.free & (np.abs(excess) > allowed)
         if wrong.any():
             body = int(np.flatnonzero(wrong)[0])
             raise SimulationError(self.report.excess(float(excess[body]), self.regions(body)))

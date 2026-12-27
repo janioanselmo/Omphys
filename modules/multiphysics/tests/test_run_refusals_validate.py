@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.study import CouplingStrategy
 from omphys.infrastructure.fenicsx.backend import _refuse_mixed
 from omphys.interfaces.api import validate
 
@@ -145,7 +146,9 @@ def test_buckling_of_the_mixed_neo_hookean(tmp_path: Path) -> None:
     steps = ("{type: stationary, physics: [solid]}", "{type: buckling, physics: [solid]}")
     heated = "{type: stationary, physics: [heat]}"
     report = _validate(tmp_path, HEAT + _solid(RUBBER), heated, *steps, extra=EXPANSION)
-    assert any("mixed formulation" in p.message for p in report.problems), report.problems
+    assert any("solves each physics on its own" in p.message for p in report.problems), (
+        report.problems
+    )
     solid = _solid(RUBBER).replace("boundaries: left", "boundaries: top")
     report = _validate(tmp_path, solid, *BUCKLING, extra=PERIODIC)
     assert any("mixed formulation" in p.message for p in report.problems), report.problems
@@ -196,16 +199,33 @@ def _refused_by_the_run(folder: Path, where: str) -> str:
     ids=["together", "one_after_the_other"],
 )
 def test_a_mixed_solid_coupled_to_heat(steps: tuple[str, ...], tmp_path: Path) -> None:
-    [problem] = _validate(tmp_path, HEAT + _solid(MIXED), *steps, extra=EXPANSION).problems
-    message = (
-        "physics solid: a mixed formulation (formulation: mixed) is not solved coupled to other "
-        "physics yet (ADR 0037); choose another, or solve the physics on its own"
+    """Taken when linear; the rubber is refused wherever a coupling writes into it."""
+    report = _validate(tmp_path, HEAT + _solid(MIXED), *steps, extra=EXPANSION)
+    assert report.ok, report.problems
+    [problem] = _validate(tmp_path, HEAT + _solid(RUBBER), *steps, extra=EXPANSION).problems
+    assert "with a mixed formulation is not solved coupled to other physics yet" in problem.message
+    assert problem.location == ("physics", "solid", "options", "material_model")
+
+
+def test_a_mixed_solid_in_a_monolithic_group(tmp_path: Path) -> None:
+    heat = HEAT.rstrip("\n") + (
+        "\n    sources: [{type: heat_source, regions: body, power_density: "
+        '{expression: "displacement_x*1[W/m^4]"}}]\n'
     )
-    assert problem.message == f"study main, step {len(steps)}: {message}"
-    assert problem.location == ("studies", "main", "steps", len(steps) - 1, "physics")
-    assert _refused_by_the_run(tmp_path, "coupled to other physics") == message
-    plain = _validate(tmp_path, HEAT + _solid(""), *steps, extra=EXPANSION)
-    assert plain.ok, plain.problems
+    step = "{{type: stationary, coupling_strategy: {}}}"
+    text = heat + _solid(MIXED)
+    report = _validate(tmp_path, text, step.format("segregated"), extra=EXPANSION)
+    assert report.ok, report.problems
+    [problem] = _validate(tmp_path, text, step.format("monolithic"), extra=EXPANSION).problems
+    message = (
+        "physics solid: a mixed formulation (formulation: mixed) is not solved in a monolithic "
+        "group yet (ADR 0037); use coupling_strategy: segregated (ADR 0018)"
+    )
+    assert problem.message == f"study main, step 1: {message}"
+    groups = [("heat", "solid")]
+    assert (
+        report.model.mixed_group_refusal("solid", groups, CouplingStrategy.MONOLITHIC) == message
+    )
 
 
 def test_a_mixed_solid_with_a_periodic_constraint(tmp_path: Path) -> None:

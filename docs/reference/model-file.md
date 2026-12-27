@@ -1957,8 +1957,10 @@ with a note; displacements that change its volume are refused (see the
 [theory page](../theory/solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
 Eigenvalue steps take it too
 (ADR 0051): the pressure has no inertia, and the mode files hold the displacement only.
-It is refused, for now, with `dynamics: dynamic`, in couplings (`thermal_expansion`),
-with periodic constraints and with contact interfaces.
+With `linear_elastic` it takes `thermal_expansion`, also at `poissons_ratio: 0.5`, and is
+solved with other physics in segregated groups. It is refused, for now, with
+`dynamics: dynamic`, in a monolithic group with physics that read each other, in a coupled
+group with `incompressible_neo_hookean`, with periodic constraints and with contact interfaces.
 
 ## Physics parameters
 
@@ -3303,9 +3305,9 @@ more than one step solves it.
   (`thermal_contact`) and no `adaptive` steps either.
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
-- A solid with `formulation: mixed` is not coupled to other physics, periodic or
-  co-simulated, and with `incompressible_neo_hookean` a `buckling` step takes no
-  `normalization: stiffness`.
+- A solid with `formulation: mixed` is not solved in a monolithic group with physics that read
+  each other, periodic or co-simulated; with `incompressible_neo_hookean` it is not coupled to
+  other physics, and a `buckling` step takes no `normalization: stiffness`.
 - A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
   `pde` whose equation or conditions read its field).
 - Physics of an eigenvalue step that read a field of another physics are on the same regions

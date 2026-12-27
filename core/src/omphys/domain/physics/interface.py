@@ -827,7 +827,7 @@ class PhysicsSetup:
         """Whether a chosen option solves the field in a mixed space (ADR 0037)."""
         return any(self.option(o.name) in o.mixed for o in self.interface.options)
 
-    def mixed_refusal(self, where: str) -> str | None:
+    def mixed_refusal(self, where: str, advice: str = "") -> str | None:
         """Say why a mixed formulation is not solved ``where`` (ADR 0037).
 
         ``None`` for a physics that is not :attr:`mixed`. The validation and the solver
@@ -837,6 +837,8 @@ class PhysicsSetup:
         ----------
         where : str
             What is refused, after "is not solved": ``"in a co-simulation"``.
+        advice : str, optional
+            What to do instead; by default, another formulation or the physics on its own.
         """
         if not self.mixed:
             return None
@@ -847,7 +849,7 @@ class PhysicsSetup:
         )
         return (
             f"physics {self.label}: a mixed formulation ({chosen}) is not solved {where} yet "
-            "(ADR 0037); choose another, or solve the physics on its own"
+            f"(ADR 0037); {advice or 'choose another, or solve the physics on its own'}"
         )
 
     @property
