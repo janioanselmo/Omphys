@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
 ### Added
 
 - Transient steps of a `pde` with `mass` (second time derivative), by generalized-alpha: with `damping`, `absorption`, convection and nonlinear terms, an initial rate (`<field>_rate`), fixed or adaptive steps, alone or in a coupled group. The manifest lists its energies in the unit of the equation (`energy_unit`) (ADR 0026, ADR 0028, #544).
@@ -1685,7 +1687,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/janioanselmo/Omphys/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/janioanselmo/Omphys/compare/v1.0.0...v1.0.1

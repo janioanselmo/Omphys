@@ -29,9 +29,9 @@ workflow, refuses a tag whose ranges are older.
 | `modules/multiphysics` | `omphys-multiphysics` |
 | `modules/bio` | `omphys-bio` (from 1.0.0) |
 | `modules/flow` | `omphys-flow`, a preview (`Development Status :: 3 - Alpha`) (from 1.1.0) |
-| `modules/battery` | `omphys-battery`, a preview (from the first release after 1.2.0) |
-| `modules/chemistry` | `omphys-chemistry`, a preview (from the first release after 1.2.0) |
-| `modules/cosim` | `omphys-cosim`, a preview (from the first release after 1.2.0) |
+| `modules/battery` | `omphys-battery`, a preview (from 1.3.0) |
+| `modules/chemistry` | `omphys-chemistry`, a preview (from 1.3.0) |
+| `modules/cosim` | `omphys-cosim`, a preview (from 1.3.0) |
 | `runner` | `omphys-runner` (from 1.0.0) |
 | `gui` | `omphys-gui`, a preview (`Development Status :: 3 - Alpha`) until milestone M2 of ADR 0036 (from 1.1.0) |
 
@@ -89,7 +89,7 @@ the unit tests and in CI, which also builds every package and runs `twine check`
 ### Previews
 
 `omphys-gui` and `omphys-flow` are on PyPI since 1.1.0 (2026-12-24); `omphys-battery`,
-`omphys-chemistry` and `omphys-cosim` join in the first release after 1.2.0, their publishers and environments
+`omphys-chemistry` and `omphys-cosim` join in 1.3.0, their publishers and environments
 already created. Their conda-forge recipes are still to be submitted.
 Their version is the shared one (lockstep), `X.Y.Z` like the others; the classifier and the
 README say that they are previews, not the version number. A PEP 440 pre-release of one

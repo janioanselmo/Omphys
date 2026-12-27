@@ -9,8 +9,16 @@ The electric potential is a harmonic function ``V`` times ``volts``, and heats t
   ``T = Tm cos(h)`` and ``V = Tm sqrt(L) sin(h)`` solve both equations.
 
 ``corner`` has ``V = r^(2/3) sin(2 phi/3)`` in an L-shaped plate, a singularity that the
-temperature does not share. ``smooth`` has ``V = exp(y) cos(x)`` in a square. ``parts`` has the
-same ``V`` in four squares, with the heat in three of them only.
+temperature does not share; ``edge`` is the same extruded. ``smooth`` has ``V = exp(y) cos(x)``
+in a square. ``parts`` has the same ``V`` in four squares, with the heat in three of them only.
+``point`` has the potential of a small electrode outside the body, ``V = d/R`` with ``R`` the
+distance to it: the gradients are large next to it, and ``phi`` goes with ``log(R)``. It is a
+cube, or with ``axis`` a cylinder in an axisymmetric model.
+
+``runaway`` is a bar between two electrodes at 300 K, with ``sigma = sigma0 exp(b (T - 300 K))``.
+With a harmonic ``h`` that goes from ``-H`` to ``H``, ``T - 300 K = (2/b) log(cos(h)/cos(H))``
+and ``V`` goes with ``tan(h)``. The square of the voltage is ``sin(H)^2`` of the one at which the
+temperature has no bound (``fraction``).
 
 Used by ``run_study.py`` and by the integration tests of the multiphysics module.
 """
@@ -24,8 +32,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from adaptive_cases import CORNER, FILLED, FLAT, PART_REGIONS, Rounds, to_ufl
-from elastic_cases import SQUARE, lame
+from adaptive_cases import CORNER, FILLED, FLAT, PART_REGIONS, SOLID, Rounds, to_ufl
+from elastic_cases import CUBE, SQUARE, lame
 
 SMOOTH = "exp(y/1[m])*cos(x/1[m])"
 POISSON = 0.3
@@ -36,14 +44,43 @@ LORENZ = 1e-4
 MIDDLE = 400.0
 """``L`` (V^2/K^2) and ``Tm`` (K) of the case coupled both ways; ``h`` is ``V/2``."""
 
-PAIR = {"corner": CORNER, "smooth": SMOOTH, "parts": SMOOTH}
+DISTANCE = 0.3
+"""From the electrode of ``point`` to the body, in m."""
+
+GROWTH = 0.01
+"""``b`` of ``runaway``, in 1/K."""
+
+POINT = f"{DISTANCE}/sqrt(x^2/1[m^2] + y^2/1[m^2] + (z/1[m] + {DISTANCE})^2)"
+AXIS_POINT = POINT.replace("x^2/1[m^2] + y^2/1[m^2]", "r^2/1[m^2]")
+PAIR = {
+    "corner": CORNER,
+    "edge": CORNER,
+    "smooth": SMOOTH,
+    "parts": SMOOTH,
+    "point": POINT,
+    "axis": AXIS_POINT,
+}
 GEOMETRY = {
     "corner": FLAT,
+    "edge": SOLID,
     "smooth": SQUARE,
+    "point": CUBE,
+    "axis": SQUARE.replace("2d", "2d_axisymmetric"),
+    "runaway": SQUARE,
     "parts": FILLED.replace("[outer]", "[outer, rest]").rstrip()
     + "\n      rest: [d.xmax, d.ymin]\n",
 }
-WALLS = {"corner": "outer", "smooth": "left, right, low, high", "parts": "outer, right, top"}
+WALLS = {
+    "corner": "outer",
+    "edge": "outer",
+    "smooth": "left, right, low, high",
+    "point": "left, right, low, high, ends",
+    "axis": "right, low, high",
+    "runaway": "left, right",
+    "parts": "outer, right, top",
+}
+REGIONS = {"corner": "plate", "edge": "plate", "parts": f"{PART_REGIONS}, fourth"}
+COMPONENTS = {"point": "xyz", "axis": "rz"}
 
 
 @dataclass
@@ -53,7 +90,7 @@ class Chain:
     Parameters
     ----------
     case : str
-        ``corner``, ``smooth`` or ``parts``.
+        ``corner``, ``edge``, ``smooth``, ``parts``, ``point``, ``axis`` or ``runaway``.
     degrees : tuple of int
         Degree of the elements of the potential, the temperature and the displacement;
         without the last, no solid.
@@ -65,6 +102,8 @@ class Chain:
         The ``wiedemann`` case, without ``volts``, ``conductivity`` or a solid.
     strategy : str
         ``segregated`` or ``monolithic``.
+    fraction : float
+        Of ``runaway``: squared voltage over the largest one with a solution.
     """
 
     case: str
@@ -75,6 +114,7 @@ class Chain:
     young: float = 1.0
     both_ways: bool = False
     strategy: str = "segregated"
+    fraction: float = 0.5
 
     @property
     def rise(self) -> float:
@@ -83,6 +123,13 @@ class Chain:
 
     def exact(self) -> dict[str, tuple[str, ...]]:
         """Exact fields, as a model file has them, without their units."""
+        if self.case == "runaway":
+            end = math.asin(math.sqrt(self.fraction))
+            volts, h = math.sqrt(2 / GROWTH), f"({end!r}*(2*x/1[m] - 1))"
+            return {
+                "electric": (f"{volts * math.cos(end)!r}*tan{h}",),
+                "heat": (f"(300 + {2 / GROWTH!r}*log(cos{h}/{math.cos(end)!r}))",),
+            }
         shape = PAIR[self.case]
         if self.both_ways:
             return {
@@ -95,6 +142,12 @@ class Chain:
         }
         if len(self.degrees) == 3:  # V^2 = exp(2y) (1 + cos(2x))/2 on ``smooth``
             size = -EXPANSION * (1 + POISSON) / (1 - POISSON) * self.rise / 2
+            if names := COMPONENTS.get(self.case):  # phi = size d^2 log(R)
+                found["solid"] = tuple(
+                    f"({size!r})*({shape})^2*({x}/1[m]{f' + {DISTANCE}' if x == 'z' else ''})"
+                    for x in names
+                )
+                return found
             x, y, wave = "x/1[m]", "y/1[m]", "exp(2*y/1[m])"
             found["solid"] = (
                 f"({-size / 4!r})*({y})*{wave}*sin(2*{x})",
@@ -106,12 +159,16 @@ class Chain:
 def chain_text(chain: Chain, size: float, settings: str) -> str:
     """Write the model file of a chain; ``settings`` go in ``mesh.adaptive``."""
     exact = chain.exact()
-    regions = {"corner": "plate", "smooth": "body", "parts": f"{PART_REGIONS}, fourth"}[chain.case]
+    regions = REGIONS.get(chain.case, "body")
     sigma = f"{chain.conductivity!r} S/m"
     k = chain.thermal
     if chain.both_ways:
         cold = "if(temperature < 100[K], 100[K], temperature)"  # Newton starts from zero
         sigma = f'{{expression: "{k / LORENZ!r}[S*K/m]/{cold}"}}'
+    if chain.case == "runaway":
+        most = 300 + (0.3 - math.log(1 - chain.fraction)) / GROWTH  # above every exact value
+        warm = f"if(temperature > {most!r}[K], {most!r}[K], temperature)"  # holds Newton back
+        sigma = f'{{expression: "1[S/m]*exp({GROWTH}[1/K]*({warm} - 300[K]))"}}'
     lines = [
         "schema_version: 1",
         "name: chain",
@@ -135,7 +192,7 @@ def chain_text(chain: Chain, size: float, settings: str) -> str:
         "solid": (
             "solid_mechanics",
             "prescribed_displacement",
-            ("displacement_x", "displacement_y"),
+            tuple(f"displacement_{x}" for x in COMPONENTS.get(chain.case, "xy")),
             "m",
         ),
     }
@@ -188,7 +245,8 @@ def solve_chain(
     """Run a chain and measure the true error of each physics at each round.
 
     The errors are in the energy norm of each physics, the others held; ``unknowns`` counts
-    those of the physics alone.
+    those of the physics alone. In ``runaway`` the one of the temperature is only that of its
+    gradient, since the source grows with the temperature and takes from the energy.
     """
     from omphys.infrastructure.fenicsx import adaptive
     from omphys.interfaces.api import run
@@ -203,11 +261,16 @@ def solve_chain(
         x = ufl.SpatialCoordinate(context.mesh)
         fields = [to_ufl(text, x) for text in exact[label]]
         if label == "solid":
-            strain = ufl.sym(ufl.grad(ufl.as_vector(fields) - uh))
-            return lam * ufl.tr(strain) ** 2 + 2 * mu * ufl.inner(strain, strain)
+            error = ufl.as_vector(fields) - uh
+            strain = ufl.sym(ufl.grad(error))
+            hoop = error[0] / x[0] if context.axisymmetric else 0.0
+            energy = 2 * mu * (ufl.inner(strain, strain) + hoop**2)
+            return lam * (ufl.tr(strain) + hoop) ** 2 + energy
         slope = ufl.grad(fields[0] - uh)
         if label == "electric":
-            sigma = chain.conductivity
+            sigma: Any = chain.conductivity
+            if chain.case == "runaway":
+                sigma = ufl.exp(GROWTH * (to_ufl(exact["heat"][0], x) - 300))
             if chain.both_ways:
                 sigma = chain.thermal / LORENZ / to_ufl(exact["heat"][0], x)
             return sigma * ufl.inner(slope, slope)
@@ -226,8 +289,11 @@ def solve_chain(
         found = estimate(context, forms, residual, setup, uh)
         label = str(setup.label)
         dx = ufl.dx(domain=context.mesh, metadata={"quadrature_degree": 8})
+        around = 1.0
+        if context.axisymmetric:
+            around = 2 * math.pi * ufl.SpatialCoordinate(context.mesh)[0]
         squared = context.mesh.comm.allreduce(
-            fem.assemble_scalar(fem.form(density(label, context, uh) * dx)), op=MPI.SUM
+            fem.assemble_scalar(fem.form(around * density(label, context, uh) * dx)), op=MPI.SUM
         )
         rounds[label].errors.append(math.sqrt(squared))
         rounds[label].estimates.append(found.energy)

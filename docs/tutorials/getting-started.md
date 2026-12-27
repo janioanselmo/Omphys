@@ -114,7 +114,7 @@ pip install omphys-bio          # Pennes bioheat, thermal damage (from release 1
 pip install omphys-flow         # laminar flow, a preview (from release 1.1.0 on)
 ```
 
-Three more previews are on PyPI from the first release after 1.2.0. The program each one works with is
+Three more previews are on PyPI from 1.3.0. The program each one works with is
 optional:
 
 ```bash
