@@ -36,9 +36,11 @@ class RolePart:
         Its context (measures, material properties, the fields of the others).
     u : Any
         dolfinx function of its field: the unknown of its solve for a physics
-        solved with the coupling, its result for one solved earlier.
+        solved with the coupling (a UFL expression of it for a mixed space, ADR 0037), its
+        result for one solved earlier.
     test : Any
-        Test function of its space (terms written into it are linear in it).
+        Test function of its space (terms written into it are linear in it), the mixed one
+        for a mixed space.
     space : Any
         dolfinx function space of its field.
     """
