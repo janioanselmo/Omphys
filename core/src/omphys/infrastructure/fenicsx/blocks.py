@@ -372,6 +372,7 @@ class GroupContext(FenicsxContext):
         super().__init__(parent.model, parent.meshed, parent.setup, parent.step)
         self._updates = parent._updates
         self._clocks = parent._clocks
+        self._followers = parent._followers
         self._field_conditions = parent._field_conditions
         self._used_properties = parent._used_properties
         self.entity_maps = parent.entity_maps
