@@ -118,6 +118,7 @@ from omphys_electric.domain.electrostatics import (
     FIXED,
     FLOATING,
     LAYER,
+    provisional_reads,
     reports_forces,
     terminal_of,
     terminals,
@@ -309,11 +310,13 @@ class ElectrostaticsFenicsxFormulation:
         Raises
         ------
         SimulationError
-            For a nonlinear problem, a conductor inside the physics' regions, or a singular
-            matrix.
+            For a nonlinear problem, a value that reads a field solved in the same step, a
+            conductor inside the physics' regions, or a singular matrix.
         """
         import ufl
 
+        for finding in provisional_reads(context.model, setup, context.step):
+            raise SimulationError(finding.message, finding.path)  # the solver names the physics
         named = terminals(setup)
         nonlinear = any(part.nonlinear for part in parts)
         if floating and (nonlinear or any(part.charged for part in parts)):

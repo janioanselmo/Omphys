@@ -404,3 +404,12 @@ Implemented in the ticket `ELECTROSTATICS_EXTRAS`; it lifts items 2 and 3 of the
 4. **In the core**, a physics with a broken field solved alone now passes on the notes and
    matrices its formulation leaves, which were dropped.
 
+## Addendum (2026-12-26): the superposition and the fields solved in the same step
+
+The superposition of decision 4 runs while the forms are built. In a coupled step (ADR 0018) the
+other physics have only placeholders then, zero everywhere, so a permittivity or a space charge
+that read their fields gave a wrong potential and a wrong matrix without a word: 3.75 V where
+the closed form gives 7.06 V. The run now refuses it and asks for the other physics in an
+earlier step, where the result is exact. The matrix leaves the charges out, so only the
+permittivity counts for it. The rule (`provisional_reads`) is in the module's domain and reads
+only the model; the validation does not call it, since no rule of a physics is given the model.
