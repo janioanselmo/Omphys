@@ -43,7 +43,7 @@ from omphys_gui.model.builder import (
 )
 from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for
-from omphys_gui.model.outline import SECTION_KEYS
+from omphys_gui.model.outline import BLOCK_GROUPS, SECTION_KEYS
 from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
 from omphys_gui.model.transforms import (
@@ -406,6 +406,8 @@ def yaml_value(value: Any) -> Any:
 def _hidden(path: KeyPath) -> frozenset[str]:
     if not path:
         return frozenset((*SECTION_KEYS, "schemas"))  # omphys migrate writes the latter
+    if len(path) == 1:
+        return frozenset(BLOCK_GROUPS.get(str(path[0]), ()))
     if len(path) == 2 and isinstance(path[0], str):
         return frozenset(TREE_CHILDREN.get(path[0], ()))
     return frozenset()
