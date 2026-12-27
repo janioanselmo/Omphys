@@ -189,7 +189,7 @@ def construct(version: str, wheels: Iterable[str], platform: str = "linux-64") -
 
 
 CONCLUSION = """Omphys GUI is installed
-Open it from the Start menu: Omphys.
+Open it from the desktop or the Start menu: Omphys.
 
 To run a model it needs the engine, installed apart in WSL by Install-Omphys.ps1. How to:
 https://janioanselmo.github.io/Omphys/how-to/use-on-windows.html
@@ -209,7 +209,7 @@ def gui_version(wheels: Iterable[str], default: str) -> str:
 
 
 def menu(version: str, gui: str) -> dict[str, Any]:
-    """Return the Start menu entry of the GUI, in menuinst's format.
+    """Return the Start menu entry and the desktop shortcut of the GUI, in menuinst's format.
 
     ``gui`` is the version of the ``omphys-gui`` package: the program gives Windows the same
     identity (``omphys_gui.qt.icon``), so its window belongs to this shortcut in the taskbar.
@@ -231,7 +231,7 @@ def menu(version: str, gui: str) -> dict[str, Any]:
                 "icon": f"{{{{ MENU_DIR }}}}/{ICON_FILE}",
                 "platforms": {
                     "win": {
-                        "desktop": False,
+                        "desktop": True,
                         "quicklaunch": False,
                         "app_user_model_id": f"Omphys.GUI.{gui}",
                     }
