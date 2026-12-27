@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `manifest.json`, `sweep.json` and `uq.json` are standard JSON: a number that is not finite (the relative error of an adaptive mesh whose solution has no energy) is `null`, no longer `Infinity` or `NaN`. A sweep's table leaves such a result out, and the GUI, the report and the FreeCAD summary read it (#558).
 - The reaction forces of a solid with inertia solved alone left out the inertia and the damping (up to 0.4 % of the peak in a shaken bar) (#556).
 - Adaptive steps with `spectral_radius: 1` and a prescribed value that moves in time no longer shrink without end (#556).
 - `joule_heating` into `bioheat` no longer stops after solving when a heated material has no constant `density`: the output `specific_absorption_rate` is left out, with a note that names the regions (#553).
