@@ -6,9 +6,22 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from omphys.domain.cosimulation import CoSimulationKeys, SettingSpec
 from omphys.domain.physics.discretization import SettingsError
+from omphys.domain.shared import Identifier
 
 Path = tuple[str | int, ...]
+
+KEYS = CoSimulationKeys(
+    block=(
+        SettingSpec(Identifier("participant"), "this model's name in the preCICE configuration"),
+        SettingSpec(Identifier("configuration"), "the path of the preCICE configuration file"),
+    ),
+    interface=(
+        SettingSpec(Identifier("mesh"), "the name of a mesh in the preCICE configuration"),
+    ),
+)
+"""The keys of the type ``precice``, which :func:`read_settings` reads one by one."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,21 +179,21 @@ def read_settings(raw: object) -> PreciceSettings:
         With the path of the wrong key.
     """
     assert isinstance(raw, Mapping)  # the core has read the block
-    _only(raw, ("participant", "configuration", "interfaces"))
-    participant = _text(raw, "participant", "this model's name in the preCICE configuration")
-    configuration = _text(raw, "configuration", "the path of the preCICE configuration file")
+    _only(raw, (*(str(key.name) for key in KEYS.block), "interfaces"))
+    given = {str(key.name): _text(raw, str(key.name), key.description) for key in KEYS.block}
     interfaces = []
     meshes: dict[str, str] = {}
     for name, block in raw["interfaces"].items():
         path: Path = ("interfaces", name)
-        _only(block, ("mesh", "physics", "boundaries", "regions", "read", "write"), path)
+        own = tuple(str(key.name) for key in KEYS.interface)
+        _only(block, (*own, "physics", "boundaries", "regions", "read", "write"), path)
         if block.get("regions"):  # ADR 0065: one number per region, for programs without space
             msg = (
                 "a co_simulation of type precice exchanges fields on boundaries, not on "
                 "regions; name boundaries"
             )
             raise SettingsError(msg, (*path, "regions"))
-        mesh = _text(block, "mesh", "the name of a mesh in the preCICE configuration", path)
+        [mesh] = (_text(block, str(key.name), key.description, path) for key in KEYS.interface)
         if mesh in meshes:
             msg = f"mesh {mesh} is already used by interface {meshes[mesh]}; list both boundaries"
             raise SettingsError(msg, (*path, "mesh"))
@@ -195,4 +208,4 @@ def read_settings(raw: object) -> PreciceSettings:
             msg = f"interface {name} reads and writes nothing"
             raise SettingsError(msg, path)
         interfaces.append(InterfaceSettings(name, mesh, reads, writes))
-    return PreciceSettings(participant, configuration, tuple(interfaces))
+    return PreciceSettings(**given, interfaces=tuple(interfaces))

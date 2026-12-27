@@ -3,6 +3,7 @@
 from omphys.domain.cosimulation import CoSimulationType
 from omphys_cosim.domain.rules import exchange_findings
 from omphys_cosim.domain.settings import (
+    KEYS,
     InterfaceSettings,
     PreciceSettings,
     ReadData,
@@ -10,10 +11,17 @@ from omphys_cosim.domain.settings import (
     read_settings,
 )
 
-PRECICE = CoSimulationType("precice", read_settings, exchange_findings)
+PRECICE = CoSimulationType(
+    "precice",
+    read_settings,
+    exchange_findings,
+    KEYS,
+    "Another program, through the preCICE coupling library.",
+)
 """Co-simulation through the preCICE coupling library."""
 
 __all__ = [
+    "KEYS",
     "PRECICE",
     "InterfaceSettings",
     "PreciceSettings",

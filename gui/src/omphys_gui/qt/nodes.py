@@ -171,7 +171,9 @@ class AddMenus(QObject):
         if menu.actions():
             return
         for offer in offers:
-            action = QAction(offer.name, menu)
+            inside = len(offer.place) > 1  # one of several maps that may lack the key
+            text = self.tr("{0} of {1}").format(offer.name, offer.place[-1]) if inside else ""
+            action = QAction(text or offer.name, menu)
             action.setToolTip(offer.description or offer.name)
             action.setStatusTip(offer.description)
             action.triggered.connect(partial(self._chosen, block, offer))

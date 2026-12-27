@@ -107,6 +107,10 @@ class EntryPointCouplingCatalog:
         document = YamlDocumentReader().parse(text, name)
         return CouplingFile(document, hashlib.sha256(content).hexdigest())
 
+    def cosimulation_names(self) -> tuple[str, ...]:
+        """Return the names of the published kinds of co-simulation, sorted."""
+        return tuple(sorted({ep.name for ep in entry_points(group=self._cosimulation_group)}))
+
     def cosimulation(self, name: str) -> CoSimulationType:
         """Load a kind of co-simulation by name (ADR 0053).
 

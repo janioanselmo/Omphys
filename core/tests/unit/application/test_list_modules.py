@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 
 from omphys.application.ports import DiscoveredModule
 from omphys.application.use_cases import list_interfaces, list_modules
+from omphys.domain.cosimulation import CoSimulationType
 from omphys.domain.coupling import CouplingInterface, CouplingRole, RoleField
 from omphys.domain.modules import ModuleKind, ModuleManifest
 from omphys.domain.physics import FieldVariable, PhysicsInterface
@@ -126,3 +127,19 @@ def test_interfaces_report_one_problem_per_broken_entry_point() -> None:
     assert report.couplings == ()
     assert report.problems == ("'broken' failed to load", "'bad_coupling' failed to load")
     assert not report.ok
+
+
+def test_the_kinds_of_co_simulation_are_listed_too() -> None:
+    class Kinds:
+        def cosimulation_names(self) -> tuple[str, ...]:
+            return ("bad", "good")
+
+        def cosimulation(self, name: str) -> CoSimulationType:
+            if name == "bad":
+                raise UnknownEntityError("'bad' failed to load")
+            return CoSimulationType(name, dict)
+
+    empty = FakeCatalog({}, ())
+    report = list_interfaces(empty, empty, Kinds())  # type: ignore[arg-type]
+    assert [kind.name for kind in report.co_simulations] == ["good"]
+    assert report.problems == ("'bad' failed to load",)
