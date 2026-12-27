@@ -175,7 +175,7 @@ def test_an_elastic_interface_is_refused_once(step: str, tmp_path: Path) -> None
     """A vector field has its own rule (``broken_vector_refusals``): no second message."""
     steps = (STATIONARY, step)
     [problem] = check(tmp_path, physics("solid", "solid"), study(*steps)).problems
-    assert "is solved in stationary steps only" in problem.message
+    assert "is solved in stationary and transient steps only" in problem.message
     assert check(tmp_path, physics("solid"), study(*steps)).ok
 
 

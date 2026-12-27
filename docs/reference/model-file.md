@@ -466,7 +466,10 @@ not modelled.
   has about `E/d` and `G/d`. Zero tangential stiffness lets the sides slide freely; each part
   then needs its own supports against sliding, or the run stops and names the part that moves
   ([supports](../theory/solid-mechanics.md#supports-and-rigid-motions)). Both may vary in space and time (`t` is the
-  time of the stationary step), not with the displacement.
+  time of the step), not with the displacement.
+- **Steps.** Stationary, and transient without inertia (`dynamics: quasi_static`, the default):
+  the solid is then in equilibrium at every instant, the first included, under the loads,
+  stiffnesses and temperature of that instant.
 - **Rules and output.** As for `thermal_contact` above: one contact condition per interface,
   without a fixed displacement on it; one displacement per continuity group, one XDMF file per
   group and one VTK file with the jump. `von_mises_stress` is one field that jumps at the
@@ -480,9 +483,9 @@ not modelled.
   `k = 1e6 E/h`, 1e-8 at `1e8 E/h` and 1e-4 at `1e12 E/h`. Keep `k` below about `1e6 E/h`, and leave the
   condition out for perfect contact.
 - **Thermal stress.** The solid takes the coupling `thermal_expansion`, with the heat physics in
-  the same stationary step or in an earlier one (stationary or transient). With a `thermal_contact` on the same interface the
+  the same step, stationary or transient, or in an earlier one. With a `thermal_contact` on the same interface the
   temperature jumps too, and each side expands with its own.
-- **Not yet** (refused by `omphys validate`): transient steps, with or without inertia,
+- **Not yet** (refused by `omphys validate`): inertia (`dynamics: dynamic`),
   eigenvalue and buckling steps, `linear_solver: iterative`, hyperelastic models,
   `formulation: mixed`, other couplings, another physics that reads the displacement,
   state variables, co-simulation, periodic constraints and `mesh.adaptive`.
@@ -2847,8 +2850,8 @@ transient step of the heat physics it is solved at every instant with that
 instant's temperature.
 
 Either field may jump on an interface: the temperature across a `thermal_contact`, in any step,
-and the displacement across an `elastic_interface`, in stationary steps
-([elastic interface](#elastic-interface)). Each side expands with its own temperature.
+and the displacement across an `elastic_interface`, in stationary steps and in transient ones
+without inertia ([elastic interface](#elastic-interface)). Each side expands with its own temperature.
 
 `reactions` (module `omphys-chemistry`, ADR 0064) needs `file`, the reaction file that
 `python -m omphys_chemistry ... --reactions` writes, relative to the model file. Every species of the

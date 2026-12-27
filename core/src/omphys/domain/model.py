@@ -1289,7 +1289,8 @@ class SimulationModel:
         """Say why the solver does not take a vector field that jumps on an interface (ADR 0020).
 
         Empty for a scalar field, or one without a contact condition. The solver takes such a
-        field in a stationary step, with the direct solver. It may read other physics, solved
+        field without inertia, in a stationary step or at every instant of a transient one,
+        with the direct solver. It may read other physics, solved
         before it in the step or in an earlier one, through a coupling that declares that it takes
         such a field (:attr:`~omphys.domain.coupling.CouplingInterface.supports_contact`); no
         other physics reads it yet. The validation and the solver both use it.
@@ -1315,7 +1316,14 @@ class SimulationModel:
         ]
         exchanged = self.co_simulation is not None and label in self.co_simulation.physics
         reasons = (
-            (not isinstance(step, Stationary), "is solved in stationary steps only"),
+            (
+                not isinstance(step, Stationary | Transient),
+                "is solved in stationary and transient steps only",
+            ),
+            (
+                isinstance(step, Transient) and not setup.quasi_static,
+                "is not solved with inertia (dynamics: dynamic) yet",
+            ),
             (
                 step.solver.linear_solver is not LinearSolver.DIRECT,
                 f"is not solved with linear_solver: {step.solver.linear_solver.value} yet; "

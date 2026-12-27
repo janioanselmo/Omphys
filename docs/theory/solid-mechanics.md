@@ -177,6 +177,10 @@ Each group of regions joined by other faces has its own displacement, on its own
 mesh, and one linear system couples them. `von_mises_stress` is continuous within each group
 and jumps across the interface.
 
+In a transient step without inertia (`dynamics: quasi_static`, the default) the same equations
+hold at every instant, with the loads, stiffnesses and temperature of that instant: the joint
+has no memory. Joints with inertia are refused.
+
 With `thermal_expansion` each group carries the thermal strain of its own cells, so where a
 `thermal_contact` makes the temperature jump on the same interface each side strains with its
 own temperature; $\boldsymbol{\sigma}$ above is then the stress left after that strain. Two bars
@@ -862,7 +866,16 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     without stress ($10^{-8}$ of the restrained one); heat through a `thermal_contact` on the
     same interface (a jump of about 13 K), force and displacements on both sides to $10^{-7}$ and
     the stress at the interface that of each side's own temperature; manufactured temperature and
-    displacement that both jump: L2 rates of the displacement 2.03 (P1) and 3.06 (P2).
+    displacement that both jump: L2 rates of the displacement 2.03 (P1) and 3.06 (P2);
+  - in time, without inertia: bars in series under a load, and with a $k_n$, that vary in time, exact
+    at every instant to $10^{-9}$, with fixed and adaptive steps; bars heated evenly in time, or
+    from one end, force of the formula above with the mean temperatures of each instant to
+    $10^{-8}$; the end of a long transient step is the stationary solution to $10^{-8}$;
+    manufactured solution, L2 rates of the displacement: in space 2.02 (P1) and 2.96 (P2), in
+    time 0.96 (backward Euler) and 1.83 (Crank-Nicolson; 2.25 for the temperature);
+  - an axisymmetric joint with its normal along the axis (to $10^{-8}$) and along the radius (a
+    ring glued around a cylinder, Lamé, to $10^{-4}$ in the force); two joints in one model, to
+    $10^{-7}$.
 - **Hyperelastic thermal expansion** (`test_solid_hyperelastic_eigenstrain.py`;
   coupled runs in `omphys-multiphysics`, `test_thermal_expansion_hyperelastic.py`),
   serial and `mpirun -n 2`:
