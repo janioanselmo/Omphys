@@ -50,6 +50,7 @@ from pytestqt.qtbot import QtBot
 
 import omphys_gui
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.freecad import Choice
 from omphys_gui.model.geometry import Pick, PreviewOutcome, Proposal
 from omphys_gui.model.library import library_materials
 from omphys_gui.model.plots import MAX_CURVES, Curve, Plot
@@ -59,6 +60,7 @@ from omphys_gui.model.uq import Bars
 from omphys_gui.model.validation import Finding, Severity
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.forms import FieldEditor
+from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.nodes import MaterialDialog
@@ -410,6 +412,10 @@ def _proposals() -> list[tuple[int, Proposal]]:
 
 
 DIALOGS: dict[type[QDialog], Callable[[Path], QDialog]] = {
+    DocumentDialog: lambda folder: DocumentDialog(
+        [Choice("Plate", "solid", "Plate", True), Choice("Old", "solid", "Old", False, "refused")],
+        [Choice("Heated", "1 face", "Heated", True)],
+    ),
     EngineDialog: lambda folder: EngineDialog(EngineSettings(), None, str(folder)),
     FacesDialog: lambda folder: FacesDialog(_proposals(), _proposals()[0][1], ()),
     InterfacesDialog: lambda folder: InterfacesDialog([("a", "b"), ("b", "c")], (), [("a", "b")]),
