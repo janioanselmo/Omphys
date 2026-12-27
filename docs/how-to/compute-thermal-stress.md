@@ -22,6 +22,17 @@ materials:
       thermal_expansion_coefficient: 12e-6 1/K
 ```
 
+A stiffness that falls with the temperature is a table (or an expression) too, and needs nothing
+else in the model:
+
+```yaml
+      youngs_modulus:
+        table: {temperature: [293 K, 573 K, 873 K], value: [200 GPa, 180 GPa, 120 GPa]}
+```
+
+The stress is that of the current temperature, without plasticity or creep
+([theory](../theory/solid-mechanics.md#a-stiffness-that-follows-the-temperature)).
+
 ## 2. Solve the temperature and the displacement
 
 Two physics on the same regions: a `heat_transfer` and a `solid_mechanics`

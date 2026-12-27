@@ -591,8 +591,8 @@ def stiffness_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> 
 
     A temperature solved before or in the same step is a coefficient of the linear problem; the
     displacement, the time, a state variable or a global variable is not solved with. A
-    stiffness that follows a field is not taken with inertia, nor by ``mesh.adaptive``. The
-    validation and the solver both use it.
+    stiffness that follows a field is not taken with inertia. The validation and the solver both
+    use it.
     """
     taken = "the stiffness may vary in space and with the fields of other physics"
     for name in ELASTIC_CONSTANTS:
@@ -613,12 +613,6 @@ def stiffness_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> 
                 yield Finding(
                     f"{what} {', '.join(others)}, and a stiffness that follows a field is not "
                     "solved with inertia yet; use dynamics: quasi_static",
-                    path,
-                )
-            elif model.mesh.adaptive is not None:
-                yield Finding(
-                    f"{what} {', '.join(others)}, and mesh.adaptive does not take a stiffness "
-                    "that follows a field yet (ADR 0062)",
                     path,
                 )
 

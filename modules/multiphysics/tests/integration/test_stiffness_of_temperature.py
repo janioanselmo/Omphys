@@ -378,6 +378,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "nu": 0.499,
         "physics": STRAIN,
         "solid": {"options": {"formulation": "mixed"}},
+        "expansion": False,
         "steps": TWO,
     },
     "neo_hookean": {
@@ -429,7 +430,10 @@ def test_the_same_stiffness_given_in_space(
         assert a.keys() == b.keys()
         assert ("modes" in a) == (kind in ("modes", "buckling"))
         for name, values in a.items():
-            scale = max(abs(x) for x in b[name])
+            # A force component may be zero, and the least stress is near a neutral axis.
+            kin = next((k for k in ("reaction_force", "von_mises_stress") if k in name), name)
+            among = [v for k, v in b.items() if kin in k]
+            scale = max(abs(x) for listed in among for x in listed)
             worst = max(abs(x - y) for x, y in zip(values, b[name], strict=True)) / (scale or 1)
             print(kind, name, worst)
             # The projection of the stresses, not polynomials, has another quadrature.

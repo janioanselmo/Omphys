@@ -237,9 +237,12 @@ symmetric and linear, in tension as in compression. The stresses are projected o
 continuous space per group, so they jump at the interface too. An eigenstrain is added once
 per group, into its residual, and once to the whole field, for the stresses.
 
-Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise (DG0) fields
-of the regions' materials (``FenicsxContext.material_field``), so each region of the
-physics may have its own material; the displacement is continuous across their
+Every form reads :math:`E`, :math:`\nu` and :math:`\rho` as cell-wise fields
+of the regions' materials (``FenicsxContext.material_field``); :math:`E` and :math:`\nu`
+that read a field of another physics (a temperature) are UFL expressions of its current
+values, a coefficient of the same linear problem, integrated with the degree of
+:data:`QUADRATURE_EXTRA`. Each region of the
+physics may then have its own material; the displacement is continuous across their
 interfaces. By default (``stress_field: continuous``) the stresses are projected
 onto continuous Lagrange elements, which smear a jump of the exact stress at an
 interface; ``stress_field: discontinuous`` projects them onto discontinuous Lagrange
@@ -297,14 +300,15 @@ MIXED = "mixed"
 PRESSURE = "pressure"
 """Name of the pressure of the mixed form, a derived field."""
 QUADRATURE_EXTRA = 2
-"""Quadrature degree of the hyperelastic forms: twice the element degree plus this."""
+"""Quadrature degree of the hyperelastic forms, and of the linear ones whose stiffness follows a
+field: twice the element degree plus this."""
 STRETCH_NEWTON_STEPS = 6
 """Newton steps for the out-of-plane stretch of neo-Hookean plane stress (module docstring)."""
 STRETCH = "out_of_plane_stretch"
 """Name of the derived field of hyperelastic plane stress: the thickness ratio lambda_3."""
 MEASURE_KEY = EIGENSTRAIN_KEY + ".measure"
 """Key, in ``FenicsxContext.store``, of ``measure(regions)``: the volume measure of the
-eigenstrain integrand (with the fixed quadrature of the hyperelastic forms)."""
+eigenstrain integrand (with the quadrature of the stiffness: :data:`QUADRATURE_EXTRA`)."""
 DISPLACEMENT_KEY = EIGENSTRAIN_KEY + ".displacement"
 """Key, in ``FenicsxContext.store``, of the displacement of a hyperelastic setup (its
 eigenstrain integrand depends on it)."""
