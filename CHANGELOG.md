@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The run warns when the temperature leaves the table of a material's thermal expansion coefficient in `thermal_expansion` (#528).
 - `CouplingInterface.model_rules`: a coupling can check its setup against the whole model, as a physics does. A co-simulation participant may offer `check_files(model, folder)`, which `omphys validate` calls without the coupling library (ADR 0018, ADR 0053, #527).
 - A flow may depend on what it carries, in a stationary step: `body_force`, `gravity` and `dynamic_viscosity` of `laminar_flow` read the temperature or a concentration (natural convection, a viscosity that falls with the temperature), solved with the heat and the species as one segregated group. Verified against de Vahl Davis (1983) up to a Rayleigh number of 1e5. New example `flow/heated_cavity` and how-to "Couple a flow with the temperature it carries". Transient and monolithic groups with a flow are still refused (ADR 0033, #526).
 - Solid mechanics: Young's modulus and Poisson's ratio may be tables or expressions of the temperature (or another scalar field that another physics solves), in the same step or an earlier one and in quasi-static transient steps, with or without `thermal_expansion`, also with elastic interfaces, hyperelastic and mixed solids, natural frequencies and buckling (#525).
@@ -79,6 +80,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A solid whose parts touch only at a point or, in 3D, along an edge, and can turn there, is refused before the solve, naming the part, instead of giving an absurd displacement (#528).
+- Where only an elastic interface with a stiffness that varies in time stops a rigid motion, the supports are checked at every instant of a transient step (#528).
 - `omphys validate` also refuses: an expansion coefficient given as an expression, the heat of an electric contact with the temperature on one side only, a vector where a number is needed, an advection in an eigenvalue step (a warning when the numbers do not tell whether the velocity counts), an immobile concentration read by an equation in a stationary step, a permittivity that `maxwell_force` or `bodies` does not take, a `terminal` inside the regions of the physics, events with an implicit co-simulation, and a preCICE configuration that does not fit the model (#527).
 - `omphys validate` adds a note for a model without `geometry.source` and a warning for a CAD, mesh or preCICE file that is not there; both stay valid (#527).
 - `omphys validate` refuses a tabulated Poisson's ratio that reaches 0.5 without the mixed formulation (#525).
