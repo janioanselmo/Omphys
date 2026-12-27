@@ -246,7 +246,8 @@ integrations/freecad_workbench/
 │   ├── solver.py         # Fem::SolverOmphys (Proxy, ViewProxy, create)
 │   ├── tasks.py          # Check, Prepare, Solve, Results (femsolver.run)
 │   ├── gui_thread.py     # post work to FreeCAD's GUI thread (Results' objects)
-│   └── commands.py       # GUI command and FEM workbench manipulator
+│   ├── commands.py       # GUI command and FEM workbench manipulator
+│   └── icons/            # copy of the Omphys icon (scripts/make_icons.py)
 └── tests/                # fake FEM objects; run with the repository's pytest
     ├── test_translator_physics.py  # solid, electric, couplings, the solver's choices
     ├── test_analytic_cases.py  # integration: one closed form per constraint, real runs
