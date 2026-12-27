@@ -353,9 +353,9 @@ class GroupContext(FenicsxContext):
     The same as the parent's (mesh, tags, material fields, time, ``dS``),
     except that :meth:`function_space` builds spaces on the group's sub-mesh,
     :meth:`regions` are the group's, :meth:`dx` and :meth:`ds` integrate over
-    the group's cells and exterior facets only, and :meth:`boundary_facets` and
-    :meth:`boundary_dofs` are those of the sub-mesh. A formulation's ``stationary`` called
-    with it gives the group's diagonal block.
+    the group's cells and exterior facets only, and :meth:`region_cells`,
+    :meth:`boundary_facets` and :meth:`boundary_dofs` are those of the sub-mesh. A formulation's
+    ``stationary`` called with it gives the group's diagonal block.
 
     Parameters
     ----------
@@ -422,6 +422,13 @@ class GroupContext(FenicsxContext):
         return self.broken.exterior_id(self.facet_tag(name), self.index), (
             self.broken.exterior_data
         )
+
+    def region_cells(self, region: Identifier) -> Any:
+        """Cells of the group's sub-mesh in a region (none for a region of another group)."""
+        import numpy as np
+
+        parents = self.broken.parent_cells[self.index]
+        return np.flatnonzero(np.isin(parents, super().region_cells(region))).astype(np.int32)
 
     def boundary_facets(self, boundaries: Iterable[Identifier]) -> Any:
         """Facets of the group's sub-mesh on some boundaries or interfaces."""

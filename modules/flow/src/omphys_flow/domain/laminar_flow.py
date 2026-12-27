@@ -28,6 +28,7 @@ weak form lives in ``omphys_flow.infrastructure.fenicsx``; this module is pure P
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.geometry import Space
@@ -46,6 +47,10 @@ from omphys.domain.physics import (
     SourceType,
 )
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity
+
+if TYPE_CHECKING:
+    from omphys.domain.model import SimulationModel
+    from omphys.domain.study import Step
 
 AXES = ("x", "y", "z", "r")
 """Every component name a vector parameter may carry; :func:`components` says which apply."""
@@ -281,11 +286,37 @@ def _stresses(conditions: tuple[BoundaryCondition, ...]) -> Iterator[Finding]:
             taken[boundary] = condition.type
 
 
+def free_boundary_rule(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse a ``pressure_point`` next to a boundary left without a condition, free of stress.
+
+    Only for a face that is an outer one of the fluid for certain: with the physics on part of
+    the regions an outer boundary may not touch it, and in an axisymmetric model the axis takes
+    no condition. The solver, which has the mesh, finds the others. The model calls it
+    (``model_rules``), and the solver too.
+    """
+    del step
+    conditions = setup.boundary_conditions
+    index = next((i for i, c in enumerate(conditions) if str(c.type) == "pressure_point"), None)
+    if index is None or model.geometry.space is Space.AXISYMMETRIC:
+        return
+    if model.is_whole_domain(setup):
+        faces = [b.name for b in model.geometry.boundaries if not b.is_interface]
+    else:
+        faces = [name for name, _ in model.one_sided_interfaces(setup)]
+    given = {b for c in conditions if str(c.type) != "pressure_point" for b in c.boundaries}
+    if free := [str(name) for name in faces if name not in given]:
+        fixed_by = f"{', '.join(free)}, without a condition and so free of stress,"
+        path = ("physics", str(setup.label), "boundary_conditions", index)
+        yield Finding(pressure_point_refusal(fixed_by), path)
+
+
 def pressure_point_refusal(fixed_by: str) -> str:
     """Say why a flow whose pressure level ``fixed_by`` fixes takes no ``pressure_point``.
 
-    The validation says it of the conditions; the solver, which knows the boundaries left
-    without one too, of the assembled equations.
+    The validation says it of the conditions and of the boundaries left without one
+    (:func:`free_boundary_rule`); the solver, of the assembled equations.
     """
     return (
         "pressure_point fixes the pressure level of a flow whose velocity is prescribed on "
@@ -352,6 +383,7 @@ LAMINAR_FLOW = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(2, 3),
     rules=(flow_rules,),
+    model_rules=(free_boundary_rule,),
     options=(INERTIA,),
 )
 """The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""

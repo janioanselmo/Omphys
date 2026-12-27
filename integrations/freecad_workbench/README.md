@@ -78,7 +78,7 @@ its `Coupling` property couples the physics that meet (see Couplings).
 | `ConstraintInitialTemperature` (`InitialTemperature`; `initialTemperature` in FreeCAD 1.x) | `physics.heat.initial.temperature` (one value for the whole model); without heat transfer: warning |
 | `ConstraintBodyHeatSource` *Dissipation Rate* | `{type: heat_source, power_density = rate × density}`, one per material |
 | `ConstraintBodyHeatSource` *Total Power* | `power_density = P / volume` of the referenced solids (or the whole shape) |
-| amplitude (`EnableAmplitude`, `AmplitudeValues`) | `{table: {time, value}}` in a transient analysis (heat flux, temperature, body heat); ignored with a warning otherwise, and on every other constraint |
+| amplitude (`EnableAmplitude`, `AmplitudeValues`) | `{table: {time, value}}` in a transient analysis (heat flux, temperature, body heat, displacement, force, pressure), the end values held outside the rows; ignored with a warning in the other analyses, and on convection and radiation |
 
 ### Solid mechanics (`solid_mechanics`, label `solid`)
 
@@ -251,7 +251,8 @@ integrations/freecad_workbench/
     ├── test_translator_physics.py  # solid, electric, couplings, the solver's choices
     ├── test_analytic_cases.py  # integration: one closed form per constraint, real runs
     ├── test_omphys_objects.py  # bioheat, pde, ExtraYaml, the engine's modules (ADR 0039)
-    ├── freecad_smoke.py        # FreeCADCmd: heat, solid, hyperelastic, incompressible, joule, thermal_stress, current, bioheat, pde
+    ├── freecad_smoke.py        # FreeCADCmd: heat, solid, hyperelastic, incompressible, mixed_elastic,
+    │                           #   saint_venant_kirchhoff, joule, thermal_stress, current, bioheat, pde
     └── freecad_gui_smoke.py    # FreeCAD's GUI: Run solver and the task panel (heat by default)
 ```
 

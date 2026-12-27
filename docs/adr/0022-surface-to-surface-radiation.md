@@ -756,7 +756,9 @@ How the plan was realised, and where it departs from the text above:
   update, inside the solve, with the physics named in the message. `patches: facets`
   (the default) and `{size}` are refused there too, pointing to
   `patches: boundaries` and PR 5; so are transient steps (PR 7), a physics in a
-  coupled group (ADR 0018) and a field broken by a contact resistance (ADR 0020).
+  coupled group (ADR 0018) and a field broken by a contact resistance (ADR 0020). Since
+  2026-12-27 `omphys validate` refuses the last two, with the rules the solver asks
+  (`radiation_in_a_group`, `radiation_across_contacts`).
 - **`heat_flow` and `net_radiation`:** `net_radiation` (W, or W/m in plane 2D) is
   `∫ ε (σ T⁴ − G) ds` on each radiating boundary; `heat_flow` stays the consistent
   flow conducted out of the solid. On a boundary at a fixed temperature the two differ

@@ -48,6 +48,7 @@ materials:
     properties:
       density: 1000 kg/m^3
       thermal_conductivity: 1 W/(m*K)
+      diffusivity: 1 m^2/s
       heat_capacity: 1000 J/(kg*K)
       electrical_conductivity: 1 S/m
       youngs_modulus: 1 MPa
@@ -230,6 +231,55 @@ def test_radiation_between_surfaces_of_a_field_that_jumps(kind: str, tmp_path: P
         assert report.ok, report.problems
 
 
+SALT = """\
+  salt:
+    type: species_transport
+    initial: {concentration: 0 mol/m^3}
+    boundary_conditions:
+      - {type: concentration, boundaries: low, concentration: 1 mol/m^3}
+"""
+READS_SALT = (
+    "    sources:\n      - {type: heat_source, power_density: {expression: READ}}\n".replace(
+        "READ", "'1[W/mol]*concentration'"
+    )
+)
+
+
+@pytest.mark.parametrize(
+    ("parts", "steps", "why"),
+    [
+        ((ELECTRIC, JOULE), (SPAN,), "the step solves it together with electric"),
+        (
+            (ELECTRIC, JOULE),
+            (only(STATIONARY, "electric"), only(STATIONARY, "heat")),
+            "a coupling writes into it, or it reads a field solved on other regions",
+        ),
+        ((READS_SALT, SALT), (STATIONARY,), "the step solves it together with salt"),
+    ],
+    ids=["together", "coupling", "reads"],
+)
+def test_radiation_between_surfaces_in_a_coupled_group(
+    parts: tuple[str, ...], steps: tuple[str, ...], why: str, tmp_path: Path
+) -> None:
+    [problem] = check(tmp_path, heat(RADIATION), *parts, study(*steps)).problems
+    assert problem.message == (
+        f"physics heat: study main, step {len(steps)}: surface_to_surface is not solved in a "
+        f"coupled group yet, and {why}; solve it in a step of its own, without a coupling: it "
+        "may read the fields of earlier steps solved on the same regions (ADR 0018, ADR 0022)"
+    )
+    assert problem.location == ("physics", "heat", "boundary_conditions", 1, "type")
+    ambient = check(tmp_path, heat(AMBIENT), *parts, study(*steps))
+    assert ambient.ok, ambient.problems
+
+
+def test_radiation_between_surfaces_that_reads_an_earlier_step(tmp_path: Path) -> None:
+    apart = study(only(STATIONARY, "salt"), only(STATIONARY, "heat"))
+    report = check(tmp_path, heat(RADIATION), READS_SALT, SALT, apart)
+    assert report.ok, report.problems
+    report = check(tmp_path, heat(RADIATION), SALT, study(STATIONARY))  # neither reads the other
+    assert report.ok, report.problems
+
+
 # ------------------------------------------------------------------------ thermal damage
 
 
@@ -252,7 +302,7 @@ def test_the_solver_says_the_same(asked: Any, tmp_path: Path) -> None:
     [step] = check(tmp_path, heat(), study(SPAN)).model.studies[0].steps
     found = [f for r in setup.interface.model_rules for f in r(apart.model, setup, step)]
     with pytest.raises(SimulationError) as raised:
-        asked(SimpleNamespace(model=apart.model, step=step), setup, None)
+        asked(SimpleNamespace(model=apart.model, step=step, store={}), setup, None)
     assert (str(raised.value), raised.value.location) in [(f.message, f.path) for f in found]
 
 

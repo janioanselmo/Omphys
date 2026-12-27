@@ -91,7 +91,7 @@ from omphys.infrastructure.fenicsx import (
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys.infrastructure.fenicsx.nonlinear import MAX_PSEUDO_STEPS
 from omphys_flow.domain import components
-from omphys_flow.domain.laminar_flow import pressure_point_refusal
+from omphys_flow.domain.laminar_flow import free_boundary_rule, pressure_point_refusal
 
 VELOCITY = "velocity"
 PRESSURE = "pressure"
@@ -455,6 +455,8 @@ class FlowFenicsxFormulation:
         )
         if not _constant_pressure_is_free(context, forms):
             if point is not None:
+                for finding in free_boundary_rule(context.model, setup, context.step):
+                    raise SimulationError(finding.message, finding.path)
                 fixed_by = "a boundary (an outlet, a pressure, or one without a condition)"
                 msg = f"physics {setup.label}: {pressure_point_refusal(fixed_by)}"
                 raise SimulationError(msg)
