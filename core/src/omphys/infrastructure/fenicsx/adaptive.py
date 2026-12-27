@@ -1,4 +1,4 @@
-r"""Adaptive mesh refinement of stationary physics with one field each (ADR 0062).
+r"""Adaptive mesh refinement of physics with one field each (ADR 0062, ADR 0071).
 
 Solve, estimate, mark, refine, until the target is reached or a limit stops it.
 
@@ -28,6 +28,9 @@ divided by the squared energy norm of its own solution before they are summed to
 cells, and each physics has to reach the target. The estimate of a physics takes the fields it
 reads as exact: what it inherits from their errors is not in it.
 
+**Transient steps** (ADR 0071). One mesh serves the whole step, which is solved again from its
+start on each mesh; the shares of the cells are summed over the time (:class:`TimeEstimate`).
+
 **Tags.** A child cell takes the region of its parent, and a facet that lies on
 a facet of the parent takes its boundary or interface. The measures of every
 region, boundary and interface are compared with those of the first mesh.
@@ -41,6 +44,7 @@ dolfinx, ufl and numpy are imported inside the functions (infrastructure rule).
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
@@ -50,8 +54,9 @@ from typing import Any
 
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError, SolveResult
 from omphys.domain.geometry import AdaptiveRefinement
-from omphys.domain.model import SimulationModel
+from omphys.domain.model import TIME_ERROR_NOTE, SimulationModel
 from omphys.domain.physics import BoundaryConditionKind, PhysicsSetup
+from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx import progress as events
 from omphys.infrastructure.fenicsx.curved_sides import follow_sides, largest_gap
 
@@ -95,13 +100,47 @@ class ErrorEstimate:
         """Shares of the cells without their unit, to be summed with those of other physics."""
         if self.relative == 0.0:
             return 0.0 * self.cells
-        if self.relative == float("inf"):  # no solution to compare with: all of it is error
+        if self.relative == math.inf:  # no solution to compare with: all of it is error
             return self.cells / self.energy**2
         return self.cells * (self.relative / self.energy) ** 2
 
 
-Estimator = Callable[[Any, Any, Any, PhysicsSetup, Any], None]
-"""``estimator(context, forms, residual, setup, uh)``, called by the backend after the solve."""
+class Estimator:
+    """Receives, from the backend, what the errors of a round are estimated from."""
+
+    def __init__(self) -> None:
+        self._found: list[ErrorEstimate | TimeEstimate] = []
+
+    def __call__(
+        self, context: Any, forms: Any, residual: Any, setup: PhysicsSetup, uh: Any
+    ) -> None:
+        """Estimate the error of a stationary solution (:func:`estimate_error`)."""
+        self._found.append(estimate_error(context, forms, residual, setup, uh))
+
+    def over_time(
+        self,
+        context: Any,
+        forms: Any,
+        spatial: Any,
+        content: Any,
+        setup: PhysicsSetup,
+        uh: Any,
+        start: float,
+    ) -> TimeEstimate:
+        """Begin the estimate of a transient step at ``start`` (s).
+
+        ``spatial`` is the residual without the time derivative, and ``content`` what the
+        derivative is taken of, both at ``uh``.
+        """
+        estimate = TimeEstimate(_Estimator(context, forms, spatial, setup, uh), content, start)
+        self._found.append(estimate)
+        return estimate
+
+    def take(self) -> list[ErrorEstimate]:
+        """Return the estimates of the round, one per physics, and forget them."""
+        found = [e.result() if isinstance(e, TimeEstimate) else e for e in self._found]
+        self._found.clear()
+        return found
 
 
 def solve_adaptively(
@@ -142,20 +181,17 @@ def solve_adaptively(
         raise SimulationError(msg, ("mesh", "adaptive"))
     first = _measures(mesh)
     rounds: list[dict[str, Any]] = []
-    found: list[ErrorEstimate] = []
+    transient = any(isinstance(step, Transient) for study in model.studies for step in study.steps)
     moved = left = 0
     gap = 0.0
 
-    def estimator(context: Any, forms: Any, residual: Any, setup: PhysicsSetup, uh: Any) -> None:
-        found.append(estimate_error(context, forms, residual, setup, uh))
-
+    estimator = Estimator()
     comm = mesh.handle.mesh.comm
     with nullcontext() if mesh.shape is None else mesh.shape.projector(comm) as projector:
         while True:
             started = time.perf_counter()
             result = solve(model, mesh, output_dir, estimator)
-            estimates = found.copy()
-            found.clear()
+            estimates = estimator.take()
             relative = max(e.relative for e in estimates)
             rounds.append(
                 {"cells": mesh.cells, "vertices": mesh.vertices, **_round_entry(estimates)}
@@ -193,7 +229,8 @@ def solve_adaptively(
     info = dict(result.info)
     info["adaptive"] = {
         "estimator": "hierarchical",
-        "norm": "energy",
+        "norm": "energy, integrated over time" if transient else "energy",
+        **({"time_error": "not estimated"} if transient else {}),
         "target_energy_error": settings.target_energy_error,
         "target_reached": stopped == "target_energy_error",
         "stopped_by": stopped,
@@ -208,7 +245,7 @@ def solve_adaptively(
             f"{rounds[-1]['estimated_relative_energy_error']:.3g}"
             f"{_worst(rounds[-1])}, and the target is {settings.target_energy_error:g}"
         )
-        if rounds[-1]["estimated_relative_energy_error"] == float("inf"):
+        if rounds[-1]["estimated_relative_energy_error"] == math.inf:
             warning += (
                 ". The solution has no positive energy to compare with: it is uniform on this "
                 "mesh, or its source grows with it, as near a thermal runaway, where the "
@@ -216,6 +253,8 @@ def solve_adaptively(
             )
         info["adaptive"]["warning"] = warning
         events.emit("warning", message=warning)
+    if transient:
+        info["notes"] = [*info.get("notes", []), f"mesh.adaptive: {TIME_ERROR_NOTE}"]
     if several := _reads_coarser(model):
         info["notes"] = [*info.get("notes", []), *several]
     if mesh.shape is not None:
@@ -317,59 +356,171 @@ def estimate_error(
         linearised equation is not positive on some edge, face or cell (the
         energy norm does not exist).
     """
-    import numpy as np
-    import ufl
-    from dolfinx import fem
-    from mpi4py import MPI
+    estimator = _Estimator(context, forms, residual, setup, uh)
+    return estimator.summary(*estimator.measure(residual))
 
-    space = forms.space
-    element = space.ufl_element()
-    shape = element.reference_value_shape
-    if forms.primary is not None or len(shape) > 1:
-        msg = "mesh.adaptive needs a physics that solves one scalar or vector field"
-        raise SimulationError(msg, ("mesh", "adaptive"))
-    if element.family_name != "P" or element.discontinuous:
-        msg = "mesh.adaptive needs continuous Lagrange elements"
-        raise SimulationError(msg, ("mesh", "adaptive"))
-    mesh = context.mesh
-    comm = mesh.comm
-    richer = fem.functionspace(mesh, ("Lagrange", element.degree + 1, shape))
-    test, trial = ufl.TestFunction(richer), ufl.TrialFunction(richer)
-    expand = ufl.algorithms.expand_derivatives
-    (own_test,) = residual.arguments()
-    lifted = _raised(expand(ufl.replace(expand(residual), {own_test: test})))
-    tangent = expand(ufl.derivative(lifted, uh, trial))
-    loads = _assembled_vector(lifted, richer, context)
-    fixed = _prescribed(context, forms, setup, richer)
-    shares, energy_squared, trace = _local_problems(richer, tangent, loads, fixed, context)
 
-    deviation = fem.Function(space)
-    deviation.x.array[:] = uh.x.array
-    if not shape:  # the zero of a scale is arbitrary; u_r of an axisymmetric solid is not
-        volume = ufl.Measure("dx", domain=mesh)
-        one = fem.Constant(mesh, 1.0)
-        integral, size = (
-            comm.allreduce(fem.assemble_scalar(fem.form(f * volume)), op=MPI.SUM)
-            for f in (uh, one)
+class _Estimator:
+    """The local problems of one physics on one mesh, compiled once.
+
+    ``spatial`` is the residual without time derivatives: its derivative gives the matrix of
+    the local problems and the energy norm. The residual measured may have a time derivative.
+    """
+
+    def __init__(
+        self, context: Any, forms: Any, spatial: Any, setup: PhysicsSetup, uh: Any
+    ) -> None:
+        import ufl
+        from dolfinx import fem
+
+        space = forms.space
+        element = space.ufl_element()
+        self.shape = shape = element.reference_value_shape
+        if forms.primary is not None or len(shape) > 1:
+            msg = "mesh.adaptive needs a physics that solves one scalar or vector field"
+            raise SimulationError(msg, ("mesh", "adaptive"))
+        if element.family_name != "P" or element.discontinuous:
+            msg = "mesh.adaptive needs continuous Lagrange elements"
+            raise SimulationError(msg, ("mesh", "adaptive"))
+        self.context, self.space, self.uh = context, space, uh
+        self.label = str(setup.label)
+        mesh = context.mesh
+        self.richer = fem.functionspace(mesh, ("Lagrange", element.degree + 1, shape))
+        self.test = ufl.TestFunction(self.richer)
+        expand = ufl.algorithms.expand_derivatives
+        lifted = self._lifted(spatial)
+        tangent = self._compiled(
+            expand(ufl.derivative(lifted, uh, ufl.TrialFunction(self.richer)))
         )
-        deviation.x.array[:] -= integral / size
-    quadratic = ufl.replace(
-        expand(ufl.derivative(expand(residual), uh, deviation)), {own_test: deviation}
-    )
-    norm_squared = comm.allreduce(
-        fem.assemble_scalar(fem.form(quadratic, entity_maps=context.entity_maps)), op=MPI.SUM
-    )
-    energy = float(np.sqrt(energy_squared))
-    largest = comm.allreduce(float(np.abs(uh.x.array).max(initial=0.0)), op=MPI.MAX)
-    if energy == 0.0 or (not shape and energy_squared <= (ROUND_OFF * largest) ** 2 * trace):
-        relative = 0.0
-    elif norm_squared > 0.0:
-        relative = energy / float(np.sqrt(norm_squared))
-    else:
-        relative = float("inf")
-    unknowns = space.dofmap.index_map.size_global * space.dofmap.index_map_bs
-    label = str(setup.label)
-    return ErrorEstimate(energy, relative, _on_whole_mesh(shares, context), unknowns, label)
+        fixed = _prescribed(context, forms, setup, self.richer)
+        self.problems = _LocalProblems(self.richer, tangent, fixed)
+        self.deviation = fem.Function(space)
+        (own_test,) = spatial.arguments()
+        self.norm = self._compiled(
+            ufl.replace(
+                expand(ufl.derivative(expand(spatial), uh, self.deviation)),
+                {own_test: self.deviation},
+            )
+        )
+        volume = ufl.Measure("dx", domain=mesh)
+        self.integrals = (
+            () if shape else tuple(fem.form(f * volume) for f in (uh, fem.Constant(mesh, 1.0)))
+        )
+        self.load: tuple[Any, Any] | None = None  # the last residual, and its compiled form
+
+    def _lifted(self, residual: Any) -> Any:
+        """Return ``residual`` tested with the richer functions."""
+        import ufl
+
+        expand = ufl.algorithms.expand_derivatives
+        (own_test,) = residual.arguments()
+        return _raised(expand(ufl.replace(expand(residual), {own_test: self.test})))
+
+    def _compiled(self, form: Any) -> Any:
+        from dolfinx import fem
+
+        return fem.form(form, entity_maps=self.context.entity_maps)
+
+    def _total(self, form: Any) -> float:
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        comm = self.context.mesh.comm
+        return float(comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM))
+
+    def measure(self, residual: Any, noise: float = 0.0) -> tuple[Any, float, float]:
+        """Return the cells' shares, the squared error and the squared norm of ``uh`` as it is.
+
+        An error that is only round-off is zero; ``noise`` is what the time derivative adds to
+        the squared error of a field of size 1 (:meth:`content`).
+        """
+        import numpy as np
+        from mpi4py import MPI
+
+        if self.load is None or self.load[0] is not residual:
+            self.load = (residual, self._compiled(self._lifted(residual)))
+        loads = _assembled_vector(self.load[1], self.richer)
+        shares, squared, trace = self.problems.solve(loads)
+        self.deviation.x.array[:] = self.uh.x.array
+        if self.integrals:  # the zero of a scale is arbitrary; u_r of an axisymmetric solid is not
+            integral, size = map(self._total, self.integrals)
+            self.deviation.x.array[:] -= integral / size
+        comm = self.context.mesh.comm
+        largest = comm.allreduce(float(np.abs(self.uh.x.array).max(initial=0.0)), op=MPI.MAX)
+        if not self.shape and squared <= (ROUND_OFF * largest) ** 2 * (trace + noise):
+            shares, squared = 0.0 * shares, 0.0
+        return shares, squared, self._total(self.norm)
+
+    def content(self, content: Any) -> float:
+        """Return the squared error if ``content`` were the residual, over that of ``uh`` = 1."""
+        import numpy as np
+        from mpi4py import MPI
+
+        loads = _assembled_vector(self._compiled(self._lifted(content)), self.richer)
+        _, squared, _ = self.problems.solve(loads)
+        comm = self.context.mesh.comm
+        largest = comm.allreduce(float(np.abs(self.uh.x.array).max(initial=0.0)), op=MPI.MAX)
+        return squared / largest**2 if largest else 0.0
+
+    def summary(self, shares: Any, squared: float, norm_squared: float) -> ErrorEstimate:
+        """Return the estimate of what :meth:`measure` gave, or of a sum of it."""
+        energy = math.sqrt(squared)
+        if energy == 0.0:
+            relative = 0.0
+        elif norm_squared > 0.0:
+            relative = energy / math.sqrt(norm_squared)
+        else:
+            relative = math.inf
+        dofmap = self.space.dofmap
+        unknowns = dofmap.index_map.size_global * dofmap.index_map_bs
+        shares = _on_whole_mesh(shares, self.context)
+        return ErrorEstimate(energy, relative, shares, unknowns, self.label)
+
+
+class TimeEstimate:
+    r"""The error of the mesh in a transient step, integrated over the time.
+
+    After every accepted step, the residual of that step is measured with the local problems
+    of the equation without its time derivative:
+
+    .. math::
+
+        \eta^2 = \sum_n \Delta t_n \sum_S J(e_S^n, e_S^n), \qquad
+        J(e_S^n, w) = -R^n(u_h; w)
+
+    with :math:`R^n` the whole residual of the step, :math:`(u^n - u^{n-1})/\Delta t` in it, and
+    :math:`J` the derivative of the rest. The mass over the step is left out of :math:`J`: with
+    it, the norm of the solution would grow as the step gets short, and the relative error
+    would vanish without a better mesh. The error of the time steps is not estimated.
+
+    The difference of two nearly equal fields over a short step is mostly round-off, which
+    grows as the step gets shorter: ``content``, what the derivative is taken of, says how large
+    it can be.
+    """
+
+    def __init__(self, estimator: _Estimator, content: Any, start: float) -> None:
+        self.estimator = estimator
+        self.content = content
+        self.noise: float | None = None  # of a step of 1 s; that of a step goes with 1/dt^2
+        self.last = start
+        self.shares: Any = 0.0
+        self.squared = 0.0
+        self.norm_squared = 0.0
+
+    def add(self, at: float, residual: Any, dt: float) -> None:
+        """Add the step just accepted, which ends at ``at``; its last solve was ``dt`` long (s)."""
+        if self.noise is None:
+            self.noise = self.estimator.content(self.content)
+        shares, squared, norm_squared = self.estimator.measure(residual, self.noise / dt**2)
+        length = at - self.last  # not that of the last solve, which may be half a step
+        self.shares = self.shares + length * shares
+        self.squared += length * squared
+        self.norm_squared += length * norm_squared
+        self.last = at
+
+    def result(self) -> ErrorEstimate:
+        """Return the estimate over the steps added."""
+        return self.estimator.summary(self.shares, self.squared, self.norm_squared)
 
 
 def _on_whole_mesh(shares: Any, context: Any) -> Any:
@@ -398,11 +549,11 @@ def _raised(form: Any) -> Any:
     return ufl.Form(integrals)
 
 
-def _assembled_vector(form: Any, space: Any, context: Any) -> Any:
-    """Assemble a linear form: the values of the owned degrees of freedom."""
+def _assembled_vector(form: Any, space: Any) -> Any:
+    """Assemble a compiled linear form: the values of the owned degrees of freedom."""
     from dolfinx import fem, la
 
-    vector = fem.assemble_vector(fem.form(form, entity_maps=context.entity_maps))
+    vector = fem.assemble_vector(form)
     vector.scatter_reverse(la.InsertMode.add)
     return vector.array[: space.dofmap.index_map.size_local * space.dofmap.index_map_bs].copy()
 
@@ -453,91 +604,140 @@ def _prescribed(context: Any, forms: Any, setup: PhysicsSetup, richer: Any) -> A
     return flags(richer)
 
 
-def _local_problems(
-    space: Any, tangent: Any, loads: Any, fixed: Any, context: Any
-) -> tuple[Any, float, float]:
-    """Solve the problem of each edge, face and cell.
+class _LocalProblems:
+    """The problem of each edge, face and cell of one mesh.
 
-    Returns the cells' shares, the total and the trace of the matrix.
+    A transient step solves them once per time step, so what depends only on the mesh is
+    prepared once, and the matrices are inverted again only when they change.
     """
-    import numpy as np
-    from dolfinx import fem, la
-    from dolfinx.fem import petsc
-    from mpi4py import MPI
 
-    index_map = space.dofmap.index_map
-    comm = space.mesh.comm
-    owned, components = index_map.size_local, space.dofmap.index_map_bs
-    layout, cells = space.dofmap.dof_layout, space.dofmap.list
-    tdim = space.mesh.topology.dim
-    counts = {2: (3, 1), 3: (6, 4, 1)}[tdim]  # edges, faces and cells of a cell
-    inside = [
-        np.asarray(layout.entity_dofs(d, k), dtype=np.int32)
-        for d, number in enumerate(counts, start=1)
-        for k in range(number)
-    ]
-    inside = [dofs for dofs in inside if dofs.size]
+    def __init__(self, space: Any, tangent: Any, fixed: Any) -> None:
+        import numpy as np
+        from dolfinx import la
 
-    matrix = petsc.assemble_matrix(fem.form(tangent, entity_maps=context.entity_maps))
-    matrix.assemble()
-    offsets, columns, values = matrix.getValuesCSR()
-    matrix.destroy()
-    start = index_map.local_range[0] * components
-    width = index_map.size_global * components
-    rows = np.repeat(np.arange(owned * components, dtype=np.int64), np.diff(offsets))
-    trace = comm.allreduce(float(values[rows + start == columns].sum()), op=MPI.SUM)
-    keys = rows * width + columns
-    order = np.argsort(keys, kind="stable")
-    keys, values = keys[order], values[order]
+        self.space, self.tangent = space, tangent
+        index_map = space.dofmap.index_map
+        owned, components = index_map.size_local, space.dofmap.index_map_bs
+        layout, cells = space.dofmap.dof_layout, space.dofmap.list
+        tdim = space.mesh.topology.dim
+        counts = {2: (3, 1), 3: (6, 4, 1)}[tdim]  # edges, faces and cells of a cell
+        inside = [
+            np.asarray(layout.entity_dofs(d, k), dtype=np.int32)
+            for d, number in enumerate(counts, start=1)
+            for k in range(number)
+        ]
+        inside = [dofs for dofs in inside if dofs.size]
+        self.groups = []  # of one size: the nodes, the unknowns, and which are prescribed
+        for size in sorted({dofs.size for dofs in inside}):
+            blocks = np.concatenate([cells[:, dofs] for dofs in inside if dofs.size == size])
+            blocks = np.unique(np.sort(blocks, axis=1), axis=0)
+            blocks = blocks[np.all(blocks < owned, axis=1)]
+            unknowns = (blocks[:, :, None] * components + np.arange(components)).reshape(
+                len(blocks), -1
+            )
+            some = ~fixed[unknowns].all(axis=1)
+            blocks, unknowns = blocks[some], unknowns[some]
+            if len(blocks):
+                self.groups.append((blocks, unknowns, fixed[unknowns]))
 
-    errors = la.vector(index_map)
-    positive = True
-    for size in sorted({dofs.size for dofs in inside}):
-        blocks = np.concatenate([cells[:, dofs] for dofs in inside if dofs.size == size])
-        blocks = np.unique(np.sort(blocks, axis=1), axis=0)
-        blocks = blocks[np.all(blocks < owned, axis=1)]
-        unknowns = (blocks[:, :, None] * components + np.arange(components)).reshape(
-            len(blocks), -1
-        )
-        some = ~fixed[unknowns].all(axis=1)
-        blocks, unknowns = blocks[some], unknowns[some]
-        if not len(blocks):
-            continue
-        wanted = unknowns[:, :, None].astype(np.int64) * width + (unknowns[:, None, :] + start)
-        places = np.minimum(np.searchsorted(keys, wanted), len(keys) - 1)
-        local = np.where(keys[places] == wanted, values[places], 0.0)
-        load = loads[unknowns]
-        held = fixed[unknowns]
-        if held.any():  # some components only: each gives the equation e = 0, of a like size
-            load[held] = 0.0
-            local[held[:, :, None] | held[:, None, :]] = 0.0
-            scale = np.abs(local).max(axis=(1, 2))
-            entry, place = np.nonzero(held)
-            local[entry, place, place] = np.where(scale > 0, scale, 1.0)[entry]
-        symmetric = 0.5 * (local + local.transpose(0, 2, 1))
-        if np.linalg.eigvalsh(symmetric).min() <= 0.0:
-            positive = False
-            continue
-        correction = np.linalg.solve(local, load[:, :, None])[:, :, 0]
-        squared = np.einsum("ni,nij,nj->n", correction, symmetric, correction)
-        errors.array[blocks] = squared[:, None] / size
-    if not comm.allreduce(positive, op=MPI.LAND):
-        msg = (
-            "mesh.adaptive measures the error in the energy norm, and the linearised equation is "
-            "not positive on some cells, so it has none"
-        )
-        raise SimulationError(msg, ("mesh", "adaptive"))
-    total = comm.allreduce(float(errors.array[:owned].sum()), op=MPI.SUM)
-    errors.scatter_forward()
+        owned_cells = space.mesh.topology.index_map(tdim).size_local
+        self.mine = cells[:owned_cells][:, np.concatenate(inside)]
+        around = la.vector(index_map)
+        np.add.at(around.array, self.mine.ravel(), 1.0)
+        around.scatter_reverse(la.InsertMode.add)
+        around.scatter_forward()
+        self.around = around.array[self.mine]  # cells that share each node
+        self.errors = la.vector(index_map)
+        self.places: list[tuple[Any, Any]] = []  # of each group's matrices in the global one
+        self.read: list[Any] | None = None  # what the matrices were assembled with
+        self.trace = 0.0
+        self.positive = True
+        self.solved: list[tuple[Any, Any]] = []  # symmetric part and inverse, by group
 
-    owned_cells = space.mesh.topology.index_map(tdim).size_local
-    interior = np.concatenate(inside)
-    around = la.vector(index_map)
-    np.add.at(around.array, cells[:owned_cells][:, interior].ravel(), 1.0)
-    around.scatter_reverse(la.InsertMode.add)
-    around.scatter_forward()
-    mine = cells[:owned_cells][:, interior]
-    return (errors.array[mine] / around.array[mine]).sum(axis=1), total, trace
+    def solve(self, loads: Any) -> tuple[Any, float, float]:
+        """Return the cells' shares, the total and the trace of the matrix."""
+        import numpy as np
+        from dolfinx.fem import petsc
+        from mpi4py import MPI
+
+        comm = self.space.mesh.comm
+        read = self._read()
+        same = self.read is not None and all(map(np.array_equal, self.read, read))
+        if not comm.allreduce(same, op=MPI.LAND):
+            matrix = petsc.assemble_matrix(self.tangent)
+            matrix.assemble()
+            offsets, columns, values = matrix.getValuesCSR()
+            matrix.destroy()
+            if self.read is None:
+                self._find(offsets, columns)
+            self.read = read
+            self._invert(values)
+        trace = comm.allreduce(self.trace, op=MPI.SUM)
+        if not comm.allreduce(self.positive, op=MPI.LAND):
+            msg = (
+                "mesh.adaptive measures the error in the energy norm, and the linearised equation "
+                "is not positive on some cells, so it has none"
+            )
+            raise SimulationError(msg, ("mesh", "adaptive"))
+        errors = self.errors
+        errors.array[:] = 0.0
+        for (blocks, unknowns, held), (symmetric, inverse) in zip(
+            self.groups, self.solved, strict=True
+        ):
+            load = np.where(held, 0.0, loads[unknowns])
+            correction = np.einsum("nij,nj->ni", inverse, load)
+            squared = np.einsum("ni,nij,nj->n", correction, symmetric, correction)
+            errors.array[blocks] = squared[:, None] / blocks.shape[1]
+        owned = self.space.dofmap.index_map.size_local
+        total = comm.allreduce(float(errors.array[:owned].sum()), op=MPI.SUM)
+        errors.scatter_forward()
+        return (errors.array[self.mine] / self.around).sum(axis=1), total, trace
+
+    def _read(self) -> list[Any]:
+        """Return what the matrix depends on, other than the mesh, as it is now."""
+        from dolfinx import fem
+
+        packed = fem.pack_coefficients(self.tangent)
+        coefficients = packed.values() if isinstance(packed, dict) else [packed]
+        return [fem.pack_constants(self.tangent), *coefficients]
+
+    def _find(self, offsets: Any, columns: Any) -> None:
+        """Find the entries of the matrix of each problem; the pattern is always the same."""
+        import numpy as np
+
+        dofmap = self.space.dofmap
+        components = dofmap.index_map_bs
+        start = dofmap.index_map.local_range[0] * components
+        width = dofmap.index_map.size_global * components
+        count = dofmap.index_map.size_local * components
+        rows = np.repeat(np.arange(count, dtype=np.int64), np.diff(offsets))
+        self.diagonal = rows + start == columns
+        keys = rows * width + columns
+        order = np.argsort(keys, kind="stable")
+        keys = keys[order]
+        for _, unknowns, _ in self.groups:
+            wanted = unknowns[:, :, None].astype(np.int64) * width + (unknowns[:, None, :] + start)
+            places = np.minimum(np.searchsorted(keys, wanted), len(keys) - 1)
+            self.places.append((order[places], keys[places] == wanted))
+
+    def _invert(self, values: Any) -> None:
+        import numpy as np
+
+        self.trace = float(values[self.diagonal].sum())
+        self.positive = True
+        self.solved = []
+        for (_, _, held), (places, present) in zip(self.groups, self.places, strict=True):
+            local = np.where(present, values[places], 0.0)
+            if held.any():  # some components only: each gives the equation e = 0, of a like size
+                local[held[:, :, None] | held[:, None, :]] = 0.0
+                scale = np.abs(local).max(axis=(1, 2))
+                entry, place = np.nonzero(held)
+                local[entry, place, place] = np.where(scale > 0, scale, 1.0)[entry]
+            symmetric = 0.5 * (local + local.transpose(0, 2, 1))
+            if np.linalg.eigvalsh(symmetric).min() <= 0.0:
+                self.positive = False
+                return
+            self.solved.append((symmetric, np.linalg.inv(local)))
 
 
 # --------------------------------------------------------------------------- mark and refine

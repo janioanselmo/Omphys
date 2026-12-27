@@ -299,6 +299,8 @@ class PhysicsInterface:
         an adaptive mesh is refused. An option may leave out some of its choices
         (:attr:`PhysicsOption.not_adaptive
         <omphys.domain.physics.PhysicsOption.not_adaptive>`).
+    adaptive_transient : bool, optional
+        Whether it was verified in a transient step too (ADR 0071).
     bodies : str, optional
         What the physics reports for each body, a named group of its regions that a model
         lists under the physics' ``bodies`` block (ADR 0049), in one line. Empty (the
@@ -339,6 +341,7 @@ class PhysicsInterface:
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
     adaptive_mesh: bool = False
+    adaptive_transient: bool = False
     bodies: str = ""
     holds_level: bool = False
     buckling: bool = False
