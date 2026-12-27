@@ -339,3 +339,24 @@ def test_the_defaults_declared_are_those_used() -> None:
     [exchange] = [key for key in KEYS.block if str(key.name) == "exchange"]
     most = {str(key.name): key for key in exchange.settings}["max_iterations"].default
     assert most == Exchange().max_iterations
+
+
+def test_events_need_an_explicit_exchange(cell_model: Build, tmp_path: Path) -> None:
+    event = """global_variables: {peak: {unit: K, initial: 300 K}}
+events:
+  sample:
+    physics: heat
+    at: {times: [40 s]}
+    set: peak
+    value: temperature
+    region: jelly_roll
+    aggregate: max
+co_simulation:
+"""
+    implicit = ("  study: discharge\n", "  study: discharge\n  exchange: {scheme: implicit}\n")
+    sampled = ("co_simulation:\n", event)
+    assert _validate(tmp_path, cell_model(sampled)).ok
+    assert _validate(tmp_path, cell_model(implicit)).ok
+    [problem] = _validate(tmp_path, cell_model(sampled, implicit)).problems
+    assert problem.field == "co_simulation.exchange"
+    assert "events (ADR 0043) are not available with an implicit" in problem.message

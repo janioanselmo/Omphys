@@ -570,3 +570,240 @@ def test_a_table_of_a_condition_that_refuses_extrapolation() -> None:
     start = {"temperature": table("300 K", "310 K", "x", **ERROR)}
     found = problems({"heat": physics("heat_transfer", initial=start)}, TRANSIENT)
     refused(found, "physics.heat.initial.temperature", "cannot be checked before solving")
+
+
+# --------------------------------------------------------------------------- couplings
+
+
+def test_the_expansion_coefficient_is_a_constant_or_a_table_in_temperature() -> None:
+    both = {"heat": HEAT, "solid": SOLID}
+    graded = {"thermal_expansion_coefficient": of("1e-5[1/K]*(1 + x/1[m])")}
+    field = "materials.n.properties.thermal_expansion_coefficient"
+    refused(problems(both, upper=graded, **EXPANSION), field, "is an expression; the coupling")
+    rising = {"thermal_expansion_coefficient": table("1e-5 1/K", "2e-5 1/K")}
+    assert not problems(both, upper=rising, **EXPANSION)
+    assert not problems(both, upper=graded)  # no coupling reads it
+    stress = {**EXPANSION["couplings"]["stress"], "regions": ["lower"]}
+    assert not problems(both, upper=graded, couplings={"stress": stress})
+    first = {**STATIONARY, "physics": ["heat"]}
+    assert not problems(both, first, upper=graded, **EXPANSION)  # the solid is not solved
+
+
+@pytest.mark.parametrize("kind", ["electrical_contact", "thin_resistive_layer"])
+def test_the_heat_of_a_contact_needs_the_temperature_on_both_sides(kind: str) -> None:
+    contact: Block = {"type": kind, "boundaries": "joint", "contact_resistance": "1 ohm*m^2"}
+    if kind == "thin_resistive_layer":
+        del contact["contact_resistance"]
+        contact |= {"thickness": "1 mm", "electrical_conductivity": "1 S/m"}
+    joule = {"j": {"type": "joule_heating", "physics": {"electric": "el", "heat": "heat"}}}
+    solved = {"el": physics("electric_currents", contact), "heat": HEAT}
+    assert not problems(solved, couplings=joule)
+    half = {**solved, "heat": {**HEAT, "regions": ["lower"]}}
+    found = problems(half, couplings=joule)
+    refused(found, "physics.el.boundary_conditions[1].boundaries", "does not apply in upper")
+    assert not problems({**half, "el": physics("electric_currents")}, couplings=joule)
+
+
+# ------------------------------------------------------------------------ vector fields
+
+
+@pytest.mark.parametrize("operation", ["integral", "max"])
+@pytest.mark.parametrize(
+    ("value", "runs"),
+    [
+        ("displacement", False),
+        ("2*displacement", False),
+        ("max(displacement, 1[m])", False),
+        ("if(displacement > 1[m], 1, 2)", False),
+        ("norm(displacement)", True),
+        ("displacement^2", True),
+        ("inner(displacement, displacement)", True),
+    ],
+)
+def test_a_region_integral_is_of_a_number(value: str, runs: bool, operation: str) -> None:
+    output = {"region_integrals": {"q": {"expression": value, "operation": operation}}}
+    found = problems({"solid": SOLID}, output=output)
+    if runs:
+        assert not found
+    else:
+        field = "output.region_integrals.q.expression"
+        refused(found, field, "a vector, a number is needed; take norm(displacement)")
+    assert not problems({"solid": SOLID}, {"type": "eigenfrequency", "modes": 1}, output=output)
+
+
+def test_a_vector_in_a_source_a_property_a_rate_and_an_event() -> None:
+    def heated(text: str) -> Block:
+        source = {"type": "heat_source", "power_density": of(text)}
+        return {"solid": SOLID, "heat": physics("heat_transfer", sources=(source,))}
+
+    field = "physics.heat.sources[0].power_density"
+    found = problems(heated("1[W/m^4]*displacement"))
+    refused(found, field, "read a component (displacement_x, displacement_y)")
+    assert not problems(heated("1[W/m^4]*displacement_x"))
+    assert not problems(heated("1[W/m^4]*norm(displacement)"))
+
+    both = {"solid": SOLID, "heat": HEAT}
+    softer = {"thermal_conductivity": of("1[W/(m^2*K)]*displacement")}
+    refused(
+        problems(both, material=softer), "materials.m.properties.thermal_conductivity", "a vector"
+    )
+    fine = {"thermal_conductivity": of("1[W/(m^2*K)]*(1[m] + norm(displacement))")}
+    assert not problems(both, material=fine)
+
+    def dose(rate: str) -> Block:
+        return {"state_variables": {"dose": {**DOSE["state_variables"]["dose"], "rate": rate}}}
+
+    slid = dose("1[1/(m*s)]*displacement")
+    refused(problems({"solid": SOLID}, TRANSIENT, **slid), "state_variables.dose.rate", "vector")
+    assert not problems({"solid": SOLID}, STATIONARY, **slid)  # a rate is of a transient step
+    assert not problems({"solid": SOLID}, TRANSIENT, **dose("1[1/(m*s)]*norm(displacement)"))
+
+
+def test_an_event_that_reads_a_component_is_told_what_to_write() -> None:
+    def peak(value: str) -> dict[str, str]:
+        event = {"physics": "solid", "at": {"times": ["1 s"]}, "set": "peak", "value": value}
+        event |= {"region": "lower", "aggregate": "max"}
+        variable = {"peak": {"unit": "m", "initial": "0 m"}}
+        return problems(
+            {"solid": SOLID}, TRANSIENT, global_variables=variable, events={"sample": event}
+        )
+
+    found = peak("displacement_x")
+    message = found["events.sample.value"]
+    assert "displacement_x is a component of displacement" in message
+    assert message.endswith("as in norm(displacement)")
+    assert "no other physics" not in message
+    refused(peak("displacement"), "events.sample.value", "displacement is a vector, a number")
+    assert not peak("norm(displacement)")
+
+
+# ------------------------------------------------------------------------- eigenvalues
+
+
+def advected(kind: str, velocity: Any, *more: Block) -> Block:
+    """Return a homogeneous problem with a velocity along y."""
+    carried = physics(kind, sources=({"type": "advection", "velocity_y": velocity}, *more))
+    del carried["initial"]
+    held = carried["boundary_conditions"][0]
+    if kind == "species_transport":
+        held["concentration"] = "0 mol/m^3"
+    return {"p": carried}
+
+
+@pytest.mark.parametrize("kind", ["heat_transfer", "bioheat", "species_transport"])
+def test_modes_do_not_take_a_transport_by_a_velocity(kind: str) -> None:
+    found = problems(advected(kind, "1e-3 m/s"), MODES)
+    refused(found, "physics.p.sources[0]", "eigenvalue step needs it symmetric")
+    for nothing in ("0 m/s", of("0[m/s]*x/1[m]"), "1e-15 m/s"):
+        assert not problems(advected(kind, nothing), MODES)
+    assert not problems(advected(kind, "1e-3 m/s"), STATIONARY)
+
+
+def test_a_velocity_whose_size_is_not_known_is_a_warning() -> None:
+    def warnings(solved: Block, **mesh: Any) -> list[str]:
+        model = {
+            "schema_version": 1,
+            "name": "modes",
+            "geometry": GEOMETRY,
+            **mesh,
+            "materials": {"m": {"regions": ["lower", "upper"], "properties": PROPERTIES}},
+            "physics": solved,
+            "studies": {"main": {"steps": [MODES]}},
+        }
+        report = validate_text(json.dumps(model))
+        assert report.ok, report.problems
+        return [w.message for w in report.warnings if "unless its velocity is zero" in w.message]
+
+    size = {"mesh": {"max_size": "0.5 m"}}
+    varying = of("1e-3[m/s]*x/1[m]")
+    assert len(warnings(advected("heat_transfer", varying), **size)) == 1
+    assert len(warnings(advected("heat_transfer", "1e-3 m/s"))) == 1  # cells of any size
+    assert not warnings(advected("heat_transfer", "0 m/s"), **size)
+    more = {"type": "diffusion", "diffusivity": "1e9 m^2/s"}
+    assert len(warnings(advected("species_transport", "1e-3 m/s", more), **size)) == 1
+
+
+# ------------------------------------------------------------------- immobile exchange
+
+
+def test_a_stationary_step_does_not_read_a_value_it_gives_after_the_solve() -> None:
+    held = {
+        "type": "immobile_exchange",
+        "capacity": "1 mol/m^3",
+        "capture_constant": "1 m^3/(mol*s)",
+        "release_constant": "1 1/s",
+    }
+
+    def gives(text: str) -> Block:
+        source = {"type": "species_source", "production_rate": of(text)}
+        return {"s": physics("species_transport", sources=(held, source))}
+
+    reads = gives("1[1/s]*concentration_immobile")
+    refused(problems(reads), "physics.s.sources[1].production_rate", "only after the solve")
+    assert not problems(reads, TRANSIENT)
+    assert not problems(gives("0[1/s]*concentration_immobile"))
+    assert not problems(gives("1e-3[1/s]*concentration"))
+
+    source = {"type": "heat_source", "power_density": of("1[W/mol]*concentration_immobile")}
+    warm = physics("heat_transfer", sources=(source,))
+    both = {"s": physics("species_transport", sources=(held,)), "heat": warm}
+    refused(problems(both), "physics.heat.sources[0].power_density", "only after the solve")
+    one, other = ({**STATIONARY, "physics": [label]} for label in ("s", "heat"))
+    assert not problems(both, one, other)
+
+
+# ----------------------------------------------------------------------- electrostatics
+
+PERMITTIVITY = "materials.m.properties.relative_permittivity"
+
+
+def charged(*more: Block, **keys: Any) -> Block:
+    """Return the field between two electrodes."""
+    first = {"type": "electric_potential", "boundaries": "low", "electric_potential": "1 V"}
+    last = {"type": "ground", "boundaries": "high"}
+    return {"type": "electrostatics", "boundary_conditions": [first, last, *more], **keys}
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (of("1 + electric_potential/1[V]"), "responds nonlinearly to the field"),
+        (table("1", "2", "electric_potential"), "responds nonlinearly to the field"),
+        (of("if(x < 0.5[m], 1, 2)"), "may jump inside a region"),
+        (of("1 + x/1[m]"), None),
+        (of("if(t < 1[s], 1, 2)"), None),
+    ],
+)
+def test_the_permittivity_of_a_force(value: Block, message: str | None) -> None:
+    material = {"relative_permittivity": value}
+    asked: list[Block] = [{"options": {"maxwell_force": "conductors"}}]
+    asked.append({"bodies": {"b": ["lower"]}})
+    for keys in asked:
+        found = problems({"es": charged(**keys)}, material=material)
+        if message is None:
+            assert not found
+        else:
+            refused(found, PERMITTIVITY, message)
+    assert not problems({"es": charged()}, material=material)
+
+
+def test_a_terminal_goes_on_the_surface_of_a_conductor() -> None:
+    inner = {
+        "type": "electric_potential",
+        "boundaries": "joint",
+        "electric_potential": "0 V",
+        "terminal": "a",
+    }
+    dielectric = {"relative_permittivity": "2"}
+    found = problems({"es": charged(inner)}, material=dielectric)
+    field = "physics.es.boundary_conditions[2].boundaries"
+    refused(found, field, "terminal a on joint: it goes on outer boundaries")
+    held = charged()["boundary_conditions"][0]
+    left_out = {
+        "type": "electrostatics",
+        "regions": ["lower"],
+        "boundary_conditions": [held, inner],
+    }
+    assert not problems({"es": left_out}, material=dielectric)
+    plain = {k: v for k, v in inner.items() if k != "terminal"}
+    assert not problems({"es": charged(plain)}, material=dielectric)

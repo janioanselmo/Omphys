@@ -23,6 +23,7 @@ from omphys.application.ports.simulation import (
     SimulationError,
     SolveResult,
 )
+from omphys.domain.cosimulation import IMPLICIT_EVENTS
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel, SolvePlan
@@ -1465,11 +1466,7 @@ class FenicsxSolverBackend:
                         if window is not None and participant is not None:
                             window.start(uh, step.span.start.si_value)
                             if runner and participant.implicit:
-                                msg = (
-                                    "events (ADR 0043) are not available with an implicit "
-                                    "co-simulation; use an explicit coupling scheme"
-                                )
-                                raise SimulationError(msg)
+                                raise SimulationError(IMPLICIT_EVENTS)
                         if elimination is not None:
                             elimination.show_stored()
                         integrate(

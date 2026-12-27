@@ -137,6 +137,9 @@ joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
 joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
 ```
 
+A coupling checks its own setup with `rules` and the setup against the whole model with
+`model_rules`, as a physics does.
+
 A module may publish laws of material properties, which a model file names with `model:`
 (ADR 0068; `omphys_bio.domain.electroporation` is the example). Each is a `PropertyLaw`: the
 property it gives, its parameters (`ParameterSpec`), the expressions it reads (`LawInput`) and
@@ -161,6 +164,9 @@ my_type = "omphys_mine.domain:MY_TYPE"
 [project.entry-points."omphys.fenicsx.cosimulation"]
 my_type = "omphys_mine.infrastructure.fenicsx:create_participant"
 ```
+
+A callable with a method `check_files(model, folder)` gets the files of the type checked by
+`omphys validate`, without the other program installed.
 
 Declare the keys the type adds, as `CoSimulationKeys`: a quantity as a `ParameterSpec`, a text, a
 choice or a number as a `SettingSpec`. They then are in the complete schema

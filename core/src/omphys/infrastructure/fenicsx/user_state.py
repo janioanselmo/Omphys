@@ -108,6 +108,7 @@ from omphys.domain.expressions import Expression
 from omphys.domain.expressions.nodes import Call, Table, Variable, children
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup, StateCoupling, StateScheme, StateVariableSpec
+from omphys.domain.physics.state import unknown_until_solved
 from omphys.domain.shared import Identifier, Quantity, si_symbol
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.context import FenicsxContext
@@ -1031,12 +1032,7 @@ def settle_steady(
         others = sorted(names & set(steady.fields) - {variable.name})
         if variable.function in read or others:
             what = f"its rate reads {', '.join(others)}" if others else "an equation reads it"
-            msg = (
-                f"state variable {variable.name}: {what} in a stationary step, where such "
-                "a value is known only after the solve; write the steady value there in terms of "
-                "the field, or use a transient step (ADR 0061)"
-            )
-            raise SimulationError(msg)
+            raise SimulationError(unknown_until_solved(variable.name, what))
         # adding 0*x gives a value folded to a constant a mesh
         value = context.value(steady, {own: u}) + nothing * ufl.SpatialCoordinate(context.mesh)[0]
         points = variable.function.function_space.element.interpolation_points

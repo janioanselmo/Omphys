@@ -22,6 +22,7 @@ from omphys.domain.property_needs import (
     missing_properties,
     models_of,
     space_only,
+    transport_in_modes,
 )
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import EigenStep, Step, Transient
@@ -196,6 +197,11 @@ def eigen_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iter
             yield nonlinear_here(
                 "heat_source that depends on a field", ("physics", label, "sources", index)
             )
+
+
+def advected_modes(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse an advection in an eigenvalue step, or warn of it (:func:`transport_in_modes`)."""
+    yield from transport_in_modes(model, setup, step, CONDUCTIVITY, CAPACITY)
 
 
 def nonlinear_here(what: str, path: tuple[str | int, ...]) -> Finding:
