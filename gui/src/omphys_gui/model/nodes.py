@@ -365,7 +365,7 @@ class Catalog:
         kind = str(_part(data, CO_SIMULATION).get("type"))
         needs = ("physics", *self.shared_needs(kind)[1])
         offers = [Offer(_one_of(str(INTERFACES[-1])), _line(schema), needs)]
-        for problem in self._check(data).problems:
+        for problem in self._check(data, keep=False).problems:
             offers.extend(
                 Offer(key, problem.message, (key,), place)
                 for place, key in self._asked(data, problem)
@@ -433,7 +433,8 @@ class Catalog:
         """Return a small model in space of each installed physics."""
         rule = self._index.at({"physics": {"x": {}}}, (*PHYSICS, "x", "type"))
         step = self._sample(self._step_schemas()[SHARED_STEP])
-        return [_sample_model("3d", self._setup(str(k)), [step]) for k in rule.get("enum", ())]
+        kinds = rule.get("enum") or ("",)  # no physics installed: a model that is only refused
+        return [_sample_model("3d", self._setup(str(kind)), [step]) for kind in kinds]
 
     def _refused(
         self, data: Any, section: str, schema: Schema, entry: Mapping[str, Any], offer: Offer
@@ -643,11 +644,13 @@ class Catalog:
             if interfaces or block == SOURCES or each.placement.value != "interface"
         )
 
-    def _check(self, model: Mapping[str, Any]) -> Any:
-        """Check a model with Omphys, each only once."""
+    def _check(self, model: Mapping[str, Any], *, keep: bool = True) -> Any:
+        """Check a model with Omphys, each only once if its answer is kept."""
         from omphys.interfaces.api import validate_text
 
         text = json.dumps(model, default=str)
+        if not keep:
+            return validate_text(text, origin="<catalog>")
         if text not in self._answers:
             self._answers[text] = validate_text(text, origin="<catalog>")
         return self._answers[text]

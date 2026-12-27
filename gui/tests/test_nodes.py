@@ -657,6 +657,14 @@ def test_a_co_simulation_is_offered_where_it_can_be(catalog: Catalog) -> None:
     assert catalog.shared_physics(other.data, "precice") == ("el",)
 
 
+def test_a_co_simulation_in_a_model_of_modules_that_are_not_installed() -> None:
+    from omphys.interfaces.api import model_schema
+
+    bare = Catalog(SchemaIndex(model_schema()))  # no physics is known
+    document = ModelDocument("co_simulation: {type: other, interfaces: {i: {physics: p}}}\n")
+    assert [offer.name for offer in bare.parts(document.data, CO_SIMULATION)] == ["interface"]
+
+
 def test_a_new_co_simulation_has_the_keys_of_its_type(catalog: Catalog) -> None:
     pytest.importorskip("omphys_cosim")
     document = _with_physics(heat="heat_transfer")
