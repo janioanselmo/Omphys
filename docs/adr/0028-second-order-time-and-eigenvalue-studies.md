@@ -814,4 +814,35 @@ are to be checked against the reference code in the verification PRs.
   refuses nonlinear terms: its balance and θ-like old level would need the same hooks),
   the mixed formulation with inertia, the work of a follower pressure in `work_J`.
 
+- 2026-12-27 (PR 7, `mass` of a `pde` in transient steps; author's request, details chosen by the
+  implementation): the same two steppers and the coupled `_Inertia` take a scalar field.
+  **Hook.** `viscous_damping(context, setup, space)` (`context.py`) returns a bilinear form
+  `c(u, v)` of `du/dt`, or `None`: `C = a_M M + b_K K + C_v`. Without it the forms are the ones
+  of before, so solids do not change. `pde` returns its `damping` there; `destination` names it
+  `c`. **Energies.** An equation that declares the unit of its residual has them in that unit
+  times the field's times a volume, so the manifest lists `kinetic`, `strain`, `work`,
+  `dissipated` and `energy_unit`; the solids keep their `_J` names. `conserves_energy(setup)`
+  is false for a `pde` whose operator is not symmetric. **Flows.** With `flows_with_inertia` the
+  consistent boundary flow balances inertia and damping at the end of the step; without it
+  (solids, unchanged) a reaction leaves them out, an error of `O(h)` next to the boundary.
+  **Refused**, in `omphys validate`: a region without `mass` or with a negative one, `storage`,
+  `dynamics: quasi_static`, in a coupled group a term that goes to Newton's residual (as for a
+  hyperelastic solid), co-simulation (not verified). A vector equation is a coupled group of
+  scalar ones.
+  Measured (`test_pde_inertia.py`, serial and `mpirun -n 2`): standing waves on a line (wave,
+  telegraph, Klein-Gordon and damped Klein-Gordon), L2 rates in time 1.99–2.00 with ρ∞ = 1 and
+  1.98–1.99 with 0.5; damped membrane (P2, step and mesh together) 1.94; MMS in time with
+  convection, moving prescribed values and boundary absorption 2.00 (ρ∞ = 1) and 1.99 (0.5),
+  absorption that varies in time 2.00, cubic 2.00 and 2.01, axisymmetric 2.00; in space P1 1.92,
+  P2 2.93; two densities 1.96, periodic travelling wave 2.00; `kinetic + strain + dissipated −
+  work` constant to 2e-14 of the energy at the start with ρ∞ = 1; adaptive steps, error against
+  tolerance with slopes 0.59–0.66 (linear), 0.61–0.70 (cubic, ρ∞ = 0.8) and 0.56–0.60
+  (coupled); plane-strain elasticity as two coupled equations against `solid_mechanics` with
+  inertia, 5e-11 (segregated) and 7e-14 (monolithic).
+  **Seen on the way.** With ρ∞ = 1 and a prescribed value that moves in time, the ringing of the
+  acceleration at that boundary is not damped and the Zienkiewicz–Xie estimate reads it: the
+  adaptive steps shrink without end (3 s of a linear `pde`, tolerance 1e-4: 72 672 steps, 97 with
+  ρ∞ = 0.8; a plane-strain solid with a moving side, 2 s: 280 against 89). The result stays
+  right; the model file reference advises ρ∞ below 1 there.
+
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

@@ -428,7 +428,7 @@ matrix that is not symmetric. It was refused; it is now solved:
    In plane stress one came first only at `ν = 0.49` with 32 cells (measured at 0.33, 0.40 and
    0.49).
 
-   `saint_venant_kirchhoff` does the same, later: under 0.25 `μ`, 0.93 to 1.11 times the critical
+   `saint_venant_kirchhoff` does the same, later: under 0.25 `μ`, 0.90 to 1.08 times the critical
    load, with 32 cells the spurious and physical factors are −2.27 and 0.93 at `ν = 0.30`, −1.10
    and 1.06 at 0.39, −1.00 and 1.07 at 0.40, −0.72 and 1.11 at 0.43; with 16 cells a spurious one
    comes first at 0.43, not at 0.40, and with 4 and 8 cells at none up to 0.43. The warning

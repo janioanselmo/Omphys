@@ -138,8 +138,11 @@ from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRange
 from omphys.infrastructure.fenicsx.transient import (
     NewtonAlphaStepper,
     SecondOrderStepper,
+    energy_entry,
+    energy_unit,
     integrate,
     integrate_second_order,
+    viscous_form,
 )
 from omphys.infrastructure.fenicsx.user_state import (
     implicit_states,
@@ -1292,6 +1295,9 @@ class FenicsxSolverBackend:
                     static = ufl.action(forms.a, uh) - forms.L  # reactions without inertia
                     if terms is not None:
                         static = static + terms.form
+                    whole = getattr(formulation, "flows_with_inertia", False)
+                    used: list[SecondOrderStepper] = []  # the stepper, once it is built
+                    energy_in = energy_unit(context, setup)
 
                     with (
                         FieldOutput(
@@ -1305,6 +1311,7 @@ class FenicsxSolverBackend:
                     ):  # fmt: skip
 
                         def write_dynamic(at: float, stepper: SecondOrderStepper) -> None:
+                            used[:] = [stepper]
                             output.write(stepper.state, at)
                             speed.write(stepper.velocity, at)
                             if rate is not None:
@@ -1314,20 +1321,14 @@ class FenicsxSolverBackend:
                             series.write(at, stepper.state)
                             if history is not None:
                                 history.record(at)
-                            kinetic, strain = stepper.energies()
                             energies.append(
-                                {
-                                    "time_s": at,
-                                    "kinetic_J": kinetic,
-                                    "strain_J": strain,
-                                    "work_J": stepper.work,
-                                    "dissipated_J": stepper.dissipated,
-                                }
+                                energy_entry(at, stepper, energy_in, stepper.energies())
                             )
 
                         def observe_dynamic(at: float, state: Any) -> None:
                             if history is not None and at > step.span.start.si_value:
-                                history.measure(at, static, at, None)  # the loads are of ``at``
+                                form = used[0].balance if whole else static
+                                history.measure(at, form, at, None)  # the loads are of ``at``
                             if windows is None:
                                 monitor.observe(state)
 
@@ -1353,6 +1354,7 @@ class FenicsxSolverBackend:
                             constraint=constraint,
                             nearly_null=nearly_null,
                             window=windows,
+                            viscous=viscous_form(formulation, context, setup, forms.space),
                         )
                     if windows is not None:
                         _report_windows(windows, context, model, label, notes, co_simulated)
@@ -1360,6 +1362,8 @@ class FenicsxSolverBackend:
                     if isinstance(stepper, NewtonAlphaStepper):
                         statistics = stepper.statistics
                         conserved = stepper.conserving
+                    conserves = getattr(formulation, "conserves_energy", None)
+                    conserved = conserved and (conserves is None or conserves(setup))
                     states[label + VELOCITY_KEY] = velocity
                     if dynamics_reports is not None:
                         dynamics_reports.append(
@@ -1370,6 +1374,7 @@ class FenicsxSolverBackend:
                                 "rayleigh": {"mass_1/s": rayleigh[0], "stiffness_s": rayleigh[1]},
                                 "nonlinear": terms is not None,
                                 "energy_conserving": conserved,
+                                **({} if energy_in is None else {"energy_unit": energy_in}),
                                 "energies": energies,
                                 "files": [
                                     *speed.files,
@@ -1377,7 +1382,7 @@ class FenicsxSolverBackend:
                                 ],
                             }
                         )
-                    residual = static
+                    residual = stepper.balance if whole else static
                     flow_instant = instant = step.span.end.si_value
                 elif isinstance(step, Transient):
                     uh = fem.Function(forms.space, name=forms.field_name)
