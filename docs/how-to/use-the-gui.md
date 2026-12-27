@@ -620,12 +620,12 @@ problem to report.
 13. **Sensitivity study** (the engine needs SALib): open `examples/thermal/wall_sweep/model.yaml`,
     *Run → New sensitivity study*, *Add* `k` and `h`: 30 runs. Press *Run study*: the samples turn
     to *done*, then the bars show `h` above `k` for the temperature.
-14. **Copies of a shape:** *File → New*, select *Geometry*, *Add shape → box*, then *cylinder*; in its
+14. **Copies of a shape:** *File → New*, select *Geometry*, *Add shape → Box*, then *Cylinder*; in its
     form set the radius to 5 mm, the height to 1 cm and the origin to `2 cm, 2 cm, 0 cm`, tick *Repeat*
     and set the count to 4 and the step to `2 cm, 0 cm, 0 cm`. Select the box and the cylinder (Ctrl)
     and press *Difference*: four holes. Click the wall of the second: the name offered is
     `cylinder_2_outer`. Untick *box* in the list: only the walls of the holes stay. Tick it again.
-15. **Outline:** *File → New*, select *Geometry*, *Add shape → extrude*. In the table write
+15. **Outline:** *File → New*, select *Geometry*, *Add shape → Extrude*. In the table write
     `12 cm, 3 cm` in *Arc through* of row 2: the drawing shows the arc at once, and the 3D view a few
     seconds later. Write `top` in *Side name* of the same row and click that face in the view: the
     name offered comes from `top`. Write `0 cm` in the *y* of row 3, on top of the first
@@ -636,7 +636,7 @@ problem to report.
     condition and press Delete: it goes; Ctrl+Z once and it is back. *Add → Material → From the
     library...* shows the values with their references. Repeat one *Add* with the keyboard alone (Tab
     to *Add*, Space, arrows, Enter).
-    Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → point* and type
+    Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → Point* and type
     `5 mm, 5 mm, 5 mm`; *Add → Parameter...*, `k = 2`; remove the coupling and add it again: its two
     physics come filled in. Select a boundary condition and press Alt+Down: it changes place, with its
     comments. Open `examples/thermal/fin_sweep/model.yaml`, select the parameter `h` and press F2: the

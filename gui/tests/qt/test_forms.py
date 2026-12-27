@@ -87,7 +87,7 @@ def test_changing_the_type_rebuilds_the_form(window: MainWindow, qtbot: QtBot) -
     assert window.document.value((*path, "external_temperature")) is None
     assert window.form.editor((*path, "boundaries")) is not None
     labels = [window.tree_model.itemFromIndex(window.tree.currentIndex()).text()]
-    assert labels == ["1. heat_flux"]
+    assert labels == ["1. Heat flux"]
 
 
 def test_a_flag_choice_reads_quoted_and_plain_values(qtbot: QtBot) -> None:
@@ -95,8 +95,8 @@ def test_a_flag_choice_reads_quoted_and_plain_values(qtbot: QtBot) -> None:
     editor = ChoiceEditor(spec)
     qtbot.addWidget(editor)
     shown = [editor.combo.itemText(k) for k in range(editor.combo.count())]
-    assert shown[0].endswith("(true)")
-    assert shown[1:] == ["true", "false"]
+    assert shown[0].endswith("(Yes)")
+    assert shown[1:] == ["Yes", "No"]
     for value in ("false", False):
         editor.set_value(value)
         assert editor.combo.currentText() == "false"

@@ -28,7 +28,7 @@ problems and the log below.
 1. *File → New* (Ctrl+N). Select *untitled*, at the top of the tree, and type `steel_wall` in *Name*.
 2. Select *Geometry* in the tree. In *Regions*, type `wall` and press Enter: the wall is one
    region.
-3. *Geometry → Add shape → box*. The box fills the region `wall`, and its form opens. In *Size*,
+3. *Geometry → Add shape → Box*. The box fills the region `wall`, and its form opens. In *Size*,
    type `10 cm, 20 cm, 20 cm` and press Enter: the thickness is along x.
 
 The box appears in *Geometry view* after a few seconds. Turn it with the left button, zoom with
