@@ -132,7 +132,7 @@ class _PointSystem:
                     rate = ufl.as_ufl(to_ufl(variable.spec.definition[1], scope))
                 except SimulationError as error:
                     msg = f"state variable {variable.name}: rate: {error}"
-                    raise SimulationError(msg) from error
+                    raise SimulationError(msg, error.location) from error
                 self.rates.append(_inside(variable, rate))
         # G and the residual of the rule, both divided by the step
         size = len(self.variables)
@@ -352,7 +352,7 @@ class StateElimination:
             value = to_ufl(expression, UflScope(context.coordinates, time, seen))
         except SimulationError as error:
             msg = f"state variable {variable.name}: {key}: {error}"
-            raise SimulationError(msg) from error
+            raise SimulationError(msg, error.location) from error
         return _inside(variable, ufl.max_value(variable.function, value))
 
     def _highest(self, mesh: Any, time: Any) -> dict[str, Any]:

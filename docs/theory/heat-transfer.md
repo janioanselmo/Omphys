@@ -256,6 +256,8 @@ function; $\tau$ does not depend on the time step. A velocity that depends on
 time multiplies the unknown, so its terms go to Newton's method (one iteration);
 in a transient step SUPG is then off by default and refused if asked for. The run
 notes the largest cell Péclet number of the advection and whether SUPG is on.
+If the velocity or a material reads another field, the number is that of the solved
+fields at the end of the step.
 
 *Quadrature.* All the volume terms share one quadrature degree, those tested with
 $v$ and those with $\tau \mathbf{u} \cdot \nabla v$. The method is consistent because

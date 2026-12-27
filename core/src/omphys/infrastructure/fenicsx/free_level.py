@@ -420,7 +420,7 @@ class FreeLevel:
                 self.balance()
             except SimulationError as error:
                 at = float(self.context.time.value)
-                raise SimulationError(f"at t = {at:g} s: {error}") from error
+                raise SimulationError(f"at t = {at:g} s: {error}", error.location) from error
 
         return both
 
