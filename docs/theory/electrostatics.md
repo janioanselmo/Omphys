@@ -109,9 +109,18 @@ energy stored in the layer, $\tfrac12 \int c_l (V_1 - V_2)^2 dS$ (J; J/m on plan
 models, J/m² in 1D). It is **not** in `electric_energy`, which integrates the meshed
 regions: the total energy is the sum of the two.
 
-Stationary steps only. Not yet together with a floating conductor or a terminal, whose
-superposition needs one continuous potential; a surface charge on the layer's own
-interface is refused (which side holds it is ambiguous). In those cases mesh the layer.
+In a transient step the problem is solved at each instant of the span, the first included,
+with the potentials, $d$ and $\varepsilon_l$ of that instant: a series of capacitors holds
+$Q(t) = U(t) / (d_1/\varepsilon_1 + d(t)/(\varepsilon_0 \varepsilon_l(t)) + d_2/\varepsilon_2)$
+per unit area.
+
+With [floating conductors](#floating-conductors) or a [capacitance matrix](#capacitance-matrix),
+the superposition runs on the potentials of every side together, and the charge of a conductor
+that touches several sides is the sum over them. The matrix is computed once per step, so in a
+transient step it is refused with a layer that varies in time.
+
+A surface charge on the layer's own interface is refused (which side holds it is ambiguous):
+in that case mesh the layer.
 
 ## Floating conductors
 
@@ -374,6 +383,13 @@ renames one (`field`, ADR 0035).
   relative difference 1.2e-4, 3.3e-5, 8.4e-6 for $d$ = 0.2, 0.1, 0.05 m between unit
   squares (rate 1.97); concentric spheres with a layer (axisymmetric, P2), charge to
   2.9e-4.
+  In a transient step, the 1D series with the potential ramped, constant $d$ and
+  $\varepsilon_l$ or both varying in time: charge on every cut and layer energy at every
+  output instant to 1e-12. A floating plate between a dielectric with a layer and one without
+  (1D, P1 and P2): $V_f$ to 1e-14, the capacitance matrix of the three conductors to 1e-13 of
+  its largest entry, symmetric, rows adding up to zero; plates that touch both sides of a layer
+  (2D), to 1e-14; a charged floating sphere inside a grounded one (axisymmetric, P2),
+  $V_f = Q / C$ to 2.9e-4.
 
 - **Force on conductors** (`test_electrostatics_force.py`): parallel plates in 1D, 2D and
   3D, $\tfrac12 \varepsilon A U^2 / d^2$ to 1e-10; two dielectrics in series (each plate

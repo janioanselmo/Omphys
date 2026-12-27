@@ -1024,6 +1024,8 @@ class FenicsxSolverBackend:
                 nonlinear_storage,
                 departures,
                 accumulated,
+                notes,
+                matrices,
             )
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
@@ -1565,6 +1567,8 @@ class FenicsxSolverBackend:
         nonlinear_storage: list[str] | None,
         departures: list[TableDeparture] | None,
         accumulated: DerivedOutput | None = None,
+        notes: list[str] | None = None,
+        matrices: list[MatrixReport] | None = None,
     ) -> tuple[
         BrokenFieldOutput,
         FieldSummary,
@@ -1864,6 +1868,11 @@ class FenicsxSolverBackend:
             for s in solutions
         )
         quantities = boundary_values(residuals, flow_instant, instant)
+        for left in (context, *groups):  # by the formulation, on the physics or on a group
+            if notes is not None:
+                notes.extend(note for note in left.notes if note not in notes)
+            if matrices is not None:
+                matrices.extend(left.matrices)
         if accumulated is not None and history is not None:
             accumulated.files.append(history.file)
             accumulated.histories.extend((history.file, h) for h in history.histories)

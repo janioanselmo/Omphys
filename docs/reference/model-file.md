@@ -399,8 +399,11 @@ equals `eps_0 eps_l (V_first - V_second) / d`, and the potential jumps.
 
 `charge` through the interface is reported for each side, and `layer_energy` is the energy
 stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` does not
-include. Rules and output as for the contacts above; stationary steps only, and not yet with
-a `floating_potential` or a `terminal`. Theory:
+include. Rules and output as for the contacts above; in a transient step the layer is solved
+at each instant with the `thickness` and `relative_permittivity` of that instant. It goes with
+`floating_potential` (stationary steps, as without a layer) and with `terminal`: the capacitance
+matrix is computed once per step, so a layer that varies in time is refused with it in a
+transient step. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
 - **Not yet** (refused with a message): a physics with a contact in a monolithic group
   or in a coupling other than `joule_heating`, and with `events`.
