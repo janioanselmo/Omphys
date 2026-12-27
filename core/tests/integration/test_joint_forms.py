@@ -125,9 +125,7 @@ def test_a_form_of_the_context_is_the_solvers_and_lists_go_to_dolfinx(
     monkeypatch.setattr(
         fem, "form", lambda f, entity_maps=None: given.append(entity_maps) or form(f)
     )
-    assert np.array_equal(
-        fem.assemble_vector(joint_forms.compile_form(rows[0], [])).array, vector
-    )
+    assert np.array_equal(fem.assemble_vector(joint_forms.compile_form(rows[0], [])).array, vector)
     assert given == []
     maps = [object()]
     compiled = joint_forms.compile_form([rows[0], None, rows[1]], maps)
