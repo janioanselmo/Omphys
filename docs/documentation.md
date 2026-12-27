@@ -9,8 +9,8 @@ modules, and every module ships its own verification.
 ## What Omphys adds
 
 Omphys is equation-based, verified and reproducible multiphysics simulation, in the open.
-In approach it is closer to commercial multiphysics suites (physics chosen in a model description, equations you
-can type yourself, couplings between them) than to a fixed set of solvers.
+You choose the physics in a model description, type equations of your own and couple them,
+rather than pick from a fixed set of solvers.
 
 - **Your own PDE in the model file**, in coefficient or general form, unit-checked and
   translated to UFL ([`pde` reference](reference/pde.md), [theory](theory/pde.md)); a
