@@ -541,6 +541,49 @@ def test_an_expansion_coefficient_that_reads_the_temperature(
     assert _forces(manifest)["end"] == pytest.approx(stress, rel=1e-8)
 
 
+@pytest.mark.parametrize("contact", [False, True], ids=["one_temperature", "both_jump"])
+@pytest.mark.parametrize("steps", ["same_step", "monolithic", "earlier_step", "transient"])
+def test_bars_that_soften_with_the_temperature(
+    steps: str, contact: bool, write_model: Write, shared_dir: Path
+) -> None:
+    """``E`` tabulated in the temperature, linear along each bar: the closed ``int(dx / E)``."""
+    _mesh(shared_dir / "soft.msh", 0.1)
+    text = _text(
+        "soft",
+        "soft.msh",
+        [_held("x", "start", "end"), _held("y", "low"), _joint(k_t=0.0)],
+        thermal=CONTACT if contact else "",
+        steps=STEPS.get(steps, "{type: transient, span: {end: 1e15 s, step: 5e14 s}}"),
+    )
+    t_low, t_high = T_COLD - 10.0, T_HOT + 10.0
+
+    def young(top: float, theta: float) -> float:
+        return top * (1 - 0.6 * (theta - t_low) / (t_high - t_low))
+
+    for top in (E_1, E_2):
+        table = (
+            f"{{table: {{temperature: [{t_low!r} K, {t_high!r} K], "
+            f"value: [{top!r} Pa, {young(top, t_high)!r} Pa]}}}}"
+        )
+        text = text.replace(f"youngs_modulus: {top!r} Pa", f"youngs_modulus: {table}")
+    manifest = _run(write_model("soft", text), shared_dir / "soft_out")
+    first, second = (T_REF + side for side in _side_temperatures(R_C if contact else 0.0))
+    grown = compliance = 0.0
+    for top, alpha, length, a, b in (
+        (E_1, A_1, L_1, T_HOT, first),
+        (E_2, A_2, L_2, second, T_COLD),
+    ):
+        grown += alpha * ((a + b) / 2 - T_REF) * length
+        e_a, e_b = young(top, a), young(top, b)
+        compliance += length * math.log(e_a / e_b) / (e_a - e_b)
+    stress = -grown / (compliance + 1 / K_N)
+    forces = _forces(manifest)
+    print("soft bars", steps, contact, forces["end"] / stress - 1)
+    assert forces["end"] == pytest.approx(stress, rel=1e-6)
+    assert forces["start"] == pytest.approx(-stress, rel=1e-6)
+    assert forces[("left", "right")] == pytest.approx(stress, rel=1e-6)
+
+
 def test_axisymmetric_bars(write_model: Write, shared_dir: Path, probe_rows: Rows) -> None:
     """Cylinders one on the other, held along z: a uniaxial stress whatever nu, free radially."""
     _mesh(shared_dir / "column.msh", 0.3, axis=1)

@@ -160,6 +160,8 @@ def test_a_solid_with_an_elastic_interface_expands(tmp_path: Path) -> None:
     marched = "[{type: transient, physics: solid, span: {end: 1 s, step: 1 s}}]"
     alone = "[{type: stationary, physics: heat}, " + marched[1:]
     assert _jointed(tmp_path, (STATIONARY, alone)) == []
+    softens = 'youngs_modulus: {expression: "200[GPa] - 0.05[GPa/K]*(temperature - 293[K])"}'
+    assert _jointed(tmp_path, ("youngs_modulus: 200 GPa", softens)) == []
 
 
 REFUSED = {
@@ -177,15 +179,6 @@ REFUSED = {
     "iterative": (
         [(STATIONARY, "[{type: stationary, solver: {linear_solver: iterative}}]")],
         "is not solved with linear_solver: iterative",
-    ),
-    "reads": (
-        [
-            (
-                "youngs_modulus: 200 GPa",
-                'youngs_modulus: {expression: "200[GPa] - 0.05[GPa/K]*(temperature - 293[K])"}',
-            )
-        ],
-        "reads other physics only through couplings yet, not temperature through material",
     ),
     "is_read": (
         [
