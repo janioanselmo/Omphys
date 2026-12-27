@@ -80,7 +80,7 @@ class DerivedOutput:
     histories: list[tuple[Path, BoundaryHistory]] = field(default_factory=list)
     """Boundary quantities at every output instant, each with its file."""
     notes: list[str] = field(default_factory=list)
-    """Lines for the run's notes, from ``scalar_quantities``."""
+    """Lines for the run's notes, from ``derived_fields`` and ``scalar_quantities``."""
 
     def extend(self, other: DerivedOutput) -> None:
         """Add everything another output holds."""
@@ -191,13 +191,12 @@ def write_derived_fields(
             region_integrals(context, integrands_of(context, setup, solution), summary.time)
         )
     if scalars_of is not None:
-        before = len(context.notes)
         try:
             found = scalars_of(context, setup, solution)
         except SimulationError as error:
             raise SimulationError(f"physics {setup.label}: {error}", error.location) from error
         result.quantities.extend((q.name, q.region, q.unit, q.value, summary.time) for q in found)
-        result.notes.extend(context.notes[before:])
+    result.notes.extend(context.notes)
     at = summary.time if summary.time is not None else 0.0
     for item in items:
         function = item.function

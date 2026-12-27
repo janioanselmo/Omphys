@@ -760,6 +760,10 @@ mesh:
   With elements of the same degree that is the smaller part. With richer elements than those of
   the field it reads (a P2 temperature heated by a P1 potential) it may be most of the error,
   and the run has a note: give both the same `degree`.
+- With physics coupled both ways, the estimate does not see how much the coupling amplifies the
+  errors. Far from an instability that is little. Close to a thermal runaway (a conductivity
+  that grows with the temperature, at a fixed voltage) a coarse mesh may report 30 % when the
+  temperature is wrong by more than its own rise: refine more and compare the temperatures.
 - A solid whose load is only round-off (thermal expansion at the reference temperature
   everywhere) has no error to compare with, and the run goes on to a limit.
 - With a physics on part of the regions, only cells with the physics are marked, but

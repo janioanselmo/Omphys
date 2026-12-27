@@ -16,7 +16,8 @@ in the potential or the temperature) and :math:`V` the solved potential. It is
 interpolated into discontinuous Lagrange elements of degree
 :math:`2(p_V - 1)`, the degree of :math:`|\nabla V_h|^2`: exact cell by cell for
 a conductivity constant in each cell. It is skipped when the potential lives on
-another mesh (a sub-domain physics, ADR 0025). dolfinx and ufl are imported
+another mesh (a sub-domain physics, ADR 0025) and, with a note, when a region of the coupling
+has no constant ``density``, which the equation itself does not need. dolfinx and ufl are imported
 inside the functions.
 """
 
@@ -104,13 +105,27 @@ def _conductivity(
     return sigma
 
 
+def _without_density(context: FenicsxContext, regions: Iterable[Identifier]) -> list[str]:
+    """Return the regions whose material has no constant density."""
+    missing = []
+    for region in regions:
+        material = context.model.material_of(region)
+        if (
+            material is None
+            or not material.has_property("density")
+            or not isinstance(material.get_property("density").model, ConstantModel)
+        ):
+            missing.append(str(region))
+    return missing
+
+
 def joule_sar(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> list[DerivedField]:
     """Return the SAR of the Joule heating into this physics, or ``[]`` (see the module).
 
     Raises
     ------
     SimulationError
-        If a region of the coupling lacks the conductivity or the density.
+        If a region of the coupling lacks the conductivity.
     """
     import ufl
     from dolfinx import fem
@@ -122,6 +137,15 @@ def joule_sar(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> list[Deri
     if not couplings or potential is None or potential.function_space.mesh is not context.mesh:
         return []
     regions = tuple(dict.fromkeys(r for c in couplings for r in context.model.coupling_regions(c)))
+    if missing := _without_density(context, regions):
+        note = (
+            f"physics {setup.label}: {SOURCE} of the Joule heating is not written: it needs a "
+            f"constant density in the material of every heated region, and there is none in "
+            f"{', '.join(missing)}"
+        )
+        if note not in context.notes:
+            context.notes.append(note)
+        return []
     indicator = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
     for region in regions:
         indicator.x.array[context.cell_tags.find(context.region_tag(region))] = 1.0

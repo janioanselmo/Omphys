@@ -59,7 +59,8 @@ CASES = {  # case, physics, degree, largest number of cells
     "filled-decay-1": ("filled-decay", "bioheat", 1, 12000),
     "filled-decay-2": ("filled-decay", "bioheat", 2, 3000),
 }
-CHAINS = {  # several physics, largest number of cells
+CHAINS: dict[str, tuple[Chain, int] | tuple[Chain, int, float]] = {
+    # several physics, largest number of cells and, if not 0.5 m, size of the first mesh
     "joule-1": (Chain("corner"), 12000),
     "joule-2": (Chain("corner", (2, 2)), 3000),
     "joule-parts-1": (Chain("parts"), 12000),
@@ -71,6 +72,28 @@ CHAINS = {  # several physics, largest number of cells
     "richer-heat-3": (Chain("smooth", (1, 3)), 5000),
     "richer-heat-corner-2": (Chain("corner", (1, 2)), 5000),
     "richer-solid-2": (Chain("smooth", (1, 1, 2)), 5000),
+    "axis-1": (Chain("axis", (1, 1, 1)), 6000),
+    "axis-2": (Chain("axis", (2, 2, 2)), 2500),
+    "axis-both-ways-1": (Chain("axis", both_ways=True), 6000),
+    "point-1": (Chain("point", (1, 1, 1)), 100000),
+    "point-2": (Chain("point", (2, 2, 2)), 20000),
+    "point-both-ways-1": (Chain("point", both_ways=True), 60000),
+    "joule-edge-1": (Chain("edge"), 100000),
+    "joule-edge-2": (Chain("edge", (2, 2)), 25000),
+    **{
+        f"runaway-{fraction}-1": (
+            Chain("runaway", strategy="monolithic", fraction=fraction),
+            cells,
+            size,
+        )
+        for fraction, cells, size in (
+            (0.5, 9000, 0.1),
+            (0.8, 9000, 0.1),
+            (0.9, 9000, 0.1),
+            (0.95, 40000, 0.05),
+        )
+    },
+    "runaway-0.9-2": (Chain("runaway", (2, 2), strategy="monolithic", fraction=0.9), 3000, 0.1),
 }
 
 
@@ -90,9 +113,10 @@ def main(chosen: list[str]) -> None:
                 limits = "target_energy_error: 1e-4, max_rounds: 40"
                 results = Path(folder) / "results"
                 if name in CHAINS:
-                    chain, cells = CHAINS[name]
+                    chain, cells, *first = CHAINS[name]
                     settings = f"{limits}, max_cells: {cells}, marking: {marking}"
-                    each, manifest = solve_chain(write, results, chain, 0.5, settings)
+                    size = first[0] if first else 0.5
+                    each, manifest = solve_chain(write, results, chain, size, settings)
                     for label, found in each.items():
                         show(f"{name}, {label}", marking, found, manifest)
                     continue
