@@ -57,6 +57,7 @@ component, plane stress outside plane 2D, and 1D models.
 | Prescribed displacement | `prescribed_displacement` with some of `displacement_*` (m) | the components given are fixed; the others are free (`displacement_x: 0 m` alone is a roller) |
 | Traction | `traction` with some of `traction_*` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = \mathbf{t}$ |
 | Pressure | `pressure` with `pressure` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = -p \mathbf{n}$; positive pushes on the body |
+| Elastic interface | `elastic_interface` with `normal_stiffness` and `tangential_stiffness` (N/m³), on an interface | springs between two regions, the displacement jumps ([below](#elastic-interfaces)) |
 | none | | free surface, $\boldsymbol{\sigma} \mathbf{n} = 0$ |
 
 A `traction` or a `pressure` may share a boundary with a `prescribed_displacement`
@@ -133,6 +134,48 @@ form is continuous too (Taylor-Hood), so where the exact pressure jumps (materia
 of different stiffness side by side, loaded along the interface) it is only
 approximate near the interface (1.4 % in the reaction of two layers in parallel,
 cells of 0.1 m): refine there or use the displacement form where $\nu$ allows.
+
+### Elastic interfaces
+
+The condition `elastic_interface` joins two regions $a$ and $b$ (`between: [a, b]`) by a
+layer of linear springs without thickness, such as a thin adhesive or a joint (ADR 0020).
+The displacement jumps by $[\mathbf{u}] = \mathbf{u}_a - \mathbf{u}_b$ and the traction,
+which is the same on both sides, is proportional to the jump:
+
+$$
+-\boldsymbol{\sigma} \mathbf{n} = k_n \, ([\mathbf{u}] \cdot \mathbf{n}) \, \mathbf{n}
++ k_t \, [\mathbf{u}]_t,
+\qquad
+[\mathbf{u}]_t = [\mathbf{u}] - ([\mathbf{u}] \cdot \mathbf{n}) \, \mathbf{n},
+$$
+
+with $\mathbf{n}$ the normal from $a$ into $b$, $k_n > 0$ the `normal_stiffness` and
+$k_t \ge 0$ the `tangential_stiffness`, in N/m³ (Pa/m). The left-hand side of the weak
+form gains the symmetric term
+
+$$
+\int_\Gamma k_n \, ([\mathbf{u}] \cdot \mathbf{n}) ([\mathbf{v}] \cdot \mathbf{n})
++ k_t \, [\mathbf{u}]_t \cdot [\mathbf{v}]_t \, dS .
+$$
+
+:::{warning}
+This is a **bonded** joint, not a contact that opens and closes. The springs are the same in
+tension and in compression: the interface **resists being pulled apart**, never separates,
+and has no friction limit. Under compression nothing keeps the two sides from
+interpenetrating by $\sigma_n / k_n$. Where a real joint would open, the result is not that
+of the joint: look at the sign of the normal force through it (`reaction_force_*` of the
+interface).
+:::
+
+For a layer of thickness $d$ much thinner than the parts, of modulus $E_l$ and shear modulus
+$G_l$, $k_t = G_l / d$, and $k_n$ lies between $E_l / d$ (a layer free to contract sideways)
+and $(\lambda_l + 2 \mu_l) / d$ (one held by stiff parts, the usual case of an adhesive).
+With $k_t = 0$ the sides slide freely; each part then needs supports of its own against
+that sliding, or the system is singular.
+
+Each group of regions joined by other faces has its own displacement, on its own part of the
+mesh, and one linear system couples them. `von_mises_stress` is continuous within each group
+and jumps across the interface.
 
 ### Reaction forces
 
@@ -756,6 +799,17 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     is exactly the two layers' values, to 1e-12 (linear P1 and P2, neo-Hookean and
     Saint Venant-Kirchhoff P1); the continuous projection of the same runs overshoots
     both by about 13 % (linear P1: 594 to 3306 Pa for 977 and 2930 Pa).
+- **Elastic interfaces** (`test_solid_elastic_interface.py`):
+  - two bars in series, pulled and pushed, in plane strain, plane stress, axisymmetric and 3D,
+    and turned by 30 degrees: $\delta = F (L_1/(E_1 A) + 1/(k_n A) + L_2/(E_2 A))$ to
+    $10^{-9}$, as the forces through the joint; pure shear, $\delta = \tau (L_1/G_1 + 1/k_t +
+    L_2/G_2)$, to $10^{-9}$;
+  - manufactured displacement that jumps in both components, different $E$, $\nu$ on each side
+    and $k_n \ne k_t$: L2 rates 2.03 (P1) and 3.05 (P2);
+  - with $k$ from $10^{13}$ to $10^{16}$ N/m³ the solution goes to that of perfect contact as
+    $1/k$ (1.1e-2 to 1.1e-5);
+  - the reactions balance the loads and the two sides of the joint take opposite forces, to
+    $10^{-8}$; the stress of blocks side by side is each one's own up to the interface.
 - **Hyperelastic thermal expansion** (`test_solid_hyperelastic_eigenstrain.py`;
   coupled runs in `omphys-multiphysics`, `test_thermal_expansion_hyperelastic.py`),
   serial and `mpirun -n 2`:
