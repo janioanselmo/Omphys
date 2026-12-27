@@ -452,12 +452,14 @@ def test_a_solid_with_inertia(write_model: Write, shared_dir: Path) -> None:
     _, series = _solve(write_model, shared_dir / "bar", BAR, "solid")
     rows = series["reaction_force_x", "fixed", ""]
     assert len(rows) == 40
-    assert all(r[2] is None and r[0] == r[1] for r in rows)
+    assert all(r[2] is None for r in rows)
+    late = 5e-6 * 0.8 / 1.8  # rho_inf 0.8 balances the step this long before its end
+    assert all(r[1] - r[0] == pytest.approx(late, rel=1e-6) for r in rows)
     load = 1e3 * 0.01  # N/m
     early = [r[3] for r in rows if r[1] < 0.07e-3]
-    late = [r[3] for r in rows if 0.14e-3 < r[1] < 0.19e-3]
+    last = [r[3] for r in rows if 0.14e-3 < r[1] < 0.19e-3]
     assert max(map(abs, early)) < 0.05 * load
-    assert sum(late) / len(late) == pytest.approx(-2 * load, rel=0.05)
+    assert sum(last) / len(last) == pytest.approx(-2 * load, rel=0.05)
 
 
 EVENT = """\

@@ -298,8 +298,7 @@ def test_inertia_with_states_events_and_hyperelasticity_in_a_group() -> None:
     assert not problems({"solid": SOLID}, TRANSIENT, **DOSE)
     rubber = {"options": {"material_model": "neo_hookean"}}
     group = {"heat": HEAT, "solid": {**moving, **rubber}}
-    found = problems(group, TRANSIENT, **EXPANSION)
-    refused(found, "physics.solid.options.material_model", "not solved in a coupled group yet")
+    assert not problems(group, TRANSIENT, **EXPANSION)
     assert not problems({"solid": {**moving, **rubber}}, TRANSIENT)
     assert not problems({"heat": HEAT, "solid": moving}, TRANSIENT, **EXPANSION)
     assert not problems({"heat": HEAT, "solid": {**SOLID, **rubber}}, TRANSIENT, **EXPANSION)

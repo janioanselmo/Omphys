@@ -280,6 +280,21 @@ the mesh. On an axisymmetric model `reaction_force_z` is the axial force and
 `reaction_force_r` the integral of the radial traction over the surface (not a
 net force, which is zero by symmetry).
 
+With inertia the residual is the one the time step made zero, at
+$t_{n+1-\alpha_f} = t_{n+1} - \alpha_f \Delta t$ ($\alpha_f = \rho_\infty / (1 + \rho_\infty)$),
+the instant given with the value:
+
+$$
+R_i = \sum_{j \in \Gamma} \Big( M \mathbf{a}_{n+1-\alpha_m} + C \mathbf{v}_{n+1-\alpha_f}
++ \mathbf{f}_\text{int} - \mathbf{f}_\text{ext} \Big)_j .
+$$
+
+The forces of all the boundaries, plus the body forces, are then the rate of momentum of the
+step (plus the mass-proportional damping) to round-off, whatever the mesh and $\rho_\infty$, and
+converge with order 2 in time. A support moves the mass next to it too: without that term, as
+reported before 2026-12-27, the reaction of a shaken end was off by up to 0.37 % of its peak with
+P2 elements of 1/10 of the bar and 0.15 % with 1/40.
+
 ### Von Mises stress
 
 The derived field `von_mises_stress` (Pa),
@@ -411,8 +426,10 @@ conserves the energy of a free body to Newton's tolerance: the
 plain midpoint rule does not, and on a large-amplitude swinging cantilever its energy grew
 every period until it blew up. The manifest's `strain_J` is then $\int \psi \, dX$ and its
 entry says `nonlinear: true` and `energy_conserving`. Rayleigh stiffness damping uses the
-tangent stiffness of the undeformed body. Not yet: a hyperelastic solid with inertia in a
-coupled group (`thermal_expansion`), the mixed formulation with inertia.
+tangent stiffness of the undeformed body. In a coupled group (`thermal_expansion`) the step is
+the same, with the temperature of the same instant as the displacement; the thermal strain is
+then a load, whose work `work_J` counts, and `strain_J` is of the whole deformation. Not yet:
+the mixed formulation with inertia.
 
 ## Large deformations (hyperelasticity)
 
@@ -495,8 +512,8 @@ $$
   with `prestress: previous` (the tangent `K_T(u₀)` as stiffness) or a `buckling` step
   (`K = K_T(0)`, `K_σ = K_T(u₀) − K_T(0)`); see the model file reference.
 - **Not available** (refused with a message): natural modes of a hyperelastic solid
-  without prestress, a follower pressure in an eigenvalue step (non-symmetric
-  tangent), and its inertia in a coupled group. Incompressible materials: see
+  without prestress and a follower pressure in an eigenvalue step (non-symmetric
+  tangent). Incompressible materials: see
   the next section.
 
 ### Hyperelastic plane stress (thin plates)

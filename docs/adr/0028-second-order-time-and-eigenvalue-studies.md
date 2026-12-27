@@ -822,9 +822,8 @@ are to be checked against the reference code in the verification PRs.
   `c`. **Energies.** An equation that declares the unit of its residual has them in that unit
   times the field's times a volume, so the manifest lists `kinetic`, `strain`, `work`,
   `dissipated` and `energy_unit`; the solids keep their `_J` names. `conserves_energy(setup)`
-  is false for a `pde` whose operator is not symmetric. **Flows.** With `flows_with_inertia` the
-  consistent boundary flow balances inertia and damping at the end of the step; without it
-  (solids, unchanged) a reaction leaves them out, an error of `O(h)` next to the boundary.
+  is false for a `pde` whose operator is not symmetric. **Flows.** The consistent boundary flow balances inertia and damping
+  (see the next note).
   **Refused**, in `omphys validate`: a region without `mass` or with a negative one, `storage`,
   `dynamics: quasi_static`, in a coupled group a term that goes to Newton's residual (as for a
   hyperelastic solid), co-simulation (not verified). A vector equation is a coupled group of
@@ -843,6 +842,44 @@ are to be checked against the reference code in the verification PRs.
   acceleration at that boundary is not damped and the Zienkiewicz–Xie estimate reads it: the
   adaptive steps shrink without end (3 s of a linear `pde`, tolerance 1e-4: 72 672 steps, 97 with
   ρ∞ = 0.8; a plane-strain solid with a moving side, 2 s: 280 against 89). The result stays
-  right; the model file reference advises ρ∞ below 1 there.
+  right. Corrected on the same day, next note.
+- 2026-12-27 (reactions with inertia, and the adaptive step with ρ∞ = 1; author's request,
+  details chosen by the implementation).
+  **Reactions.** The reaction forces of a solid and the flows of a `pde` are taken from the
+  residual the step made zero (`step_residual` of the steppers; in a coupled group, the member's
+  own), inertia and damping included, at `t_{n+1−α_f}`, the instant given with the value: the
+  convention of Crank–Nicolson (ADR 0041). This replaces `a(u) − L` at the end of the step for
+  solids solved alone. In a coupled group the values were these already, labelled with the end of
+  the step. *Rejected:* the balance at the end of the step (kept for the co-simulation, which
+  exchanges values at the end of a window): with ρ∞ < 1, or loads that are not linear in time, it
+  is not zero at the free nodes, so the forces miss the rate of momentum by `O(Δt²)`.
+  **Estimate.** The Zienkiewicz–Xie estimate leaves out the degrees of freedom with a prescribed
+  value: they have no error, and with ρ∞ = 1 the acceleration that Newmark's updates give them
+  alternates undamped. Steps of the cases above, 2 s with tolerance 1e-4: `pde` 6176 → 89, solid
+  280 → 106; waves between fixed ends, to the last digit the same. *Rejected:* the mean change of
+  acceleration over two steps (59 and 73 steps), which changes every case.
+  Measured (`test_solid_dynamic_reactions.py`, `test_thermal_expansion_dynamic.py`,
+  `test_pde_inertia.py`): a bar shaken at one end against the closed form, order 1.99–2.00 in
+  time and mesh together, linear and neo-Hookean, ρ∞ 1 and 0.5; the forces on every boundary
+  against the rate of momentum plus the mass damping, 1e-10 to 3e-10 of the largest force (the
+  round-off of integrating the momentum in the test), linear, neo-Hookean and Saint
+  Venant–Kirchhoff, and in a coupled group (thermal expansion), 2e-9 to 3e-9; plane-strain
+  elasticity as two `pde` against `solid_mechanics`, the support's force to 1e-10 (segregated)
+  and 1e-14 (monolithic).
+- 2026-12-27 (nonlinear terms with inertia in a coupled group; author's request, details chosen
+  by the implementation): a hyperelastic solid and a nonlinear `pde` with `mass` are members of
+  a group, both strategies; the loop is the same. Such a member is balanced as when alone, by
+  the generalized midpoint rule: its terms and those of the couplings once, with every field and
+  the time at `1 − α_f` of the new level and `α_f` of the old one; with ρ∞ = 1 the discrete
+  gradient of the solid replaces its internal force. Linear members keep their trapezoid, so
+  their results do not change. The thermal strain of a hyperelastic solid counts as a load: its
+  work is in `work_J` and `strain_J` is `∫ψ(C)dX` of the total deformation.
+  Measured (`test_thermal_expansion_dynamic.py`, `test_pde_inertia.py`): a bar
+  stretched by up to 30 % while heated by 100 K (thermal stretch 1.1) with a known motion, order
+  in time 2.06 and 1.94 (neo-Hookean and Saint Venant–Kirchhoff, ρ∞ = 1), 2.15 and 1.89 (0.5);
+  the energy balance of a bar with a thermal stretch of up to 1.3 and stiffness damping, 2e-13 and
+  1e-15 of the work with ρ∞ = 1; at the reference temperature, the motion, reactions and energies
+  of the solid alone; a cubic `pde` beside another field, as alone to 5e-11; two that pull each
+  other, order 2.00, and in adaptive steps the error of one alone.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
