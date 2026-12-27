@@ -276,5 +276,44 @@
     }
    ]
   }
+ },
+ "solver": {
+  "solid_mechanics": [
+   {
+    "key": "material_model",
+    "property": "MaterialModel",
+    "place": "option",
+    "choices": [
+     "linear_elastic",
+     "saint_venant_kirchhoff",
+     "neo_hookean",
+     "incompressible_neo_hookean"
+    ],
+    "default": "linear_elastic",
+    "description": "Constitutive model: linear_elastic (small strains), or the hyperelastic saint_venant_kirchhoff and neo_hookean (compressible), for large deformations, and incompressible_neo_hookean (uncoupled, nearly incompressible to incompressible rubber; needs formulation: mixed)."
+   },
+   {
+    "key": "formulation",
+    "property": "Formulation",
+    "place": "option",
+    "choices": [
+     "displacement",
+     "mixed"
+    ],
+    "default": "displacement",
+    "description": "Unknowns: displacement only, or mixed displacement and pressure (Taylor-Hood P2-P1, discretization degree 2) for nearly incompressible and incompressible materials (poissons_ratio up to 0.5), with linear_elastic or incompressible_neo_hookean."
+   },
+   {
+    "key": "stress_field",
+    "property": "StressField",
+    "place": "option",
+    "choices": [
+     "continuous",
+     "discontinuous"
+    ],
+    "default": "continuous",
+    "description": "Elements of the written stresses (von_mises_stress, cauchy_stress_<ij>): continuous Lagrange of the displacement's degree (smooth), or discontinuous Lagrange of one degree less (cell by cell), which keeps the stress jumps between materials."
+   }
+  ]
  }
 }
