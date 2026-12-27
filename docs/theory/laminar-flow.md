@@ -246,7 +246,7 @@ is refused: the continuity equation here conserves the volume.
 $2 \mu(T) \boldsymbol{\varepsilon}(\mathbf{u})$. The energy equation has no heat of viscous
 friction.
 
-**Solution.** The group is solved by the segregated loop of
+**Solution, segregated** (the default). The group is solved by the loop of
 [coupled physics](multiphysics.md#segregated-strategy-fixed-point): the flow, velocity and
 pressure together with the other fields held, by the Newton's method above; then the
 temperature, linear for a given velocity; and so on. The first solve starts from the Stokes
@@ -262,7 +262,26 @@ The loop converges when the feedback is weak. In the cavity below it needs an ac
 from a Rayleigh number of about 10⁴ and a relaxation of 0.2 at 10⁵; see
 [how to couple a flow with the temperature](../how-to/couple-a-flow-with-the-temperature.md).
 
-**Transient steps.** The loop runs at every instant. All the physics of the step take one
+**Solution, monolithic** (`coupling_strategy: monolithic`). One Newton's method solves the block
+system of all the fields,
+
+$$
+\begin{bmatrix} A + C & B^T & F_T \\ B & 0 & 0 \\ H_u & 0 & H_T \end{bmatrix}
+\begin{bmatrix} \delta \mathbf{u} \\ \delta p \\ \delta T \end{bmatrix}
+= -\begin{bmatrix} R_u \\ R_p \\ R_T \end{bmatrix},
+$$
+
+with $F_T$ the derivative of the buoyancy and of the viscosity in the temperature and $H_u$ that of
+the heat carried, and of its stabilisation, in the velocity, all exact. The rows of a physics are
+divided by one number so that the line search weighs newtons and watts alike: the size of the terms
+of the momentum equations, the residual at the start for the temperature. Newton's method stops when
+both tests of the loop hold for every physics, with `solver.relative_tolerance`: the residual on its
+own scale, and the change of the field over the last iteration. A pressure known up to a constant is
+treated as in the flow on its own. The first solve starts from the Stokes flow driven by the initial
+temperature. If Newton's method fails, it is tried with the rows not divided, then by the
+[continuation](#weak-form-and-solution).
+
+**Transient steps.** The group is solved at every instant. All the physics of the step take one
 scheme, `backward_euler` or `bdf2`: with $c_0, c_1, c_2$ the weights
 [above](#transient-steps) and $m_i$ the mass of the physics $i$ (the stored enthalpy, where it
 is nonlinear),
@@ -387,16 +406,20 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   0.71, 40 cells per side, P1 for the temperature (18 964 unknowns). Velocities by $\alpha / L$,
   in brackets the position by $L$:
 
-| Ra | | Largest $u$, $x = L/2$ | Largest $v$, $y = L/2$ | Mean Nusselt number | Sweeps |
-| --- | --- | --- | --- | --- | --- |
-| 10³ | benchmark | 3.649 (0.813) | 3.697 (0.178) | 1.118 | |
-| | Omphys | 3.650 (0.813) | 3.698 (0.178) | 1.118 | 9, Aitken |
-| 10⁴ | benchmark | 16.178 (0.823) | 19.617 (0.119) | 2.243 | |
-| | Omphys | 16.205 (0.823) | 19.643 (0.120) | 2.246 | 16, Aitken |
-| 10⁵ | benchmark | 34.73 (0.855) | 68.59 (0.066) | 4.519 | |
-| | Omphys | 34.95 (0.855) | 68.90 (0.065) | 4.527 | 95, relaxation 0.2 |
+| Ra | | Largest $u$, $x = L/2$ | Largest $v$, $y = L/2$ | Mean Nusselt number | Sweeps | Monolithic |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10³ | benchmark | 3.649 (0.813) | 3.697 (0.178) | 1.118 | | |
+| | Omphys | 3.650 (0.813) | 3.698 (0.178) | 1.118 | 9, Aitken | 5 |
+| 10⁴ | benchmark | 16.178 (0.823) | 19.617 (0.119) | 2.243 | | |
+| | Omphys | 16.205 (0.823) | 19.643 (0.120) | 2.246 | 16, Aitken | 7 |
+| 10⁵ | benchmark | 34.73 (0.855) | 68.59 (0.066) | 4.519 | | |
+| | Omphys | 34.95 (0.855) | 68.90 (0.065) | 4.527 | 95, relaxation 0.2 | 8 |
+| 10⁶ | benchmark | 64.63 (0.850) | 219.36 (0.0379) | 8.800 | | |
+| | Omphys | 64.83 (0.850) | 220.64 (0.0375) | 8.825 | | 11 |
 
-  The paper estimates its own error at 0.1, 0.2 and 0.3 %. With 80 cells per side
+  The paper estimates its own error at 0.1, 0.2, 0.3 and 1 %. The last line has 60 cells per side
+  and P2 for the temperature (55 665 unknowns); the others give the same values with both
+  strategies. With 80 cells per side
   the largest differences fall from 0.17 to 0.09 % (10⁴) and from 0.63 to 0.18 % (10⁵);
 - Couette flow with $\mu \propto e^{-(T - T_0)}$ between walls at two temperatures, against
   $u = U (e^{b s} - 1) / (e^{b} - 1)$, $b = 2$: the $L^2$ error falls 14 times when the cells are
@@ -408,7 +431,9 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 - a cavity behind a solid wall that conducts well (flow on one region, temperature on both)
   equals the cavity without it, to $10^{-3}$;
 - a flow that does not feel the temperature, solved in a group, equals the one solved on its
-  own to $10^{-7}$; plain sweeps, relaxation, Aitken and Anderson agree to $10^{-6}$; a fluid at
+  own to $10^{-7}$; the monolithic group equals the segregated one to $10^{-7}$ on the manufactured
+  solution, with the same rates, and the changes of its Newton's method fall quadratically
+  (3·10⁻², 9·10⁻⁵, 7·10⁻⁹), as only the exact Jacobian gives; plain sweeps, relaxation, Aitken and Anderson agree to $10^{-6}$; a fluid at
   rest under a stable stratification converges.
 
 **In a transient step** (`test_flow_coupled_transient.py`):
@@ -434,6 +459,8 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 - a flow that does not feel the temperature: equal to the flow on its own and, for the
   temperature, to the one with the velocity given as an expression, to $10^{-8}$, also with a
   thermal contact beside the flow;
+- the monolithic group: the rates in time of the table, 2.8 iterations an instant; the fields of
+  the segregated one to $10^{-6}$, from a fluid at rest, with `bdf2` and with adaptive steps;
 - a conductor at rest heated by its current (an electric potential in the group): the
   recurrence of the scheme to $10^{-8}$; the same fluid with a heat capacity that rises with the
   temperature stores the heat given to it, with `bdf2`, to $10^{-8}$.
@@ -442,8 +469,7 @@ Three dimensions are not tested in a coupled group.
 
 ## Not yet
 
-A flow coupled to other physics by the monolithic strategy,
-iterative solvers, periodic conditions, eigenvalue studies and state variables: each is
+Iterative solvers, periodic conditions, eigenvalue studies and state variables: each is
 refused with a message.
 
 ## References

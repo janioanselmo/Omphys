@@ -2943,7 +2943,7 @@ studies:
 | `coupling_strategy` | How a coupled group is solved |
 | --- | --- |
 | `segregated` (default) | fixed point: each physics in turn with Newton's method, the others held, until they agree; settings in `coupling:` |
-| `monolithic` | one Newton's method on the block system of all the group's fields, with the full Jacobian (cross terms derived by UFL); settings in the step's `solver:` (`relative_tolerance`, `absolute_tolerance`, `max_iterations`), `coupling:` does not apply; each physics' rows must also converge on their own scale |
+| `monolithic` | one Newton's method on the block system of all the group's fields, with the full Jacobian (cross terms derived by UFL); settings in the step's `solver:` (`relative_tolerance`, `absolute_tolerance`, `max_iterations`), `coupling:` does not apply; each physics' rows must also converge on their own scale (with a flow in the group, the change of each field too) |
 
 The settings of the segregated loop, `coupling:`:
 
@@ -2987,13 +2987,14 @@ A vector field of another physics is read by component, `<field>_<coordinate>`:
 where a number is needed is refused. Conditions, sources and parameters that may read a
 field may read components; material properties, state variables, events and region integrals
 may not yet. When a stationary step has a flow and physics that read it, the flow is solved
-first, or together with them if it reads their fields too (a coupled group, `segregated`); a
+first, or together with them if it reads their fields too (a coupled group); a
 transient step does the same at every instant. Give every component of an
 `advection`: one left out is zero, and `omphys validate` warns about it. With a flow of
 degree k, use a temperature or concentration of degree up to k - 1 (the defaults do): above
 it, the energy balance or a uniform concentration holds only to the discretisation error;
-`omphys validate` warns about it and the run says so in a note. `monolithic` cannot solve a
-group with a flow: `omphys validate` refuses it.
+`omphys validate` warns about it and the run says so in a note. A
+`monolithic` group with a flow needs the `direct` solver, and no other physics of the group may
+read the pressure: `omphys validate` refuses it.
 
 ## Co-simulation with another program
 
@@ -3290,8 +3291,8 @@ more than one step solves it.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events, state variables or periodic constraints,
-  in a co-simulation, or coupled to other physics in a `monolithic` group
-  or by a `couplings` entry that writes into it; each message says what to do.
+  in a co-simulation, in a `monolithic` group where another physics reads the pressure,
+  or with a `couplings` entry that writes into it; each message says what to do.
 - In a transient step with such a physics, the others solved together with it have no inertia
   (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
   `bdf2`, no state variable, no condition that breaks a field on an interface

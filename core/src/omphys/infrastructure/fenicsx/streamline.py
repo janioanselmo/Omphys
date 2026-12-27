@@ -49,6 +49,11 @@ from omphys.infrastructure.fenicsx.context import FenicsxContext
 SMALL_PECLET = 1e-2
 """Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
 
+AT_REST = 1e-60
+"""Added to ``|u|^2``, in m^2/s^2. It changes no value of ``tau`` (a speed below 1e-22 m/s has a
+Péclet number of zero), but the derivative of the root has one where a flow solved together with
+the scalar is at rest: a monolithic group differentiates ``tau`` in the velocity."""
+
 
 @dataclass(frozen=True, slots=True)
 class StreamlineTest:
@@ -157,7 +162,7 @@ def streamline_test(
     import ufl
 
     h = context.cell_diameter / _degree_of(v)
-    speed = ufl.sqrt(ufl.dot(velocity, velocity))
+    speed = ufl.sqrt(ufl.dot(velocity, velocity) + AT_REST)
     peclet = speed * h / (2 * diffusivity)
     small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
     large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
