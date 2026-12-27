@@ -757,6 +757,7 @@ def _directions(what: str, axes: Sequence[str], vectors: Any) -> list[str]:
     for vector in left[:, values > 1e-3].T:
         size = np.abs(vector)  # the first of the largest is positive, whatever the round-off
         vector = vector * np.sign(vector[np.argmax(size > 0.999 * size.max())])
-        along = ", ".join(f"{x + 0.0:.2g}" for x in np.round(vector, 3))
+        rounded: Any = np.round(vector, 3)
+        along = ", ".join(f"{x + 0.0:.2g}" for x in rounded)
         names.append(f"{what} ({along})")
     return names
