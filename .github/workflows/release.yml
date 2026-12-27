@@ -8,7 +8,8 @@
 # the licence inventory and the Windows installer (its SHA-256 in the notes) attached to the
 # release. The Linux installer Omphys-<version>-Linux-x86_64.sh (installer.yml, conda
 # constructor, smoke-tested) is attached after them, its SHA-256 added to the same SHA256SUMS,
-# and then the macOS one, Omphys-<version>-MacOSX-arm64.sh.
+# and then the macOS one, Omphys-<version>-MacOSX-arm64.sh, and the Windows installer of the GUI,
+# Omphys-GUI-<version>-Windows-x86_64.exe (installer-windows.yml), its SHA-256 also in the notes.
 #
 # The packages released are the ones listed in scripts/release.py (PACKAGES): to release a new
 # module, add its folder there; every package needs its own pending trusted publisher on PyPI and its own
@@ -279,3 +280,60 @@ jobs:
           cat "$RUNNER_TEMP/$sums"
           gh release upload "$TAG" "${files[@]/#/assets/}" --repo "$REPOSITORY"
           gh release upload "$TAG" "$RUNNER_TEMP/$sums" --repo "$REPOSITORY" --clobber
+
+  # ADR 0036, PR 14: the installer of the GUI for Windows; a failure holds nothing else back.
+  installer-windows:
+    name: Windows installer of the GUI
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/installer-windows.yml
+    with:
+      version: ${{ github.ref_name }}
+      release: true
+
+  installer-windows-asset:
+    name: Attach the Windows installer of the GUI and its SHA-256
+    needs: [installer-windows, release-assets, installer-asset, installer-macos-asset]
+    # After the others, whatever their result: all rewrite the same SHA256SUMS file.
+    if: ${{ !cancelled() && needs.installer-windows.result == 'success' && needs.release-assets.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # upload release assets, edit the release notes
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-windows
+          path: assets/
+      - name: Upload Omphys-GUI-<version>-Windows-x86_64.exe, its inventory, and their SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          version=${TAG#v}
+          sums="Omphys-$version-SHA256SUMS.txt"
+          gh release download "$TAG" --repo "$REPOSITORY" --pattern "$sums" --dir "$RUNNER_TEMP"
+          files=("Omphys-GUI-$version-Windows-x86_64.exe" "Omphys-GUI-$version-Windows-x86_64-licences.md")
+          (cd assets && sha256sum -c "Omphys-GUI-$version-Windows-x86_64-SHA256SUMS.txt")
+          (cd assets && sha256sum -- "${files[@]}") >> "$RUNNER_TEMP/$sums"
+          cat "$RUNNER_TEMP/$sums"
+          gh release upload "$TAG" "${files[@]/#/assets/}" --repo "$REPOSITORY"
+          gh release upload "$TAG" "$RUNNER_TEMP/$sums" --repo "$REPOSITORY" --clobber
+      # Unsigned until SignPath Foundation grants signing: see Install-Omphys.ps1 above.
+      - name: Publish the SHA-256 of the installer in the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          file="Omphys-GUI-${TAG#v}-Windows-x86_64.exe"
+          hash=$(sha256sum "assets/$file" | cut -d' ' -f1)
+          notes="$RUNNER_TEMP/notes.md"
+          gh release view "$TAG" --repo "$REPOSITORY" --json body -q .body > "$notes"
+          {
+            printf '\n### Windows installer of the interface\n\n'
+            printf '`%s` (unsigned) SHA-256: `%s`\n\n' "$file" "$hash"
+            printf 'Check it with `Get-FileHash .\\%s`.\n' "$file"
+          } >> "$notes"
+          gh release edit "$TAG" --repo "$REPOSITORY" --notes-file "$notes"

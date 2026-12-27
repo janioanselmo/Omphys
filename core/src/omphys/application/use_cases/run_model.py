@@ -105,9 +105,16 @@ def source_fingerprint(data: Any) -> str:
 
 
 def library_entry(model: SimulationModel, materials: TraceableMaterials) -> dict[str, Any]:
-    """Manifest entry of the materials taken from a library, by label: the id and the file."""
+    """Manifest entry of the materials taken from a library, by label: id, file and its hash.
+
+    The model's own fingerprint has the id only, not what the file says.
+    """
     return {
-        str(assignment.label): {"library": str(assignment.material.id), "file": origin}
+        str(assignment.label): {
+            "library": str(assignment.material.id),
+            "file": origin,
+            "sha256": materials.sha256(assignment.material.id),
+        }
         for assignment in model.materials
         if (origin := materials.origin(assignment.material.id)) is not None
     }

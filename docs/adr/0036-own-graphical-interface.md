@@ -793,3 +793,28 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   `https://pypi.org/pypi/<package>/json`
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
+
+## Note (2026-12-26): the Windows installer (PR 14)
+
+`Omphys-GUI-<version>-Windows-x86_64.exe`, made by `installer/constructor/build.sh` like the other
+installers. The Linux and macOS ones already carry the GUI (ADR 0030). Chosen here:
+
+- **Packages:** §8 says conda-forge for all of them. Only Python comes from there
+  (`gui-windows-lock.yml`, win-64, 20 packages); Qt, VTK, Gmsh, NumPy and the rest are the wheels
+  pinned in `uv.lock`. They are the versions that the GUI's tests run with on Windows, and what
+  `pip install omphys-gui` installs, so there is one set to keep and not two. They are installed
+  offline, as in the other installers.
+- **For one user:** no administrator rights, a folder per version in `%LOCALAPPDATA%\Programs`, a
+  Start menu entry and an uninstaller. The `PATH`, other Pythons and `engine.json` are not touched:
+  only the engine's installer writes that file. `Install-Omphys.ps1` does not chain this one.
+- **Licences:** the inventory and the source offer of ADR 0030 §5, for Gmsh (GPL) and now also for Qt
+  (LGPL). The PySide6 wheels carry only Qt's commercial licence text, so all the installers now bring the
+  texts of the LGPL and the GPL 3.
+- **CI:** `installer-windows.yml` installs it silently in a folder with a space and accents, checks
+  the packages with nothing else on the `PATH`, validates an example, meshes one with Gmsh, opens the
+  window with no display and from the Start menu, uninstalls it and lists what is left; and installs it as a user
+  who is not an administrator. In a release it is a job that holds nothing else back.
+- **Measured** on GitHub's runner: 362 MB, built in 79 s, installed in 39 s, 1.1 GB on disk (the
+  estimate above was 400 to 600 MB); the longest path inside has 136 characters.
+- **Not yet:** the signature (SignPath, ADR 0030, answer 6), so SmartScreen warns; an icon of its own. The runner
+  has no OpenGL, so the 3D view of the installed GUI was not tried there.

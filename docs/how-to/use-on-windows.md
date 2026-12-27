@@ -4,6 +4,9 @@ FEniCSx does not run natively on Windows, so the solver runs inside WSL2
 (Windows Subsystem for Linux). The core (`omphys validate`, `omphys modules`)
 also runs natively on Windows with `uv`.
 
+The [desktop interface](use-the-gui.md) does run natively, and has an
+[installer of its own](#install-the-desktop-interface).
+
 There are two ways to get the engine:
 
 - **Install (one step)**, for users: the `Omphys` WSL distribution from a
@@ -55,6 +58,47 @@ failed; 1 anything else.
 
 Docker is the alternative ([Use Omphys in FreeCAD](use-omphys-in-freecad.md),
 section 1).
+
+## Install the desktop interface
+
+`Omphys-GUI-<version>-Windows-x86_64.exe`, attached to the
+[releases](https://github.com/janioanselmo/Omphys/releases) after 1.2.0, installs the
+[interface](use-the-gui.md) with everything it needs (Python, Qt, VTK, Gmsh and the Omphys
+modules), without a network connection. It is a
+362 MB file, takes about 40 s to install and 1.1 GB of disk (measured on 26/12/2026 on a runner of GitHub).
+
+1. **Check the download.** The installer is not signed yet
+   ([code signing policy](../code-signing-policy.md)): its SHA-256 must be the one in the release notes.
+
+   ```powershell
+   Get-FileHash .\Omphys-GUI-<version>-Windows-x86_64.exe -Algorithm SHA256
+   ```
+
+2. **Run it.** For a program without a signature, Windows (SmartScreen) shows *Windows protected your
+   PC*. If the SHA-256 is right, choose *More info* and then *Run anyway*; if it is not, delete the file
+   and [open an issue](https://github.com/janioanselmo/Omphys/issues).
+3. Keep *Just Me*: it needs no administrator rights. The default folder is
+   `%LOCALAPPDATA%\Programs\omphys-gui-<version>`. Another one must be empty; spaces
+   and accents are fine.
+4. **Open it** from the Start menu: *Omphys*, *Omphys \<version\>*.
+5. **Install the engine**, which solves the models, with `Install-Omphys.ps1` ([above](#install-one-step)),
+   in the same version. The interface finds it through `%APPDATA%\Omphys\engine.json`; *Check engine*, in
+   its engine settings, tests it. Without the engine you can build and check a model, and see its geometry, but not run it.
+
+- **Command line:** `omphys validate` and the commands that need no engine are in
+  `%LOCALAPPDATA%\Programs\omphys-gui-<version>\Scripts\omphys.exe`. The installer does not change the
+  `PATH`, nor any Python you have.
+- **Without questions:** `Omphys-GUI-<version>-Windows-x86_64.exe /S`, and `/D=<folder>` last, without
+  quotes, for another folder.
+- **Update:** each version has its own folder and shortcut; install the new one, then uninstall the old one.
+- **Uninstall:** *Settings → Apps → Installed apps → Omphys GUI \<version\>*. It deletes the **whole folder**
+  of the program: do not keep models in it. It leaves the settings of the interface
+  (`HKEY_CURRENT_USER\Software\Omphys`), the small folders that Gmsh and matplotlib make in your profile
+  (`%APPDATA%\fltk.org`, `%LOCALAPPDATA%\matplotlib`), the engine and its `engine.json`
+  (`Install-Omphys.ps1 -Uninstall` removes the last two).
+- **Licences:** `share\omphys\licences.md` in the program's folder, also attached to the release, lists every
+  package with its licence and where its source is; Gmsh is under the GPL and Qt under the LGPL, and their
+  texts are in `share`.
 
 ## Developer setup
 

@@ -7,18 +7,25 @@
 # replace conda's builds (it cannot remove conda's VTK, whose version may differ by platform), nor a
 # second Gmsh (GPL) be bundled.
 #
+# --all-from-pypi: for the Windows installer of the GUI (ADR 0036, PR 14), which has no FEM engine:
+# only Python comes from conda, so numpy, Gmsh and VTK are in the list.
+#
 # --no-gui: the engine image has no desktop, so it holds neither omphys-gui nor what only the GUI
 # needs, Qt above all (Jânio, 24/12/2026). PyVista, VTK and matplotlib are in conda-lock.yml.
 #
 # `fluids` is the core's extra with CoolProp (ADR 0059). It comes from PyPI because conda-forge
 # builds it with a newer fmt than dolfinx 0.11 accepts (24/12/2026); its wheel needs numpy only.
 # SALib, the extra `uq`, is in conda-lock.yml.
-#   sh docker/export-requirements.sh [--no-gui] <out-file>
+#   sh docker/export-requirements.sh [--no-gui | --all-from-pypi] <out-file>
 set -eu
-usage="usage: export-requirements.sh [--no-gui] <out-file>"
+usage="usage: export-requirements.sh [--no-gui | --all-from-pypi] <out-file>"
 gui=yes
+from_conda="--no-emit-package numpy --no-emit-package gmsh --no-emit-package vtk"
 if [ "${1:-}" = "--no-gui" ]; then
   gui=no
+  shift
+elif [ "${1:-}" = "--all-from-pypi" ]; then
+  from_conda=""
   shift
 fi
 out=${1:?$usage}
@@ -33,6 +40,6 @@ else
   done
   [ $# -gt 0 ] || { echo "no released package found" >&2; exit 1; }
 fi
-uv export --frozen --no-dev "$@" --extra fluids --no-emit-workspace \
-  --no-emit-package numpy --no-emit-package gmsh --no-emit-package vtk --no-header --output-file "$out" >/dev/null
+# shellcheck disable=SC2086 # words on purpose
+uv export --frozen --no-dev "$@" $from_conda --extra fluids --no-emit-workspace --no-header --output-file "$out" >/dev/null
 echo "requirements: $(grep -c '==' "$out") pinned packages in $out"
