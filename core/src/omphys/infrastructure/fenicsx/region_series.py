@@ -261,7 +261,9 @@ class RegionSeries:
             try:
                 f = context.value(item.expression, {**fields, self._field: u})
             except SimulationError as error:
-                raise SimulationError(f"region integral {name}: {error}") from error
+                raise SimulationError(
+                    f"region integral {name}: {error}", error.location
+                ) from error
             if getattr(f, "ufl_shape", ()) != ():
                 msg = f"region integral {name}: the expression must be a scalar"
                 raise SimulationError(msg)
@@ -311,7 +313,9 @@ class RegionSeries:
                 try:
                     f = context.value(item.expression, {**fields, self._field: u})
                 except SimulationError as error:
-                    raise SimulationError(f"region integral {name}: {error}") from error
+                    raise SimulationError(
+                        f"region integral {name}: {error}", error.location
+                    ) from error
                 dx = context.dx(members)
                 return f * dx, (one * dx if mean else None)
 
