@@ -417,3 +417,6 @@ Direct solver only: `fieldsplit` and `iterative` stay refused with a flow. Alter
   10⁷, it did not reach the solution in 100 steps, where the common one did in 82;
 - *a mean value of the pressure as an equation* (a Lagrange multiplier) instead of the null space: a
   dense row, and one more unknown that no other path has.
+
+Addendum (2026-12-27): **periodic sides**, left out above until constraints existed, are taken by a flow
+on its own, stationary or transient; see the last note of ADR 0052.

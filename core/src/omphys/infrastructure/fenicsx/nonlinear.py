@@ -407,11 +407,12 @@ class NewtonSolver:
         Set up on the problem (and on the continuation's) after it is built,
         and entered around every solve (block residuals: the field split).
     constraint : Any, optional
-        The :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace` of periodic
-        conditions (ADR 0052; single-field residuals without non-local terms):
-        ``u`` lives on its constrained space, the problems assemble the
-        constrained system, and the slave values are set back after every
-        solve and every pseudo-time step.
+        The periodic conditions (ADR 0052; not with non-local terms). Of a single field, the
+        :class:`~omphys.infrastructure.fenicsx.constraints.PeriodicSpace`: ``u`` lives on its
+        constrained space and the problems assemble the constrained system. Of a block
+        residual, the :class:`~omphys.infrastructure.fenicsx.elimination.BlockElimination`,
+        which reduces the assembled one. The slave values are set back after every solve
+        and every pseudo-time step.
     pointwise : callable, optional
         ``pointwise(u)``, called with the iterate before every residual evaluation, and
         before ``update``: values at the points that the forms hold frozen and whose
@@ -456,10 +457,12 @@ class NewtonSolver:
         self.measures = list(measures)
         self.mesh = parts(u)[0].function_space.mesh if mesh is None else mesh
         self.constraint = constraint
-        if constraint is not None and (self.blocked or self.jacobians or update is not None):
+        if constraint is not None and (
+            self.jacobians or update is not None or self.blocked != hasattr(constraint, "reduce")
+        ):
             msg = (
-                "periodic constraints are not available with block residuals or non-local "
-                "terms yet (ADR 0052)"
+                "periodic constraints are not available with non-local terms or coupled blocks "
+                "yet (ADR 0052)"
             )
             raise SimulationError(msg)
         self.problem = _problem(
@@ -579,8 +582,9 @@ def _problem(
     entity_maps: Sequence[Any],
     constraint: Any,
 ) -> Any:
-    """Build the SNES problem: dolfinx's, or ``dolfinx_mpc``'s with a constraint (ADR 0052)."""
-    if constraint is not None:
+    """Build the SNES problem: dolfinx's, or a constrained one (ADR 0052)."""
+    blocked = isinstance(residual, list | tuple)
+    if constraint is not None and not blocked:
         from omphys.infrastructure.fenicsx.constraints import constrained_nonlinear_problem
 
         return constrained_nonlinear_problem(
@@ -590,12 +594,11 @@ def _problem(
 
     from omphys.infrastructure.fenicsx.joint_forms import compile_residual
 
-    blocked = isinstance(residual, list | tuple)
     unknowns = list(parts(u)) if blocked else u
     form, jacobian = compile_residual(
         list(residual) if blocked else residual, unknowns, entity_maps
     )
-    return NonlinearProblem(
+    problem = NonlinearProblem(
         form,
         unknowns,
         J=jacobian,
@@ -604,6 +607,7 @@ def _problem(
         petsc_options_prefix=prefix,
         kind="mpi" if blocked else None,
     )
+    return problem if constraint is None else constraint.reduce(problem)
 
 
 def _constrained(constraint: Any) -> dict[str, Any]:

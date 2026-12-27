@@ -75,6 +75,7 @@ from omphys.domain.study import (
 from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.elimination import ReducedMatrix
 from omphys.infrastructure.fenicsx.fields import (
     FieldControl,
     FieldForms,
@@ -187,6 +188,7 @@ def project_fields(
         forms.bcs,
         constant=forms.constant,
         constant_parts=forms.constant_parts,
+        constraint=forms.constraint,
     )
     problem = _LinearSteps(context, system, u, options, prefix)
     try:
@@ -396,6 +398,7 @@ class FieldStepper:
                 [self.context.dx()] * len(self.u),
                 self.context.mesh,
                 preconditioner=self._control,
+                constraint=self.forms.constraint,
             )
         assert self._control is not None
         self._newton.continuation = self.continuation
@@ -492,11 +495,17 @@ class _LinearSteps:
             entity_maps=context.entity_maps or None,
             kind="mpi",
         )
+        self._reduced = None
+        if forms.constraint is not None:  # periodic sides (ADR 0052)
+            self._reduced = ReducedMatrix(self.problem.A, self.problem.a, forms.constraint)
+            self._state = self.problem.x.duplicate()
+            self.problem.solver.setOperators(self._reduced.matrix)
         self._kernel = None
         self._prefixes: list[str] = []
         if forms.constant is not None:
+            matrix = self.problem.A if self._reduced is None else self._reduced.matrix
             self._kernel = attach_constant(
-                self.problem.A, forms.spaces, forms.constant, forms.constant_parts
+                matrix, forms.spaces, forms.constant, forms.constant_parts, forms.constraint
             )
             self._prefixes.append(prefix)
         clock = vars(context).get("time")
@@ -527,6 +536,8 @@ class _LinearSteps:
             problem.A.zeroEntries()
             petsc.assemble_matrix(problem.A, problem.a, bcs=self.forms.bcs)
             problem.A.assemble()
+            if self._reduced is not None:
+                self._reduced.update()
         with problem.b.localForm() as local:
             local.set(0.0)
         petsc.assemble_vector(problem.b, problem.L)
@@ -535,10 +546,14 @@ class _LinearSteps:
         problem.b.ghostUpdate(PETSc.InsertMode.ADD, PETSc.ScatterMode.REVERSE)
         rows = bcs_by_block(extract_function_spaces(problem.L), self.forms.bcs)
         petsc.set_bc(problem.b, rows)
+        x = problem.x
         with singular_options(self._prefixes):
-            problem.solver.solve(problem.b, problem.x)
-        problem.x.ghostUpdate(PETSc.InsertMode.INSERT, PETSc.ScatterMode.FORWARD)
-        petsc.assign(problem.x, self.u)
+            if self._reduced is None:
+                problem.solver.solve(problem.b, x)
+            else:
+                x = self._solve_reduced(self._reduced)
+        x.ghostUpdate(PETSc.InsertMode.INSERT, PETSc.ScatterMode.FORWARD)
+        petsc.assign(x, self.u)
         reason = problem.solver.getConvergedReason()
         finite = all(bool(np.isfinite(f.x.array).all()) for f in self.u)
         finite = self.context.mesh.comm.allreduce(finite, op=MPI.LAND)
@@ -548,6 +563,24 @@ class _LinearSteps:
                 "singular: check the boundary conditions"
             )
             raise SimulationError(msg)
+
+    def _solve_reduced(self, reduced: ReducedMatrix) -> Any:
+        """Solve ``P^T A P y = P^T (b - A g)``; return ``P y + g`` (``elimination``)."""
+        problem, elimination = self.problem, reduced.elimination
+        elimination.refresh()
+        rows = problem.b.duplicate()
+        if elimination.offset is None:
+            problem.b.copy(rows)
+        else:
+            problem.A.mult(elimination.offset, rows)
+            rows.aypx(-1.0, problem.b)
+        right = problem.b.duplicate()
+        elimination.matrix.multTranspose(rows, right)
+        problem.solver.solve(right, problem.x)
+        elimination.expand(problem.x, self._state)
+        for vector in (rows, right):
+            vector.destroy()
+        return self._state
 
 
 def march(

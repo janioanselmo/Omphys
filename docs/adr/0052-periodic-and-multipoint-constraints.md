@@ -565,3 +565,59 @@ Verification (serial and `mpirun -n 2`): the array of cylinders above with P2 on
 through the sides, P2: between two arcs, L2 3.04 and H1 2.04; on a sector of 120 degrees with curved cuts,
 3.11 and 2.12. The series was read in the paper (eq. 76) and checked against a
 multipole system solved apart: 1.3e-7 apart at this fraction, which is what it leaves out.
+
+## Note (2026-12-27): physics with several fields, by our own elimination
+
+`laminar_flow` (velocity and pressure, ADR 0033) takes periodic constraints, in stationary and
+transient steps, on its own. The model file does not change; only a refusal is lifted.
+
+**Why not `dolfinx_mpc` here.** Measured with 0.11.0:
+
+- it assembles a system with one constraint per block only as a PETSc `nest`; our block solves use one
+  `mpi` matrix, which the null space of the pressure, the convergence test by field and MUMPS take;
+- its `NonlinearProblem` for blocks fails at the first residual, for `nest` too: it calls
+  `dolfinx.fem.petsc._assign_block_data`, which dolfinx 0.11 does not have. Only a linear Stokes
+  flow could be solved.
+
+Both are corrected upstream
+([pull request 274](https://github.com/jorgensd/dolfinx_mpc/pull/274), merged on 2026-10-03, in
+0.12.0.dev1), not in a release for dolfinx 0.11. **To review with the upgrade to dolfinx 0.12:**
+whether the library then replaces this path, with a constant that is known only per part of the
+fluid, masters with prescribed values and the reactions below.
+
+**Decision** (the alternative "own implementation" above, for this case only).
+`infrastructure/fenicsx/elimination.py` writes every unknown as `x = P y + g`: `P` is the identity on
+the independent ones and holds the weights of the masters in the row of a slave, `g` is what the
+slaves take from prescribed values. The system is assembled whole, by the code that serves the models
+without constraints, and what is solved is `Pᵀ A P y = Pᵀ (b − A g)`, or `Pᵀ F(P y + g) = 0` with
+Newton's method, whose norms and line search then see that system.
+
+- *One place for the relations.* The search of the source nodes, the weights, the corners, the axis of a
+  rotation and the prescribed masters are those of `constraints.py`, which gives them to both paths.
+  The two fields share the geometry and its checks. The search still uses `dolfinx_mpc`.
+- *Cost.* Two products of sparse matrices per Newton iteration, against the factorisation: 0.03 s and
+  0.25 to 1 s with 15 000 unknowns. Two more matrices are kept, of the size of the system's,
+  not of its factors.
+- *Reactions* (decision 7). They are still not given on the periodic sides, but the force on a wall that
+  ends on them is complete: the rows of the slaves are added to those of their masters, prescribed
+  ones too. At the two ends of the wall the rows also hold the stress on the sides; with a
+  translation the two cancel exactly, and with a rotation, where they do not, that stress is
+  taken out.
+- *Pressure level.* The parts of the fluid that a constraint joins have one constant, and the balance
+  of the prescribed velocities counts no flow through the periodic sides.
+- *Rotation* comes with the relations: the velocity turns, the pressure does not.
+- *Uniform motion.* The check of definiteness asks for a condition of Dirichlet type, and `slip`
+  is one that may leave the fluid free to run along the planes. The solver, which has the mesh,
+  refuses a steady flow that nothing holds back.
+
+**Refused:** `antiperiodic` (the convection and the pressure do not change sign with the velocity),
+a flow with constraints in a coupled group, and sides without the same nodes. With interpolated masters
+what leaves one side is not what enters the other, so a constant pressure is no longer in the kernel:
+its level came from the interpolation error (Couette flow: -0.13 Pa where it is zero, with a
+stress of 2 Pa on the wall, and 0.2 % of the velocity).
+
+**Verification** (`test_flow_periodic.py`, serial and two processes; numbers in the
+[theory page](../theory/laminar-flow.md)): Poiseuille and Couette flow, exact, with the forces on walls
+that end on the sides; rates of a manufactured solution; orders in time of a vortex that crosses both
+pairs of sides; the permeability of an array of cylinders against published series, and the
+same with the cell cut elsewhere; a sector; parts joined and apart; what is refused.

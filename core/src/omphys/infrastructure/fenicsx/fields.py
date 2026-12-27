@@ -47,8 +47,11 @@ coupled group takes such a physics as a member
 (:mod:`~omphys.infrastructure.fenicsx.fields_member`,
 :mod:`~omphys.infrastructure.fenicsx.fields_block`).
 
-Not yet: eigenvalue steps, events, periodic constraints, state variables, contact interfaces,
-co-simulation and iterative solvers; each is refused with a message.
+**Periodic constraints** (ADR 0052). ``FieldForms.constraint`` eliminates the dependent degrees
+of freedom from the assembled system (:mod:`~omphys.infrastructure.fenicsx.elimination`).
+
+Not yet: eigenvalue steps, events, state variables, contact interfaces, co-simulation, iterative
+solvers, and periodic constraints in a coupled group; each is refused with a message.
 dolfinx is imported inside the functions.
 """
 
@@ -76,13 +79,13 @@ from omphys.domain.study import (
 )
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block, block_action, block_norms
 from omphys.infrastructure.fenicsx.boundary_series import BoundarySeries, output_instants
-from omphys.infrastructure.fenicsx.constraints import refuse_constraints
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
     BoundaryReaction,
     FenicsxContext,
 )
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
+from omphys.infrastructure.fenicsx.elimination import BlockElimination, block_elimination
 from omphys.infrastructure.fenicsx.nonlinear import (
     STATIONARY_ADVICE,
     STEP_TOLERANCE,
@@ -173,6 +176,10 @@ class FieldForms:
     update : callable, optional
         Called after the time changed and ``FenicsxContext.update``: refreshes the data the
         formulation computes itself (conditions by component, a balanced right-hand side).
+    constraint : BlockElimination, optional
+        The periodic conditions of the physics
+        (:func:`~omphys.infrastructure.fenicsx.elimination.block_elimination`). A formulation
+        that needs them gives them; otherwise the solver finds them.
     advice : str, optional
         What to try when a stationary solve does not converge, in the words of the
         physics; it completes "try ...".
@@ -189,6 +196,7 @@ class FieldForms:
     settle: Callable[[list[Any]], None] | None = None
     mass: list[Any | None] | None = None
     update: Callable[[], None] | None = None
+    constraint: BlockElimination | None = None
     advice: str = STATIONARY_ADVICE
 
 
@@ -226,6 +234,8 @@ class FieldResult:
     statistics: NewtonStatistics = field(default_factory=NewtonStatistics)
     quantities: list[Any] = field(default_factory=list)
     """Boundary quantities (name, boundary, unit, value, time, sides); of the first field."""
+    constraint: dict[str, Any] | None = None
+    """Manifest entry of the physics' periodic constraints; of the first field."""
 
 
 class FieldControl:
@@ -248,6 +258,7 @@ class FieldControl:
         self.floors = [ROUND_OFF * s for s in scales]
         self.constant = forms.constant
         self.constant_parts = forms.constant_parts
+        self.constraint = forms.constraint
         self._prefixes: list[str] = []
         self._kept: list[Any] = []
 
@@ -265,8 +276,11 @@ class FieldControl:
         snes = problem.solver
         snes.setConvergenceTest(_Test(self.spaces, self.evolving, self.floors))
         if self.constant is not None and not self._kept:
-            parts = self.constant_parts
-            self._kept.append(attach_constant(problem.A, self.spaces, self.constant, parts))
+            self._kept.append(
+                attach_constant(
+                    problem.A, self.spaces, self.constant, self.constant_parts, self.constraint
+                )
+            )
             self._prefixes.append(snes.getOptionsPrefix() or "")
 
     @contextmanager
@@ -333,12 +347,17 @@ def relative_step(snes: Any, spaces: Sequence[Any], blocks: Sequence[int]) -> fl
 
 
 def attach_constant(
-    matrix: Any, spaces: Sequence[Any], block: int, parts: Sequence[Any] = ()
+    matrix: Any,
+    spaces: Sequence[Any],
+    block: int,
+    parts: Sequence[Any] = (),
+    constraint: BlockElimination | None = None,
 ) -> Any:
     """Attach the constants of one block to a block matrix as its null space, and return it.
 
     ``parts`` holds the local degrees of freedom of the block with a constant of their own
-    (see ``FieldForms.constant_parts``), each a null vector; none for the whole block.
+    (see ``FieldForms.constant_parts``), each a null vector; none for the whole block. With a
+    ``constraint`` the matrix is the reduced one, where the slaves are zero.
     """
     import numpy as np
     from petsc4py import PETSc
@@ -351,6 +370,8 @@ def attach_constant(
         values = np.zeros(vector.getLocalSize())  # not localForm: empty without ghosts, in MPI
         field_rows = values[first : first + sizes[block]]
         field_rows[rows if isinstance(rows, slice) else rows[rows < sizes[block]]] = 1.0
+        if constraint is not None:
+            field_rows[constraint.slaves[block]] = 0.0
         vector.setArray(values)
         vector.normalize()
         vectors.append(vector)
@@ -393,6 +414,15 @@ def solve_linear_part(
     from dolfinx.fem.petsc import LinearProblem
     from mpi4py import MPI
 
+    if forms.constraint is not None:
+        from omphys.infrastructure.fenicsx.fields_transient import _LinearSteps
+
+        steps = _LinearSteps(context, forms, u, options, prefix)
+        try:
+            steps.solve(reassemble=True)
+        finally:
+            steps.close()
+        return
     problem = LinearProblem(
         forms.a,
         forms.L,
@@ -507,6 +537,7 @@ def stationary_newton(
         [context.dx()] * len(u),
         context.mesh,
         preconditioner=control,
+        constraint=forms.constraint,
         pointwise=pointwise,
     )
     newton.advice = forms.advice
@@ -616,7 +647,8 @@ def check_fields(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Sol
     """
     for refusal in model.several_fields_refusals(setup, step):
         raise SimulationError(refusal)
-    refuse_constraints(model, [str(setup.label)], "a physics with several fields")
+    if refused := model.antiperiodic_refusal(setup.label):
+        raise SimulationError(refused)
     assert isinstance(step, Stationary | Transient)  # an eigenvalue step is refused above
     return step.solver
 
@@ -689,6 +721,10 @@ def solve_fields(
     if global_values is not None:
         context.global_fields = global_values.fields_for(context.mesh)
     forms: FieldForms = formulation.fields(context, setup)
+    if forms.constraint is None:
+        forms.constraint = block_elimination(context, forms.spaces, forms.bcs)
+    if forms.constraint is not None:
+        context.notes.extend(forms.constraint.notes)
     if notes is not None:
         notes.extend(note for note in context.notes if note not in notes)
     stems = [stem, *(f"{stem}_{n}" for n in forms.names[1:])]
@@ -734,6 +770,7 @@ def solve_fields(
     results = [record.result(instant) for record in written]
     results[0].statistics = statistics
     results[0].quantities = values(None, instant, instant)
+    results[0].constraint = None if forms.constraint is None else forms.constraint.entry
     if history is not None:
         results[0].derived.files.append(history.file)
         results[0].derived.histories.extend((history.file, h) for h in history.histories)
@@ -923,7 +960,8 @@ class BoundaryValues:
             [] if report is None else report(context, setup, u)
         )
         self.context = context
-        self.reactions = Reactions(context, residual, bcs_by_block(forms.spaces, forms.bcs)[0])
+        fixed = bcs_by_block(forms.spaces, forms.bcs)[0]
+        self.reactions = Reactions(context, residual, fixed, forms.constraint)
         self.items: list[tuple[BoundaryIntegrand | BoundaryReaction, list[tuple[str, Any]]]] = [
             (
                 item,
