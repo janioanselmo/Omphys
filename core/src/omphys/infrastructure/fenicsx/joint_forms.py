@@ -73,6 +73,19 @@ def compile_residual(residual: Any, u: Any, entity_maps: Sequence[Any]) -> tuple
     return [row[0] for row in rows], [row[1:] for row in rows]
 
 
+def compile_form(form: Any, entity_maps: Sequence[Any]) -> Any:
+    """Return ``dolfinx.fem.form(form)``, without compiling it if a solver here already did.
+
+    ``form`` is anything dolfinx takes: a form, or lists of them, ``None`` among them.
+    """
+    import ufl
+    from dolfinx import fem
+
+    if isinstance(form, ufl.Form) and form.integrals() and _key(form) in _LOADED:
+        return _bind(form, entity_maps)
+    return fem.form(form, entity_maps=list(entity_maps) or None)
+
+
 def compile_together(forms: Sequence[Any], entity_maps: Sequence[Any]) -> list[Any]:
     """Return the dolfinx forms of ``forms`` (zero forms too), compiling the new ones together.
 

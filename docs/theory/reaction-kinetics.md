@@ -147,14 +147,14 @@ a monolithic group of $n$ species that all react with each other has up to $n^2$
 **Since 2026-12-26 the forms of one equation are one module.** Most of the time above was starting
 the C compiler, once for each form. An equation's residual and its blocks are now compiled together,
 up to 16 forms at a time, and the blocks of species it does not read are not compiled. Measured with
-the same reactions, `monolithic`, a coarser mesh (0.05 mm) and up to 32 forms in a module, on the same
-notebook, busier:
+the same reactions, `monolithic` and a coarser mesh (0.05 mm), on the same notebook with a load that
+changed from run to run (with 30 species, 214 s and 390 s in two runs):
 
 | Mechanism | Species | Forms | Modules | First run | Second run |
 | --- | --- | --- | --- | --- | --- |
 | Network | 10 | 86 | 25 (99 before) | 79 s (200 s before) | 9 s |
-| Network | 20 | 342 | 45 | 270 s | 65 s |
-| Network | 30 | 602 | 65 | 390 s | 55 s |
+| Network | 20 | 342 | 45 (up to 32 forms each) | 270 s | 65 s |
+| Network | 30 | 602 | 82 | 214 s | 50 s |
 
 The solutions compared were equal in every digit.
 
