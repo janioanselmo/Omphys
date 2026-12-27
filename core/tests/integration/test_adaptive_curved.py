@@ -26,7 +26,7 @@ from omphys.domain.geometry import (
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.adaptive import _measures, refine_mesh, refined_quality
-from omphys.infrastructure.fenicsx.curved_sides import follow_sides, largest_gap
+from omphys.infrastructure.fenicsx.curved_sides import curve_cells, follow_sides, largest_gap
 from omphys.infrastructure.gmsh.mesher import GmshMesher
 
 pytestmark = pytest.mark.integration
@@ -142,6 +142,74 @@ def test_a_half_disk_on_the_axis_converges_to_its_area() -> None:
     before, after = (abs(_measures(m)["ball"] / (math.pi / 2) - 1) for m in (first, last))
     assert after == pytest.approx(before / 4**4, rel=0.05)  # second order in the size
     assert 0 < gap < 1e-3
+
+
+def _volume(mesh: MeshedGeometry) -> float:
+    """Volume of the cells as they are, curved or not (area in 2D)."""
+    import ufl
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    grid = mesh.handle.mesh
+    local = fem.assemble_scalar(fem.form(fem.Constant(grid, 1.0) * ufl.dx(domain=grid)))
+    return float(grid.comm.allreduce(local, op=MPI.SUM))
+
+
+def test_curved_cells_between_shells() -> None:
+    """The same cells with a node on the sphere in the middle of each edge that is on it."""
+    import numpy as np
+
+    source = {
+        "primitive": "sphere",
+        "layers": {"core": "0.5 m", "shell": "0.5 m"},
+        "sides": {"skin": "outer"},
+    }
+    first = _mesh(
+        Space.SOLID, source, ["core", "shell"], ["skin"], 0.3, {"joint": ("core", "shell")}
+    )
+    grid = first.handle.mesh
+    before = grid.geometry.x.copy()
+    with first.shape.projector(grid.comm) as projector:
+        curved, straight = curve_cells(first, projector)
+        gaps = [largest_gap(mesh, projector) for mesh in (first, curved)]
+    assert np.array_equal(grid.geometry.x, before)
+    assert straight == 0
+    assert curved.handle.mesh.topology.index_map(3).size_global == first.cells
+    assert curved.handle.cell_tags is first.handle.cell_tags
+    for name, radius in (("skin", 1.0), ("joint", 0.5)):
+        assert np.linalg.norm(_nodes(curved, name), axis=1) == pytest.approx(radius, abs=1e-9)
+    exact = 4 * math.pi / 3
+    errors = [abs(_volume(mesh) / exact - 1) for mesh in (first, curved)]
+    assert errors[1] < errors[0] / 20
+    assert 0 < gaps[1] < gaps[0] / 10
+
+
+def test_a_curved_cell_that_would_fold_stays_straight() -> None:
+    """A wall thinner than the bulge of its cells."""
+    import numpy as np
+
+    source = {
+        "primitive": "annulus",
+        "inner_radius": "0.95 m",
+        "outer_radius": "1 m",
+        "sides": {"wall": "outer"},
+    }
+    first = _mesh(Space.PLANE, source, ["ring"], ["wall"], 0.6)
+    with first.shape.projector(first.handle.mesh.comm) as projector:
+        curved, straight = curve_cells(first, projector)
+    assert 0 < straight < first.cells
+    grid = curved.handle.mesh
+    cells = grid.geometry.x[
+        grid.geometry.dofmaps[0][: grid.topology.index_map(2).size_local]
+    ]  # P2 shape functions at some points of each cell: the Jacobian keeps its sign
+    signs = []
+    for x, y in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.5, 0.5), (0.5, 0.0), (0.0, 0.5)):
+        z = 1 - x - y
+        along = [1 - 4 * z, 4 * x - 1, 0, 4 * y, -4 * y, 4 * (z - x)]
+        up = [1 - 4 * z, 0, 4 * y - 1, 4 * x, 4 * (z - y), -4 * x]
+        one, other = (np.einsum("nki,k->ni", cells, np.array(d)) for d in (along, up))
+        signs.append(np.sign(one[:, 0] * other[:, 1] - one[:, 1] * other[:, 0]))
+    assert all(np.array_equal(sign, signs[0]) for sign in signs)
 
 
 def _step(path: Path, radius: float) -> None:

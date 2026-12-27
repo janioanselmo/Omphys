@@ -8,6 +8,7 @@ Serial and ``mpirun -n 2``.
 
 from __future__ import annotations
 
+import math
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -165,3 +166,23 @@ def test_a_uniform_temperature_has_no_error(write_model: Write, shared_dir: Path
     found = report.manifest["engine"]["adaptive"]
     assert found["target_reached"]
     assert len(found["rounds"]) == 1
+
+
+def test_curved_cells_between_two_electrodes(write_model: Write, shared_dir: Path) -> None:
+    """Joule heating between circles, in P2: the heat that leaves is the heat made."""
+    text = chain_text(Chain("ring", (2, 2)), 0.5, "target_energy_error: 0.01")
+    text = text.replace("mesh: {", "mesh: {geometric_order: 2, ").replace(
+        "output: {formats: []}",
+        "output:\n  formats: []\n  region_integrals:\n"
+        '    made: {expression: "1[S/m]*norm(grad(electric_potential))^2", physics: electric}',
+    )
+    report = run(write_model("ring", text), shared_dir / "out")
+    assert report.ok, report.problems
+    manifest = report.manifest
+    assert manifest["engine"]["adaptive"]["target_reached"]
+    assert len(manifest["engine"]["adaptive"]["rounds"]) > 1
+    exact = 2 * math.pi * math.log(1 / 0.2)
+    [made] = [q["value"] for q in manifest["region_quantities"] if q["name"] == "made"]
+    leaves = sum(q["value"] for q in manifest["boundary_quantities"] if q["physics"] == "heat")
+    assert made == pytest.approx(exact, rel=2e-4)
+    assert abs(leaves) == pytest.approx(made, rel=1e-6)
