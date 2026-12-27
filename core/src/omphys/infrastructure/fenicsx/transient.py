@@ -635,7 +635,7 @@ def integrate(
     forms, mass
         As in :class:`ThetaStepper`; ``mass`` is not used (and may be ``None``)
         when ``storage`` is given. ``None`` without ``storage``: a quasi-static
-        physics (see the notes). For a broken field, ``forms`` is a
+        physics (see the notes), broken or not. For a broken field, ``forms`` is a
         :class:`~omphys.infrastructure.fenicsx.blocks.BlockForms` and ``mass`` a
         list (one form per group, ``None`` where ``storage`` applies).
     state : Any
@@ -745,15 +745,12 @@ def integrate(
     marched = _with_instants(times, instants)
     context.time.value = times[0]
     quasi_static = mass is None and storage is None
-    if quasi_static and isinstance(forms, BlockForms):
-        msg = (
-            "a quasi-static physics with a condition that breaks the field on an interface "
-            "is not solved yet (ADR 0020)"
-        )
-        raise SimulationError(msg)
     if quasi_static:  # no time derivative: a zero mass and backward Euler give a(u) = L(t)
-        assert isinstance(forms, LinearForms)
-        mass = _zero_mass(forms.space)
+        if isinstance(forms, BlockForms):
+            groups = zip(forms.spaces, forms.measures, strict=True)
+            mass = [_zero_mass(space, forms.mesh, dx) for space, dx in groups]
+        else:
+            mass = _zero_mass(forms.space, forms.space.mesh)
     elif write is not None:
         write(times[0], state)
     if observe is not None and not quasi_static:
@@ -995,14 +992,17 @@ def last_rate(
     rate.x.array[:] = (state.x.array - previous.x.array) * factor
 
 
-def _zero_mass(space: Any) -> Any:
-    """Return the zero bilinear form ``0 u v dx`` on ``space``: a quasi-static physics' mass."""
+def _zero_mass(space: Any, mesh: Any, dx: Any = None) -> Any:
+    """Return the zero bilinear form ``0 u v dx`` on ``space``: a quasi-static physics' mass.
+
+    ``dx`` is the measure on ``mesh``, of one group of a broken field; the whole mesh without it.
+    """
     import ufl
     from dolfinx import default_scalar_type, fem
 
-    zero = fem.Constant(space.mesh, default_scalar_type(0.0))
+    zero = fem.Constant(mesh, default_scalar_type(0.0))
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
-    return zero * ufl.inner(u, v) * ufl.dx(domain=space.mesh)
+    return zero * ufl.inner(u, v) * (ufl.dx(domain=mesh) if dx is None else dx)
 
 
 def _march_adaptive(

@@ -26,15 +26,20 @@
   cell of the VTK file; two conductors side by side carrying current along y keep
   their own ``J_y = sigma_i U / H`` up to the interface (the jump of the tangential
   current, which a continuous field would smear); in the MMS, L2 rates p (P1 1, P2 2).
-- Refused with a message, for now: a transient step with a contact (quasi-static
-  physics). The contact's heat in ``joule_heating`` is in ``test_joule_contact.py``
-  (multiphysics).
+- Transient steps (quasi-static): the series is solved at each instant with the data of
+  that instant, so ``J(t) = U(t) / (L1/sigma1 + R_c(t) + L2/sigma2)``: probes, currents and
+  contact power at every output instant, the first included, in 1D (each scheme, adaptive
+  steps, a thin layer, ``R_c`` that varies in time, sigma(V) tabulated) and in 2D, and
+  a second step that goes on from the first.
+
+The contact's heat in ``joule_heating`` is in ``test_joule_contact.py`` (multiphysics).
 
 Each check holds under ``mpirun -n 2``.
 """
 
 from __future__ import annotations
 
+import csv
 import math
 from collections.abc import Callable
 from pathlib import Path
@@ -162,6 +167,34 @@ def test_conductors_in_series_with_a_contact_are_exact(
     assert {"main_electric_current_density.xdmf", "main_electric_current_density.pvd"} <= files
 
 
+def _tabulated(u: float) -> tuple[float, float, float]:
+    """``J`` (A/m^2), ``V1`` and ``V2`` (V) of the series with sigma(V) linear, at ``u`` V."""
+
+    def phi(v: float) -> float:
+        return 1000.0 * v + 1000.0 * v * v
+
+    def sides(j: float) -> tuple[float, float]:
+        v2 = (-1000.0 + math.sqrt(1.0e6 + 4000.0 * j * L_2)) / 2000.0
+        return v2 + j * R_C, v2
+
+    low, high = 0.0, phi(u) / L_1
+    for _ in range(200):  # bisection on J: Phi(U) - Phi(V1(J)) - J L1 decreases with J
+        j = 0.5 * (low + high)
+        low, high = (j, high) if phi(u) - phi(sides(j)[0]) - j * L_1 > 0 else (low, j)
+    j = 0.5 * (low + high)
+    return j, *sides(j)
+
+
+def _with_table(text: str) -> str:
+    """Give both conductors sigma(V) from 1000 to 3000 S/m over 0 to 1 V."""
+    table = "{table: {electric_potential: [0 V, 1 V], value: [1000 S/m, 3000 S/m]}}"
+    for value in ("5000 S/m", "1000 S/m"):
+        text = text.replace(
+            f"electrical_conductivity: {value}", f"electrical_conductivity: {table}"
+        )
+    return text
+
+
 @pytest.mark.parametrize("degree", [1, 2])
 def test_conductivity_tabulated_in_the_potential_with_a_contact(
     degree: int,
@@ -176,28 +209,11 @@ def test_conductivity_tabulated_in_the_potential_with_a_contact(
     ``Phi(U) - Phi(V1) = J L1``, ``V1 - V2 = J R_c``, ``Phi(V2) = J L2``; the
     Kirchhoff transform makes the nodal values exact in 1D.
     """
-
-    def phi(v: float) -> float:
-        return 1000.0 * v + 1000.0 * v * v
-
-    def sides(j: float) -> tuple[float, float]:
-        v2 = (-1000.0 + math.sqrt(1.0e6 + 4000.0 * j * L_2)) / 2000.0
-        return v2 + j * R_C, v2
-
-    low, high = 0.0, phi(U) / L_1
-    for _ in range(200):  # bisection on J: Phi(U) - Phi(V1(J)) - J L1 decreases with J
-        j = 0.5 * (low + high)
-        low, high = (j, high) if phi(U) - phi(sides(j)[0]) - j * L_1 > 0 else (low, j)
-    j = 0.5 * (low + high)
-    v1, v2 = sides(j)
+    j, v1, v2 = _tabulated(U)
     name = f"econtact_table_p{degree}"
-    table = "{table: {electric_potential: [0 V, 1 V], value: [1000 S/m, 3000 S/m]}}"
-    text = (
+    text = _with_table(
         WALL.format(name=name, between="first, second", degree=degree, contact=CONTACT)
-        .replace("electrical_conductivity: 5000 S/m", f"electrical_conductivity: {table}")
-        .replace("electrical_conductivity: 1000 S/m", f"electrical_conductivity: {table}")
-        .replace("{type: stationary}", "{type: stationary, solver: {relative_tolerance: 1e-12}}")
-    )
+    ).replace("{type: stationary}", "{type: stationary, solver: {relative_tolerance: 1e-12}}")
     out = shared_dir / name
     report = run(write_model(name, text), out)
     assert report.ok, [str(p) for p in report.problems]
@@ -529,16 +545,184 @@ def test_mms_with_a_jump_in_potential_converges(
     assert power_errors[-1] < 1e-2 * 25.0
 
 
-def test_transient_step_with_a_contact_is_refused(
+# --------------------------------------------------------------- transient steps
+
+TIMES = (0.0, 0.25, 0.5, 0.75, 1.0)  # s
+RAMP = '{expression: "0.2[V] + 0.8[V/s]*t"}'
+GROWING = CONTACT.replace("0.1 ohm*cm^2", '{expression: "1e-5[ohm*m^2]*(1 + 2*t/1[s])"}')
+
+
+def _ramp(t: float) -> float:
+    """Potential of the terminal, in V, at t in s."""
+    return 0.2 + 0.8 * t
+
+
+def _transient(text: str, more: str = "") -> str:
+    """Ramp the terminal over one transient step of 1 s, with the boundary series."""
+    stepped = f"{{type: transient, span: {{end: 1 s, step: 0.25 s}}{more}}}"
+    changed = (
+        text.replace("electric_potential: 1 V}", f"electric_potential: {RAMP}}}")
+        .replace("{type: stationary}", stepped)
+        .replace("formats: [xdmf, vtk]", "formats: [xdmf, vtk], boundary_series: true")
+    )
+    assert RAMP in changed and stepped in changed and "boundary_series" in changed
+    return changed
+
+
+def _series(path: Path) -> dict[tuple[str, str, str], dict[float, float]]:
+    """Boundary series of a run: values by instant, for each quantity, boundary and ``from``."""
+    from mpi4py import MPI
+
+    comm = MPI.COMM_WORLD
+    rows = None
+    if comm.rank == 0:
+        with path.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+    found: dict[tuple[str, str, str], dict[float, float]] = {}
+    for row in comm.bcast(rows, root=0):
+        assert row["interval [s]"] == ""  # no time step to balance
+        assert row["time [s]"] == row["output [s]"]
+        key = (row["quantity"], row["boundary"], row["from"])
+        found.setdefault(key, {})[float(row["time [s]"])] = float(row["value"])
+    return found
+
+
+def _check_series(
+    found: dict[tuple[str, str, str], dict[float, float]],
+    names: tuple[str, str, str, str],
+    current: Callable[[float], float],
+    power: Callable[[float], float],
+    rel: float,
+) -> None:
+    """Check every current and the contact power at every instant."""
+    inlet, outlet, first, second = names
+    expected: dict[tuple[str, str, str], Callable[[float], float]] = {
+        ("current", inlet, ""): lambda t: -current(t),
+        ("current", outlet, ""): current,
+        ("current", "joint", first): current,
+        ("current", "joint", second): lambda t: -current(t),
+        ("contact_power", "joint", first): power,
+    }
+    worst = 0.0
+    for key, exact in expected.items():
+        assert sorted(found[key]) == pytest.approx(TIMES)
+        for t, value in found[key].items():
+            worst = max(worst, abs(value / exact(t) - 1))
+    print(f"largest relative error of the currents and the contact power: {worst:.2e}")
+    assert worst < rel
+
+
+@pytest.mark.parametrize(
+    ("contact", "more"),
+    [
+        (CONTACT, ", scheme: backward_euler"),
+        (CONTACT, ", scheme: crank_nicolson"),
+        (CONTACT, ", adaptive: {tolerance: 0.001}"),
+        (LAYER, ""),
+        (GROWING, ", solver: {relative_tolerance: 1e-12}"),
+    ],
+    ids=["backward_euler", "crank_nicolson", "adaptive", "layer", "growing"],
+)
+def test_a_transient_step_follows_the_series_at_every_instant(
+    contact: str,
+    more: str,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """No initial value is given: the first instant is solved too, as without a contact."""
+    text = WALL.format(name="ramped", between="first, second", degree=1, contact=contact)
+    out = shared_dir / "ramped_out"
+    report = run(write_model("ramped", _transient(text, more)), out)
+    assert report.ok, [str(p) for p in report.problems]
+
+    def resistance(t: float) -> float:
+        return R_C * (1 + 2 * t) if contact == GROWING else R_C
+
+    def density(t: float) -> float:
+        return _ramp(t) / (L_1 / SIGMA_1 + resistance(t) + L_2 / SIGMA_2)
+
+    _check_series(
+        _series(out / "main_electric_boundaries.csv"),
+        ("terminal", "earth", "first", "second"),
+        density,
+        lambda t: density(t) ** 2 * resistance(t),
+        1e-9,
+    )
+    rows = probe_rows(out / "main_electric_probes.csv")
+    assert {float(r["time [s]"]) for r in rows} == set(TIMES)
+    for row in rows:
+        x, t = float(row["x [m]"]), float(row["time [s]"])
+        in_first = x <= L_1
+        j = density(t)
+        exact = _ramp(t) - j * x / SIGMA_1 if in_first else j * (L_1 + L_2 - x) / SIGMA_2
+        assert float(row["electric_potential [V]"]) == pytest.approx(exact, abs=1e-11)
+    [field] = [f for f in report.manifest["fields"] if f["name"] == "electric_potential"]
+    assert field["max"] == pytest.approx(_ramp(1.0), rel=1e-12)
+
+
+def test_a_transient_step_with_a_contact_and_a_tabulated_conductivity(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
-    text = WALL.format(
-        name="econtact_transient", between="first, second", degree=1, contact=CONTACT
+    """Newton's method on the blocks at each instant, against the Kirchhoff transform."""
+    text = WALL.format(name="table", between="first, second", degree=2, contact=CONTACT)
+    text = _with_table(_transient(text, ", solver: {relative_tolerance: 1e-12}"))
+    out = shared_dir / "table_out"
+    report = run(write_model("table", text), out)
+    assert report.ok, [str(p) for p in report.problems]
+    _check_series(
+        _series(out / "main_electric_boundaries.csv"),
+        ("terminal", "earth", "first", "second"),
+        lambda t: _tabulated(_ramp(t))[0],
+        lambda t: _tabulated(_ramp(t))[0] ** 2 * R_C,
+        1e-8,
     )
-    text = text.replace("{type: stationary}", "{type: transient, span: {end: 1 s, step: 0.5 s}}")
-    report = run(write_model("econtact_transient", text), shared_dir / "transient_out")
-    assert not report.ok
-    assert "quasi-static" in " ".join(str(p) for p in report.problems)
+
+
+def test_a_second_transient_step_goes_on_with_the_contact(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The broken result of the first step is the start of Newton's method in the second."""
+    text = _with_table(
+        WALL.format(name="twice", between="first, second", degree=1, contact=CONTACT)
+    )
+    solver = "solver: {relative_tolerance: 1e-12}"
+    text = _transient(text, f", {solver}").replace(
+        "{steps: [", f"{{steps: [{{type: stationary, {solver}}}, "
+    )
+    out = shared_dir / "twice_out"
+    report = run(write_model("twice", text), out)
+    assert report.ok, [str(p) for p in report.problems]
+    [last] = [
+        e["value"]
+        for e in report.manifest["boundary_quantities"]
+        if e["name"] == "current" and e["boundary"] == "earth" and e["step"] == 2
+    ]
+    assert last == pytest.approx(_tabulated(_ramp(1.0))[0], rel=1e-8)
+
+
+def test_a_transient_step_in_2d_follows_the_series(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """``I(t) = U(t) / (L1/(sigma1 A) + R_c/A + L2/(sigma2 A))`` on every cut."""
+    _mesh_file(shared_dir, "series_2d", 0.1)
+    out = shared_dir / "series_transient_out"
+    text = _transient(SERIES.replace("electric_potential: 2 V}", "electric_potential: 1 V}"))
+    report = run(write_model("series_2d_transient", text), out)
+    assert report.ok, [str(p) for p in report.problems]
+
+    def current(t: float) -> float:
+        return _ramp(t) / (1.0 / 2.0 + 0.5 + 1.0 / 1.0)
+
+    found = _series(out / "main_electric_boundaries.csv")
+    _check_series(
+        found, ("west", "east", "left", "right"), current, lambda t: current(t) ** 2 * 0.5, 1e-9
+    )
+    for side in ("south", "north"):
+        assert max(abs(v) for v in found["current", side, ""].values()) < 1e-10
+    _, values = _vtk_cells(out / "main_electric_current_density.pvd", "current_density")
+    assert values[:, 0] == pytest.approx(current(1.0), rel=1e-11)
+    assert values[:, 1] == pytest.approx(0.0, abs=1e-11)
 
 
 EXAMPLE = Path(__file__).parents[4] / "examples" / "electric" / "busbar_joint" / "model.yaml"

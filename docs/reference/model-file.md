@@ -375,11 +375,15 @@ physics:
   one potential per group, one XDMF file per group and one VTK file with the
   jump; a conductivity tabulated in the potential works (Newton's method). The
   same practical lower bound, `R_c` above about `1e-6 h / sigma`.
+- **Transient steps.** `electric_currents` is quasi-static: the problem is solved at each
+  instant of the span, the first included, with the potentials and the resistance of that
+  instant. The time scheme and `adaptive` do not apply.
 - **Current and power.** `current` through a contact interface is
   `∫ (V_first - V_second) / R_c`, for each side (`from`/`to`, opposite values).
   `contact_power` on the interface is the Joule power dissipated in the contact,
   `∫ (V_first - V_second)² / R_c` (W in 3D and axisymmetric, W/m in plane 2D,
-  W/m² in 1D). A [`joule_heating` coupling](#couplings-between-physics) puts it into the
+  W/m² in 1D). With `output.boundary_series`, both at every output instant of a transient
+  step. A [`joule_heating` coupling](#couplings-between-physics) puts it into the
   heat physics, half on each side of the interface.
 
 ### Thin dielectric layer
@@ -398,10 +402,8 @@ stored in the layer (J; J/m in plane 2D, J/m² in 1D), which `electric_energy` d
 include. Rules and output as for the contacts above; stationary steps only, and not yet with
 a `floating_potential` or a `terminal`. Theory:
 [Electrostatics](../theory/electrostatics.md#thin-dielectric-layers).
-- **Not yet** (refused with a message): an electrical contact in a transient step
-  in which the physics is not coupled to others (it is quasi-static), and a
-  physics with a contact in a monolithic group or in a coupling other than
-  `joule_heating`.
+- **Not yet** (refused with a message): a physics with a contact in a monolithic group
+  or in a coupling other than `joule_heating`, and with `events`.
 
 Example: `examples/electric/busbar_joint`. Theory:
 [electric currents](../theory/electric-currents.md#contact-resistance).
@@ -1732,7 +1734,8 @@ due evaluates `value` with the solution there and sets its variable; forms and
 rates read the new value from the next step on. Several events at one instant run
 in model order. The changes go to the run manifest under `engine.events`,
 with the other engine records. Events are not
-yet available for physics solved together with others, nor with inertia.
+yet available for physics solved together with others, with inertia, or with a field broken
+on contact interfaces.
 A worked example: [Set a value at given instants](../how-to/set-a-value-with-events.md).
 
 ## Discretization (element degree)
