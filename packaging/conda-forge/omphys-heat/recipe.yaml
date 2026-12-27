@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys-heat
-  version: "1.3.0"
+  version: "1.3.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_heat-${{ version }}.tar.gz
-  sha256: e18362944bb93f51bcad11e81ad044e1bb96fd00ca3c1eb32b5a768bd9aa111f
+  sha256: 22a724e4206d395184d72e6de78d12c4e110e4069a8122dc8fddce7710dcdcb6
 
 build:
   noarch: python
@@ -30,7 +30,7 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=1.3,<2
+    - omphys >=1.3.1,<2
     - numpy >=2.1
 
 tests:
