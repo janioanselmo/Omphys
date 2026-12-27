@@ -8,7 +8,7 @@ import pytest
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.infrastructure.fenicsx import BoundaryReaction, DerivedField
-from omphys.infrastructure.fenicsx.reaction import _component
+from omphys.infrastructure.fenicsx.reaction import component_of
 
 
 def _space(block: int, shape: tuple[int, ...]) -> SimpleNamespace:
@@ -24,11 +24,11 @@ def test_a_reaction_is_scalar_and_outward_by_default() -> None:
 
 
 def test_component_of_scalar_and_vector_fields() -> None:
-    assert _component(_space(1, ()), None) == (1, 0)
-    assert _component(_space(3, (3,)), 2) == (3, 2)
+    assert component_of(_space(1, ()), None) == (1, 0)
+    assert component_of(_space(3, (3,)), 2) == (3, 2)
     with pytest.raises(SimulationError, match="reported by component"):
-        _component(_space(2, (2,)), None)
+        component_of(_space(2, (2,)), None)
     with pytest.raises(SimulationError, match="for a scalar field"):
-        _component(_space(1, ()), 0)
+        component_of(_space(1, ()), 0)
     with pytest.raises(SimulationError, match="does not exist"):
-        _component(_space(2, (2,)), 2)
+        component_of(_space(2, (2,)), 2)
