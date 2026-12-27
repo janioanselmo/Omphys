@@ -28,7 +28,8 @@ __all__ = ["RETRIES", "DirectSolves", "direct_solves", "out_of_memory", "retry_w
 
 RETRIES = 3
 """Most factorisations after the first, each with twice the space: at most 9.6 times the estimate.
-Stokes flow in a square of 100 m, viscosity 1e-5 Pa s, needed 2 to 6 times."""
+Stokes flow in a square of 100 m, viscosity 1e-5 Pa s, got by with that up to 30 cells a side; with
+60 the factors still outgrew it."""
 
 _TOO_SMALL = frozenset({-8, -9, -17, -20})
 """``INFOG(1)`` of the errors that MUMPS' guide answers with a larger ``ICNTL(14)``."""
