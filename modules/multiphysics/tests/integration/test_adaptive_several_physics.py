@@ -1,7 +1,8 @@
 """Adaptive mesh for several physics (ADR 0062), against exact solutions.
 
-Joule heating and thermal expansion, one way and both ways. Each physics has its own error
-and has to reach the target. The whole study is in ``benchmarks/verification/adaptive_mesh``.
+Joule heating and thermal expansion, one way and both ways, in 2D, 3D and axisymmetric.
+Each physics has its own error and has to reach the target. The whole study is in
+``benchmarks/verification/adaptive_mesh``.
 Serial and ``mpirun -n 2``.
 """
 
@@ -87,6 +88,35 @@ def test_the_units_do_not_choose_the_cells(write_model: Write, shared_dir: Path)
     for before, after in zip(one, other, strict=True):
         assert after == pytest.approx(before, rel=1e-6)
     assert max(one[-1][1:]) <= 0.06
+
+
+def test_an_axisymmetric_chain(write_model: Write, shared_dir: Path) -> None:
+    rounds, _ = solve_chain(
+        write_model, shared_dir / "out", Chain("axis", (1, 1, 1)), settings=SETTINGS.format(0.5)
+    )
+    for found in rounds.values():
+        assert found.rate > 0.47
+        assert all(0.7 < value < 1.15 for value in found.efficiency)
+
+
+def test_a_chain_in_3d(write_model: Write, shared_dir: Path) -> None:
+    settings = "target_energy_error: 1e-4, max_cells: 9000"
+    rounds, _ = solve_chain(
+        write_model, shared_dir / "out", Chain("point", (1, 1, 1)), settings=settings
+    )
+    for found in rounds.values():
+        assert found.rate > 0.31  # at best 1/3
+        assert all(0.7 < value < 1.1 for value in found.efficiency[1:])
+
+
+def test_close_to_a_runaway_the_estimate_is_low(write_model: Write, shared_dir: Path) -> None:
+    """At 80 % of the squared voltage of the runaway: right again as the mesh is refined."""
+    chain = Chain("runaway", strategy="monolithic", fraction=0.8)
+    settings = "target_energy_error: 1e-4, max_cells: 4000, marking: 1"
+    rounds, _ = solve_chain(write_model, shared_dir / "out", chain, 0.1, settings)
+    first, *_, last = rounds["heat"].efficiency
+    assert first < 0.75
+    assert last > 0.92
 
 
 def test_what_richer_elements_inherit_is_noted(write_model: Write, shared_dir: Path) -> None:

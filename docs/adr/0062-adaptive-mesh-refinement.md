@@ -387,8 +387,61 @@ over the plate. `filled-decay` is `bioheat` with perfusion on part of the region
 With `sigma` 1e7 times larger, `k` 100 times smaller and 1000 V instead of 1 V, the energies change
 by 13 and 28 orders of magnitude, and the meshes and relative errors are the same.
 
-**Limits.** All of these are in 2D. The estimate of a group coupled both ways leaves out how much
-the coupling amplifies the errors: near a thermal runaway it may be far below the true error.
+**In 3D and axisymmetric models** the same code was measured in the same way, and nothing had to be
+refused. `point` has the potential of a small electrode outside the body, `V = d/R`, in a cube or,
+axisymmetric, in a cylinder with its axis; `edge` is `corner` extruded.
+
+| Case | Field | Best rate, p/d | Rate, adaptive | Rate, uniform | Efficiency, adaptive |
+| --- | --- | --- | --- | --- | --- |
+| axisymmetric point, P1 | V | 0.50 | 0.51 | 0.51 | 0.86 to 0.99 |
+| | T | 0.50 | 0.51 | 0.51 | 0.86 to 0.98 |
+| | u | 0.50 | 0.52 | 0.51 | 0.77 to 1.04 |
+| axisymmetric point, P2 | V | 1.00 | 1.00 | 1.01 | 0.76 to 1.01 |
+| | T | 1.00 | 1.00 | 1.00 | 0.79 to 0.99 |
+| | u | 1.00 | 1.02 | 0.98 | 0.89 to 1.01 |
+| axisymmetric point, both ways, P1 | V | 0.50 | 0.52 | 0.51 | 0.86 to 0.99 |
+| | T | 0.50 | 0.52 | 0.51 | 0.86 to 0.98 |
+| 3D point, P1 | V | 0.33 | 0.36 | 0.38 | 0.61 to 0.87 |
+| | T | 0.33 | 0.39 | 0.38 | 0.46 to 0.86 |
+| | u | 0.33 | 0.36 | 0.38 | 0.77 to 0.92 |
+| 3D point, P2 | V | 0.67 | 0.71 | 0.66 | 0.60 to 0.84 |
+| | T | 0.67 | 0.74 | 0.64 | 0.51 to 0.81 |
+| | u | 0.67 | 0.70 | 0.66 | 0.79 to 0.90 |
+| 3D point, both ways, P1 | V | 0.33 | 0.35 | 0.38 | 0.63 to 0.85 |
+| | T | 0.33 | 0.37 | 0.38 | 0.46 to 0.83 |
+| joule, 3D edge, P1 | V | 0.33 | 0.32 | 0.29 | 0.70 to 0.79 |
+| | T | 0.33 | 0.33 | 0.36 | 0.69 to 0.86 |
+| joule, 3D edge, P2 | V | 0.67 | 0.64 | 0.29 | 0.64 to 0.75 |
+| | T | 0.67 | 0.19 | 0.48 | 0.74 to 0.89 |
+
+In 3D the lowest efficiency is always that of the first mesh, two cells wide in `point`. The
+meshes have at most 100000 cells and three to six rounds, too few for a rate to be final. In the
+last case the temperature stalls because its relative error is already a third of that of the
+potential, so the cells go to the edge, which only the potential needs; it is marked again when
+it becomes the larger one.
+
+**Close to a thermal runaway.** With each physics estimated on its own, nothing sees how much the
+coupling amplifies the errors. `runaway` is a bar between two electrodes, with
+`sigma = sigma0 exp(b (T - 300 K))`, whose temperature has no bound at a certain voltage.
+"Fraction" is the squared voltage over that one. The errors are those of the temperature
+gradient, relative to the exact one, with P1, uniform meshes of 0.1, 0.05 and 0.025 of the length
+of the bar (half of that at 0.95), solved monolithically:
+
+| Fraction | Largest rise, `b` = 0.01/K | True error | Estimated | Efficiency |
+| --- | --- | --- | --- | --- |
+| 0.5 | 69 K | 9.7 %, 4.8 %, 2.4 % | 9.8 %, 5.0 %, 2.5 % | 0.96, 0.98, 0.99 |
+| 0.8 | 161 K | 21 %, 6.9 %, 3.2 % | 15 %, 7.5 %, 3.8 % | 0.65, 0.89, 0.96 |
+| 0.9 | 230 K | 260 %, 25 %, 5.3 % | 15 %, 19 %, 7.1 % | 0.13, 0.41, 0.76 |
+| 0.95 | 300 K | 460 %, 27 %, 4.6 % | none | 0.06, 0.29, 0.61 |
+
+The efficiency compares energies; the estimated relative error also has another denominator, the
+energy of the solution less what the growth of the source takes from it. At 0.95 that energy is
+negative, there is no relative error, and the run goes on to a limit; its warning now says why.
+At 0.9 the potential is estimated at 31 % on the first mesh, so a target of 35 % would stop there,
+with a temperature wrong by more than its own size. The inherited error is of higher order, so refining brings the estimate back: with P2 at
+0.9 the efficiency goes from 0.44 to 0.83 in one refinement. With `segregated`, the
+loop did not converge at 0.7 and 0.9. In these runs `sigma` stops growing 30 K above the largest
+exact temperature; without that Newton's method did not converge at 0.9 on a coarse mesh.
 
 **Alternatives left out.**
 
@@ -399,6 +452,8 @@ the coupling amplifies the errors: near a thermal runaway it may be far below th
 - **One more linear solve for the inherited part.** The local problems do not see it, so it needs
   a global system per physics and round, and a rebuilt field as the better source. The note and
   equal degrees cover the case at no cost.
+- **Refusing groups coupled both ways, or a coefficient that grows with the field.** Far from the
+  instability the estimate is right, and nothing tells the two apart before the run.
 - **A mesh or a target per physics.** More keys, and fields carried between meshes. It can come
   later without changing these.
 
