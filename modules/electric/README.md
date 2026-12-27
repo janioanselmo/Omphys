@@ -41,7 +41,8 @@ goes to Newton's residual), source `space_charge_density` (C/m³), conditions
 `electric_potential`, `ground`, `zero_charge` (the default), `surface_charge_density`
 (C/m², on outer boundaries or interfaces) and `floating_potential` (a conductor at
 an unknown constant potential with a given `charge`, 0 C by default; solved by
-superposition with one LU factorisation, stationary steps, linear permittivity), and
+superposition with one LU factorisation, linear permittivity; in transient steps at each
+instant, with a charge that may vary in time), and
 `thin_dielectric_layer` on interfaces (`thickness`, `relative_permittivity`: the potential
 jumps, D_n = ε₀ε_l (V₁ − V₂)/d; its energy is `layer_energy`).
 Outputs: the consistent `charge` on every boundary (C, C/m, C/m²), derived fields

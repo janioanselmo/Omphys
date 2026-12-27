@@ -51,9 +51,9 @@ in the residual); so does a space charge density that reads the potential.
 `electric_potential`, `ground` and `floating_potential` also take an optional
 `terminal` name, for the [capacitance matrix](#capacitance-matrix).
 
-Values may vary in space and time (ADR 0015); `charge` is a constant (C; per
-metre of depth on plane 2D models, per square metre in 1D, like the reported
-charge).
+Values may vary in space and time (ADR 0015); `charge` may vary in time only: it is the
+total of the conductor (C; per metre of depth on plane 2D models, per square metre in 1D,
+like the reported charge).
 
 **Conductors are left out.** The usual region set of the physics holds the
 dielectrics only (`physics.<label>.regions`, ADR 0025): a metal region is left
@@ -116,8 +116,8 @@ per unit area.
 
 With [floating conductors](#floating-conductors) or a [capacitance matrix](#capacitance-matrix),
 the superposition runs on the potentials of every side together, and the charge of a conductor
-that touches several sides is the sum over them. The matrix is computed once per step, so in a
-transient step it is refused with a layer that varies in time.
+that touches several sides is the sum over them. Both use one matrix per step, so in a
+transient step they are refused with a layer that varies in time.
 
 A surface charge on the layer's own interface is refused (which side holds it is ambiguous):
 in that case mesh the layer.
@@ -142,9 +142,38 @@ LU factorisation, exact and the same on every MPI process. The physics is then
 solved with each floating conductor at its potential, which is $V$ above, and the
 reported `charge` of the conductor equals $Q$ to the solver's tolerance. Each
 $V_f$ is written to the run's notes. A floating conductor needs a fixed
-potential (`electric_potential` or `ground`) elsewhere, is solved in stationary
-steps only, and is refused with a permittivity or a space charge that reads the
-potential (ADR 0049, open question 2).
+potential (`electric_potential` or `ground`) elsewhere, and is refused with a
+permittivity that reads the potential, the time, a state variable or a global variable, and
+with a space charge that reads the potential (ADR 0049, open question 2). Periodic sides are
+refused too: the superposition does not see them.
+
+**In a transient step** the physics has no time derivative: each instant of the span, the
+first included, is a stationary problem with the potentials, the charges $\rho_v$, $\rho_s$
+and the $Q(t)$ of that instant. In a perfect dielectric no current flows, so there is no
+storage term to add to the condition: the given $Q(t)$ is the whole balance of the conductor,
+and a current $I(t)$ into it enters as its integral, $Q(t) = Q(0) + \int_0^t I \, dt'$, written
+by the user. (Where the medium conducts, the balance has the conduction and the displacement
+current, and the physics is [electroquasistatics](electric-currents.md), which has no floating
+condition.) The time scheme and the adaptive steps do not apply, and there is no error in time.
+
+The matrix $C$ does not change during the step, and $Q_0(t)$ needs no solve. With $A$ the
+symmetric matrix of the problem before the conditions are applied and $\psi_k$ the solution
+with conductor $k$ at 1 V, the other held boundaries at 0 V and no charges,
+
+$$
+Q_{0,k}(t) = \psi_k \cdot (A V_0 - L(t)) = (A \psi_k) \cdot g(t) - \psi_k \cdot L(t) ,
+$$
+
+because $A \psi_k$ is zero at the free nodes and $V_0$ is the given $g(t)$ at the held ones
+(Green's reciprocity, on the discrete problem). An instant costs one load vector more than
+without floating conductors. Where a conductor shares a node with another held boundary,
+$\psi_k$ has there the part of the node's charge that is reported for the conductor. The
+run's notes give $V_f$ and $Q$ at the start and at the end of the step; a probe on the surface
+of the conductor gives $V_f$ at every instant, and `output.boundary_series` the charge.
+
+A space charge may not read a state variable of the physics in a transient step, since it may
+be solved together with the potential. A permittivity or a thin layer that varies in time needs
+one stationary step per instant.
 
 The superposition is solved before the fields of its own step. A permittivity or a space
 charge that reads the field of another physics (a temperature) needs that physics in an
@@ -379,6 +408,14 @@ renames one (`field`, ADR 0035).
   series capacitances to 1e-15 and the charge of each face exact; a floating
   inner sphere with charge $Q$ inside a grounded one, $V_f = Q / C$ to 3.4e-4
   and its reported charge $Q$ to 1e-9.
+- **Floating conductors in a transient step** (`test_electrostatics_floating_transient.py`,
+  serial and `mpirun -n 2`): a plate between two dielectrics in series (1D, P1 and P2, with
+  and without a thin layer), with $U(t)$, $\rho_v(t)$ and $Q(t)$ as an expression or a table:
+  $V_f$, the charge of the plate and the sum of all charges to 2e-14 at every instant;
+  constant data give the stationary step; two conductors in 2D with data that vary in space
+  and time, to 5e-15 of stationary steps with the data of each instant; a sphere (axisymmetric, P2) to
+  4.2e-4, the error of its polygon; a plate in 3D. In a coupled step whose heat source reads the
+  potential (`modules/multiphysics`), segregated and monolithic, to 1e-14.
 
 - **Thin dielectric layer** (`test_electrostatics_layer.py`): 1D series capacitor with a
   50 µm layer, P1 and P2, both orders of `between`: charge, jump of the potential,
@@ -390,7 +427,8 @@ renames one (`field`, ADR 0035).
   2.9e-4.
   In a transient step, the 1D series with the potential ramped, constant $d$ and
   $\varepsilon_l$ or both varying in time: charge on every cut and layer energy at every
-  output instant to 1e-12. A floating plate between a dielectric with a layer and one without
+  output instant to 1e-12; plates in 2D and 3D, to 2e-14; a potential that varies along the
+  layer (2D, P2), to 3e-14 of stationary steps with the data of each instant. A floating plate between a dielectric with a layer and one without
   (1D, P1 and P2): $V_f$ to 1e-14, the capacitance matrix of the three conductors to 1e-13 of
   its largest entry, symmetric, rows adding up to zero; plates that touch both sides of a layer
   (2D), to 1e-14; a charged floating sphere inside a grounded one (axisymmetric, P2),
@@ -472,7 +510,7 @@ top plate divided by 1 kV: $\varepsilon_0 \cdot 2.1 \cdot 0.02 / 0.001$ =
 ## Not yet
 
 From ADR 0049, for later pull requests: a coupling of the forces to
-the solid module (open question 5), open domains (open question 6), and a thin layer
-together with floating conductors or terminals. An anisotropic `relative_permittivity` (`principal` values with
+the solid module (open question 5), open domains (open question 6), and floating conductors
+with a permittivity or a thin layer that varies in time (open question 2). An anisotropic `relative_permittivity` (`principal` values with
 an `orientation`, or a `tensor`, ADR 0048) is available: see
 [Model an anisotropic material](../how-to/model-an-anisotropic-material.md).

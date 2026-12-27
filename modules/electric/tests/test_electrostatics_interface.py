@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from importlib.metadata import entry_points
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,6 +20,7 @@ from omphys.domain.physics import (
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, UnitError
 from omphys.domain.study import Stationary, TimeSpan, Transient
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
+from omphys.interfaces.api import validate
 from omphys_electric import MANIFEST
 from omphys_electric.domain import (
     ELECTROSTATICS,
@@ -121,17 +124,139 @@ def test_floating_conductor_needs_a_fixed_potential_elsewhere() -> None:
     assert not list(rule(_setup(_condition("ground", ("shield",))), Space.SOLID))
 
 
-def test_floating_conductor_only_in_stationary_steps() -> None:
-    setup = _setup(_condition("floating_potential", ("body",)), _condition("ground", ("shield",)))
-    rule = ELECTROSTATICS.step_rules[0]
-    assert not list(rule(setup, Stationary()))
-    step = Transient(TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s")))
-    [finding] = rule(setup, step)
-    assert "stationary steps only" in finding.message
-    assert finding.path == ("boundary_conditions", 0, "type")
+FLOATING_GAP = """\
+schema_version: 1
+name: gap
+geometry:
+  space: 2d
+  regions: [gap, other]
+  boundaries: [body, shield, west, east]
+  interfaces: {joint: {between: [gap, other]}}
+  source:
+    primitive: rectangle
+    size: [1 mm, 2 mm]
+    layers: {gap: 1 mm, other: 1 mm}
+    sides: {body: ymin, shield: ymax, west: xmin, east: xmax}
+mesh: {max_size: 0.1 mm}
+materials:
+  a: {regions: [gap, other], properties: {relative_permittivity: 2}}
+physics:
+  es:
+    type: electrostatics
+    boundary_conditions:
+      - {type: floating_potential, boundaries: body, charge: 1e-9 C}
+      - {type: ground, boundaries: shield}
+    sources:
+      - {type: space_charge_density, regions: gap, space_charge_density: 1e-6 C/m^3}
+studies:
+  main: {steps: [{type: transient, span: {end: 1 s, step: 0.5 s}}]}
+"""
 
 
-def test_capacitance_matrix_of_a_thin_layer_that_varies_in_time() -> None:
+def _findings(tmp_path: Path, text: str) -> list[tuple[str, tuple[str | int, ...]]]:
+    path = tmp_path / "gap.yaml"
+    path.write_text(text, encoding="utf-8")
+    report = validate(path)
+    assert report.ok is not bool(report.problems)
+    assert all(p.line is not None for p in report.problems)
+    return [(p.message, p.location) for p in report.problems]
+
+
+def _changed(old: str, new: str) -> str:
+    assert FLOATING_GAP.count(old) == 1, old
+    return FLOATING_GAP.replace(old, new)
+
+
+@pytest.mark.parametrize(
+    "charge",
+    [
+        "1e-9 C",
+        '{expression: "1e-9[C]*sin(t/1[s])"}',
+        "{table: {time: [0 s, 1 s], value: [0 C, 1e-9 C]}}",
+    ],
+)
+def test_the_charge_of_a_floating_conductor_may_vary_in_time(charge: str, tmp_path: Path) -> None:
+    assert _findings(tmp_path, _changed("charge: 1e-9 C", f"charge: {charge}")) == []
+
+
+def test_the_charge_of_a_floating_conductor_does_not_vary_in_space(tmp_path: Path) -> None:
+    text = _changed("charge: 1e-9 C", 'charge: {expression: "1e-9[C]*x/1[mm]"}')
+    [(message, _)] = _findings(tmp_path, text)
+    assert "charge cannot vary in space" in message
+
+
+@pytest.mark.parametrize("step", ["transient, span: {end: 1 s, step: 0.5 s}", "stationary"])
+@pytest.mark.parametrize(
+    ("permittivity", "reads"),
+    [
+        ("2 + electric_potential/1[V]", "electric_potential"),
+        ("2 + t/1[s]", "the time"),
+        ("2 + boost", "boost"),
+    ],
+)
+def test_the_superposition_needs_one_linear_problem(
+    permittivity: str, reads: str, step: str, tmp_path: Path
+) -> None:
+    text = _changed(
+        "relative_permittivity: 2}", f'relative_permittivity: {{expression: "{permittivity}"}}}}'
+    )
+    text = text.replace("transient, span: {end: 1 s, step: 0.5 s}", step)
+    text += 'global_variables: {boost: {unit: "1", initial: 0}}\n'
+    where = ("materials", "a", "properties", "relative_permittivity")
+    [(message, path)] = _findings(tmp_path, text)
+    assert "a floating_potential needs a linear problem" in message
+    assert message.endswith(f"may not read {reads}")
+    assert path == where
+    named = text.replace(
+        "floating_potential, boundaries: body, charge: 1e-9 C", "ground, boundaries: body"
+    )
+    assert _findings(tmp_path, named) == []
+    named = named.replace("boundaries: shield", "boundaries: shield, terminal: s")
+    [(message, path)] = _findings(tmp_path, named)
+    assert "the capacitance matrix (terminal) needs a linear problem" in message
+    assert path == where
+
+
+def test_the_space_charge_next_to_a_floating_conductor(tmp_path: Path) -> None:
+    old = "space_charge_density: 1e-6 C/m^3"
+    where = ("physics", "es", "sources", 0, "space_charge_density")
+    reads_v = _changed(
+        old, 'space_charge_density: {expression: "1e-6[C/m^3/V]*electric_potential"}'
+    )
+    [(message, path)] = _findings(tmp_path, reads_v)
+    assert message.endswith("the space_charge_density may not read electric_potential")
+    assert path[:5] == where
+    reads_state = _changed(old, 'space_charge_density: {expression: "trapped"}')
+    states = (
+        "state_variables: {trapped: {physics: es, unit: C/m^3, initial: 0 C/m^3, "
+        'rate: "1e-6[C/(m^3*s)]"}}\n'
+    )
+    [(message, path)] = _findings(tmp_path, reads_state + states)
+    assert message.endswith("the space_charge_density may not read trapped")
+    assert path[:5] == where
+    assert (
+        _findings(
+            tmp_path, _changed(old, 'space_charge_density: {expression: "t*1e-6[C/(m^3*s)]"}')
+        )
+        == []
+    )
+
+
+def test_periodic_sides_with_a_floating_conductor(tmp_path: Path) -> None:
+    sides = (
+        "constraints: {wrap: {type: periodic, source: west, target: east, "
+        "translation: [1 mm, 0 m]}}\n"
+    )
+    [(message, path)] = _findings(tmp_path, FLOATING_GAP + sides)
+    assert "without the periodic constraint wrap" in message
+    assert path == ("constraints", "wrap")
+    held = _changed(
+        "floating_potential, boundaries: body, charge: 1e-9 C", "ground, boundaries: body"
+    )
+    assert _findings(tmp_path, held + sides) == []
+
+
+def test_superposition_of_a_thin_layer_that_varies_in_time() -> None:
     def layer(thickness: Quantity | Expression) -> BoundaryCondition:
         return _condition(
             "thin_dielectric_layer",
@@ -140,7 +265,7 @@ def test_capacitance_matrix_of_a_thin_layer_that_varies_in_time() -> None:
             relative_permittivity=Quantity.dimensionless(3.9),
         )
 
-    [rule] = ELECTROSTATICS.step_rules[1:]
+    [rule] = ELECTROSTATICS.step_rules
     step = Transient(TimeSpan(end=Quantity.of(1, "s"), step=Quantity.of(0.1, "s")))
     terminal = _condition("ground", ("shield",), terminal=Identifier("a"))
     fixed, growing = layer(Quantity.of(1, "um")), layer(Expression.parse("1[um]*(1 + t/1[s])"))
@@ -150,6 +275,12 @@ def test_capacitance_matrix_of_a_thin_layer_that_varies_in_time() -> None:
     assert not list(rule(setup, Stationary()))
     [finding] = rule(setup, step)
     assert "computed once per step" in finding.message
+    assert finding.path == ("boundary_conditions", 1, "thickness")
+    floating = _condition("floating_potential", ("shield",))
+    assert not list(rule(_setup(floating, fixed), step))
+    assert not list(rule(_setup(floating, growing), Stationary()))
+    [finding] = rule(_setup(floating, growing), step)
+    assert "one matrix for the whole step" in finding.message
     assert finding.path == ("boundary_conditions", 1, "thickness")
 
 
@@ -161,9 +292,10 @@ def test_formulation_units_and_defaults() -> None:
         ElectrostaticsFenicsxFormulation(0)
     assert CHARGE_UNITS == {"m^2": "C", "m": "C/m", "1": "C/m^2"}
     assert ENERGY_UNITS == {"m^3": "J", "m^2": "J/m", "m": "J/m^2"}
-    assert _charge(_condition("floating_potential", ("b",))) == 0.0
+    context: Any = None  # not read for a constant
+    assert _charge(context, _condition("floating_potential", ("b",)))() == 0.0
     given = _condition("floating_potential", ("b",), charge=Quantity.of(2, "nC"))
-    assert _charge(given) == pytest.approx(2e-9)
+    assert _charge(context, given)() == pytest.approx(2e-9)
     for method in ("derived_fields", "boundary_quantities", "region_quantities", "nonlinear"):
         assert callable(getattr(ELECTROSTATICS_FENICSX, method))
 
