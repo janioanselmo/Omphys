@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Decay rates of a field carried by a flow: `eigenvalue` steps of `heat_transfer`, `bioheat`, `species_transport` and a `pde` with `convection` solve the non-symmetric problem. Complex pairs are given as two modes with their oscillation frequency; the manifest and the table have an estimate of the solver's error, and modes beyond double precision are flagged `sensitive` (ADR 0051, #530).
+- Verification of the loaded roller, prestressed modes and buckling in 3D and axisymmetry (#530).
 - A flow and the heat or species it is coupled with can be solved together in a **transient** step, both ways (buoyancy, viscosity of the temperature) or one way (the readers follow the flow at every instant), with `backward_euler` or `bdf2`, and with `adaptive` steps for `backward_euler`. `bdf2` is available for the other physics only in such a group. `omphys validate` refuses what the scheme does not advance yet: with `bdf2`, state variables, contact interfaces and adaptive steps; implicitly coupled state variables; inertial solids (ADR 0033, #531).
 - The run warns when the temperature leaves the table of a material's thermal expansion coefficient in `thermal_expansion` (#528).
 - `CouplingInterface.model_rules`: a coupling can check its setup against the whole model, as a physics does. A co-simulation participant may offer `check_files(model, folder)`, which `omphys validate` calls without the coupling library (ADR 0018, ADR 0053, #527).
@@ -81,6 +83,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` no longer refuses a velocity in an `eigenvalue` step, only one that depends on time (#530).
 - A solid whose parts touch only at a point or, in 3D, along an edge, and can turn there, is refused before the solve, naming the part, instead of giving an absurd displacement (#528).
 - Where only an elastic interface with a stiffness that varies in time stops a rigid motion, the supports are checked at every instant of a transient step (#528).
 - `omphys validate` also refuses: an expansion coefficient given as an expression, the heat of an electric contact with the temperature on one side only, a vector where a number is needed, an advection in an eigenvalue step (a warning when the numbers do not tell whether the velocity counts), an immobile concentration read by an equation in a stationary step, a permittivity that `maxwell_force` or `bodies` does not take, a `terminal` inside the regions of the physics, events with an implicit co-simulation, and a preCICE configuration that does not fit the model (#527).
@@ -111,6 +114,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `bioheat` with an `advection` source left the perfusion, the metabolic heat and the SAR out of the streamline stabilisation, so P2 converged at rate 2 instead of 3. Results of such models change (#530).
 - A vector field in a material property or in the rate of a state variable ended the run with an internal error; it is refused with a message (#527).
 - An event, a rate or a region integral that reads a component such as `displacement_x` is told to write `norm(displacement)` (#527).
 - `electrostatics`: periodic sides together with a floating conductor or a `terminal` are refused; they were left out of the superposition without a warning, which gave a wrong potential or capacitance (#521).
