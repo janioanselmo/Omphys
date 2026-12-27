@@ -123,8 +123,8 @@ $$
 + \int_\Omega d_a (\partial_t u)^2 = L(\partial_t u) ,
 $$
 
-which the scheme keeps to round-off with $\rho_\infty = 1$. Its `flow` is the residual with the
-inertia and the damping of the end of the step.
+which the scheme keeps to round-off with $\rho_\infty = 1$. Its `flow` is the residual the step
+made zero, inertia and damping included, at $t_{n+1-\alpha_f}$.
 
 ## Assumptions and limits
 

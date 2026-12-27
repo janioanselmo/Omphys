@@ -382,11 +382,16 @@ def test_the_energy_balance_and_the_boundary_flow(write_model: Write, shared_dir
         assert max(map(abs, gaps)) < 1e-11 * first
         assert (rows[-1]["dissipated"] > 0.1 * first) == bool(damping)
         assert (abs(rows[-1]["work"]) > 1e-3 * first) == bool(source)
-        if name == "held":  # u_x at the ends, after one period of the damped mode
-            left = {
-                q.name: q.value for q in report.result.boundary_quantities if q.boundary == "left"
-            }
-            assert left["flow"] == pytest.approx(c * math.pi * math.exp(-slow * end), rel=2e-3)
+        if name == "held":  # u_x at an end, near one period of the damped mode
+            [flow] = [
+                q
+                for q in report.result.boundary_quantities
+                if (q.name, q.boundary) == ("flow", "left")
+            ]
+            assert flow.time == pytest.approx(0.995 * end)  # where rho_inf 1 balances the step
+            swing = math.cos(omega * flow.time) + slow / omega * math.sin(omega * flow.time)
+            wave = c * math.pi * math.exp(-slow * flow.time) * swing
+            assert flow.value == pytest.approx(wave, rel=2e-3)
 
 
 # ------------------------------------------------------------------- other ways to say it
@@ -543,11 +548,15 @@ def test_adaptive_steps_follow_the_tolerance(write_model: Write, shared_dir: Pat
     assert all(0.45 < slope < 0.95 for slope in slopes)
 
 
-def test_adaptive_steps_with_a_cubic_term(write_model: Write, shared_dir: Path) -> None:
+@pytest.mark.parametrize("radius", [1, 0.8])
+def test_adaptive_steps_with_a_cubic_term(
+    write_model: Write, shared_dir: Path, radius: float
+) -> None:
     """The manufactured cubic problem of the fixed steps, with Newton in each attempt.
 
-    About 1.5: where the whole field crosses zero, a relative tolerance alone stops the steps;
-    ``rho_inf`` below 1, for the value prescribed at an end moves.
+    About 1.5: where the whole field crosses zero, a relative tolerance alone stops the steps.
+    The value prescribed at an end moves: its acceleration, which ``rho_inf = 1`` lets
+    alternate, is no error of the step.
     """
     motion = ("(1.5 + sin(3[1/s]*t))", *SWING[1:])
     shape = "1 + x/1[m] + (x/1[m])^2"
@@ -564,18 +573,20 @@ def test_adaptive_steps_with_a_cubic_term(write_model: Write, shared_dir: Path) 
         report = _run(
             write_model,
             shared_dir,
-            f"adaptive_cubic_{tolerance}",
+            f"adaptive_cubic_{radius}_{tolerance}",
             degree=2,
             end=3.0,
             step=0.2,
-            radius=0.8,
+            radius=radius,
             adaptive=f"\n        adaptive: {{tolerance: {tolerance}}}",
             **data,
         )
         errors.append(_error(report))
-    slopes = [math.log10(a / b) for a, b in itertools.pairwise(errors)]
-    print(f"adaptive, cubic: errors {errors}, slopes {slopes} (2/3)")
-    assert all(0.45 < slope < 0.95 for slope in slopes)
+    slope = math.log10(errors[0] / errors[-1]) / 2  # the error at one instant scatters
+    steps = report.manifest["engine"]["time_steps"]
+    assert steps < 1000  # 357 and 210 for the smallest tolerance
+    print(f"adaptive, cubic, rho {radius}: {steps}, errors {errors}, slope {slope:.2f} (2/3)")
+    assert 0.45 < slope < 0.95
 
 
 TWIN = """\
@@ -628,13 +639,20 @@ def test_two_coupled_waves(write_model: Write, shared_dir: Path, strategy: str) 
         report = solve(f"twins_{strategy}_{count}", period / count)
         errors.append(_error(report))
     [flow] = [
-        q.value
+        q
         for q in report.result.boundary_quantities
         if (q.physics, q.boundary, q.name) == ("eq", "left", "flow")
     ]
-    print(f"two waves, {strategy}: errors {errors}, rates {_rates(errors)}, flow {flow}")
+    omega = 2 * math.pi / period
+    swing = math.cos(omega * flow.time) + slow / omega * math.sin(omega * flow.time)
+    wave = c * math.pi * math.exp(-slow * flow.time) * swing
+    print(
+        f"two waves, {strategy}: errors {errors}, rates {_rates(errors)}, "
+        f"flow {flow.value / wave - 1:.1e}"
+    )
     assert _rates(errors)[-1] == pytest.approx(2, abs=0.1)
-    assert flow == pytest.approx(c * math.pi * math.exp(-slow * period), rel=3e-3)
+    assert flow.time == pytest.approx(period * (1 - 0.5 / 80))
+    assert flow.value == pytest.approx(wave, rel=3e-3)
     errors = [
         _error(
             solve(
@@ -810,9 +828,17 @@ def test_elasticity_as_two_equations(write_model: Write, shared_dir: Path, strat
         ]
         found[-1]["kinetic"] = kinetic[-1]
         found[-1]["largest"] = max(kinetic)
+        sides = {
+            (q.physics, q.name): q.value
+            for q in report.result.boundary_quantities
+            if q.boundary == "left"
+        }
+        for axis in "xy":  # the outward flow of a momentum is the force of the body
+            force = sides.get(("solid", f"reaction_force_{axis}"))
+            found[-1][f"force_{axis}"] = -sides[axis, "flow"] if force is None else force
     one, other = found
     print(f"elasticity, {strategy}: solid {one}, equations {other}")
-    for name in ("square", "kinetic", "largest"):
+    for name in ("square", "kinetic", "largest", "force_x", "force_y"):
         assert other[name] == pytest.approx(one[name], rel=1e-9)
 
 

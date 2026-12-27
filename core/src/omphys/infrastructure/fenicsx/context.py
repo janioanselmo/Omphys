@@ -786,10 +786,8 @@ class FenicsxFormulation(Protocol):
     fields computed from the solution (a stress), written next to it.
 
     A formulation may also define ``viscous_damping`` (see :class:`ViscousDamping`): a term in
-    the first time derivative of a field with inertia. With ``flows_with_inertia = True`` the
-    boundary flows of such a step balance its inertia and damping too; without it they are those
-    of ``a(u, v) - L(v)`` alone. ``conserves_energy(setup)`` says whether ``a`` comes from an
-    energy (``True`` without it).
+    the first time derivative of a field with inertia. ``conserves_energy(setup)`` says whether
+    ``a(u, v)`` comes from an energy (``True`` without it).
 
     A formulation may also define ``state_variables`` (see :class:`StateVariables`):
     fields accumulated in time from the solution (a thermal damage), advanced by

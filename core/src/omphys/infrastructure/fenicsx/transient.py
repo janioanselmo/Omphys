@@ -1436,6 +1436,21 @@ def energy_entry(
     return {"time_s": at, **entry}
 
 
+def prescribed(bcs: Sequence[Any], owned: int) -> Any:
+    """Return this process's own degrees of freedom that Dirichlet conditions fix.
+
+    Their values are exact at every instant, so an error estimate leaves them out. With
+    ``rho_inf = 1`` nothing damps the alternation of their acceleration, which Newmark's
+    updates take from the prescribed values: read as an error, it shrinks the steps without
+    end (ADR 0028, note of 2026-12-27).
+    """
+    import numpy as np
+
+    fixed = [np.asarray(bc.dof_indices()[0]) for bc in bcs]
+    every = np.concatenate(fixed) if fixed else np.zeros(0, dtype=np.int32)
+    return every[every < owned]
+
+
 class GeneralizedAlphaStepper:
     r"""Advance a linear second-order physics in time by generalized-alpha (ADR 0028).
 
@@ -1533,6 +1548,15 @@ class GeneralizedAlphaStepper:
             known += ufl.action(viscous, self.on_viscous)
         self.lhs = self.system.compile_lhs([[effective]])
         self.rhs = fem.form(known)
+        self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
+        self.step_residual = ufl.replace(
+            ufl.action(effective, state) - known, {time: self.load_time}
+        )
+        """What the last step balanced, inertia and damping included, for the reactions.
+
+        It is of the instant :attr:`load_time` and zero, to round-off, off the fixed
+        degrees of freedom: the reactions add up to the loads minus the rate of momentum.
+        """
         initial = forms.L - ufl.action(forms.a, state)
         if self.damping_mass:
             initial -= self.damping_mass * ufl.action(mass, velocity)
@@ -1566,9 +1590,9 @@ class GeneralizedAlphaStepper:
         self.dissipated = 0.0
         """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = ufl.action(forms.a, state) - forms.L
-        """UFL residual ``a(u) - L`` at the state, for the boundary reactions (no inertia)."""
+        """UFL residual ``a(u) - L`` at the state, without inertia."""
         self.balance = self.residual + ufl.action(mass, self.end_acceleration)
-        """The same with inertia and damping: what the instant of :attr:`time` lacks."""
+        """The same with inertia and damping at the end of the step (co-simulation)."""
         if self.damping_mass:
             self.balance += self.damping_mass * ufl.action(mass, velocity)
         if self.damping_stiffness:
@@ -1696,6 +1720,7 @@ class GeneralizedAlphaStepper:
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
         self.time.value = new_time - a_f * dt  # loads at t_{n+1-alpha_f}
+        self.load_time.value = self.time.value
         self.system.assemble_vector(self.vector, self.rhs, self.lhs)
         self._solve(solver, new_time)
         self.system.assign(self.solution, self.state)
@@ -1895,6 +1920,9 @@ class NewtonAlphaStepper:
         internal_step = ufl.replace(nonlinear, middle) if gradient is None else gradient
         linear_part = ufl.action(forms.a, u) - forms.L
         residual += ufl.replace(linear_part, middle) + internal_step
+        self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
+        self.step_residual = ufl.replace(residual, {time: self.load_time})
+        """As in :class:`GeneralizedAlphaStepper` (to Newton's tolerance)."""
         self.newton = NewtonSolver(
             residual,
             u,
@@ -1922,9 +1950,9 @@ class NewtonAlphaStepper:
         self.dissipated = 0.0
         """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = spatial
-        """UFL residual ``a(u) - L + N(u)`` at the state, for the boundary reactions."""
+        """UFL residual ``a(u) - L + N(u)`` at the state, without inertia."""
         self.balance = ufl.action(mass, self.end_acceleration) - start
-        """The same with inertia and damping: what the instant of :attr:`time` lacks."""
+        """The same with inertia and damping at the end of the step (co-simulation)."""
 
     def __enter__(self) -> NewtonAlphaStepper:
         """Return the stepper."""
@@ -2028,6 +2056,7 @@ class NewtonAlphaStepper:
             bc.set(self.state.x.array)
         self.state.x.scatter_forward()
         self.time.value = new_time - a_f * dt  # loads at t_{n+1-alpha_f}
+        self.load_time.value = self.time.value
         if self.unknown is not self.state:
             copy_field(self.unknown, self.state)
         try:
@@ -2241,7 +2270,8 @@ def _march_second_order(
 
     The local error of a step :math:`h` is estimated from the change of the
     acceleration, :math:`h^2 |\beta - 1/6| \|a_{n+1} - a_n\|_\infty`
-    (Zienkiewicz and Xie, 1991; ADR 0028), one solve per attempt, divided by the
+    (Zienkiewicz and Xie, 1991; ADR 0028) off the prescribed values
+    (:func:`prescribed`), one solve per attempt, divided by the
     size of the displacement :math:`\max(\|u_{n+1}\|_\infty, \|u_n\|_\infty)` with
     the controller of ADR 0023 (order 2, so the step follows the local error to the
     power 1/3). A rejected attempt, or one whose solve failed, restores the
@@ -2265,6 +2295,7 @@ def _march_second_order(
     functions = (stepper.state, stepper.velocity, stepper.acceleration)
     space = stepper.state.function_space
     owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+    fixed = prescribed(stepper.bcs, owned)
     factor = abs(stepper.beta - 1 / 6)
     times = span.times
     last = len(times) - 1
@@ -2293,6 +2324,7 @@ def _march_second_order(
                     raise SimulationError(msg, error.location) from error
                 continue
             change = stepper.acceleration.x.array[:owned] - start[2][:owned]
+            change[fixed] = 0.0
             local = np.array(
                 [
                     np.max(np.abs(change), initial=0.0),

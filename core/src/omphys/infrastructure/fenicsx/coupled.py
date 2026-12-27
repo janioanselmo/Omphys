@@ -239,9 +239,9 @@ from omphys.infrastructure.fenicsx.transient import (
     STARTUP_STEPS,
     THETA,
     alpha_parameters,
-    at_the_end,
     energy_entry,
     energy_unit,
+    prescribed,
     viscous_form,
 )
 from omphys.infrastructure.fenicsx.user_state import (
@@ -401,17 +401,6 @@ class _Member:
         self.previous: Any = None  # u^n, the old time level
         self.older: Any = None  # u^{n-1}, where the step keeps it
         self.iterate: Any = None  # u before the last solve, for relaxation and change
-
-    @property
-    def flows(self) -> Any:
-        """The residual the boundary flows are taken from."""
-        return self.residual if self.inertia is None or not self.whole else self.inertia.flows
-
-    @property
-    def whole(self) -> bool:
-        """Whether its flows are those of the end of the step (``flows_with_inertia``)."""
-        whole = getattr(self.formulation, "flows_with_inertia", False)
-        return self.inertia is not None and bool(whole)
 
     @property
     def field_name(self) -> str:
@@ -887,9 +876,6 @@ class _Inertia:
         mesh = space.mesh
         self.velocity = fem.Function(space, name="velocity")
         self.acceleration = fem.Function(space, name="acceleration")
-        self.end_acceleration = fem.Function(space)  # see transient.at_the_end
-        self.flows: Any = None
-        """Residual with inertia and damping at the end of a step, for the boundary flows."""
         self.on_mass = fem.Function(space)  # known part of M a_{n+1-alpha_m}
         self.on_damping = fem.Function(space)  # known part of v_{n+1-alpha_f}
         self.mass_weight = fem.Constant(mesh, default_scalar_type(1.0))
@@ -934,7 +920,6 @@ class _Inertia:
         if a_f:
             residual += a_f * ufl.replace(spatial, dict(to_old))
         self.forms = (mass, -spatial if damping is None else -spatial - damping)
-        self.flows = ufl.action(mass, self.end_acceleration) - self.forms[1]
         return residual
 
     def start(
@@ -1102,7 +1087,6 @@ class _Inertia:
         c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
         a = self.acceleration.x.array
         a[:] = c0 * (u.x.array - previous.x.array) - c1 * v0 - c2 * a0
-        self.end_acceleration.x.array[:] = at_the_end(a, a0, self.alpha_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         self.increment.x.array[:] = u.x.array - previous.x.array
@@ -1841,7 +1825,7 @@ def solve_cluster(
                         continue
                     flow_at = at
                 length = 1 / float(rate.value) if balanced and bdf2 is None else None
-                history.measure(at, member.flows, flow_at, length)
+                history.measure(at, member.residual, flow_at, length)
 
         def observe() -> None:
             measure(float(clock.value))
@@ -1977,8 +1961,8 @@ def solve_cluster(
                         if member.inertia is not None:
                             member.inertia.finish(member.previous, member.u, dt)
                     for label, member in members.items():
-                        at_end = member.quasi_static or member.whole
-                        flows_at[label] = new if at_end else new - (1 - weight) * dt
+                        old = 1 - weight if member.inertia is None else member.inertia.alpha_f
+                        flows_at[label] = new if member.quasi_static else new - old * dt
 
                 implicit = implicit_states([(m.context, _current(m)) for m in members.values()])
 
@@ -2095,7 +2079,7 @@ def solve_cluster(
         )
         assert member.forms is not None and member.newton is not None
         quantities = boundary_values(
-            label, member.flows, flows_at[label] if transient else None, instants[label]
+            label, member.residual, flows_at[label] if transient else None, instants[label]
         )
         results.append(
             MemberResult(
@@ -2571,6 +2555,8 @@ def _march_adaptive(
             assert member.inertia is not None
             n = owned[member.label]
             change = member.inertia.acceleration.x.array[:n] - a0[:n]
+            assert member.forms is not None
+            change[prescribed(member.forms.bcs, n)] = 0.0
             result += [
                 np.max(np.abs(change), initial=0.0),
                 max(

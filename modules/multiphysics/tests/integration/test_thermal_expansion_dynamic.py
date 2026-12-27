@@ -208,3 +208,63 @@ def test_balance_with_damping_and_a_traction(
     )
     assert drift < 1e-9
     assert end["dissipated_J"] > 0.01 * end["work_J"] > 0.0
+
+
+@pytest.mark.parametrize("radius", [1, 0.5])
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+def test_the_support_holds_the_rate_of_momentum(
+    strategy: str,
+    radius: float,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """Heated at a steady rate from ``T_ref``, the bar pushes itself off its support.
+
+    The only force along ``x`` is that of the support; the momentum is integrated here from the
+    displacement, which never turns back, by Newmark's updates (from rest without load).
+    """
+    step = PERIOD / 100
+    text = MODEL.replace("@STRATEGY@", strategy).replace(
+        "spectral_radius: 1", f"spectral_radius: {radius}"
+    )
+    text = text.replace(
+        f"initial: {{temperature: {T_REF + DT} K}}",
+        f"initial: {{temperature: {T_REF} K}}\n"
+        f"    sources: [{{type: heat_source, power_density: {RHO * 500 * DT / PERIOD} W/m^3}}]",
+    )
+    text += """\
+output:
+  formats: []
+  boundary_series: true
+  region_integrals:
+    moved: {expression: "norm(displacement)", physics: solid}
+"""
+    name = f"support_{strategy}_{radius}"
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    [series] = [
+        s
+        for s in report.result.boundary_series
+        if (s.name, s.boundary) == ("reaction_force_x", "left")
+    ]
+    moved = [
+        float(row["value"])
+        for row in probe_rows(shared_dir / name / "main_solid_regions.csv")
+        if row["quantity"] == "moved" and not row["region"]
+    ]
+    alpha_m, alpha_f = (2 * radius - 1) / (radius + 1), radius / (radius + 1)
+    gamma, beta = 0.5 - alpha_m + alpha_f, (1 - alpha_m + alpha_f) ** 2 / 4
+    speed = change = 0.0
+    gaps = []
+    for old, new, force in zip(moved, moved[1:], series.values, strict=False):
+        after = (new - old - step * speed) / (beta * step**2) - (1 / (2 * beta) - 1) * change
+        gaps.append(abs(force - RHO * ((1 - alpha_m) * after + alpha_m * change)))
+        speed += step * ((1 - gamma) * change + gamma * after)
+        change = after
+    assert len(gaps) == len(series.values) == 100
+    gap = max(gaps) / max(map(abs, series.values))
+    print(f"support, {strategy}, rho {radius}: largest gap {gap:.1e} of the largest force")
+    assert gap < 1e-7
+    assert series.times[-1] == pytest.approx(PERIOD - alpha_f * step)

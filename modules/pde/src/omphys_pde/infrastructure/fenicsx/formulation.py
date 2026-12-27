@@ -132,9 +132,6 @@ class PdeFenicsxFormulation:
     supports_axisymmetric = True
     """The forms hold on 2d_axisymmetric models (weighted measures)."""
 
-    flows_with_inertia = True
-    """The ``flow`` of a step with ``mass`` balances the time derivatives too."""
-
     def __init__(self, degree: int | None = None) -> None:
         """Store the fixed element degree, if any."""
         if degree is not None and degree < 1:
