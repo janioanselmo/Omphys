@@ -116,6 +116,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The GUI and the conda recipes ask for Gmsh below version 5, which declares another licence and writes meshes that Gmsh 4 does not read (#559).
 - `omphys validate` no longer refuses `mass` in a transient step of a `pde`. It refuses a region without it, `storage` next to it, `dynamics: quasi_static`, co-simulation and, in a coupled group, terms solved by Newton's method (#544).
 - In the run manifest, the `term` of `damping` next to `mass` is `c` (it was `none`) (#544).
 - `mesh.adaptive` follows curved sides: the nodes it adds on a curved boundary, or on a curved face between two regions, are moved onto the geometry (primitives, `shapes`, CAD files and FreeCAD documents). Before, the mesh kept the polygon of the first round, so the error stopped falling and the estimate did not see it; results on curved geometries change. The manifest has `engine.adaptive.curved_sides` (`nodes_moved`, `nodes_left`, `largest_gap_m`). STL surfaces and mesh files keep their facets (ADR 0062, #538).
@@ -153,6 +154,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A steady flow without inertia in a fluid with no opening could, on some meshes and processors, come out wrong without a warning (versions 1.1.0 and 1.2.0; up to 2 of 216 measured cases, depending on the processor): the solver did not always see that the level of the pressure is free. One row now holds that level, and every linear solve of a flow is checked: a field that does not satisfy the equations stops the run (#561).
 - The model file reference said adaptive steps with inertia were for linear physics only and not available in coupled groups (#544).
 - `mesh.adaptive` with a uniform scalar field stops at the first mesh; it used to refine until a limit, comparing round-off with round-off (#542).
 - A fluid in separate parts, with a solid between them, gets one pressure level for each part whose boundaries all prescribe the velocity: zero mean over the part, or the value of `pressure_point`. Before, the levels came from the round-off of the solver. Velocities that balance over all the parts but not in each one are now refused (#543).
