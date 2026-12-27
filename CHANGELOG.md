@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `laminar_flow` takes periodic constraints on its own, in stationary and transient steps, by a translation or a rotation: the velocity and the pressure are the same on the two sides, and a `body_force` stands for the mean pressure gradient. Verified against exact flows, a manufactured solution and the published permeability of an array of cylinders. Antiperiodic sides, coupled groups and sides without the same nodes are refused (ADR 0052, #554).
 - `thermal_expansion` of a solid with `material_model: incompressible_neo_hookean` (`formulation: mixed`), up to `poissons_ratio: 0.5`, in 3D, axisymmetric and plane strain, with the temperature of an earlier step, of the same step or of a segregated group (ADR 0037, #555).
 
 ### Changed
