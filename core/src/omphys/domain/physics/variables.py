@@ -16,6 +16,7 @@ from omphys.domain.shared import (
     did_you_mean,
     si_symbol,
 )
+from omphys.domain.shared.quantity import si_unit_of, unit_dimension
 
 TIME_ORDERS = (0, 1, 2)
 """Orders of the highest time derivative a field may have (ADR 0028)."""
@@ -118,7 +119,7 @@ class FieldVariable:
     @property
     def si_unit(self) -> str:
         """SI base unit of the field (``"kg*m**2/A/s**3"``), the form the code compares."""
-        return Quantity.of(1, self.unit, difference=True).si_unit
+        return si_unit_of(self.unit)
 
     @property
     def si_symbol(self) -> str:
@@ -131,7 +132,7 @@ class FieldVariable:
     @property
     def dimension(self) -> Dimension:
         """Dimension of the field."""
-        return Quantity.of(1, self.unit, difference=True).dimension
+        return unit_dimension(self.unit)
 
 
 COMPONENTS = ("x", "y", "z", "r")

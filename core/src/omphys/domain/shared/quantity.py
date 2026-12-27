@@ -19,7 +19,7 @@ import re
 import tokenize
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 from typing import TYPE_CHECKING, Any
 
 import pint
@@ -262,8 +262,7 @@ class Quantity:
         UnitError
             If ``unit`` is unknown.
         """
-        reference = _as_pint(1, unit, difference=True).to_base_units()
-        return f"{reference.units:~C}" == self.si_unit
+        return si_unit_of(unit) == self.si_unit
 
     def require_dimension(self, unit: str, *, name: str = "quantity") -> Quantity:
         """Return ``self`` if it has the dimension of ``unit``; raise otherwise.
@@ -302,6 +301,29 @@ class Quantity:
         from omphys.domain.shared.units import si_symbol
 
         return f"{self.si_value:g} {si_symbol(self.si_unit)}".rstrip()
+
+
+@lru_cache(maxsize=1024)
+def si_unit_of(unit: str) -> str:
+    """SI base unit of ``unit``, an offset unit read as a difference; pint reads each unit once.
+
+    Raises
+    ------
+    UnitError
+        If the unit is unknown or malformed.
+    """
+    return Quantity.of(1, unit, difference=True).si_unit
+
+
+def unit_dimension(unit: str) -> Dimension:
+    """Dimension of ``unit``, as :attr:`Quantity.dimension` of one of it.
+
+    Raises
+    ------
+    UnitError
+        As :func:`si_unit_of`, or if it involves a dimension outside the seven SI base ones.
+    """
+    return _dimension_of(si_unit_of(unit))
 
 
 @cache
