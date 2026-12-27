@@ -200,6 +200,8 @@ class FieldSpec:
         Heading the field goes under (UI hint).
     advanced : bool, optional
         Whether the field is folded away (UI hint).
+    unread : bool, optional
+        Whether it is a material property that no physics of the model reads: folded away too.
     start : Any, optional
         For a ``GROUP`` that can be turned on and off, the value it starts with.
     on : bool, optional
@@ -232,6 +234,7 @@ class FieldSpec:
     fields: tuple[FieldSpec, ...] = ()
     group: str = ""
     advanced: bool = False
+    unread: bool = False
     start: Any = None
     on: bool = True
     tables_only: bool = False
@@ -510,7 +513,7 @@ def _names_in_document(document: ModelDocument, path: KeyPath) -> bool:
 def _drop_unknown(document: ModelDocument, index: SchemaIndex, path: KeyPath) -> None:
     """Remove the keys that the schema of a map, or of the maps inside it, has no use for."""
     schema, value = index.at(document.data, path), document.value(path)
-    known = {k for k, rule in schema.get("properties", {}).items() if _needed(rule, frozenset())}
+    known = {k for k, rule in schema.get("properties", {}).items() if _usable(rule)}
     for key in list(map(str, value if isinstance(value, Mapping) else ())):
         if key not in known and schema.get("additionalProperties") is False:
             document.remove((*path, key))
@@ -760,10 +763,14 @@ def _fields(
         return key in required or takes.get(present.get("primitive")) == "required"
 
     specs = [
-        _field(index, str(key), rule, present.get(key), (*path, str(key)), need(key, rule), kinds)
+        replace(
+            _field(
+                index, str(key), rule, present.get(key), (*path, str(key)), need(key, rule), kinds
+            ),
+            unread=key not in present and not _read(rule, kinds),
+        )
         for key, rule in properties.items()
-        if key not in hidden
-        and (key in present or (_needed(rule, kinds) and _takes(rule, present)))
+        if key not in hidden and (key in present or (_usable(rule) and _takes(rule, present)))
     ]
     extra = schema.get("additionalProperties")
     for key in present:
@@ -795,7 +802,7 @@ def _field(
         "required": required,
         "default": schema.get("default"),
         "group": str(schema.get("x-omphys-group", "")),
-        "advanced": bool(schema.get("x-omphys-advanced", False)),
+        "advanced": bool(schema.get("x-omphys-advanced", False)) and not required,
     }
     if path == SWEEP_PATH:
         return FieldSpec(kind=FieldKind.SWEEP, **common)
@@ -1114,19 +1121,21 @@ def _kinds_in(data: Any) -> frozenset[str]:
     return frozenset(found)
 
 
-def _needed(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
-    """Whether a field has a use in the model.
+def _usable(rule: Mapping[str, Any]) -> bool:
+    """Whether a field may hold anything.
 
-    Not a block that must be empty (``bodies`` of a physics that reports nothing per body,
-    ``boundaries`` of a co-simulation through regions),
-    nor a material property that no physics of the model reads (all have, if no physics yet).
+    Not a block that must be empty: ``bodies`` of a physics that reports nothing per body,
+    ``options`` of one that offers none, ``boundaries`` of a co-simulation through regions.
     """
     if rule.get("maxProperties") == 0 or rule.get("maxItems") == 0:
         return False
+    return bool(rule.get("properties", True)) or rule.get("additionalProperties") is not False
+
+
+def _read(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
+    """Whether a physics or a coupling of the model reads a material property."""
     needed_by = rule.get("x-omphys-needed-by")
-    if not isinstance(needed_by, Mapping) or not kinds:
-        return True
-    return bool(kinds & set(needed_by))
+    return not isinstance(needed_by, Mapping) or bool(kinds & set(needed_by))
 
 
 def _takes(rule: Mapping[str, Any], shape: Mapping[str, Any]) -> bool:

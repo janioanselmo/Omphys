@@ -27,6 +27,8 @@ domain, never written by hand:
 ``x-omphys-picks``
     The field is a list of names of ``regions``, ``boundaries``, ``interfaces``
     or ``physics`` (also in the plain schema).
+``x-omphys-advanced``
+    Most models leave the field at its default: a form folds it away (also in the plain schema).
 ``x-omphys-placement``
     Where a boundary condition may go: ``outer``, ``interface`` or ``any`` (ADR 0020).
 ``x-omphys-needed-by``
@@ -319,6 +321,7 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
             "bodies": _described({}, interface.bodies)
             if interface.bodies
             else {"maxProperties": 0},
+            "equation": {"maxProperties": 0},  # only a physics that the model configures reads it
         },
         **_flows(interface),
     }
