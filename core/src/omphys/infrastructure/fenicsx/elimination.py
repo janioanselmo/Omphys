@@ -332,5 +332,7 @@ def _joined(
     """Return a relation with the entries of both, which have the same slaves."""
     import numpy as np
 
-    entries = (np.concatenate([a, b]) for a, b in zip(free[1:], known[1:], strict=True))
-    return free[0], *entries
+    masters, coefficients, owners = (
+        np.concatenate([a, b]) for a, b in zip(free[1:], known[1:], strict=True)
+    )
+    return free[0], masters, coefficients, owners

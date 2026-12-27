@@ -1089,13 +1089,13 @@ below 1 the difference is the scheme's numerical dissipation. A `pde` with `mass
 `kinetic`, `strain` (`½ a(u, u)`, of its spatial terms), `work` and `dissipated` (its `damping`
 too), in the `energy_unit` of the entry: its `source_unit` times its `unit` times a volume;
 with a coefficient that reads the field, the general or the weak form, `strain` counts from the
-start of the step. The work counts the loads
-(tractions, pressures, body forces; a pressure that follows a hyperelastic surface too) and the
-reactions of prescribed values that move; `prescribed_work_J` (`prescribed_work`) is that last
-part, and `work_of` lists what the work counts. Until version 1.3.0 it left out the reactions
-and the follower pressure. With ρ∞ below 1 the forces are those of an instant after the middle
-of the step, and the work is of first order in the step. In a coupled group the couplings count as loads, except the thermal strain of a
-linear solid, whose energy is part of `strain_J`. A later dynamic step of the
+start of the step. The work counts the loads (tractions, pressures, body forces; a pressure
+that follows a hyperelastic surface too) and the reactions of prescribed values that move;
+`prescribed_work_J` (`prescribed_work`) is that last part, and `work_of` lists what the work
+counts. Until version 1.3.0 it left out the reactions and the follower pressure. With ρ∞
+below 1 the forces are those of an instant after the middle of the step, and the work is of
+first order in the step. In a coupled group the couplings count as loads, except the thermal
+strain of a linear solid, whose energy is part of `strain_J`. A later dynamic step of the
 same physics starts from both the displacement and the velocity; any other step in between
 starts it at rest.
 

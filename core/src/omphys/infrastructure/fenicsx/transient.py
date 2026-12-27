@@ -2351,7 +2351,7 @@ def integrate_second_order(
                 _Motion(stepper),
             )
         if step.adaptive is not None:
-            counts = _march_second_order(marcher, step, write, observe, window)
+            counts = _march_second_order(stepper, step, write, observe, window, marcher)
             if steps is not None:
                 steps.add(counts)
             return stepper
@@ -2374,6 +2374,7 @@ def _march_second_order(
     write: Callable[[float, SecondOrderStepper], None] | None,
     observe: Callable[[float, Any], None] | None,
     window: WindowMarch | None = None,
+    marcher: Any = None,
 ) -> StepStatistics:
     r"""Integrate over ``step.span`` with adaptive steps and the Zienkiewicz-Xie estimate.
 
@@ -2386,7 +2387,8 @@ def _march_second_order(
     power 1/3). A rejected attempt, or one whose solve failed, restores the
     displacement, velocity and acceleration and retries smaller. The instants of
     the span are hit exactly and written as with a fixed step; for ``window`` (ADR 0053)
-    see :func:`_march_adaptive`.
+    see :func:`_march_adaptive`: ``marcher`` is what it gave to advance ``stepper`` with, and
+    the running totals are put back in ``stepper`` itself.
 
     Raises
     ------
@@ -2397,6 +2399,7 @@ def _march_second_order(
     from mpi4py import MPI
 
     assert step.adaptive is not None
+    marcher = marcher or stepper
     span = step.span
     controller = StepController(step.adaptive, span.step.si_value, span.duration)
     if window is not None:
@@ -2419,7 +2422,7 @@ def _march_second_order(
             start = [f.x.array.copy() for f in functions]
             totals = _totals(stepper)
             try:
-                stepper.advance(new, dt)
+                marcher.advance(new, dt)
             except SimulationError as error:
                 for f, values in zip(functions, start, strict=True):
                     f.x.array[:] = values

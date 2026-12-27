@@ -892,7 +892,9 @@ are to be checked against the reference code in the verification PRs.
   forces that tie two sides count once, over the prescribed motion. The part of a nonlinear
   physics that is a load is `NonlinearTerms.loads`. An adaptive step that is rejected, a window
   repeated by a co-simulation and a step repeated for an implicit state variable put the work
-  back; that last one did not put the velocity and the acceleration back either (corrected).
+  back; that last one did not put the velocity and the acceleration back either, and a
+  rejected step inside a co-simulation left its work, dissipation and internal work in the totals
+  (both corrected; the fields of the second were right).
   **Manifest.** Two keys more, the others as they were: `prescribed_work_J`, the part of `work_J`
   of the prescribed values (`work_J` less it is what was reported before, less the follower
   pressure), and `work_of`, what `work` counts.
