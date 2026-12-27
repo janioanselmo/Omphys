@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: *Rename...* (F2) also renames parameters, state and global variables and probes, wherever the model reads them: `$name` values, expressions (whole names only, not units), tables, the sweep, events, `region_aggregates` and results asked for by name. Comments and layout stay, and one Undo takes it all back (#499).
 - `omphys-battery`, `omphys-chemistry` and `omphys-cosim` are published on PyPI from this release, as previews, and are in the engine image and the installers. The programs they work with stay optional: `pip install "omphys-battery[pybamm]"`, `pip install "omphys-chemistry[cantera]"`, and preCICE from conda-forge (#494).
 - `electrostatics`: `thin_dielectric_layer` in transient steps, solved at each instant with the thickness and permittivity of that instant, and together with `floating_potential` and `terminal` (capacitance matrix) (ADR 0049) (#498).
 - `omphys-solid`: `elastic_interface` joins two regions by linear springs (`normal_stiffness`, `tangential_stiffness`, N/m³), so the displacement jumps at the interface: a bonded joint that resists tension as it does compression and never opens. Linear elasticity, stationary steps, plane strain, plane stress, axisymmetric and 3D. The core now solves vector fields that a contact condition breaks (ADR 0020) (#495).
