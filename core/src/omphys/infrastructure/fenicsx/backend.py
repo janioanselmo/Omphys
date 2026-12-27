@@ -1602,12 +1602,8 @@ class FenicsxSolverBackend:
         from dolfinx import fem
 
         label = str(setup.label)
-        if model.state_variables_of(label):
-            msg = (
-                f"physics {label}: state variables (ADR 0042) are not available on a field "
-                "broken on contact interfaces yet"
-            )
-            raise SimulationError(msg)
+        if refusal := model.broken_states_refusal(label):  # the validation too
+            raise SimulationError(refusal)
         formulation = load_formulation(str(setup.interface.name))
         coupling_of = getattr(formulation, "contact", None)
         if coupling_of is None:

@@ -48,11 +48,20 @@ a ``joule_heating`` coupling into the physics, the absorbed power
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import replace
 
 from omphys.domain.expressions import Dependence
-from omphys.domain.physics import ParameterSpec, PhysicsOption, SourceType
+from omphys.domain.model import SimulationModel
+from omphys.domain.physics import (
+    Finding,
+    ParameterSpec,
+    PhysicsOption,
+    PhysicsSetup,
+    SourceType,
+)
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import Step, Transient
 from omphys_bio.domain.damage import NO_FEEDBACK, PERFUSION_DAMAGE_MODELS
 from omphys_heat.domain import HEAT_TRANSFER
 
@@ -168,6 +177,26 @@ STASIS_DAMAGE = ParameterSpec(
     ),
 )
 
+
+def damage_across_contacts(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Refuse the thermal damage of a temperature that jumps, in a transient step (ADR 0038).
+
+    A stationary step accumulates none. The model calls it (``model_rules``), and the solver
+    too.
+    """
+    del model
+    contacts = setup.breaking_conditions
+    if contacts and isinstance(step, Transient) and setup.option("thermal_damage") != "none":
+        yield Finding(
+            "thermal_damage is not available with a condition that breaks the temperature on an "
+            f"interface ({', '.join(map(str, contacts))}) yet; leave that condition out, or "
+            "mesh the layer it stands for (ADR 0020, ADR 0038)",
+            ("physics", str(setup.label), "options", "thermal_damage"),
+        )
+
+
 BIOHEAT = replace(
     HEAT_TRANSFER,
     name=Identifier("bioheat"),
@@ -185,5 +214,6 @@ BIOHEAT = replace(
     source_types=(*HEAT_TRANSFER.source_types, SAR_SOURCE),
     parameters=(BLOOD_DENSITY, BLOOD_HEAT_CAPACITY, ARTERIAL_TEMPERATURE, STASIS_DAMAGE),
     options=(*HEAT_TRANSFER.options, THERMAL_DAMAGE, DAMAGE_FIELD, PERFUSION_DAMAGE),
+    model_rules=(*HEAT_TRANSFER.model_rules, damage_across_contacts),
 )
 """The ``bioheat`` physics, published in the ``omphys.physics`` entry-point group."""

@@ -140,6 +140,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.simulation import FieldSummary, MeshedGeometry, SimulationError
+from omphys.domain.coupling import CouplingInterface
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.study import (
@@ -2417,21 +2418,20 @@ def _check_broken(
     Raises
     ------
     SimulationError
-        In a monolithic group, or bound to a coupling whose terms do not say they take
-        such a field (``supports_contact``, :class:`~.coupling.FenicsxCoupling`).
+        In a monolithic group, with state variables, or bound to a coupling whose terms do
+        not say they take such a field (``supports_contact``,
+        :class:`~.coupling.FenicsxCoupling`).
     """
+
+    def takes(interface: CouplingInterface) -> bool:
+        return bool(getattr(load_coupling(str(interface.name)), "supports_contact", False))
+
     if refusal := model.broken_group_refusal(label, groups, CouplingStrategy(strategy)):
         raise SimulationError(refusal)  # the validation says it too
-    broken = f"physics {label}: a physics with a condition that breaks its field on an interface"
-    for coupling in model.couplings:
-        if label in {str(bound) for bound in coupling.physics} and not getattr(
-            load_coupling(str(coupling.interface.name)), "supports_contact", False
-        ):
-            msg = (
-                f"{broken} cannot be bound to a {coupling.interface.name} coupling "
-                f"({coupling.label}) yet (ADR 0018, ADR 0020)"
-            )
-            raise SimulationError(msg)
+    if refusal := model.broken_states_refusal(label):  # the validation too
+        raise SimulationError(refusal)
+    for refusal in model.broken_coupling_refusals(label, takes):  # and it, where declared
+        raise SimulationError(refusal)
 
 
 def _terms_by_row(

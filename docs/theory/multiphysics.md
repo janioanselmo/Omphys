@@ -436,3 +436,8 @@ Three things are optional (ADR 0064):
   and what the object's `record()` returns.
 - **Rules** (`rules`): functions of the setup that return findings, the errors and notes of
   `omphys validate` that only the coupling can know.
+
+A coupling whose terms take a field that jumps on an interface (a contact, ADR 0020) says so in both
+places: `supports_contact = True` on the FEniCSx terms and on the `CouplingInterface`. With `False`
+on the interface `omphys validate` refuses such a physics solved in a coupled group; left out, only
+the run does.
