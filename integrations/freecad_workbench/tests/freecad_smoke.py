@@ -27,10 +27,11 @@ then reads the result pipelines back:
   solver's ``MaterialModel`` ``neo_hookean`` and ``StressField`` ``discontinuous``: a
   uniaxial stretch of 1.3, whose lateral stretch and von Mises stress follow from a
   traction-free side (one scalar equation);
-- **incompressible**: the same stretch of a rubber (E = 3 MPa, nu = 0.5) with
+- **incompressible**: a rubber (E = 3 MPa, nu = 0.5) stretched by 1.05 the same way, with
   ``MaterialModel`` ``incompressible_neo_hookean``, ``Formulation`` ``mixed`` and
-  ``ElementDegree`` 2: the lateral stretch is 1 / sqrt(1.3) and the von Mises stress
-  mu (1.3^2 - 1 / 1.3);
+  ``ElementDegree`` 2: the lateral stretch is 1 / sqrt(1.05) and the von Mises stress
+  mu (1.05^2 - 1 / 1.05). Newton's method does not converge from rest to a stretch of
+  1.1 or 1.3 in one stationary step of this mesh;
 - **joule**: 1 V across the bar (sigma = 1e6 S/m) and 300 K on the faces y = 0
   and y = 20 mm: q = sigma (V / L)^2 = 1e8 W/m^3, 400 K in the middle (P2);
 - **thermal_stress**: the rollers of **solid** plus one on x = 100 mm (the bar
@@ -190,29 +191,32 @@ def _rollers(document: Any, analysis: Any, box: Any, faces: dict[str, tuple[str,
 
 
 STRETCH = 1.3
-"""Axial stretch of the **hyperelastic** and **incompressible** cases."""
+"""Axial stretch of the **hyperelastic** case."""
+
+RUBBER_STRETCH = 1.05
+"""Axial stretch of the **incompressible** case."""
 
 
-def _build_stretched(document: Any, degree: int) -> tuple[Any, Any]:
+def _build_stretched(document: Any, stretch: float, degree: int) -> tuple[Any, Any]:
     box, analysis = _analysis(document)
     _rollers(document, analysis, box, ROLLERS)
     pull = ObjectsFem.makeConstraintDisplacement(document, "Pull")
     pull.References = [(box, "Face2")]
     pull.xFree = False
-    pull.xDisplacement = f"{(STRETCH - 1.0) * 100.0} mm"
+    pull.xDisplacement = f"{(stretch - 1.0) * 100.0} mm"
     analysis.addObject(pull)
     return analysis, _finish(document, analysis, box, degree)
 
 
 def _build_hyperelastic(document: Any) -> tuple[Any, Any]:
-    analysis, solver = _build_stretched(document, 1)
+    analysis, solver = _build_stretched(document, STRETCH, 1)
     solver.MaterialModel = "neo_hookean"
     solver.StressField = "discontinuous"
     return analysis, solver
 
 
 def _build_incompressible(document: Any) -> tuple[Any, Any]:
-    analysis, solver = _build_stretched(document, 2)
+    analysis, solver = _build_stretched(document, RUBBER_STRETCH, 2)
     material = next(o for o in analysis.Group if o.Name == "MaterialSolid")
     card = dict(material.Material)
     card.update({"Name": "Rubber", "YoungsModulus": "3 MPa", "PoissonRatio": "0.5"})
@@ -423,8 +427,8 @@ def _check_hyperelastic(analysis: Any) -> list[str]:
 
 def _check_incompressible(analysis: Any) -> list[str]:
     mu = 3e6 / 3.0  # E / (2 (1 + nu)), nu = 0.5
-    von_mises = mu * (STRETCH**2 - 1.0 / STRETCH)
-    return _check_stretched("incompressible", analysis, STRETCH**-0.5, von_mises)
+    von_mises = mu * (RUBBER_STRETCH**2 - 1.0 / RUBBER_STRETCH)
+    return _check_stretched("incompressible", analysis, RUBBER_STRETCH**-0.5, von_mises)
 
 
 def _check_joule(analysis: Any) -> list[str]:

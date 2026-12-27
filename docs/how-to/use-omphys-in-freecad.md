@@ -167,7 +167,9 @@ version than the engine reports.
   Poisson's ratio.
 - Nearly incompressible materials (Poisson's ratio up to 0.5): set the solver's
   `Formulation` to `mixed` and `ElementDegree` to 2, with `linear_elastic` or, for
-  rubber, `incompressible_neo_hookean`, which needs both.
+  rubber, `incompressible_neo_hookean`, which needs both. The whole load goes in one
+  step of a Stationary analysis, so a large stretch may not converge (a rubber bar
+  stretched by 5 % does, by 10 % does not, on a 10 mm mesh).
 - `StressField` `discontinuous` writes the stresses cell by cell, which keeps the
   jump between two materials; `continuous` (the default) smooths it.
 - The three are written to `model.yaml` only when they are not the default, so older
