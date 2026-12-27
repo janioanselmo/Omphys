@@ -156,7 +156,7 @@ use `monolithic` and backward Euler, which damps the fast ones. Crank-Nicolson h
 resolves what the step resolves.
 
 The Jacobian has one block for each pair of species that share a reaction, and each block is a form
-to compile in the first run.
+to compile in the first run, those of one equation together.
 
 **Cost by number of species.** Measured on 2026-12-25 with `modules/chemistry/benchmarks/cost_by_species.py`
 (4-core notebook with other work running, so the times are indicative): a square with 1934 vertices,
@@ -180,6 +180,20 @@ once. The first run has an empty cache of compiled forms, the second a full one.
 With `linear_solver: fieldsplit` the second run of 20 species with `monolithic` took 51 s and 0.5 GB.
 Up to 20 species the first run costs about 1 s for each compiled object, and about 4 s with 30; and
 a monolithic group of $n$ species that all react with each other has up to $n^2$ of them.
+
+**Since 2026-12-26 the forms of one equation are one module.** Most of the time above was starting
+the C compiler, once for each form. An equation's residual and its blocks are now compiled together,
+up to 16 forms at a time, and the blocks of species it does not read are not compiled. Measured with
+the same reactions, `monolithic` and a coarser mesh (0.05 mm), on the same notebook with a load that
+changed from run to run (with 30 species, 214 s and 390 s in two runs):
+
+| Mechanism | Species | Forms | Modules | First run | Second run |
+| --- | --- | --- | --- | --- | --- |
+| Network | 10 | 86 | 25 (99 before) | 79 s (200 s before) | 9 s |
+| Network | 20 | 342 | 45 (up to 32 forms each) | 270 s | 65 s |
+| Network | 30 | 602 | 82 | 214 s | 50 s |
+
+The solutions compared were equal in every digit.
 
 These runs had the sources. With the coupling, the network of 10 species generates 8 % more code
 (`monolithic`) and 16 % (`segregated`), because it computes the rate constants of a constant

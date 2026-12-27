@@ -178,12 +178,12 @@ The species and the temperature read each other, so they are one coupled group
 | | `monolithic` | `segregated` |
 | --- | --- | --- |
 | Fast reactions, or near equilibrium | yes, with `scheme: backward_euler` | may need many iterations or fail |
-| Many species | the first run compiles up to one form per pair of species | the first run compiles two forms per species |
+| Many species | the first run compiles up to one form per pair of species, one module per species | the first run compiles two forms per species, in one module |
 
-Up to about 10 species that react with each other `monolithic` is comfortable. With 20 its first run
-took 8 minutes, most of it compiling the forms; with 30 it had not finished in 50, so use
-`segregated` there. Later runs reuse the compiled forms, also with another mesh or step, but not with
-another rate constant. The measurements are in
+Up to about 10 species that react with each other `monolithic` is comfortable. With 20 or
+30 its first run took 4 to 6 minutes, most of it compiling the forms, on a busy notebook and a coarse
+mesh; `segregated` compiles far less. Later runs reuse the compiled forms, also with another mesh or
+step, but not with another rate constant. The measurements are in
 [Reaction kinetics](../theory/reaction-kinetics.md#solution).
 
 For kinetics that start fast and end slow use the adaptive step. A product that starts from zero has
