@@ -102,7 +102,7 @@ from conda-forge (ADRs 0053, 0064, 0065). The image and the installers hold the 
 without them, and `image.yml` checks it. The tests that need them run in `battery.yml` and
 `cosimulation.yml`, and in the part `rest` of `ci.yml` for Cantera.
 
-A module that is not ready stays out: marked `Private :: Do Not Upload`, not in `PACKAGES` and named in
+A module that is not ready (now `omphys-rf`) stays out: marked `Private :: Do Not Upload`, not in `PACKAGES` and named in
 `NOT_IN_IMAGE` of `image.yml`, it is not built or uploaded and needs no publisher until it joins.
 
 ## One-time setup (before the first release)
