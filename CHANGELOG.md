@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Omphys has its own icon, an O crossed by a wave: on the windows of the GUI and in the taskbar of Windows (which showed Python's icon), on the Start menu shortcut, the installer and the uninstaller, in the documentation, and on the solver of the FreeCAD add-on (#573).
 - For module authors: forms with a real and an imaginary part (`ComplexPair`, `complex_blocks`) solved as two real fields, and `FieldForms(symmetric=True)`, which factorises a symmetric block matrix as LDL^T without its stored zeros (898 to 376 MB of factors in an H(curl) case with 41 060 complex unknowns). For the high-frequency module of ADR 0072 (#575).
 - Fields in H(curl) and H(div) (Nédélec and Raviart-Thomas elements) are written to XDMF, VTX and VTK through a discontinuous Lagrange copy of their degree, exact on straight cells; on curved ones a note says that it is interpolated. No physics uses them yet: they are for the high-frequency module of ADR 0072 (#572).
 - A flow with periodic sides is solved in a segregated coupled group with the heat or the species it carries, stationary or transient (buoyancy or one way). A `monolithic` group with periodic constraints is still refused (ADR 0052, #569).
