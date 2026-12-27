@@ -208,11 +208,17 @@ class TableRangeMonitor:
         Name of the solved field (e.g. ``temperature``).
     unit : str
         SI unit of the field.
+    read : bool, optional
+        Follow the fields of other physics too. Not for the second field of a physics with
+        several (the pressure of a flow): the monitor of the first one does.
     """
 
-    def __init__(self, context: FenicsxContext, variable: str, unit: str) -> None:
+    def __init__(
+        self, context: FenicsxContext, variable: str, unit: str, *, read: bool = True
+    ) -> None:
         """Store the inputs; the watched properties are chosen at the first observation."""
         self.context = context
+        self.read = read
         self.variable = variable
         self.unit = unit
         self._watches: list[_Watch] | None = None
@@ -293,7 +299,9 @@ class TableRangeMonitor:
     def observe(self, state: Any) -> None:
         """Widen the local ranges with the current values of the field (dolfinx function)."""
         if self._watches is None:
-            self._watches = [*self._build(state.function_space), *self._build_read()]
+            self._watches = self._build(state.function_space)
+            if self.read:
+                self._watches += self._build_read()
         if not self._watches:
             return
         state.x.scatter_forward()  # the ghost values of the regions' nodes

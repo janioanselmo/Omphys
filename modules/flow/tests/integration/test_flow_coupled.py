@@ -444,6 +444,17 @@ def test_a_pipe_driven_by_its_buoyancy(solve: Solve) -> None:
     assert flows["volumetric_flow", "top"] == pytest.approx(math.pi / 2, rel=1e-7)
     assert flows["force_z", "wall"] == pytest.approx(8 * math.pi * 3, rel=1e-7)
     assert ranges["temperature"] == pytest.approx((310.0, 310.0), rel=1e-9)
+    assert report.result is not None
+    assert not report.result.warnings
+
+
+def test_a_viscosity_table_left_by_the_temperature_is_warned_about_once(solve: Solve) -> None:
+    report, _ = solve("range", PIPE.replace("[300 K, 320 K]", "[300 K, 305 K]"))
+    assert report.result is not None
+    [warning] = report.result.warnings
+    assert (warning.physics, warning.field) == ("flow", "temperature")
+    assert warning.property == "dynamic_viscosity"
+    assert warning.limits == (300.0, 305.0)
 
 
 # -- the group against the flow on its own ---------------------------------------------------

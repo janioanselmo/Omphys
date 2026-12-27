@@ -819,11 +819,11 @@ class FieldRecord:
         self.name = name
         self.function = function
         self.unit = variable.si_symbol
-        self.monitor = TableRangeMonitor(context, name, variable.si_unit)
+        first = name == str(setup.interface.variables[0].name)
+        self.monitor = TableRangeMonitor(context, name, variable.si_unit, read=first)
         self.sampler = (
             None if points is None else ProbeOutput(output_dir, stem, points, name, self.unit)
         )
-        first = name == str(setup.interface.variables[0].name)
         self.series = RegionSeries(
             model, context, setup, name, self.unit, output_dir, stem, integrals=first
         )
