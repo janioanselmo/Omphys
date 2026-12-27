@@ -91,6 +91,7 @@ from omphys.infrastructure.fenicsx import (
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys.infrastructure.fenicsx.nonlinear import MAX_PSEUDO_STEPS
 from omphys_flow.domain import components
+from omphys_flow.domain.laminar_flow import pressure_point_refusal
 
 VELOCITY = "velocity"
 PRESSURE = "pressure"
@@ -454,11 +455,8 @@ class FlowFenicsxFormulation:
         )
         if not _constant_pressure_is_free(context, forms):
             if point is not None:
-                msg = (
-                    f"physics {setup.label}: pressure_point fixes the pressure level of a flow "
-                    "whose velocity is prescribed on every boundary; here a boundary (an "
-                    "outlet, a pressure, or one without a condition) already fixes it"
-                )
+                fixed_by = "a boundary (an outlet, a pressure, or one without a condition)"
+                msg = f"physics {setup.label}: {pressure_point_refusal(fixed_by)}"
                 raise SimulationError(msg)
             return None
         balance = self._balance(context, setup, forms)

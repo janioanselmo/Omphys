@@ -285,6 +285,10 @@ class PhysicsInterface:
         Whether the equation itself fixes the level of the field, by a term in its value
         (the ``absorption`` of a ``pde`` physics). A cell with periodic sides then needs
         no boundary condition (ADR 0052). ``False`` (the default): only a condition fixes it.
+    buckling : bool, optional
+        Whether a ``buckling`` step solves the physics (ADR 0051): its formulation has a
+        geometric stiffness, or a tangent that changes with the load. ``False`` (the
+        default): a model that asks for one is refused.
 
     Raises
     ------
@@ -313,6 +317,7 @@ class PhysicsInterface:
     adaptive_mesh: bool = False
     bodies: str = ""
     holds_level: bool = False
+    buckling: bool = False
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -784,6 +789,47 @@ class PhysicsSetup:
         return (
             f"physics {self.label}: a physics with several fields ({names}) is not solved "
             f"{where} yet; {advice}"
+        )
+
+    @property
+    def mixed(self) -> bool:
+        """Whether a chosen option solves the field in a mixed space (ADR 0037)."""
+        return any(self.option(o.name) in o.mixed for o in self.interface.options)
+
+    def mixed_refusal(self, where: str) -> str | None:
+        """Say why a mixed formulation is not solved ``where`` (ADR 0037).
+
+        ``None`` for a physics that is not :attr:`mixed`. The validation and the solver
+        both use it.
+
+        Parameters
+        ----------
+        where : str
+            What is refused, after "is not solved": ``"in a co-simulation"``.
+        """
+        if not self.mixed:
+            return None
+        chosen = ", ".join(
+            f"{o.name}: {self.option(o.name)}"
+            for o in self.interface.options
+            if self.option(o.name) in o.mixed
+        )
+        return (
+            f"physics {self.label}: a mixed formulation ({chosen}) is not solved {where} yet "
+            "(ADR 0037); choose another, or solve the physics on its own"
+        )
+
+    def buckling_refusal(self) -> str | None:
+        """Say why a buckling step does not solve the physics (ADR 0051), or ``None``.
+
+        The validation and the solver both use it.
+        """
+        if self.interface.buckling:
+            return None
+        return (
+            f"physics {self.label}: a buckling step needs a geometric stiffness, which "
+            f"{self.interface.name} does not offer (ADR 0051); list in the step's physics "
+            "only those that offer one"
         )
 
     def option(self, name: Identifier | str) -> str:

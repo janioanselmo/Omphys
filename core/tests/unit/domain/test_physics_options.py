@@ -73,6 +73,11 @@ def test_a_time_dependent_choice_must_be_a_choice() -> None:
         PhysicsOption(i("law"), ("plain", "fancy"), "plain", time_dependent=("odd",))
 
 
+def test_a_mixed_choice_must_be_a_choice() -> None:
+    with pytest.raises(InvariantViolationError, match="mixed choices odd are not"):
+        PhysicsOption(i("law"), ("plain", "fancy"), "plain", mixed=("odd",))
+
+
 def test_a_not_adaptive_choice_must_be_a_choice() -> None:
     with pytest.raises(InvariantViolationError, match="not_adaptive choices odd are not"):
         PhysicsOption(i("law"), ("plain", "fancy"), "plain", not_adaptive=("odd",))
