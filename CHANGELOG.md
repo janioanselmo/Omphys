@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A flow may depend on what it carries, in a stationary step: `body_force`, `gravity` and `dynamic_viscosity` of `laminar_flow` read the temperature or a concentration (natural convection, a viscosity that falls with the temperature), solved with the heat and the species as one segregated group. Verified against de Vahl Davis (1983) up to a Rayleigh number of 1e5. New example `flow/heated_cavity` and how-to "Couple a flow with the temperature it carries". Transient and monolithic groups with a flow are still refused (ADR 0033, #526).
 - Solid mechanics: Young's modulus and Poisson's ratio may be tables or expressions of the temperature (or another scalar field that another physics solves), in the same step or an earlier one and in quasi-static transient steps, with or without `thermal_expansion`, also with elastic interfaces, hyperelastic and mixed solids, natural frequencies and buckling (#525).
 - The run warns when the field of another physics leaves a material table, such as an electrical conductivity in the temperature (#525).
 - `elastic_interface` in transient steps without inertia (ADR 0020): the bonded solid is in equilibrium at every instant, with loads and stiffnesses that vary in time, alone or with `thermal_expansion` in the step of the heat, with or without `thermal_contact` on the joint. Joints with inertia are still refused (#519).
