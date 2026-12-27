@@ -238,11 +238,13 @@ from omphys.infrastructure.fenicsx.table_range import (
 from omphys.infrastructure.fenicsx.transient import (
     STARTUP_STEPS,
     THETA,
+    ReactionWork,
     alpha_parameters,
     energy_entry,
     energy_unit,
     prescribed,
     viscous_form,
+    work_of,
 )
 from omphys.infrastructure.fenicsx.user_state import (
     SHARED_KEY,
@@ -486,6 +488,8 @@ class _Member:
         self.forms.L = ufl.replace(self.forms.L, dict(mapping))
         if self.terms is not None:
             self.terms.form = ufl.replace(self.terms.form, dict(mapping))
+            if self.terms.loads is not None:
+                self.terms.loads = ufl.replace(self.terms.loads, dict(mapping))
         if self.mass is not None:
             self.mass = ufl.replace(self.mass, dict(mapping))
         if self.inertia is not None:
@@ -650,6 +654,14 @@ class _Member:
                 loads,
                 [ufl.action(t, self.u) for t in stored] + (self.zero_energies if stored else []),
                 to_old,
+                self.context.entity_maps or None,
+                None if self.terms is None else self.terms.loads,
+            )
+            self.inertia.reactions = ReactionWork(
+                residual,
+                self.forms.space,
+                self.forms.bcs,
+                self.periodic,
                 self.context.entity_maps or None,
             )
         else:
@@ -918,7 +930,10 @@ class _Inertia:
         self.mean: Any = None
         self.mid_velocity: Any = None
         self.work = 0.0
-        """Work of the loads and couplings since the start, in J (J/m in plane 2D)."""
+        """Work of the loads, the couplings and the reactions of moving prescribed values since
+        the start, in J (J/m in plane 2D)."""
+        self.reactions: Any = None
+        """That of the reactions (:class:`~.transient.ReactionWork`), from :meth:`compile`."""
         self.dissipated = 0.0
         """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self._work: list[tuple[float, Any]] = []
@@ -1075,6 +1090,7 @@ class _Inertia:
         stored: Sequence[Any],
         to_old: Mapping[Any, Any],
         maps: Any,
+        follower: Any = None,
     ) -> None:
         r"""Compile the energies and the work of a step (ADR 0028, energy balance).
 
@@ -1099,7 +1115,8 @@ class _Inertia:
 
         With nonlinear terms every coupling counts as a load, taken where the step is
         balanced, and the stored energy is :math:`\tfrac12 u^T K u` plus ``energy``, or plus
-        the work of those terms where the formulation gives none.
+        the work of those terms where the formulation gives none; ``follower``, the part of
+        them that is a load, counts with the loads.
         """
         import ufl
         from dolfinx import fem
@@ -1112,7 +1129,8 @@ class _Inertia:
         terms: list[tuple[float, Any]] = []  # (weight, form) of a step's work
         if self.nonlinear:
             middle_of = self._middle(to_old)
-            terms = [(-1.0, ufl.action(ufl.replace(f, middle_of), self.increment)) for f in loads]
+            every = [*loads, *(() if follower is None else (follower,))]
+            terms = [(-1.0, ufl.action(ufl.replace(f, middle_of), self.increment)) for f in every]
             loads = ()
         for load in loads:
             work = ufl.action(load, self.increment)
@@ -1142,7 +1160,10 @@ class _Inertia:
         if self.energy is not None:
             self._strain += compiled([(1.0, self.energy)])
         elif self.nonlinear:
-            self._internal = compiled([(1.0, ufl.action(self._force, self.increment))])
+            force = [(1.0, ufl.action(self._force, self.increment))]
+            if follower is not None:
+                force.append((-1.0, ufl.action(ufl.replace(follower, middle_of), self.increment)))
+            self._internal = compiled(force)
         self._comm = space.mesh.comm
 
     def _total(self, pairs: Sequence[tuple[float, Any]]) -> float:
@@ -1169,7 +1190,7 @@ class _Inertia:
         self.increment.x.array[:] = u.x.array - previous.x.array
         self.mean.x.array[:] = 0.5 * (u.x.array + previous.x.array)
         self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
-        self.work += self._total(self._work)
+        self.work += self._total(self._work) + self.reactions.add(self.increment)
         if self._internal:
             self.internal_work += self._total(self._internal)
         if self._dissipation:
@@ -1185,13 +1206,25 @@ class _Inertia:
         return self._total(self._kinetic), self._total(self._strain) + self.internal_work
 
     @property
-    def totals(self) -> tuple[float, float, float]:
-        """The running work, dissipation and internal work, to put back after a rejected step."""
-        return self.work, self.dissipated, self.internal_work
+    def totals(self) -> tuple[float, float, float, float]:
+        """The running works (all, prescribed), dissipation and internal work.
+
+        To put back after a rejected step.
+        """
+        return self.work, self.reactions.work, self.dissipated, self.internal_work
 
     @totals.setter
-    def totals(self, values: tuple[float, float, float]) -> None:
-        self.work, self.dissipated, self.internal_work = values
+    def totals(self, values: tuple[float, float, float, float]) -> None:
+        self.work, self.reactions.work, self.dissipated, self.internal_work = values
+
+    @property
+    def motion(self) -> tuple[Any, Any, tuple[float, float, float, float]]:
+        """Copies of the velocity and the acceleration, and :attr:`totals`: what a step changes."""
+        return self.velocity.x.array.copy(), self.acceleration.x.array.copy(), self.totals
+
+    @motion.setter
+    def motion(self, values: tuple[Any, Any, tuple[float, float, float, float]]) -> None:
+        self.velocity.x.array[:], self.acceleration.x.array[:], self.totals = values
 
 
 def block_options(options: Mapping[str, Any]) -> dict[str, Any]:
@@ -2057,13 +2090,16 @@ def solve_cluster(
 
                 def together_with_states(new: float, dt: float, weight: float) -> None:
                     """Solve the step with the implicitly coupled states (ADR 0042)."""
-                    start = [m.u.x.array.copy() for m in members.values()]
-                    inertia = any(m.inertia is not None for m in members.values())
+                    start = [m.values() for m in members.values()]
+                    moving = [m.inertia for m in members.values() if m.inertia is not None]
+                    motions = [inertia.motion for inertia in moving]
 
                     def again() -> None:
-                        if inertia:  # its stepper starts from u^n: the whole step again
+                        if moving:  # the step starts from u^n and its rates: all of it again
                             for m, values in zip(members.values(), start, strict=True):
-                                m.u.x.array[:] = values
+                                m.restore(values)
+                            for inertia, motion in zip(moving, motions, strict=True):
+                                inertia.motion = motion
                             advance(new, dt, weight)
                             return
                         try:  # from the last solution, u^n kept in previous
@@ -2156,6 +2192,7 @@ def solve_cluster(
                     "energy_conserving": member.inertia.spectral_radius == 1
                     and (not member.inertia.nonlinear or member.inertia.gradient is not None)
                     and (conserves is None or conserves(member.setup)),
+                    "work_of": work_of(member.terms, member.couplings),
                     **({} if unit is None else {"energy_unit": unit}),
                     "energies": energies[label],
                     "files": [f for output, _ in rates[label] for f in output.files],
@@ -2632,28 +2669,22 @@ def _march_adaptive(
     def values() -> list[Any]:
         return [m.u.x.array[: owned[m.label]].copy() for m in doubled]
 
-    def snapshot() -> tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float]]]]:
-        rates = []
-        for m in inertial:
-            assert m.inertia is not None
-            i = m.inertia
-            rates.append((i.velocity.x.array.copy(), i.acceleration.x.array.copy(), i.totals))
+    def snapshot() -> tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float, float]]]]:
+        rates = [m.inertia.motion for m in inertial if m.inertia is not None]
         return [m.values() for m in members], rates
 
     def restore(
-        saved: tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float]]]],
+        saved: tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float, float]]]],
     ) -> None:
         fields, rates = saved
         for member, arrays in zip(members, fields, strict=True):
             member.restore(arrays)
-        for member, (v, a, totals) in zip(inertial, rates, strict=True):
+        for member, motion in zip(inertial, rates, strict=True):
             assert member.inertia is not None
-            member.inertia.velocity.x.array[:] = v
-            member.inertia.acceleration.x.array[:] = a
-            member.inertia.totals = totals
+            member.inertia.motion = motion
 
     def zienkiewicz_xie(
-        saved: tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float]]]],
+        saved: tuple[list[Any], list[tuple[Any, Any, tuple[float, float, float, float]]]],
     ) -> list[Any]:
         """Largest change of acceleration and size of the displacement of each inertial member."""
         fields = dict(zip((m.label for m in members), saved[0], strict=True))

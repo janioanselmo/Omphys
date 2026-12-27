@@ -969,3 +969,101 @@ def test_twins_with_a_cubic_term(write_model: Write, shared_dir: Path, strategy:
     alone = _largest_error(shared_dir / name)
     print(f"cubic twins, {strategy}, adaptive: error {together}, alone {alone}")
     assert together == pytest.approx(alone, rel=1e-6)  # the same steps
+
+
+@pytest.mark.parametrize("adaptive", [False, True])
+@pytest.mark.parametrize("case", ["alone", "cubic", "segregated", "monolithic"])
+def test_work_of_values_that_move(
+    write_model: Write, shared_dir: Path, case: str, adaptive: bool
+) -> None:
+    """Prescribed values that move at both ends, a source and damping; two fields in a group."""
+    own = f"{A}[1/m^2]*u^2" if case != "alone" else f"{A}[1/m^2]"
+    grouped = case in ("segregated", "monolithic")
+    ends = (
+        '{type: dirichlet, boundaries: left, u: {expression: "0.3*sin(4[1/s]*t)^2"}}, '
+        '{type: dirichlet, boundaries: right, u: {expression: "-0.2*(t/1[s])^2"}}'
+    )
+    solver = "\n        solver: {relative_tolerance: 1e-12}"
+    if case == "segregated":
+        solver += "\n        coupling: {tolerance: 1.0e-12, max_iterations: 100}"
+    if adaptive:
+        solver += "\n        adaptive: {tolerance: 1e-3, absolute_tolerance: 1e-3}"
+    pull = " + 2[1/m^2]*w" if grouped else ""
+    name = f"moved_{case}_{adaptive}"
+    text = _model(
+        name,
+        f"mass: {E} s^2/m^2, damping: {D} s/m^2, diffusion: {C}, absorption: {_text(own)}, "
+        f"source: {_text('if(t < 0.7[s], 0, 30)*1[1/m^2]' + pull)}",
+        conditions=ends,
+        exact="0",
+        end=1.0,
+        step=0.5 if adaptive else 0.02,
+        adaptive=solver,
+    )
+    if grouped:
+        twin = TWIN.format(coefficients=_coefficients(E, D, C, 0), pull=-2.0, start=0)
+        text = text.replace("studies:\n", twin, 1).replace(
+            "  main:\n", f"  main:\n    coupling_strategy: {case}\n"
+        )
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    if adaptive:
+        assert report.manifest["engine"]["time_steps_rejected"] > 0
+    for entry in report.manifest["engine"]["dynamics"]:
+        rows = entry["energies"]
+        totals = [r["kinetic"] + r["strain"] + r["dissipated"] - r["work"] for r in rows]
+        gap = max(abs(t - totals[0]) for t in totals) / max(abs(r["work"]) for r in rows)
+        last = rows[-1]
+        print(
+            f"values that move, {name}, {entry['physics']}: prescribed "
+            f"{last['prescribed_work']:.4e} of {last['work']:.4e}, balance {gap:.1e}"
+        )
+        assert (abs(last["prescribed_work"]) > 0.05 * abs(last["work"])) == (
+            entry["physics"] == "eq"
+        )
+        assert gap < 1e-9
+
+
+MEMORY = """\
+  slow:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/m^2
+      coefficients:
+        diffusion: 1
+        absorption: 5 1/m^2
+        source: {expression: "1[1/m^2]*(1 + u - m)"}
+state_variables:
+  m: {physics: slow, rate: "4[1/s]*(w - m) + 1[1/s]", initial: 0, coupling: implicit}
+studies:
+"""
+
+
+def test_a_step_repeated_for_an_implicit_state(write_model: Write, shared_dir: Path) -> None:
+    """A quasi-static field iterated with its state variable, beside a field with inertia.
+
+    The step is solved again until the variable settles: each time from the same velocity,
+    acceleration, work and dissipation.
+    """
+    text = _model(
+        "memory",
+        _coefficients(E, D, C, A) + f", source: {_text('10[1/m^2]*w')}",
+        conditions='{type: dirichlet, boundaries: left, u: {expression: "0.3*sin(4[1/s]*t)^2"}}',
+        exact="0",
+        end=1.0,
+        step=0.05,
+        adaptive="\n        solver: {relative_tolerance: 1e-12}",
+    )
+    report = run(
+        write_model("memory", text.replace("studies:\n", MEMORY, 1)), shared_dir / "memory"
+    )
+    assert report.ok, [str(p) for p in report.problems]
+    [note] = [n for n in report.manifest["engine"]["notes"] if "implicit coupling" in str(n)]
+    rows = _energies(report)
+    totals = [r["kinetic"] + r["strain"] + r["dissipated"] - r["work"] for r in rows]
+    gap = max(abs(t - totals[0]) for t in totals) / max(abs(r["work"]) for r in rows)
+    print(f"implicit state beside a field with inertia: {rows[-1]}, balance {gap:.1e}; {note}")
+    assert gap < 1e-9

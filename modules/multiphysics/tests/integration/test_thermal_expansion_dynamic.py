@@ -305,7 +305,7 @@ physics:
     dynamics: dynamic
     @EXTRA@
     boundary_conditions:
-      - {type: prescribed_displacement, boundaries: left, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: left, displacement_x: @LEFT@}
       - {type: prescribed_displacement, boundaries: [bottom, top], displacement_y: 0 m}
       @LOADS@
 couplings:
@@ -331,7 +331,13 @@ output:
 
 
 def _soft(write: Callable[[str, str], Path], out: Path, name: str, **given: object) -> RunReport:
-    values: dict[str, object] = {"POWER": 100, "EXTRA": "", "LOADS": "", "RADIUS": 1}
+    values: dict[str, object] = {
+        "POWER": 100,
+        "EXTRA": "",
+        "LOADS": "",
+        "RADIUS": 1,
+        "LEFT": "0 m",
+    }
     values |= {"EXACT": "0[m]", "NAME": name, **given}
     text = SOFT
     for key, value in values.items():
@@ -340,6 +346,22 @@ def _soft(write: Callable[[str, str], Path], out: Path, name: str, **given: obje
     assert report.ok, [str(p) for p in report.problems]
     assert report.result is not None
     return report
+
+
+def _stretching(model: str) -> dict[str, object]:
+    """Loads of ``u_x = 0.15 (1 - cos 3t) x`` on a bar heated by 100 K in 1 s."""
+    stretch, theta = "(1 + 0.15*(1 - cos(3[1/s]*t)))", "(1 + 0.1[1/s]*t)"
+    elastic = f"({stretch}/{theta})"
+    stress = {
+        "neo_hookean": f"2[Pa]*({elastic} - 1/{elastic})",
+        "saint_venant_kirchhoff": f"2[Pa]*{elastic}*({elastic}^2 - 1)",
+    }[model]
+    push = f'{{expression: "{theta}^2*{stress}"}}'
+    force = '{expression: "1.35[N/m^4]*cos(3[1/s]*t)*x"}'
+    return {
+        "LOADS": f"- {{type: traction, boundaries: right, traction_x: {push}}}",
+        "EXTRA": f"sources: [{{type: body_force, regions: bar, force_density_x: {force}}}]",
+    }
 
 
 @pytest.mark.parametrize("radius", [1, 0.5])
@@ -358,14 +380,6 @@ def test_a_large_stretch_while_heated(
     theta)`` of the stretch ``l = 1 + g`` and the thermal one ``theta = 1 + 0.1 t``, held by the
     traction at the end; the body force is ``rho g'' x``.
     """
-    stretch, theta = "(1 + 0.15*(1 - cos(3[1/s]*t)))", "(1 + 0.1[1/s]*t)"
-    elastic = f"({stretch}/{theta})"
-    stress = {
-        "neo_hookean": f"2[Pa]*({elastic} - 1/{elastic})",
-        "saint_venant_kirchhoff": f"2[Pa]*{elastic}*({elastic}^2 - 1)",
-    }[model]
-    push = f'{{expression: "{theta}^2*{stress}"}}'
-    force = '{expression: "1.35[N/m^4]*cos(3[1/s]*t)*x"}'
     errors = []
     for count in (10, 20, 40):
         report = _soft(
@@ -376,9 +390,8 @@ def test_a_large_stretch_while_heated(
             STRATEGY=strategy,
             RADIUS=radius,
             STEP=1 / count,
-            LOADS=f"- {{type: traction, boundaries: right, traction_x: {push}}}",
             EXACT="0.15*(1 - cos(3[1/s]*t))*x",
-            EXTRA=f"sources: [{{type: body_force, regions: bar, force_density_x: {force}}}]",
+            **_stretching(model),
         )
         assert report.result is not None
         found = {q.name: q.value for q in report.result.region_quantities}
@@ -435,7 +448,7 @@ def test_a_group_at_the_reference_temperature_moves_as_the_solid_alone(
     }
     together = _soft(write_model, shared_dir, f"cold_{radius}", **given)
     text = SOFT
-    for key, value in {"NAME": f"alone_{radius}", "EXACT": "0[m]", **given}.items():
+    for key, value in {"NAME": f"alone_{radius}", "EXACT": "0[m]", "LEFT": "0 m", **given}.items():
         text = text.replace(f"@{key}@", str(value))
     before, rest = text.split("couplings:\n")
     text = before + rest[rest.index("studies:\n") :]
@@ -460,3 +473,98 @@ def test_a_group_at_the_reference_temperature_moves_as_the_solid_alone(
     assert ends[0]["moved"] > 0.01
     for key, value in ends[1].items():
         assert ends[0][key] == pytest.approx(value, rel=1e-8, abs=1e-10), key
+
+
+ADAPTIVE = "1\n        adaptive: {tolerance: @, absolute_tolerance: 0.1 mm}"
+
+
+@pytest.mark.parametrize("adaptive", [False, True])
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+@pytest.mark.parametrize("model", ["linear_elastic", "neo_hookean", "saint_venant_kirchhoff"])
+def test_work_of_a_support_that_moves_and_of_a_pressure(
+    model: str,
+    strategy: str,
+    adaptive: bool,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """All that works on a hot bar: heating, damping, a pressure and the end that shakes it."""
+    name = f"worked_{model}_{strategy}_{adaptive}"
+    report = _soft(
+        write_model,
+        shared_dir,
+        name,
+        MODEL=model,
+        STRATEGY=strategy,
+        STEP=0.5 if adaptive else 0.05,
+        RADIUS=ADAPTIVE.replace("@", "1e-3") if adaptive else 1,
+        EXTRA="damping: {rayleigh: {stiffness: 0.01 s}}",
+        LEFT='{expression: "0.05[m]*sin(3[1/s]*t)^2"}',
+        LOADS="- {type: pressure, boundaries: right, "
+        'pressure: {expression: "if(t < 0.7[s], 0[Pa], 0.3[Pa])"}}',  # a step is rejected
+    )
+    assert report.result is not None
+    if adaptive:
+        assert report.manifest["engine"]["time_steps_rejected"] > 0
+    [entry] = report.manifest["engine"]["dynamics"]
+    follower = [] if model == "linear_elastic" else ["follower loads"]
+    assert entry["work_of"] == ["loads", *follower, "couplings", "prescribed values"]
+    rows = entry["energies"]
+    totals = [e["kinetic_J"] + e["strain_J"] + e["dissipated_J"] - e["work_J"] for e in rows]
+    gap = max(abs(t - totals[0]) for t in totals) / max(abs(e["work_J"]) for e in rows)
+    times = [
+        float(row["time [s]"])
+        for row in probe_rows(shared_dir / name / "main_solid_regions.csv")
+        if row["quantity"] == "moved" and not row["region"]
+    ]
+    [series] = [
+        s
+        for s in report.result.boundary_series
+        if (s.name, s.boundary) == ("reaction_force_x", "left")
+    ]
+    ends = [0.05 * math.sin(3 * t) ** 2 for t in times]
+    work = sum(
+        force * (new - old)
+        for force, (old, new) in zip(series.values, itertools.pairwise(ends), strict=True)
+    )
+    counted = rows[-1]["prescribed_work_J"]
+    print(
+        f"worked bar, {model}, {strategy}, adaptive {adaptive}: {len(ends) - 1} steps, prescribed "
+        f"{counted:.6e} of {rows[-1]['work_J']:.6e} J/m, against force x motion "
+        f"{counted / work - 1:.1e}, balance {gap:.1e}"
+    )
+    if not adaptive:  # the series has the instants written only
+        assert abs(work) > 1e-5
+        assert counted == pytest.approx(work, rel=1e-9)
+    assert gap < (1e-7 if model == "neo_hookean" else 1e-9)  # the path quadrature, ADR 0028
+
+
+@pytest.mark.parametrize("model", ["neo_hookean", "saint_venant_kirchhoff"])
+def test_a_large_stretch_with_adaptive_steps(
+    model: str,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """The known motion of :func:`test_a_large_stretch_while_heated`, against the tolerance."""
+    errors = []
+    for tolerance in (1e-4, 1e-5, 1e-6):
+        name = f"adaptive_stretch_{model}_{tolerance}"
+        report = _soft(
+            write_model,
+            shared_dir,
+            name,
+            MODEL=model,
+            STRATEGY="segregated",
+            RADIUS=ADAPTIVE.replace("@", str(tolerance)).replace("0.1 mm", f"{tolerance} m"),
+            STEP=0.1,
+            EXACT="0.15*(1 - cos(3[1/s]*t))*x",
+            **_stretching(model),
+        )
+        rows = probe_rows(shared_dir / name / "main_solid_regions.csv")
+        errors.append(math.sqrt(max(float(r["value"]) for r in rows if r["quantity"] == "error")))
+    slope = math.log10(errors[0] / errors[-1]) / 2
+    steps = report.manifest["engine"]["time_steps"]
+    print(f"adaptive stretch, {model}: errors {errors}, slope {slope:.2f} (2/3), {steps} steps")
+    assert 0.45 < slope < 0.95

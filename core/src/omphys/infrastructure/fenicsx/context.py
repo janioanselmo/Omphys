@@ -172,11 +172,15 @@ class NonlinearTerms:
         Size, in the unit of the field, of what the terms add the field to (the coordinates,
         for the displacement in a deformation gradient): their round-off is that of a field of
         this size, however small the field itself.
+    loads : Any, optional
+        The part of ``form`` that is a load which follows the field (a follower pressure): a
+        step with inertia counts its work with that of the loads (ADR 0028), not as stored.
     """
 
     form: Any
     guess: float
     size: float = 0.0
+    loads: Any = None
 
 
 @dataclass(frozen=True, slots=True)
