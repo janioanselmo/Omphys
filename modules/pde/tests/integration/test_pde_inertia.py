@@ -840,3 +840,51 @@ studies:
 """
     report = validate(write_model("group", text.replace("studies:\n", other, 1)))
     assert any("not solved in a coupled group yet" in p.message for p in report.problems)
+
+
+MEMORY = """\
+  slow:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/m^2
+      coefficients:
+        diffusion: 1
+        absorption: 5 1/m^2
+        source: {{expression: "1[1/m^2]*(1 + {feedback} - m)"}}
+state_variables:
+  m: {{physics: slow, rate: "4[1/s]*(w - m) + 1[1/s]", initial: 0, coupling: implicit}}
+studies:
+"""
+
+
+@pytest.mark.parametrize("feedback", ["0*u", "u"], ids=["one way", "both ways"])
+def test_a_step_repeated_for_an_implicit_state(
+    write_model: Write, shared_dir: Path, feedback: str
+) -> None:
+    """A quasi-static field iterated with its state variable, beside a field with inertia.
+
+    The step is solved again until the variable settles: each time from the same velocity,
+    acceleration, work and dissipation, so the energies balance.
+    """
+    name = f"memory_{len(feedback)}"
+    text = _model(
+        name,
+        _coefficients(E, D, C, A) + f", source: {_text('10[1/m^2]*w')}",
+        exact="0",
+        end=1.0,
+        step=0.05,
+        adaptive="\n        solver: {relative_tolerance: 1e-12}",
+    )
+    text = text.replace("studies:\n", MEMORY.format(feedback=feedback), 1)
+    report = run(write_model(name, text), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    [note] = [n for n in report.manifest["engine"]["notes"] if "implicit coupling" in str(n)]
+    assert "20 steps, 20 solves" not in str(note)
+    rows = _energies(report)
+    totals = [r["kinetic"] + r["strain"] + r["dissipated"] - r["work"] for r in rows]
+    gap = max(abs(t - totals[0]) for t in totals) / max(abs(r["work"]) for r in rows)
+    print(f"implicit state beside a field with inertia: {rows[-1]}, balance {gap:.1e}; {note}")
+    assert gap < 1e-8  # the default coupling_tolerance of the variable

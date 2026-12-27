@@ -1985,12 +1985,20 @@ def solve_cluster(
                 def together_with_states(new: float, dt: float, weight: float) -> None:
                     """Solve the step with the implicitly coupled states (ADR 0042)."""
                     start = [m.u.x.array.copy() for m in members.values()]
-                    inertia = any(m.inertia is not None for m in members.values())
+                    moving = [m.inertia for m in members.values() if m.inertia is not None]
+                    motions = [
+                        (i.velocity.x.array.copy(), i.acceleration.x.array.copy()) for i in moving
+                    ]
+                    totals = [(i.work, i.dissipated) for i in moving]
 
                     def again() -> None:
-                        if inertia:  # its stepper starts from u^n: the whole step again
+                        if moving:  # the step starts from u^n and its rates: all of it again
                             for m, values in zip(members.values(), start, strict=True):
                                 m.u.x.array[:] = values
+                            for i, (v, a), total in zip(moving, motions, totals, strict=True):
+                                i.velocity.x.array[:] = v
+                                i.acceleration.x.array[:] = a
+                                i.work, i.dissipated = total
                             advance(new, dt, weight)
                             return
                         try:  # from the last solution, u^n kept in previous
