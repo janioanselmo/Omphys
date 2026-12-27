@@ -75,6 +75,7 @@ from omphys.infrastructure.gmsh.common import (
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, located, malformed, meters
+from omphys.infrastructure.gmsh.periodic import match_sides
 
 FORMATS = {".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".brep": "brep"}
 """CAD file suffixes and their format."""
@@ -271,6 +272,7 @@ class GmshCadMesher:
                 _check_fits_space(gmsh, cad, dim)
             report = map_entities(gmsh, cad, entities, region_tags, boundary_tags)
             map_interfaces(gmsh, cad, model, region_tags, interface_tags)
+            report.update(match_sides(gmsh, model))
             report.update(apply_mesh_settings(gmsh, model))
             gmsh.model.mesh.generate(generate)
             return report

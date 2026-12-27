@@ -18,7 +18,7 @@ from omphys.infrastructure.fenicsx.constraints import (
     refuse_constraints,
     require_constraints_support,
 )
-from omphys.infrastructure.gmsh.periodic import set_periodic
+from omphys.infrastructure.gmsh.periodic import _Copies, inverse, match_sides, moved
 
 from ..application.test_validate_constraints import periodic
 from ..application.test_validate_model import base, messages, run
@@ -61,46 +61,28 @@ def test_paths_without_constraints_support_refuse_a_constrained_physics() -> Non
     refuse_constraints(_model(base()), [label], "a transient step")  # nothing to refuse
 
 
-class _FakeGmsh:
-    """Just what :func:`set_periodic` reads: entity centres, and what it sets."""
-
-    def __init__(self, centres: dict[int, tuple[float, float, float]]) -> None:
-        self.centres = centres
-        self.calls: list[tuple[int, list[int], list[int], list[float]]] = []
-        occ = types.SimpleNamespace(getCenterOfMass=lambda dim, tag: self.centres[tag])
-        mesh = types.SimpleNamespace(setPeriodic=self._set)
-        self.model = types.SimpleNamespace(occ=occ, mesh=mesh)
-
-    def _set(self, dim: int, tags: list[int], masters: list[int], affine: list[float]) -> None:
-        self.calls.append((dim, tags, masters, affine))
+def test_the_inverse_of_a_map_brings_a_point_back() -> None:
+    zero, one = Quantity.parse("0 m"), Quantity.parse("1 m")
+    affine = Rotation(Quantity.parse("50 deg"), (one, zero, one), (1.0, 2.0, 3.0)).affine()
+    point = (0.3, -0.4, 0.5)
+    assert moved(inverse(affine), moved(affine, point)) == pytest.approx(point)
+    assert moved(affine, point) != pytest.approx(point)
 
 
-def test_set_periodic_pairs_each_target_with_its_source() -> None:
-    model = _model(periodic(target=["right"]))
-    gmsh = _FakeGmsh({1: (0.0, 0.5, 0.5), 2: (0.01, 0.5, 0.5)})
-    set_periodic(gmsh, model, 3, {"left": [1], "right": [2], "hot": [3]}, 1e-9)
-    [(dim, targets, sources, affine)] = gmsh.calls
-    assert (dim, targets, sources) == (2, [2], [1])
-    assert affine[3] == pytest.approx(0.01)
+def test_a_face_copies_one_other_and_never_itself() -> None:
+    copies = _Copies()
+    assert copies.add(2, 4, 1, {14: 11})
+    assert copies.add(2, 4, 1, {14: 11})  # the same pair, for another physics
+    assert not copies.add(2, 4, 2, {})  # 4 has the mesh of 1
+    assert not copies.add(2, 1, 4, {11: 14})  # 1 would copy its own copy
+    assert copies.add(2, 5, 2, {11: 12, 13: 13})  # an edge on the axis is its own image
+    assert not copies.add(2, 6, 3, {12: 14})  # edge 12 of 14, of 11, of 12
+    assert copies.add(2, 3, 6, {14: 12})  # the other way round it has no closed chain
+    assert copies.of[2, 5] == 2 and (2, 6) not in copies.of
 
 
-def test_set_periodic_reports_the_gap() -> None:
-    model = _model(periodic())
-    gmsh = _FakeGmsh({1: (0.0, 0.5, 0.5), 2: (0.02, 0.5, 0.5)})
-    with pytest.raises(SimulationError, match=r"does not map left onto right; largest gap 0\.01"):
-        set_periodic(gmsh, model, 3, {"left": [1], "right": [2]}, 1e-9)
-
-
-def test_set_periodic_needs_faces_on_both_sides() -> None:
-    model = _model(periodic())
-    with pytest.raises(SimulationError, match="the target boundaries have no faces"):
-        set_periodic(_FakeGmsh({1: (0.0, 0.0, 0.0)}), model, 3, {"left": [1]}, 1e-9)
-
-
-def test_set_periodic_leaves_1d_alone() -> None:
-    gmsh = _FakeGmsh({})
-    set_periodic(gmsh, _model(periodic()), 1, {}, 1e-9)
-    assert gmsh.calls == []
+def test_nothing_to_match_in_1d_or_without_constraints() -> None:
+    assert match_sides(None, _model(base())) == {}
 
 
 def _turn(degrees: float, axis: tuple[float, float, float]) -> Any:
