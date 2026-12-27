@@ -2621,8 +2621,8 @@ goes outside gives a warning, printed by `omphys run` and listed in
 
 `kind` is `extrapolated` (with `range_of_table`, the first and last points) or
 `outside_valid_for` (with `valid_for`, its bounds); values are in SI units. A
-table that a coupling reads, such as the rate constants of `reactions`, gives the
-same entry with `coupling`, its label, in place of `material`. A material table in the scalar field
+table that a coupling reads, such as the rate constants of `reactions` or the
+coefficient of `thermal_expansion`, gives the same entry with `coupling`, its label, in place of `material`. A material table in the scalar field
 of another physics (a conductivity or a Young's modulus in the temperature) gives it with `physics`,
 the one that reads the table, and `field`, the other's field; `valid_for` is not compared there.
 
