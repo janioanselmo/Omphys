@@ -307,6 +307,74 @@ def test_a_pressure_point_next_to_an_outlet(tmp_path: Path) -> None:
     assert report.ok, report.problems
 
 
+@pytest.mark.parametrize("space", ["2d", "2d_axisymmetric"])
+def test_a_pressure_point_next_to_a_boundary_without_a_condition(
+    space: str, tmp_path: Path
+) -> None:
+    """In an axisymmetric model the boundary may be the axis: only the run knows."""
+    path = tmp_path / "model.yaml"
+    head, tail = MODEL.split("  heat:\n    type")
+    head = head.replace("      - {type: outlet, boundaries: outlet}\n", "")
+    text = head + POINT + "  heat:\n    type" + tail + "studies: {main: {steps: [%s, %s]}}\n"
+    text = text % ("{type: stationary}", "{type: stationary}")
+    if space != "2d":
+        for old, new in (("space: 2d", f"space: {space}"), ("point_x", "point_r")):
+            text = text.replace(old, new)
+        text = text.replace("point_y", "point_z").replace("inlet: xmin, outlet: xmax", "SIDES")
+        text = text.replace("SIDES", "inlet: outer, outlet: axis").replace(
+            "ymin, ymax", "bottom, top"
+        )
+    path.write_text(text, encoding="utf-8")
+    report = validate(path)
+    if space != "2d":
+        assert report.ok, report.problems
+        return
+    [problem] = report.problems  # once for the two steps
+    free = "outlet, without a condition and so free of stress,"
+    refusal = pressure_point_refusal(free)
+    assert problem.message == f"physics flow: study main, step 1: {refusal}"
+    assert problem.location == ("physics", "flow", "boundary_conditions", 2)
+
+
+BED = """\
+schema_version: 1
+name: bed
+geometry:
+  space: 2d
+  regions: [fluid, slab]
+  boundaries: [sides, top, bottom]
+  interfaces: {bed: {between: [fluid, slab]}}
+  source:
+    shapes:
+      channel: {primitive: rectangle, size: [4 cm, 1 cm], origin: [0 cm, 1 cm]}
+      plate: {primitive: rectangle, size: [4 cm, 1 cm]}
+    regions: {fluid: channel, slab: plate}
+    boundaries: {sides: [channel.xmin, channel.xmax], top: channel.ymax, bottom: plate.ymin}
+materials:
+  water: {regions: [fluid, slab], properties: {density: 1000 kg/m^3, dynamic_viscosity: 1 Pa*s}}
+physics:
+  flow:
+    type: laminar_flow
+    regions: [fluid]
+    boundary_conditions:
+      - {type: pressure_point, boundaries: top, point_x: 1 cm, point_y: 15 mm}
+      - {type: wall, boundaries: [GIVEN]}
+studies: {main: {steps: [{type: stationary}]}}
+"""
+
+
+def test_a_pressure_point_of_a_flow_on_part_of_the_regions(tmp_path: Path) -> None:
+    """An outer boundary may not touch the fluid (``bottom``); the interface does."""
+    path = tmp_path / "bed.yaml"
+    path.write_text(BED.replace("GIVEN", "sides, top, bed"), encoding="utf-8")
+    report = validate(path)
+    assert report.ok, report.problems
+    path.write_text(BED.replace("GIVEN", "sides, top"), encoding="utf-8")
+    [problem] = validate(path).problems
+    assert "here bed, without a condition and so free of stress, already" in problem.message
+    assert problem.location == ("physics", "flow", "boundary_conditions", 0)
+
+
 def test_the_solver_has_the_schemes_the_validation_accepts() -> None:
     assert tuple(SCHEMES) == SEVERAL_FIELDS_SCHEMES
 
