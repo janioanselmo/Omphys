@@ -100,13 +100,14 @@ def test_an_axisymmetric_chain(write_model: Write, shared_dir: Path) -> None:
 
 
 def test_a_chain_in_3d(write_model: Write, shared_dir: Path) -> None:
+    """The meshes depend on the number of processes: edges of equal length split by number."""
     settings = "target_energy_error: 1e-4, max_cells: 9000"
     rounds, _ = solve_chain(
         write_model, shared_dir / "out", Chain("point", (1, 1, 1)), settings=settings
     )
     for found in rounds.values():
         assert found.rate > 0.31  # at best 1/3
-        assert all(0.7 < value < 1.1 for value in found.efficiency[1:])
+        assert all(0.6 < value < 1.1 for value in found.efficiency[1:])
 
 
 def test_close_to_a_runaway_the_estimate_is_low(write_model: Write, shared_dir: Path) -> None:

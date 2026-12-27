@@ -414,7 +414,9 @@ axisymmetric, in a cylinder with its axis; `edge` is `corner` extruded.
 | joule, 3D edge, P2 | V | 0.67 | 0.64 | 0.29 | 0.64 to 0.75 |
 | | T | 0.67 | 0.19 | 0.48 | 0.74 to 0.89 |
 
-In 3D the lowest efficiency is always that of the first mesh, two cells wide in `point`. The
+In 3D the same marked cells give different meshes on one and two processes (363 and 376 cells
+after the first refinement of `point`), because dolfinx chooses between edges of equal length by
+their number; the errors and efficiencies differ accordingly. The lowest efficiency is always that of the first mesh, two cells wide in `point`. The
 meshes have at most 100000 cells and three to six rounds, too few for a rate to be final. In the
 last case the temperature stalls because its relative error is already a third of that of the
 potential, so the cells go to the edge, which only the potential needs; it is marked again when
