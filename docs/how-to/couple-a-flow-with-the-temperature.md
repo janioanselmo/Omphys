@@ -64,9 +64,11 @@ that expressions and tables are read where they make sense.
 | Settings | `coupling:` | `solver:` (`relative_tolerance`, `max_iterations`) |
 
 Use `monolithic` when the loop needs more than about 10 sweeps, and in two dimensions in general.
-Stay with `segregated` when the feedback is weak, when the model is large and in three dimensions
-(the factors of the direct solver grow fast), or when another physics of the group reads the
-pressure, which `monolithic` refuses.
+Stay with `segregated` when the feedback is weak, when the model is too large for one matrix (in
+three dimensions the factors of the direct solver grow fast), or when another physics of the group
+reads the pressure, which `monolithic` refuses. In a cube of 32 519 unknowns the monolithic group
+took 0.7 GB instead of 0.5 GB, and about half the time
+(`benchmarks/validation/heated_cube`).
 
 ```yaml
 studies:
