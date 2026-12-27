@@ -3311,7 +3311,9 @@ more than one step solves it.
 - `pressure_point` is not given with an `outlet` or a `pressure`, which fix the pressure
   already, nor next to a boundary without a condition, which does too. Only the run knows it in an
   axisymmetric model (the axis takes no condition), of an outer boundary when the flow is on part
-  of the regions, and of faces without a name.
+  of the regions, and of faces without a name. A fluid in separate parts takes one
+  `pressure_point`, in a part whose boundaries all prescribe the velocity; the other such parts
+  get a pressure with zero mean.
 - Field names given by `field:`: allowed by the physics, a valid expression variable.
 - Studies: steps name existing physics; a transient step has initial values
   unless an earlier step solves that physics; an eigenvalue step matches the time

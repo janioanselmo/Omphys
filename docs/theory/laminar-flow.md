@@ -78,6 +78,12 @@ a net flow above $10^{-3}$ of the flow through the boundaries is an error. Below
 interpolating a profile leaves), the net flow $Q$ is spread as the uniform source
 $Q / |\Omega|$ in the continuity equation.
 
+A fluid in **separate parts**, with a solid between them, has all this for each part: a part
+whose boundaries all prescribe the velocity has a constant of its own, also beside a part with
+an outlet, and gets zero mean over the part; `pressure_point` sets the level of the part that
+has the point; and the velocities must balance around each part. The note of the run names
+the regions of those parts. Parts that touch, even at one point, count as one.
+
 ## Weak form and solution
 
 The velocity is of degree $k = 2$ (or 3) and the pressure of degree $k - 1$, both

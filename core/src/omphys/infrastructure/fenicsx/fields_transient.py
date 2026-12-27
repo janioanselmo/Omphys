@@ -179,7 +179,15 @@ def project_fields(
         for i, row in enumerate(forms.a)
     ]  # fmt: skip
     load = [ufl.action(mass[i], given[i]) if i in evolving else L for i, L in enumerate(forms.L)]
-    system = FieldForms(forms.names, forms.spaces, a, load, forms.bcs, constant=forms.constant)
+    system = FieldForms(
+        forms.names,
+        forms.spaces,
+        a,
+        load,
+        forms.bcs,
+        constant=forms.constant,
+        constant_parts=forms.constant_parts,
+    )
     problem = _LinearSteps(context, system, u, options, prefix)
     try:
         problem.solve(reassemble=True)
@@ -487,7 +495,9 @@ class _LinearSteps:
         self._kernel = None
         self._prefixes: list[str] = []
         if forms.constant is not None:
-            self._kernel = attach_constant(self.problem.A, forms.spaces, forms.constant)
+            self._kernel = attach_constant(
+                self.problem.A, forms.spaces, forms.constant, forms.constant_parts
+            )
             self._prefixes.append(prefix)
         clock = vars(context).get("time")
         self.varies = any(

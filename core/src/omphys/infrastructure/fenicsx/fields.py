@@ -37,8 +37,10 @@ are *evolving*. Newton's method stops when
 constants are in the kernel of the system (the pressure when every boundary
 prescribes the velocity). Its constant vector is attached to the matrix as the
 null space and MUMPS is told to expect the null pivot; ``FieldForms.settle`` then
-sets the level of the field. The formulation must return a compatible right-hand
-side (its rows of that field add up to zero at the prescribed values).
+sets the level of the field. Where the mesh of the physics is in separate parts each may
+have a constant of its own: ``FieldForms.constant_parts``, one null vector each. The
+formulation must return a compatible right-hand side (its rows of that field add up to
+zero, over each part, at the prescribed values).
 
 Transient steps are those of :mod:`~omphys.infrastructure.fenicsx.fields_transient`, and a
 coupled group takes such a physics as a member
@@ -159,6 +161,9 @@ class FieldForms:
         without any), built on the list of functions ``u``; none when omitted.
     constant : int, optional
         Index of a field known only up to a constant.
+    constant_parts : sequence of array of int
+        Local degrees of freedom of that field in each separate part of the mesh whose
+        constant is unknown; empty for one constant over the whole field.
     settle : callable, optional
         ``settle(u)``, called with the solution before anything reads it, e.g. to set
         the level of the field ``constant``.
@@ -180,6 +185,7 @@ class FieldForms:
     bcs: list[Any] = field(default_factory=list)
     nonlinear: Callable[[list[Any]], list[Any | None]] | None = None
     constant: int | None = None
+    constant_parts: Sequence[Any] = ()
     settle: Callable[[list[Any]], None] | None = None
     mass: list[Any | None] | None = None
     update: Callable[[], None] | None = None
@@ -241,6 +247,7 @@ class FieldControl:
         self.evolving = [i for i, row in enumerate(forms.a) if row[i] is not None]
         self.floors = [ROUND_OFF * s for s in scales]
         self.constant = forms.constant
+        self.constant_parts = forms.constant_parts
         self._prefixes: list[str] = []
         self._kept: list[Any] = []
 
@@ -258,7 +265,8 @@ class FieldControl:
         snes = problem.solver
         snes.setConvergenceTest(_Test(self.spaces, self.evolving, self.floors))
         if self.constant is not None and not self._kept:
-            self._kept.append(attach_constant(problem.A, self.spaces, self.constant))
+            parts = self.constant_parts
+            self._kept.append(attach_constant(problem.A, self.spaces, self.constant, parts))
             self._prefixes.append(snes.getOptionsPrefix() or "")
 
     @contextmanager
@@ -324,21 +332,31 @@ def relative_step(snes: Any, spaces: Sequence[Any], blocks: Sequence[int]) -> fl
     )
 
 
-def attach_constant(matrix: Any, spaces: Sequence[Any], block: int) -> Any:
-    """Attach the constants of one block to a block matrix as its null space, and return it."""
+def attach_constant(
+    matrix: Any, spaces: Sequence[Any], block: int, parts: Sequence[Any] = ()
+) -> Any:
+    """Attach the constants of one block to a block matrix as its null space, and return it.
+
+    ``parts`` holds the local degrees of freedom of the block with a constant of their own
+    (see ``FieldForms.constant_parts``), each a null vector; none for the whole block.
+    """
+    import numpy as np
     from petsc4py import PETSc
 
-    vector = matrix.createVecRight()
     sizes = [V.dofmap.index_map.size_local * V.dofmap.index_map_bs for V in spaces]
     first = sum(sizes[:block])
-    vector.set(0.0)
-    with vector.localForm() as local:
-        local.array[first : first + sizes[block]] = 1.0
-    vector.assemble()
-    vector.normalize()
-    kernel = PETSc.NullSpace().create(vectors=[vector], comm=matrix.comm)
+    vectors = []
+    for rows in parts or (slice(None),):  # no row in common, so they are orthogonal
+        vector = matrix.createVecRight()
+        values = np.zeros(vector.getLocalSize())  # not localForm: empty without ghosts, in MPI
+        field_rows = values[first : first + sizes[block]]
+        field_rows[rows if isinstance(rows, slice) else rows[rows < sizes[block]]] = 1.0
+        vector.setArray(values)
+        vector.normalize()
+        vectors.append(vector)
+    kernel = PETSc.NullSpace().create(vectors=vectors, comm=matrix.comm)
     matrix.setNullSpace(kernel)
-    return kernel, vector
+    return kernel, vectors
 
 
 @contextmanager
@@ -388,7 +406,7 @@ def solve_linear_part(
     kept = None
     prefixes = []
     if forms.constant is not None:
-        kept = attach_constant(problem.A, forms.spaces, forms.constant)
+        kept = attach_constant(problem.A, forms.spaces, forms.constant, forms.constant_parts)
         prefixes.append(prefix)
     with singular_options(prefixes):
         problem.solve()

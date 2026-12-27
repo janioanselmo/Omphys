@@ -468,6 +468,8 @@ class _Member:
     """Which of the functions solved are judged: all but those of algebraic fields."""
     constant: int | None = None
     """Which of them the equations give up to a constant, if any."""
+    constant_parts: Sequence[Any] = ()
+    """The parts of that field with a constant of their own; empty for one constant."""
 
     @property
     def rows(self) -> list[Any]:

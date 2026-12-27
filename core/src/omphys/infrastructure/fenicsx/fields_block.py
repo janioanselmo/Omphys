@@ -235,7 +235,8 @@ class _GroupTest:
         for first, member in zip(self.firsts, self.members, strict=True):
             # one at most: two flows in a group would both be read, and a field has one solver
             if member.constant is not None and not self._kept:
-                self._kept.append(attach_constant(problem.A, self.spaces, first + member.constant))
+                block, parts = first + member.constant, member.constant_parts
+                self._kept.append(attach_constant(problem.A, self.spaces, block, parts))
                 self._prefixes.append(problem.solver.getOptionsPrefix() or "")
 
     def scope(self) -> AbstractContextManager[None]:
