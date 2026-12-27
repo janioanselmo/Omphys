@@ -62,7 +62,7 @@ section 1).
 ## Install the desktop interface
 
 `Omphys-GUI-<version>-Windows-x86_64.exe`, attached to the
-[releases](https://github.com/janioanselmo/Omphys/releases) after 1.2.0, installs the
+[releases](https://github.com/janioanselmo/Omphys/releases) from 1.3.0 on, installs the
 [interface](use-the-gui.md) with everything it needs (Python, Qt, VTK, Gmsh and the Omphys
 modules), without a network connection. It is a
 362 MB file, takes about 40 s to install and 1.1 GB of disk (measured on 26/12/2026 on a runner of GitHub).

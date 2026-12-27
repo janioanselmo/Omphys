@@ -17,7 +17,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_cosim-${{ version }}.tar.gz
-  sha256: 0000000000000000000000000000000000000000000000000000000000000000
+  sha256: c21ae2d3428b82a0593708328f7a0d7f86c8e5405fefc7e65e244f399c92b812
 
 build:
   noarch: python

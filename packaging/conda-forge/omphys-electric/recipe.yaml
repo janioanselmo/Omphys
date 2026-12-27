@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_electric-${{ version }}.tar.gz
-  sha256: 715e0ccecb4559f120a16ec15dd3f70c3ef1276f79dd0799a79b4efa53791f62
+  sha256: b3a6dfab80e494e492584e36074fc5767626b8f1bfee2669450329bfbdfea94d
 
 build:
   noarch: python
