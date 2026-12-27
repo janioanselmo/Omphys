@@ -1724,7 +1724,7 @@ wheels = [
 
 [[package]]
 name = "omphys"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "core" }
 dependencies = [
     { name = "packaging" },
@@ -1758,7 +1758,7 @@ provides-extras = ["fluids", "uq"]
 
 [[package]]
 name = "omphys-battery"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/battery" }
 dependencies = [
     { name = "omphys" },
@@ -1780,7 +1780,7 @@ provides-extras = ["pybamm"]
 
 [[package]]
 name = "omphys-bio"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/bio" }
 dependencies = [
     { name = "omphys" },
@@ -1795,7 +1795,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-chemistry"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/chemistry" }
 dependencies = [
     { name = "omphys" },
@@ -1823,7 +1823,7 @@ provides-extras = ["cantera"]
 
 [[package]]
 name = "omphys-cosim"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/cosim" }
 dependencies = [
     { name = "omphys" },
@@ -1834,7 +1834,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-electric"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/electric" }
 dependencies = [
     { name = "omphys" },
@@ -1845,7 +1845,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-flow"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/flow" }
 dependencies = [
     { name = "omphys" },
@@ -1856,12 +1856,12 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-freecad"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "integrations/freecad_workbench" }
 
 [[package]]
 name = "omphys-gui"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "gui" }
 dependencies = [
     { name = "gmsh" },
@@ -1890,7 +1890,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-heat"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/heat" }
 dependencies = [
     { name = "numpy" },
@@ -1905,7 +1905,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-multiphysics"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/multiphysics" }
 dependencies = [
     { name = "omphys" },
@@ -1924,7 +1924,7 @@ requires-dist = [
 
 [[package]]
 name = "omphys-pde"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/pde" }
 dependencies = [
     { name = "omphys" },
@@ -1935,12 +1935,12 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-runner"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "runner" }
 
 [[package]]
 name = "omphys-solid"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/solid" }
 dependencies = [
     { name = "omphys" },
@@ -1951,7 +1951,7 @@ requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
 name = "omphys-species"
-version = "1.3.0"
+version = "1.3.1"
 source = { editable = "modules/species" }
 dependencies = [
     { name = "omphys" },

@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys-pde
-  version: "1.3.0"
+  version: "1.3.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_pde-${{ version }}.tar.gz
-  sha256: 2837873b1c341d3f0a355adf750593a1dd5ea97328bad5bd2de9e7f974497b10
+  sha256: d21d4f19e8bacf09dce0ad4deb2fa4451ddef76561a1ff244994e87214c33950
 
 build:
   noarch: python
@@ -30,7 +30,7 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=1.3,<2
+    - omphys >=1.3.1,<2
 
 tests:
   - python:
