@@ -90,11 +90,15 @@ axis. dolfinx is imported inside the functions.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.physics import Rotation
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+
+if TYPE_CHECKING:
+    from omphys.infrastructure.fenicsx.elimination import BlockElimination
 
 
 def boundary_reactions(
@@ -145,8 +149,15 @@ def prepare_boundary_reactions(
     bcs: Sequence[Any],
     component: int | None = None,
     density: Any = None,
+    constraint: BlockElimination | None = None,
 ) -> Callable[[], list[tuple[str, float]]]:
     """Return a function that evaluates :func:`boundary_reactions` (same parameters).
+
+    With ``constraint``, the periodic sides of the physics (ADR 0052; the field is its first
+    block) are left out, and the rows of the dependent degrees of freedom go to those they
+    follow. Where a fixed boundary meets a periodic side, the rows of both ends hold the flow
+    through the side too: with a translation the two cancel in the sum over the boundary;
+    with a rotation those of a vector do not, and that flow is taken out with ``density``.
 
     The forms are compiled and the degrees of freedom found once, here; each call uses the
     current values of the functions and constants of ``residual`` (collective).
@@ -161,7 +172,11 @@ def prepare_boundary_reactions(
     size, c = component_of(space, component)
     comm = context.mesh.comm
     owned = space.dofmap.index_map.size_local
-    names = list(context.outer_faces())  # a physics on part of the regions: its own (ADR 0025)
+    outer = context.outer_faces()  # a physics on part of the regions: its own (ADR 0025)
+    constrained = () if constraint is None else context.model.constraints_of(context.setup.label)
+    periodic = {name for c in constrained for name in c.boundaries}
+    names = [name for name in outer if name not in periodic]
+    turned = {n for c in constrained if isinstance(c.transform, Rotation) for n in c.boundaries}
 
     def owned_indicator(dofs: Any) -> Any:
         """Owned nodes whose component ``c`` is flagged by any process (ghosts reach their owner).
@@ -196,6 +211,11 @@ def prepare_boundary_reactions(
         for index in map(int, np.flatnonzero(on_shared)):
             flow = _weighted(context, ufl.inner(density, test), names[index])
             sharing.append((index, context.form(flow)))
+    aside = [  # through the sides of a rotation, whose ends do not cancel
+        context.form(_weighted(context, ufl.inner(density, test), name))
+        for name in (outer if density is not None else ())
+        if name in turned
+    ]
 
     one = fem.Function(space)
     one.x.array[c::size] = 1.0  # 1, or the unit vector of the component
@@ -206,13 +226,21 @@ def prepare_boundary_reactions(
     def evaluate() -> list[tuple[str, float]]:
         assembled = fem.assemble_vector(form)
         assembled.scatter_reverse(la.InsertMode.add)
-        reaction = -assembled.array[: owned * size].reshape(owned, size)[:, c]
+        rows = assembled.array[: owned * size]
+        if constraint is not None:
+            rows = constraint.gather(0, rows, prescribed=True)
+        reaction = -rows.reshape(owned, size)[:, c]
         direct = np.zeros((owned, len(names)))
-        for index, compiled in sharing:
+
+        def flows(compiled: Any) -> Any:
             vector = fem.assemble_vector(compiled)
             vector.scatter_reverse(la.InsertMode.add)
-            flows = vector.array[: owned * size].reshape(owned, size)[:, c]
-            direct[:, index] = np.where(shared[:, index], flows, 0.0)
+            return vector.array[: owned * size].reshape(owned, size)[:, c]
+
+        for compiled in aside:
+            reaction = reaction - np.where(fixed, flows(compiled), 0.0)
+        for index, compiled in sharing:
+            direct[:, index] = np.where(shared[:, index], flows(compiled), 0.0)
         left = (reaction - direct.sum(axis=1)) / counts
         shares = np.where(takers, left[:, None] + direct, 0.0).sum(axis=0)
         shares = comm.allreduce(shares, op=MPI.SUM)
@@ -406,10 +434,19 @@ class Reactions:
     ----------
     context, residual, bcs
         As for :func:`boundary_reactions`.
+    constraint
+        As for :func:`prepare_boundary_reactions`.
     """
 
-    def __init__(self, context: FenicsxContext, residual: Any, bcs: Sequence[Any]) -> None:
+    def __init__(
+        self,
+        context: FenicsxContext,
+        residual: Any,
+        bcs: Sequence[Any],
+        constraint: BlockElimination | None = None,
+    ) -> None:
         self._given = (context, residual, bcs)
+        self._constraint = constraint
         self._prepared: dict[int | None, tuple[Any, Any]] = {}
 
     def __call__(
@@ -421,7 +458,7 @@ class Reactions:
         """
         if component not in self._prepared:
             self._prepared[component] = (
-                prepare_boundary_reactions(*self._given, component, density),
+                prepare_boundary_reactions(*self._given, component, density, self._constraint),
                 prepare_interface_reactions(*self._given, component),
             )
         boundaries, interfaces = self._prepared[component]

@@ -165,7 +165,50 @@ step is solved three times. `bdf2` steps grow by at most 2 at a time.
 **With other physics in the same step**, all are solved at every instant, in turn; see
 [A flow that reads what it carries](#a-flow-that-reads-what-it-carries).
 
-Not yet with events, state variables, periodic conditions or co-simulation of the flow itself.
+Not yet with events, state variables or co-simulation of the flow itself.
+
+## Periodic flow
+
+Two sides tied by a [periodic constraint](../reference/model-file.md#periodic-conditions) have the
+same velocity and the same pressure: the flow repeats itself from cell to cell. A pressure that
+falls along the flow does not repeat itself, but its gradient does. Write it as
+$P = p - \mathbf{G} \cdot \mathbf{x}$, with $-\mathbf{G}$ the mean gradient: $p$ is periodic, and
+$\mathbf{G}$ (N/m³) is a `body_force` that drives the flow.
+
+```yaml
+constraints:
+  cell_x: {type: periodic, source: left, target: right, translation: [1 mm, 0 mm]}
+  cell_y: {type: periodic, source: bottom, target: top, translation: [0 mm, 1 mm]}
+physics:
+  flow:
+    type: laminar_flow
+    sources: [{type: body_force, regions: fluid, force_density_x: 100 N/m^3}]
+    boundary_conditions: [{type: wall, boundaries: fibre}]
+```
+
+- **Permeability.** The mean velocity over the cell, solid included, is the `volumetric_flow`
+  through the side `right` over the area of that side, and the permeability along x is
+  $\mu \bar{u} / G$ (with `inertia: false`).
+- **Forces.** `force_<axis>` on the walls adds up to $\mathbf{G}$ times the volume of the
+  fluid. The drag of a body in the real flow has also the push of the mean gradient on it,
+  $\mathbf{G}$ times its own volume, which the model does not know. The periodic sides have a
+  `volumetric_flow` and no force.
+- **Pressure level.** Without an `outlet`, a `pressure` or an open boundary the pressure has zero
+  mean, or the value of `pressure_point`. Parts of the fluid that the constraint joins, such as
+  the two sides of a plate across the cell, have one level.
+- **Something must hold a steady flow back.** Without a `wall` or an `inlet_velocity` it could run
+  as a whole at any speed: this is refused, also where every `slip` plane is parallel to some
+  direction. A body with `slip` holds it, and a transient step needs nothing.
+- **Rotation.** In a sector the velocity turns with the angle. Prescribed velocities and body
+  forces have to turn too.
+- **The same nodes on both sides**, as Omphys meshes them unless one is divided differently.
+  Interpolated values would not keep the volume of the fluid, and a constant pressure would push it.
+- Not in a coupled group, which a transient step that solves another physics with the flow is
+  too, and not `antiperiodic`. A physics of a later step, or of the same stationary one, may read
+  the fields.
+
+The unknowns of the target follow those of the source, $\mathbf{x} = P \mathbf{y} + \mathbf{g}$, and
+the system solved is $P^T A P \, \mathbf{y} = P^T (\mathbf{b} - A \mathbf{g})$ (ADR 0052).
 
 ## Outputs
 
@@ -473,9 +516,37 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 
 Three dimensions are not tested in a coupled group.
 
+**With periodic sides** (`test_flow_periodic.py`):
+
+- Poiseuille flow driven by a `body_force`, in a plane channel (with and without inertia), between
+  slip planes in 3D and in an axisymmetric pipe: velocity, flow and force on the walls to 10⁻⁸ or
+  better, also as the initial state of `backward_euler` and `bdf2` steps, where it stays;
+- Couette flow whose moving wall ends on the sides, and a moving strip of a frictionless floor that
+  ends on one: the forces of the two walls cancel to 10⁻⁹ without inertia;
+- a manufactured solution, periodic along x. $L^2$ rates between the two finest meshes:
+
+| Element | Velocity | Its gradient | Pressure |
+| --- | --- | --- | --- |
+| P2-P1 | 3.00 | 2.02 | 3.28 |
+| P3-P2 | 4.13 | 3.07 | 3.70 |
+
+  The pressure is above its theoretical 2 and 3: these meshes do not reach its limit yet;
+- a Taylor-Green vortex carried by a stream across both pairs of sides, in no contact with any
+  wall: orders in time 0.90 (`backward_euler`) and 2.02 (`bdf2`), and adaptive steps;
+- a square array of cylinders with a solid fraction of 0.1, against the two series of table 1 of
+  [Yazdchi, Srivastava and Luding (2011)](https://www2.msm.ctw.utwente.nl/sluding/PAPERS/Yazdchi_IJMF_v23.pdf):
+  the permeability over the area of the cell is 0.04026, with 0.04030 from Sangani and Acrivos and
+  0.04029 from Drummond and Tahir. The error falls from 0.36 to 0.11 % when the cells are
+  halved. With the cylinder in the corners of the cell, the same array, the result differs by
+  10⁻⁴, and at a Reynolds number of 81 by 4·10⁻⁴;
+- a sector of 60° between two cylinders, one of which turns: forces to 2·10⁻⁴, flow to 4·10⁻⁶;
+- a plate across the cell, whose two sides the constraint joins in one part, and one along
+  it, which leaves two parts, each with its own level: the pressure to 10⁻⁸;
+- a later heat step that reads the velocity: as with the parabola given as an expression, to 10⁻⁹.
+
 ## Not yet
 
-Iterative solvers, periodic conditions, eigenvalue studies and state variables: each is
+Iterative solvers, eigenvalue studies and state variables: each is
 refused with a message.
 
 ## References

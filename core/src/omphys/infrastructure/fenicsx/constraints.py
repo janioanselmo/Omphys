@@ -52,6 +52,10 @@ Scalar and vector fields, stationary, transient and in eigenvalue steps
 (:mod:`.eigen` assembles its two matrices with the constraint), of a physics on
 its own or of a member of a segregated coupled group (:mod:`.coupled`); the
 other solve paths refuse a constrained physics with :func:`refuse_constraints`.
+
+A physics with several fields does not use the library's assembly, which has no block
+matrix our solvers take: :func:`tied_fields` gives the same relations of each of its fields to
+:mod:`~omphys.infrastructure.fenicsx.elimination`.
 """
 
 from __future__ import annotations
@@ -222,17 +226,154 @@ def periodic_space(
     constrained = model.constraints_of(setup.label)
     if not constrained:
         return None
-    import numpy as np
-
-    label = str(setup.label)
-    names = ", ".join(str(c.name) for c in constrained)
-    where = f"periodic constraint {names} on physics {label}"
+    where = _where(constrained, setup)
     space = forms.space
     for form in (forms.a, forms.L):
         _refuse_interior_facets(form, where)
     if forms.primary is not None:
         msg = f"{where}: a mixed formulation is not supported yet (ADR 0052, decision 5)"
         raise SimulationError(msg)
+    _require_lagrange(where, space, constrained, context.mesh.geometry.dim)
+    dolfinx_mpc = _library()
+    faces = _Faces.of(context, constrained)
+    relation = _Relation.of(dolfinx_mpc, where, space, faces, forms.bcs, homogeneous=homogeneous)
+    mpc = dolfinx_mpc.MultiPointConstraint(space)
+    mpc.add_constraint(space, *relation.rows.arrays(space))
+    mpc.finalize()
+    count = int(context.mesh.comm.allreduce(int(mpc.num_local_slaves), op=_sum_op()))
+    entry = _entry(setup, faces, count, relation.most)
+    offset = None
+    if relation.known is not None and not homogeneous:
+        offset = _Offset.of(mpc.function_space, space, relation.known, forms.bcs)
+    return PeriodicSpace(mpc, space, where, entry, relation.notes, offset)
+
+
+@dataclass(slots=True)
+class TiedFields:
+    """The relations of a physics with several fields, one per field (ADR 0052).
+
+    For :mod:`~omphys.infrastructure.fenicsx.elimination`, which needs no constrained space.
+    """
+
+    ties: list[FieldTie]
+    entry: dict[str, Any]
+    """Manifest entry, as :attr:`PeriodicSpace.entry`, the fields together."""
+    notes: list[str]
+
+
+@dataclass(slots=True)
+class FieldTie:
+    """The dependent degrees of freedom of one field: ``u[slave] = sum(w u[master]) + g``."""
+
+    free: tuple[Any, Any, Any, Any]
+    """Owned slaves (local) and, per entry, its position among them, the global master and the
+    weight; masters with prescribed values are left out."""
+    known: tuple[Any, Any, Any, Any]
+    """The same slaves, with the entries of the masters with prescribed values."""
+    offset: _Offset | None
+    """``g``, the share of those masters; ``None`` if no process has any."""
+
+
+def tied_fields(
+    model: SimulationModel, context: Any, setup: Any, spaces: Sequence[Any], bcs: list[list[Any]]
+) -> TiedFields | None:
+    """Relate the fields of a physics on its periodic sides; ``None`` without constraints.
+
+    The search of the source nodes, the weights and the corners are those of
+    :func:`periodic_space`. ``bcs`` holds the Dirichlet conditions of each field. Collective.
+
+    Raises
+    ------
+    SimulationError
+        As :func:`periodic_space`, and for sides that do not have the same nodes.
+    """
+    constrained = model.constraints_of(setup.label)
+    if not constrained:
+        return None
+    import numpy as np
+
+    where = _where(constrained, setup)
+    for space in spaces:
+        _require_lagrange(where, space, constrained, context.mesh.geometry.dim)
+    dolfinx_mpc = _library()
+    faces = _Faces.of(context, constrained)
+    ties: list[FieldTie] = []
+    notes: list[str] = []
+    count = most = 0
+    for space, conditions in zip(spaces, bcs, strict=True):
+        relation = _Relation.of(dolfinx_mpc, where, space, faces, conditions)
+        if relation.most > 1:  # what leaves one side would not be what enters the other
+            msg = (
+                f"{where}: the two sides are meshed apart, and a physics with several fields "
+                "needs the same nodes on both: interpolated values would not balance what "
+                "crosses them; divide the two sides alike"
+            )
+            raise SimulationError(msg)
+        rows, known = relation.rows, relation.known
+        owned = rows.slave < space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+        position = np.cumsum(owned) - 1
+
+        def of_owned(
+            part: _Rows | None,
+            owned: Any = owned,
+            position: Any = position,
+            slave: Any = rows.slave,
+        ) -> tuple[Any, Any, Any, Any]:
+            if part is None:
+                none = np.zeros(0, dtype=np.int64)
+                return slave[owned], none, none, np.zeros(0)
+            keep = owned[part.row]
+            entries = position[part.row[keep]], part.master[keep], part.coefficient[keep]
+            return slave[owned], *entries
+
+        offset = None if known is None else _Offset.of(space, space, known, conditions)
+        ties.append(FieldTie(of_owned(rows), of_owned(known), offset))
+        notes.extend(note for note in relation.notes if note not in notes)
+        count += int(context.mesh.comm.allreduce(int(owned.sum()), op=_sum_op()))
+        most = max(most, relation.most)
+    return TiedFields(ties, _entry(setup, faces, count, most), notes)
+
+
+def _where(constrained: Sequence[PeriodicConstraint], setup: Any) -> str:
+    """Name the constraints and the physics, for messages."""
+    names = ", ".join(str(c.name) for c in constrained)
+    return f"periodic constraint {names} on physics {setup.label}"
+
+
+def _library() -> Any:
+    """Return the module ``dolfinx_mpc``.
+
+    Raises
+    ------
+    SimulationError
+        If it is not installed.
+    """
+    try:
+        return importlib.import_module("dolfinx_mpc")
+    except ImportError as error:
+        raise SimulationError(MISSING) from error
+
+
+def _entry(setup: Any, faces: _Faces, slaves: int, most: int) -> dict[str, Any]:
+    """Return what the run manifest records of the constraints of a physics."""
+    return {
+        "physics": str(setup.label),
+        "constraints": faces.reports,
+        "slave_dofs": slaves,
+        "masters": "matching" if most <= 1 else "interpolated",
+    }
+
+
+def _require_lagrange(
+    where: str, space: Any, constrained: Sequence[PeriodicConstraint], gdim: int
+) -> None:
+    """Refuse the spaces whose degrees of freedom are not values of a scalar or vector at nodes.
+
+    Raises
+    ------
+    SimulationError
+        If ``space`` is one, or a rotation applies to a vector of another size than the mesh's.
+    """
     if len(space.value_shape) > 1:
         msg = f"{where}: tensor fields are not supported yet (ADR 0052, decision 5)"
         raise SimulationError(msg)
@@ -241,75 +382,108 @@ def periodic_space(
         msg = f"{where}: only Lagrange vector fields are supported (ADR 0052, decision 5)"
         raise SimulationError(msg)
     rotated = any(isinstance(c.transform, Rotation) for c in constrained)
-    if size > 1 and rotated and size != context.mesh.geometry.dim:
+    if size > 1 and rotated and size != gdim:
         msg = (
             f"{where}: a rotation needs a vector with one component per coordinate, "
             f"not {size} (ADR 0052, decision 5)"
         )
         raise SimulationError(msg)
-    try:
-        dolfinx_mpc = importlib.import_module("dolfinx_mpc")
-    except ImportError as error:
-        raise SimulationError(MISSING) from error
-    from dolfinx import mesh as dmesh
 
-    domain = context.mesh
-    comm = domain.comm
-    fdim = domain.topology.dim - 1
-    gdim = domain.geometry.dim
-    domain.topology.create_connectivity(fdim, fdim + 1)
-    low = _reduced(comm, domain.geometry.x[:, :gdim].min(axis=0, initial=np.inf), _min_op())
-    high = _reduced(comm, domain.geometry.x[:, :gdim].max(axis=0, initial=-np.inf), _max_op())
-    diameter = float(np.linalg.norm(high - low))
-    sides: list[_Side] = []
-    reports: list[dict[str, Any]] = []
-    for constraint in constrained:
-        side = _Side.of(context, constraint)
-        gap = _largest_gap(domain, side)
-        facet = _largest_facet(domain, side.targets)
-        allowed = max(GAP_FRACTION * facet, _POINT_TOLERANCE * diameter)  # points have no size
-        if gap > allowed:
-            msg = (
-                f"constraint {constraint.name}: the {_kind(constraint)} does not map "
-                f"{_listing(constraint.target)} onto {_listing(constraint.source)}; largest "
-                f"gap {gap:.3g} m (facets up to {facet:.3g} m)"
-            )
-            raise SimulationError(msg)
-        # The source of a physics on part of the regions may face, across the cell, a region
-        # without it: there the field has the natural condition of any side of that region.
-        if getattr(context, "view", None) is None:
-            _refuse_bare_source(domain, side, allowed)
-        sides.append(side)
-        reports.append({**_map_entry(constraint), "largest_gap_m": gap})
-    if len(sides) > 1:
-        for side in sides:
-            _require_plane(domain, side, _POINT_TOLERANCE * diameter)
-    targets = np.unique(np.concatenate([side.targets for side in sides]))
-    tags = dmesh.meshtags(
-        domain, fdim, targets.astype(np.int32), np.ones(len(targets), dtype=np.int32)
-    )
-    pairs = _pairs(dolfinx_mpc, where, space, tags, sides, diameter)
-    prescribed = _Prescribed.of(space, forms.bcs)
-    if homogeneous:
-        prescribed.value[:] = 0.0
-    rows = _resolved(where, space, _rows(where, space, pairs, prescribed), len(sides))
-    rows, known = _split(space, rows, prescribed)
-    mpc = dolfinx_mpc.MultiPointConstraint(space)
-    mpc.add_constraint(space, *rows.arrays(space))
-    mpc.finalize()
-    count = int(comm.allreduce(int(mpc.num_local_slaves), op=_sum_op()))
-    most = int(comm.allreduce(int(pairs.count.max(initial=0)), op=_max_op()))
-    entry = {
-        "physics": label,
-        "constraints": reports,
-        "slave_dofs": count,
-        "masters": "matching" if most <= 1 else "interpolated",
-    }
-    notes = _incoherent(where, space, pairs, prescribed)
-    offset = None
-    if known is not None and not homogeneous:
-        offset = _Offset.of(mpc.function_space, space, known, forms.bcs)
-    return PeriodicSpace(mpc, space, where, entry, notes, offset)
+
+@dataclass(slots=True)
+class _Faces:
+    """The two sides of every constraint of a physics, checked against each other."""
+
+    sides: list[_Side]
+    tags: Any
+    """The target facets, tagged 1."""
+    diameter: float
+    """Diagonal of the mesh's bounding box (m)."""
+    reports: list[dict[str, Any]]
+    """The constraints as the run manifest records them, with their largest gap."""
+
+    @classmethod
+    def of(cls, context: Any, constrained: Sequence[PeriodicConstraint]) -> _Faces:
+        """Find the facets and check that each map sends the target onto the source (collective).
+
+        Raises
+        ------
+        SimulationError
+            If one does not, or several constraints have targets that are not planar.
+        """
+        import numpy as np
+        from dolfinx import mesh as dmesh
+
+        domain = context.mesh
+        comm = domain.comm
+        fdim = domain.topology.dim - 1
+        gdim = domain.geometry.dim
+        domain.topology.create_connectivity(fdim, fdim + 1)
+        low = _reduced(comm, domain.geometry.x[:, :gdim].min(axis=0, initial=np.inf), _min_op())
+        high = _reduced(comm, domain.geometry.x[:, :gdim].max(axis=0, initial=-np.inf), _max_op())
+        diameter = float(np.linalg.norm(high - low))
+        sides: list[_Side] = []
+        reports: list[dict[str, Any]] = []
+        for constraint in constrained:
+            side = _Side.of(context, constraint)
+            gap = _largest_gap(domain, side)
+            facet = _largest_facet(domain, side.targets)
+            allowed = max(GAP_FRACTION * facet, _POINT_TOLERANCE * diameter)  # points have no size
+            if gap > allowed:
+                msg = (
+                    f"constraint {constraint.name}: the {_kind(constraint)} does not map "
+                    f"{_listing(constraint.target)} onto {_listing(constraint.source)}; largest "
+                    f"gap {gap:.3g} m (facets up to {facet:.3g} m)"
+                )
+                raise SimulationError(msg)
+            # The source of a physics on part of the regions may face, across the cell, a region
+            # without it: there the field has the natural condition of any side of that region.
+            if getattr(context, "view", None) is None:
+                _refuse_bare_source(domain, side, allowed)
+            sides.append(side)
+            reports.append({**_map_entry(constraint), "largest_gap_m": gap})
+        if len(sides) > 1:
+            for side in sides:
+                _require_plane(domain, side, _POINT_TOLERANCE * diameter)
+        targets = np.unique(np.concatenate([side.targets for side in sides]))
+        tags = dmesh.meshtags(
+            domain, fdim, targets.astype(np.int32), np.ones(len(targets), dtype=np.int32)
+        )
+        return cls(sides, tags, diameter, reports)
+
+
+@dataclass(slots=True)
+class _Relation:
+    """What the degrees of freedom of one space on the targets follow."""
+
+    rows: _Rows
+    """The free masters of every slave of this process, ghosts too."""
+    known: _Rows | None
+    """The masters with prescribed values; ``None`` when no process has any."""
+    most: int
+    """Largest number of source nodes of a target node, over every process."""
+    notes: list[str]
+
+    @classmethod
+    def of(
+        cls,
+        dolfinx_mpc: Any,
+        where: str,
+        space: Any,
+        faces: _Faces,
+        bcs: list[Any],
+        *,
+        homogeneous: bool = False,
+    ) -> _Relation:
+        """Relate the nodes of ``space`` on the targets to those of the sources (collective)."""
+        pairs = _pairs(dolfinx_mpc, where, space, faces.tags, faces.sides, faces.diameter)
+        prescribed = _Prescribed.of(space, bcs)
+        if homogeneous:
+            prescribed.value[:] = 0.0
+        rows = _resolved(where, space, _rows(where, space, pairs, prescribed), len(faces.sides))
+        rows, known = _split(space, rows, prescribed)
+        most = int(space.mesh.comm.allreduce(int(pairs.count.max(initial=0)), op=_max_op()))
+        return cls(rows, known, most, _incoherent(where, space, pairs, prescribed))
 
 
 def _refuse_interior_facets(form: Any, where: str) -> None:

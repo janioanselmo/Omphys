@@ -617,6 +617,14 @@ class FenicsxSolverBackend:
                                 stepping,
                             )
                             subdomains.solved(setup, sum(f.dofs for f in found_fields))
+                            if found_fields[0].constraint is not None:
+                                periodic.append(
+                                    {
+                                        "study": str(study.name),
+                                        "step": number,
+                                        **found_fields[0].constraint,
+                                    }
+                                )
                             found_fields[0].derived.extend(
                                 write_derived_fields(
                                     model,

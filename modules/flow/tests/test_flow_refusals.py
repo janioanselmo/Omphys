@@ -54,6 +54,7 @@ physics:
 probes:
   centre: {point: [2 cm, 5 mm]}
 """
+POINT = "      - {type: pressure_point, boundaries: walls, point_x: 1 cm, point_y: 5 mm}\n"
 SPAN = "span: {end: 2 s, step: 1 s}"
 TRANSIENT = f"{{type: transient, {SPAN}}}"
 FIELDS = "physics flow: a physics with several fields (velocity, pressure) is not solved"
@@ -207,30 +208,94 @@ def test_what_a_flow_does_not_carry(
     assert _refused_by_the_run(model, model.studies[0].steps[0]) == message
 
 
-def test_a_periodic_flow(tmp_path: Path) -> None:
-    """Refused by the rules of the constraints (ADR 0052)."""
-    messages = [p.message for p in _validate(tmp_path, TRANSIENT, extra=PERIODIC).problems]
-    assert any(
-        "constraint sides: physics flow solves several fields, which a periodic constraint does "
-        "not support yet" in m
-        for m in messages
-    )
-    text = PERIODIC.replace("[flow]", "[heat]")
-    path = tmp_path / "heat.yaml"
+def _periodic(folder: Path, conditions: str, change: str = "", *steps: str) -> Any:
+    """Validate the channel with periodic ends (``change`` replaces what the constraint says)."""
     model = MODEL.replace(
-        "boundary_conditions: [{type: temperature, boundaries: inlet, temperature: 300 K}]",
-        "boundary_conditions: [{type: temperature, boundaries: walls, temperature: 300 K}]",
+        """\
+      - {type: inlet_velocity, boundaries: inlet, normal_velocity: 1 mm/s}
+      - {type: outlet, boundaries: outlet}
+      - {type: wall, boundaries: walls}
+""",
+        conditions,
     )
+    assert model != MODEL
+    head, tail = model.split("  heat:\n    type")
+    old, _, new = change.partition(" -> ")
+    text = PERIODIC.replace(old, new) if change else PERIODIC
+    steps = steps or ("{type: stationary, physics: [flow]}",)
+    path = folder / "periodic.yaml"
     path.write_text(
-        f"{model}{text}studies: {{main: {{steps: [{TRANSIENT}]}}}}\n", encoding="utf-8"
+        f"{head}  heat:\n    type{tail}{text}studies: {{main: {{steps: [{', '.join(steps)}]}}}}\n",
+        encoding="utf-8",
     )
-    report = validate(path)
-    assert report.ok, report.problems
-    [constraint] = map(copy, report.model.constraints)
-    object.__setattr__(constraint, "physics", (report.model.physics_setup("flow").label,))
+    return validate(path)
+
+
+WALL = "      - {type: wall, boundaries: walls}\n"
+
+
+def test_a_periodic_flow(tmp_path: Path) -> None:
+    """A periodic side has a condition: a ``pressure_point`` is taken next to it (ADR 0052)."""
+    for conditions in (WALL, WALL + POINT):
+        report = _periodic(tmp_path, conditions)
+        assert report.ok, report.problems
+        assert check_fields(
+            report.model, report.model.physics_setup("flow"), report.model.studies[0].steps[0]
+        )
+    messages = [p.message for p in _validate(tmp_path, TRANSIENT, extra=PERIODIC).problems]
+    assert any("boundary inlet is periodic in constraint sides" in m for m in messages)
+
+
+def test_an_antiperiodic_flow(tmp_path: Path) -> None:
+    message = (
+        f"{FIELDS} with an antiperiodic constraint (sides) yet; every field and term would have "
+        "to change sign with it (ADR 0052)"
+    )
+    reversing = "type: periodic -> type: periodic\n    antiperiodic: true"
+    [problem] = _periodic(tmp_path, WALL, reversing).problems
+    assert problem.message == message
+    assert problem.location == ("constraints", "sides", "antiperiodic")
+    model = _periodic(tmp_path, WALL).model
+    [constraint] = map(copy, model.constraints)
+    object.__setattr__(constraint, "antiperiodic", True)
     changed = _changed(tmp_path, constraints=(constraint,))
-    refused = _refused_by_the_run(changed, changed.studies[0].steps[0])
-    assert "periodic constraint sides on physics flow: a physics with several fields" in refused
+    assert _refused_by_the_run(changed, changed.studies[0].steps[0]) == message
+
+
+def test_a_periodic_flow_in_a_group(tmp_path: Path) -> None:
+    """The message is that of ``coupled_fields_refusal``, which the backend asks too."""
+    both = "    sources: [{type: body_force, regions: fluid, force_density_x: "
+    both += '{expression: "1[N/m^3/K]*temperature"}}]\n'
+    path = tmp_path / "group.yaml"
+    model = MODEL.replace(
+        "    type: heat_transfer\n",
+        "    type: heat_transfer\n    sources:\n      - {type: advection, regions: fluid, "
+        "velocity_x: {expression: velocity_x}, velocity_y: {expression: velocity_y}}\n",
+    )
+    a, b = model.index("      - {type: inlet_velocity"), model.index("  heat:\n")
+    model = model[:a] + WALL + both + model[b:]
+    for strategy in ("segregated", "monolithic"):
+        steps = f"[{{type: stationary, coupling_strategy: {strategy}}}]"
+        path.write_text(
+            f"{model}{PERIODIC}studies: {{main: {{steps: {steps}}}}}\n", encoding="utf-8"
+        )
+        messages = [p.message for p in validate(path).problems]
+        refusal = f"{FIELDS} with periodic constraints in a coupled group (sides) yet; {ALONE}"
+        assert any(m.endswith(refusal) for m in messages), messages
+
+
+def test_a_periodic_flow_that_nothing_holds(tmp_path: Path) -> None:
+    """Without a condition on the velocity, or, with a rotation, only without friction."""
+    [problem] = _periodic(tmp_path, POINT).problems
+    assert "fixes the field only up to a constant" in problem.message
+    turning = "translation: [4 cm, 0 cm] -> rotation: {angle: 60 deg, center: [0 m, 0 m]}"
+    slip = WALL.replace("wall,", "slip,")
+    assert _periodic(tmp_path, WALL, turning).ok
+    [problem] = _periodic(tmp_path, slip, turning).problems
+    assert "it may turn about the centre as a whole" in problem.message
+    assert problem.location == ("physics", "flow", "boundary_conditions")
+    step = TRANSIENT[:-1] + ", physics: [flow]}"
+    assert _periodic(tmp_path, slip, turning, step).ok
 
 
 def test_a_flow_in_a_co_simulation(tmp_path: Path) -> None:
@@ -281,9 +346,6 @@ def test_a_fieldsplit_flow_is_told_one_thing(tmp_path: Path) -> None:
     assert "linear_solver fieldsplit is not available for a physics with several" in str(problem)
     assert "use direct" in problem.message
     assert problem.location == ("studies", "main", "steps", 0, "solver", "linear_solver")
-
-
-POINT = "      - {type: pressure_point, boundaries: walls, point_x: 1 cm, point_y: 5 mm}\n"
 
 
 def test_a_pressure_point_next_to_an_outlet(tmp_path: Path) -> None:
