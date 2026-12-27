@@ -9,7 +9,7 @@ and the boundaries (one dimension lower)::
       regions: [wall]
       boundaries: [hot_face, cooled_face]
       source:
-        mesh: wall.msh                  # Gmsh mesh, format 2 or 4; relative to the model
+        mesh: wall.msh                  # Gmsh mesh, format 2 to 4.1; relative to the model
         unit: mm                        # optional: length unit of the file (default m)
         regions:                        # optional; by default a region takes the physical
           wall: [Steel, Weld]           #   group named like it; here two groups
@@ -33,6 +33,7 @@ holds for them, except that ``unit`` is required.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,6 +82,11 @@ MESH_SUFFIXES = (".msh", *IMPORTED_SUFFIXES)
 
 _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
 """Gmsh element family of the simplex of each dimension."""
+
+_NEWEST_FORMAT = 4.1
+"""Newest version of the MSH format that Gmsh 4 reads; Gmsh 5 writes 4.2 by default."""
+
+_FORMAT = re.compile(rb"^\$MeshFormat\s+(\d+(?:\.\d+)?)\s", re.MULTILINE)
 
 
 def _as_list(value: Any) -> Any:
@@ -137,9 +143,9 @@ def parse_mesh_source(
     Raises
     ------
     SimulationError
-        If the source is malformed, the file is missing or of another kind, the
-        unit is not a length (or is missing, for a file that is not Gmsh's), a selector
-        does not fit the space or a name is not declared.
+        If the source is malformed, the file is missing, of another kind or of a newer
+        MSH format, the unit is not a length (or is missing, for a file that is not
+        Gmsh's), a selector does not fit the space or a name is not declared.
     """
     try:
         spec = MeshFileSource.model_validate(source)
@@ -162,6 +168,8 @@ def parse_mesh_source(
     if not path.is_file():
         msg = f"geometry.source.mesh: file not found: {path}"
         raise MissingFileError(msg, (*SOURCE, "mesh"))
+    if suffix == ".msh":
+        _check_format(path, (*SOURCE, "mesh"))
     if spec.unit is None and suffix != ".msh":
         msg = (
             f"geometry.source.unit is required for a {suffix} file, which does not say its "
@@ -182,6 +190,23 @@ def parse_mesh_source(
     ):
         check_declared(what, declared, given)
     return MeshFile(spec, path, scale)
+
+
+def _check_format(path: Path, location: Location = ()) -> None:
+    """Refuse a ``.msh`` of a format newer than Gmsh 4 reads, from its header (no Gmsh needed).
+
+    The version is text in the binary files too. A file without a header is left to Gmsh.
+    """
+    with path.open("rb") as file:
+        header = _FORMAT.search(file.read(4096))
+    if header is None or float(header[1]) <= _NEWEST_FORMAT:
+        return
+    msg = (
+        f"{path.name} is in the MSH format {header[1].decode()}, which Gmsh 4 does not read; "
+        f"save it again in the format {_NEWEST_FORMAT}, with Mesh.MshFileVersion = "
+        f"{_NEWEST_FORMAT} in the Gmsh that wrote it"
+    )
+    raise SimulationError(msg, location)
 
 
 def _expected(suffix: str) -> str:
@@ -648,7 +673,8 @@ def mesh_groups(path: Path, cell_data: str | None = None) -> tuple[MeshGroup, ..
     Raises
     ------
     SimulationError
-        If the file is not a mesh file that is read, is missing, or Gmsh is missing.
+        If the file is not a mesh file that is read, is missing or of a newer MSH format, or
+        Gmsh is missing.
     """
     suffix = path.suffix.lower()
     if suffix not in MESH_SUFFIXES:
@@ -656,6 +682,8 @@ def mesh_groups(path: Path, cell_data: str | None = None) -> tuple[MeshGroup, ..
     if not path.is_file():
         msg = f"file not found: {path}"
         raise SimulationError(msg)
+    if suffix == ".msh":
+        _check_format(path)
     try:
         import gmsh
     except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
