@@ -33,7 +33,12 @@ from omphys.domain.physics import FieldVariable, Finding, ParameterSpec, Severit
 from omphys.domain.shared import Identifier, Quantity, did_you_mean
 from omphys_chemistry.domain.mechanism import Mechanism, MechanismError
 from omphys_chemistry.domain.rates import depends_on_temperature
-from omphys_chemistry.domain.reaction_file import MechanismFile, cautions, read_reactions
+from omphys_chemistry.domain.reaction_file import (
+    MechanismFile,
+    cautions,
+    read_reactions,
+    table_range,
+)
 
 SPECIES = Identifier("species")
 """Role of the physics that solve the concentrations, one for each species of the file."""
@@ -89,6 +94,21 @@ def _one_temperature(setup: CouplingSetup) -> Iterable[Finding]:
         )
 
 
+def _inside_the_tables(setup: CouplingSetup) -> Iterable[Finding]:
+    """Warn of a constant temperature where the tables of rate constants hold their end value."""
+    span = table_range(reactions_of(setup).mechanism)
+    if span is None or TEMPERATURE not in setup.parameters:
+        return
+    given = setup.parameters.value(TEMPERATURE)
+    if isinstance(given, Quantity) and not span[0] <= given.to("K") <= span[1]:
+        yield Finding(
+            f"the temperature {given} is outside the tables of rate constants, from {span[0]:g} K "
+            f"to {span[1]:g} K: the rate constants keep the value at the end of the table",
+            (str(TEMPERATURE),),
+            severity=Severity.WARNING,
+        )
+
+
 def _heat_known(mechanism: Mechanism) -> str | None:
     """Why the heat of reaction cannot be computed, or ``None``."""
     for reaction in mechanism.reactions:
@@ -101,11 +121,11 @@ def _heat_known(mechanism: Mechanism) -> str | None:
 
 def _heat_and_notes(setup: CouplingSetup) -> Iterable[Finding]:
     """Check the data of the heat, and note where the thermodynamic data hold."""
-    mechanism = reactions_of(setup).mechanism
-    heat = setup.binds(HEAT)
+    source = reactions_of(setup)
+    mechanism, heat = source.mechanism, setup.binds(HEAT)
     if heat and (problem := _heat_known(mechanism)):
         yield Finding(f"no heat of reaction: {problem}", ("physics", str(HEAT)))
-    for text in cautions(mechanism, heat=heat):
+    for text in cautions(source, heat=heat):
         yield Finding(text, severity=Severity.NOTE)
 
 
@@ -157,6 +177,6 @@ REACTIONS = CouplingInterface(
         read_reactions,
         "Reaction file (YAML), written by python -m omphys_chemistry --reactions",
     ),
-    rules=(_species_bound, _one_temperature, _heat_and_notes),
+    rules=(_species_bound, _one_temperature, _inside_the_tables, _heat_and_notes),
 )
 """Published in the ``omphys.couplings`` entry-point group."""

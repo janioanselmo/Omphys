@@ -16,7 +16,9 @@ fragment (:mod:`omphys_chemistry.domain.rates`).
 
 After the solve the coupling reports, per region and in total, :math:`\int r_j \, dx` of each
 reaction (``reaction_rate_1``, ..., in the order of the file, with its equation) and the heat
-released, :math:`-\int \sum_j \Delta h_j r_j \, dx` (``reaction_heat``).
+released, :math:`-\int \sum_j \Delta h_j r_j \, dx` (``reaction_heat``). If the file has tables of
+rate constants and the temperature is not a constant, it also reports the volume where the
+temperature is outside them (``outside_rate_tables``), where the end values are held.
 
 ufl is imported inside the functions.
 """
@@ -43,12 +45,15 @@ from omphys_chemistry.domain import (
     enthalpy_of_reaction,
     reaction_rate,
     reactions_of,
+    table_range,
 )
 
 RATE_UNITS = {"m^2": "mol/s", "m": "mol/(m*s)", "1": "mol/(m^2*s)"}
 """Unit of a volume integral of mol/(m^3 s), by the unit of the boundary measure."""
 HEAT_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
 """Unit of a volume integral of W/m^3, by the unit of the boundary measure."""
+VOLUME_UNITS = {"m^2": "m^3", "m": "m^2", "1": "m"}
+"""Unit of a volume integral of 1, by the unit of the boundary measure."""
 
 T = "temperature"
 
@@ -104,6 +109,15 @@ class _Sources:
             ]
         )
 
+    def outside_tables(self) -> Any | None:
+        """1 where the temperature is outside the tables, 0 elsewhere; ``None`` without tables."""
+        span = table_range(self.mechanism)
+        if span is None:
+            return None
+        low, high = span
+        text = f"if({T} < {low!r}[K], 1, if({T} > {high!r}[K], 1, 0))"
+        return to_ufl(Expression.parse(text), self._scope)
+
     def heat(self) -> Any | None:
         """Heat released, or ``None`` if no reaction releases any."""
         return _total(
@@ -119,6 +133,11 @@ def _total(terms: Sequence[Any]) -> Any | None:
     return sum(terms[1:], terms[0]) if terms else None
 
 
+def _varies(setup: CouplingSetup) -> bool:
+    """Whether the temperature is given by an expression."""
+    return T in setup.parameters and isinstance(setup.parameters.value(T), Expression)
+
+
 class ReactionsFenicsx:
     """FEniCSx terms of ``reactions``, published in ``omphys.fenicsx.couplings``."""
 
@@ -127,7 +146,7 @@ class ReactionsFenicsx:
 
     def terms(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTerm]:
         """Return the source of each species and of the heat, with the minus sign of a source."""
-        varies = T in setup.parameters and isinstance(setup.parameters.value(T), Expression)
+        varies = _varies(setup)
         shared: _Sources | None = None
         found = []
         for slot in setup.written_slots:
@@ -162,6 +181,16 @@ class ReactionsFenicsx:
         ]
         if setup.binds("heat") and (heat := sources.heat()) is not None:
             found.append(RegionIntegrand("reaction_heat", HEAT_UNITS[measure], heat))
+        constant = T in setup.parameters and not _varies(setup)
+        if not constant and (outside := sources.outside_tables()) is not None:
+            found.append(
+                RegionIntegrand(
+                    "outside_rate_tables",
+                    VOLUME_UNITS[measure],
+                    outside,
+                    "Where the temperature is outside the tables of rate constants",
+                )
+            )
         return found
 
 

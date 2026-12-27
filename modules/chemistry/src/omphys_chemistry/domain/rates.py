@@ -17,8 +17,11 @@ the standard pressure :math:`p^\circ`. The heat is written as
 :math:`q = -\sum_j \Delta h_j(T) \, r_j`, the same sum with each reaction once.
 
 A temperature that is a field enters as :math:`\max(T, 100\ \mathrm{K})`. Below that no rate means
-anything, and the solver does go there: it measures each equation against its value for fields
-that are zero everywhere, which must be finite (see :data:`COLDEST`).
+anything, and Newton's method may go there (see
+:data:`~omphys_chemistry.domain.mechanism.COLDEST`).
+
+A tabulated rate constant is :math:`\exp(a + s/T)`, with :math:`a` and :math:`s` chosen by nested
+``if`` among the intervals of its table, and its end value outside them.
 
 The polynomials of the species of a reaction are added up, coefficient by coefficient, into one
 polynomial per pair of temperature intervals. The result is a plain :class:`Expression`, with
@@ -35,24 +38,17 @@ from omphys.domain.expressions import CONSTANTS, COORDINATES, FUNCTIONS, TABLE_T
 from omphys.domain.expressions import Expression as Expr
 from omphys.domain.expressions.parser import KEYWORDS
 from omphys_chemistry.domain.mechanism import (
+    COLDEST,
     GAS_CONSTANT,
     Mechanism,
     MechanismError,
     NasaPolynomial,
     Reaction,
+    Tabulated,
 )
 
 RESERVED = frozenset({*COORDINATES, TIME, TABLE_TIME, *CONSTANTS, *FUNCTIONS, *KEYWORDS})
 """Names with a meaning of their own in an expression."""
-
-COLDEST = 100.0
-"""Temperature below which the rates stay at their value there, K.
-
-At 0 K the exponentials overflow or divide by zero. The solver would then have no scale for the
-residuals but their value at the start of each step, which vanishes as the model comes to rest:
-near the steady state no step would converge. At 100 K an exponential of a Gibbs energy of
-reaction up to 580 kJ/mol is still finite in double precision.
-"""
 
 _FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _R = f"{GAS_CONSTANT!r}[J/(mol*K)]"
@@ -113,7 +109,7 @@ class Variables:
 
     @property
     def kelvin(self) -> str:
-        """Text of the temperature, not below :data:`COLDEST` if it is a field."""
+        """Text of the temperature, not below ``COLDEST`` if it is a field."""
         if isinstance(self.temperature, str):
             floor = f"{_number(COLDEST)}[K]"
             return f"if({self.temperature} >= {floor}, {self.temperature}, {floor})"
@@ -217,8 +213,44 @@ def factor_unit(order: float) -> str:
     return f"m^{_number(3 * above)}/({amount}*s)"
 
 
+def _logarithm(table: Tabulated, variables: Variables) -> str:
+    """Text of the logarithm of a tabulated rate constant.
+
+    The conditions halve the table each time, so they nest about ``log2`` of its points deep.
+    """
+    if not isinstance(variables.temperature, str):
+        low, high = table.temperatures[0], table.temperatures[-1]
+        if not low <= variables.temperature <= high:
+            msg = (
+                f"the temperature {variables.temperature:g} K is outside the tables of the rate "
+                f"constants, from {low:g} K to {high:g} K"
+            )
+            raise MechanismError(msg)
+        return _number(table.logarithm(variables.temperature))
+    name, x = variables.temperature, variables.number
+    pieces = [
+        _number(table.logarithms[0]),
+        *(
+            f"{_number(constant)} {_times(slope, f'1/{x}')}" if slope else _number(constant)
+            for constant, slope in table.lines
+        ),
+        _number(table.logarithms[-1]),
+    ]
+
+    def among(first: int, last: int) -> str:
+        if first == last:
+            return pieces[first]
+        middle = (first + last) // 2
+        limit = f"{_number(table.temperatures[middle])}[K]"
+        return f"if({name} <= {limit}, {among(first, middle)}, {among(middle + 1, last)})"
+
+    return among(0, len(pieces) - 1)
+
+
 def _rate_constant(reaction: Reaction, variables: Variables) -> str:
     rate = reaction.rate
+    if isinstance(rate, Tabulated):
+        return f"1[{factor_unit(reaction.order)}]*exp({_logarithm(rate, variables)})"
     text = f"{_number(rate.factor)}[{factor_unit(reaction.order)}]"
     if rate.exponent:
         text += f"*{variables.number}^({_number(rate.exponent)})"
@@ -251,7 +283,8 @@ def reaction_rate(mechanism: Mechanism, reaction: Reaction, variables: Variables
 
 def depends_on_temperature(mechanism: Mechanism, reaction: Reaction) -> bool:
     """Whether the rate of a reaction reads the temperature."""
-    if reaction.rate.exponent or reaction.rate.activation_energy:
+    rate = reaction.rate
+    if isinstance(rate, Tabulated) or rate.exponent or rate.activation_energy:
         return True
     if not reaction.reversible:
         return False

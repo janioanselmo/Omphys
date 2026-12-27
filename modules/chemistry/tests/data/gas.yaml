@@ -1,0 +1,58 @@
+# Invented mechanism for rate constants that depend on the pressure and on collision partners
+# (ADR 0064, decision 5): one reaction of each rate law that the command takes over. A, B and D
+# react, diluted in a gas of G and W.
+units: {length: m, quantity: mol, activation-energy: J/mol, pressure: atm}
+phases:
+- {name: gas, thermo: ideal-gas, species: [A, B, D, G, W], kinetics: gas, reactions: all}
+species:
+- {name: A, composition: {C: 1}, thermo: {model: constant-cp, h0: 0, s0: 200, cp0: 40}}
+- {name: B, composition: {C: 1}, thermo: {model: constant-cp, h0: -2.0e+4, s0: 190, cp0: 45}}
+- {name: D, composition: {C: 2}, thermo: {model: constant-cp, h0: -2.0e+5, s0: 370, cp0: 80}}
+- {name: G, composition: {Ar: 1}, thermo: {model: constant-cp, h0: 0, s0: 150, cp0: 20.8}}
+- {name: W, composition: {O: 1}, thermo: {model: constant-cp, h0: 0, s0: 180, cp0: 35}}
+reactions:
+- equation: 2 A (+M) <=> D (+M)
+  type: falloff
+  low-P-rate-constant: {A: 1.0e+11, b: -1.5, Ea: 5.0e+3}
+  high-P-rate-constant: {A: 4.0e+8, b: 0, Ea: 8.0e+3}
+  Troe: {A: 0.6, T3: 150, T1: 1500, T2: 5000}
+  efficiencies: {W: 5, G: 0.7}
+- equation: 2 B (+M) <=> D (+M)
+  type: falloff
+  low-P-rate-constant: {A: 5.0e+7, b: 0, Ea: 1.0e+4}
+  high-P-rate-constant: {A: 2.0e+9, b: 0, Ea: 2.0e+4}
+  SRI: {A: 0.54, B: 200, C: 1000}
+- equation: B (+W) <=> A (+W)
+  type: falloff
+  duplicate: true
+  low-P-rate-constant: {A: 3.0e+6, b: 0, Ea: 9.0e+4}
+  high-P-rate-constant: {A: 1.0e+8, b: 0, Ea: 1.2e+5}
+- equation: 2 A (+M) <=> A + B (+M)
+  type: chemically-activated
+  low-P-rate-constant: {A: 1.0e+8, b: 0, Ea: 1.0e+4}
+  high-P-rate-constant: {A: 6.0e+6, b: 0, Ea: -1.0e+4}
+  Troe: {A: 0.5, T3: 200, T1: 2000}
+- equation: A <=> B
+  type: pressure-dependent-Arrhenius
+  duplicate: true
+  rate-constants:
+  - {P: 0.1, A: 4.0e+6, b: -0.5, Ea: 9.0e+4}
+  - {P: 1, A: 1.5e+7, b: -0.4, Ea: 9.5e+4}
+  - {P: 10, A: 4.0e+7, b: -0.3, Ea: 1.0e+5}
+- equation: A + B <=> D
+  type: Chebyshev
+  temperature-range: [300, 2500]
+  pressure-range: [0.01, 100]
+  data:
+  - [7.6, 0.8, -0.05]
+  - [-0.5, 0.2, 0.03]
+  - [-0.1, 0.02, 0.0]
+- equation: B + M => A + M
+  type: three-body
+  duplicate: true
+  rate-constant: {A: 4.0e+2, b: 0.5, Ea: 7.0e+4}
+  efficiencies: {W: 4}
+- equation: A + G <=> B + G
+  type: three-body
+  duplicate: true
+  rate-constant: {A: 8.0e+2, b: 0, Ea: 6.0e+4}

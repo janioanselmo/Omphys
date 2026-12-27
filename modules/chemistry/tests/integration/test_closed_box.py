@@ -11,6 +11,13 @@ for Crank-Nicolson.
   Cantera is installed.
 - ``hydrogen``: the 23 elementary reactions of Cantera's ``h2o2.yaml`` among its 10 species, at
   1500 K. It needs Cantera next to the engine, and is skipped without it.
+- ``gas``: rate constants of pressure and collision partners (ADR 0064, decision 5), one
+  reaction of each law, at 1000 K and 1 atm, against the reactor at constant pressure. Stored
+  files, as ``liquid``. The species are diluted to a mole fraction of 1e-6, where the fixed
+  bath of the file is true to that part.
+- ``published``: parts of mechanisms that come with Cantera, diluted in the same way: hydrogen and
+  oxygen, with third bodies and falloff, and ammonia with nitrogen oxides, with P-log rates. They
+  need Cantera next to the engine.
 """
 
 from __future__ import annotations
@@ -25,7 +32,7 @@ from typing import Any
 import pytest
 import yaml
 
-from omphys_chemistry.domain import Variables, field_name
+from omphys_chemistry.domain import Conditions, Variables, field_name
 from omphys_chemistry.infrastructure.cantera_reader import read_mechanism
 from omphys_chemistry.infrastructure.fragment import model_fragment, reaction_file
 
@@ -126,6 +133,122 @@ def test_liquid_against_the_reactor(
         return found
 
     _check(f"liquid {way} {scheme}", order, (20, 40, 80), run, exact)
+
+
+@pytest.mark.parametrize(("scheme", "order"), SCHEMES)
+def test_rates_of_pressure_against_the_reactor(
+    scheme: str, order: int, solve: Callable[..., Any]
+) -> None:
+    reactor = json.loads((DATA / "gas_reactor.json").read_text(encoding="utf-8"))
+    file = (DATA / "gas_reactions.yml").read_text(encoding="utf-8")
+    start = {field_name(s): c for s, c in reactor["initial_mol_m3"].items()}
+    exact = {field_name(s): c for s, c in reactor["final_mol_m3"].items()}
+    run = _coupled(f"gas_{scheme}", file, start, scheme, reactor["temperature_K"], solve)
+    _check(
+        f"gas {scheme}", order, (40, 80, 160), lambda steps: run(reactor["time_s"], steps), exact
+    )
+
+
+def _coupled(
+    name: str,
+    file: str,
+    start: dict[str, float],
+    scheme: str,
+    temperature: float,
+    solve: Callable[..., Any],
+) -> Callable[[float, int], dict[str, list[float]]]:
+    """Run the box with the reaction file: end (s) and steps to final values."""
+    species = yaml.safe_load(file)["species"]
+
+    def run(end: float, steps: int) -> dict[str, list[float]]:
+        model = _model(f"{name}_{steps}", {}, start, scheme, end, steps)
+        model["couplings"] = {
+            "kinetics": {
+                "type": "reactions",
+                "file": "reactions.yml",
+                "temperature": f"{temperature} K",
+                "physics": {"species": {s: field_name(s) for s in species}},
+            }
+        }
+        found: dict[str, list[float]] = solve(model, file).probes
+        return found
+
+    return run
+
+
+PUBLISHED = {
+    # mechanism: species that react, their mole fractions, bath, pressure (atm),
+    # temperature (K) and end (s)
+    "h2o2.yaml": (
+        ("H", "O", "OH", "H2O", "H2O2"),
+        {"H": 1e-6, "O": 5e-7, "OH": 2e-6},
+        (("AR", 0.6), ("N2", 0.4)),
+        10.0,
+        900.0,
+        1e-3,
+    ),
+    "example_data/ammonia-CO-H2-Alzueta-2023.yaml": (
+        ("H", "OH", "HNO", "HONO", "HNO2"),
+        {"H": 5e-7, "OH": 1e-6, "HNO": 1e-6, "HNO2": 1e-6},
+        (("N2", 1.0),),
+        1.0,
+        1000.0,
+        2e-2,
+    ),
+}
+
+
+@pytest.mark.parametrize("mechanism", list(PUBLISHED))
+def test_published_mechanisms_against_the_reactor(
+    mechanism: str, solve: Callable[..., Any]
+) -> None:
+    ct = pytest.importorskip("cantera")
+    names, start, bath, atmospheres, temperature, end = PUBLISHED[mechanism]
+    pressure = atmospheres * ct.one_atm
+    source = read_mechanism(
+        mechanism,
+        names,
+        drop_others=True,
+        conditions=Conditions(pressure, bath),
+        temperatures=(temperature - 50, temperature + 50),
+        tolerance=1e-5,
+    )
+    laws = {r.law for r in source.mechanism.reactions}
+    assert laws & {"falloff-Troe", "pressure-dependent-Arrhenius"}
+    whole = ct.Solution(mechanism)
+    gone = list(source.dropped)
+    kept = []
+    for reaction in whole.reactions():
+        if reaction.equation in gone:
+            gone.remove(reaction.equation)
+        else:
+            kept.append(reaction)
+    gas = ct.Solution(thermo="ideal-gas", kinetics="gas", species=whole.species(), reactions=kept)
+    gas.TPX = temperature, pressure, {**dict(bath), **start}
+
+    def concentrations() -> dict[str, float]:
+        found = dict(zip(gas.species_names, gas.concentrations, strict=True))
+        return {field_name(s): 1e3 * float(found[s]) for s in names}
+
+    initial = concentrations()
+    reactor = ct.IdealGasConstPressureReactor(gas, energy="off", clone=False)
+    network = ct.ReactorNet([reactor])
+    network.rtol, network.atol, network.max_steps = 1e-11, 1e-24, 1_000_000
+    network.advance(end)
+    label = Path(mechanism).stem.split("-")[0]
+    # As sources at a constant temperature the tables are numbers, which compiles far faster.
+    variables = Variables(tuple((s, field_name(s)) for s in names), temperature)
+    fragment = model_fragment(source, variables)
+
+    def run(steps: int) -> dict[str, list[float]]:
+        physics = yaml.safe_load(fragment)["physics"]
+        name = f"{label}_{steps}"
+        found: dict[str, list[float]] = solve(
+            _model(name, physics, initial, "crank_nicolson", end, steps)
+        ).probes
+        return found
+
+    _check(label, 2, (20, 40, 80), run, concentrations())
 
 
 @pytest.mark.parametrize(
