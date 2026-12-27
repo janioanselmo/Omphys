@@ -1,7 +1,8 @@
 """Thermal expansion of a mixed (displacement-pressure) solid, through ``omphys run`` (ADR 0037).
 
 The constraint is tr(eps) + p / K = 3 alpha dT, so at nu = 0.5 the volume follows the
-temperature alone.
+temperature alone. The incompressible neo-Hookean takes J = J_t (1 - p / K), J_t = t^3 with the
+thermal stretch t = 1 + alpha dT (here 1.1).
 
 - Thick cylinder with the steady radial temperature (2d_axisymmetric, u_z = 0 on both ends):
   displacement and pressure in L2 against the closed form (Timoshenko and Goodier, section
@@ -12,6 +13,9 @@ temperature alone.
 - nu = 0.3: the solution of the displacement form.
 - A body enclosed at nu = 0.5 has no solution, unless its mean temperature is the reference.
 - Heat source that reads the displacement: the segregated loop with a mixed member.
+- Rubber: free expansion, a bar held at both ends, two materials and a loop at a uniform
+  temperature in closed form; MMS with the stress and the constraint derived from the energy;
+  the linear form and the displacement neo-Hookean in the limit of small strains.
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -74,6 +78,7 @@ couplings:
     reference_temperature: {t_ref} K
 studies: {{main: {{steps: [{steps}]}}}}
 """
+LOOP = "{type: stationary, coupling_strategy: segregated, coupling: {tolerance: 1e-9}}"
 STATIONARY = "{type: stationary, solver: {relative_tolerance: 1e-10}}"
 
 
@@ -375,18 +380,28 @@ def test_the_displacement_form_gives_the_same(solve: Callable[..., Any]) -> None
     assert found["mixed"] == pytest.approx(found["displacement"], rel=5e-4)
 
 
+@pytest.mark.parametrize("rubber", [False, True], ids=["linear", "rubber"])
 def test_an_enclosed_incompressible_body(
-    solve: Callable[..., Any], write_model: Callable[[str, str], Path], shared_dir: Path
+    rubber: bool,
+    solve: Callable[..., Any],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
 ) -> None:
     """It cannot grow; with a mean rise of zero it can deform, its pressure up to a constant."""
+    # above 1 / T_REF: 1 + alpha dT < 0 for the temperature zero the member is built with
+    given = {**RUBBER, "alpha": 5e-3} if rubber else {}
+    alpha = given.get("alpha", ALPHA)
     solid = _conditions("type: fixed, boundaries: [x0, x1, y0, y1]")
-    text = _model("2d", RAMP, solid, steps=MARCH)  # it starts at the reference temperature
-    report = run(write_model("enclosed", text), shared_dir / "enclosed")
+    text = _model("2d", RAMP, solid, steps=MARCH, **given)  # from the reference temperature
+    report = run(write_model(f"enclosed_{rubber}", text), shared_dir / f"enclosed_{rubber}")
     assert not report.ok
     [problem] = [str(p) for p in report.problems]
     assert "its thermal expansion does not fit" in problem
     assert "at t = 0.5 s" in problem
-    assert f"differ by {3 * ALPHA * 5.0 * 0.5:.6g} m^2" in problem
+    grown = (1 + alpha * 5.0) ** 3 - 1 if rubber else 3 * alpha * 5.0
+    assert f"differ by {grown * 0.5:.6g} m^2" in problem
+    if rubber:
+        return
 
     heat = _conditions(
         f"type: temperature, boundaries: x0, temperature: {T_REF + DT} K",
@@ -400,6 +415,55 @@ def test_an_enclosed_incompressible_body(
     assert abs(total) < 1e-8 * max(map(abs, forces.values()))
 
 
+@pytest.mark.parametrize("rubber", [False, True], ids=["linear", "rubber"])
+def test_a_loop_whose_final_temperature_fits(
+    rubber: bool,
+    solve: Callable[..., Any],
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """The first sweeps do not keep the volume of the enclosed body; the last ones do.
+
+    The uniform part of the source is found from the volumes that the refusals report: the
+    last secant step gives one that fits.
+    """
+    solid = _conditions("type: fixed, boundaries: [x0, x1, y0, y1]")
+    given = RUBBER if rubber else {}
+    rate = 3e7 * ALPHA / given.get("alpha", ALPHA)  # W/m^4
+
+    def text(uniform: float) -> str:
+        power = f"{uniform!r}[W/m^3] + {rate!r}[W/m^4]*displacement_x"
+        heat = _conditions(
+            f"type: temperature, boundaries: x0, temperature: {T_REF + DT} K",
+            f"type: temperature, boundaries: x1, temperature: {T_REF - DT} K",
+        )
+        heat += (
+            "\n    sources: [{type: heat_source, regions: body, "
+            f'power_density: {{expression: "{power}"}}}}]'
+        )
+        return _model("2d", heat, solid, h=0.1, steps=LOOP, **given)
+
+    points: list[tuple[float, float]] = []
+    uniform = 0.0
+    for trial in range(6):
+        name = f"loop_{rubber}_{trial}"
+        report = run(write_model(name, text(uniform)), shared_dir / name)
+        if report.ok:
+            break
+        [problem] = [str(p) for p in report.problems]
+        points.append((uniform, float(problem.split("differ by ")[1].split(" m^2")[0])))
+        if trial == 0:
+            uniform = 1000.0
+        else:
+            (c0, v0), (c1, v1) = points[-2:]
+            uniform = c1 - v1 * (c1 - c0) / (v1 - v0)
+    print(f"loop {rubber}: fits with {uniform:.6g} W/m^3, refused {points}")
+    assert report.ok
+    # the first sweep, before any displacement, is far from fitting
+    first = uniform * (points[1][1] - points[0][1]) / 1000.0
+    assert abs(first) > 0.02 * 3 * given.get("alpha", ALPHA) * DT * 0.5
+
+
 def test_a_source_that_reads_the_displacement(solve: Callable[..., Any]) -> None:
     """Heat and solid in one segregated group: the same as with the displacement form."""
     heat = _conditions(
@@ -408,14 +472,13 @@ def test_a_source_that_reads_the_displacement(solve: Callable[..., Any]) -> None
     )
     power = '{expression: "2e4[W/m^3] + 1e7[W/m^4]*displacement_x"}'
     heat += f"\n    sources: [{{type: heat_source, regions: body, power_density: {power}}}]"
-    step = "{type: stationary, coupling_strategy: segregated, coupling: {tolerance: 1e-9}}"
     found = {}
     for form in ("mixed", "displacement"):
         given = {
             "options": f"options: {{formulation: {form}}}",
             "h": 0.05,
             "nu": 0.3,
-            "steps": step,
+            "steps": LOOP,
         }
         text = _model("2d", heat, _held(x0="x", y0="y"), **given)
         member, fields, _ = solve(f"loop_{form}", text)
@@ -423,3 +486,314 @@ def test_a_source_that_reads_the_displacement(solve: Callable[..., Any]) -> None
         found[form] = (fields["temperature"].maximum, fields["displacement"].maximum)
     print(f"loop: {found}")
     assert found["mixed"] == pytest.approx(found["displacement"], rel=1e-5)
+
+
+# --------------------------------------------------------------------------------- rubber
+
+RUBBER: dict[str, Any] = {
+    "options": "options: {formulation: mixed, material_model: incompressible_neo_hookean}",
+    "e": 1e6,
+    "alpha": 1e-3,
+}
+THETA = 1 + 1e-3 * DT
+
+
+def _root(function: Callable[[float], float], low: float, high: float) -> float:
+    """Root of a function that changes sign once, by bisection."""
+    sign = function(low) > 0
+    for _ in range(200):
+        middle = (low + high) / 2
+        low, high = (middle, high) if (function(middle) > 0) == sign else (low, middle)
+    return (low + high) / 2
+
+
+def _principal(stretches: tuple[float, float, float], nu: float, axis: int, p: float) -> float:
+    """Cauchy stress over E along an axis; elastic stretches, p over E."""
+    volume = math.prod(stretches)
+    mean = sum(s * s for s in stretches) / 3
+    return volume ** (-5 / 3) * (stretches[axis] ** 2 - mean) / (2 * (1 + nu)) - p
+
+
+def _side_free(held: float, across: int, nu: float) -> tuple[float, float]:
+    """Elastic stretch y, free along ``across`` axes and ``held`` on the others, and p / E."""
+
+    def pressure(y: float) -> float:  # of the free directions
+        return _principal(stretches(y), nu, 0, 0.0)
+
+    def stretches(y: float) -> tuple[float, float, float]:
+        return (y, y, held) if across == 2 else (y, held, held)
+
+    def volume(y: float) -> float:
+        return math.prod(stretches(y)) - 1 + 3 * (1 - 2 * nu) * pressure(y)
+
+    y = _root(volume, 0.5, 2.0)
+    return y, pressure(y)
+
+
+@pytest.mark.parametrize("case", ["3d", "earlier_step", "axisymmetric", "plane_strain"])
+def test_free_expansion_of_rubber(case: str, solve: Callable[..., Any]) -> None:
+    space = {"axisymmetric": "2d_axisymmetric", "plane_strain": "2d"}.get(case, "3d")
+    held = {"x0": "x", "y0": "y", "z0": "z"} if space == "3d" else {"x0": "x", "y0": "y"}
+    if case == "axisymmetric":
+        held = {"y0": "z"}
+    steps = "{type: stationary, physics: [heat]}, {type: stationary, physics: [solid]}"
+    given = {**RUBBER, "steps": steps} if case == "earlier_step" else RUBBER
+    text = _model(space, _heated(HOT["3d" if space == "3d" else "2d"]), _held(**held), **given)
+    _, fields, _ = solve(f"rubber_{case}", text)
+    stretch, stress = THETA, 0.0
+    if case == "plane_strain":  # the thickness is held: F_e = (sqrt t, sqrt t, 1 / t)
+        stretch, stress = THETA**1.5, 1e6 / 3 * (1 / THETA**2 - THETA)
+    found = fields["displacement"].maximum
+    print(f"rubber {case}: {found - stretch + 1:.1e}, {fields['pressure']}")
+    assert found == pytest.approx(stretch - 1, rel=1e-9)
+    for name, value in (("von_mises_stress", -stress), ("pressure", -stress / 3)):
+        field = fields[name]
+        assert (field.minimum, field.maximum) == pytest.approx((value, value), abs=1e-3)
+
+
+@pytest.mark.parametrize("nu", [0.3, 0.499, 0.5])
+def test_a_rubber_bar_held_at_both_ends(nu: float, solve: Callable[..., Any]) -> None:
+    solid = _held(x0="x", x1="x", y0="y", z0="z")
+    _, fields, forces = solve(
+        f"held_{nu}".replace(".", "_"), _model("3d", _heated(HOT["3d"]), solid, nu=nu, **RUBBER)
+    )
+    y, p = _side_free(1 / THETA, 2, nu)
+    axial = 1e6 * _principal((y, y, 1 / THETA), nu, 2, p)
+    area = (y * THETA) ** 2 * 0.125
+    print(f"held nu={nu}: {fields['cauchy_stress_xx']} against {axial}")
+    stress, pressure = fields["cauchy_stress_xx"], fields["pressure"]
+    assert (stress.minimum, stress.maximum) == pytest.approx((axial, axial), rel=1e-8)
+    assert (pressure.minimum, pressure.maximum) == pytest.approx((1e6 * p,) * 2, rel=1e-8)
+    assert fields["displacement"].maximum == pytest.approx((y * THETA - 1) * 0.5, rel=1e-9)
+    assert forces["reaction_force_x", "x1"] == pytest.approx(axial * area, rel=1e-8)
+
+
+def test_rubber_in_time(solve: Callable[..., Any]) -> None:
+    """The uniform temperature rises by 10 K/s for 2 s; plane strain, free sides."""
+    text = _model("2d", RAMP, _held(x0="x", y0="y"), steps=MARCH, **RUBBER)
+    _, fields, _ = solve("rubber_ramp", text)
+    assert fields["displacement"].maximum == pytest.approx(1.02**1.5 - 1, rel=1e-9)
+
+
+@pytest.mark.parametrize("rubber", [False, True], ids=["linear", "rubber"])
+def test_a_loop_at_a_uniform_temperature(rubber: bool, solve: Callable[..., Any]) -> None:
+    """A good conductor heated by q0 + c u_x and cooled by h on its sides: a scalar equation."""
+    given = {**RUBBER, "e": 1e6} if rubber else {**RUBBER, "e": 1e6, "options": MIXED}
+    rate = 2e4  # W/m^4
+    power = f'{{expression: "1e3[W/m^3] + {rate!r}[W/m^4]*displacement_x"}}'
+    heat = _conditions(
+        f"type: convection, boundaries: [{HOT['2d']}], heat_transfer_coefficient: 10 W/(m^2*K), "
+        f"external_temperature: {T_REF} K"
+    )
+    heat += f"\n    sources: [{{type: heat_source, regions: body, power_density: {power}}}]"
+    text = _model(
+        "2d",
+        heat,
+        _held(x0="x", y0="y"),
+        k="1e6 W/(m*K)",
+        steps=LOOP.replace("1e-9", "1e-7"),
+        **given,
+    )
+    _, fields, _ = solve(f"uniform_{rubber}", text)
+
+    def stretch(rise: float) -> float:
+        return (1 + 1e-3 * rise) ** 1.5 if rubber else 1 + 1.5e-3 * rise
+
+    rise = _root(lambda r: 10 * 3 * r - 0.5 * (1e3 + rate * (stretch(r) - 1) / 2), 0.0, 60.0)
+    print(f"uniform {rubber}: rise {fields['temperature'].maximum - T_REF} against {rise}")
+    assert fields["temperature"].maximum - T_REF == pytest.approx(rise, rel=1e-4)
+    assert fields["displacement"].maximum == pytest.approx(stretch(rise) - 1, rel=1e-4)
+
+
+@pytest.mark.parametrize("rubber", [False, True], ids=["linear", "rubber"])
+def test_two_materials(rubber: bool, solve: Callable[..., Any], shared_dir: Path) -> None:
+    """Two pieces in a row, free along it and held across; the same pressure, so P1 has it."""
+    from mpi4py import MPI
+
+    mesh = shared_dir / "pieces.msh"
+    if MPI.COMM_WORLD.rank == 0:
+        _pieces(mesh)
+    MPI.COMM_WORLD.barrier()
+    laws = {"first": (1e-3, 0.5), "second": (5e-4, 0.45)}  # alpha, nu
+
+    def alone(alpha: float, nu: float) -> tuple[float, float]:  # stretch and p / E
+        if rubber:
+            theta = 1 + alpha * DT
+            y, p = _side_free(1 / theta, 1, nu)
+            return y * theta, p
+        shear = 4 / 3 / (2 * (1 + nu))
+        p = shear * 3 * alpha * DT / (1 + shear * 3 * (1 - 2 * nu))
+        return 1 + p / shear, p
+
+    stretches = {name: alone(*law)[0] for name, law in laws.items()}
+    pressures = {name: alone(*law)[1] for name, law in laws.items()}
+    given = RUBBER if rubber else {**RUBBER, "options": MIXED}
+    text = _model("2d", _heated(HOT["2d"]), _held(x0="x", y0="y", y1="y"), **given)
+    text = text.replace("regions: [body]", "regions: [first, second]")
+    lines = text.splitlines()
+    source = next(i for i, line in enumerate(lines) if line.startswith("  source:"))
+    lines[source] = f"  source: {{mesh: {mesh.name}}}"
+    start, end = lines.index("materials:"), lines.index("physics:")
+    lines[start:end] = ["materials:"] + [
+        f"  {name}_material: {{regions: {name}, properties: {{youngs_modulus: "
+        f"{1e6 * pressures['first'] / pressures[name]!r} Pa, poissons_ratio: {nu}, "
+        f"thermal_expansion_coefficient: {alpha} 1/K, thermal_conductivity: 1 W/(m*K)}}}}"
+        for name, (alpha, nu) in laws.items()
+    ]
+    _, fields, _ = solve(f"pieces_{rubber}", "\n".join(lines) + "\n")
+    end_moves = 0.6 * (stretches["first"] - 1) + 0.4 * (stretches["second"] - 1)
+    p = 1e6 * pressures["first"]
+    pressure = fields["pressure"]
+    print(f"pieces {rubber}: {fields['displacement'].maximum} {end_moves}, {pressure} {p}")
+    assert fields["displacement"].maximum == pytest.approx(end_moves, rel=1e-9)
+    assert (pressure.minimum, pressure.maximum) == pytest.approx((p, p), rel=1e-8)
+
+
+def _pieces(path: Path) -> None:
+    """Mesh [0, 0.6] and [0.6, 1] x [0, 0.5] m as two regions."""
+    import gmsh
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        occ = gmsh.model.occ
+        first, second = occ.addRectangle(0, 0, 0, 0.6, 0.5), occ.addRectangle(0.6, 0, 0, 0.4, 0.5)
+        occ.fragment([(2, first)], [(2, second)])
+        occ.synchronize()
+        gmsh.model.addPhysicalGroup(2, [first], name="first")
+        gmsh.model.addPhysicalGroup(2, [second], name="second")
+        sides = {"x0": (0, 0.0), "x1": (0, 1.0), "y0": (1, 0.0), "y1": (1, 0.5)}
+        for name, (axis, at) in sides.items():
+            boxes = {
+                tag: gmsh.model.getBoundingBox(1, tag) for _, tag in gmsh.model.getEntities(1)
+            }
+            tags = [
+                t for t, b in boxes.items() if max(abs(b[axis] - at), abs(b[axis + 3] - at)) < 1e-5
+            ]
+            gmsh.model.addPhysicalGroup(1, tags, name=name)
+        gmsh.option.setNumber("Mesh.CharacteristicLengthMax", 0.25)
+        gmsh.model.mesh.generate(2)
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+
+
+def test_small_strains_of_rubber(solve: Callable[..., Any]) -> None:
+    """Against the linear mixed form and the displacement neo-Hookean: differences of order dT.
+
+    The bar held at both ends, nu = 0.3; its deformation is homogeneous, so the difference is
+    that of the laws, which agree to first order in the strain.
+    """
+    others = {
+        "linear": MIXED,
+        "neo_hookean": "options: {material_model: neo_hookean}",
+    }
+    gaps: dict[str, list[float]] = {name: [] for name in others}
+    for alpha in (1e-5, 1e-6):
+        found = {}
+        for name, options in {"rubber": RUBBER["options"], **others}.items():
+            given = {**RUBBER, "options": options, "alpha": alpha, "nu": 0.3}
+            text = _model("2d", _heated(HOT["2d"]), _held(x0="x", x1="x", y0="y"), **given)
+            _, fields, forces = solve(f"small_{name}_{alpha:g}", text)
+            found[name] = (forces["reaction_force_x", "x1"], fields["displacement"].maximum)
+        for name, gap in gaps.items():
+            pairs = zip(found[name], found["rubber"], strict=True)
+            gap.append(max(abs(a / b - 1) for a, b in pairs))
+    print(f"small strains: {gaps}")
+    for coarse, fine in gaps.values():
+        assert coarse < 5e-3
+        assert coarse / fine == pytest.approx(10, rel=0.05)
+
+
+@pytest.mark.parametrize(
+    ("space", "nu", "divisions"),
+    [("2d", 0.49, (4, 8, 16)), ("2d", 0.5, (4, 8, 16)), ("3d", 0.5, (3, 6))],
+)
+def test_mms_of_rubber(
+    space: str,
+    nu: float,
+    divisions: tuple[int, ...],
+    solve: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stress and constraint of the test derive from the energy, and are given as loads."""
+    import numpy as np
+    import ufl
+
+    dim = int(space[0])
+    young, squeeze = 1.0, 0.2  # Pa
+    shear, compliance = young / (2 * (1 + nu)), 3 * (1 - 2 * nu) / young
+
+    def exact(x: Any) -> tuple[Any, Any]:
+        s = ufl.sin(ufl.pi * x[0]) * ufl.sin(ufl.pi * x[1])
+        moved = [0.025 * s, 0.015 * ufl.sin(ufl.pi * x[0]) * x[1] ** 2]
+        if dim == 3:
+            moved = [moved[0] * x[2], moved[1], 0.02 * s * x[2]]
+        return ufl.as_vector(moved), squeeze * ufl.cos(ufl.pi * x[0]) * x[1]
+
+    def loads(member: MixedMember) -> Any:
+        mesh = member.context.mesh
+        x = ufl.SpatialCoordinate(mesh)
+        u, p_exact = exact(x)
+        g = ufl.grad(u)
+        rows = [[g[i, j] if i < dim and j < dim else 0 for j in range(3)] for i in range(3)]
+        gradient = ufl.variable(ufl.Identity(3) + ufl.as_matrix(rows))
+        p = ufl.variable(p_exact)
+        s = ufl.sin(ufl.pi * x[0]) * ufl.sin(ufl.pi * x[1])
+        theta = 1 + MMS_ALPHA * RISE * (s if dim == 2 else s * ufl.sin(ufl.pi * x[2]))
+        elastic = gradient / theta
+        volume = ufl.det(elastic)
+        isochoric = volume ** (-2 / 3) * ufl.tr(elastic.T * elastic)
+        energy = shear / 2 * (isochoric - 3) - p * (volume - 1) - compliance * p**2 / 2
+        energy = theta**3 * energy
+        stress = ufl.diff(energy, gradient)
+        v, q = ufl.TestFunctions(member.forms.space)
+        degree = {"quadrature_degree": 8}
+        dx = ufl.dx(domain=mesh, metadata=degree)
+        ds = ufl.ds(domain=mesh, metadata=degree)
+        block = ufl.as_matrix([[stress[i, j] for j in range(dim)] for i in range(dim)])
+        n = ufl.FacetNormal(mesh)
+        return (
+            -ufl.dot(ufl.div(block), v) * dx
+            + ufl.dot(block * n, v) * ds
+            + q * ufl.diff(energy, p) * dx
+        )
+
+    build = MixedMember.build
+
+    def loaded(member: MixedMember) -> None:
+        build(member)
+        assert member.forms is not None
+        member.forms.L += loads(member)
+
+    monkeypatch.setattr(MixedMember, "build", loaded)
+    heat, _, _ = _manufactured(dim, nu)
+    one = {"x": "x/1[m]", "y": "y/1[m]", "z": "z/1[m]"}
+    s = f"sin(pi*{one['x']})*sin(pi*{one['y']})"
+    moved = [f"0.025*{s}", f"0.015*sin(pi*{one['x']})*({one['y']})^2"]
+    if dim == 3:
+        moved = [f"{moved[0]}*{one['z']}", moved[1], f"0.02*{s}*{one['z']}"]
+    given = ", ".join(
+        f'displacement_{a}: {{expression: "{m}*1[m]"}}' for a, m in zip("xyz", moved, strict=False)
+    )
+    held = ", ".join(f"{a}0, {a}1" for a in "xyz"[:dim]).replace("x0, x1", "x0")
+    solid = _conditions(f"type: prescribed_displacement, boundaries: [{held}], {given}")
+    errors = []
+    for n in divisions:
+        text = _model(
+            space,
+            heat,
+            solid,
+            nu=nu,
+            size=f"[{', '.join(['1 m'] * dim)}]",
+            h=1 / n,
+            k="1 W/(m*K)",
+            **{**RUBBER, "e": young, "alpha": MMS_ALPHA},
+        )
+        member, _, _ = solve(f"rubber_mms_{space}_{nu}_{n}".replace(".", "_"), text)
+        errors.append(_errors(member, exact))
+    h = np.log(1 / np.array(divisions))
+    rates = [np.polyfit(h, np.log([e[i] for e in errors]), 1)[0] for i in (0, 1)]
+    print(f"rubber MMS {space} nu={nu}: u {rates[0]:.2f}, p {rates[1]:.2f}, {errors}")
+    assert rates[0] > 2.6  # 3.6 on the coarse 3D meshes
+    assert rates[1] > 1.8

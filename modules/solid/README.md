@@ -64,7 +64,7 @@ Taylor-Hood P2-P1 elements, which do not lock as `ν → 0.5` (`ν = 0.5` allowe
 `linear_elastic` or `material_model: incompressible_neo_hookean` (uncoupled, `ψ = μ/2 (Ī₁ − 3)
 + K/2 (J − 1)²`, large deformations); outputs the derived field `pressure` (Pa) too.
 An incompressible body with its displacement prescribed all around has its pressure given
-with zero mean, with a note in the run. The linear mixed form takes `thermal_expansion`. Example: `examples/solid/rubber_pad`.
+with zero mean, with a note in the run. The mixed form takes `thermal_expansion`. Example: `examples/solid/rubber_pad`.
 
 Elastic interfaces (ADR 0020): `elastic_interface` joins two regions by linear springs
 (`normal_stiffness`, `tangential_stiffness` in N/m³), so the displacement jumps there: a bonded
@@ -72,7 +72,7 @@ joint that resists tension too, not a contact that opens. Linear elasticity, sta
 and transient ones without inertia, also with `thermal_expansion`.
 
 Not yet: dynamics with the mixed model or with a hyperelastic model in a coupled group,
-the mixed form in a monolithic group, thermal expansion of `incompressible_neo_hookean`,
+the mixed form in a monolithic group,
 anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)

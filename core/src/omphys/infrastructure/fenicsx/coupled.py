@@ -138,8 +138,8 @@ against 3.4; with 18 steps, too long to follow the start, 5.5 against 5.0.
 A field solved in a mixed space
 -------------------------------
 A solid solved for its displacement and its pressure (ADR 0037) is a member too
-(:class:`~omphys.infrastructure.fenicsx.mixed_member.MixedMember`), if its equations are linear
-in its own unknowns: alone in its group, whatever the strategy, or in a segregated one.
+(:class:`~omphys.infrastructure.fenicsx.mixed_member.MixedMember`): alone in its group,
+whatever the strategy, or in a segregated one.
 
 Periodic conditions
 -------------------
@@ -767,6 +767,9 @@ class _Member:
             )
             self.u.x.scatter_forward()
             self.tie()
+
+    def accept(self) -> None:
+        """Check what only the final fields of the others can tell; nothing for one field."""
 
     def change(self) -> float:
         """Relative L2 change of the field over the last solve, on every process."""
@@ -1620,6 +1623,7 @@ def solve_cluster(
                 continue
             if len(active) == 1:
                 _solve_member(active[0], 1.0)
+                _accept(active)
                 continue
             if monolithic:
                 key = tuple(m.label for m in active)
@@ -2207,6 +2211,15 @@ def _solve_member(member: _Member, relaxation: float) -> None:
         raise SimulationError(f"physics {member.label}: {error}", error.location) from error
 
 
+def _accept(group: Sequence[_Member]) -> None:
+    """Let each member check its solve against the final fields (:meth:`_Member.accept`)."""
+    for member in group:
+        try:
+            member.accept()
+        except SimulationError as error:
+            raise SimulationError(f"physics {member.label}: {error}", error.location) from error
+
+
 def _iterate(
     group: list[_Member],
     settings: CouplingSettings,
@@ -2271,9 +2284,11 @@ def _iterate(
         )
         if agree and converged():
             statistics.largest = max(statistics.largest, sweep)
+            _accept(group)
             return
         if accelerator is not None:
             accelerator.mix()
+    _accept(group)
     worst = max(group, key=lambda m: residuals.get(m.label, 0.0))
     listing = ", ".join(
         f"{m.label}: residual {residuals[m.label]:.3g}, change {changes[m.label]:.3g}"

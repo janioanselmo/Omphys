@@ -11,14 +11,16 @@ the constraint of the auxiliary unknown (a volume). A thermal strain loads the s
 so the residual at zero fields, the scale of the other physics, is a volume far below the
 round-off of the forces. Each kind of row is compared here with the size of its own terms
 (:func:`row_errors`), both by the solver (:class:`_RowTest`) and by the loop. The change of the
-loop is that of the field: the
-auxiliary unknown follows from it and enters the equilibrium.
+loop is that of the field: the auxiliary unknown follows from it and enters the equilibrium.
 
 **The level of the auxiliary unknown** (:mod:`~omphys.infrastructure.fenicsx.free_level`) is
-found with what the couplings write among the loads, and balanced before every solve.
+found with what the couplings write, and balanced before every solve. What does not fit is
+spread over the body, and refused only with the final fields of the others
+(:meth:`MixedMember.accept`): the first sweeps of a loop may heat a body that ends at a mean
+temperature that fits.
 
-Only equations linear in the member's own unknowns, without inertia, alone in its group or
-in a segregated one: :meth:`~omphys.domain.model.SimulationModel.mixed_group_refusal`.
+Only equations without inertia, alone in its group or in a segregated one:
+:meth:`~omphys.domain.model.SimulationModel.mixed_group_refusal`.
 dolfinx and ufl are imported inside the methods.
 """
 
@@ -30,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.infrastructure.fenicsx.context import NonlinearTerms
 from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Member
 from omphys.infrastructure.fenicsx.free_level import FreeLevel, free_level
 from omphys.infrastructure.fenicsx.mixed import FieldView
@@ -47,6 +50,8 @@ class MixedMember(_Member):
 
     view: FieldView
     level: FreeLevel | None = None
+    excess: str | None = None
+    """Why the prescribed values of the last solve admit no solution, if they do not."""
 
     def build(self) -> None:
         """Build the forms and the view of the field.
@@ -54,14 +59,14 @@ class MixedMember(_Member):
         Raises
         ------
         SimulationError
-            For equations with nonlinear terms, or with inertia.
+            For equations with inertia.
         """
         super().build()
         assert self.forms is not None
-        if self.terms is not None or not self.quasi_static:
+        if not self.quasi_static:
             msg = (
-                "a mixed formulation (ADR 0037) with nonlinear terms or inertia is not solved "
-                "coupled to other physics yet"
+                "a mixed formulation (ADR 0037) with inertia is not solved coupled to other "
+                "physics yet"
             )
             raise SimulationError(msg)
         self.view = FieldView(self.forms.space, self.forms.primary, self.forms.field_name)
@@ -105,33 +110,46 @@ class MixedMember(_Member):
     ) -> None:
         """Build the residual and its solver, as :meth:`_Member.compile`.
 
-        What the couplings write becomes a load, which the level of the auxiliary unknown
-        must see; the solver takes full steps, exact for linear equations (a line search
-        would weigh forces against volumes).
+        What the couplings write becomes a load, or a nonlinear term where it reads the
+        member's own unknowns: the level of the auxiliary unknown must see it. The solver
+        takes full steps (a line search would weigh forces against volumes).
         """
         assert self.forms is not None
         loads = [t for t in self.couplings if self.u not in t.coefficients()]
         self.couplings = [t for t in self.couplings if not any(t is load for load in loads)]
         for load in loads:
             self.forms.L -= load if elimination is None else elimination.replace(load)
-        self.level = free_level(self.context, self.forms, None, self.u)
+        terms = self.terms
+        if self.couplings:
+            form = sum(self.couplings, 0 if terms is None else terms.form)
+            form = form if elimination is None else elimination.replace(form)
+            terms = NonlinearTerms(form, *((0.0,) if terms is None else (terms.guess, terms.size)))
+        self.level = free_level(self.context, self.forms, self.terms, self.u, terms)
         full = {**options, "snes_linesearch_type": "basic"}
         super().compile(old, rate, old_time, theta, full, elimination, bdf2)
         assert self.newton is not None
         matrix = self.newton.problem.A
         self._field_rows = self.view.owned(matrix.getLocalSize()[0])
-        self.newton.problem.solver.setConvergenceTest(_RowTest(self._field_rows))
+        self.newton.problem.solver.setConvergenceTest(_RowTest(self._field_rows, self._added))
 
     def solve(self, relaxation: float) -> None:
-        """Solve from the current values, the others frozen; relax the result."""
+        """Solve from the current values, the others frozen; relax the result.
+
+        Prescribed values that admit no solution are not an error before :meth:`accept`: the
+        fields of the others may still change.
+        """
         assert self.newton is not None
         self.keep()
         if self.context.refresh_conditions():
             self.impose()
         if self.level is not None:
-            self.level.balance()
+            self.excess = self.level.spread()
             self.level.hold(self.u)
-        self.newton.solve()
+        try:
+            self.newton.solve()
+        except SimulationError:
+            self.accept()
+            raise
         if self.level is not None:
             self.level.settle(self.u)
         if relaxation != 1.0:
@@ -139,6 +157,17 @@ class MixedMember(_Member):
                 self.iterate.x.array
             )
             self.u.x.scatter_forward()
+
+    def accept(self) -> None:
+        """Refuse the last solve if its prescribed values admit no solution.
+
+        Raises
+        ------
+        SimulationError
+            With the words of the formulation (:class:`~.context.LevelReport`).
+        """
+        if self.excess is not None:
+            raise SimulationError(self.excess)
 
     def change(self) -> float:
         """Relative L2 change of the field over the last solve; none where it is noise."""
@@ -167,13 +196,18 @@ class MixedMember(_Member):
             change = self.u.x.array[:owned] - self.iterate.x.array[:owned]
             step.setArray(change * self._field_rows)
             problem.A.mult(step, force)
-            noise, _ = round_off(problem.A, problem.x, self._field_rows)
+            noise, _ = round_off(problem.A, problem.x, self._field_rows, self._added)
             if _norm(force, self._field_rows) <= noise:
                 return 0.0
         finally:
             step.destroy()
             force.destroy()
         return math.sqrt(moved) / max(math.sqrt(max(size, 0.0)), _TINY)
+
+    @property
+    def _added(self) -> float:
+        """Size of what the nonlinear terms add the field to; zero without them."""
+        return 0.0 if self.terms is None else self.terms.size
 
     def _present(self) -> tuple[float, float]:
         """Return :func:`row_errors` with the present solution and fields of the others."""
@@ -190,7 +224,7 @@ class MixedMember(_Member):
             assign(self.u, x)
             problem.solver.computeFunction(x, residual)
             problem.solver.computeJacobian(x, problem.A)
-            return row_errors(problem.A, x, residual, self._field_rows)
+            return row_errors(problem.A, x, residual, self._field_rows, self._added)
         finally:
             residual.destroy()
             self.u.x.array[:] = saved
@@ -218,7 +252,9 @@ def _norm(vector: Any, rows: Any) -> float:
     return math.sqrt(vector.getComm().tompi4py().allreduce(float(values @ values), op=MPI.SUM))
 
 
-def row_errors(matrix: Any, x: Any, residual: Any, field: Any) -> tuple[float, float]:
+def row_errors(
+    matrix: Any, x: Any, residual: Any, field: Any, added: float = 0.0
+) -> tuple[float, float]:
     """Return the residual ``R = K x + r`` relative to its terms, by kind of row.
 
     Zero where it is round-off of the sums of the rows, which may cancel term by term: a
@@ -230,6 +266,8 @@ def row_errors(matrix: Any, x: Any, residual: Any, field: Any) -> tuple[float, f
         PETSc matrix ``K`` and vectors.
     field : array of bool
         Which owned unknowns are the field's; the others are the auxiliary ones.
+    added : float
+        Size of what the terms add the field to (:class:`~.context.NonlinearTerms`).
 
     Returns
     -------
@@ -252,7 +290,7 @@ def row_errors(matrix: Any, x: Any, residual: Any, field: Any) -> tuple[float, f
     finally:
         for vector in (part, product, load):
             vector.destroy()
-    noise = round_off(matrix, x, field)
+    noise = round_off(matrix, x, field, added)
     errors = []
     for kind, size, least in zip(kinds, sizes, noise, strict=True):
         row = _norm(residual, kind)
@@ -260,8 +298,11 @@ def row_errors(matrix: Any, x: Any, residual: Any, field: Any) -> tuple[float, f
     return errors[0], errors[1]
 
 
-def round_off(matrix: Any, x: Any, field: Any) -> tuple[float, float]:
-    """Return the round-off of ``K x`` by kind of row: that of ``sum_j |K_ij| |x_j|``."""
+def round_off(matrix: Any, x: Any, field: Any, added: float = 0.0) -> tuple[float, float]:
+    """Return the round-off of ``K x`` by kind of row: that of ``sum_j |K_ij| |x_j|``.
+
+    With ``added`` to the field's ``|x_j|``: the size of what the terms add the field to.
+    """
     import numpy as np
 
     positive, size, total = matrix.duplicate(), x.copy(), x.duplicate()
@@ -270,6 +311,7 @@ def round_off(matrix: Any, x: Any, field: Any) -> tuple[float, float]:
         positive.setValuesCSR(rows, columns, np.abs(values))
         positive.assemble()
         size.abs()
+        size.setArray(size.getArray(readonly=True) + np.where(field, added, 0.0))
         positive.mult(size, total)
         return ROUND_OFF * _norm(total, field), ROUND_OFF * _norm(total, ~field)
     finally:
@@ -280,8 +322,8 @@ def round_off(matrix: Any, x: Any, field: Any) -> tuple[float, float]:
 class _RowTest:
     """SNES convergence test by kind of row; holds no PETSc object (no reference cycle)."""
 
-    def __init__(self, field: Any) -> None:
-        self.field = field
+    def __init__(self, field: Any, added: float) -> None:
+        self.field, self.added = field, added
 
     def __call__(self, snes: Any, iteration: int, norms: tuple[float, float, float]) -> int:
         """Return PETSc's reason: positive to stop converged, 0 to go on, negative to fail."""
@@ -293,7 +335,11 @@ class _RowTest:
         if iteration == 0:  # the matrix is not assembled yet
             return 0
         errors = row_errors(
-            snes.getJacobian()[0], snes.getSolution(), snes.getFunction()[0], self.field
+            snes.getJacobian()[0],
+            snes.getSolution(),
+            snes.getFunction()[0],
+            self.field,
+            self.added,
         )
         if max(errors) <= snes.getTolerances()[0]:
             return int(reasons.CONVERGED_FNORM_RELATIVE)
