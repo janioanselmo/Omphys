@@ -75,6 +75,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys validate` reports, at the line of the file, most of what only `omphys run` refused and that depends on neither the mesh nor the solution: every kind of `geometry.source` (primitives, CAD, STL and mesh files), the properties a step needs and how they may vary, tables with `extrapolation: error`, events and state variables with inertia, nonlinear terms in eigenvalue steps, streamline stabilisation with a time-dependent velocity, and the limits of surface-to-surface radiation. No model that ran is refused. A model without a source, or whose CAD or mesh file is missing, is still valid (#523).
 - `omphys validate` refuses, at the value, what a floating conductor or a capacitance matrix cannot take: a permittivity that reads the potential, the time, a state variable or a global variable, and, with a floating conductor, a space charge that reads the potential (before, only the run did) (#521).
 - FreeCAD add-on: a transient result opens at its last instant, with the colour scale of that instant, and a saved document reopens at the frame it was saved with (#520).
 - `omphys validate` refuses, as the run does, `surface_to_surface` radiation of a temperature solved in a coupled group, and a `pressure_point` next to a boundary without a condition (#518).
