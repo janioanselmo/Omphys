@@ -19,7 +19,7 @@ symmetry plane between the insulated vertical sides; velocity P2, pressure P1, t
 
 ```bash
 python run_study.py                                                          # Ra 1e3 and 1e4
-python run_study.py --rayleigh 1e5 --meshes 8:16 8:24 10:30 --strategies monolithic
+python run_study.py --rayleigh 1e5 --meshes 8:16 8:24 10:30
 python run_study.py --transient --rayleigh 1e4 --meshes 6:8                  # from rest
 ```
 
@@ -40,7 +40,7 @@ wherever both ran.
 | 10⁴ | 6:8 | 7 698 | 2.0343 | 2.054 | -0.96 % | 14 sweeps, 37 s, 0.3 GB | 8 iterations, 33 s, 0.3 GB |
 | 10⁴ | 8:12 | 17 064 | 2.0503 | 2.054 | -0.18 % | 14 sweeps, 91 s, 0.3 GB | 9 iterations, 56 s, 0.4 GB |
 | 10⁴ | 10:16 | 32 519 | 2.0530 | 2.054 | -0.05 % | 14 sweeps, 232 s, 0.5 GB | 9 iterations, 97 s, 0.7 GB |
-| 10⁵ | 8:16 | 25 655 | 4.3078 | 4.335 | -0.63 % | stopped after 10 min, not finished | 9 iterations, 119 s, 0.5 GB |
+| 10⁵ | 8:16 | 25 655 | 4.3078 | 4.335 | -0.63 % | 53 sweeps, 484 s, 0.4 GB | 9 iterations, 119 s, 0.5 GB |
 | 10⁵ | 8:24 | 48 143 | 4.3251 | 4.335 | -0.23 % | not run | 11 iterations, 156 s, 0.9 GB |
 | 10⁵ | 10:30 | 82 392 | 4.3305 | 4.335 | -0.10 % | not run | 12 iterations, 351 s, 1.5 GB |
 
