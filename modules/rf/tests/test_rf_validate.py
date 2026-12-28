@@ -245,3 +245,42 @@ def test_an_interface_with_the_other_regions_is_an_outer_face(tmp_path: Path) ->
         found.append(" | ".join(str(p) for p in validate(path).problems))
     assert found[0] == ""
     assert "no boundary condition on skin" in found[1]
+
+
+CURRENT = "      - {type: current_density, regions: air, current_density_real_y: 1 A/m^2}\n"
+AROUND = (
+    ("regions: [air]", "regions: [air, around]"),
+    (
+        "    primitive: box\n    size: [2 cm, 1 cm, 3 cm]\n"
+        "    sides: {metal: [xmin, xmax, ymin, ymax, zmin], open: zmax}\n",
+        "    shapes:\n"
+        "      a: {primitive: box, size: [2 cm, 1 cm, 3 cm]}\n"
+        "      b: {primitive: box, size: [2 cm, 1 cm, 2 cm], origin: [0 cm, 0 cm, 3 cm]}\n"
+        "    regions: {air: a, around: b}\n"
+        "    boundaries:\n"
+        "      metal: [a.xmin, a.xmax, a.ymin, a.ymax, a.zmin, b.xmin, b.xmax, b.ymin, b.ymax]\n"
+        "      open: b.zmax\n",
+    ),
+    ("regions: air, properties", "regions: [air, around], properties"),
+)
+LAYER = "      - {type: matched_layer, regions: around}\n"
+
+
+@pytest.mark.parametrize(
+    ("sources", "said"),
+    [
+        (CURRENT + LAYER, ""),
+        (LAYER, "nothing makes a field"),
+        (CURRENT + LAYER + LAYER, "region around is a matched layer twice"),
+        (CURRENT + LAYER.replace("around", "air"), "region air has a current_density and is a"),
+        (CURRENT + LAYER.replace(", regions: around", ""), "matched_layer needs its regions"),
+        (
+            CURRENT.replace(" regions: air,", "") + LAYER,
+            "current_density needs its regions",
+        ),
+        (CURRENT + LAYER.replace("around}", "around, reflection: 0.5}"), "reflection"),
+    ],
+)
+def test_a_matched_layer(sources: str, said: str, tmp_path: Path) -> None:
+    found = _problems(tmp_path, *AROUND, (CURRENT, sources))
+    assert said in found if said else found == "", found

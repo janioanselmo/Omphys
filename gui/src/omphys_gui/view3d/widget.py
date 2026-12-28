@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model.geometry import Pick, Preview
 from omphys_gui.model.graphics import GraphicsCheck
-from omphys_gui.qt.panels import CompactBox
+from omphys_gui.qt.panels import CompactBox, paint_of
 from omphys_gui.view3d.canvas import Canvas
 
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -337,6 +337,12 @@ class GeometryView(QWidget):
         self.highlight(cells)
 
     # ------------------------------------------------------------------ internals
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        """Draw again in the colours of a new palette (light or dark)."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and getattr(self, "scene", None) is not None:
+            self.scene.repaint(paint_of(self.palette()))
+
     def _make_scene(self) -> None:
         plotter = self.canvas.open()
         if plotter is None:
@@ -347,7 +353,7 @@ class GeometryView(QWidget):
 
         plotter.iren.add_observer("LeftButtonPressEvent", self._pressed)
         plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
-        self.scene = Scene(plotter)
+        self.scene = Scene(plotter, paint_of(self.palette()))
         self.rectangle_button.setEnabled(True)
 
     def _rectangle_mode(self, on: bool) -> None:

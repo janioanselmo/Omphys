@@ -86,6 +86,7 @@ from omphys.infrastructure.gmsh.common import (
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.csg import (
+    PRIMITIVES_KEY,
     CsgModel,
     Expression,
     Length,
@@ -93,6 +94,7 @@ from omphys.infrastructure.gmsh.csg import (
     ShapeSource,
     build_shape,
     csg_plan,
+    fields_of,
 )
 from omphys.infrastructure.gmsh.locations import (
     SOURCE,
@@ -134,10 +136,25 @@ def _as_list(value: Any) -> Any:
     return [value] if isinstance(value, str) else value
 
 
+def _mark_fields(schema: dict[str, Any]) -> None:
+    """Say in the schema which primitives take each field, for the forms (ADR 0036).
+
+    Where ``layers`` may take the place of the size or of the radius, both are optional.
+    """
+    for kind in _DIMENSION:
+        required, optional = fields_of(kind)
+        if kind in _LAYERED:
+            instead = required & {"size", "radius"}
+            required, optional = required - instead, optional | instead | {"layers"}
+        for need, names in (("required", required), ("optional", optional)):
+            for name in sorted(names):
+                schema["properties"][name].setdefault(PRIMITIVES_KEY, {})[kind] = need
+
+
 class PrimitiveSource(BaseModel):
     """One simple shape, such as a box or a cylinder, as the geometry."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, json_schema_extra=_mark_fields)
 
     primitive: Literal["interval", "rectangle", "box", "disk", "annulus", "cylinder", "sphere"]
     size: list[str | float] | None = Field(default=None, min_length=1, max_length=3)

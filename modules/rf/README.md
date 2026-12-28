@@ -17,11 +17,13 @@ default) or 1.
   rectangular guide, with S-parameters), `absorbing` (first order) and `surface_impedance` (a metal
   with losses). Every outer boundary needs one.
 - Source: `current_density` (A/m2, real and imaginary parts by component).
+- Open space: `matched_layer` (also under `sources`) says which regions around the others absorb the
+  wave at any angle.
 
 The coupling `electromagnetic_heating` of `omphys-multiphysics` puts the losses, those of the walls too, into a temperature; its
 tests are here (`test_rf_heating*.py`).
 
-Next (ADR 0072): perfectly matched layers, cavity modes.
+Next (ADR 0072): cavity modes.
 
 ## Layout (ADR 0008)
 
@@ -32,6 +34,7 @@ Next (ADR 0072): perfectly matched layers, cavity modes.
 | Weak form (FEniCSx) | `src/omphys_rf/infrastructure/fenicsx/formulation.py` |
 | Ports and S-parameters | `src/omphys_rf/infrastructure/fenicsx/ports.py` |
 | Absorbing boundaries and walls | `src/omphys_rf/infrastructure/fenicsx/boundaries.py` |
+| Matched layers | `src/omphys_rf/infrastructure/fenicsx/layers.py` |
 | Real and imaginary parts as two blocks (core) | `core/src/omphys/infrastructure/fenicsx/complex_forms.py` |
 | Theory page | `docs/theory/electromagnetic-waves.md` (main docs) |
 | Tests | `tests/` (unit), `tests/integration/` (FEM) |

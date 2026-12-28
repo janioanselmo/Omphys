@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model.recent import name_in
+from omphys_gui.model.recent import Recent
 from omphys_gui.qt.icon import app_icon, icon
 from omphys_gui.qt.plot import soft_colour
 
@@ -70,9 +70,10 @@ class Card(QPushButton):
 class RecentButton(QPushButton):
     """A flat button with the name of a model and, softer, the folder of its file."""
 
-    def __init__(self, file: Path, parent: QWidget) -> None:
+    def __init__(self, recent: Recent, parent: QWidget) -> None:
         super().__init__(parent)
-        name, folder = name_in(file), "/".join(file.parent.parts[-2:])
+        file, name = recent
+        folder = "/".join(file.parent.parts[-2:])
         self.setAccessibleName(name)
         self.setAccessibleDescription(str(file))
         self.setToolTip(str(file))
@@ -233,19 +234,19 @@ class StartPage(QScrollArea):
         else:
             self.example_requested.emit(key)
 
-    def show_recent(self, files: Sequence[Path]) -> None:
-        """Offer the last models, each with its folder."""
+    def show_recent(self, models: Sequence[Recent]) -> None:
+        """Offer the last models, each with its folder, without looking for their files."""
         for button in self.recent_buttons:
             self._recent.removeWidget(button)
             button.hide()
             button.deleteLater()
         self.recent_buttons = []
-        for file in files:
-            button = RecentButton(file, self.body)
+        for recent in models:
+            button, file = RecentButton(recent, self.body), recent.file
             button.clicked.connect(lambda _checked=False, file=file: self._open_recent(file))
             self._recent.addWidget(button)
             self.recent_buttons.append(button)
-        self.recent_title.setVisible(bool(files))
+        self.recent_title.setVisible(bool(models))
         previous: QWidget = self.back_button
         for control in (*self.cards.values(), *self.recent_buttons):
             QWidget.setTabOrder(previous, control)

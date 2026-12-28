@@ -15,16 +15,23 @@ from collections.abc import Sequence
 from typing import Any
 
 from omphys_gui.model.geometry import NO_TAG, Preview
+from omphys_gui.view3d.paint import LIGHT, Paint
+from omphys_gui.view3d.results import outline
 
 COLOR_BY = ("regions", "boundaries", "interfaces")
 """What the cells can be coloured by."""
 
-UNNAMED_COLOR = "lightgray"
+UNNAMED_COLOR = "gray"
 HIGHLIGHT_COLOR = "magenta"
+AMBIENT = 0.55
+"""The light on a face turned away, so that its colour is still told; the rest shows the shape."""
+EDGE_OPACITY = 0.3
+"""Of the lines of the mesh, so that the colour of a region shows also through a fine one."""
 UNUSED_COLOR = "orange"
 UNUSED_OPACITY = 0.35
 MESH_ACTOR = "omphys-preview"
 UNUSED_ACTOR = "omphys-unused-shapes"
+OUTLINE_ACTOR = "omphys-preview-outline"
 HIGHLIGHT_ACTOR = "omphys-highlight"
 
 _VTK_CELL = {1: 1, 2: 3, 3: 5}  # points of a cell -> VTK_VERTEX, VTK_LINE, VTK_TRIANGLE
@@ -70,10 +77,14 @@ class Scene:
     ----------
     plotter : pyvista.BasePlotter
         Where to draw: ``pyvista.Plotter(off_screen=True)`` or a ``QtInteractor``.
+    paint : Paint, optional
+        The colours; those of a light background when omitted.
     """
 
-    def __init__(self, plotter: Any) -> None:
+    def __init__(self, plotter: Any, paint: Paint = LIGHT) -> None:
         self.plotter = plotter
+        self.paint = paint
+        plotter.set_background(paint.paper)
         self.preview: Preview | None = None
         self.mesh: Any = None
         self.color_by = "regions"
@@ -102,6 +113,16 @@ class Scene:
         self.plotter.reset_camera()
         self.highlight(())
 
+    def repaint(self, paint: Paint) -> None:
+        """Draw with other colours."""
+        if paint == self.paint:
+            return
+        self.paint = paint
+        self.plotter.set_background(paint.paper)
+        if self.preview is not None:
+            self._draw()
+            self.highlight(self.highlighted)
+
     def recolor(self, color_by: str) -> None:
         """Colour the cells by ``regions``, ``boundaries`` or ``interfaces``."""
         self.color_by = color_by
@@ -118,10 +139,9 @@ class Scene:
 
     def _draw(self) -> None:
         assert self.preview is not None
-        values = colours(self.preview, self.color_by)
+        values = colours(self.preview, self.color_by) % len(self.paint.names)
         mesh = self.mesh.copy(deep=False)
         mesh.cell_data["colour"] = values
-        named = len(self.preview.tags(self.color_by))
         unused = set(self.preview.cells_unused())
         self._unused_cells = tuple(sorted(unused - self._hidden))
         apart = unused | self._hidden
@@ -129,8 +149,11 @@ class Scene:
         self._actor = self._unused = None
         self.plotter.remove_actor(MESH_ACTOR, render=False)
         self.plotter.remove_actor(UNUSED_ACTOR, render=False)
+        self.plotter.remove_actor(OUTLINE_ACTOR, render=False)
         if self._cells:  # PyVista takes no empty mesh
-            self._actor = self._draw_named(mesh, named, whole=not apart)
+            self._actor = self._draw_named(mesh, whole=not apart)
+            if self.preview.dimension == 3:
+                self._draw_outline(mesh)
         if self._unused_cells:
             self._unused = self.plotter.add_mesh(
                 mesh.extract_cells(list(self._unused_cells)),
@@ -144,24 +167,41 @@ class Scene:
             )
         self.mesh = mesh
 
-    def _draw_named(self, mesh: Any, named: int, *, whole: bool) -> Any:
+    def _draw_named(self, mesh: Any, *, whole: bool) -> Any:
         """Draw the cells of the regions and their faces."""
         assert self.preview is not None
         return self.plotter.add_mesh(
             mesh if whole else mesh.extract_cells(list(self._cells)),
             scalars="colour",
-            cmap="tab10" if named <= 10 else "tab20",
-            clim=(0, max(named - 1, 1)),
+            cmap=list(self.paint.names),
+            clim=(-0.5, len(self.paint.names) - 0.5),  # the colour of a name is that of its place
             nan_color=UNNAMED_COLOR,
+            lighting=self.preview.dimension == 3,  # flat shapes have the colours as they are
+            ambient=AMBIENT,
+            diffuse=1 - AMBIENT,
             show_scalar_bar=False,
             show_edges=self.preview.dimension == 3,
-            edge_color="dimgray",
-            line_width=4,
+            edge_color=self.paint.ink,
+            edge_opacity=EDGE_OPACITY,
+            line_width=1 if self.preview.dimension == 3 else 4,
             point_size=10,
             render_points_as_spheres=True,
             name=MESH_ACTOR,
             reset_camera=False,
         )
+
+    def _draw_outline(self, mesh: Any) -> None:
+        """Draw the edges of the shapes, which the faint lines of the mesh leave to be seen."""
+        edges = outline(mesh.extract_cells(list(self._cells)))
+        if edges.n_points:
+            self.plotter.add_mesh(
+                edges,
+                color=self.paint.ink,
+                line_width=2,
+                pickable=False,
+                name=OUTLINE_ACTOR,
+                reset_camera=False,
+            )
 
     def highlight(self, cells: Sequence[int]) -> None:
         """Outline some cells (a picked face, the cells of a name); none to clear."""
@@ -173,7 +213,7 @@ class Scene:
                 part,
                 color=HIGHLIGHT_COLOR,
                 style="wireframe" if self.preview and self.preview.dimension == 3 else "surface",
-                line_width=5,
+                line_width=2 if self.preview and self.preview.dimension == 3 else 5,
                 point_size=14,
                 pickable=False,
                 name=HIGHLIGHT_ACTOR,
