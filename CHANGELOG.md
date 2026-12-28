@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The installation of a new version beside the old one, with a record that lets the next start finish or undo it (ADR 0074,
+  part 4); no button calls it yet. `Install-Omphys.ps1 -EngineFile` installs and tries an engine without using it (#677).
 - GUI: tells of a new version. It asks once, on the second opening, whether to check (once more if there is no answer), then
   checks at most once a day a list signed with the project's key, and shows a bar with what is new and how to update;
   *Help → Check for updates* checks at once. `OMPHYS_NO_UPDATE_CHECK=1` turns it off (ADR 0074, #674).
@@ -127,6 +129,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An icon pinned to the taskbar goes back to the version that stays also when the one removed has no uninstaller (#677).
 - The value of a `diffusion` source of species and the `enthalpy_flow` of an `advection` of heat, given in part of the
   regions, are read in those regions only. Where the value does not exist in the others, the species did not converge, and
   the heat ended without an error but with an `enthalpy_flow` that was not a number; its temperature was right (#673).

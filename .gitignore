@@ -58,3 +58,6 @@ runs/
 
 # omphys bench runs (ADR 0047)
 omphys-bench/
+
+# preview of the geometry, if the GUI stops before deleting it
+.omphys-preview-*.yaml
