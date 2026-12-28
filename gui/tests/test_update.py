@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from importlib import metadata
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -20,8 +21,9 @@ import pytest
 # The FEM environments do not have it.
 pytest.importorskip("cryptography")
 
-from omphys_gui.update import installed, notice
+from omphys_gui.update import installed, notice, old_versions, versions
 from omphys_gui.update.installed import Installed, Way
+from omphys_gui.update.versions import is_older
 
 from . import release_server as rs
 
@@ -159,11 +161,11 @@ def test_signed_text_that_is_no_object_or_has_an_endless_number_is_refused() -> 
         ("1.5.0", "1.5.0.post1", False),
         ("1.4.0", "1.5.0rc1", False),
         ("1.5.0", "unknown", False),
-        ("9" * 5000 + ".0.0", "1.4.0", True),
+        ("9" * 5000 + ".0.0", "1.4.0", False),
     ],
 )
 def test_versions_are_compared_as_numbers(offered: str, running: str, newer: bool) -> None:
-    assert notice.is_newer(offered, running) is newer
+    assert is_older(running, offered) is newer
 
 
 def test_the_check_of_the_day() -> None:
@@ -243,12 +245,18 @@ def test_without_a_key_nothing_is_asked(server: Any) -> None:
     assert not server.requests
 
 
-def test_the_notice_can_be_taken_by_another_program() -> None:
-    """It imports the standard library and cryptography only, and nothing of Omphys."""
-    tree = ast.parse(Path(notice.__file__).read_text(encoding="utf-8"))
+@pytest.mark.parametrize(("module", "others"), [(notice, {"cryptography"}), (versions, set())])
+def test_the_notice_can_be_taken_by_another_program(module: ModuleType, others: set[str]) -> None:
+    """It and the comparison import the standard library and cryptography, nothing of Omphys."""
+    tree = ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
     names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     names |= {str(n.module) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    assert {n.split(".")[0] for n in names} - sys.stdlib_module_names == {"cryptography"}
+    assert {n.split(".")[0] for n in names} - sys.stdlib_module_names == others
+
+
+def test_the_package_has_one_rule_to_compare_versions() -> None:
+    assert old_versions.is_older is is_older
+    assert is_older("1.4.0", "1.4.0+local") and is_older("1.5.0rc1", "1.5.0rc2")
 
 
 # ------------------------------------------------------------------ how it was installed

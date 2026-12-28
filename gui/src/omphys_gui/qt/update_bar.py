@@ -63,7 +63,7 @@ class UpdateBar(QFrame):
         self.hide()
 
     def ask(self) -> None:
-        """Ask once whether to check for new versions."""
+        """Ask whether to check for new versions."""
         self._show(
             self.tr(
                 "Check for new versions, at most once a day?\n"
@@ -90,13 +90,14 @@ class UpdateBar(QFrame):
         how : sequence of HowTo
             What to do to have it.
         corrects : bool
-            Whether it corrects wrong results of earlier versions.
+            Whether earlier versions gave wrong results that this one does not; one between the
+            two may have corrected them.
         """
         text = self.tr("Omphys {0} is available. You have {1}.").format(version, running)
         if corrects:
             warning = self.tr(
-                "It corrects wrong results of earlier versions: see in What is new whether "
-                "yours are among them."
+                "Earlier versions gave some wrong results, which are right in this one: see in "
+                "What is new whether yours are among them."
             )
             text += f"\n{SEVERITY_MARKS['warning']} {warning}"
         self._show(text)

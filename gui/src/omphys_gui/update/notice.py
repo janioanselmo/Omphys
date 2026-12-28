@@ -1,11 +1,11 @@
-"""Read the signed list of files of the latest release, and say if it is a newer version.
+"""Read the signed list of files of the latest release.
 
 The list is ``omphys-update.json``, with its Ed25519 signature beside it
 (``docs/how-to/maintain-and-update.md`` has the format). Nothing in it is read before the signature
 is checked over the bytes as they came. A request carries a fixed name and nothing else.
 
 Nothing here installs anything, shows anything or knows Omphys: a program that may only tell of a
-new version takes this module and its own keys.
+new version takes this module, :mod:`~omphys_gui.update.versions` and its own keys.
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ _SILENCE = 10.0
 """Seconds without a byte after which a connection is given up."""
 
 _VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-_BEFORE = re.compile(r"[-_.]?(a|b|c|rc|alpha|beta|pre|preview|dev)")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -340,25 +339,6 @@ def latest(source: Source, timeout: float = TIMEOUT) -> Release:
 
 
 # ------------------------------------------------------------------ what to do with it
-def is_newer(offered: str, running: str) -> bool:
-    """Say whether a version is newer than the one running, by their numbers.
-
-    Examples
-    --------
-    >>> is_newer("1.10.0", "1.9.3"), is_newer("1.4.0", "1.4.0"), is_newer("1.5.0", "1.5.0rc1")
-    (True, False, True)
-    """
-    new, now = _VERSION.fullmatch(offered), _VERSION.match(running)
-    if new is None or now is None:
-        return False
-    mine, theirs = _numbers(now), _numbers(new)
-    trial = _BEFORE.match(running, now.end()) is not None
-    return theirs > mine or (trial and theirs == mine)
-
-
-def _numbers(version: re.Match[str]) -> list[tuple[int, str]]:
-    # Without leading zeros the longer number is the larger; int() refuses very long ones.
-    return [(len(part), part) for part in version.groups()]
 
 
 def is_due(last: str, today: datetime.date) -> bool:

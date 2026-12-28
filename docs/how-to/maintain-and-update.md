@@ -117,8 +117,12 @@ uv run python scripts/sign_release.py check 1.5.0      # optional: everything bu
 uv run python scripts/sign_release.py publish 1.5.0 --key D:\keys\omphys-update-main.key.pem --corrects-results no
 ```
 
-`--corrects-results yes` is for a version that corrects wrong results of an earlier one; the notice in the
-interface will say so. The command asks for the password of the key, and then:
+`--corrects-results yes` is for a version that corrects wrong results of an earlier one **and for the versions after
+it**: the list tells of the latest version only, and a user may skip the one that made the correction. The notes of
+each of these versions say which versions gave wrong results and what was corrected. The notice in the interface then
+says that earlier versions gave wrong results, and sends to the notes.
+
+The command asks for the password of the key, and then:
 
 1. checks that the tag here and on GitHub is the same commit, and that it is in `main`;
 2. checks that the whole run ended well, that the release is one draft with exactly the expected files, and that
@@ -186,7 +190,7 @@ list: its 64 bytes in base64 (88 characters) and one line feed. A public key is 
 | `program` | `"omphys"`; another program has its own name and its own keys |
 | `version` | `"X.Y.Z"`, numbers without leading zeros |
 | `date` | day of the signature in UTC, `"YYYY-MM-DD"` |
-| `corrects_results` | `true` or `false` |
+| `corrects_results` | `true` if earlier versions gave wrong results that this one does not, whichever version corrected them; or `false` |
 | `notes` | `https` address of the release notes |
 | `files` | the installers, one for each `part` and `system` |
 

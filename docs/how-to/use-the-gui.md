@@ -584,9 +584,9 @@ From the repository, with the development environment: `uv sync`, then
 
 ## New versions
 
-The second time it opens, Omphys asks once, in a bar under the actions, whether to check for new
-versions. Until you say yes, nothing is sent. If you do not answer, it does not ask again and does not
-check; *Help → Check for new versions once a day* turns the checks on and off at any time.
+The second time it opens, Omphys asks, in a bar under the actions, whether to check for new versions.
+Until you say yes, nothing is sent. If you close it without an answer, it asks once more the next time, and then never
+again, without checking; *Help → Check for new versions once a day* turns the checks on and off at any time.
 
 - **When:** at most once a day, after the window opened, without holding it. If there is no network or
   the answer is not right, nothing appears.
@@ -596,8 +596,8 @@ check; *Help → Check for new versions once a day* turns the checks on and off 
 - **What is trusted:** a list signed with the key of the project
   ([ADR 0074](../adr/0074-updates-of-the-installed-program.md)). Without a valid signature it is refused.
 - **What appears:** a bar with the new version and how to update what you have: the installer to download, or the
-  command of pip, uv, pipx, conda or Docker to copy. It says so when the version corrects wrong
-  results of earlier ones. *Later* closes it until the next check; *Skip this version* does not show that version
+  command of pip, uv, pipx, conda or Docker to copy. It says so when earlier versions gave wrong
+  results that this one does not. *Later* closes it until the next check; *Skip this version* does not show that version
   again. Omphys installs nothing by itself.
 
 *Help → Check for updates* checks at once, whatever you chose before, and says what failed if there is

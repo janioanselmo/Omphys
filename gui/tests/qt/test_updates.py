@@ -142,20 +142,64 @@ def say_yes(qtbot: QtBot, opened: Open) -> Window:
 
 
 # ------------------------------------------------------------------ the question
-def test_the_second_opening_asks_once_and_nothing_is_sent_before_the_answer(
+def test_the_second_opening_asks_and_nothing_is_sent_before_the_answer(
     qtbot: QtBot, opened: Open, server: rs.Server
 ) -> None:
     assert not opened().told
     second = opened()
     assert "at most once a day?" in second.told
     assert second.buttons == ["Yes, check", "No"]
-    assert not opened().told  # closed without an answer: it does not insist
     qtbot.wait(100)
     assert not server.requests
     second.press("Yes, check")
     settle(qtbot, second)
     assert len(server.requests) == 2
     assert "Omphys 1.5.0 is available. You have 1.4.0." in second.told
+
+
+def test_without_an_answer_it_asks_once_more_and_never_again(
+    qtbot: QtBot, opened: Open, server: rs.Server
+) -> None:
+    asked = []
+    for _ in range(5):
+        window = opened()
+        asked.append(window.bar.asking)
+        window.close()
+    assert asked == [False, True, True, False, False]
+    last = opened()
+    _, daily = last.menu_actions
+    assert daily.isEnabled() and not daily.isChecked()  # it can still be turned on there
+    qtbot.wait(100)
+    assert not server.requests
+
+
+@pytest.mark.parametrize("answer", ["Yes, check", "No"])
+@pytest.mark.parametrize("time", [1, 2])
+def test_an_answer_the_first_or_the_second_time_is_the_last_question(
+    qtbot: QtBot, opened: Open, server: rs.Server, answer: str, time: int
+) -> None:
+    opened()
+    for _ in range(time):
+        window = opened()
+        assert window.bar.asking
+    window.press(answer)
+    settle(qtbot, window)
+    for _ in range(3):
+        later = opened()
+        assert not later.bar.asking
+        settle(qtbot, later)
+    assert len(server.requests) == (2 if answer == "Yes, check" else 0)
+
+
+def test_an_opening_without_the_question_does_not_count(opened: Open, server: rs.Server) -> None:
+    opened()
+    for _ in range(3):
+        opened(source=replace(server.source, keys=()))
+        hidden = opened(start=False)  # closed while the older versions were being offered
+        hidden.close()
+        hidden.updates.start()
+        assert not hidden.bar.asking
+    assert [opened().bar.asking for _ in range(3)] == [True, True, False]
 
 
 def test_no_is_kept_and_can_be_changed_in_the_menu(
@@ -343,7 +387,7 @@ def test_later_and_skip_this_version(
     window = opened()
     settle(qtbot, window)
     assert "1.5.1 is available" in window.told
-    assert "⚠ It corrects wrong results of earlier versions" in window.told
+    assert "⚠ Earlier versions gave some wrong results" in window.told
 
 
 def test_what_is_new_opens_the_notes_of_the_list(
@@ -352,7 +396,7 @@ def test_what_is_new_opens_the_notes_of_the_list(
     visited: list[QUrl] = []
     monkeypatch.setattr(update_bar.QDesktopServices, "openUrl", visited.append)
     window = say_yes(qtbot, opened)
-    assert "corrects" not in window.told
+    assert "wrong results" not in window.told
     window.press("What is new")
     assert visited == [QUrl("https://github.com/janioanselmo/Omphys/releases/tag/v1.5.0")]
     assert window.told  # it stays
@@ -405,7 +449,9 @@ def test_the_installer_of_this_system(
     window = opened(start=False, installed=Installed(Way.INSTALLER, tmp_path))
     window.updates.check_now()
     settle(qtbot, window)
-    assert str(tmp_path) in window.told
+    windows = system.startswith("windows")  # the new version removes this one there
+    assert ("it offers to remove this one" in window.told) is windows
+    assert (str(tmp_path) in window.told) is not windows
     window.press("Download")
     assert visited[0].toString().endswith(file)
 

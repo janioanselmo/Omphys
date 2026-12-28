@@ -106,16 +106,23 @@ def show(parent: QWidget, settings: EngineSettings) -> OldVersionsDialog:
 
 
 def offer_at_start(
-    parent: QWidget, settings: EngineSettings, found_by: Actions | None = None
+    parent: QWidget,
+    settings: EngineSettings,
+    found_by: Actions | None = None,
+    then: Callable[[], None] = lambda: None,
 ) -> None:
     """Open the dialog if the installed program finds older versions not yet offered.
 
     The search runs apart from the window, says nothing if there are none, and does not start the
     WSL distribution of an engine that the user chose to keep. The dialog does not hold the
     window, which can be used, and closed, before it is answered.
+
+    ``then`` is called once: when there is nothing to offer, or when the dialog closes. What else
+    has something to say at the start waits for it, so that two messages never come together.
     """
     if found_by is None:
         if not AVAILABLE or not (Path(sys.prefix) / old.UNINSTALLER).is_file():
+            then()
             return
         found_by = actions(settings)
     task = LatestTask("omphys-old-versions", parent)
@@ -123,9 +130,11 @@ def offer_at_start(
     def found(_number: int, parts: object) -> None:
         task.shutdown()
         if not isinstance(parts, tuple) or not parts:
+            then()
             return
         dialog = OldVersionsDialog(found_by, parent)
         dialog.list_parts(parts)
+        dialog.finished.connect(lambda _result: then())
         dialog.show()
 
     task.finished.connect(found)

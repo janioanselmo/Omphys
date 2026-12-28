@@ -1,7 +1,8 @@
 """When to look for a new version and what to tell of it (ADR 0074, part 2).
 
-Nothing is sent before the user says yes, in the bar of the second opening or in the menu *Help*.
-The check of the day never says why it failed; the one asked for in the menu does.
+Nothing is sent before the user says yes, in the bar of the second or third opening
+or in the menu *Help*. The check of the day never says why it failed; the one asked for in the
+menu does.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import datetime
 import os
 import threading
 from collections.abc import Callable, Mapping
+from functools import cached_property
 from importlib.resources import files
 
 from PySide6.QtCore import QObject, QSettings, Signal
@@ -21,6 +23,7 @@ from omphys_gui.qt.update_bar import HowTo, UpdateBar
 from omphys_gui.update import installed as installation
 from omphys_gui.update import notice
 from omphys_gui.update.installed import Installed, Way
+from omphys_gui.update.versions import is_older
 from omphys_runner import RunnerConfig
 
 ADDRESS = "https://github.com/janioanselmo/Omphys/releases/latest/download/omphys-update.json"
@@ -30,6 +33,9 @@ OFF_VARIABLE = "OMPHYS_NO_UPDATE_CHECK"
 OPENED_KEY = "update/opened"
 """How many times the window was opened, up to the second."""
 ASKED_KEY = "update/asked"
+"""How many times the question was shown."""
+QUESTIONS = 2
+"""A question closed without an answer comes back once, and then never again."""
 CHECK_KEY = "update/check"
 """The user's choice; not there until it is made."""
 LAST_KEY = "update/last"
@@ -78,7 +84,7 @@ class Updates(QObject):
         self._bar = bar
         self._engine = engine
         self._source = omphys_source() if source is None else source
-        self._installed = installation.look() if installed is None else installed
+        self._given = installed
         self._running = running
         self._off = notice.turned_off(os.environ if environ is None else environ, OFF_VARIABLE)
         self._looking = False
@@ -87,25 +93,29 @@ class Updates(QObject):
         bar.answered.connect(self.choose)
         bar.skipped.connect(lambda version: _store(SKIPPED_KEY, version))
 
+    @cached_property
+    def _installed(self) -> Installed:
+        """How the interface was installed: looked for when needed, as it reads many files."""
+        return installation.look() if self._given is None else self._given
+
     # ------------------------------------------------------------------ what starts a check
     def start(self) -> None:
-        """Do what belongs to an opening: the question of the second one, or the check of the day.
+        """Ask, in the second opening and perhaps the third, or make the check of the day.
 
         Call it once, after the window is shown; it does not wait for the network.
         """
-        if self._refusal():
-            return
+        if not self._bar.window().isVisible() or self._refusal():
+            return  # closed meanwhile, or nothing to look for
         opened = min(_number(OPENED_KEY) + 1, 2)
         _store(OPENED_KEY, opened)
         if _stored(CHECK_KEY):
             self._daily()
-        elif opened == 2 and not _stored(ASKED_KEY):
-            _store(ASKED_KEY, "true")  # when shown: another window does not ask again
+        elif opened == 2 and (asked := _number(ASKED_KEY)) < QUESTIONS:
+            _store(ASKED_KEY, asked + 1)
             self._bar.ask()
 
     def choose(self, on: bool) -> None:
         """Turn the check of the day on or off, and make it now if it is due."""
-        _store(ASKED_KEY, "true")
         _store(CHECK_KEY, "true" if on else "false")
         if self._bar.asking:
             self._bar.close_bar()
@@ -128,13 +138,12 @@ class Updates(QObject):
         now.triggered.connect(lambda _checked=False: self.check_now())
         daily = QAction(self.tr("Check for new versions once a &day"), menu)
         daily.setCheckable(True)
-        daily.setEnabled(not self._refusal())
         daily.triggered.connect(self.choose)
 
         def show_choice() -> None:  # another window may have changed it
+            daily.setEnabled(not self._refusal())
             daily.setChecked(daily.isEnabled() and _stored(CHECK_KEY) == "true")
 
-        show_choice()
         menu.aboutToShow.connect(show_choice)
         menu.addActions([now, daily])
 
@@ -182,7 +191,7 @@ class Updates(QObject):
         if isinstance(found, notice.NoticeError):
             if by_hand:
                 self._bar.say(self._why(found))
-        elif not notice.is_newer(found.version, self._running):
+        elif not is_older(self._running, found.version):
             if by_hand:
                 self._bar.say(
                     self.tr("You have the latest version, Omphys {0}.").format(self._running)
@@ -218,16 +227,19 @@ class Updates(QObject):
         here = self._installed
         lines = []
         if here.way is Way.INSTALLER:
-            file = release.file(installation.this_system(), "interface", "all")
-            lines.append(
-                HowTo(
-                    self.tr(
-                        "Install the new version beside this one. Once it opens, remove this one, "
-                        "in {0}; first save elsewhere any file of yours in that folder."
-                    ).format(here.folder),
-                    download=file.url if file is not None else release.notes,
+            system = installation.this_system()
+            file = release.file(system, "interface", "all")
+            if system.startswith("windows"):
+                text = self.tr(
+                    "Install the new version beside this one. When it opens, it offers to remove "
+                    "this one."
                 )
-            )
+            else:
+                text = self.tr(
+                    "Install the new version beside this one. Once it opens, remove this one, in "
+                    "{0}; first save elsewhere any file of yours in that folder."
+                ).format(here.folder)
+            lines.append(HowTo(text, download=file.url if file is not None else release.notes))
         elif here.command:
             lines.append(
                 HowTo(
