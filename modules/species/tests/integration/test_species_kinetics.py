@@ -12,6 +12,7 @@
   inflow against the first integral D c'(0) = sqrt(2 D V [c0 - cL - K ln((K + c0) / (K + cL))]).
 - MMS in plane 2D with a second-order and a Michaelis-Menten consumption (with
   advection, Galerkin and SUPG): L2 rates P1 -> 2, P2 -> 3.
+- A production switched on by a steep step of the concentration, D c'' = -R.
 
 Each check holds under ``mpirun -n 2``.
 """
@@ -242,6 +243,45 @@ def test_michaelis_menten_slab_against_a_1d_reference(
     )
     assert values == pytest.approx(expected, rel=1e-7)
     assert -flow == pytest.approx(inflow, rel=1e-6)
+
+
+SWITCHED = """\
+schema_version: 1
+name: switched
+geometry:
+  space: 1d
+  regions: [bar]
+  boundaries: [left, right]
+  source: {primitive: interval, size: [1 m], sides: {left: xmin, right: xmax}}
+mesh: {max_size: 0.1 m}
+materials:
+  m: {regions: bar, properties: {diffusivity: 1 m^2/s}}
+physics:
+  species:
+    type: species_transport
+    sources:
+      - type: species_source
+        production_rate: {expression: "1[mol/(m^3*s)]*tanh(concentration/1e-3[mol/m^3])"}
+    boundary_conditions:
+      - {type: concentration, boundaries: left, concentration: 2 mol/m^3}
+      - {type: concentration, boundaries: right, concentration: 1 mol/m^3}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+
+def test_a_production_switched_on_by_a_steep_step(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """``tanh`` of 1000 to 2000: its derivative was not a number and Newton's method stopped."""
+    report = run(write_model("switched", SWITCHED), shared_dir / "switched")
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    flows = {
+        q.boundary: q.value for q in report.result.boundary_quantities if q.name == "molar_flow"
+    }
+    # c = 2 - x + x (1 - x) / 2: what leaves is -D c' at x = 1 and D c' at x = 0
+    assert flows == pytest.approx({"left": -0.5, "right": 1.5}, rel=1e-8)
 
 
 MMS = """\

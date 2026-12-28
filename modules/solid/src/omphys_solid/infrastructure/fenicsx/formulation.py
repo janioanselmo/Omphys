@@ -1010,6 +1010,8 @@ class SolidFenicsxFormulation:
             pressure_note,
             partial(volume_error, unit, strains),
             lambda: STRAIN_NOISE if strains else 0.0,
+            unclear_pressure,
+            changed_pressure,
         )
         return LinearForms(FIELD, space, a, rhs, bcs, primary=0, level=level)
 
@@ -1468,6 +1470,30 @@ def pressure_note(regions: tuple[str, ...]) -> str:
         "is known up to a constant: it is given with zero mean over the body, and the normal "
         "stresses and reactions follow from that choice (a free or loaded side, or "
         "poissons_ratio below 0.5, would set the level)"
+    )
+
+
+def unclear_pressure(regions: tuple[str, ...]) -> str:
+    """Error where the compliance is not a number: the pressure may have a level or not."""
+    where = f" of {', '.join(regions)}" if regions else ""
+    return (
+        "the displacement is prescribed around the whole body, and its bulk compliance "
+        f"3 (1 - 2 poissons_ratio) / youngs_modulus{where} is not a finite number, so whether its "
+        "pressure is known only up to a constant cannot be told; make youngs_modulus positive at "
+        "the initial and at the prescribed values of the fields it reads (an initial value may "
+        "be all that is missing), or leave a side free or loaded"
+    )
+
+
+def changed_pressure(free: bool, regions: tuple[str, ...]) -> str:
+    """Error where poissons_ratio became 0.5, or left it, with a field it reads."""
+    where = f" ({', '.join(regions)})" if regions else ""
+    change = "became 0.5" if free else "left 0.5"
+    return (
+        f"poissons_ratio {change} in a body enclosed by prescribed displacements{where}, with the "
+        "fields it reads: its pressure is known up to a constant only at 0.5, and the level was "
+        "chosen before the solution; use a poissons_ratio that is 0.5 always or never, give an "
+        "initial value close to the solution, or leave a side free or loaded"
     )
 
 

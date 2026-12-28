@@ -159,8 +159,8 @@ condition are solved as before. A monolithic group with one is refused.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
@@ -508,6 +508,17 @@ class _Member:
                     setattr(self.inertia, name, ufl.replace(form, dict(mapping)))
         if self.storage is not None:
             self.storage = ufl.replace(self.storage, dict(mapping))
+
+    @property
+    def solved_functions(self) -> list[Any]:
+        """The functions it is solved in."""
+        return [function for function, _, _ in self.levels]
+
+    @property
+    def prescribed(self) -> list[tuple[Any, Sequence[Any]]]:
+        """Each function it is solved in, with its Dirichlet conditions."""
+        assert self.forms is not None
+        return [(self.u, self.forms.bcs)]
 
     @property
     def levels(self) -> list[tuple[Any, Any, Any]]:
@@ -1803,6 +1814,10 @@ def solve_cluster(
         bdf2 = _Bdf2((constants[0], constants[1], constants[2]), {u: b for u, _, b in levels})
     varying_supports: list[tuple[_Member, SupportCheck]] = []
     for member in members.values():
+        if isinstance(member, MixedMember):
+            others = [m for m in members.values() if m is not member]
+            member.others = [f for m in others for f in (*m.solved_functions, m.u)]
+            member.starts = [partial(_started, others, states, more) for more in (False, True)]
         member.compile(old, rate, old_time, theta, _member_options(options), elimination, bdf2)
         check = _support_check(member)
         if check is None:
@@ -2428,6 +2443,59 @@ def _solve_member(member: _Member, relaxation: float) -> None:
         member.solve(relaxation)
     except SimulationError as error:
         raise SimulationError(f"physics {member.label}: {error}", error.location) from error
+
+
+@contextmanager
+def _started(members: Sequence[_Member], states: Mapping[str, Any], more: bool) -> Iterator[None]:
+    """Give the members' fields values they may have before anything is solved, for a while.
+
+    Those of the start of the step; where nothing gives them, the mean of the prescribed values
+    around the solved field, not the zero Newton's method starts from. With ``more`` these are
+    raised by 1 % and one unit, so that what depends on a field is seen to. A physics of several
+    fields stays at zero, or at one.
+    """
+    from omphys.infrastructure.fenicsx.backend import VELOCITY_KEY
+    from omphys.infrastructure.fenicsx.fields_member import FieldsMember
+
+    kept: dict[Any, Any] = {}
+    for member in members:
+        functions = [*member.solved_functions, member.u]
+        if member.inertia is not None:
+            functions.append(member.inertia.velocity)
+        kept.update((f, f.x.array.copy()) for f in functions)
+    try:
+        for member in members:
+            if not isinstance(member, FieldsMember):
+                given = states.get(member.label)
+                member.start(given, states.get(member.label + VELOCITY_KEY))
+                if given is None and not member.setup.initial_conditions:
+                    _fill_with_prescribed(member)
+            if more:
+                for function in (*member.solved_functions, member.u):
+                    function.x.array[:] = 1.01 * function.x.array + 1.0
+        yield
+    finally:
+        for function, values in kept.items():
+            function.x.array[:] = values
+
+
+def _fill_with_prescribed(member: _Member) -> None:
+    """Fill a member's field with the mean of its prescribed values, if it has any. Collective."""
+    import numpy as np
+    from mpi4py import MPI
+
+    given = []
+    for function, bcs in member.prescribed:
+        values = np.full(len(function.x.array), np.nan)
+        for bc in bcs:
+            bc.set(values)
+        given.append(values[np.isfinite(values)])
+    comm = member.context.mesh.comm
+    count = comm.allreduce(sum(map(len, given)), op=MPI.SUM)
+    if count:
+        total = comm.allreduce(float(sum(values.sum() for values in given)), op=MPI.SUM)
+        for function in (*member.solved_functions, member.u):
+            function.x.array[:] = total / count
 
 
 def _accept(group: Sequence[_Member]) -> None:

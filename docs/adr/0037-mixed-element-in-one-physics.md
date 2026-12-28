@@ -212,6 +212,26 @@ segregated group (`MixedSteps`, in `mixed.py`).
   A linear bar at ν = 0.5 takes 2 iterations, the loop 13; with 30 times that coupling, still 2,
   and the loop diverges.
 
+**2026-12-28.** The level of the pressure when the elastic constants read a field of the same
+group (correction).
+
+- *Defect.* Whether the pressure has a free constant was decided with that field at zero, before
+  anything was solved. With `E = E₀ T/T₀` the compliance is 0/0 there, which was read as "no free
+  constant": a pressure of −2.7e12 Pa instead of −2.5e8 to 3.9e8, the displacement right, and no
+  error. With `ν = 0.5 − c T` a constant was fixed that is not free: pressure and displacement
+  wrong, and no error. In 1.3.0, 1.3.1 and 1.4.0.
+- *Decision.* It is taken with the start of the fields read or, where nothing gives it, the mean of
+  their prescribed values, and again with these raised by 1 % and one unit: the constant is free
+  only if it is so in both. An operator that is not finite in either is an error that names the
+  properties, never an answer.
+- *Confirmation.* A few values prove nothing about the others, so the same test is repeated with
+  the fields solved, in each instant whose fields changed; if the answer is another, the run stops.
+  *Rejected:* changing the level and solving again: a ratio that crosses 0.5 in time has no single
+  answer, and the case is rare.
+- *Not reached by it:* one physics alone or after an earlier step (the fields are known), eigenvalue
+  steps (the test is on the matrix that is solved; now an error if it is not finite) and the
+  pressure of a flow (its test reads no property).
+
 ## References
 
 - C. Taylor, P. Hood, "A numerical solution of the Navier-Stokes equations using

@@ -87,6 +87,23 @@ __all__ = [
 ]
 
 
+def _unclear_level(regions: tuple[str, ...]) -> str:
+    where = f" of {', '.join(regions)}" if regions else ""
+    return (
+        f"a coefficient{where} is not a finite number at the start, so whether the auxiliary "
+        "field is known only up to a constant cannot be told"
+    )
+
+
+def _changed_level(free: bool, regions: tuple[str, ...]) -> str:
+    where = f" in {', '.join(regions)}" if regions else ""
+    known = "only up to a constant" if free else "with its constant"
+    return (
+        f"the solution shows that the auxiliary field is known {known}{where}, the opposite of "
+        "what its coefficients gave at the start"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class LevelReport:
     """What a mixed formulation says of an auxiliary field known only up to a constant.
@@ -106,11 +123,19 @@ class LevelReport:
     noise : callable
         ``noise()``: the part of that sum, per unit volume of the body, that is round-off of
         what a coupling writes into the rows (a temperature less its reference); 0 by default.
+    unclear : callable
+        ``unclear(regions)``: the error when the operator is not a number, so that whether the
+        field has a free constant cannot be told.
+    changed : callable
+        ``changed(free, regions)``: the error when the solution shows the opposite of what was
+        taken before it (a coefficient reads a field); ``free`` is what the solution shows.
     """
 
     note: Callable[[tuple[str, ...]], str]
     excess: Callable[[float, tuple[str, ...]], str]
     noise: Callable[[], float] = float
+    unclear: Callable[[tuple[str, ...]], str] = _unclear_level
+    changed: Callable[[bool, tuple[str, ...]], str] = _changed_level
 
 
 @dataclass(slots=True)
