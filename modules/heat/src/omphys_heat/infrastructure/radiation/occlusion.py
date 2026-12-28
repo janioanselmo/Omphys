@@ -21,6 +21,8 @@ from omphys_heat.infrastructure.radiation.surfaces import BoolArray, FloatArray,
 _LEAF_SIZE = 4
 _RAY_EPS = 1e-7
 """Fraction of a ray's length cut at each end, so a ray does not hit its own facets."""
+_OWN_ARC_EPS = 1e-6
+"""The same on the arc a ray starts or ends on, which it may leave almost along the tangent."""
 _RAYS_PER_CHUNK = 200_000
 
 
@@ -172,16 +174,29 @@ class BoundingVolumeHierarchy:
                 offset = np.arange(pr.size) - np.repeat(np.cumsum(reps) - reps, reps)
                 prim = self._order[np.repeat(self._start[ln], reps) + offset]
                 gid = self._ids[prim]
-                test = (gid != skip_a[pr]) & (gid != skip_b[pr])
-                pr, prim = pr[test], prim[test]
-                if pr.size:
-                    h = self._intersects(origin[pr], direction[pr], prim)
-                    hit[pr[h]] = True
+                h = self._hits(origin, direction, pr, prim, gid == skip_a[pr], gid == skip_b[pr])
+                hit[h] = True
             inner = ~leaf
             ir, inode = ray[inner], node[inner]
             ray = np.concatenate([ir, ir])
             node = np.concatenate([self._left[inode], self._right[inode]])
         return hit
+
+    def _hits(
+        self,
+        origin: FloatArray,
+        direction: FloatArray,
+        ray: IntArray,
+        prim: IntArray,
+        at_start: BoolArray,
+        at_end: BoolArray,
+    ) -> IntArray:
+        """Rays that hit the facet tested, of those that neither start nor end on it."""
+        test = ~(at_start | at_end)
+        ray, prim = ray[test], prim[test]
+        if not ray.size:
+            return ray
+        return ray[self._intersects(origin[ray], direction[ray], prim)]
 
     def _intersects(self, origin: FloatArray, direction: FloatArray, prim: IntArray) -> BoolArray:
         f = self._coords[prim]
@@ -213,6 +228,62 @@ class BoundingVolumeHierarchy:
             ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > _RAY_EPS) & (t < 1.0 - _RAY_EPS),
             dtype=bool,
         )
+
+
+class ArcHierarchy(BoundingVolumeHierarchy):
+    """The hierarchy over quadratic arcs of the plane, hit where the ray crosses the arc itself.
+
+    A ray may cross the arc it starts or ends on a second time (a deep cup): only its own end
+    is left out.
+
+    Parameters
+    ----------
+    arcs : ndarray, shape (n, 3, 2)
+        Ends and middle node of each arc, m; at least one.
+    ids : ndarray of int, shape (n,)
+        Number of each arc in the caller's numbering.
+    """
+
+    __slots__ = ()
+
+    def __init__(self, arcs: FloatArray, ids: IntArray) -> None:
+        # An arc lies inside the triangle of its ends and its Bezier control point.
+        control = 2.0 * arcs[:, 2] - 0.5 * (arcs[:, 0] + arcs[:, 1])
+        super().__init__(np.stack([arcs[:, 0], control, arcs[:, 1]], axis=1), ids)
+
+    def _hits(
+        self,
+        origin: FloatArray,
+        direction: FloatArray,
+        ray: IntArray,
+        prim: IntArray,
+        at_start: BoolArray,
+        at_end: BoolArray,
+    ) -> IntArray:
+        first, control, last = (self._coords[prim, k] for k in range(3))
+        o, d = origin[ray], direction[ray]
+        a, b, c = first - o, 2.0 * (control - first), first - 2.0 * control + last
+
+        def across(v: FloatArray) -> FloatArray:
+            return np.asarray(v[:, 0] * d[:, 1] - v[:, 1] * d[:, 0], dtype=np.float64)
+
+        two, one, none = across(c), across(b), across(a)
+        disc = one * one - 4.0 * two * none
+        q = -0.5 * (one + np.copysign(np.sqrt(np.maximum(disc, 0.0)), one))
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            t = np.stack([q / two, none / q])
+        real = (disc >= 0.0) & np.isfinite(t)
+        t = np.where(real, t, 0.0)
+        length2 = np.einsum("nd,nd->n", d, d)
+        along = np.stack(
+            [np.einsum("nd,nd->n", a + s[:, None] * (b + s[:, None] * c), d) for s in t]
+        ) / np.maximum(length2, 1e-300)
+        cut = np.where(at_start | at_end, _OWN_ARC_EPS, _RAY_EPS)
+        inside = real & (t >= 0.0) & (t <= 1.0) & (along > cut) & (along < 1.0 - cut)
+        for own, end in ((at_start, 0.0), (at_end, 1.0)):
+            nearest = np.where(real, np.abs(along - end), np.inf).argmin(axis=0)
+            inside[nearest[own], np.nonzero(own)[0]] = False
+        return ray[inside.any(axis=0)]
 
 
 def visibility(
@@ -268,7 +339,12 @@ def visibility(
     return np.asarray(frac, dtype=np.float64)
 
 
-def potential_blockers(coords: FloatArray, normals: FloatArray, tol: float) -> IntArray:
+def potential_blockers(
+    coords: FloatArray,
+    normals: FloatArray,
+    tol: float | FloatArray,
+    points: FloatArray | None = None,
+) -> IntArray:
     """Facets that can block the view between two others.
 
     A facet with every vertex of the surface on or in front of its plane can block
@@ -282,19 +358,24 @@ def potential_blockers(coords: FloatArray, normals: FloatArray, tol: float) -> I
         Facets, m.
     normals : ndarray, shape (n_facets, dim)
         Unit normals.
-    tol : float
+    tol : float or ndarray, shape (n_facets,)
         Distance behind a plane still taken as on it, m.
+    points : ndarray, shape (k, dim), optional
+        Points that stand for the surface, m; by default the facets' vertices.
 
     Returns
     -------
     ndarray of int
         Indices of the facets that can block, increasing.
     """
-    points = np.unique(coords.reshape(-1, coords.shape[-1]), axis=0)
+    if points is None:
+        points = coords.reshape(-1, coords.shape[-1])
+    points = np.unique(points, axis=0)
+    limit = np.broadcast_to(np.asarray(tol, dtype=np.float64), normals.shape[:1])
     offset = np.einsum("nd,nd->n", coords[:, 0], normals)
     behind = np.zeros(normals.shape[0], dtype=bool)
     step = max(1, 4_000_000 // max(points.shape[0], 1))
     for begin in range(0, normals.shape[0], step):
         sl = slice(begin, begin + step)
-        behind[sl] = (points @ normals[sl].T - offset[sl]).min(axis=0) < -tol
+        behind[sl] = (points @ normals[sl].T - offset[sl]).min(axis=0) < -limit[sl]
     return np.nonzero(behind)[0].astype(np.int64)

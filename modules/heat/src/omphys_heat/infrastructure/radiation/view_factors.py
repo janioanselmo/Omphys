@@ -11,6 +11,9 @@ symmetric by construction and the same for any numbering of the input. With occl
 (the hybrid method) the unobstructed exchange area of each pair is multiplied by the
 visibility fraction of :mod:`~omphys_heat.infrastructure.radiation.occlusion`.
 
+Curved facets (``SurfaceMesh.midpoints``) have their own exchange areas, view of themselves and
+visibility (:mod:`~omphys_heat.infrastructure.radiation.curved`); the rest is the same.
+
 The result is the matrix of exchange areas ``S_ab = A_a F_ab`` between patches; the
 reciprocity and summation correction is the separate step
 :func:`~omphys_heat.infrastructure.radiation.correction.correct_view_factors`.
@@ -38,6 +41,7 @@ from omphys_heat.infrastructure.radiation.canonical import (
     cache_key,
     canonicalize,
 )
+from omphys_heat.infrastructure.radiation.curved import CurvedFacets
 from omphys_heat.infrastructure.radiation.occlusion import (
     BoundingVolumeHierarchy,
     potential_blockers,
@@ -63,6 +67,9 @@ where something blocks the view); ``hybrid``: rays for every pair against every 
 (the same factors as ``auto``, slower: a check of the culling)."""
 
 _PAIRS_PER_BLOCK = 500_000
+
+CURVED_VERSION = 1
+"""Version of the algorithms for curved facets, in the cache key of those surfaces only."""
 
 AXISYMMETRIC_SECTORS = 64
 """Azimuthal sectors of the revolved surface of an axisymmetric model, by default."""
@@ -186,6 +193,8 @@ def view_factor_key(
         extra: dict[str, Any] = {"dimension": mesh.dim, "axisymmetric": False}
     else:
         extra = {"dimension": 2, "axisymmetric": True, "sectors": sectors}
+    if canon.midpoints is not None:
+        extra["curved"] = CURVED_VERSION
     return cache_key(canon, {**settings.as_dict(), **extra})
 
 
@@ -256,6 +265,7 @@ def compute_axisymmetric_view_factors(
         canon2.coords.reshape(-1, 2),
         np.arange(2 * n2, dtype=np.int64).reshape(n2, 2),
         canon2.facet_patch,
+        canon2.midpoints,
     )
     revolved = revolve(flat, sectors)
     canon3 = canonicalize(revolved.mesh)
@@ -283,13 +293,18 @@ def _in_input_order(
     return ViewFactors(s, a, key, occluded, patch_order)
 
 
-def _pair_blocks(n: int, rows: IntArray | None) -> Iterator[tuple[IntArray, IntArray]]:
-    """Facet pairs in a fixed order: ``i < j`` for all rows, or ``rows x all`` (``i != j``)."""
+def _pair_blocks(
+    n: int, rows: IntArray | None, themselves: bool = False
+) -> Iterator[tuple[IntArray, IntArray]]:
+    """Facet pairs in a fixed order: ``i < j`` for all rows, or ``rows x all`` (``i != j``).
+
+    ``themselves`` adds the pairs ``i, i``.
+    """
     if rows is None:
         step = max(1, _PAIRS_PER_BLOCK // max(n, 1))
         for begin in range(0, n, step):
             ii = np.arange(begin, min(begin + step, n), dtype=np.int64)
-            i, j = np.nonzero(np.arange(n)[None, :] > ii[:, None])
+            i, j = np.nonzero(np.arange(n)[None, :] > ii[:, None] - int(themselves))
             yield ii[i], j.astype(np.int64)
         return
     step = max(1, _PAIRS_PER_BLOCK // max(n, 1))
@@ -297,8 +312,29 @@ def _pair_blocks(n: int, rows: IntArray | None) -> Iterator[tuple[IntArray, IntA
         ii = rows[begin : begin + step]
         i = np.repeat(ii, n)
         j = np.tile(np.arange(n, dtype=np.int64), ii.size)
-        keep = i != j
+        keep = (i != j) | themselves
         yield i[keep], j[keep]
+
+
+def _curved_exchange(
+    facets: CurvedFacets,
+    first: IntArray,
+    second: IntArray,
+    settings: ViewFactorSettings,
+    occluded: bool,
+) -> FloatArray:
+    """Exchange areas of pairs of curved facets, with what blocks the view between them."""
+    s = np.zeros(first.size)
+    same = first == second
+    own = np.nonzero(same)[0]
+    s[own] = facets.with_itself(first[own])
+    others = np.nonzero(~same)[0]
+    live = others[facets.facing(first[others], second[others])]
+    s[live] = facets.exchange(first[live], second[live], settings.max_subdivision)
+    if occluded:
+        seen = np.nonzero(s > 0.0)[0]
+        s[seen] *= facets.visibility(first[seen], second[seen], settings.rays)
+    return s
 
 
 def _ahead(facets: FloatArray, point: FloatArray, normal: FloatArray) -> FloatArray:
@@ -308,6 +344,45 @@ def _ahead(facets: FloatArray, point: FloatArray, normal: FloatArray) -> FloatAr
     for d in range(1, facets.shape[-1]):
         dist += rel[..., d] * normal[:, d, None]
     return np.asarray(dist.max(axis=1), dtype=np.float64)
+
+
+def _flat_exchange(
+    coords: FloatArray,
+    areas: FloatArray,
+    normals: FloatArray,
+    centroids: FloatArray,
+    bvh: BoundingVolumeHierarchy | None,
+    first: IntArray,
+    second: IntArray,
+    settings: ViewFactorSettings,
+    tol: float,
+) -> FloatArray:
+    """Exchange areas of pairs of flat facets, with what blocks the view between them."""
+    # Vertices of each facet relative to the other's plane: a pair where either is
+    # entirely on or behind the other's plane exchanges nothing (also coplanar ones).
+    ahead_2 = _ahead(coords[second], centroids[first], normals[first])
+    ahead_1 = _ahead(coords[first], centroids[second], normals[second])
+    live = np.nonzero((ahead_1 > tol) & (ahead_2 > tol))[0]
+    i, j = first[live], second[live]
+    s = np.zeros(first.size)
+    if coords.shape[-1] == 3:
+        swap = (areas[j] < areas[i]) | ((areas[j] == areas[i]) & (j < i))
+        outer, inner = np.where(swap, j, i), np.where(swap, i, j)
+        s[live] = exchange_areas_3d(
+            coords[outer],
+            coords[inner],
+            normals[outer],
+            normals[inner],
+            settings.max_subdivision,
+            tol,
+        )
+    else:
+        lo, hi = np.minimum(i, j), np.maximum(i, j)
+        s[live] = exchange_areas_2d(coords[lo], coords[hi], normals[lo], normals[hi], tol)
+    if bvh is not None:
+        seen = np.nonzero(s > 0.0)[0]
+        s[seen] *= visibility(coords, normals, bvh, first[seen], second[seen], settings.rays)
+    return s
 
 
 def _exchange(
@@ -324,20 +399,24 @@ def _exchange(
     gathered (see the module docstring).
     """
     coords = canon.coords
-    n, _, dim = coords.shape
-    areas = facet_sizes(coords)
+    n = coords.shape[0]
+    tol = _TOLERANCE * canon.scale
+    curved = None if canon.midpoints is None else CurvedFacets(coords, canon.midpoints, tol)
+    areas = facet_sizes(coords) if curved is None else curved.areas
     normals = facet_normals(coords)
     centroids = coords.mean(axis=1)
-    tol = _TOLERANCE * canon.scale
     patch = canon.facet_patch
     bvh = None
-    if settings.method == "hybrid":
+    if curved is not None:
+        occluded = settings.method != "unobstructed" and curved.build_blockers(settings.method)
+    elif settings.method == "hybrid":
         bvh = BoundingVolumeHierarchy(coords)
     elif settings.method == "auto":
         blockers = potential_blockers(coords, normals, tol)
         if blockers.size:
             bvh = BoundingVolumeHierarchy(coords[blockers], blockers)
-    occluded = bvh is not None
+    if curved is None:
+        occluded = bvh is not None
     every = np.arange(n, dtype=np.int64) if rows is None else rows
     if comm is not None:
         # Whole blocks of _pair_blocks per process: the blocks (and so the order of every
@@ -352,36 +431,18 @@ def _exchange(
         partial = np.zeros((mine.size, n_patches))
         rows = mine
     exchange = np.zeros((n_patches, n_patches))
-    for first, second in _pair_blocks(n, rows):
-        # Vertices of each facet relative to the other's plane: a pair where either is
-        # entirely on or behind the other's plane exchanges nothing (also coplanar ones).
-        ahead_2 = _ahead(coords[second], centroids[first], normals[first])
-        ahead_1 = _ahead(coords[first], centroids[second], normals[second])
-        live = np.nonzero((ahead_1 > tol) & (ahead_2 > tol))[0]
-        i, j = first[live], second[live]
-        s = np.zeros(first.size)
-        if dim == 3:
-            swap = (areas[j] < areas[i]) | ((areas[j] == areas[i]) & (j < i))
-            outer, inner = np.where(swap, j, i), np.where(swap, i, j)
-            s[live] = exchange_areas_3d(
-                coords[outer],
-                coords[inner],
-                normals[outer],
-                normals[inner],
-                settings.max_subdivision,
-                tol,
-            )
+    for first, second in _pair_blocks(n, rows, themselves=curved is not None):
+        if curved is not None:
+            s = _curved_exchange(curved, first, second, settings, occluded)
         else:
-            lo, hi = np.minimum(i, j), np.maximum(i, j)
-            s[live] = exchange_areas_2d(coords[lo], coords[hi], normals[lo], normals[hi], tol)
-        if bvh is not None:
-            seen = np.nonzero(s > 0.0)[0]
-            s[seen] *= visibility(coords, normals, bvh, first[seen], second[seen], settings.rays)
+            s = _flat_exchange(
+                coords, areas, normals, centroids, bvh, first, second, settings, tol
+            )
         if comm is not None:
             np.add.at(partial, (where[first], patch[second]), s)
         elif rows is None:
             np.add.at(exchange, (patch[first], patch[second]), s)
-            np.add.at(exchange, (patch[second], patch[first]), s)
+            np.add.at(exchange, (patch[second], patch[first]), np.where(first == second, 0.0, s))
         else:
             np.add.at(exchange, (patch[first], patch[second]), weight * s)
     if comm is not None:
