@@ -300,6 +300,34 @@ def test_a_mixed_solid_with_a_stiffness_proportional_damping(tmp_path: Path) -> 
     assert report.ok, report.problems
 
 
+def test_a_periodic_solid_damped_about_a_prestress(tmp_path: Path) -> None:
+    geometry = MODEL.replace("[left, right]", "[left, right, top]")
+    solid = _solid("").replace("boundaries: left", "boundaries: top").rstrip("\n")
+    damping = "\n    damping: {rayleigh: {mass: 1 1/s, stiffness: 1e-5 s}}\n"
+    about = "{type: eigenfrequency, modes: 2, prestress: previous, damped: true}"
+
+    def report(damping: str, step: str = about, tie: str = PERIODIC) -> Any:
+        steps = ("{type: stationary}", step)
+        return _validate(tmp_path, solid + damping, *steps, extra=tie, model=geometry)
+
+    found = report(damping)
+    [problem] = found.problems
+    message = (
+        "physics solid: damped: true with prestress: previous does not take a "
+        "stiffness-proportional damping with the periodic constraint sides yet; give the "
+        "mass-proportional one only, or leave out the prestress or the constraint (ADR 0051)"
+    )
+    assert problem.message == f"study main, step 2: {message}"
+    assert problem.location == ("studies", "main", "steps", 1)
+    for taken in (
+        report(damping.replace("1e-5 s", "0 s")),
+        report(damping, about.replace(", prestress: previous", "")),
+        report(damping, about.replace(", damped: true", "")),
+        report(damping, tie=""),
+    ):
+        assert taken.ok, taken.problems
+
+
 def test_a_mixed_solid_in_a_co_simulation(tmp_path: Path) -> None:
     [problem] = _validate(tmp_path, _solid(MIXED), SPAN, extra=_shared(solid="right")).problems
     refusal = _refused_by_the_run(tmp_path, "in a co-simulation")

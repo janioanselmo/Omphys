@@ -1351,13 +1351,13 @@ and the formulation's mass (ADR 0028), instead of marching:
 
   With `prestress: previous`, `b_K` multiplies the stiffness of the *unloaded* body, as in
   transient steps, so with it (`a_M` alone changes nothing of the above) the modes are those of
-  a quadratic problem: the outputs and the limits are then those of the next item, and the
-  modes have no modal mass.
+  a quadratic problem: the outputs and the limits are then those of the next item (no periodic
+  constraint, which `omphys validate` says), and the modes have no modal mass.
 - *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
   `(λ² M + λ C + K) u = 0`, those of smallest `|λ|` or, with `around: f`, those closest to
   `i 2π f`, a conjugate pair counted as one
   (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
-  is not taken (`prestress: previous`, periodic constraints).
+  is not taken (periodic constraints).
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
