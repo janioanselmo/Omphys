@@ -438,12 +438,18 @@ def load_norm(context: FenicsxContext, form: Any, space: Any) -> Callable[[], fl
 def term_norms(
     context: FenicsxContext, forms: FieldForms, u: list[Any]
 ) -> Callable[[], list[float]]:
-    """Compile the terms of each row at ``u``; return what gives :func:`term_scales` now."""
+    """Compile the terms of each row at ``u``; return what gives :func:`term_scales` now.
+
+    Each source and each load of a row is a term of its own: two that cancel, as the buoyancies
+    of heat and of a species may, leave a round-off of the size of either, not of their sum.
+    Two written in one expression, ``a - b``, are one integral, and their sum is all it shows.
+    """
     import ufl
 
     rows = []
     for row, load, space in zip(forms.a, forms.L, forms.spaces, strict=True):
-        terms = [load]
+        loads = [ufl.Form([integral]) for integral in load.integrals()]
+        terms = [form for form in loads if form.arguments()]  # not one that UFL finds to be zero
         terms += [ufl.action(b, f) for b, f in zip(row, u, strict=True) if b is not None]
         rows.append([load_norm(context, form, space) for form in terms])
     return lambda: [sum(norm() for norm in row) for row in rows]
