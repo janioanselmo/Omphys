@@ -24,11 +24,13 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QDockWidget,
     QFileDialog,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -87,6 +89,7 @@ from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, in_words, plain
+from omphys_gui.model.units import with_carets
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     Finding,
@@ -235,6 +238,8 @@ class MainWindow(QMainWindow):
         self.run_progress = RunProgress()
         self.last_outcome: RunOutcome | None = None
         self._run_active = False
+        self._at_run: tuple[tuple[str, str], tuple[QWidget | None, str]] = (("", ""), (None, ""))
+        """The texts of the model, and the field with the cursor, when the run began."""
         self._run_document: ModelDocument | None = None
         self._run_panel: SweepPanel | StudyPanel | None = None
         self._last_lines: deque[str] = deque(maxlen=LAST_LINES)
@@ -2270,6 +2275,7 @@ class MainWindow(QMainWindow):
             self.report_error(self.tr("Cannot start the engine: {0}").format(error))
             return False
         self._run_active = True
+        self._at_run = self._texts(), self._cursor()
         self._run_document = self._document
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
         self._run_panel = panel
@@ -2426,6 +2432,7 @@ class MainWindow(QMainWindow):
 
     def _run_finished(self, outcome: RunOutcome) -> None:
         self.last_outcome = outcome
+        busy = self._edited_since_the_run()  # before the results are shown: that moves the cursor
         self._run_ended()
         ours = self._run_document is self._document
         failed_points = 0
@@ -2443,14 +2450,17 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Finished: {0}").format(where))
             self.run_label.setText(self.tr("finished"))
             shown = (SWEEP_FILE, UQ_FILE)
+            problem = ""
             if outcome.manifest and ours and Path(outcome.manifest).name not in shown:
-                self._show_results(Path(outcome.manifest))
+                problem = self._show_results(Path(outcome.manifest))
+            if ours and not problem and not self.at_start and not busy:
+                self._to_the_results()
         elif self._runner.cancelled or outcome.process.cancelled:
             self.log.write(self.tr("Run aborted."))
             self.run_label.setText(self.tr("aborted"))
         else:
             for error in outcome.errors:
-                self.log.write(f"error: {error.message}")
+                self.log.write(f"error: {with_carets(error.message)}")
             if failed_points:
                 self.log.write(
                     self.tr("Sweep finished with {0} failed points.").format(failed_points)
@@ -2460,6 +2470,43 @@ class MainWindow(QMainWindow):
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
+
+    def _to_the_results(self) -> None:
+        """Pass to the last step, with the page of the results that the run has just shown."""
+        page = self.view_tabs.currentWidget()
+        if page is self.view:
+            return  # they could not be shown
+        self.go_to_step(Step.RESULTS)
+        self.view_tabs.setCurrentWidget(page)
+        if QApplication.focusWidget() is None:  # it was in the form that this closed
+            self.tree.setFocus()
+
+    def _texts(self) -> tuple[str, str]:
+        return self._document.text, self.yaml_editor.toPlainText()
+
+    def _cursor(self) -> tuple[QWidget | None, str]:
+        """Return the field of the form or the YAML editor that has the cursor, and its text."""
+        field = QApplication.focusWidget()
+        if field is not None and self.settings.isAncestorOf(field):
+            if isinstance(field, QLineEdit):
+                return field, field.text()
+            if isinstance(field, QComboBox) and field.isEditable():  # a unit
+                return field, field.currentText()
+            if isinstance(field, QPlainTextEdit) and not field.isReadOnly():
+                return field, field.toPlainText()
+        return None, ""
+
+    def _edited_since_the_run(self) -> bool:
+        """Whether the user changed the model since the run began, or is about to.
+
+        About to: the cursor is in a field where it was not, or that has another text. The
+        field of then may be gone, its form built again; it is only compared, never read.
+        """
+        texts, (field, text) = self._at_run
+        now, written = self._cursor()
+        return self._texts() != texts or (
+            now is not None and (now is not field or written != text)
+        )
 
     def _study_finished(self, outcome: RunOutcome) -> None:
         """Show the indices of a study that ended, or why there are none."""

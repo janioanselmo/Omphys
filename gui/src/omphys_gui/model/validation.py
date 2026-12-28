@@ -20,6 +20,7 @@ from omphys_gui.model.document import KeyPath
 from omphys_gui.model.geometry import PreviewOutcome
 from omphys_gui.model.language import tr
 from omphys_gui.model.outline import OutlineNode, find
+from omphys_gui.model.units import with_carets
 
 
 class Severity(StrEnum):
@@ -171,7 +172,7 @@ def findings_of(problems: Iterable[Any], severity: Severity) -> tuple[Finding, .
     return tuple(
         Finding(
             severity,
-            str(getattr(problem, "message", problem)),
+            with_carets(str(getattr(problem, "message", problem))),
             tuple(getattr(problem, "location", ()) or ()),
             getattr(problem, "line", None),
             getattr(problem, "column", None),
@@ -222,11 +223,12 @@ def with_preview(
     severity = Severity.ERROR if outcome.preview is None else Severity.WARNING
     more = []
     for problem in outcome.problems:
-        if problem.message in known:
+        message = with_carets(problem.message)
+        if message in known:
             continue
-        known.add(problem.message)
+        known.add(message)
         path = tuple(problem.location) or ("geometry",)  # nowhere else: the preview is of it
-        more.append(Finding(severity, problem.message, path, line_of(path)))
+        more.append(Finding(severity, message, path, line_of(path)))
     return by_rank((*findings, *more))
 
 

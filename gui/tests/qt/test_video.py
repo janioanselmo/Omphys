@@ -22,6 +22,7 @@ from omphys_gui.model.results import open_results
 from omphys_gui.model.video import SWING_PICTURES, VideoJob, export_video, find_ffmpeg
 from omphys_gui.qt import video as video_module
 from omphys_gui.qt.video import VideoDialog
+from omphys_gui.view3d.results import COLOUR_MAP
 from omphys_gui.view3d.results_widget import ResultsView
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -101,6 +102,19 @@ def test_pictures_of_a_mode_that_swings(tmp_path: Path) -> None:
     half = SWING_PICTURES // 2
     assert _changed(pictures[0], pictures[half]) > 200  # from one side to the other
     assert _changed(pictures[1], pictures[-1]) < 20  # and back: the same place
+    assert _off_the_scale(pictures[1]) < 0.5  # 0.21, its lines; with a light, 1
+
+
+def _off_the_scale(picture: Any) -> float:
+    """Return the share of the coloured pixels whose colour the scale does not have."""
+    import pyvista as pv
+
+    scale = np.asarray(pv.LookupTable(COLOUR_MAP).values)[:, :3].astype(int)
+    body = picture[: int(0.7 * len(picture))].reshape(-1, 3)  # not the scale itself
+    coloured = body[np.ptp(body, axis=1) > 40]
+    assert len(coloured) > 200
+    away = np.abs(coloured[:, None] - scale[None]).max(axis=2).min(axis=1)
+    return float((away > 4).mean())
 
 
 @needs_opengl
