@@ -122,3 +122,11 @@ field wait for option 2c.
 
 Decision 2 refused a transient step with a flow and its readers. Such a step is now solved as a
 coupled group, at every instant (#531; ADR 0033, addendum of 2026-12-27).
+
+## Note (2026-12-28)
+
+The way back, of a species on the flow, needs no new key: the buoyancy of a concentration is a
+`body_force` whose expression reads it, as that of the temperature is (ADR 0033, addendum of
+2026-12-27), alone or one source for each. A source `boussinesq` stays for when a case asks for it.
+Verified in `modules/flow/tests/integration/test_flow_solutal.py`, which also has the first test of
+an `immobile_exchange` (ADR 0061) carried by a solved flow.

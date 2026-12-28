@@ -18,8 +18,8 @@ pressure P1; the default) or 3.
 - Boundary quantities: `volumetric_flow` and `force_<axis>`.
 - Carries heat and species: the `advection` source of `heat_transfer` and
   `species_transport` reads `velocity_x`, `velocity_y`, ... (ADR 0063).
-- Reads what it carries: `body_force` (buoyancy) and `dynamic_viscosity` may depend on the
-  temperature or a concentration, solved with the flow in the same stationary or transient step,
+- Reads what it carries: `body_force` (buoyancy of the temperature, of a concentration or of both)
+  and `dynamic_viscosity` may depend on the temperature or a concentration, solved with the flow in the same stationary or transient step,
   segregated or monolithic.
 
 - Periodic sides (`constraints:`, ADR 0052), by a translation or a rotation, for a flow solved on its
