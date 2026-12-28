@@ -8,7 +8,8 @@ is inside the installer.
 2. Licence texts of the conda packages into ``share/licenses/conda/<package>/`` (the package
    cache that holds them is removed at the end).
 3. The Start menu shortcut described in ``Menu/omphys-gui.json``, made by the conda-standalone
-   that constructor leaves in the folder; the uninstaller removes it the same way.
+   that constructor leaves in the folder. ``shortcuts_windows.py`` then makes the icons pinned
+   to the taskbar follow it, and runs again before the uninstaller (``pre_uninstall.bat``).
 
 It does not touch the engine file (``%APPDATA%\Omphys\engine.json``): ``Install-Omphys.ps1``
 writes it when it installs the engine.
@@ -56,6 +57,9 @@ def make_shortcut(prefix: Path) -> None:
         [str(prefix / "_conda.exe"), "constructor", "--prefix", str(prefix), "--make-menus"],
         check=True,
     )
+    # An icon in the taskbar is not worth a failed installation.
+    script = prefix / "share" / "omphys" / "shortcuts_windows.py"
+    subprocess.run([sys.executable, "-E", "-s", str(script), "installed"], check=False)
 
 
 def main() -> None:

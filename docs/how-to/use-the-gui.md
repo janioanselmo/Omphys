@@ -569,8 +569,8 @@ with one (useful to see errors), and `python -m omphys_gui --version` prints the
 
 **Point it at the engine.** *Run → Engine settings...*:
 
-- **Windows, engine in WSL** (the [installer](use-on-windows.md) made the `Omphys`
-  distribution): the installer wrote `%APPDATA%\Omphys\engine.json`, and the GUI reads it;
+- **Windows, engine in WSL** (the [installer](use-on-windows.md) made the
+  distribution `Omphys-<version>`): the installer wrote `%APPDATA%\Omphys\engine.json`, and the GUI reads it;
   nothing to type. Without the installer, choose the mode `wsl` and give the distribution
   (`Ubuntu-24.04`, say) and, if Omphys is in a micromamba environment there, its name.
 - **Linux, native engine:** the [Linux installer](install-on-linux.md) writes the engine file

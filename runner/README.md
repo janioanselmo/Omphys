@@ -1,7 +1,7 @@
 # omphys-runner
 
 Runs the Omphys engine (`omphys run`, `omphys sweep`) as a separate process and follows
-it: serial or `mpirun -n N`; natively, in the `Omphys` WSL distribution or the developer
+it: serial or `mpirun -n N`; natively, in the Omphys WSL distribution or the developer
 environment, or in Docker, as the engine file an installer wrote says; the
 `--progress jsonl` events read from standard error as typed objects; cancel and timeout
 that stop the whole process tree; those events summed up as a phase and a fraction

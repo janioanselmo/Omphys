@@ -89,10 +89,10 @@ Schema version 1:
 {
   "schema_version": 1,
   "mode": "wsl",
-  "version": "1.0.0",
+  "version": "1.5.0",
   "omphys": "omphys",
   "gmsh": "gmsh",
-  "wsl_distribution": "Omphys"
+  "wsl_distribution": "Omphys-1.5.0"
 }
 ```
 
@@ -100,7 +100,8 @@ Schema version 1:
 - `omphys`, `gmsh`: in `native` mode **absolute paths** (FreeCAD started from
   a shortcut or Finder does not see the shell's `PATH`); in `wsl` mode paths or
   names inside the distribution; in `docker` mode commands inside the image.
-- `wsl_distribution` (only and always in `wsl` mode), `docker_image` (only and
+- `wsl_distribution` (only and always in `wsl` mode; the Windows installer puts the
+  version in the name, and up to 1.4.0 it was `Omphys`), `docker_image` (only and
   always in `docker` mode).
 - Any other key, or another `schema_version`, is an error: *Check* and
   *Check Omphys engine* say which file and what is wrong.

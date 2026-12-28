@@ -40,6 +40,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if check.ok else 1
 
     from omphys_gui.qt.main_window import MainWindow, application
+    from omphys_gui.qt.old_versions import offer_at_start
 
     app = application()
     window = MainWindow()
@@ -48,4 +49,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         window.show_start()
     window.show()
+    offer_at_start(window, window.engine_settings)
     return app.exec()
