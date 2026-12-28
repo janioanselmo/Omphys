@@ -55,7 +55,7 @@ from omphys.application.ports.simulation import SENSITIVE, ModeSummary, Simulati
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldVariable
 from omphys.domain.study import Eigenfrequency
-from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory, set_up_eigensolver
 from omphys.infrastructure.fenicsx.eigen import (
     ModeResult,
     SlepcEigenSolver,
@@ -695,6 +695,7 @@ class _Around:
         pc.setType(PETSc.PC.Type.LU)
         pc.setFactorSolverType("mumps")
         self._ksp.setOptionsPrefix(f"{self._request.prefix}shift_")
+        # enough here: EPS gets an operator without a matrix, and has nothing to factorise itself
         retry_with_more_memory(self._ksp)
         self._work = self._matrix.createVecs()
         self._parts = k.createVecs()
@@ -925,6 +926,7 @@ def _configured(
         pc.setFactorSolverType("mumps")
         try:
             pep.setFromOptions()
+            set_up_eigensolver(pep)
         except (PETSc.Error, SystemError) as error:
             msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
             raise SimulationError(msg) from error
