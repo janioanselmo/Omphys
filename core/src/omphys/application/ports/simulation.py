@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from omphys.application.ports.documents import Location
-from omphys.application.ports.eigen import ModalMass
+from omphys.application.ports.eigen import ModalMass, ModeQuantity
 from omphys.domain.model import SimulationModel
+from omphys.domain.physics import RIGID
 from omphys.domain.verification import ManufacturedSolution
 
 
@@ -466,6 +467,10 @@ class ModeSummary:
     imaginary_file : Path or None, optional
         Result file holding the imaginary parts of the shapes of damped modes, whose real
         parts are in ``file``.
+    quantities : tuple of ModeQuantity, optional
+        What the physics itself reports of the mode; empty for complex modes.
+    zero_flag : str, optional
+        What a mode at zero frequency is (``FieldVariable.zero_mode``).
     """
 
     study: str
@@ -485,6 +490,8 @@ class ModeSummary:
     root: complex | None = None
     proportional: bool = False
     imaginary_file: Path | None = None
+    quantities: tuple[ModeQuantity, ...] = ()
+    zero_flag: str = RIGID
 
     @property
     def frequency(self) -> float | None:
@@ -551,7 +558,7 @@ class ModeSummary:
     def flag(self) -> str:
         """``rigid``, ``unstable``, ``reversed``, ``sensitive``, ``overdamped``... or empty.
 
-        ``rigid``: a zero natural frequency; ``unstable``: a negative
+        ``rigid``, or :attr:`zero_flag`: a zero natural frequency; ``unstable``: a negative
         ``omega^2`` (a prestress beyond a buckling load); ``reversed``: a
         negative load factor, which buckles the body under the reversed
         reference loads (ADR 0051, sections 3 and 6). For the modes of a non-symmetric
@@ -561,7 +568,7 @@ class ModeSummary:
         ``overdamped``: one that decays without oscillating.
         """
         if self.kind == "eigenfrequency" and self.zero:
-            return "rigid"
+            return self.zero_flag
         if self.root is not None and not self.proportional:
             return self._damped_flag(self.root)
         if self.kind == "eigenfrequency" and self.eigenvalue < 0:

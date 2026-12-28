@@ -23,6 +23,7 @@ from omphys.application.ports.eigen import (
     EigenRequest,
     EigenSolver,
     ModalMass,
+    ModeQuantity,
 )
 from omphys.application.ports.module_source import DiscoveredModule, ModuleSource
 from omphys.application.ports.preview import (
@@ -69,6 +70,7 @@ __all__ = [
     "MaterialRepository",
     "MeshedGeometry",
     "ModalMass",
+    "ModeQuantity",
     "ModeSummary",
     "ModuleSource",
     "PhysicsCatalog",

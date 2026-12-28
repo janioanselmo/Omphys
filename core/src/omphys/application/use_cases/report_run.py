@@ -320,7 +320,7 @@ def _solver_section(engine: Mapping[str, Any]) -> Section:
 
 _SKIPPED = {
     "fields": ("study", "step", "files"),
-    "modes": ("file", "modal_mass_note", *MODAL_MASS_COLUMNS),
+    "modes": ("file", "quantities", "modal_mass_note", *MODAL_MASS_COLUMNS),
 }
 """Keys of the manifest's lists that the report's tables leave out (``file`` by default)."""
 

@@ -2,12 +2,13 @@ r"""Modes of cavities against closed solutions (ADR 0072, note on cavity modes).
 
 In a box with metal walls :math:`(\omega/c)^2 = \pi^2 (m^2/a^2 + n^2/b^2 + p^2/d^2)`: one mode
 if one index is zero, two if none is. With a dielectric in :math:`z < h` the modes are TE or TM to
-z, with :math:`\beta_i^2 = \varepsilon_i k^2 - k_t^2` in each part,
+z, with :math:`\beta_i^2 = \varepsilon_i \mu_i k^2 - k_t^2` in each part,
 :math:`k_t^2 = \pi^2 (m^2/a^2 + n^2/b^2)` and :math:`l = d - h`:
 
 .. math::
 
-    \frac{\tan \beta_1 h}{\beta_1} + \frac{\tan \beta_2 l}{\beta_2} = 0 \quad (TE), \qquad
+    \frac{\mu_1 \tan \beta_1 h}{\beta_1} + \frac{\mu_2 \tan \beta_2 l}{\beta_2} = 0 \quad (TE),
+    \\
     \frac{\beta_1 \tan \beta_1 h}{\varepsilon_1} + \frac{\beta_2 \tan \beta_2 l}{\varepsilon_2} = 0
     \quad (TM).
 """
@@ -47,7 +48,7 @@ geometry:
       ends: [l.zmin, h.zmax]
 mesh: {{max_size: SIZE m}}
 materials:
-  slab: {{regions: low, properties: {{relative_permittivity: EPS}}}}
+  slab: {{regions: low, properties: {{relative_permittivity: EPS, relative_permeability: MU}}}}
   air: {{regions: high, properties: {{relative_permittivity: EPSHIGH}}}}
 physics:
   box:
@@ -67,6 +68,7 @@ def _modes(write: Write, name: str, **given: Any) -> tuple[list[dict[str, Any]],
         "SIZE": 0.2,
         "EPSHIGH": 1,
         "EPS": 1,
+        "MU": 1,
         "DEGREE": 2,
         "SIDES": "electric",
         "ENDS": "electric",
@@ -94,7 +96,7 @@ def _box(count: int) -> np.ndarray:
     return np.array(sorted(found)[:count])
 
 
-def _half_filled(eps: float, count: int) -> np.ndarray:
+def _half_filled(eps: float, count: int, mu: float = 1) -> np.ndarray:
     half = D / 2
 
     def part(square: float) -> tuple[float, float]:
@@ -108,11 +110,11 @@ def _half_filled(eps: float, count: int) -> np.ndarray:
         across = (math.pi * m / A) ** 2 + (math.pi * n / B) ** 2
 
         def te(square: float, across: float = across) -> float:
-            (s1, c1), (s2, c2) = part(eps * square - across), part(square - across)
-            return s1 * c2 + c1 * s2
+            (s1, c1), (s2, c2) = part(eps * mu * square - across), part(square - across)
+            return mu * s1 * c2 + c1 * s2
 
         def tm(square: float, across: float = across) -> float:
-            low, high = eps * square - across, square - across
+            low, high = eps * mu * square - across, square - across
             (s1, c1), (s2, c2) = part(low), part(high)
             return low * s1 * c2 + eps * high * c1 * s2
 
@@ -159,6 +161,45 @@ def test_magnetic_walls_all_around(write_model: Write) -> None:
     """The dual box: same frequencies; the multiplier is free by a constant."""
     modes, _ = _modes(write_model, "dual", SIDES="magnetic", ENDS="magnetic", EPS=2, EPSHIGH=2)
     assert _squares(modes) * 2 == pytest.approx(_box(10), rel=2e-2)
+
+
+def test_a_magnetic_material_in_half_of_the_box(write_model: Write) -> None:
+    """``mu_r`` 3 and ``eps_r`` 2: the TE modes tell the two apart, the TM ones too."""
+    exact = _half_filled(2, 10, mu=3)
+    assert np.abs(_half_filled(3, 10, mu=2) / exact - 1).max() > 0.02  # not the same if swapped
+    modes, _ = _modes(write_model, "magnetic", EPS=2, MU=3, SIZE=0.1)
+    errors = np.abs(_squares(modes) / exact - 1)
+    print(f"eps 2 and mu 3: largest error {errors.max()}")
+    assert errors.max() < 2e-3
+
+
+def test_the_run_says_how_well_the_mesh_resolves_each_mode(write_model: Write) -> None:
+    """``cells_per_wavelength`` falls as one over the frequency; the note names the first mode."""
+
+    def solved(name: str, size: float, degree: int) -> tuple[list[dict[str, Any]], str]:
+        given = {"SIZE": size, "EPSHIGH": 1, "EPS": 4, "MU": 1, "DEGREE": degree}
+        text = MODEL.replace("SIDES", "magnetic").replace("ENDS", "electric")
+        for key, value in given.items():
+            text = text.replace(key, str(value))
+        path = write_model(name, text)
+        report = run(path, path.parent / name)
+        assert report.ok, [str(p) for p in report.problems]
+        return report.manifest["modes"], " | ".join(report.manifest["engine"].get("notes", []))
+
+    modes, notes = solved("fine", 0.1, 2)
+    static, waves = modes[0], modes[1:]
+    assert (static["flag"], static["rigid"], static["frequency"]) == ("static", False, 0)
+    assert "cells_per_wavelength" not in static
+    products = [m["cells_per_wavelength"] * m["frequency"] for m in waves]
+    assert products == pytest.approx([products[0]] * len(waves), rel=1e-9)
+    # c / 2 is the speed in the dielectric; the mean edge is between one and two max_size
+    assert 1 < LIGHT_SPEED / 2 / products[0] / 0.1 < 2
+    assert "too coarse" not in notes
+
+    modes, notes = solved("coarse", 0.2, 1)
+    first = next(m for m in modes[1:] if m["cells_per_wavelength"] < 22)
+    assert f"too coarse for the modes from {first['frequency']:.4g} Hz up" in notes
+    assert notes.count("too coarse") == 1
 
 
 def test_two_separate_conductors_hold_a_static_field(
@@ -208,7 +249,7 @@ def test_modes_around_a_frequency(write_model: Write) -> None:
     exact = np.sqrt(_box(40)) * LIGHT_SPEED / (2 * math.pi)
     wanted = 0.5 * (exact[5] + exact[6])
     text = MODEL.replace("modes: 10", f"modes: 3, around: {wanted} Hz")
-    for key, value in (("SIZE", 0.15), ("EPSHIGH", 1), ("EPS", 1), ("DEGREE", 2)):
+    for key, value in (("SIZE", 0.15), ("EPSHIGH", 1), ("EPS", 1), ("MU", 1), ("DEGREE", 2)):
         text = text.replace(key, str(value))
     text = text.replace("SIDES", "electric").replace("ENDS", "electric")
     path = write_model("around", text)

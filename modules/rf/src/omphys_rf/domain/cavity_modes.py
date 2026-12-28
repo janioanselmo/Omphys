@@ -98,6 +98,7 @@ CAVITY_MODES = PhysicsInterface(
             rank=FieldRank.VECTOR,
             description="Electric field of the mode; its scale is free.",
             time_order=2,
+            zero_mode="static",
         ),
     ),
     boundary_condition_types=tuple(t for t in BOUNDARY_CONDITIONS if str(t.name) in CONDITIONS),
