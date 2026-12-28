@@ -70,6 +70,7 @@ function Reset-Fakes([switch]$KeepFolders) {
     $script:FakeFileHash = 'a' * 64
     $script:FakeRelease = $null
     $script:FakeFailing = @{}
+    $script:FakeRegistered = $null   # as the table says
     $script:WhatIfPreference = $false
     $script:Effects = 0
     if ($KeepFolders) { return }
@@ -187,6 +188,14 @@ function Invoke-Wsl {
 # The real one, as a step of its own.
 Copy-Item function:Write-WholeFile function:Write-RealFile
 function Write-WholeFile { param([string]$Path, [string]$Text) Step-Effect { Write-RealFile -Path $Path -Text $Text } }
+
+Copy-Item function:Rename-Copies function:Rename-RealCopies
+function Rename-Copies { param([string]$Draft, [string]$Folder) Step-Effect { Rename-RealCopies -Draft $Draft -Folder $Folder } }
+
+function Test-RegisteredDistribution {
+    if ($null -ne $script:FakeRegistered) { return $script:FakeRegistered }
+    return $script:FakeDistributions.Count -gt 0
+}
 
 function Test-WslCommand { return $script:FakeWslPresent }
 
@@ -509,7 +518,7 @@ try {
             Assert-Equal 'Omphys,Omphys-0.2.0,Ubuntu-24.04' (Get-FakeNames)
             Assert-Equal 'model' $script:FakeDistributions['Omphys'].Files[$inHome]
             Assert-EngineWorks $why
-            Assert-True (-not (Test-Path (Join-Path $script:Documents 'Omphys\from-1.4.0'))) 'no half copy'
+            Assert-Equal 0 @(Get-ChildItem -Path (Join-Path $script:Documents 'Omphys') -Filter 'from-*' -ErrorAction SilentlyContinue).Count 'half copies'
         }
     }
     Test-Case 'the old engine is in use: code 12, it stays; -RemoveOld takes it later' {
@@ -643,6 +652,49 @@ try {
         Assert-Equal 11 (Invoke-Uninstall -Yes $true) 'in use'
         Assert-EngineWorks 'when kept'
     }
+    Test-Case 'WSL cannot list: nothing is taken for gone, neither engine, record nor engine file' {
+        Set-OldPc
+        Assert-Equal 0 (Install-Default -KeepOldOnes $true) 'a second engine'
+        $record = Join-Path $script:Temp 'Omphys\engines\Omphys-0.2.0.json'
+        $before = [IO.File]::ReadAllText($script:EngineTarget)
+        foreach ($why in 'error', 'no wsl.exe') {
+            if ($why -eq 'error') { $script:FakeFailing['--list --quiet'] = -1 }
+            else { $script:FakeFailing.Clear(); $script:FakeWslPresent = $false }
+            Assert-Equal 11 (Invoke-Uninstall -Yes $true) "-Uninstall: $why"
+            Assert-Throws { Invoke-RemoveOld -Yes $true } "-RemoveOld: $why"
+            Assert-Equal $false (Remove-Unfinished 'Omphys-0.2.0') "an incomplete engine: $why"
+            Assert-True (Test-Path -LiteralPath $record) "the record stays: $why"
+            Assert-Equal $before ([IO.File]::ReadAllText($script:EngineTarget)) "engine file: $why"
+        }
+        $script:FakeWslPresent = $true
+        $script:FakeFailing['--list --quiet'] = -1
+        Assert-Throws { Install-Default -Yes $true } 'an installation'
+        Assert-Equal 'Omphys,Omphys-0.2.0,Ubuntu-24.04' (Get-FakeNames)
+        Assert-Equal $before ([IO.File]::ReadAllText($script:EngineTarget)) 'engine file'
+        Assert-Equal 1 @($script:WslCalls | Where-Object { $_ -like '--install*' }).Count 'installed only the first time'
+    }
+    Test-Case 'WSL stops answering in a failed installation: the next run removes what is left' {
+        Set-OldPc
+        $script:FakeNewSolves = $false
+        # From the trial on, wsl --list fails.
+        Copy-Item function:Test-NewEngine function:Test-RealNewEngine
+        function script:Test-NewEngine { param([string]$Name) $script:FakeFailing['--list --quiet'] = -1; return Test-RealNewEngine $Name }
+        try { Assert-Equal 9 (Install-Default -Yes $true) 'exit code' }
+        finally { Copy-Item function:Test-RealNewEngine function:Test-NewEngine -Force }
+        Assert-Equal 'Omphys,Omphys-0.2.0,Ubuntu-24.04' (Get-FakeNames)
+        Assert-EngineWorks 'when it fails'
+        $script:FakeFailing.Clear()
+        $script:FakeNewSolves = $true
+        Assert-Equal 0 (Install-Default -Yes $true) 'the next run'
+        Assert-Equal 'Omphys-0.2.0,Ubuntu-24.04' (Get-FakeNames)
+    }
+    Test-Case 'no distribution at all, which wsl --list gives as an error: goes on' {
+        $env:LOCALAPPDATA = $script:Temp
+        $script:FakeDistributions = @{}
+        Set-FakeEngineFile 'Omphys'
+        Assert-Equal 0 (Invoke-Uninstall -Yes $true) 'exit code'
+        Assert-True (-not (Test-Path -LiteralPath $script:EngineTarget)) 'an engine file of nothing goes'
+    }
     Test-Case '-Uninstall keeps an engine file of another mode' {
         $env:LOCALAPPDATA = $script:Temp
         $null = New-Item -ItemType Directory -Path (Split-Path -Parent $script:EngineTarget) -Force
@@ -681,14 +733,17 @@ try {
             Assert-EngineWorks "after the run that follows stop $at"
             Assert-Equal 2 $script:FakeDistributions.Count "distributions after stop $at ($(Get-FakeNames))"
             Assert-True ($script:FakeDistributions.ContainsKey('Ubuntu-24.04')) 'the other one is there'
-            $copies = @(Get-ChildItem -LiteralPath (Join-Path $script:Documents 'Omphys') -Recurse -Filter 'b.yaml')
-            Assert-True ($copies.Count -ge 1) "copied after stop $at"
+            $places = @(Get-ChildItem -LiteralPath (Join-Path $script:Documents 'Omphys') | Where-Object { $_.Name -notlike '*-incomplete' })
+            Assert-True ($places.Count -ge 1) "copied after stop $at"
+            foreach ($place in $places) {
+                Assert-Equal 2 @(Get-ChildItem -LiteralPath $place.FullName -Recurse -File).Count "files in $($place.Name) after stop $at"
+            }
             $records = @(Get-ChildItem -LiteralPath (Join-Path $script:Temp 'Omphys\engines') | ForEach-Object { [IO.File]::ReadAllText($_.FullName) })
             Assert-Equal 1 $records.Count "records after stop $at"
             Assert-True ($records[0] -match '"ready"') 'tried'
         }
         Microsoft.PowerShell.Utility\Write-Host "     $stops stops"
-        Assert-True ($stops -ge 16) 'before and after each of the 8 changes'
+        Assert-True ($stops -ge 18) 'before and after each of the 9 changes'
     }
     }
 }

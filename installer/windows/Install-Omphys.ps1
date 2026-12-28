@@ -697,9 +697,25 @@ function Test-Checksum {
 # ---- Engines that are installed --------------------------------------------------------------
 
 function Get-Distributions {
-    $result = Invoke-Wsl -Arguments @('--list', '--quiet')
-    if ($result.ExitCode -ne 0) { return , @() }   # "no installed distributions" is an error code
-    return , (Get-DistributionNames $result.Output)
+    <#
+    The names of the WSL distributions of this user. An error if WSL cannot tell: to take that for
+    "none" would lose the record of an engine that is there. wsl.exe ends with an error code also
+    when there are none, and says why in the language of Windows, so then the registry decides.
+    #>
+    $said = 'wsl.exe was not found'
+    if (Test-WslCommand) {
+        $result = Invoke-Wsl -Arguments @('--list', '--quiet')
+        if ($result.ExitCode -eq 0) { return , (Get-DistributionNames $result.Output) }
+        $said = "wsl --list failed (exit code $($result.ExitCode))"
+    }
+    if (Test-RegisteredDistribution) { throw "$said, but there are WSL distributions: cannot tell which." }
+    return , @()
+}
+
+function Test-RegisteredDistribution {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+    if (-not (Test-Path -LiteralPath $key)) { return $false }
+    return @(Get-ChildItem -LiteralPath $key | Where-Object { $_.GetValue('DistributionName') }).Count -gt 0
 }
 
 function Invoke-Inside {
@@ -838,31 +854,51 @@ function Save-UserFiles {
         Write-Warn "your Documents folder ('$documents') is not on a drive that WSL can write to."
         return $false
     }
+    # Called "-incomplete" until all is compared: a stop in the middle leaves no half copy that
+    # looks whole.
     $folder = Join-Path $parent "from-$($Engine.Version)"
-    for ($i = 2; Test-Path -LiteralPath $folder; $i++) { $folder = Join-Path $parent "from-$($Engine.Version)-$i" }
+    for ($i = 2; (Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath "$folder-incomplete"); $i++) {
+        $folder = Join-Path $parent "from-$($Engine.Version)-$i"
+    }
+    $draft = "$folder-incomplete"
     $made = $false
     $good = $false
     try {
-        $null = New-Item -ItemType Directory -Path $folder -Force
+        $null = New-Item -ItemType Directory -Path $draft -Force
         $made = $true
-        $copied = Invoke-Inside -Name $Engine.Name -Action 'copy' -Target (ConvertTo-WslPath $folder)
+        $copied = Invoke-Inside -Name $Engine.Name -Action 'copy' -Target (ConvertTo-WslPath $draft)
         # Counted from Windows too: if the drive is not mounted, the copies are inside WSL.
-        $here = Measure-Folder $folder
+        $here = Measure-Folder $draft
         $good = $copied['done'] -and $copied['errors'][0] -eq '0' -and [long]$copied['files'][0] -ge $count -and
             [long]$copied['files'][0] -eq $here.Files -and [long]$copied['bytes'][0] -eq $here.Bytes
-        if (-not $good) {
-            Write-Warn "the copy in $folder is not complete."
+        if ($good) {
+            $good = $false
+            Rename-Copies -Draft $draft -Folder $folder
+            $good = $true
+        }
+        else {
+            Write-Warn "the copy in $draft is not complete."
             foreach ($line in @($copied['error'] | Select-Object -First 5)) { Write-Info "  $line" }
         }
     }
     catch { Write-Warn "could not copy your files to ${folder}: $($_.Exception.Message)" }
     if (-not $good) {
         # Only what was copied just now, and is still in the distribution.
-        if ($made) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        if ($made) { Remove-Item -LiteralPath $draft -Recurse -Force -ErrorAction SilentlyContinue }
         return $false
     }
     Write-Info "Your files are in $folder, copied and compared."
     return $true
+}
+
+function Rename-Copies {
+    <# Give the copies their name. An antivirus or WSL may still hold a file for a moment. #>
+    param([string]$Draft, [string]$Folder)
+    for ($try = 1; ; $try++) {
+        try { [IO.Directory]::Move($Draft, $Folder); return }
+        catch { if ($try -ge 20) { throw } }
+        Start-Sleep -Milliseconds 500
+    }
 }
 
 function Measure-Folder {
@@ -920,7 +956,13 @@ function Remove-Unfinished {
     <# Remove an engine that was never in use, left by a failed or interrupted run; $true if gone. #>
     param([string]$Name)
     if (Test-DryRun) { Write-Info "What if: wsl --unregister $Name (left by an interrupted run)"; return $true }
-    if ((Get-Distributions) -contains $Name) {
+    try { $there = (Get-Distributions) -contains $Name }
+    catch {
+        # Its record stays, or the next run would not know that it is ours.
+        Write-Warn "could not remove the incomplete '$Name': $($_.Exception.Message) The next run of this script tries again."
+        return $false
+    }
+    if ($there) {
         $result = Invoke-Wsl -Arguments @('--unregister', $Name)
         if ($result.ExitCode -ne 0) {
             Write-Warn "could not remove the incomplete '$Name'; the next run of this script tries again."
@@ -1015,8 +1057,11 @@ function Remove-EngineFile {
 function Invoke-Uninstall {
     param([bool]$Yes, [string]$Only = '')
     Write-Step 'Removing Omphys engines (WSL distributions)'
-    $names = @()
-    if (Test-WslCommand) { $names = Get-Distributions }
+    try { $names = Get-Distributions }
+    catch {
+        Write-Fail "$($_.Exception.Message) Nothing was removed."
+        return $script:Exit.UninstallError
+    }
     $engines = @((Get-Engines $names) | Where-Object { $_.State -ne 'foreign' })
     if ($Only) { $engines = @($engines | Where-Object { $_.Version -eq ($Only.Trim() -replace '^[vV]', '') }) }
     if ($engines.Count -eq 0) {
@@ -1048,8 +1093,7 @@ function Invoke-Uninstall {
 function Invoke-RemoveOld {
     param([bool]$Yes)
     Write-Step 'Looking for older Omphys engines'
-    $names = @()
-    if (Test-WslCommand) { $names = Get-Distributions }
+    $names = Get-Distributions
     $current = Get-CurrentDistribution
     if ($names -notcontains $current) {
         Write-Fail 'the engine file points to no installed WSL distribution, so no engine is known to be the one in use; nothing was removed.'
