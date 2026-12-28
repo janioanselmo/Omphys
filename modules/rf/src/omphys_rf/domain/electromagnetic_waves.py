@@ -303,7 +303,11 @@ def periodic_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> It
 def property_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse a property that varies with more than the coordinates."""
     del step
-    yield from space_only(model, setup, [str(p.name) for p in MATERIAL_PROPERTIES])
+    for finding in space_only(model, setup, [str(p.name) for p in MATERIAL_PROPERTIES]):
+        yield Finding(
+            f"{finding.message}: the wave is solved once, before any temperature (ADR 0072)",
+            finding.path,
+        )
 
 
 def _field(name: str, part: str) -> FieldVariable:

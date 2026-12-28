@@ -47,6 +47,19 @@ class Medium:
         loss = 0.0 if self.loss is None else self.permeability * self.loss
         return self.permeability * self.storage, loss
 
+    def loss_density(self, real: Any, imag: Any) -> Any | None:
+        """Return the mean power absorbed per unit volume, in W/m^3; ``None`` without losses.
+
+        ``(omega eps_0 eps'' + sigma) |E|^2 / 2``, ``E`` being a peak value; ``loss`` is
+        ``omega mu_0`` times that bracket.
+        """
+        import ufl
+
+        if self.loss is None:
+            return None
+        square = ufl.inner(real, real) + ufl.inner(imag, imag)
+        return self.loss / (2 * self.omega_mu) * square
+
     @classmethod
     def of(cls, context: FenicsxContext, setup: PhysicsSetup) -> Medium:
         """Read the materials of the physics."""
