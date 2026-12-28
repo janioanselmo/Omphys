@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `manifest.json` has `engine.elements`: the family and the degree of the finite elements each physics
+  was solved with, read from its spaces (#642).
+- GUI: the whole window in Portuguese; the messages of the check are still in English (#644).
 - `omphys-rf`: physics `cavity_modes`, the natural frequencies and fields of closed cavities without
   losses, in 3D, through the `eigenfrequency` step (#638).
 - How-to guide for `omphys-rf` (in development): from the model of a waveguide to its S-parameters,
@@ -77,6 +80,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `omphys run` and the run report name all the elements of a flow and of a mixed solid, those of the
+  pressure too, and the right family for `omphys-rf` (#642).
 - A coupled group with a flow whose sources cancel at every point (equal and opposite buoyancies of
   heat and of a species) converges in two iterations: each source is now a term of its own in the
   size its residual is judged by. It took hundreds of iterations with
