@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: tells of a new version. It asks once, on the second opening, whether to check (once more if there is no answer), then
+  checks at most once a day a list signed with the project's key, and shows a bar with what is new and how to update;
+  *Help → Check for updates* checks at once. `OMPHYS_NO_UPDATE_CHECK=1` turns it off (ADR 0074, #674).
 - Windows: *Help → Remove older versions...*, also offered at the start, removes earlier interfaces and engines. It always
   asks, and copies the user's files inside them to `Documents\Omphys\from-X.Y.Z` first (ADR 0074, #675).
 - `Install-Omphys.ps1`: `-KeepOld`, `-RemoveOld`, and exit code 12: the new engine is in use, but an older one could not be
@@ -89,6 +92,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Site: titles of ordinary size on every page; they went up to 160 pixels (#678).
 - Windows: `Install-Omphys.ps1` installs the new engine beside the old one, as `Omphys-X.Y.Z`, and tries it before using it.
   Only then does it remove the old one, after copying the files kept inside it to `Documents\Omphys\from-X.Y.Z`. If a step
   fails, the old engine is still in use (ADR 0074, #675).
