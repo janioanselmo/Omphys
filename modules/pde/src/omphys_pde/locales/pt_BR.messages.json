@@ -33,5 +33,6 @@
   "a transient step needs mass (e_a) on every region of the physics, and there is none in {0:names} (ADR 0026)": "um passo transiente precisa de mass (e_a) em todas as regiões da física, e falta em {0} (ADR 0026)",
   "storage (S) does not read the field {0}: its time derivative is zero": "storage (S) não lê o campo {0}: a derivada dele no tempo é zero",
   "dynamics: quasi_static leaves out damping (d_a) too; remove mass (e_a) from the equation instead (ADR 0026)": "dynamics: quasi_static também deixa de fora damping (d_a); em vez disso, tire mass (e_a) da equação (ADR 0026)",
+  "no coefficient or condition reads {0}, so the previous solution does not change its modes: leave out prestress: previous (ADR 0051)": "nenhum coeficiente nem condição lê {0}, então a solução anterior não muda os modos: tire prestress: previous (ADR 0051)",
   "flow": "fluxo"
 }

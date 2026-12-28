@@ -595,6 +595,13 @@ formulation, also for damped modes. Only notes: frequencies, tables and files st
    says it, by the rule the solver uses. Seven models tried in 1.4.0, in 2D and 3D, all stopped (ADR 0056: nothing that ran is refused). With
    $a_M$ alone it is solved, as before.
 
+**2026-12-28, a state that changes nothing** (extends point 3 of the note above to equations without damping).
+
+A linear `pde` with `mass` and `prestress: previous` always stopped, but only after the stationary step, for lack of a geometric stiffness.
+`omphys validate` now says it, with or without damping. The rule is the solver's: there is a tangent when a coefficient or a condition reads the field, or
+when a term of the stiffness reads time or a state or global variable. The modes are then those at the end of the step before; a coefficient of time
+with damping, refused until now, is taken too.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):
