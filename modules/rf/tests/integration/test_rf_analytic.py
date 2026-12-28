@@ -8,6 +8,8 @@ r"""Electromagnetic waves against closed solutions, through ``omphys run`` (ADR 
   on the plates, magnetic conductors at :math:`x = L` and on the sides. :math:`E_y` is
   :math:`Z (1 - \cos k_1 x) + A \sin k_1 x` in the air, :math:`Z = j \omega \mu_0 J_0 / k_1^2`, and
   :math:`B \cos k_2 (L - x)` in the block; :math:`E_y` and :math:`E_y' / \mu_r` are continuous.
+- The same box far smaller than the wavelength, on both sides of the limit of the run's note.
+  All of it a conductor, its wavelength is :math:`2 \pi` skin depths, and the field is still right.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import pytest
 
 from omphys.interfaces.api import run
 from omphys_rf.domain.constants import LIGHT_SPEED, MU_0
+from omphys_rf.infrastructure.fenicsx.resolution import SMALLEST_MODEL
 
 pytestmark = pytest.mark.integration
 
@@ -258,3 +261,48 @@ def test_waves_on_part_of_the_regions(write_model: Write) -> None:
     k_mode = math.hypot(math.pi / 0.04, math.pi / 0.06)
     peak = -1j * omega * MU_0 * (3 - 1j) / (k_mode**2 - 2 * (omega / LIGHT_SPEED) ** 2)
     assert abs(_field(folder)[(0.005, 0.02, 0.03)][0] / peak - 1) < 2e-2
+
+
+def _small_box(
+    write_model: Write, name: str, frequency: float, sigma: float = 0.0
+) -> tuple[float, list[str]]:
+    """Error at the probes over the peak of the exact field, and the notes on the size."""
+    text = CAVITY.replace("2 GHz", f"{frequency!r} Hz").replace(
+        "relative_permittivity: 2, dielectric_loss: LOSS",
+        f"relative_permittivity: 1, electrical_conductivity: {sigma} S/m",
+    )
+    folder, manifest = _run(write_model, name, text)
+    omega = 2 * math.pi * frequency
+    k_mode = math.hypot(math.pi / 0.04, math.pi / 0.06)
+    k_squared = (omega / LIGHT_SPEED) ** 2 - 1j * omega * MU_0 * sigma
+    peak = -1j * omega * MU_0 * (3 - 1j) / (k_mode**2 - k_squared)
+    error = max(
+        abs(field[0] / peak - math.sin(math.pi * y / 0.04) * math.sin(math.pi * z / 0.06))
+        for (_, y, z), field in _field(folder).items()
+    )
+    notes = [n for n in manifest["engine"]["notes"] if "too small for the wave" in n]
+    print(name, frequency, error, notes)
+    return error, notes
+
+
+@pytest.mark.parametrize("over", [1.1, 0.9])
+def test_the_note_on_both_sides_of_its_limit(over: float, write_model: Write) -> None:
+    ratio = over * SMALLEST_MODEL
+    error, notes = _small_box(
+        write_model, f"small{over}", ratio * LIGHT_SPEED / math.hypot(0.01, 0.04, 0.06)
+    )
+    # 2.9e-3 on both sides, the error of the mesh: at the limit the field is still right.
+    assert error < 6e-3
+    if over > 1:
+        assert notes == []
+        return
+    [note] = notes
+    assert "its diagonal, 0.0728 m, is 9.0e-05 of the wavelength in region inside" in note
+    assert "Use electrostatics or electric_currents, of omphys-electric" in note
+
+
+def test_a_conductor_is_measured_in_its_own_wavelength(write_model: Write) -> None:
+    """At 1 kHz the vacuum wavelength is 4e6 models; in the conductor, 1400, and it is right."""
+    error, notes = _small_box(write_model, "conductor", 1e3, sigma=1.0)
+    assert notes == []
+    assert error < 6e-3  # 2.9e-3 too

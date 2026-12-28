@@ -53,7 +53,7 @@ from omphys_rf.infrastructure.fenicsx.checks import check
 from omphys_rf.infrastructure.fenicsx.layers import inside_layers, on_a_layer, read_layers
 from omphys_rf.infrastructure.fenicsx.medium import Medium
 from omphys_rf.infrastructure.fenicsx.ports import port_forms, port_quantities, read_ports
-from omphys_rf.infrastructure.fenicsx.resolution import resolution_note
+from omphys_rf.infrastructure.fenicsx.resolution import resolution_notes
 
 REAL, IMAG = (str(v.name) for v in ELECTROMAGNETIC_WAVES.variables)
 
@@ -77,7 +77,7 @@ class WavesFenicsxFormulation:
         layers = read_layers(context, setup, medium)
         free = [r for r in context.regions() if layers is None or r not in layers.regions]
         dx = context.dx(free)
-        context.notes.append(resolution_note(context, setup, medium.k_squared))
+        context.notes.extend(resolution_notes(context, setup, medium.k_squared))
         context.notes.extend(wall_notes(context, setup, medium.omega))
         ports = read_ports(context, setup, medium)
         sheets = read_sheets(context, setup, medium)

@@ -410,8 +410,8 @@ Box of 1 × 0.6 × 0.8 m in copper, first three modes against the closed $Q$: wi
   $k = k_0 \sqrt{\mu_r \varepsilon_c}$; see [below](#cells-per-wavelength).
 - In a good conductor the field decays in the skin depth $\sqrt{2 / (\omega \mu \sigma)}$, 1.3 µm for
   copper at 2.45 GHz: leave metals out of the regions and use `surface_impedance`, or `perfect_electric_conductor`.
-- At low frequency, when the model is much smaller than the wavelength, the matrix becomes
-  ill-conditioned: use the physics of `omphys-electric`.
+- At low frequency, when the model is much smaller than the wavelength, rounding errors take over: the
+  run [warns](#a-model-much-smaller-than-the-wavelength), and the physics of `omphys-electric` are the ones to use.
 - Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, the far
   field, properties that depend on the temperature, periodic sides, anisotropic materials.
 
@@ -437,6 +437,27 @@ error of the field) in unstructured tetrahedra, over one to three wavelengths:
 With a loss tangent of 1, 3.5 cells of degree 2 gave 3.8 %; in a good conductor, where $\lambda$ is $2 \pi$
 skin depths, 3.4 gave 4.5 %. The limit is about the wave only: a sharp edge or a field near a resonance
 asks for more, so compare with a finer mesh.
+
+## A model much smaller than the wavelength
+
+A field that is a gradient has no curl, and only the term $k^2 \mathbf{E}$ holds it. As the frequency
+falls, $k^2$ vanishes against the curl, and the rounding errors of the solver come into the field
+divided by it. They grow as $(\lambda / L)^2$, $L$ being the diagonal of the box around the model. The table
+has the largest of 19 cases: two currents with a closed field, degrees 1 and 2, several meshes, one of them graded, models
+of 1 mm to 10 m, thin layers of air on a conductor.
+
+| $L / \lambda$ | Rounding error over the field, at most | A model of 10 cm in air |
+| --- | --- | --- |
+| 1e-4 | 4e-5 | 300 kHz |
+| 1e-5 | 5e-3 | 30 kHz |
+| 3e-6 | 4e-2 | 9 kHz |
+| 1e-6 | 2 | 3 kHz |
+
+The solver does not fail there: it returns a wrong field. So under **1e-4** the run leaves a note with the size of the model and the
+wavelength, that of the region where it is longest. A thin region counts as the whole model: the error in 1 mm of
+air was that of the 10 cm around it. In a model that is all conductor the wavelength is $2 \pi$ skin
+depths, much shorter, and the field stays right: within 1.5 % at 1 Hz in a box of 7 cm with 1 S/m, the error of the mesh.
+The note is of the run, not of the validation, which does not know the size of a geometry before it is meshed.
 
 ## Verification
 
