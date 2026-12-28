@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-rf`: physics `cavity_modes`, the natural frequencies and fields of closed cavities without
+  losses, in 3D, through the `eigenfrequency` step (#638).
 - How-to guide for `omphys-rf` (in development): from the model of a waveguide to its S-parameters,
   with phase and reference planes, metal losses, open ends (`absorbing` and `matched_layer`), heating
   of a load, choice of the mesh and how to check the result (ADR 0072, part 10) (#636).
