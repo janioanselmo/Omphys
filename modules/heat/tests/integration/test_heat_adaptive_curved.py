@@ -20,7 +20,7 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[4] / "benchmarks" / "verification" / "adaptive_mesh")
 )
 
-from curved_cases import curved_text, solve_curved
+from curved_cases import SOURCES, curved_text, solve_curved
 from transient_cases import model_text, solve_transient
 
 pytestmark = pytest.mark.integration
@@ -125,6 +125,69 @@ def test_curved_cells_in_3d(write_model: Write, shared_dir: Path) -> None:
     assert len(rounds.errors) > 1
     assert all(0.85 < value < 1.05 for value in rounds.efficiency)
     assert abs(flow) < 1e-3
+
+
+def test_curved_cells_of_a_cad_file(
+    write_model: Write, shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sixth of ``pipe``, from a STEP file in millimetres."""
+    from mpi4py import MPI
+
+    def write(name: str, text: str) -> Path:
+        path = write_model(name, text)
+        if MPI.COMM_WORLD.rank == 0:
+            import gmsh
+
+            gmsh.initialize()
+            try:
+                gmsh.option.setNumber("General.Terminal", 0)
+                gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
+                occ = gmsh.model.occ
+                whole, hole = (
+                    occ.addCylinder(0, 0, 0, 0, 0, 500, radius, angle=math.pi / 3)
+                    for radius in (1000, 300)
+                )
+                part, _ = occ.cut([(3, whole)], [(3, hole)])
+                occ.rotate(part, 0, 0, 0, 0, 0, 1, -math.pi / 6)
+                occ.synchronize()
+                gmsh.write(str(path.parent / "sector.step"))
+            finally:
+                gmsh.finalize()
+        MPI.COMM_WORLD.barrier()
+        return path
+
+    def box(low: str, high: str) -> str:
+        return f"{{box: [[{low}, -0.6 m, -0.1 m], [{high}, 0.6 m, 0.6 m]]}}"
+
+    source = (
+        f"{{cad: sector.step, boundaries: {{hot: {box('0.2 m', '0.31 m')}, "
+        f"cold: {box('0.8 m', '1.1 m')}}}}}"
+    )
+    monkeypatch.setitem(SOURCES, "pipe", ("3d", "body", source))
+    rounds, manifest, flow = solve_curved(
+        write, shared_dir / "out", "pipe", 2, 0.4, SETTINGS.format(4000, 0.5), order=2
+    )
+    assert len(rounds.errors) > 1
+    assert all(0.85 < value < 1.05 for value in rounds.efficiency)
+    assert 6 * (1 + flow) == pytest.approx(1, abs=2e-3)
+    assert manifest["geometry"]["geometric_order"] == 2
+
+
+def test_curved_cells_of_an_axisymmetric_model(
+    write_model: Write, shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shell between two spheres, by its half section."""
+    source = (
+        "{primitive: annulus, outer_radius: 1 m, inner_radius: 0.3 m, "
+        "sides: {hot: inner, cold: outer}}"
+    )
+    monkeypatch.setitem(SOURCES, "shell", ("2d_axisymmetric", "body", source))
+    rounds, _, flow = solve_curved(
+        write_model, shared_dir / "out", "shell", 2, 0.4, SETTINGS.format(1500, 0.5), order=2
+    )
+    assert rounds.rate > 0.9
+    assert all(0.9 < value < 1.1 for value in rounds.efficiency)
+    assert abs(flow) < 1e-4
 
 
 def test_curved_cells_in_a_transient_step(write_model: Write, shared_dir: Path) -> None:
