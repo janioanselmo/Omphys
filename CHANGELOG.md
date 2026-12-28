@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: the search of *Add* also finds by the words an engineer uses ("voltage", "fan", "clamped"). A module declares them as `synonyms` of a physics, a boundary condition, a source or a coupling, in the schema as `x-omphys-synonyms` (#608).
 - GUI: *Add → Search...* (Ctrl+K) finds what to add by title, name in the file, area of science, kind or description, for every physics and study of the model. What the model cannot take is listed with the reason (#606).
 - The complete JSON Schema has the description of each physics, and its form shows it (#606).
 - The direct solver scales the fields of a system to the same size when its factorisation outgrows the memory estimated for it, before it asks for more memory. Flows in wide domains with a low viscosity now solve on finer meshes. The solution, its residual and the tolerances are those of the system as given, and `engine.notes` says when it was done (#591).
@@ -49,6 +50,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: the list of probes calls a physics by its title unless the user named it (#608).
 - GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
 - GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
