@@ -157,6 +157,31 @@ def test_masses_not_available_are_never_zero_nor_empty() -> None:
     assert table.rows[1][4:6] == (1.0, 50.0)
 
 
+def test_what_a_physics_reports_of_each_mode(tmp_path: Path) -> None:
+    place = {"study": "s", "step": 1}
+    cavity = {**place, "physics": "cavity"}
+    modes = [
+        {**cavity, "mode": 1, "frequency": 0.0, "flag": "static"},
+        {**cavity, "mode": 2, "quantities": ["q_factor", "power"], "q_factor": 9e3, "power": 2.0},
+        {**place, "physics": "solid", "mode": 1, "frequency": 0.0, "flag": "rigid"},
+    ]
+    modes[1]["power_unit"] = "W"
+    (table,) = quantity_tables({"modes": modes})
+    assert table.header[-3:] == ("q_factor", "power", "power_unit")
+    assert table.labels[-3:] == ("q factor", "power", "power, unit")
+    assert [row[-3:] for row in table.rows] == [
+        (NOT_AVAILABLE, NOT_AVAILABLE, ""),
+        (9e3, 2.0, "W"),
+        (NOT_AVAILABLE, NOT_AVAILABLE, ""),
+    ]
+    flag = table.header.index("flag")
+    assert [row[flag] for row in table.rows] == ["static", None, "rigid"]
+    write_table(table, tmp_path / "modes.csv")
+    lines = (tmp_path / "modes.csv").read_text(encoding="utf-8").splitlines()
+    assert lines[0].endswith("q_factor,power,power_unit")
+    assert lines[1].endswith("not available,not available,")
+
+
 def test_interfaces_regions_and_nothing() -> None:
     place = {"study": "s", "step": 1, "physics": "heat"}
     tables = quantity_tables(
