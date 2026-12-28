@@ -215,7 +215,7 @@ class ResultsView(QWidget):
         self.field_box.currentIndexChanged.connect(self._field_chosen)
         self.component_box = CompactBox(self)
         self.component_box.currentIndexChanged.connect(self._redraw)
-        self.frame_box = CompactBox(self)
+        self.frame_box = CompactBox(self, 18)  # a mode with its frequency and flag
         self.frame_box.currentIndexChanged.connect(self._frame_chosen)
         self.arrows_box = QCheckBox(self.tr("&Arrows"), self)
         self.arrows_box.toggled.connect(self._redraw)
