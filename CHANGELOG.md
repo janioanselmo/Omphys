@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: a start page, with a new model in 2D, 2D axisymmetric or 3D, four examples that run and the
+  last models; *File > Start page* brings it back (#629).
 - `mesh.adaptive` takes events, global variables and several study steps, stationary and transient:
   one mesh serves every state, each physics has an estimate and a target in each step, and the
   manifest gives them under `steps` in each round (ADR 0071, #625).
@@ -37,6 +39,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- GUI: a physics folds its options, and its initial values when no step is transient; what is filled
+  in stays open (#624).
+- GUI: the view is in the middle and the forms on its right. The menus are *File*, *Edit*, *View*,
+  *Run* and *Help*; *Add* and *Geometry* are under *Edit*. *Problems* and *Log* start hidden, and the
+  foot of the window counts the errors and what is missing. The guide has a table with the new place
+  of each command (#629).
 - Clearer English descriptions of the geometry sources, the solid, Joule heating, thermal expansion
   and the ambient temperature of an enclosure (#617, #618, #619).
 
