@@ -10,11 +10,7 @@ from omphys.domain.physics import PhysicsSetup
 from omphys.domain.property_needs import models_of
 from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx import FenicsxContext
-
-LIGHT_SPEED = 299_792_458.0
-"""Speed of light in vacuum, in m/s (exact)."""
-MU_0 = 1.256_637_061_27e-6
-"""Magnetic constant, in H/m (CODATA 2022)."""
+from omphys_rf.domain.constants import LIGHT_SPEED, MU_0
 
 
 @dataclass(frozen=True, slots=True)

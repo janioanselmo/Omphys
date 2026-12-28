@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 
 from omphys.interfaces.api import run, sweep
-from omphys_rf.infrastructure.fenicsx.medium import LIGHT_SPEED
+from omphys_rf.domain.constants import LIGHT_SPEED
 
 pytestmark = pytest.mark.integration
 
