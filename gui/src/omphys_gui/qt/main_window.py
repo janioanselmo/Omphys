@@ -474,7 +474,12 @@ class MainWindow(QMainWindow):
             self._generation, self._document.text, self._document.base_folder, origin
         )
         self._show_states()
-        self.statusBar().showMessage(self.tr("Checking the model..."))
+        self._say_check(self.tr("Checking the model..."))
+
+    def _say_check(self, text: str) -> None:
+        """Say how the check goes; not on the start page, where no model is seen."""
+        if not self.at_start:
+            self.statusBar().showMessage(text)
 
     def check_model(self) -> None:
         """Check the model now and show the problems, in front of the log."""
@@ -506,7 +511,7 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
         self._show_sweep_size()
-        self.statusBar().showMessage(replace(result, findings=self._findings).summary())
+        self._say_check(replace(result, findings=self._findings).summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
@@ -618,6 +623,7 @@ class MainWindow(QMainWindow):
         for part in self._hidden_at_start:
             part.hide()
         self.footer.hide()
+        self.statusBar().clearMessage()
         self._pages.setCurrentWidget(page)
         self.setWindowTitle("Omphys")
         next(iter(page.cards.values())).setFocus(Qt.FocusReason.OtherFocusReason)

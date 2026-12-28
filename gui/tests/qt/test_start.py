@@ -12,6 +12,7 @@ from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.examples import EXAMPLES
+from omphys_gui.model.validation import ValidationResult
 from omphys_gui.qt import main_window
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.panels import contrast
@@ -74,6 +75,14 @@ def test_a_changed_model_waits_behind_the_page(window: MainWindow) -> None:
     window.start_page.back_button.click()
     assert not window.at_start and window.document.title == "mine"
     assert "untitled" in window.windowTitle()
+
+
+def test_the_page_says_nothing_of_the_model_behind_it(window: MainWindow) -> None:
+    window._validated(window._generation, ValidationResult((), 0.1))
+    assert window.statusBar().currentMessage() == ""
+    window.start_page.cards["3d"].click()
+    window._validated(window._generation, ValidationResult((), 0.1))
+    assert window.statusBar().currentMessage()
 
 
 def test_the_last_models_are_offered_if_they_are_still_there(
