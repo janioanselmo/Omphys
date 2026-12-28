@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+pytest.importorskip("dolfinx")
+
 pytestmark = pytest.mark.integration
 
 FIELDS = 4

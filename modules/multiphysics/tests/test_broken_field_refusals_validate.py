@@ -218,6 +218,7 @@ def test_a_contact_of_another_physics_in_the_co_simulated_step(tmp_path: Path) -
 @pytest.mark.parametrize("exchanging", [True, False], ids=["co_simulated", "reads"])
 def test_the_solver_says_the_same(exchanging: bool, tmp_path: Path) -> None:
     """Called without the validation's step: it stops before it needs the mesh."""
+    pytest.importorskip("dolfinx")
     both = physics("heat", "heat", SALT_IN_HEAT) + physics("salt")
     model = check(tmp_path, both, study(STATIONARY)).model
     heat = model.physics_setup("heat")
