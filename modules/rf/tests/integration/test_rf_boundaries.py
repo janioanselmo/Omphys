@@ -61,7 +61,7 @@ def _run(write_model: Write, name: str, text: str) -> tuple[dict[str, float], li
     report = run(path, path.parent / name)
     assert report.ok, [str(p) for p in report.problems]
     manifest: dict[str, Any] = report.manifest
-    found = {q["name"]: q["value"] for q in manifest["region_quantities"]}
+    found = {q["name"]: q["value"] for q in manifest.get("region_quantities", [])}
     for q in manifest["boundary_quantities"]:
         found[f"{q['name']}.{q['boundary']}"] = q["value"]
     return found, manifest["engine"]["notes"]
