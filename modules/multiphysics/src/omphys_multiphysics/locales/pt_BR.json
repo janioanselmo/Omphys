@@ -1,7 +1,9 @@
 {
+  "Dielectric loss": "Perda dielétrica",
   "Duty factor": "Fator de trabalho",
   "Electric": "Elétrica",
   "Electrical conductivity": "Condutividade elétrica",
+  "Electromagnetic heating": "Aquecimento eletromagnético",
   "Heat": "Calor",
   "Joule heating": "Aquecimento Joule",
   "Reference temperature": "Temperatura de referência",
