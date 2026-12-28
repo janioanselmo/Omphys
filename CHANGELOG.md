@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- GUI: icons in the menus, the model tree, the search and the bar, which now has new, open, save, undo, redo, add, check, run and stop; the area of science that a module declares chooses the icon of its physics; *Run > Check model* (F7) (#609).
+- `mesh.adaptive` in a transient step takes `perfusion_damage: exponential` and `stasis` of `bioheat`. The error it leaves in the accumulated damage is not in the estimate, and `omphys validate` says so (ADR 0071, #613).
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
