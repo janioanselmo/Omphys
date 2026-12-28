@@ -352,9 +352,9 @@ studies:
 The field is `electric_field`; `modes` of `manifest.json` has the `frequency` (Hz) of each. The materials give `relative_permittivity` and, if
 it is not 1, `relative_permeability`.
 
-- **Every outer boundary needs** a `perfect_electric_conductor` or a `perfect_magnetic_conductor`. With a symmetry plane only the modes of
+- **Every outer boundary needs** a `perfect_electric_conductor`, a `surface_impedance` (the same, with losses) or a `perfect_magnetic_conductor`. With a symmetry plane only the modes of
   that symmetry are found: solve again with the other condition for the rest.
-- **Losses are left out.** The validation warns where a material has a `dielectric_loss` or a conductivity. There is no quality factor yet.
+- **Losses change neither the frequency nor the field:** they give the [quality factor](#quality-factor).
 - **Scale:** $\int \varepsilon |\mathbf{E}|^2 = 1$ J, half a joule in the mode. `normalization: max` is refused: the unknowns
   of these elements are not values of the field.
 - **0 Hz, flag `static`:** the electrostatic field between separate conductors, $n - 1$ of them for $n$ conductors in one cavity. Ask for
@@ -373,6 +373,31 @@ $$
 $$
 
 $p$ is zero in every mode, so it changes none of them.
+
+### Quality factor
+
+With losses in a material (`dielectric_loss`, `electrical_conductivity`) or in a wall (`surface_impedance`), each mode has a `quality_factor`,
+found from the field without losses:
+
+$$
+Q = \frac{\omega W}{P}, \qquad W = \frac{1}{2} \int \varepsilon |\mathbf E|^2, \qquad
+P = \frac{1}{2} \int (\omega \varepsilon_0 \varepsilon'' + \sigma) |\mathbf E|^2 + \sum_{walls} \frac{R_s}{2} \int |\mathbf H_t|^2 .
+$$
+
+`wall_quality_factor` and `dielectric_quality_factor` have one kind of loss each, and their inverses add up. A sweep reads them as
+`mode.box.1.quality_factor`.
+
+- **What counts:** the walls with a `surface_impedance` and the `dielectric_loss` and conductivity of the materials. Nothing else does: a `perfect_electric_conductor`
+  has no losses.
+- **When there is no number:** a mode at 0 Hz, and a cavity without any of these losses, whose $Q$ would be infinite. The key is then missing, and so is the one of the kind of loss that is not there.
+- **Small losses only.** A wall also lowers the frequency, by about $1 / (2 Q)$ of itself, which is not in the result. Below $Q$ = 100 (0.5 %) a note
+  says so. Notes also give the skin depth in each wall, and say when a wall is not a good conductor or is thinner than three skin depths.
+- **Modes at one frequency** (TE and TM of a box, a cube, a cylinder): any combination of them is a mode, each with its own $Q$. Only the mean of $1 / Q$ over all of them is
+  that of the cavity. A note says where two modes found are within 0.1 %; it cannot say it of one that was not asked for, so ask for a few more.
+- **Nothing leaves:** what a port or an opening takes is not in $Q$.
+- **Symmetry:** a `perfect_magnetic_conductor` has no losses, and half of a cavity has the $Q$ of the whole.
+
+Box of 1 × 0.6 × 0.8 m in copper, first three modes against the closed $Q$: within 7.0e-4 at degree 2 with `max_size: 0.1 m` and 4.7e-3 at degree 1 with 0.05 m.
 
 ## Limits
 
