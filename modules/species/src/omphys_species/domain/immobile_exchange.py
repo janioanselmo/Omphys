@@ -144,6 +144,7 @@ IMMOBILE_EXCHANGE_SOURCE = SourceType(
         "a stationary step it is at equilibrium."
     ),
     state=SourceState(Identifier("field"), "immobile", UNIT, _law),
+    title="Exchange with an immobile form",
 )
 
 

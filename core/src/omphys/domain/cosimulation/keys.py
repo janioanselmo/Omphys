@@ -16,6 +16,7 @@ from enum import Enum
 
 from omphys.domain.physics import ParameterSpec
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared.titles import check_title
 
 
 class SettingKind(Enum):
@@ -56,6 +57,8 @@ class SettingSpec:
     settings : tuple of ParameterSpec or SettingSpec, optional
         The keys of the map that a choice may be written as instead, with its details
         (``exchange: {scheme: implicit, tolerance: 1 mK}``).
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
 
     Raises
     ------
@@ -73,9 +76,11 @@ class SettingSpec:
     maximum: float | None = None
     default: str | float | None = None
     settings: tuple[ParameterSpec | SettingSpec, ...] = ()
+    title: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"key {self.name}")
         object.__setattr__(self, "choices", tuple(self.choices))
         object.__setattr__(self, "settings", tuple(self.settings))
         bounded = self.minimum is not None or self.maximum is not None
@@ -115,10 +120,17 @@ class FlagSpec:
         The key.
     description : str, optional
         What ``true`` means, in one line.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
     """
 
     name: Identifier
     description: str = ""
+    title: str = ""
+
+    def __post_init__(self) -> None:
+        """Check the title."""
+        check_title(self.title, f"key {self.name}")
 
 
 CoSimulationKey = ParameterSpec | SettingSpec

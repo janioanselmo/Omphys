@@ -38,7 +38,6 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
-from omphys_gui.model.titles import choice_text
 from omphys_gui.model.units import (
     convert,
     display_unit,
@@ -277,10 +276,10 @@ class ChoiceEditor(FieldEditor):
         self.combo.setAccessibleName(spec.title)
         self._items: list[Any] = []
         if not spec.required:
-            default = "" if spec.default is None else f" ({choice_text(spec.default)})"
+            default = "" if spec.default is None else f" ({spec.say(spec.default)})"
             self._add(self.tr("default") + default, REMOVE)
         for choice in spec.choices:
-            self._add(choice_text(choice), choice)
+            self._add(spec.say(choice), choice)
         self.combo.activated.connect(self._chosen)
         _single(self, self.combo)
 
@@ -294,7 +293,7 @@ class ChoiceEditor(FieldEditor):
         wanted = REMOVE if value is None else value
         index = next((i for i, item in enumerate(self._items) if _same(item, wanted)), -1)
         if index < 0:
-            self._add(choice_text(value), value)
+            self._add(self.spec.say(value), value)
             index = len(self._items) - 1
         self.combo.setCurrentIndex(index)
 

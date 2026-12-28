@@ -8,6 +8,7 @@ from enum import Enum
 from omphys.domain.physics.parameters import Parameters, ParameterSpec
 from omphys.domain.physics.state import SourceState
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared.titles import check_title
 
 
 class BoundaryConditionKind(Enum):
@@ -107,6 +108,8 @@ class BoundaryConditionType:
         boundaries sets it ``True``: a surface at a fixed temperature still
         radiates to the surfaces it sees (ADR 0022). An essential type
         cannot set it.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
 
     Raises
     ------
@@ -122,9 +125,11 @@ class BoundaryConditionType:
     placement: Placement = Placement.OUTER
     unsolved: str = ""
     with_essential: bool = False
+    title: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"boundary condition type {self.name}")
         object.__setattr__(self, "parameters", tuple(self.parameters))
         names = tuple(p.name for p in self.parameters)
         _check_unique(names, "parameter", f"boundary condition type {self.name}")
@@ -175,6 +180,8 @@ class SourceType:
         The state variable each source of the type brings (ADR 0061); none by default.
     carrier : CarryingVelocity or None, optional
         The velocity that carries the field, for an advection; none by default.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
 
     Raises
     ------
@@ -188,9 +195,11 @@ class SourceType:
     description: str = ""
     state: SourceState | None = None
     carrier: CarryingVelocity | None = None
+    title: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"source type {self.name}")
         object.__setattr__(self, "parameters", tuple(self.parameters))
         names = tuple(p.name for p in self.parameters)
         _check_unique(names, "parameter", f"source type {self.name}")

@@ -448,7 +448,7 @@ def test_a_battery_cell_without_yaml(window: MainWindow) -> None:
     assert isinstance(current, QuantityEditor)
     assert current.mode.findData(QuantityEditor.EXPRESSION) == -1  # a constant or a table
     before = window.document.text
-    _add(window, "Co-simulation", "Initial soc of interface")
+    _add(window, "Co-simulation", "Initial state of charge of interface")
     assert window.selected_path == here
     _text(window, (*here, "initial_soc"), "0.9")
     assert window.document.value((*here, "initial_soc")) == 0.9  # a number, as the cell needs
@@ -484,7 +484,7 @@ def test_a_choice_is_in_words_and_writes_the_name(window: MainWindow) -> None:
     editor = window.form.editor((*path, "type"))
     assert isinstance(editor, ChoiceEditor)
     place = editor.items.index("eigenfrequency")
-    assert editor.combo.itemText(place) == "Eigenfrequency"
+    assert editor.combo.itemText(place) == "Natural modes"
     assert editor.combo.itemData(place, Qt.ItemDataRole.ToolTipRole).endswith("eigenfrequency")
     editor.choose("eigenfrequency")
     assert window._document.value((*path, "type")) == "eigenfrequency"

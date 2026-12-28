@@ -8,6 +8,7 @@ physics, the couplings' roles, the keys of each type of co-simulation, the mater
 each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
 (`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`, `x-omphys-advanced`,
+`x-omphys-title`, `x-omphys-titles`, `x-omphys-areas`,
 `x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`,
 `x-omphys-boundary-flows`, `x-omphys-read-flags`, `x-omphys-flux-forms`, bounds) carry what JSON
 Schema cannot; they are

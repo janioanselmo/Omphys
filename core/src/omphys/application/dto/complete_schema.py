@@ -27,6 +27,12 @@ domain, never written by hand:
 ``x-omphys-picks``
     The field is a list of names of ``regions``, ``boundaries``, ``interfaces``
     or ``physics`` (also in the plain schema).
+``x-omphys-title``, ``x-omphys-titles``
+    What a person reads for a name: for a key or a type, and for each value of a choice or of a
+    list of types. The module's own, or made from the name. Not JSON Schema's ``title``, which
+    holds a name here. The core's own fields have them only where the name does not say it well.
+``x-omphys-areas``
+    Beside the types of physics: the field of science of each one that declares it.
 ``x-omphys-advanced``
     Most models leave the field at its default: a form folds it away (also in the plain schema).
 ``x-omphys-placement``
@@ -48,7 +54,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 
@@ -62,7 +68,7 @@ from omphys.domain.cosimulation import (
     SettingKind,
     SettingSpec,
 )
-from omphys.domain.coupling import CouplingInterface
+from omphys.domain.coupling import CouplingInterface, CouplingRole
 from omphys.domain.expressions import Dependence
 from omphys.domain.physics import (
     BoundaryConditionType,
@@ -75,6 +81,7 @@ from omphys.domain.physics import (
     SourceType,
 )
 from omphys.domain.shared import Quantity
+from omphys.domain.shared.titles import choice_title, title_from
 
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 """The JSON Schema version of the complete schema."""
@@ -157,9 +164,7 @@ def dimension_of(unit: str) -> str:
 def parameter_schema(spec: ParameterSpec) -> JsonSchema:
     """JSON Schema of one parameter: its accepted forms and its ``x-omphys-*`` keywords."""
     if spec.kind is ParameterKind.IDENTIFIER:
-        return _described(
-            {"type": "string", "x-omphys-kind": ParameterKind.IDENTIFIER.value}, spec.description
-        )
+        return _declared({"type": "string", "x-omphys-kind": ParameterKind.IDENTIFIER.value}, spec)
     forms: list[JsonSchema] = [
         {"type": "string", "description": f"A value with its unit, e.g. '1 {spec.unit}'."}
     ]
@@ -181,7 +186,7 @@ def parameter_schema(spec: ParameterSpec) -> JsonSchema:
         out["x-omphys-maximum"] = spec.show(spec.maximum)
     if spec.default is not None:
         out["default"] = spec.show(spec.default)
-    return _described(out, spec.description)
+    return _declared(out, spec)
 
 
 def _parameters(specs: Iterable[ParameterSpec]) -> tuple[JsonSchema, list[str]]:
@@ -189,6 +194,31 @@ def _parameters(specs: Iterable[ParameterSpec]) -> tuple[JsonSchema, list[str]]:
     specs = tuple(specs)
     properties = {str(s.name): parameter_schema(s) for s in specs}
     return properties, [str(s.name) for s in specs if s.required]
+
+
+class _Declared(Protocol):
+    """What a module declares: a name, its title and a line on it."""
+
+    @property
+    def name(self) -> object: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def description(self) -> str: ...
+
+
+def _declared(schema: JsonSchema, spec: _Declared) -> JsonSchema:
+    """Add the title and the description of what a module declares."""
+    schema["x-omphys-title"] = _title(spec)
+    return _described(schema, spec.description)
+
+
+def _title(spec: _Declared | CouplingRole) -> str:
+    return spec.title or title_from(str(spec.name))
+
+
+def _titles(specs: Iterable[_Declared]) -> dict[str, str]:
+    return {str(spec.name): _title(spec) for spec in specs}
 
 
 def _described(schema: JsonSchema, description: str) -> JsonSchema:
@@ -223,7 +253,7 @@ def _condition_schema(condition: BoundaryConditionType) -> JsonSchema:
         "x-omphys-kind": condition.kind.value,
         "x-omphys-placement": condition.placement.value,
     }
-    return _described(out, condition.description)
+    return _declared(out, condition)
 
 
 def _source_schema(source: SourceType) -> JsonSchema:
@@ -239,7 +269,7 @@ def _source_schema(source: SourceType) -> JsonSchema:
         "required": ["type", *required],
         "additionalProperties": False,
     }
-    return _described(out, source.description)
+    return _declared(out, source)
 
 
 def _variants(
@@ -260,7 +290,12 @@ def _option_schema(option: PhysicsOption) -> JsonSchema:
     """Return the choices of an option; ``true`` and ``false`` are taken without quotes too."""
     flags = {"true": True, "false": False}
     plain = [flags[c] for c in option.choices if c in flags]
-    return {"enum": [*plain, *option.choices], "default": option.default}
+    given = dict(option.choice_titles)
+    titles = {choice: given.get(choice) or choice_title(choice) for choice in option.choices}
+    return _declared(
+        {"enum": [*plain, *option.choices], "default": option.default, "x-omphys-titles": titles},
+        option,
+    )
 
 
 def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> JsonSchema:
@@ -276,16 +311,13 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
         f"Source.{name}",
         ((str(s.name), _source_schema(s)) for s in interface.source_types),
     )
-    options = {
-        str(o.name): _described(_option_schema(o), o.description) for o in interface.options
-    }
+    options = {str(o.name): _option_schema(o) for o in interface.options}
     sections = {
-        str(s.name): _described({"type": "object"}, s.description)
-        for s in interface.discretization_sections
+        str(s.name): _declared({"type": "object"}, s) for s in interface.discretization_sections
     }
     parameters, required = _parameters(interface.parameters)
     initial = {
-        str(v.name): _described(
+        str(v.name): _declared(
             {
                 "x-omphys-unit": v.unit,
                 "x-omphys-dimension": dimension_of(v.unit),
@@ -293,7 +325,7 @@ def _physics_rules(defs: dict[str, JsonSchema], interface: PhysicsInterface) -> 
                     d.value for d in _DEPENDENCE_ORDER if d in v.initial_varies_in
                 ],
             },
-            v.description,
+            v,
         )
         for v in interface.variables
     }
@@ -342,6 +374,10 @@ def _add_physics(
             **doc["properties"]["type"],
             "enum": names,
             "description": "The physics, by the name its module publishes.",
+            "x-omphys-titles": _titles(sorted(physics, key=lambda p: str(p.name))),
+            "x-omphys-areas": {
+                str(p.name): p.area for p in sorted(physics, key=lambda p: str(p.name)) if p.area
+            },
         }
     rules = [
         {
@@ -361,11 +397,20 @@ def _add_physics(
 def _coupling_rules(coupling: CouplingInterface) -> JsonSchema:
     roles: dict[str, JsonSchema] = {}
     for role in coupling.roles:
-        role_schema: JsonSchema = {"type": "string", "x-omphys-picks": ["physics"]}
+        role_schema: JsonSchema = {
+            "type": "string",
+            "x-omphys-picks": ["physics"],
+            "x-omphys-title": _title(role),
+        }
         if role.physics_types:
             role_schema["x-omphys-physics-types"] = [str(t) for t in role.physics_types]
         roles[str(role.name)] = (
-            {"type": "object", "minProperties": 1, "additionalProperties": role_schema}
+            {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": role_schema,
+                "x-omphys-title": _title(role),
+            }
             if role.several
             else role_schema
         )
@@ -398,6 +443,7 @@ def _add_couplings(defs: dict[str, JsonSchema], couplings: Sequence[CouplingInte
         **doc["properties"]["type"],
         "enum": [str(c.name) for c in ordered],
         "description": "The coupling, by the name its module publishes.",
+        "x-omphys-titles": _titles(ordered),
     }
     doc["allOf"] = [
         {
@@ -415,7 +461,8 @@ def _setting_schema(spec: SettingSpec) -> JsonSchema:
     """JSON Schema of a key without a unit: a choice, a text or a number."""
     out: JsonSchema = {"type": "string"}
     if spec.choices:
-        out = {"enum": list(spec.choices)}
+        titles = {choice: choice_title(choice) for choice in spec.choices}
+        out = {"enum": list(spec.choices), "x-omphys-titles": titles}
     elif spec.kind is not SettingKind.TEXT:
         bounds = {"minimum": spec.minimum, "maximum": spec.maximum}
         number = {"type": spec.kind.value, **{k: v for k, v in bounds.items() if v is not None}}
@@ -424,7 +471,7 @@ def _setting_schema(spec: SettingSpec) -> JsonSchema:
         out = {"anyOf": [{"type": "string", **out}, _map_of(spec.settings)]}
     if spec.default is not None:
         out["default"] = spec.default
-    return _described(out, spec.description)
+    return _declared(out, spec)
 
 
 def _key_schema(spec: CoSimulationKey) -> JsonSchema:
@@ -463,8 +510,10 @@ def _exchange_schema(keys: CoSimulationKeys, doc: JsonSchema) -> JsonSchema:
         base["write"] = {"type": "object", "maxProperties": 0}
     if keys.read_flags:
         base["read"]["x-omphys-read-flags"] = _told(keys.read_flags)
+        base["read"]["x-omphys-titles"] = _titles(keys.read_flags)
     if keys.flux_forms:
         base["write"]["x-omphys-flux-forms"] = _told(keys.flux_forms)
+        base["write"]["x-omphys-titles"] = _titles(keys.flux_forms)
     out["properties"] = {**base, **out["properties"]}
     return {**out, "required": required, "description": doc.get("description", "")}
 
@@ -478,6 +527,7 @@ def _add_co_simulations(defs: dict[str, JsonSchema], types: Sequence[CoSimulatio
         **doc["properties"]["type"],
         "enum": [t.name for t in ordered],
         "description": "The type, by the name its module publishes.",
+        "x-omphys-titles": _titles(ordered),
     }
     rules = []
     for kind in ordered:
@@ -528,15 +578,17 @@ def _add_material_properties(
     for reader, spec in sorted(readers, key=lambda item: (str(item[1].name), item[0])):
         name = str(spec.name)
         if name not in named:
-            named[name] = _described(
+            named[name] = _declared(
                 {
                     **copy.deepcopy(value_forms),
                     "x-omphys-unit": spec.unit,
                     "x-omphys-dimension": dimension_of(spec.unit),
                     "x-omphys-needed-by": {},
                 },
-                spec.description,
+                spec,
             )
+        if spec.title:  # read by several, one of which names it
+            named[name]["x-omphys-title"] = spec.title
         named[name]["x-omphys-needed-by"][reader] = _need(spec)
     block["properties"] = named
 

@@ -17,6 +17,7 @@ PRECICE = CoSimulationType(
     exchange_findings,
     KEYS,
     "Another program, through the preCICE coupling library.",
+    title="preCICE",
 )
 """Co-simulation through the preCICE coupling library."""
 

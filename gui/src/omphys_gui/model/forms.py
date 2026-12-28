@@ -54,7 +54,7 @@ from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for, source_kind
 from omphys_gui.model.outline import BLOCK_GROUPS, SECTION_KEYS
 from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
-from omphys_gui.model.titles import choice_text, field_title, in_words
+from omphys_gui.model.titles import TITLE, TITLES, choice_text, field_title, in_words
 from omphys_gui.model.transforms import (
     AROUND,
     DIRECTIONS,
@@ -183,6 +183,8 @@ class FieldSpec:
         The value used when the field is left out (shown as a placeholder).
     choices : tuple, optional
         The values of a choice, or those a ``SUGGESTION`` offers besides any other text.
+    titles : Mapping, optional
+        What a person reads for some of the choices.
     unit : str, optional
         The SI unit of a quantity (pint notation), ``""`` for dimensionless.
     dimension : str, optional
@@ -226,6 +228,7 @@ class FieldSpec:
     required: bool = False
     default: Any = None
     choices: tuple[Any, ...] = ()
+    titles: Mapping[str, str] = field(default_factory=dict)
     unit: str = ""
     dimension: str = ""
     varies_in: tuple[str, ...] = ()
@@ -242,6 +245,10 @@ class FieldSpec:
     shown: Any = None
     holds: tuple[KeyPath, ...] = ()
     buttons: tuple[EntryButton, ...] = ()
+
+    def say(self, choice: Any) -> str:
+        """Return a choice in words."""
+        return choice_text(choice, self.titles)
 
     @property
     def in_file(self) -> str:
@@ -332,8 +339,7 @@ def form_at(
     hidden = _hidden(path)
     title = str(schema.get("title") or (path[-1] if path else "Model"))
     if variants:
-        kind = str(value.get("type") if isinstance(value, Mapping) else "")
-        title = choice_text(kind) or title
+        title = index.type_title(data, path) or title
     specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
     if path == ("geometry",) and _from_freecad(value):
         specs = tuple(
@@ -355,10 +361,10 @@ def form_at(
         specs = tuple(_data(index, spec, value, data) for spec in specs)
     if variants:
         specs = tuple(
-            _variant_field(spec, tuple(variants)) if spec.key == "type" else spec for spec in specs
+            _variant_field(spec, variants) if spec.key == "type" else spec for spec in specs
         )
         if not any(spec.key == "type" for spec in specs):
-            specs = (_variant_field(_type_field(path), tuple(variants)), *specs)
+            specs = (_variant_field(_type_field(path), variants), *specs)
     return FormSpec(path, title, _first_line(schema.get("description", "")), specs)
 
 
@@ -828,7 +834,9 @@ def _field(
         return FieldSpec(kind=FieldKind.LIST, **common)
     choices = _choices(index, schema)
     if choices:
-        return FieldSpec(kind=FieldKind.CHOICE, choices=choices, **common)
+        return FieldSpec(
+            kind=FieldKind.CHOICE, choices=choices, titles=schema.get(TITLES, {}), **common
+        )
     if types == {"array"} and _plain_items(index, schema):
         return FieldSpec(kind=FieldKind.LIST, **common)
     if types == {"string", "array"} and _string_items(index, schema):
@@ -924,7 +932,8 @@ def _data(index: SchemaIndex, spec: FieldSpec, interface: Any, model: Any) -> Fi
     groups = []
     for place, (name, entry) in enumerate((written or {}).items()):
         if spec.key == exchange_edit.READ:
-            fields = _read_fields(index, spec, str(name), entry, interface, flags)
+            told = declared.get(TITLES, {})
+            fields = _read_fields(index, spec, str(name), entry, interface, flags, told)
         else:
             offered = {exchange_edit.FIELD: solved, exchange_edit.FLUX: flows}
             fields = _write_fields(index, (*path, str(name)), place, entry, offered, forms)
@@ -971,6 +980,7 @@ def _read_fields(
     entry: Any,
     interface: Any,
     flags: Mapping[str, str],
+    titles: Mapping[str, str],
 ) -> tuple[FieldSpec, ...]:
     path = (*block.path, name)
     unit = FieldSpec(
@@ -996,7 +1006,7 @@ def _read_fields(
         spec = replace(spec, description=_DATA_HELP.get(spec.key, spec.description))
         fields.append(replace(unit, path=spec.path) if spec.key == "unit" else spec)
     for key, text in flags.items():
-        title = in_words(key)
+        title = titles.get(key) or in_words(key)
         fields.append(FieldSpec(key, (*path, key), FieldKind.BOOLEAN, title, text, default=False))
     return tuple(fields)
 
@@ -1193,7 +1203,7 @@ def _type_field(path: KeyPath) -> FieldSpec:
     return FieldSpec("type", (*path, "type"), FieldKind.CHOICE, "Type", required=True)
 
 
-def _variant_field(spec: FieldSpec, variants: tuple[str, ...]) -> FieldSpec:
+def _variant_field(spec: FieldSpec, variants: Mapping[str, Schema]) -> FieldSpec:
     return FieldSpec(
         key=spec.key,
         path=spec.path,
@@ -1201,7 +1211,8 @@ def _variant_field(spec: FieldSpec, variants: tuple[str, ...]) -> FieldSpec:
         title=spec.title,
         description=spec.description or "The kind of this item; changing it changes its fields.",
         required=True,
-        choices=variants,
+        choices=tuple(variants),
+        titles={k: str(rule[TITLE]) for k, rule in variants.items() if TITLE in rule},
     )
 
 

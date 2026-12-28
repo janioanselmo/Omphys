@@ -57,6 +57,7 @@ from omphys.domain.shared import (
     UnknownEntityError,
     did_you_mean,
 )
+from omphys.domain.shared.titles import check_area, check_title
 from omphys.domain.study import Step
 
 if TYPE_CHECKING:  # the model imports this package
@@ -321,6 +322,11 @@ class PhysicsInterface:
         and a co-simulation may send (ADR 0053), such as ``heat_flow``; that of a vector field
         without its component. For forms and editors: nothing is checked against it. Empty
         (the default): it declares none, and they are given as free text.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
+    area : str, optional
+        The field of science it belongs to, as a lowercase name (``heat``, ``solid``), by
+        which an interface groups the physics. Nothing is checked against it.
 
     Raises
     ------
@@ -355,9 +361,13 @@ class PhysicsInterface:
     buckling: bool = False
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
+    title: str = ""
+    area: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"physics {self.name}")
+        check_area(self.area, f"physics {self.name}")
         if self.residual_unit is not None:
             Quantity.of(1, self.residual_unit)  # raises UnitError if unknown
         object.__setattr__(self, "degrees", tuple(self.degrees))
