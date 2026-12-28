@@ -744,8 +744,8 @@ class ModeQuantities(Protocol):
         """Return the quantities of one mode of an eigenvalue step, in SI.
 
         Called for every real mode, in the order they are written; not for the complex modes of
-        a damped problem or of a field carried by a flow. What :attr:`FenicsxContext.notes`
-        holds in the end goes to the run's notes. Collective.
+        a damped problem or of a field carried by a flow.
+        Collective.
 
         Parameters
         ----------

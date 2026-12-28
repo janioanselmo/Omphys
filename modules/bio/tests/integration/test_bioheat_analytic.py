@@ -302,6 +302,8 @@ def test_decay_rates_of_a_perfused_tissue_that_moves(
         BETA + alpha * (n * math.pi / length) ** 2 + velocity**2 / (4 * alpha) for n in (1, 2, 3)
     ]
     print(f"moving tissue: {found}, exact {exact}")
+    [note] = [n for n in report.manifest["engine"]["notes"] if "Péclet" in n]
+    assert note.startswith("physics ") and "SUPG on" in note and "far off" not in note
     assert found == pytest.approx(exact, rel=1e-5)
     assert all(m.imaginary == 0 for m in report.result.modes)
 

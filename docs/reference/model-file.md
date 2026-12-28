@@ -1398,6 +1398,9 @@ another physics solved in an earlier step of the study may be used.
   whole length: about 1e-8 of the rate at 20, 1e-4 at 40, and at 80 the rates are wrong on
   any mesh. A mode whose estimate is above 1e-3 of its size has the flag `sensitive`, and the
   run notes it: do not use it.
+- **Cells too large for the velocity.** Above a cell Péclet number (`v h/2D`) of 1 the rates may be far off, with or without
+  stabilisation, and modes may oscillate that should not: with P1 elements in 1D, 16 to 25 % at 2. The run notes it; the flag does not see
+  it. Refine the mesh until the rates stop changing.
 
 ### Buckling steps
 

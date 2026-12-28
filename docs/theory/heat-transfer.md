@@ -257,7 +257,7 @@ time multiplies the unknown, so its terms go to Newton's method (one iteration);
 in a transient step SUPG is then off by default and refused if asked for. The run
 notes the largest cell Péclet number of the advection and whether SUPG is on.
 If the velocity or a material reads another field, the number is that of the solved
-fields at the end of the step.
+fields at the end of the step, or, in an `eigenvalue` step, those of the steps before it.
 
 *Decay rates.* In an `eigenvalue` step the terms above, with those of SUPG on both sides,
 give a non-symmetric problem, whose rates may be complex

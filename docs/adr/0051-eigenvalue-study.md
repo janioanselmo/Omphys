@@ -562,8 +562,8 @@ formulation, also for damped modes. Only notes: frequencies, tables and files st
 4. *Velocity of an earlier step.* It is known here before the forms are built, so the number is computed then.
 5. *The flag `sensitive` does not see this error,* and stays as it is. It estimates what rounding and the solver do to the eigenvalues of the
    matrices, not how far the matrices are from the equation. With P1 and a cell Péclet number above 1 the two neighbours
-   of a node enter with opposite signs, so the eigenvalues are complex and well conditioned: their real parts are close to $3 D / h^2$ whatever the
-   velocity (1200 1/s above, exactly, for the real one) and the estimate is small. With P2 or stabilisation the matrices are closer to the
+   of a node enter with opposite signs, so the eigenvalues are complex and well conditioned. Their real parts start at $3 D / h^2$ (1200 1/s above)
+   and do not depend on the velocity at all, and the estimate is small. With P2 or stabilisation the matrices are closer to the
    equation, whose modes grow as $e^{vx/2D}$, and the flag appears for that reason. No flag is no proof of a good mesh.
 
 ## Alternatives considered
