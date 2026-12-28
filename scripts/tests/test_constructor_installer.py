@@ -153,6 +153,8 @@ def test_the_windows_installer_is_the_gui_for_one_user(tmp_path: Path) -> None:
         assert (output / source).is_file()
         placed[place] = output / source
     assert {"share/licenses/qt/LGPL-3.0.txt", "share/omphys/post_install.py"} <= placed.keys()
+    engine_script = placed["share/omphys/Install-Omphys.ps1"].read_bytes()
+    assert engine_script == (_ROOT / "installer/windows/Install-Omphys.ps1").read_bytes()
     shortcut = json.loads(placed["Menu/omphys-gui.json"].read_text(encoding="utf-8"))
     # The same for every version (ADR 0074), and not in the folder that 1.3.0 to 1.4.0 share.
     assert shortcut["menu_name"] == "Omphys GUI"

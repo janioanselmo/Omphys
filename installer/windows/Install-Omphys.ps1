@@ -61,6 +61,11 @@
 .PARAMETER KeepOld
     Install the new engine and use it, and keep the older ones.
 
+.PARAMETER EngineFile
+    Install the new engine and try it, but leave the one in use as it is: the engine file of the
+    new one is written here, and not to %APPDATA%\Omphys. The older ones stay. For the update from
+    the interface, which puts that file in its place once the new interface has opened too.
+
 .PARAMETER RemoveOld
     Install nothing: remove the Omphys engines that are not the one in use (after asking).
 
@@ -99,6 +104,7 @@ param(
     [switch]$SkipHashCheck,
     [switch]$Force,
     [switch]$KeepOld,
+    [string]$EngineFile = '',
     [switch]$RemoveOld,
     [switch]$Uninstall,
     [string]$InstallLocation = '',
@@ -1002,11 +1008,13 @@ function Confirm-Removal {
 
 function Set-EngineFile {
     <#
-    Point the engine file to a distribution; returns an exit code. The engine writes it in a
-    folder of ours; it is read back, and only then takes the place of the present one.
+    Write the engine file of a distribution, the one in use if no other is given; returns an exit
+    code. The engine writes it in a folder of ours; it is read back, and only then takes the place
+    of the present one.
     #>
-    param([string]$Name)
-    $enginePath = Get-EngineFilePath
+    param([string]$Name, [string]$Path = '')
+    $enginePath = $Path
+    if (-not $enginePath) { $enginePath = Get-EngineFilePath }
     $draft = Join-Path (Split-Path -Parent (Get-RecordFolder)) 'engine-new.json'
     $arguments = @('-d', $Name, '--exec', 'omphys', 'engine-file', 'write', '--mode', 'wsl',
         '--wsl-distribution', $Name, '--omphys', 'omphys', '--gmsh', 'gmsh', '--output', (ConvertTo-WslPath $draft))
@@ -1151,7 +1159,9 @@ function Install-Engine {
 
 function Invoke-Install {
     param([string]$RequestedVersion, [string]$LocalFile, [string]$ExpectedHash, [bool]$NoHashCheck,
-        [bool]$Yes, [string]$Location, [bool]$Keep, [bool]$KeepOldOnes = $false)
+        [bool]$Yes, [string]$Location, [bool]$Keep, [bool]$KeepOldOnes = $false,
+        [string]$OtherEngineFile = '')
+    if ($OtherEngineFile) { $KeepOldOnes = $true }
     if (Test-DryRun) { Write-Step 'Dry run (-WhatIf): nothing will be changed.' }
 
     Write-Step 'Checking Windows and WSL'
@@ -1219,8 +1229,9 @@ function Invoke-Install {
             }
             if ($imported) { Write-EngineRecord -Name $new -EngineVersion $source.Version -State 'ready' }
         }
-        Write-Step "Using '$new' from now on"
-        $code = Set-EngineFile $new
+        if ($OtherEngineFile) { Write-Step "'$new' works; the engine in use stays the same" }
+        else { Write-Step "Using '$new' from now on" }
+        $code = Set-EngineFile -Name $new -Path $OtherEngineFile
         if ($code -ne $script:Exit.Ok) { return $code }
         $inUse = $true
     }
@@ -1246,6 +1257,7 @@ function Invoke-Install {
         return $script:Exit.Ok
     }
     Write-Step "Omphys $($source.Version) is installed, in the WSL distribution '$new'."
+    if ($OtherEngineFile) { return $script:Exit.Ok }
     Write-Info 'Next steps:'
     Write-Info '  1. The desktop interface finds this engine by itself (engine file above).'
     Write-Info '  2. In FreeCAD (26.3 or later): Tools > Addon manager, find "Omphys", install, restart'
@@ -1269,9 +1281,14 @@ function Invoke-Main {
         if (-not $mine) { throw 'Install-Omphys.ps1 is already running in another window.' }
         if ($Uninstall) { return Invoke-Uninstall -Yes ([bool]$Force) -Only $Version }
         if ($RemoveOld) { return Invoke-RemoveOld -Yes ([bool]$Force) }
+        $otherFile = ''
+        if ($EngineFile) {
+            # As PowerShell sees it: .NET has a current folder of its own.
+            $otherFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($EngineFile)
+        }
         return Invoke-Install -RequestedVersion $Version -LocalFile $WslFile -ExpectedHash $Sha256 `
             -NoHashCheck ([bool]$SkipHashCheck) -Yes ([bool]$Force) -Location $InstallLocation `
-            -Keep ([bool]$KeepDownload) -KeepOldOnes ([bool]$KeepOld)
+            -Keep ([bool]$KeepDownload) -KeepOldOnes ([bool]$KeepOld) -OtherEngineFile $otherFile
     }
     catch {
         Write-Fail $_.Exception.Message

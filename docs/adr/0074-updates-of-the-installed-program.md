@@ -167,6 +167,28 @@ reuses the format of the list and its test files. It becomes a package of its ow
   the author's PC before the release); the disk space of the distribution (the Linux installation, with the
   interface, took 3.3 GB in version 0.1.0); the total time; whether SmartScreen warns about an installer that the interface downloaded.
 
+### Note of 2026-12-28: how part 4 does the steps
+
+- **The engine file changes once.** `Install-Omphys.ps1` replaced `engine.json` as it ended, before the
+  new interface had opened. It has a new option, `-EngineFile <file>`: it installs and tries the engine,
+  and writes the engine file there. Step 6 is then one replacement of a file, without WSL. The other
+  way, to let the script replace it and put the old one back until step 6, has two more changes, and a stop
+  between them leaves the old interface with a new engine that nobody chose. The text of the file
+  is kept in the record, so step 6 needs nothing else.
+- **The engine is installed before the interface,** and an undoing removes it after the interface. The
+  shortcut belongs to the new interface as soon as it is installed: whoever opens it after a stop finds its
+  engine already tried, and the update goes on from there instead of being undone.
+- **"It works"** is a file: the new interface finds the record, sees that it is the one installed, and writes
+  the number of the update in `opened.json`. No argument is needed, which an older version might refuse.
+- **The record** is `update-1.json`; the number is that of the format. A version that finds another one
+  touches nothing. A file held open (`lock`) keeps a second window out, and Windows frees it if the program ends.
+- **An installer that began is not killed,** also when the user cancels: WSL would go on with half of it.
+  It ends, and is then undone. If the program closes, the next start waits for the installer to end.
+- **An interface without its uninstaller,** left by a stop at the end of the installation, may already
+  have the shortcut: the shortcut goes back to the version that stays before the folder is deleted.
+- **What does not go in three starts** (a new version that is in use, or an engine that does not answer) is left
+  installed, and the update is over. The old version is in use, as before.
+
 ## Alternatives considered
 
 Read in the official documentation and repositories on 2026-12-28.
