@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `electromagnetic_waves` warns when the model is under a ten-thousandth of the wavelength, where rounding errors soon spoil
+  the field, and points to `electrostatics` and `electric_currents` (#657).
 - A solid with `formulation: mixed` is solved in a monolithic group with physics that read it and that it reads, up to
   `poissons_ratio: 0.5`, linear and `incompressible_neo_hookean` (ADR 0037). Not yet with a `linear_solver` other than
   `direct`, with `dynamics: dynamic` or with a flow in the group (#641).
@@ -102,6 +104,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Wrong pressure without an error** in 1.3.0, 1.3.1 and 1.4.0: a solid with `formulation: mixed`, held by prescribed
+  displacements on every side and solved in the same step as a field that its elastic constants read, with
+  `poissons_ratio: 0.5` and a stiffness that is zero where that field is zero (such as one proportional to the temperature).
+  With a ratio that is 0.5 only there the displacement was wrong too. Whether the pressure has a free level is now decided
+  with values the field may have and confirmed with the solution; the run stops where it cannot be told (#658).
+- `tanh` of an argument above 710 has a derivative: a monolithic group with a flow at a cell Péclet number above that, or a
+  steep `tanh(...)` of a field written in the model, no longer stops Newton's method (#659).
 - A state variable whose rate or maximum reads a field solved on other regions is refused by `omphys validate`, with the
   place in the file. Such a transient run used to stop with an error of the finite element library (#655).
 - GUI: the list of steps of the results no longer cuts a mode with its frequency (#653).
