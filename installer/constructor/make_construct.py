@@ -59,6 +59,7 @@ LICENCE_FILE = "LICENSE.txt"
 LICENCE_TEXTS = ("GPL-3.0.txt", "LGPL-3.0.txt")
 MENU_FILE = "omphys-gui.json"
 ICON_FILE = "omphys.ico"
+SHORTCUTS_FILE = "shortcuts_windows.py"
 WHEELS_DIR = "share/omphys/wheels"
 """Where the bundled wheels land inside the installed prefix."""
 
@@ -171,6 +172,7 @@ def construct(version: str, wheels: Iterable[str], platform: str = "linux-64") -
             # User names have spaces; nothing installed here minds them.
             "check_path_spaces": False,
             "post_install": "post_install.bat",
+            "pre_uninstall": "pre_uninstall.bat",
             # Of the installer, the uninstaller and the entry in the list of programs.
             "icon_image": ICON_FILE,
             # The shortcut is not of a conda package: post_install makes it.
@@ -182,6 +184,7 @@ def construct(version: str, wheels: Iterable[str], platform: str = "linux-64") -
         }
         data["extra_files"] += [
             {"post_install.py": "share/omphys/post_install.py"},
+            {SHORTCUTS_FILE: f"share/omphys/{SHORTCUTS_FILE}"},
             {MENU_FILE: f"Menu/{MENU_FILE}"},
             {ICON_FILE: f"Menu/{ICON_FILE}"},
         ]
@@ -197,27 +200,15 @@ https://janioanselmo.github.io/Omphys/how-to/use-on-windows.html
 """The last page of the Windows installer: a title and the text."""
 
 
-def gui_version(wheels: Iterable[str], default: str) -> str:
-    """Return the version in the file name of the ``omphys-gui`` wheel, or ``default``.
-
-    An installer built for a pull request has another name (``dev-<commit>``).
-    """
-    for name in wheels:
-        if name.startswith("omphys_gui-"):
-            return name.split("-")[1]
-    return default
-
-
-def menu(version: str, gui: str) -> dict[str, Any]:
+def menu() -> dict[str, Any]:
     """Return the Start menu entry and the desktop shortcut of the GUI, in menuinst's format.
 
-    ``gui`` is the version of the ``omphys-gui`` package: the program gives Windows the same
-    identity (``omphys_gui.qt.icon``), so its window belongs to this shortcut in the taskbar.
+    Without the version: one shortcut and one identity in the taskbar, which each version takes
+    over when it is installed, so a pinned icon outlives an update (ADR 0074). The program gives
+    Windows the same identity (``omphys_gui.qt.icon``). ``shortcuts_windows.py`` keeps the
+    uninstaller of one version from removing the shortcut of another.
 
-    The folder in the Start menu is of this version alone. Up to 1.4.0 all versions shared the
-    folder ``Omphys``, and on one PC it was gone, with the shortcut of 1.4.0, after uninstalling
-    1.3.1. The cause is not known: menuinst 2.5.2 removes only an empty folder, and on a clean
-    Windows the shortcut of 1.4.0 stays. With a folder each, no version depends on another's.
+    The folder is not ``Omphys``, which 1.3.0 to 1.4.0 share and may remove.
 
     ``-s`` leaves out the packages the user installed with ``pip install --user`` for another
     Python of the same version, which would come before the installed ones.
@@ -225,10 +216,10 @@ def menu(version: str, gui: str) -> dict[str, Any]:
     return {
         "$schema": "https://json-schema.org/draft-07/schema",
         "$id": "https://schemas.conda.io/menuinst-1.schema.json",
-        "menu_name": f"Omphys {version}",
+        "menu_name": "Omphys GUI",
         "menu_items": [
             {
-                "name": f"Omphys {version}",
+                "name": "Omphys",
                 "description": "Build, validate and run multiphysics models",
                 "activate": False,
                 "terminal": False,
@@ -238,7 +229,7 @@ def menu(version: str, gui: str) -> dict[str, Any]:
                     "win": {
                         "desktop": True,
                         "quicklaunch": False,
-                        "app_user_model_id": f"Omphys.GUI.{gui}",
+                        "app_user_model_id": "Omphys.GUI",
                     }
                 },
             }
@@ -335,11 +326,13 @@ def prepare(
     )
     shutil.copytree(HERE / "licences", output / "licences")
     if windows:
-        script = (HERE / "post_install_windows.bat").read_text(encoding="ascii")
-        (output / "post_install.bat").write_text(script, encoding="ascii", newline="\r\n")
+        for name in ("post_install", "pre_uninstall"):
+            script = (HERE / f"{name}_windows.bat").read_text(encoding="ascii")
+            (output / f"{name}.bat").write_text(script, encoding="ascii", newline="\r\n")
+        shutil.copy2(HERE / SHORTCUTS_FILE, output / SHORTCUTS_FILE)
         shutil.copy2(HERE / "post_install_windows.py", output / "post_install.py")
         shutil.copy2(ROOT / "gui/src/omphys_gui/icons" / ICON_FILE, output / ICON_FILE)
-        entry = json.dumps(menu(version, gui_version(names, version)), indent=2)
+        entry = json.dumps(menu(), indent=2)
         (output / MENU_FILE).write_text(entry + "\n", encoding="utf-8", newline="\n")
     else:
         shutil.copy2(HERE / "post_install.sh", output / "post_install.sh")
