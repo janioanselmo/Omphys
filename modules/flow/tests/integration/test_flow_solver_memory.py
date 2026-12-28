@@ -223,6 +223,78 @@ def test_a_monolithic_group(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> No
         assert differences == pytest.approx([0.0, 0.0], abs=1e-7)
 
 
+def _wide(size: float, times: float = 1.0, **changes: float) -> str:
+    """The group in a cavity of ``size`` m with 1e-6 Pa s, ten cells a side; as ``_group``."""
+    values = {
+        "DENSITY": times,
+        "VISCOSITY": 1e-6 * times,
+        "CAPACITY": 4000 / times,
+        "LIFT": 1e-15 / size**2 * times,
+    } | changes
+    text = GROUP.replace(f"{SIZE} m, {SIZE} m", f"{size!r} m, {size!r} m")
+    text = text.replace("max_size: 5 m", f"max_size: {size / 10!r} m")
+    for name, value in values.items():
+        text = text.replace(name, repr(value))
+    return text
+
+
+def _counted(monkeypatch: pytest.MonkeyPatch) -> tuple[list[int], list[list[float]]]:
+    """Return the fields of every linear solve and the scales given to a matrix, as they come."""
+    solves: list[int] = []
+    scales: list[list[float]] = []
+    after, given = direct._Retry.after, direct.block_scales
+
+    def counted(self: Any, *arguments: Any) -> None:
+        solves.append(len(self._sizes))
+        after(self, *arguments)
+
+    def recorded(matrix: Any, sizes: Any) -> list[float]:
+        scales.append(given(matrix, sizes))
+        return scales[-1]
+
+    monkeypatch.setattr(direct._Retry, "after", counted)
+    monkeypatch.setattr(direct, "block_scales", recorded)
+    return solves, scales
+
+
+def test_many_delayed_pivots(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Newton's method does not stall on linear solutions spoilt by delayed pivots.
+
+    The factorisations of the group work, yet as they are Newton's method spends its 25
+    iterations and starts again. The equivalent flow with 100 Pa s needs nothing.
+    """
+    times = 1e8
+    plain, _ = solve("plain", _wide(1000.0, times))
+    solves, _ = _counted(monkeypatch)
+    found, _ = solve("scaled", _wide(1000.0))
+    print(f"wide group: {solves.count(3)} linear solves, {_notes(found)}")
+    assert solves.count(3) <= 5
+    assert any("put off many pivots" in note for note in _notes(found))
+    assert found.result is not None and plain.result is not None
+    for a, b in zip(found.result.fields, plain.result.fields, strict=True):
+        unit = times if a.name == "pressure" else 1.0
+        size = max(abs(b.minimum), abs(b.maximum))
+        differences = [a.minimum - b.minimum / unit, a.maximum - b.maximum / unit]
+        assert [d * unit / size for d in differences] == pytest.approx([0.0, 0.0], abs=1e-9)
+
+
+def test_an_ordinary_group_is_not_scaled(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A size and a viscosity as usual: no scaling, and the same bits as without the criterion."""
+    import numpy as np
+    from mpi4py import MPI
+
+    text = _wide(1.0, DENSITY=1.0, VISCOSITY=1.0, LIFT=1e-9)
+    _, scales = _counted(monkeypatch)
+    report, fields = solve("ordinary", text)
+    found = {name: f.x.array.copy() for name, f in fields.items()}
+    assert not scales and not _notes(report)
+    monkeypatch.setattr(direct, "_DELAYED", float("inf"))
+    _, fields = solve("without", text)
+    assert set(found) == set(fields) >= {"velocity", "pressure", "temperature"}
+    if MPI.COMM_WORLD.size == 1:  # several processes add up in the order the messages come
+        assert all(np.array_equal(found[name], f.x.array) for name, f in fields.items())
+
+
 CUBE = f"""\
 schema_version: 1
 name: cube

@@ -6,7 +6,8 @@ of low viscosity in a wide domain, it leaves many pivots for later, the factors 
 estimate and it stops (``INFOG(1) = -9``). Nothing is wrong with the matrix.
 
 :func:`retry_with_more_memory` makes a PETSc solver factorise again then. The pivoting and the
-tolerances stay the same, and a factorisation that works the first time is not touched.
+tolerances stay the same, and a factorisation that works the first time is touched only if it put
+off many pivots (see below).
 
 1. In a matrix with several fields, the blocks are first brought to the same size, which removes
    the cause: :math:`(D A D) y = D b` and :math:`x = D y`, with one number of :math:`D` for each
@@ -15,9 +16,19 @@ tolerances stay the same, and a factorisation that works the first time is not t
    powers of two, so that nothing is rounded; the caller sees :math:`x`, :math:`b` and :math:`A`.
 2. If that is not enough, or there is one field, with twice the space each time.
 
-PETSc keeps a factor that failed until the pattern of the
-matrix changes, so the retry also needs a new factor. A singular matrix and a machine without
-memory are not retried. MUMPS gives its error to every process, so all of them decide the same.
+**Many delayed pivots** spoil a factorisation that works, too: the solution of the linear system is
+poor. In a cavity of 1 km with 1e-6 Pa s and the heat it carries, 131 pivots were delayed in 1743
+rows and the residual of the velocity stayed at 1e-8 of its terms, where Newton's method went on
+until its iterations ran out, to start again with the rows as they are (30 factorisations, and 4
+with the fields scaled). From :data:`_DELAYED` per row the fields are therefore scaled as in 1, and
+stay so if that halves the pivots delayed. The number is MUMPS' own, not the size of the domain.
+
+The numbers of :math:`D` are those of the first matrix that needed them. A later one that MUMPS
+finds singular with them is factorised as given, and so are those after it.
+
+PETSc keeps a factor that failed until the pattern of the matrix changes, so the retry also needs a
+new factor. A singular matrix and a machine without memory are not retried. MUMPS gives its error
+to every process, so all of them decide the same.
 
 :func:`direct_solves` is around a whole run: it notes the retries and adds what the solver said to
 the error of a run that failed in spite of them.
@@ -54,6 +65,12 @@ _TOO_SMALL = frozenset({-8, -9, -17, -20})
 _WORTH = 16.0
 """Least ratio between the numbers of two fields for which scaling them is tried."""
 
+_DELAYED = 0.05
+"""Delayed pivots (``INFOG(13)``) per row from which a factorisation that worked is tried again
+with the fields scaled. Measured in flows with the heat they carry, at most 0.034
+where Newton's method converged in its usual iterations, 0.066 to 0.28 where the solutions of the
+linear systems were too poor for it and it stalled."""
+
 _NOISE = 1.0e-12
 """Entries below this part of the largest of a block are round-off: not part of its size."""
 
@@ -73,6 +90,8 @@ class DirectSolves:
         The largest margin used, in % of the estimate.
     scaled : int
         Factorisations that worked once the blocks of the matrix were brought to the same size.
+    delayed : int
+        Factorisations that worked as they were, but better so scaled: with fewer delayed pivots.
     failure : str
         Why the last factorisation failed; empty if it did not.
     """
@@ -80,6 +99,7 @@ class DirectSolves:
     retried: int = 0
     margin: int = 0
     scaled: int = 0
+    delayed: int = 0
     failure: str = ""
 
     def notes(self) -> list[str]:
@@ -90,6 +110,12 @@ class DirectSolves:
                 f"direct solver (MUMPS): {self.scaled} factorisation(s) needed more memory than "
                 "estimated and were repeated with the fields scaled to the same size; the "
                 "solution, its residual and the tolerances are those of the system as given"
+            )
+        if self.delayed:
+            lines.append(
+                f"direct solver (MUMPS): {self.delayed} factorisation(s) put off many pivots, "
+                "which costs accuracy, and were repeated with the fields scaled to the same size; "
+                "the solution, its residual and the tolerances are those of the system as given"
             )
         if self.retried:
             lines.append(
@@ -237,6 +263,8 @@ class _Retry:
         self._scaled: _Scaled | None = None  # once it was needed, for every later solve
         self._margin: int | None = None  # of the last retry that worked: later factors start at it
         self._failed = False
+        self._as_given = len(self._sizes) < 2  # nothing to scale, or a matrix singular so
+        self._compared = False  # with many delayed pivots, scaled and as given
         self._blocks: list[_Retry] = []  # of a field split, in order
 
     def __call__(self, solver: Any, b: Any, x: Any) -> None:
@@ -255,11 +283,15 @@ class _Retry:
         else:
             _set_up(solver, self._margin)
         error, first = _state(pc)
+        if self._scaled is not None and error and error not in _TOO_SMALL:
+            self._give_back(solver)
+            error, first = _state(pc)
         met = _RUN.get()
         scaled = 0
         if error in _TOO_SMALL and self._scaled is None and self._scale(solver):
             error, first = _state(pc)
             scaled = 1
+        better = error == 0 and self._scaled is None and self._scale_if_better(solver)
         margin = first
         for _ in range(RETRIES):
             if error not in _TOO_SMALL:
@@ -275,6 +307,7 @@ class _Retry:
                 met.margin = max(met.margin, margin)
         if met is not None:
             met.scaled += scaled * (error == 0)
+            met.delayed += better
             met.failure = _explain(error, margin)
         if self._scaled is not None:
             self._scaled.before(b)
@@ -293,12 +326,27 @@ class _Retry:
             if block.getPC().getFailedReason():
                 return  # the next block would clear the reason kept for the error
 
-    def _scale(self, solver: Any) -> bool:
+    def _scale_if_better(self, solver: Any) -> bool:
+        """Scale a matrix whose factorisation worked with many delayed pivots; say whether it did.
+
+        Tried once: if that does not leave half of them at most, the matrix is factorised again as
+        it was given, which it is from then on. MUMPS counts them over all the processes.
+        """
+        if self._as_given or self._compared or self._margin is not None:
+            return False  # a larger margin was needed: scaling was not worth it
+        delayed, rows = _delayed(solver.getPC())
+        if delayed < _DELAYED * rows:
+            return False
+        self._compared = True
+        return self._scale(solver, delayed // 2)
+
+    def _scale(self, solver: Any, most: int | None = None) -> bool:
         """Factorise with the fields scaled alike; say whether that is what the solver has now.
 
-        Not if they are alike already, nor if the scaled matrix fails in another way.
+        Not if they are alike already, nor if the scaled matrix fails in another way. With
+        ``most``, only if it works too, with no more delayed pivots than that.
         """
-        if len(self._sizes) < 2:
+        if self._as_given:
             return False
         matrix = solver.getOperators()[0]
         scales = block_scales(matrix, self._sizes)
@@ -310,14 +358,28 @@ class _Retry:
         scaled.take(solver)
         solver.setUp()
         error, _ = _state(solver.getPC())
-        if error == 0 or error in _TOO_SMALL:
+        if most is None:
+            kept = error == 0 or error in _TOO_SMALL
+        else:
+            kept = error == 0 and _delayed(solver.getPC())[0] <= most
+        if kept:
             self._scaled = scaled
             return True
         solver.getPC().reset()
         solver.setOperators(matrix)
         scaled.release()
-        solver.setUp()  # the error to answer with more memory
+        solver.setUp()  # the error to answer with more memory, or the factor it had
         return False
+
+    def _give_back(self, solver: Any) -> None:
+        """Factorise the matrix as it was given, from now on."""
+        assert self._scaled is not None
+        solver.getPC().reset()
+        solver.setOperators(self._scaled.given)
+        self._scaled.release()
+        self._scaled = None
+        self._as_given = True
+        _factorise(solver)
 
     def after(self, solver: Any, b: Any, x: Any) -> None:
         """Undo the scaling; PETSc calls it at the end of every solve."""
@@ -341,7 +403,8 @@ class _Scaled:
 
         self._values = np.repeat(np.asarray(scales, dtype=float), sizes)
         self._diagonal: Any = None
-        self._given: Any = None  # A
+        self.given: Any = None
+        """The matrix ``A``."""
         self._matrix: Any = None  # D A D
         self._state = -1
         self._right: Any = None
@@ -353,15 +416,15 @@ class _Scaled:
 
         given = solver.getOperators()[0]
         if self._matrix is not None and given.handle == self._matrix.handle:
-            given = self._given  # assembled again in place, or not
+            given = self.given  # assembled again in place, or not
             same = given.stateGet() == self._state
             if given.comm.tompi4py().allreduce(int(same), op=MPI.MIN):  # one answer for all
                 return
-        if self._given is not None and given.handle == self._given.handle:
+        if self.given is not None and given.handle == self.given.handle:
             given.copy(self._matrix, structure=PETSc.Mat.Structure.SAME_NONZERO_PATTERN)
         else:
             self.release()
-            self._given, self._matrix = given, given.copy()
+            self.given, self._matrix = given, given.copy()
             self._diagonal = given.createVecLeft()
             self._diagonal.setArray(self._values)
             self._right = self._diagonal.duplicate()
@@ -372,7 +435,7 @@ class _Scaled:
     def before(self, b: Any) -> None:
         """Turn ``b`` into ``D b``, without what PETSc removes from it with ``A``."""
         b.copy(self._right)
-        if kernel := self._given.getTransposeNullSpace():
+        if kernel := self.given.getTransposeNullSpace():
             kernel.remove(b)
         b.pointwiseMult(b, self._diagonal)
 
@@ -380,7 +443,7 @@ class _Scaled:
         """Give ``b`` back as it was and turn ``y`` into ``x``."""
         self._right.copy(b)
         x.pointwiseMult(x, self._diagonal)
-        if kernel := self._given.getNullSpace():
+        if kernel := self.given.getNullSpace():
             kernel.remove(x)
 
     def release(self) -> None:
@@ -388,13 +451,19 @@ class _Scaled:
         for item in (self._matrix, self._diagonal, self._right):
             if item is not None:
                 item.destroy()
-        self._given = self._matrix = self._diagonal = self._right = None
+        self.given = self._matrix = self._diagonal = self._right = None
 
 
 def _state(pc: Any) -> tuple[int, int]:
     """Return MUMPS' error on any process (0 without one) and its margin, in %."""
     factor = pc.getFactorMatrix()
     return min(int(factor.getMumpsInfog(1)), 0), int(factor.getMumpsIcntl(14))
+
+
+def _delayed(pc: Any) -> tuple[int, int]:
+    """Return the delayed pivots of a factorisation, over all processes, and its rows."""
+    factor = pc.getFactorMatrix()
+    return int(factor.getMumpsInfog(13)), int(factor.getSize()[0])
 
 
 def _drop_factor(solver: Any) -> None:
