@@ -121,7 +121,8 @@ All notable changes to this project are documented here. The format follows
   regions, are read in those regions only. Where the value does not exist in the others, the species did not converge, and
   the heat ended without an error but with an `enthalpy_flow` that was not a number; its temperature was right (#673).
 - An axisymmetric solid in a segregated group, and a physics solved on its own by Newton's method, use the Jacobian of their
-  own residual, as monolithic groups do since #662: a linear solid takes 1 iteration where it took up to 14. The field of a
+  own residual, as monolithic groups do since #662: a linear solid with a
+  periodic condition or an elastic interface takes 1 iteration where it took up to 14. The field of a
   linear solid in such a group changes by 2e-5 or less, under a hundredth of the error of the mesh (#672).
 - A material property given as an expression with no value outside the regions of its material, such as `1 / temperature`
   where the temperature is solved in part of the regions only, stopped the run as if Newton's method did not converge. It is
