@@ -118,6 +118,9 @@ give, to regions, materials or a physics, are shown as you wrote them.
 Values that the modules give a default for come filled in, with their unit. The others are left
 empty and listed in *Problems*: the interface does not make up a physical value.
 
+Numbers take a point for decimals, `1.5`, in every language of the system. One typed with a comma
+stays as it is and its field is marked, because `1,500` could be two different numbers.
+
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows beside *Add*) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
@@ -558,6 +561,10 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
+- **Language:** *View > Language* chooses *System*, *English* or *Português*, from the next start.
+  The translation to Portuguese is in progress, so *System* does not choose it yet, and what is left
+  shows in English. The YAML text, the units, the way of writing numbers and the messages of
+  *Problems* are the same in every language. The search finds a title in both.
 - **Installer:** the Windows `.exe` comes with 1.3.0, unsigned for now
   ([how to install it](use-on-windows.md#install-the-desktop-interface)); until then, pip or uv.
 - **Accessibility:** names, labels, the order of the Tab key and the contrast are checked by tests;

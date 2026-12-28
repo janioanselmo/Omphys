@@ -51,6 +51,7 @@ from omphys_gui.model.builder import (
 )
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for, source_kind
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.outline import BLOCK_GROUPS, SECTION_KEYS
 from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
@@ -337,7 +338,7 @@ def form_at(
     schema = index.resolve(raw, value)
     variants = index.variants(raw)
     hidden = _hidden(path)
-    title = str(schema.get("title") or (path[-1] if path else "Model"))
+    title = str(schema.get("title") or (path[-1] if path else tr("Model")))
     if variants:
         title = index.type_title(data, path) or title
     specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
@@ -365,7 +366,24 @@ def form_at(
         )
         if not any(spec.key == "type" for spec in specs):
             specs = (_variant_field(_type_field(path), variants), *specs)
+    if path[:1] == ("physics",) and len(path) == 2:
+        rare = {"options"} if _in_time(data) else {"options", "initial"}
+        specs = tuple(
+            replace(spec, advanced=True) if spec.key in rare and not spec.required else spec
+            for spec in specs
+        )
     return FormSpec(path, title, _first_line(schema.get("description", "")), specs)
+
+
+def _in_time(data: Any) -> bool:
+    """Whether a study of the model has a transient step, which starts from initial values."""
+    studies = data.get("studies") if isinstance(data, Mapping) else None
+    steps = [
+        step
+        for study in (studies.values() if isinstance(studies, Mapping) else ())
+        for step in (study.get("steps") if isinstance(study, Mapping) else None) or ()
+    ]
+    return any(isinstance(step, Mapping) and step.get("type") == "transient" for step in steps)
 
 
 def known_names(data: Any, picks: str) -> tuple[str, ...]:
@@ -475,7 +493,7 @@ def _apply_exchange(
     if exchange_edit.is_data(path):
         if path[-2] in (exchange_edit.DATA, exchange_edit.SENDS, exchange_edit.GIVEN):
             if value is REMOVE:
-                raise DocumentError("the data need the name they have in the other program")
+                raise DocumentError(tr("the data need the name they have in the other program"))
             declared, _ = index.raw_at(document.data, path[:-2])
             forms = tuple(declared.get(exchange_edit.FLUX_FORMS, ()))
             exchange_edit.set_field(document, path, value, forms)
@@ -560,11 +578,15 @@ def _part(path: KeyPath) -> FormSpec:
     """Return the form of a region (its expression) or a boundary (its sides) of shapes."""
     name = str(path[-1])
     if path[:-1] == REGIONS:
-        text = "A shape, or a union, difference or intersection of shapes, which may be nested."
-        spec = FieldSpec(name, path, FieldKind.YAML, "Expression", text, required=True)
+        text = tr(
+            "A shape, or a union, difference or intersection of shapes, which may be nested."
+        )
+        spec = FieldSpec(name, path, FieldKind.YAML, tr("Expression"), text, required=True)
     else:
-        text = "The sides of shapes whose outer faces it takes: type them, or click the faces."
-        spec = FieldSpec(name, path, FieldKind.NAMES, "Sides", text, required=True, picks="sides")
+        text = tr("The sides of shapes whose outer faces it takes: type them, or click the faces.")
+        spec = FieldSpec(
+            name, path, FieldKind.NAMES, tr("Sides"), text, required=True, picks="sides"
+        )
     return FormSpec(path, name, text, (spec,))
 
 
@@ -582,7 +604,7 @@ def _document_fields(
         entries = written if isinstance(written, Mapping) else {}
         inside: list[FieldSpec] = []
         if spec.key in freecad.PICKS:
-            text = freecad.HELP[spec.key]
+            text = tr(freecad.HELP[spec.key])
             names = names_of(known_names({"geometry": geometry}, spec.key))
             for name in dict.fromkeys((*names, *map(str, entries))):
                 kind = FieldKind.NAMES if freecad.named(entries.get(name)) else FieldKind.YAML
@@ -593,7 +615,9 @@ def _document_fields(
                     FieldSpec(name, place, kind, name, text, default=default, picks=picks)
                 )
         elif spec.path == freecad.CELLS:
-            text = "A value for the cell, or a parameter ($name); left empty, that of the file."
+            text = tr(
+                "A value for the cell, or a parameter ($name); left empty, that of the file."
+            )
             for name, (value, unit) in freecad.cell_values(report, entries).items():
                 inside.append(
                     FieldSpec(
@@ -632,15 +656,21 @@ def _with_table(
     specs: tuple[FieldSpec, ...], path: KeyPath, *, turned: bool
 ) -> tuple[FieldSpec, ...]:
     """Put the table of corners in the place of the fields that hold an outline."""
-    text = (
-        "The corners in order, and the line or arc from each to the next; the last goes back to "
-        "the first."
+    text = tr(
+        "The corners in order, and the line or arc from each to the "
+        "next; the last goes back to the first."
     )
     if turned:
-        text += " It is given as (r, z), and turns about the z axis."
+        text += " " + tr("It is given as (r, z), and turns about the z axis.")
     held = tuple((*path, key) for key in OUTLINE_KEYS)
     table = FieldSpec(
-        OUTLINE, (*path, OUTLINE), FieldKind.OUTLINE, "Outline", text, required=True, holds=held
+        OUTLINE,
+        (*path, OUTLINE),
+        FieldKind.OUTLINE,
+        tr("Outline"),
+        text,
+        required=True,
+        holds=held,
     )
     place = next(i for i, spec in enumerate(specs) if spec.key in OUTLINE_KEYS)
     others = (spec for spec in specs[place:] if spec.key not in OUTLINE_KEYS)
@@ -648,14 +678,16 @@ def _with_table(
 
 
 _TRANSFORMATION_HELP: Mapping[str, str] = {
-    "angle": "The angle with its unit. In 2D a positive one is counter-clockwise; in 3D it "
-    "follows the right-hand rule about the axis. For copies, from one to the next.",
-    "axis": "The axis it turns about: x, y, z, or a vector such as 1, 1, 0.",
-    "normal": "The direction across the mirror: an axis, or a vector such as 1, 1, 0.",
-    "center": "The point it turns about, one length per axis.",
-    "point": "A point of the mirror, one length per axis.",
-    "step": "From one copy to the next, one length per axis.",
-    "count": "How many there are in all, the shape itself being the first.",
+    "angle": later(
+        "The angle with its unit. In 2D a positive one is counter-clockwise; in 3D it "
+        "follows the right-hand rule about the axis. For copies, from one to the next."
+    ),
+    "axis": later("The axis it turns about: x, y, z, or a vector such as 1, 1, 0."),
+    "normal": later("The direction across the mirror: an axis, or a vector such as 1, 1, 0."),
+    "center": later("The point it turns about, one length per axis."),
+    "point": later("A point of the mirror, one length per axis."),
+    "step": later("From one copy to the next, one length per axis."),
+    "count": later("How many there are in all, the shape itself being the first."),
 }
 
 
@@ -688,8 +720,11 @@ def _transformation(
         DIRECTIONS,
         (*spec.path, DIRECTIONS),
         FieldKind.CHOICE,
-        "Directions",
-        "One makes a line or a ring; two make a grid, whose copies have two numbers: hole[1,2].",
+        tr("Directions"),
+        tr(
+            "One makes a line or a ring; two make a grid, whose copies "
+            "have two numbers: hole[1,2]."
+        ),
         required=True,
         choices=tuple(range(1, max(dimension(space), len(items)) + 1)),
         shown=len(items),
@@ -704,7 +739,7 @@ def _transformation(
             str(place + 1),
             (*spec.path, place),
             FieldKind.GROUP,
-            f"Direction {place + 1}",
+            tr("Direction {0}").format(place + 1),
             fields=_copies(index, schema, item, (*spec.path, place), space, kinds),
         )
         for place, item in enumerate(items)
@@ -722,9 +757,18 @@ def _copies(
 ) -> tuple[FieldSpec, ...]:
     """Return the fields of one direction of a ``repeat``."""
     way = way_of(repeat)
-    text = "Whether each copy is moved from the one before, or turned about a centre."
+    text = tr("Whether each copy is moved from the one before, or turned about a centre.")
+    ways = {way: tr(way) for way in WAYS}
     choice = FieldSpec(
-        WAY, (*path, WAY), FieldKind.CHOICE, "Copies", text, True, choices=WAYS, shown=way
+        WAY,
+        (*path, WAY),
+        FieldKind.CHOICE,
+        tr("Copies"),
+        text,
+        True,
+        choices=WAYS,
+        titles=ways,
+        shown=way,
     )
     fields = (
         _motion_field(f, space) for f in _fields(index, schema, repeat, path, frozenset(), kinds)
@@ -735,7 +779,7 @@ def _copies(
 
 def _motion_field(spec: FieldSpec, space: Any) -> FieldSpec:
     """Say how a field of a transformation is edited: the schema tells only its types."""
-    text = spec.description or _TRANSFORMATION_HELP.get(spec.key, "")
+    text = spec.description or tr(_TRANSFORMATION_HELP.get(spec.key, ""))
     spec = replace(spec, description=text)
     if spec.key == "angle":
         return replace(spec, kind=FieldKind.QUANTITY, unit="deg", plain=True, required=True)
@@ -900,19 +944,26 @@ def _with_details(
 
 # ---------------------------------------------------------------------- co-simulation
 _DATA_HELP: Mapping[str, str] = {
-    exchange_edit.READ: "What the other program gives. A value of the model reads it by its name, "
-    "as an expression.",
-    exchange_edit.WRITE: "What is given to the other program.",
-    exchange_edit.DATA: "The name the data have in the other program.",
-    exchange_edit.SENDS: "field: the values of the field that the physics solves. flux: a flow "
-    "through the boundaries, positive outwards.",
-    exchange_edit.FIELD: "The field that the physics of the interface solves.",
-    exchange_edit.FLUX: "A flow that the physics reports for its boundaries, such as heat_flow, "
-    "or reaction_force for the force of a solid.",
-    "name": "The name that the expressions of the model read.",
-    "unit": "The unit of the values, for the check of the expressions; what is exchanged is in "
-    "SI.",
-    "vector": "One field for each coordinate: t gives t_x, t_y (and t_z).",
+    exchange_edit.READ: later(
+        "What the other program gives. A value of the model reads it by its name, "
+        "as an expression."
+    ),
+    exchange_edit.WRITE: later("What is given to the other program."),
+    exchange_edit.DATA: later("The name the data have in the other program."),
+    exchange_edit.SENDS: later(
+        "field: the values of the field that the physics solves. flux: a flow "
+        "through the boundaries, positive outwards."
+    ),
+    exchange_edit.FIELD: later("The field that the physics of the interface solves."),
+    exchange_edit.FLUX: later(
+        "A flow that the physics reports for its boundaries, such as heat_flow, "
+        "or reaction_force for the force of a solid."
+    ),
+    "name": later("The name that the expressions of the model read."),
+    "unit": later(
+        "The unit of the values, for the check of the expressions; what is exchanged is in SI."
+    ),
+    "vector": later("One field for each coordinate: t gives t_x, t_y (and t_z)."),
 }
 
 
@@ -941,33 +992,39 @@ def _data(index: SchemaIndex, spec: FieldSpec, interface: Any, model: Any) -> Fi
             exchange_edit.DATA,
             (*path, exchange_edit.DATA, place),
             FieldKind.TEXT,
-            "Name" if exchange_edit.is_short(entry, interface) else "Data",
-            _DATA_HELP["name" if exchange_edit.is_short(entry, interface) else exchange_edit.DATA],
+            tr("Name") if exchange_edit.is_short(entry, interface) else tr("Data"),
+            tr(
+                _DATA_HELP[
+                    "name" if exchange_edit.is_short(entry, interface) else exchange_edit.DATA
+                ]
+            ),
             required=True,
             shown=str(name),
         )
         if not any((*path, str(name)) in (f.path, *f.holds) for f in fields):
             title = replace(title, holds=((*path, str(name)),))
         away = DocumentEdit(partial(exchange_edit.remove_entry, block=path, name=str(name)), True)
-        button = EntryButton("Remove", f"Remove {name} from {spec.key}", path, away)
+        button = EntryButton(
+            tr("Remove"), tr("Remove {0} from {1}").format(name, spec.key), path, away
+        )
         groups.append(
             FieldSpec(
                 str(name),
                 (*path, str(name)),
                 FieldKind.GROUP,
                 str(name),
-                _DATA_HELP[spec.key],
+                tr(_DATA_HELP[spec.key]),
                 fields=(title, *fields),
                 buttons=(button,),
             )
         )
     more = DocumentEdit(partial(exchange_edit.add_entry, block=path, field=only), True)
     last = (*path, exchange_edit.DATA, len(groups))
-    button = EntryButton("Add", f"Add data to {spec.key}", last, more)
+    button = EntryButton(tr("Add"), tr("Add data to {0}").format(spec.key), last, more)
     return replace(
         spec,
         kind=FieldKind.GROUP,
-        description=_DATA_HELP[spec.key],
+        description=tr(_DATA_HELP[spec.key]),
         fields=tuple(groups),
         buttons=(button,),
     )
@@ -987,15 +1044,15 @@ def _read_fields(
         "unit",
         path,
         FieldKind.SUGGESTION,
-        "Unit",
-        _DATA_HELP["unit"],
+        tr("Unit"),
+        tr(_DATA_HELP["unit"]),
         required=True,
         choices=COMMON_UNITS,
     )
     if exchange_edit.is_short(entry, interface):
         return (unit,)
     if not isinstance(entry, Mapping):
-        return (FieldSpec(name, path, FieldKind.YAML, "Value", _DATA_HELP["name"]),)
+        return (FieldSpec(name, path, FieldKind.YAML, tr("Value"), tr(_DATA_HELP["name"])),)
     schema = _entry_schema(index, block.path)
     fields = []
     for spec in _fields(index, schema, entry, path, frozenset(), frozenset()):
@@ -1003,7 +1060,7 @@ def _read_fields(
             continue
         if spec.key in flags:
             continue
-        spec = replace(spec, description=_DATA_HELP.get(spec.key, spec.description))
+        spec = replace(spec, description=tr(_DATA_HELP.get(spec.key, spec.description)))
         fields.append(replace(unit, path=spec.path) if spec.key == "unit" else spec)
     for key, text in flags.items():
         title = titles.get(key) or in_words(key)
@@ -1034,8 +1091,8 @@ def _write_fields(
     readable = isinstance(keys, Mapping)
     sources = [key for key in exchange_edit.SOURCES if readable and key in keys]
     if not readable or len(sources) > 1:
-        text = _DATA_HELP[exchange_edit.WRITE]
-        return (FieldSpec(str(path[-1]), path, FieldKind.YAML, "Value", text),)
+        text = tr(_DATA_HELP[exchange_edit.WRITE])
+        return (FieldSpec(str(path[-1]), path, FieldKind.YAML, tr("Value"), text),)
     source = sources[0] if sources else None
     given = [form for form in forms if keys.get(form)]
     lacking = "" if source is None or keys.get(source) else source
@@ -1054,14 +1111,14 @@ def _write_fields(
             (*block, key, place),
             FieldKind.CHOICE,
             title,
-            _DATA_HELP.get(key, told),
+            tr(_DATA_HELP.get(key, told)),
             required=True,
             choices=choices,
             shown=shown,
             holds=tuple(held),
         )
 
-    fields = [choice(exchange_edit.SENDS, "Sends", exchange_edit.SOURCES, source)]
+    fields = [choice(exchange_edit.SENDS, tr("Sends"), exchange_edit.SOURCES, source)]
     if source is not None:
         offered = names[source]
         fields.append(
@@ -1069,8 +1126,8 @@ def _write_fields(
                 source,
                 (*path, source),
                 FieldKind.SUGGESTION if offered else FieldKind.TEXT,
-                source.capitalize(),
-                _DATA_HELP[source],
+                tr("Field") if source == exchange_edit.FIELD else tr("Flux"),
+                tr(_DATA_HELP[source]),
                 required=True,
                 choices=offered,
                 holds=(path,) if lacking == source else (),
@@ -1078,7 +1135,7 @@ def _write_fields(
         )
     if source == exchange_edit.FLUX:
         shown = given[0] if len(given) == 1 else None
-        fields.append(choice(exchange_edit.GIVEN, "Given as", tuple(forms), shown))
+        fields.append(choice(exchange_edit.GIVEN, tr("Given as"), tuple(forms), shown))
     known = {*exchange_edit.SOURCES, *(forms if source == exchange_edit.FLUX else ())}
     rest = {key: value for key, value in keys.items() if key not in known}
     fields.extend(_fields(index, {}, rest, path, frozenset(), frozenset()))
@@ -1200,7 +1257,7 @@ def _has_choice(schema: Schema) -> bool:
 
 
 def _type_field(path: KeyPath) -> FieldSpec:
-    return FieldSpec("type", (*path, "type"), FieldKind.CHOICE, "Type", required=True)
+    return FieldSpec("type", (*path, "type"), FieldKind.CHOICE, tr("Type"), required=True)
 
 
 def _variant_field(spec: FieldSpec, variants: Mapping[str, Schema]) -> FieldSpec:
@@ -1209,7 +1266,8 @@ def _variant_field(spec: FieldSpec, variants: Mapping[str, Schema]) -> FieldSpec
         path=spec.path,
         kind=FieldKind.CHOICE,
         title=spec.title,
-        description=spec.description or "The kind of this item; changing it changes its fields.",
+        description=spec.description
+        or tr("The kind of this item; changing it changes its fields."),
         required=True,
         choices=tuple(variants),
         titles={k: str(rule[TITLE]) for k, rule in variants.items() if TITLE in rule},

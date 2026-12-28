@@ -28,6 +28,7 @@ NOT_FLOWS = {
     "electric_currents": {"contact_power"},
     "electrostatics": {"layer_energy", "maxwell_force"},
     "laminar_flow": {"volumetric_flow"},
+    "electromagnetic_waves": {"outgoing_power", "wall_dissipated_power"},
 }
 """What each formulation reports and does not declare, on purpose: integrals of an expression."""
 
@@ -186,7 +187,36 @@ MODELS: Mapping[str, list[tuple[dict[str, Any], dict[str, str], dict[str, Any]]]
             },
         )
     ],
-    "electromagnetic_waves": [],
+    "electromagnetic_waves": [
+        (
+            {
+                "space": "3d",
+                "regions": ["body"],
+                "boundaries": ["open", "metal"],
+                "source": {
+                    "primitive": "box",
+                    "size": ["1 cm", "1 cm", "1 cm"],
+                    "sides": {"open": "xmax", "metal": ["xmin", "ymin", "ymax", "zmin", "zmax"]},
+                },
+            },
+            {"relative_permittivity": "4"},
+            {
+                "parameters": {"frequency": "10 GHz"},
+                "discretization": {"degree": 1},
+                "boundary_conditions": [
+                    _on("open", "absorbing"),
+                    _on("metal", "surface_impedance", electrical_conductivity="1e6 S/m"),
+                ],
+                "sources": [
+                    {
+                        "type": "current_density",
+                        "regions": "body",
+                        "current_density_real_z": "1 A/m^2",
+                    }
+                ],
+            },
+        )
+    ],
 }
 """For each physics, models that together make it report everything it can on a boundary.
 

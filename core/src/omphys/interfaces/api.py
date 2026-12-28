@@ -962,7 +962,7 @@ def _material_library_in(
     return YamlMaterialLibrary(folders, document_reader(strict=strict))
 
 
-def model_schema(*, modules: bool = False) -> dict[str, object]:
+def model_schema(*, modules: bool = False, language: str | None = None) -> dict[str, object]:
     """Return the JSON Schema of the model file, for editor autocompletion (ADR 0004).
 
     Parameters
@@ -975,6 +975,16 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
         and the shapes of ``geometry.source``, with the ``x-omphys-*``
         keywords (units, dimensions, what values may vary in, name pickers).
         ``False`` by default: the shape common to every model file.
+    language : str, optional
+        Give the titles and descriptions of the complete schema in this language
+        (``"pt_BR"``), where the core and the modules have them (ADR 0073). What they do not
+        have stays in English, as everything does by default. Names, units and values
+        never change.
+
+    Raises
+    ------
+    ValueError
+        If ``language`` is not a code such as ``pt_BR``, or is given without ``modules``.
 
     Examples
     --------
@@ -986,6 +996,9 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
     from omphys.application.dto.schema import ModelDoc
 
     if not modules:
+        if language is not None:
+            msg = "language is for the complete schema: use modules=True"
+            raise ValueError(msg)
         return ModelDoc.model_json_schema()
     from omphys.application.dto.complete_schema import complete_model_schema
     from omphys.infrastructure.gmsh.cad import CadSource
@@ -996,10 +1009,21 @@ def model_schema(*, modules: bool = False) -> dict[str, object]:
     from omphys.infrastructure.gmsh.stl import StlSource
 
     report = installed_interfaces()
-    return complete_model_schema(
+    said = None
+    if language is not None:
+        from omphys.infrastructure.plugins.locales import ModuleTranslationSource
+
+        modules_source = EntryPointModuleSource(core_version=__version__)
+        said = ModuleTranslationSource(modules_source).translations(language)
+    schema = complete_model_schema(
         report.physics,
         report.couplings,
         (CadSource, FreeCadSource, StlSource, MeshFileSource, PrimitiveSource, CsgSource),
-        problems=report.problems,
+        problems=(*report.problems, *(said.problems if said else ())),
         co_simulations=report.co_simulations,
     )
+    if said is None:
+        return schema
+    from omphys.application.dto.localized_schema import localized_schema
+
+    return localized_schema(schema, said.texts)

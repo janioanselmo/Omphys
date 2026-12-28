@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from omphys.interfaces.api import run
-from omphys_rf.infrastructure.fenicsx.medium import LIGHT_SPEED, MU_0
+from omphys_rf.domain.constants import LIGHT_SPEED, MU_0, surface_resistance
 
 pytestmark = pytest.mark.integration
 
@@ -37,7 +37,7 @@ def _run(write_model: Write, name: str, text: str) -> tuple[Path, dict[str, Any]
 def _quantities(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     """Quantities of the regions of the physics, and of the couplings."""
     coupled = [q for entry in manifest["engine"].get("coupling", []) for q in entry["quantities"]]
-    return manifest["region_quantities"] + coupled
+    return manifest.get("region_quantities", []) + coupled
 
 
 def _powers(manifest: dict[str, Any], name: str) -> dict[str | None, float]:
@@ -175,17 +175,49 @@ def test_a_uniform_field_with_a_contact(write_model: Write) -> None:
     assert "with the duty_factor of the coupling" in about["electromagnetic_power"]
 
 
-def test_a_generator_that_changes_in_time(write_model: Write) -> None:
+def test_a_conductivity_heats_as_a_dielectric_loss(write_model: Write) -> None:
+    """The same box with sigma = w eps0 eps'', the temperature of living tissue, at rest."""
+    folder, manifest = _run(
+        write_model,
+        "tissue",
+        _box(
+            "    regions: lossy\n"
+            "    parameters:\n"
+            "      blood_density: 1000 kg/m^3\n"
+            "      blood_heat_capacity: 4000 J/(kg*K)\n"
+            "      arterial_temperature: 300 K",
+            "",
+            "      - {type: stationary}",
+        )
+        .replace("type: heat_transfer", "type: bioheat")
+        .replace(
+            f"dielectric_loss: {LOSS}", f"electrical_conductivity: {OMEGA * EPS_0 * LOSS} S/m"
+        )
+        .replace(
+            "  cold:\n    regions", "      blood_perfusion_rate: 0.05 1/s\n  cold:\n    regions"
+        )
+        .replace("  right: {point: [15 mm, 2.5 mm, 2.5 mm]}\n", ""),
+    )
+    rises = _rises(folder)
+    for name in ("left", "middle"):  # insulated: the blood takes all the heat
+        assert rises[name] == pytest.approx(Q / (1000 * 4000 * 0.05), rel=1e-7)
+    assert _powers(manifest, "dissipated_power")["lossy"] == pytest.approx(
+        Q * SIZE * 25e-6, rel=1e-8
+    )
+
+
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+def test_a_generator_that_changes_in_time(strategy: str, write_model: Write) -> None:
     """Insulated and uniform: two steps of backward Euler, of D(t) = t / 10 s at their ends."""
     _, manifest = _run(
         write_model,
-        "transient",
+        f"transient_{strategy}",
         _box(
             "    regions: lossy\n    initial: {temperature: 300 K}",
             '    duty_factor: {expression: "t / 10[s]"}',
             "      - {type: stationary, physics: waves}\n"
-            "      - {type: transient, physics: heat,\n"
-            "         span: {end: 10 s, step: 5 s}}",
+            "      - {type: transient, physics: heat, coupling_strategy: STRATEGY,\n"
+            "         span: {end: 10 s, step: 5 s}}".replace("STRATEGY", strategy),
         ).replace("  right: {point: [15 mm, 2.5 mm, 2.5 mm]}\n", ""),
     )
     # the heat is that of the wave of the earlier step, not zero
@@ -355,3 +387,167 @@ def test_a_load_and_a_wall_out_of_the_wave(write_model: Write) -> None:
         if q["name"] == "heat_flow" and q["boundary"] in ("inlet", "back")
     )
     assert abs(out) == pytest.approx(power["load"], rel=1e-6)
+
+
+WALLS = "surface_impedance, boundaries: metal, electrical_conductivity: 1e5 S/m"
+
+
+def _of_walls(manifest: dict[str, Any]) -> tuple[float, dict[str | None, float]]:
+    """Power the walls take, and the heat that each gives to the temperature."""
+    taken = sum(
+        q["value"] for q in manifest["boundary_quantities"] if q["name"] == "wall_dissipated_power"
+    )
+    (entry,) = manifest["engine"]["coupling"]
+    given = {
+        q["boundary"]: q["value"]
+        for q in entry["quantities"]
+        if q["name"] == "electromagnetic_wall_power"
+    }
+    return taken, given
+
+
+@pytest.mark.parametrize("regions", ["", "\n    regions: load"])
+def test_the_walls_of_a_guide_heat_it(regions: str, write_model: Write) -> None:
+    """An outer boundary, with losses inside too: what enters the temperature leaves it."""
+    text = GUIDE.replace("SIZE", "6 mm").replace("probes:\n", "")
+    text = text.replace(
+        "      - {type: perfect_electric_conductor, boundaries: [metal, short]}",
+        "      - {type: perfect_electric_conductor, boundaries: short}\n"
+        f"      - {{type: {WALLS}}}",
+    ).replace("heat: heat}", "heat: heat}\n    duty_factor: 0.5" + regions)
+    name = "part" if regions else "whole"
+    _, manifest = _run(write_model, f"walls_{name}", text)
+    power, given = _of_walls(manifest)
+    values = {q["name"]: q["value"] for q in manifest["region_quantities"]}
+    back = values["s_11_modulus"] ** 2 + values["port_1_other_modes"]
+    inside = _powers(manifest, "dissipated_power")[None]
+    assert power > 1e-3 and inside > 0.1
+    assert inside + power + back == pytest.approx(1, abs=1e-5)
+    heat = _powers(manifest, "electromagnetic_power")[None]
+    assert heat == pytest.approx(inside / 2, rel=1e-9)
+    assert set(given) == {"metal", None} and given["metal"] == given[None]
+    notes = [n for n in manifest["engine"]["notes"] if "not given to the temperature" in n]
+    if regions:  # the walls of the air are left out, and the run says how much that is
+        assert 0 < given["metal"] < 0.99 * power / 2
+        missing = power - 2 * given["metal"]
+        (note,) = notes
+        assert f"of the {power:.4g} W that the wall metal takes from the wave" in note
+        assert f"{missing:.4g} W are not given" in note
+    else:
+        assert not notes
+        assert given["metal"] == pytest.approx(power / 2, rel=1e-9)
+    out = sum(
+        q["value"]
+        for q in manifest["boundary_quantities"]
+        if q["name"] == "heat_flow" and q["boundary"] in ("inlet", "back")
+    )
+    assert abs(out) == pytest.approx(heat + given["metal"], rel=1e-6)
+
+
+# A plane wave in air between plates, against a block of metal in which only the heat is solved.
+SOURCE, GAP, METAL, SIDE = 2e-3, 8e-3, 5e-3, 3e-3
+CURRENT, SIGMA, K_METAL, K_GAS = 1e5, 1e4, 0.5, 0.03
+PLATES = f"""\
+schema_version: 1
+name: plates
+geometry:
+  space: 3d
+  regions: [source, air, metal]
+  boundaries: [front, back, plates, sides]
+  interfaces: {{wall: {{between: BETWEEN}}}}
+  source:
+    shapes:
+      s:
+        primitive: box
+        size: [{SOURCE} m, {SIDE} m, {SIDE} m]
+        origin: [-{SOURCE} m, 0 m, 0 m]
+      a: {{primitive: box, size: [{GAP} m, {SIDE} m, {SIDE} m]}}
+      m: {{primitive: box, size: [{METAL} m, {SIDE} m, {SIDE} m], origin: [{GAP} m, 0 m, 0 m]}}
+    regions: {{source: s, air: a, metal: m}}
+    boundaries:
+      front: s.xmin
+      back: m.xmax
+      plates: [s.zmin, s.zmax, a.zmin, a.zmax]
+      sides: [s.ymin, s.ymax, a.ymin, a.ymax]
+mesh: {{max_size: 1.5 mm}}
+materials:
+  air:
+    regions: [source, air]
+    properties: {{relative_permittivity: 1, thermal_conductivity: {K_GAS} W/(m*K)}}
+  metal: {{regions: metal, properties: {{thermal_conductivity: {K_METAL} W/(m*K)}}}}
+physics:
+  waves:
+    type: electromagnetic_waves
+    regions: [source, air]
+    parameters: {{frequency: 10 GHz}}
+    boundary_conditions:
+      - {{type: perfect_electric_conductor, boundaries: plates}}
+      - {{type: perfect_magnetic_conductor, boundaries: [front, sides]}}
+      - {{type: surface_impedance, boundaries: wall, electrical_conductivity: {SIGMA} S/m}}
+    sources:
+      - type: current_density
+        regions: source
+        current_density_real_z: {CURRENT} A/m^2
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+HEAT
+couplings:
+  microwave:
+    type: electromagnetic_heating
+    physics: {{electric: waves, heat: heat}}
+    duty_factor: 0.25
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+probes:
+  air: {{point: [2 mm, 1.5 mm, 1.5 mm]}}
+  metal: {{point: [{GAP + METAL / 2} m, 1.5 mm, 1.5 mm]}}
+"""
+
+
+def _flux_into_the_wall() -> float:
+    """Mean power per area (W/m2) that the block takes: the wave in one dimension."""
+    k, wall = OMEGA / LIGHT_SPEED, (1 + 1j) * surface_resistance(OMEGA, SIGMA)
+    driven = 1j * OMEGA * MU_0 * CURRENT / k**2
+    # driven + a cos(k (x + t)) in the source, b cos(kx) + c sin(kx) in the air
+    t, d, g = k * SOURCE, k * GAP, 1j * OMEGA * MU_0 / wall
+    matrix = [
+        [cmath.cos(t), -1, 0],
+        [-k * cmath.sin(t), 0, -k],
+        [
+            0,
+            -k * cmath.sin(d) + g * cmath.cos(d),
+            k * cmath.cos(d) + g * cmath.sin(d),
+        ],
+    ]
+    _, b, c = np.linalg.solve(np.array(matrix), np.array([-driven, 0, 0]))
+    return float((1 / wall).real * abs(b * cmath.cos(d) + c * cmath.sin(d)) ** 2 / 2)
+
+
+@pytest.mark.parametrize("between", ["[air, metal]", "[metal, air]"])
+@pytest.mark.parametrize("contact", [False, True])
+def test_a_metal_heated_by_its_surface(contact: bool, between: str, write_model: Write) -> None:
+    """All the heat of the surface goes through the block, and the air stays at its face."""
+    heat = "      - {type: temperature, boundaries: back, temperature: 300 K}"
+    if contact:  # the heat is of the metal: none of it crosses the joint
+        heat += (
+            "\n      - {type: thermal_contact, boundaries: wall, contact_resistance: 1 m^2*K/W}"
+        )
+    folder, manifest = _run(
+        write_model,
+        f"metal_{contact}_{between[1:4]}",
+        PLATES.replace("BETWEEN", between).replace("HEAT", heat),
+    )
+    exact = _flux_into_the_wall()
+    power, given = _of_walls(manifest)
+    print(f"flux {power / SIDE**2} W/m2, exact {exact}")
+    assert power == pytest.approx(exact * SIDE**2, rel=1e-3)
+    assert given == pytest.approx({"wall": power / 4, None: power / 4}, rel=1e-9)
+    face = power / 4 / SIDE**2 * METAL / K_METAL
+    rises = _rises(folder)
+    assert face > 0.01
+    assert rises["metal"] == pytest.approx(face / 2, rel=1e-4)
+    assert rises["air"] == pytest.approx(face, rel=1e-4)
+    # only the wall has losses, and the run says that the wave heats nothing inside
+    assert "electromagnetic_power" not in {q["name"] for q in _quantities(manifest)}
+    assert [n for n in manifest["engine"]["notes"] if "no losses in source, air" in n]

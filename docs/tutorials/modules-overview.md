@@ -150,10 +150,10 @@ fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec e
 | --- | --- |
 | Parameter | `frequency` (Hz) |
 | Material properties | `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m), `relative_permeability` |
-| Boundary conditions | `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (`number`, `incident_power`; TE10 of a rectangular guide); every outer boundary needs one |
+| Boundary conditions | `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (`number`, `incident_power`; TE10 of a rectangular guide), `absorbing` (first order), `surface_impedance` (`electrical_conductivity`, `relative_permeability`, `thickness`); every outer boundary needs one |
 | Source | `current_density` (A/m², `current_density_real_x`, ..., `current_density_imag_z`) |
 | Derived fields | `electric_field_norm` (V/m), `dissipated_power_density` (W/m³) |
-| Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes`; `dissipated_power` (W) per region |
+| Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes`; `dissipated_power` (W) per region; `outgoing_power` and `wall_dissipated_power` (W) per boundary |
 
 Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md).
 
@@ -185,7 +185,8 @@ never depend on each other. It offers three couplings:
 - `thermal_expansion`: the temperature strains a solid,
   $\alpha (T - T_\mathrm{ref})$, for thermal stress, also with inertia
   (thermal shock);
-- `electromagnetic_heating`: the losses of a wave heat the material. It needs the physics of
+- `electromagnetic_heating`: the losses of a wave heat the material, and those of metal walls their
+  surface. It needs the physics of
   `omphys-rf`, which is in no release yet.
 
 Physics may also be coupled through the

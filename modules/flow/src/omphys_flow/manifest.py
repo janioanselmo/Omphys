@@ -4,9 +4,10 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="flow",
-    version="1.3.1",
+    version="1.4.0",
     kind=ModuleKind.PHYSICS,
-    core_compatibility=">=1.3.1,<2",
+    core_compatibility=">=1.4,<2",
     summary="Laminar incompressible flow: Stokes and Navier-Stokes",
     physics=("laminar_flow",),
+    locales="omphys_flow:locales",
 )

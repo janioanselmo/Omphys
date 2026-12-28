@@ -54,7 +54,7 @@ mesh:                             # optional
   geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
   cell_shape: simplex             # simplex | hypercube
   refinements: {}                 # optional; smaller cells in some zones, see "Mesh size"
-  # adaptive: {target_energy_error: 0.02}   # one study step; see "Adaptive refinement"
+  # adaptive: {target_energy_error: 0.02}   # see "Adaptive refinement"
   # optimize: true                # 3d; improves the worst cells, see "Mesh optimisation"
 
 constraints: {}                   # optional; periodic sides, see "Periodic conditions"
@@ -749,8 +749,8 @@ mesh:
   `target_reached: false`.
 - It works with `heat_transfer`, `bioheat`, `electric_currents`,
   `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` and
-  `solid_mechanics_plane_stress`, alone or together, on every region or on part of them, in one stationary
-  step or one transient step (below), in 2D (`2d_axisymmetric` too) and 3D, linear or not, and
+  `solid_mechanics_plane_stress`, alone or together, on every region or on part of them, in stationary
+  and transient steps (below), in 2D (`2d_axisymmetric` too) and 3D, linear or not, and
   under `mpirun`. Mesh files with curved cells,
   contacts, periodic conditions, state variables, co-simulation and radiation between
   surfaces are refused.
@@ -790,6 +790,10 @@ mesh:
   cells are straight.
 - `omphys verify` ignores it.
 
+**With several study steps**, one mesh serves them all, and every round solves all of them again.
+Each physics has to reach the target in each step. The manifest gives, in each round, the errors
+of each step under `steps`.
+
 **In a transient step** (ADR 0071), one mesh serves the whole step. The model is solved from the
 start of the step to its end, the squared error of the mesh is summed over the time, the cells
 with most of it are split, and the step is solved again from its start.
@@ -798,16 +802,29 @@ with most of it are split, and the step is solved again from its start.
   `electrostatics` and the quasi-static linear solids, alone or together, also coupled by
   `joule_heating` and `thermal_expansion`; with both schemes and with fixed or adaptive time
   steps. Each physics has its own error and has to reach the target.
-- Refused: inertia (`dynamics: dynamic`, `mass`), events, more than one study step,
-  `formulation: electroquasistatic`, `perfusion_damage`, and `immobile_exchange`.
+- Refused: inertia (`dynamics: dynamic`, `mass`), `formulation: electroquasistatic` and
+  `immobile_exchange`.
+- With `perfusion_damage` in `bioheat`, the target is still the error of the temperature. The
+  error that the accumulated damage carries, and passes on to the perfusion, is not in the
+  estimate, and a note says so: compare the lesion with that of a smaller target.
 - `target_energy_error` is the error **of the mesh**, integrated over the time and relative to
   the solution integrated in the same way. **The error of the time steps is not estimated**:
   `omphys validate`, the end of the run and the manifest (`time_error: not estimated`) say so.
   Compare with a run with a shorter `span.step`, or a smaller `tolerance`.
 - `estimated_energy_error` is then the square root of an energy times a time.
+- Version 1.4.0 left the solution of a quasi-static physics (a potential, a displacement) at the
+  start of the span out of the estimate. Its errors differ a little from those of later versions,
+  and a state that is on only at the start, such as the first pair of switched electrodes, got no
+  small cells there.
 - It pays when what needs small cells stays in one place: a layer under a wall, a source that
   does not move, a corner. When it moves, every cell on its way stays small during the whole step
   and there is little or no gain over a uniform mesh.
+- When something is switched during the step, by an [event](#global-variables-and-events) or by an
+  expression of time, the mesh serves every state. Each one weighs by its energy and by how long
+  it lasts: what is on for a short time takes small cells only with a small target. An event that
+  reads the solution, as a thermostat does, may switch at another instant on each mesh; the mesh
+  only gets finer, so the rounds end all the same. A study step for each state gives
+  each one its own target.
 - The estimate is made after every time step, on every mesh, and takes most of the time of a
   round. Against a uniform mesh with the same error, small 2D models ran 2 to 2.5 times faster
   with elements of `degree: 1`, and no faster with `degree: 2`.
@@ -1239,8 +1256,9 @@ the factorisation is then repeated with each field scaled to the same size, whic
 cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
 or if that is not enough, it is repeated with twice the memory, at most three times.
 `engine.notes` says which; the pivoting and the tolerances do not change. This is
-so in stationary and time steps, linear or not; in eigenvalue steps only the memory is raised.
-The blocks of `fieldsplit` and the electrostatic superposition stop with an error instead.
+so in stationary and time steps, linear or not. Only the memory is raised in eigenvalue steps, in
+the blocks of `fieldsplit` solved with `lu` and in the superposition and force solves of
+electrostatics.
 
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
@@ -3049,7 +3067,7 @@ model file; `omphys modules` says which.
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
 | `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total, at every output instant of a transient step |
-| `electromagnetic_heating` | `electric` (`electric_field_real` and `electric_field_imag`; properties `dielectric_loss`, `electrical_conductivity`), `heat` (`temperature`) | the field of the wave | D (ωε₀ε″ + σ)\|E\|²/2 into `heat` (W/m³) | `electromagnetic_power` per region and total, with D, at every output instant of a transient step |
+| `electromagnetic_heating` | `electric` (`electric_field_real` and `electric_field_imag`; properties `dielectric_loss`, `electrical_conductivity`), `heat` (`temperature`) | the field of the wave | D (ωε₀ε″ + σ)\|E\|²/2 into `heat` (W/m³), and D times the power of each `surface_impedance` into its surface (W/m²) | `electromagnetic_power` per region and total and `electromagnetic_wall_power` per wall and total, with D, at every output instant of a transient step |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
 | `reactions` | `species` (several, each under the name of a species of the file; a concentration of any name), `heat` (`temperature`; optional), `temperature` (`temperature`; optional) | the concentrations and the temperature | Σ ν r into each species (mol/(m³·s)), −Σ Δh r into `heat` (W/m³) | `reaction_rate_1`, … (one per reaction, with its equation) and `reaction_heat`, per region and total, at every output instant of a transient step |
 
@@ -3493,7 +3511,8 @@ more than one step solves it.
 - An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
   it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
   property that depends on anything but the coordinates; one with no `current_density` and no `port`
-  with an `incident_power`, or with more than one of these; ports with the same number. The run also
+  with an `incident_power`, or with more than one of these; ports with the same number; a boundary with two conditions; a
+  `surface_impedance` that is not a good conductor or is thinner than three skin depths. The run also
   refuses a `port` that is not the section of a rectangular guide above its cut-off
   ([ports](../theory/electromagnetic-waves.md#ports-and-s-parameters)).
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose

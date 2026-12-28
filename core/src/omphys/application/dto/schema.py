@@ -723,7 +723,7 @@ class SpanDoc(_Strict):
 
 
 class CouplingSettingsDoc(_Strict):
-    """Settings of the segregated loop over a coupled group (ADR 0018); omitted keep defaults."""
+    """How the coupled physics are iterated until they agree; what is omitted keeps its default."""
 
     tolerance: float | None = None
     max_iterations: int | None = Field(default=None, strict=True)
@@ -1144,10 +1144,9 @@ PARAMETERS_JSON_SCHEMA: dict[str, Any] = {
 class ModelDoc(_Strict):
     """A model file.
 
-    ``parameters`` and ``sweep`` (ADR 0031), ``constraints`` (ADR 0052) and
-    ``co_simulation`` (ADR 0053) were added to ``schema_version: 1`` as optional
-    blocks: every file written before them keeps its meaning. ``schemas`` holds the
-    schema versions of modules that are not at 1 (ADR 0056).
+    It has the geometry, the mesh, the materials, the physics and the studies, and what else
+    the model needs. ``schema_version`` is the version of this format, and ``schemas`` holds
+    those of the modules that are not at 1 (ADR 0056).
     """
 
     schema_version: Literal[1]

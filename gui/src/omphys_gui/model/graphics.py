@@ -28,6 +28,8 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import Any
 
+from omphys_gui.model.language import tr
+
 MINIMUM_OPENGL: tuple[int, int] = (3, 2)
 """The oldest OpenGL VTK's rendering backend accepts."""
 
@@ -74,9 +76,9 @@ class GraphicsCheck:
             parts.append(f"OpenGL {self.version[0]}.{self.version[1]}")
         if self.renderer:
             parts.append(self.renderer)
-        return ", ".join(parts) or "OpenGL not reported"
+        return ", ".join(parts) or tr("OpenGL not reported")
 
-    def message(self, without: str = "The list of names below still picks.") -> str:
+    def message(self, without: str = "") -> str:
         """Return the text shown in place of the 3D view (or, when ok, the OpenGL found).
 
         Parameters
@@ -85,13 +87,17 @@ class GraphicsCheck:
             What the user can still do without the view.
         """
         if self.ok:
-            return f"3D view: {self.summary}."
+            return tr("3D view: {0}.").format(self.summary)
         need = f"{MINIMUM_OPENGL[0]}.{MINIMUM_OPENGL[1]}"
-        return (
-            f"No 3D view: {self.reason}. The 3D view needs OpenGL {need} or later "
-            "(update the graphics driver; a remote desktop or a virtual machine may offer "
-            f"less). {without} To skip this check, set "
-            f"{ENVIRONMENT_VARIABLE}=on."
+        return tr(
+            "No 3D view: {0}. The 3D view needs OpenGL {1} or later "
+            "(update the graphics driver; a remote desktop or a virtual "
+            "machine may offer less). {2} To skip this check, set {3}=on."
+        ).format(
+            self.reason,
+            need,
+            without or tr("The list of names below still picks."),
+            ENVIRONMENT_VARIABLE,
         )
 
 
@@ -121,19 +127,19 @@ def judge(returncode: int, stdout: str, stderr: str, seconds: float = 0.0) -> Gr
 
     if returncode != 0 or not report:
         detail = [line.strip() for line in stderr.splitlines() if line.strip()]
-        reason = f"the OpenGL test process failed (exit code {returncode})"
+        reason = tr("the OpenGL test process failed (exit code {0})").format(returncode)
         return answer(f"{reason}: {detail[-1]}" if detail else reason)
     if not report.get("supports", False):
-        return answer(f"VTK found no usable OpenGL ({_short(version, renderer)})")
+        return answer(tr("VTK found no usable OpenGL ({0})").format(_short(version, renderer)))
     if version is None:
-        return answer("the driver reported no OpenGL version")
+        return answer(tr("the driver reported no OpenGL version"))
     if version < MINIMUM_OPENGL:
-        return answer(f"the driver offers {_short(version, renderer)}")
+        return answer(tr("the driver offers {0}").format(_short(version, renderer)))
     return answer()
 
 
 def _short(version: tuple[int, int] | None, renderer: str) -> str:
-    text = f"OpenGL {version[0]}.{version[1]}" if version is not None else "no OpenGL version"
+    text = f"OpenGL {version[0]}.{version[1]}" if version is not None else tr("no OpenGL version")
     return f"{text}, {renderer}" if renderer else text
 
 
@@ -166,9 +172,13 @@ def check_graphics(
     env = os.environ if environ is None else environ
     choice = env.get(ENVIRONMENT_VARIABLE, "").strip().lower()
     if choice in {"off", "0", "no", "false"}:
-        return GraphicsCheck(ok=False, reason=f"turned off by {ENVIRONMENT_VARIABLE}={choice}")
+        return GraphicsCheck(
+            ok=False, reason=tr("turned off by {0}={1}").format(ENVIRONMENT_VARIABLE, choice)
+        )
     if choice in {"on", "1", "yes", "true"}:
-        return GraphicsCheck(ok=True, reason=f"not checked ({ENVIRONMENT_VARIABLE}={choice})")
+        return GraphicsCheck(
+            ok=True, reason=tr("not checked ({0}={1})").format(ENVIRONMENT_VARIABLE, choice)
+        )
     run = subprocess.run if runner is None else runner
     start = time.monotonic()
     try:
@@ -184,9 +194,13 @@ def check_graphics(
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return GraphicsCheck(ok=False, reason=f"the OpenGL test took longer than {timeout:g} s")
+        return GraphicsCheck(
+            ok=False, reason=tr("the OpenGL test took longer than {0:g} s").format(timeout)
+        )
     except OSError as error:
-        return GraphicsCheck(ok=False, reason=f"cannot start the OpenGL test: {error}")
+        return GraphicsCheck(
+            ok=False, reason=tr("cannot start the OpenGL test: {0}").format(error)
+        )
     seconds = time.monotonic() - start
     return judge(done.returncode, done.stdout or "", done.stderr or "", seconds)
 

@@ -7,11 +7,13 @@ model lacks to take the rest: what does not fit stays in the list, with the reas
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.nodes import (
     BLOCKS,
     CO_SIMULATION,
@@ -28,24 +30,23 @@ from omphys_gui.model.nodes import (
     Offer,
     names_in,
 )
-from omphys_gui.model.titles import in_words
+from omphys_gui.model.titles import in_words, plain
 
 _KINDS = {
-    CONDITIONS: "Boundary condition",
-    SOURCES: "Source",
-    "couplings": "Coupling",
-    "constraints": "Constraint",
-    "probes": "Probe",
-    "state_variables": "State variable",
-    "global_variables": "Global variable",
-    "events": "Event of the run",
-    OUTPUT: "Output",
-    VERIFICATION: "Verification",
-    CO_SIMULATION: "Co-simulation",
+    CONDITIONS: later("Boundary condition"),
+    SOURCES: later("Source"),
+    "couplings": later("Coupling"),
+    "constraints": later("Constraint"),
+    "probes": later("Probe"),
+    "state_variables": later("State variable"),
+    "global_variables": later("Global variable"),
+    "events": later("Event of the run"),
+    OUTPUT: later("Output"),
+    VERIFICATION: later("Verification"),
+    CO_SIMULATION: later("Co-simulation"),
 }
 
 _IN_TITLE, _INSIDE_TITLE, _IN_NAME, _IN_SYNONYM, _IN_AREA, _IN_KIND, _IN_TEXT = range(7)
-_DECISION = re.compile(r" \(ADR \d+[^()]*\)")
 _APART = re.compile(r"[^a-z0-9]+")
 
 
@@ -92,12 +93,12 @@ class Entry:
         """What it is, in one line, with the reason first if the model cannot take it."""
         area = in_words(self.area) if self.block == "physics" else ""  # else its owner says it
         place = ", ".join(filter(None, (self.kind, area)))
-        reason = f"Not available: {self.refusal}" if self.refusal else ""
-        return " \N{EN DASH} ".join(filter(None, (reason, place, _plain(self.description))))
+        reason = tr("Not available: {0}").format(self.refusal) if self.refusal else ""
+        return " \N{EN DASH} ".join(filter(None, (reason, place, plain(self.description))))
 
     def rank(self, word: str) -> int | None:
         """Return how well a word of the search matches, 0 the best, or ``None``."""
-        title = self.title.lower()
+        title = _plain_letters(self.title)
         name = self.offer.name if self.offer is not None and self.offer.written else ""
         if any(part.startswith(word) for part in _APART.split(title)):
             return _IN_TITLE
@@ -106,8 +107,8 @@ class Entry:
             (_IN_NAME, name.lower()),
             (_IN_SYNONYM, self._synonym(word)),
             (_IN_AREA, self.area),
-            (_IN_KIND, self.kind.lower()),
-            (_IN_TEXT, self.description.lower()),
+            (_IN_KIND, _plain_letters(self.kind)),
+            (_IN_TEXT, _plain_letters(self.description)),
         ):
             if word in text:
                 return place
@@ -116,15 +117,16 @@ class Entry:
     def _synonym(self, start: str) -> str:
         """Return the synonym with a word that starts so, if there is one."""
         synonyms = self.offer.synonyms if self.offer is not None else ()
-        for synonym in synonyms:
+        for synonym in map(_plain_letters, synonyms):
             if any(part.startswith(start) for part in (synonym, *_APART.split(synonym))):
                 return synonym
         return ""
 
 
-def _plain(text: str) -> str:
-    """Return a description without the marks and the decision numbers meant for developers."""
-    return _DECISION.sub("", text).replace("``", "")
+def _plain_letters(text: str) -> str:
+    """Return a text in lowercase and without accents: ``condução`` is found by ``conducao``."""
+    apart = unicodedata.normalize("NFKD", text.lower())
+    return "".join(letter for letter in apart if not unicodedata.combining(letter))
 
 
 def everything(catalog: Catalog, data: Any) -> tuple[Entry, ...]:
@@ -140,9 +142,10 @@ def search(entries: Sequence[Entry], text: str) -> tuple[Entry, ...]:
     """Return the entries with every word of a text: what the model can take, then the rest.
 
     A word is looked for in the title, in the name of the model file, in the synonyms, in the
-    area, in the kind and in the description, and the best matches come first.
+    area, in the kind and in the description, and the best matches come first. Capitals and
+    accents make no difference.
     """
-    words = text.lower().split()
+    words = _plain_letters(text).split()
     if not words:
         return tuple(entries)
     found: list[tuple[bool, int, int]] = []
@@ -159,7 +162,7 @@ def _everything(catalog: Catalog, data: Any) -> Iterator[Entry]:
     refused = catalog.refused(data, "physics")
     for offer, why in _both(catalog.physics(data), refused):
         area = areas.get(offer.name, "")
-        yield _entry("physics", offer, "Physics", refusal=why, area=area)
+        yield _entry("physics", offer, tr("Physics"), refusal=why, area=area)
     present = set()
     for name in names_in(data, PHYSICS):
         kind = catalog.type_of(data, name)
@@ -171,35 +174,35 @@ def _everything(catalog: Catalog, data: Any) -> Iterator[Entry]:
                 yield _entry(
                     block,
                     offer,
-                    f"{_KINDS[block]} of {label}",
+                    _of(block, label),
                     refusal=why,
                     area=areas.get(kind, ""),
                     owner=(*PHYSICS, name),
                 )
-    yield Entry("library", "Material from the library", "Material")
-    yield Entry("materials", "Material with its own properties", "Material")
+    yield Entry("library", tr("Material from the library"), tr("Material"))
+    yield Entry("materials", tr("Material with its own properties"), tr("Material"))
     steps = tuple(_both(catalog.steps(data), catalog.refused(data, STEPS)))
     for offer, why in steps:
-        yield _entry("studies", offer, "Study", refusal=why)
+        yield _entry("studies", offer, tr("Study"), refusal=why)
     for study in names_in(data, STUDIES):
         for offer, why in steps:
-            kind = f"Step of {study}"
+            kind = tr("Step of {0}").format(study)
             yield _entry(STEPS, offer, kind, refusal=why, owner=(*STUDIES, study))
     for section in ENTRIES:
         offers = catalog.entries(data, section)
         for offer, why in _both(offers, catalog.refused(data, section)):
-            yield _entry(section, offer, _KINDS[section], refusal=why)
+            yield _entry(section, offer, tr(_KINDS[section]), refusal=why)
     for block in BLOCKS:
         for offer, why in _both(catalog.parts(data, block), catalog.refused(data, block)):
-            yield _entry(block, offer, _KINDS[block], refusal=why)
-    yield Entry(PARAMETERS, "Parameter", "Parameter")
+            yield _entry(block, offer, tr(_KINDS[block]), refusal=why)
+    yield Entry(PARAMETERS, tr("Parameter"), tr("Parameter"))
     for each in catalog.physics({}):  # without a space, all of them
         if each.name in present:
             continue
-        lacks = f"needs {each.title} in the model"
+        lacks = tr("needs {0} in the model").format(each.title)
         for block in (CONDITIONS, SOURCES):
             for offer in catalog.items_of(each.name, block):
-                kind = f"{_KINDS[block]} of {each.title}"
+                kind = _of(block, each.title)
                 area = areas.get(each.name, "")
                 yield _entry(block, offer, kind, refusal=lacks, area=area)
 
@@ -211,9 +214,16 @@ def _both(
     yield from refused
 
 
+def _of(block: str, physics: str) -> str:
+    """Say what a condition or a source is, with its physics."""
+    text = tr("Source of {0}") if block == SOURCES else tr("Boundary condition of {0}")
+    return text.format(physics)
+
+
 def _entry(
     block: str, offer: Offer, kind: str, *, refusal: str, area: str = "", owner: KeyPath = ()
 ) -> Entry:
-    inside = f" of {offer.place[-1]}" if len(offer.place) > 1 else ""
-    title = f"{offer.title}{inside}"
+    title = offer.title
+    if len(offer.place) > 1:
+        title = tr("{0} of {1}").format(title, offer.place[-1])
     return Entry(block, title, kind, offer, offer.description, area, owner, refusal)

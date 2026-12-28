@@ -100,7 +100,7 @@ FacetSelector = PlaceSelector | GroupNames
 
 
 class MeshFileSource(BaseModel):
-    """Shape of ``geometry.source`` for a mesh file."""
+    """A mesh file made by another program as the geometry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

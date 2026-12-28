@@ -288,6 +288,11 @@ attempt leaves $\Omega^n$, $k(T^n)$ and $t_n$ untouched. With `stasis`, the
 perfusion stops in the step at whose end the predicted damage reaches
 $\Omega_c$. A stationary step has no damage history: there $f = f(0) = 1$.
 
+With `mesh.adaptive` the estimated error is that of the temperature; the one carried by the
+accumulated damage is not in it (ADR 0071). The rate of the damage is so steep in the temperature
+that the lesion needs a smaller target than the temperature does: in the case measured, a relative
+error of 0.04 in the energy norm left 3 to 5 % in the area of the lesion.
+
 **Damage parameters in the tissue library.** Four tissues carry $A$ and $E_a$,
 each with its source and the paper it was read in (`docs/reference/materials.md`).
 The critical temperature $T_{crit} = E_a / (R \ln A)$, where the rate is 1/s,

@@ -46,6 +46,36 @@ _NUMBER_AND_UNIT = re.compile(
 )
 
 
+_DECIMAL_COMMA = re.compile(r"\s*[+-]?(?P<before>[\d.]*),(?P<after>\d+)")
+"""A number written with a comma."""
+
+
+def decimal_comma(text: str) -> str:
+    """Return what to write instead of a number with a comma, or ``""`` when there is none.
+
+    The number is never read: ``1,500`` may be one and a half or one thousand five hundred.
+
+    Examples
+    --------
+    >>> decimal_comma("1,5 mm")
+    "'1,5 mm' has a comma: use a point for decimals: 1.5 mm"
+    >>> decimal_comma("1,500")
+    "'1,500' has a comma: use a point for decimals, 1.500, and nothing between thousands, 1500"
+    >>> decimal_comma("1.5 mm")
+    ''
+    """
+    match = _DECIMAL_COMMA.match(text)
+    if match is None:
+        return ""
+    about = f"{text!r} has a comma: use a point for decimals"
+    if match["before"].count(".") or text.count(",") > 1:
+        return f"{about}, as in 1.5, and nothing between thousands"
+    point, joined = (text.strip().replace(",", sign) for sign in (".", ""))
+    if len(match["after"]) == len("000") and match["before"].strip("0"):
+        return f"{about}, {point}, and nothing between thousands, {joined}"
+    return f"{about}: {point}"
+
+
 _registry_source: Callable[[], Any] = pint.UnitRegistry
 
 
@@ -198,6 +228,8 @@ class Quantity:
         UnitError
             If the text does not start with a number, or the unit is unknown.
         """
+        if comma := decimal_comma(text):
+            raise UnitError(comma)
         match = _NUMBER_AND_UNIT.match(text)
         if match is None:
             msg = f"cannot read quantity {text!r}: expected a number followed by a unit"

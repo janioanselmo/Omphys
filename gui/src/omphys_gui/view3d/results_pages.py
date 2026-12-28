@@ -16,11 +16,11 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
+from omphys_gui.model.language import tr
 from omphys_gui.model.plots import (
     MASSES_TITLE,
     MODES_TITLE,
@@ -35,6 +35,7 @@ from omphys_gui.model.plots import (
     read_probes,
 )
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, TypeTitles
+from omphys_gui.qt.numbers import WholeBox
 from omphys_gui.qt.panels import CompactBox, with_file_name
 from omphys_gui.qt.plot import PlotPanel, TablePanel, prepare_matplotlib
 from omphys_gui.qt.workers import LatestTask
@@ -85,7 +86,7 @@ class LinePage(QWidget):
         self.line_box = _wide_box(self)
         self.start_edit = QLineEdit(self)
         self.end_edit = QLineEdit(self)
-        self.points_box = QSpinBox(self)
+        self.points_box = WholeBox(self)
         self.points_box.setRange(2, 10001)
         self.points_box.setValue(LINE_POINTS)
         self.points_box.setKeyboardTracking(False)
@@ -416,11 +417,11 @@ class QuantityPage(QWidget):
         table = self._tables[index]
         self.panel.file_name = f"{table.title.lower().replace(',', '').replace(' ', '_')}.csv"
         note = self.tr("From the run manifest.")
-        if table.title in (MODES_TITLE, MASSES_TITLE):
+        if table.title in (tr(MODES_TITLE), tr(MASSES_TITLE)):
             note += self.tr(" Double-click a mode to see its shape.")
         self.panel.show_table(table, note)
 
     def _activated(self, index: QModelIndex) -> None:
         table = self.panel.table
-        if table is not None and table.title in (MODES_TITLE, MASSES_TITLE):
+        if table is not None and table.title in (tr(MODES_TITLE), tr(MASSES_TITLE)):
             self.mode_chosen.emit(dict(zip(table.header, table.rows[index.row()], strict=True)))

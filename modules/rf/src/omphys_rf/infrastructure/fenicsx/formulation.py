@@ -27,7 +27,12 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
 from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, NonlinearTerms
 from omphys.infrastructure.fenicsx.complex_forms import ComplexPair, complex_blocks
-from omphys.infrastructure.fenicsx.context import DerivedField, StateQuantity
+from omphys.infrastructure.fenicsx.context import (
+    BoundaryIntegrand,
+    BoundaryReaction,
+    DerivedField,
+    StateQuantity,
+)
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys_rf.domain.electromagnetic_waves import (
@@ -37,6 +42,12 @@ from omphys_rf.domain.electromagnetic_waves import (
     ELECTROMAGNETIC_WAVES,
     open_boundary_refusal,
     ports_of,
+)
+from omphys_rf.infrastructure.fenicsx.boundaries import (
+    absorbing_notes,
+    read_sheets,
+    sheet_forms,
+    wall_notes,
 )
 from omphys_rf.infrastructure.fenicsx.medium import Medium
 from omphys_rf.infrastructure.fenicsx.ports import port_forms, port_quantities, read_ports
@@ -63,7 +74,9 @@ class WavesFenicsxFormulation:
         stiffness, storage, loss = 1 / medium.permeability, medium.storage, medium.loss
         dx = context.dx()
         context.notes.append(resolution_note(context, setup, medium.k_squared))
+        context.notes.extend(wall_notes(context, setup, medium))
         ports = read_ports(context, setup, medium)
+        sheets = read_sheets(context, setup, medium)
 
         def a(u: Any, v: Any) -> ComplexPair:
             mass = ufl.inner(u, v)
@@ -71,7 +84,8 @@ class WavesFenicsxFormulation:
                 (stiffness * ufl.inner(ufl.curl(u), ufl.curl(v)) - storage * mass) * dx,
                 None if loss is None else loss * mass * dx,
             )
-            return volume + port_forms(context, ports, u, v)[0]
+            around = port_forms(context, ports, u, v)[0] + sheet_forms(context, sheets, u, v)
+            return volume + around
 
         def load(v: Any) -> ComplexPair:
             total = port_forms(context, ports, None, v)[1]
@@ -143,11 +157,46 @@ class WavesFenicsxFormulation:
     def scalar_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[StateQuantity]:
-        """Return the S-parameters (:mod:`omphys_rf.infrastructure.fenicsx.ports`)."""
+        """Return the S-parameters (:mod:`omphys_rf.infrastructure.fenicsx.ports`).
+
+        It also notes the absorbing boundaries that send a part of the wave back.
+        """
+        parts = (context.solved[REAL], context.solved[IMAG])
+        medium = Medium.of(context, setup)
+        sheets = read_sheets(context, setup, medium)
+        context.notes.extend(absorbing_notes(context, setup, medium, sheets, *parts))
         if not ports_of(setup):
             return []
-        ports = read_ports(context, setup, Medium.of(context, setup))
-        return port_quantities(context, setup, ports, context.solved[REAL], context.solved[IMAG])
+        return port_quantities(context, setup, read_ports(context, setup, medium), *parts)
+
+    def boundary_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[BoundaryIntegrand | BoundaryReaction]:
+        """Return the power (W) that leaves by the absorbing boundaries and that the walls take."""
+        import ufl
+
+        medium = Medium.of(context, setup)
+        normal = ufl.FacetNormal(context.mesh)
+        taken: dict[bool, dict[str, Any]] = {False: {}, True: {}}
+        for sheet in read_sheets(context, setup, medium):
+            taken[sheet.metal][str(sheet.name)] = sheet.taken(medium, normal, *u)
+        names = {False: "outgoing_power", True: "wall_dissipated_power"}
+        return [BoundaryIntegrand(names[metal], "W", by) for metal, by in taken.items() if by]
+
+    def wall_loss(
+        self, context: FenicsxContext, setup: PhysicsSetup, real: Any, imag: Any, normal: Any
+    ) -> dict[str, Any]:
+        """Return the power the walls take, in W/m^2 as UFL, by the name of the boundary.
+
+        ``normal`` is the normal of the mesh it is integrated on: that of the temperature, for
+        the coupling ``electromagnetic_heating``.
+        """
+        medium = Medium.of(context, setup)
+        return {
+            str(sheet.name): sheet.taken(medium, normal, real, imag)
+            for sheet in read_sheets(context, setup, medium)
+            if sheet.metal
+        }
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Refuse: the physics has two fields, formulated by :meth:`fields`."""

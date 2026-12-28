@@ -13,6 +13,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from omphys_gui.model.language import tr
+
 TITLE = "x-omphys-title"
 """What a person reads for a key or a type."""
 TITLES = "x-omphys-titles"
@@ -24,6 +26,7 @@ AREAS = "x-omphys-areas"
 SYNONYMS = "x-omphys-synonyms"
 """Other words that find something in a search."""
 
+_DECISION = re.compile(r" \(ADR \d+[^()]*\)")
 _AXIS = re.compile(r"(.+)_([xyzr])")
 _VOWELS = frozenset("aeiouy")
 _SHORT_WORD = re.compile(r"[^aeiouy][aeiouy][^aeiouy]")
@@ -70,7 +73,7 @@ def choice_text(value: Any, titles: Mapping[str, str] | None = None) -> str:
     if titles and (given := titles.get(text.lower() if isinstance(value, bool) else text)):
         return given
     if text.lower() in ("true", "false"):
-        return "Yes" if text.lower() == "true" else "No"
+        return tr("Yes") if text.lower() == "true" else tr("No")
     short = len(text) <= 3 and text.isalpha() and not _SHORT_WORD.fullmatch(text)
     return text if short else in_words(text)
 
@@ -92,3 +95,8 @@ def _word(word: str) -> str:
     if len(word) > 1 and (any(c.isdigit() for c in word) or not _VOWELS & set(word)):
         return word.upper()
     return word
+
+
+def plain(text: str) -> str:
+    """Return a description without the marks and the decision numbers meant for developers."""
+    return _DECISION.sub("", text).replace("``", "")

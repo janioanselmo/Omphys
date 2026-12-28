@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QToolBar, QToolButton
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
@@ -90,3 +92,71 @@ def test_main_opens_a_file_and_returns(monkeypatch: pytest.MonkeyPatch, examples
         if isinstance(widget, MainWindow):
             widget.confirm_discard = lambda: True  # type: ignore[method-assign]
             widget.close()
+
+
+def test_the_bar_has_what_is_done_most_with_a_name_and_its_key(window: MainWindow) -> None:
+    bar = window.findChild(QToolBar, "actions")
+    assert isinstance(bar, QToolBar)
+    buttons = [bar.widgetForAction(a) for a in bar.actions() if not a.isSeparator()]
+    names = [button.accessibleName() for button in buttons]
+    assert names == [
+        *("New", "Open", "Save", "Undo", "Redo"),
+        *("Search", "Check model", "Run model", "Abort run"),
+    ]
+    assert all(name in button.toolTip() for name, button in zip(names, buttons, strict=True))
+    for button in buttons:
+        assert isinstance(button, QToolButton)
+        assert not button.icon().isNull()
+    words = [b.text() for b in buttons if isinstance(b, QToolButton)][5:]
+    assert words == ["Add", "Check", "Run", "Stop"]
+
+
+def test_check_shows_the_problems_in_front_of_the_log(qtbot: QtBot) -> None:
+    main = MainWindow(load_schema=False, live_validation=True)
+    main.confirm_discard = lambda: True  # type: ignore[method-assign]
+    qtbot.addWidget(main)
+    main.show()
+    main.log_dock.raise_()
+    main.problems_dock.hide()
+    main.yaml_editor.setPlainText("schema_version: 1\nname: bare\n")
+    main.check_action.trigger()
+    assert not main.problems_dock.isHidden()
+    assert main.document.value(("name",)) == "bare"
+    qtbot.waitUntil(lambda: main.last_result is not None, timeout=30000)
+    assert main.findings
+    main.close()
+
+
+def test_a_second_text_of_the_tree_comes_after_the_first(window: MainWindow) -> None:
+    """Also with an icon before them."""
+    window.set_document(ModelDocument("schema_version: 1\nphysics: {wall: {type: heat}}\n"))
+    window.select_path(("physics", "wall"))
+    index = window.tree.currentIndex()
+    delegate, plain = window.tree.itemDelegate(), QStyledItemDelegate()
+    option = QStyleOptionViewItem()
+    window.tree.initViewItemOption(option)
+    pictures = []
+    for painted in (plain, delegate):
+        image = QImage(400, 24, QImage.Format.Format_RGB32)
+        image.fill(0xFFFFFF)
+        option.rect = image.rect()
+        painter = QPainter(image)
+        painted.paint(painter, option, index)
+        painter.end()
+        pictures.append(image)
+    end = _last_drawn(pictures[0], pictures[0].width())
+    changed = min(
+        x
+        for x in range(400)
+        for y in range(24)
+        if pictures[0].pixel(x, y) != pictures[1].pixel(x, y)
+    )
+    assert end < changed <= end + 24
+
+
+def _last_drawn(image: QImage, width: int) -> int:
+    """Return the last column with something on the background."""
+    blank = image.pixel(width - 1, 0)
+    return max(
+        x for x in range(width) for y in range(image.height()) if image.pixel(x, y) != blank
+    )

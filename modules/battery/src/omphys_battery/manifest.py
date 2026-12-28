@@ -4,11 +4,12 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="battery",
-    version="1.3.1",
+    version="1.4.0",
     kind=ModuleKind.APPLICATION,
-    core_compatibility=">=1.3.1,<2",
+    core_compatibility=">=1.4,<2",
     summary=(
         "Lithium-ion cells: the heat of an electrochemical model in a region of a thermal model"
     ),
     depends_on=("heat",),
+    locales="omphys_battery:locales",
 )

@@ -114,7 +114,8 @@ JOULE_HEATING = CouplingInterface(
             varies_in=frozenset({Dependence.SPACE, Dependence.TIME}),
         ),
     ),
-    description="Joule (resistive) heating: D grad V . sigma grad V into the heat equation",
+    description="Joule (resistive) heating: the loss sigma |grad V|^2 of a current, times the "
+    "duty factor D, as a heat source.",
     synonyms=("resistive", "ohmic", "electrothermal"),
 )
 """Published in the ``omphys.couplings`` entry-point group."""

@@ -31,6 +31,7 @@ from omphys_gui.model.geometry import (
     stacked,
     unused_name,
 )
+from omphys_gui.model.language import tr
 from omphys_gui.model.schema import SchemaIndex
 
 SOURCE: KeyPath = ("geometry", "source")
@@ -106,6 +107,25 @@ def split_list(text: str) -> list[str]:
     return [item.strip() for item in items]
 
 
+def split_values(text: str) -> list[str]:
+    """Split a line of numbers and quantities at its commas.
+
+    Where some commas have a space after them, one between two digits is a decimal comma: it
+    stays in its value, which the check then refuses, instead of making two values of one.
+
+    Examples
+    --------
+    >>> split_values("1, 1, 0"), split_values("1,1,0")
+    (['1', '1', '0'], ['1', '1', '0'])
+    >>> split_values("0,5 cm, 2 cm")
+    ['0,5 cm', '2 cm']
+    """
+    if not re.search(r",\s", text):
+        return split_list(text)
+    kept = split_list(re.sub(r"(?<=\d),(?=\d)", "\0", text))
+    return [item.replace("\0", ",") for item in kept]
+
+
 # ---------------------------------------------------------------------- shapes
 def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
     """Add a shape with a starting size; return its name.
@@ -122,8 +142,10 @@ def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
     """
     space = document.value(("geometry", "space"))
     if primitive not in shapes_for(space):
-        fits = ", ".join(SHAPE_KINDS[primitive][0]) if primitive in SHAPE_KINDS else "no model"
-        raise DocumentError(f"a {primitive} does not fit a {space} model; it fits {fits}")
+        fits = ", ".join(SHAPE_KINDS[primitive][0]) if primitive in SHAPE_KINDS else tr("no model")
+        raise DocumentError(
+            tr("a {0} does not fit a {1} model; it fits {2}").format(primitive, space, fits)
+        )
     name = name or unused_name(names(document, SHAPES), primitive)
     _check_shape_name(document, name)
     _start(document)
@@ -189,10 +211,16 @@ def _start(document: ModelDocument) -> None:
             document.set_value(block, CommentedMap())
         return
     if kind != "primitive" or "layers" in source:
-        what = "a primitive with layers" if kind == "primitive" else "a file"
         raise DocumentError(
-            f"the geometry comes from {what}: shapes are combined in a geometry of their own "
-            "(remove geometry.source to start one)"
+            tr(
+                "the geometry comes from a primitive with layers: shapes are combined in a "
+                "geometry of their own (remove geometry.source to start one)"
+            )
+            if kind == "primitive"
+            else tr(
+                "the geometry comes from a file: shapes are combined in a "
+                "geometry of their own (remove geometry.source to start one)"
+            )
         )
     shape = {str(k): _plain(v) for k, v in source.items() if k != "sides"}
     name = str(source["primitive"])
@@ -215,10 +243,12 @@ def _start(document: ModelDocument) -> None:
 def _check_shape_name(document: ModelDocument, name: str) -> None:
     if not _NAME.fullmatch(name):
         raise DocumentError(
-            f"a shape's name has letters, digits, _ and -, and starts with a letter: {name!r}"
+            tr(
+                "a shape's name has letters, digits, _ and -, and starts with a letter: {0!r}"
+            ).format(name)
         )
     if name in names(document, SHAPES):
-        raise DocumentError(f"there is a shape {name} already")
+        raise DocumentError(tr("there is a shape {0} already").format(name))
 
 
 # ---------------------------------------------------------------------- regions
@@ -262,15 +292,17 @@ def combine(
     """
     name = name.strip()
     if operation not in OPERATIONS:
-        raise DocumentError(f"no operation {operation!r}")
+        raise DocumentError(tr("no operation {0!r}").format(operation))
     if len(selection) < 2 or any(p[:-1] not in (SHAPES, REGIONS) for p in selection):
-        raise DocumentError(f"select two or more shapes or regions for the {operation}")
+        raise DocumentError(tr("select two or more shapes or regions to combine them"))
     if not name:
-        raise DocumentError("a region needs a name")
+        raise DocumentError(tr("a region needs a name"))
     taken = _consumed(document, operation, selection)
     if name in {*declared(document, "regions"), *names(document, REGIONS)} - set(taken):
         raise DocumentError(
-            f"there is a region {name} already: select it too to change it, or use another name"
+            tr(
+                "there is a region {0} already: select it too to change it, or use another name"
+            ).format(name)
         )
     operands: list[Any] = []
     for place, path in enumerate(selection):
@@ -318,13 +350,15 @@ def add_sides(document: ModelDocument, boundary: str, sides: Sequence[str]) -> N
     """
     boundary = boundary.strip()
     if not boundary:
-        raise DocumentError("a boundary needs a name")
+        raise DocumentError(tr("a boundary needs a name"))
     if boundary in declared(document, "interfaces"):
-        raise DocumentError(f"{boundary} is an interface: a boundary needs another name")
+        raise DocumentError(
+            tr("{0} is an interface: a boundary needs another name").format(boundary)
+        )
     known = names(document, SHAPES)
     gone = next((side for side in sides if shape_of(side) not in known), None)
     if gone is not None:
-        raise DocumentError(f"no shape has the side {gone}: update the preview (F6)")
+        raise DocumentError(tr("no shape has the side {0}: update the preview (F6)").format(gone))
     if boundary not in declared(document, "boundaries"):
         _declare(document, "boundaries", boundary)
     old = side_names(document.value((*BOUNDARIES, boundary)))
@@ -383,12 +417,12 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
             )
         return
     kind = str(block[-1])
-    what = "region" if kind == "regions" else "boundary"
     if not name:
-        raise DocumentError(f"a {what} needs a name")
+        needs = tr("a region needs a name") if kind == "regions" else tr("a boundary needs a name")
+        raise DocumentError(needs)
     others = ("regions",) if kind == "regions" else ("boundaries", "interfaces")
     if any(name in declared(document, other) for other in others):
-        raise DocumentError(f"the name {name} is taken")
+        raise DocumentError(tr("the name {0} is taken").format(name))
     document.rename(path, name)
     _declared_as(document, kind, old, name)
     refer(document, index, kind, old, name)
@@ -507,7 +541,7 @@ def remove(document: ModelDocument, path: KeyPath) -> tuple[str, ...]:
         new = _without(old, name)
         if new is None:
             _drop(document, "regions", region)
-            gone.append(f"region {region}")
+            gone.append(tr("region {0}").format(region))
         elif new != old:
             document.set_value(where, flow(new))
     for boundary in names(document, BOUNDARIES):
@@ -517,7 +551,7 @@ def remove(document: ModelDocument, path: KeyPath) -> tuple[str, ...]:
         kept = [side for side in sides if shape_of(str(side)) != name]
         if not kept and sides:
             _drop(document, "boundaries", boundary)
-            gone.append(f"boundary {boundary}")
+            gone.append(tr("boundary {0}").format(boundary))
         elif len(kept) < len(sides):
             document.set_value(where, _names_value(kept))
     return tuple(gone)

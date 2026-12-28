@@ -15,6 +15,7 @@ from typing import Any
 
 from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES, describe, side_names
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.titles import choice_text
 from omphys_gui.model.transforms import repeats
 
@@ -89,40 +90,45 @@ class _Section:
 
 
 _SECTIONS = (
-    _Section("parameters", "Parameters", always=False, named=True),
-    _Section("geometry", "Geometry", always=True, named=False),
-    _Section("mesh", "Mesh", always=True, named=False),
-    _Section("constraints", "Constraints", always=False, named=True),
-    _Section("materials", "Materials", always=True, named=True),
+    _Section("parameters", later("Parameters"), always=False, named=True),
+    _Section("geometry", later("Geometry"), always=True, named=False),
+    _Section("mesh", later("Mesh"), always=True, named=False),
+    _Section("constraints", later("Constraints"), always=False, named=True),
+    _Section("materials", later("Materials"), always=True, named=True),
     _Section(
         "physics",
-        "Physics",
+        later("Physics"),
         always=True,
         named=True,
-        groups=(("boundary_conditions", "Boundary conditions"), ("sources", "Sources")),
+        groups=(
+            ("boundary_conditions", later("Boundary conditions")),
+            ("sources", later("Sources")),
+        ),
     ),
-    _Section("couplings", "Couplings", always=False, named=True),
-    _Section("studies", "Studies", always=True, named=True, groups=(("steps", "Steps"),)),
-    _Section("probes", "Probes", always=False, named=True),
-    _Section("state_variables", "State variables", always=False, named=True),
-    _Section("global_variables", "Global variables", always=False, named=True),
-    _Section("events", "Events", always=False, named=True),
+    _Section("couplings", later("Couplings"), always=False, named=True),
+    _Section(
+        "studies", later("Studies"), always=True, named=True, groups=(("steps", later("Steps")),)
+    ),
+    _Section("probes", later("Probes"), always=False, named=True),
+    _Section("state_variables", later("State variables"), always=False, named=True),
+    _Section("global_variables", later("Global variables"), always=False, named=True),
+    _Section("events", later("Events"), always=False, named=True),
     _Section(
         "co_simulation",
-        "Co-simulation",
+        later("Co-simulation"),
         always=False,
         named=False,
-        groups=(("interfaces", "Interfaces"),),
+        groups=(("interfaces", later("Interfaces")),),
     ),
-    _Section("sweep", "Sweep", always=True, named=False),
+    _Section("sweep", later("Sweep"), always=True, named=False),
     _Section(
         "output",
-        "Output",
+        later("Output"),
         always=False,
         named=False,
-        groups=(("region_integrals", "Region integrals"),),
+        groups=(("region_integrals", later("Region integrals")),),
     ),
-    _Section("verification", "Verification", always=False, named=False),
+    _Section("verification", later("Verification"), always=False, named=False),
 )
 """The sections in the order of a model file; ``always``: shown even when the file has none."""
 
@@ -163,7 +169,7 @@ def outline(data: Any, titles: Titles | None = None) -> tuple[OutlineNode, ...]:
     """
     model = data if isinstance(data, Mapping) else {}
     name = model.get("name")
-    nodes = [OutlineNode(str(name) if name else "Model", (), NodeKind.MODEL)]
+    nodes = [OutlineNode(str(name) if name else tr("Model"), (), NodeKind.MODEL)]
     for section in _SECTIONS:
         if section.key not in model and not section.always:
             continue
@@ -186,22 +192,22 @@ def find(nodes: Sequence[OutlineNode], path: KeyPath) -> OutlineNode | None:
 def _section(section: _Section, value: Any, titles: Titles) -> OutlineNode:
     path: KeyPath = (section.key,)
     if section.key == "geometry":
-        return OutlineNode(section.label, path, NodeKind.SECTION, _shapes(value))
+        return OutlineNode(tr(section.label), path, NodeKind.SECTION, _shapes(value))
     if not isinstance(value, Mapping):
-        return OutlineNode(section.label, path, NodeKind.SECTION)
+        return OutlineNode(tr(section.label), path, NodeKind.SECTION)
     if not section.named:
         groups = tuple(
-            _named_group((*path, key), label, value[key])
+            _named_group((*path, key), tr(label), value[key])
             for key, label in section.groups
             if isinstance(value.get(key), Mapping)
         )
-        return OutlineNode(section.label, path, NodeKind.SECTION, groups)
+        return OutlineNode(tr(section.label), path, NodeKind.SECTION, groups)
     entries = tuple(
         _entry(section, str(name), entry, titles)
         for name, entry in value.items()
         if name is not None
     )
-    return OutlineNode(section.label, path, NodeKind.SECTION, entries)
+    return OutlineNode(tr(section.label), path, NodeKind.SECTION, entries)
 
 
 def _named_group(path: KeyPath, label: str, entries: Mapping[Any, Any]) -> OutlineNode:
@@ -219,7 +225,11 @@ def _shapes(geometry: Any) -> tuple[OutlineNode, ...]:
     if not isinstance(source, Mapping) or "shapes" not in source:
         return ()
     groups = []
-    for path, label in ((SHAPES, "Shapes"), (REGIONS, "Regions"), (BOUNDARIES, "Boundaries")):
+    for path, label in (
+        (SHAPES, tr("Shapes")),
+        (REGIONS, tr("Regions")),
+        (BOUNDARIES, tr("Boundaries")),
+    ):
         block = source.get(path[-1])
         entries = tuple(
             OutlineNode(str(name), (*path, str(name)), NodeKind.ENTRY, (), _made_of(path, value))

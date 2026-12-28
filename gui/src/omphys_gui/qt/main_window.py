@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -36,7 +36,9 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QScrollArea,
     QSplitter,
+    QStyle,
     QTabWidget,
+    QToolButton,
     QTreeView,
     QWidget,
 )
@@ -70,6 +72,7 @@ from omphys_gui.model.geometry import (
     unused_name,
 )
 from omphys_gui.model.graphics import GraphicsCheck
+from omphys_gui.model.icons import node_icon
 from omphys_gui.model.library import library_folders, library_materials
 from omphys_gui.model.missing import explained
 from omphys_gui.model.names import names_it
@@ -79,8 +82,9 @@ from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, re
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.search import Entry, everything
+from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
-from omphys_gui.model.titles import choice_text, in_words
+from omphys_gui.model.titles import choice_text, in_words, plain
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     Finding,
@@ -94,8 +98,10 @@ from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
-from omphys_gui.qt.icon import app_icon, identify_to_windows
+from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
+from omphys_gui.qt.language import add_language_menu
+from omphys_gui.qt.language import install as install_language
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
@@ -112,6 +118,7 @@ from omphys_gui.qt.panels import (
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.search import SearchDialog
+from omphys_gui.qt.steps import StepBar
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
 from omphys_gui.qt.uq import StudyPanel
@@ -206,6 +213,8 @@ class MainWindow(QMainWindow):
         self._selected: KeyPath | None = ()
         self._shown: KeyPath | bool | None = False
         self._filling = False
+        self._step = Step.GEOMETRY
+        self._seen: dict[Step, KeyPath] = {}
         self._index: SchemaIndex | None = SchemaIndex(schema) if schema is not None else None
         self._catalog = nodes.Catalog(self._index) if self._index is not None else None
         self._loader: SchemaLoader | None = None
@@ -251,6 +260,7 @@ class MainWindow(QMainWindow):
         self.tree = QTreeView(self)
         self.tree.setModel(self.tree_model)
         self.tree.setHeaderHidden(True)
+        self.tree.setIndentation(14)  # the icons take room; the levels stay apart
         self.tree.setItemDelegate(BesideDelegate(self.tree))
         self.tree.setAccessibleName(self.tr("Model tree"))
         self.tree.selectionModel().currentChanged.connect(self._tree_current_changed)
@@ -260,7 +270,8 @@ class MainWindow(QMainWindow):
         self.add_menus.add_requested.connect(self.add_node)
         self.add_menus.search_requested.connect(self.search_to_add)
         self.addAction(self.add_menus.search_action)  # its shortcut, with the menus closed
-        self.model_panel = ModelPanel(self.tree, self.add_menus, self)
+        self.geometry_menu = QMenu(self.tr("&Geometry"), self)
+        self.model_panel = ModelPanel(self.tree, self.add_menus, self.geometry_menu, self)
         self.model_panel.rename_requested.connect(self.rename_selected)
         self.model_panel.remove_requested.connect(self.remove_selected)
         self.model_panel.move_requested.connect(self.move_selected)
@@ -361,7 +372,11 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.run_label)
         self.statusBar().addPermanentWidget(self.progress_bar)
 
+        self.step_bar = StepBar(self)
+        self.step_bar.step_requested.connect(self.go_to_step)
         self._make_menus()
+        self.addToolBarBreak()
+        self.addToolBar(self.step_bar)
         follow_reading_order(self.model_panel, splitter, self.problems, self.log)
         self._fit_to_screen(splitter)
         self._show_document()
@@ -380,7 +395,8 @@ class MainWindow(QMainWindow):
         frame = self.style().pixelMetric(self.style().PixelMetric.PM_TitleBarHeight)
         width, height = min(1280, area.width()), min(800, area.height() - frame)
         self.resize(width, height)
-        tree = width // 6
+        room = width - self.view_tabs.minimumSizeHint().width() - FORMS_WIDTH * 5 // 4
+        tree = max(width // 6, min(self.model_panel.wanted_width(), room))
         self.resizeDocks([self.tree_dock], [tree], Qt.Orientation.Horizontal)
         self.resizeDocks([self.problems_dock], [height // 5], Qt.Orientation.Vertical)
         forms = (width - tree) * 2 // 5
@@ -438,11 +454,20 @@ class MainWindow(QMainWindow):
         self._validator.request(
             self._generation, self._document.text, self._document.base_folder, origin
         )
+        self._show_states()
         self.statusBar().showMessage(self.tr("Checking the model..."))
+
+    def check_model(self) -> None:
+        """Check the model now and show the problems, in front of the log."""
+        self._flush_text()
+        self.problems_dock.show()
+        self.problems_dock.raise_()
+        self.validate_now()
 
     def _schedule_validation(self) -> None:
         self.study_panel.check()  # its parameters are the model's
         self._generation += 1  # a check already running is now stale
+        self._show_states()
         self._validation_timer.start()
 
     def _validated(self, generation: int, result: ValidationResult) -> None:
@@ -476,6 +501,7 @@ class MainWindow(QMainWindow):
         )
         self._marks = node_marks(findings, self._nodes)
         self._apply_marks()
+        self._show_states()
         if self.form is not None:
             self.form.mark(findings)
         self._show_builder()
@@ -581,6 +607,8 @@ class MainWindow(QMainWindow):
         self._show_sweep_tab(on=False)
         self._show_study_tab(on=False)
         self._selected = ()
+        self._step = Step.GEOMETRY
+        self._seen.clear()
         self._preview_key = None
         self.builder.hide_shapes(())
         self._show_document()
@@ -674,8 +702,70 @@ class MainWindow(QMainWindow):
             return
         index = self._index_of(node.path)
         if index is not None:
+            self._show_step(step_of(node.path))  # first: a hidden row cannot be scrolled to
             self.tree.setCurrentIndex(index)
             self.tree.scrollTo(index)
+
+    # ------------------------------------------------------------------ steps
+    @property
+    def step(self) -> Step:
+        """The step where the window is."""
+        return self._step
+
+    def go_to_step(self, step: Step) -> None:
+        """Show a step: the node last seen there, or its first one."""
+        leaving = self._step
+        self._show_step(step)
+        node = None
+        if (seen := self._seen.get(step)) is not None:
+            node = find(self._nodes, seen)
+        if node is None or not node.path or step_of(node.path) is not step:
+            node = first_node(self._nodes, step)
+        index = self._index_of(node.path) if node is not None else None
+        if index is not None:
+            self.tree.setCurrentIndex(index)
+            self.tree.scrollTo(index)
+        else:
+            self.tree.setCurrentIndex(QModelIndex())
+        if step is Step.RESULTS:
+            only_sweep = self.results_view.results is None and self.sweep_panel.results is not None
+            self.view_tabs.setCurrentWidget(self.sweep_panel if only_sweep else self.results_view)
+        elif leaving is Step.RESULTS:
+            self.view_tabs.setCurrentWidget(self.view)
+
+    def _show_step(self, step: Step) -> None:
+        """Mark a step in the bar and show its sections, or the whole tree if it was asked for."""
+        self._step = step
+        self.step_bar.show_step(step)
+        whole = self.whole_tree_action.isChecked()
+        self.model_panel.show_step(None if whole else step)
+        for row, node in enumerate(self._nodes):
+            hidden = not whole and step_of(node.path) is not step
+            self.tree.setRowHidden(row, QModelIndex(), hidden)
+        if whole:
+            self.tree.expandToDepth(1)
+        else:
+            self.tree.expandAll()  # there is room: the conditions are seen without a click
+
+    def _show_whole_tree(self, on: bool) -> None:
+        QSettings().setValue(WHOLE_TREE_KEY, on)
+        self._show_step(self._step)
+
+    def _show_states(self) -> None:
+        result = self._result
+        checked = (
+            result is not None
+            and not result.failure
+            and self._result_generation == self._generation
+        )
+        self.step_bar.show_states(
+            states(
+                self._document.data,
+                self._findings,
+                checked=checked,
+                results=any(p.results is not None for p in (self.results_view, self.sweep_panel)),
+            )
+        )
 
     def go_to_problem(self, row: ProblemRow) -> None:
         """Show where a problem is: its node in the tree, else its line in the YAML tab.
@@ -710,16 +800,18 @@ class MainWindow(QMainWindow):
     def _fill_tree_items(self, selected: KeyPath | None) -> None:
         self.tree_model.clear()
         root = self.tree_model.invisibleRootItem()
+        areas = self._catalog.areas() if self._catalog is not None else {}
+        icon_of = partial(node_icon, self._document.data, areas=areas)
         for node in self._nodes:
-            root.appendRow(_item(node))
+            root.appendRow(_item(node, icon_of))
         self._marks = node_marks(self._findings, self._nodes)
         self._apply_marks()
-        self.tree.expandToDepth(1)
+        self._show_step(self._step)
         if selected is not None:
-            index = self._index_of(selected)
-            if index is None:
-                holder = find(self._nodes, selected)
-                index = self._index_of(holder.path) if holder is not None else None
+            holder = find(self._nodes, selected)
+            if holder is None or (not holder.path and selected):  # its section has gone
+                holder = first_node(self._nodes, self._step)
+            index = self._index_of(holder.path) if holder is not None else None
             if index is not None:
                 self.tree.setCurrentIndex(index)
 
@@ -736,6 +828,12 @@ class MainWindow(QMainWindow):
         if self._filling:
             return
         self._selected = path_of(current.data(PATH_ROLE)) if current.isValid() else None
+        if self._selected is not None:
+            step = step_of(self._selected)
+            self._seen[step] = self._selected
+            if step is not self._step:  # in the whole tree, which stays as the user has it
+                self._step = step
+                self.step_bar.show_step(step)
         self._show_selected()
 
     def _show_selected(self, *, force: bool = False) -> None:
@@ -760,7 +858,7 @@ class MainWindow(QMainWindow):
         help_text = ""
         if node is not None and self._index is not None and self._document.data is not None:
             spec = form_at(self._index, self._document.data, node.path, self._report)
-            help_text = spec.description
+            help_text = plain(spec.description)
             form = FormWidget(
                 spec,
                 lambda path: self._document.value(path),
@@ -944,14 +1042,18 @@ class MainWindow(QMainWindow):
         return dock
 
     def _make_menus(self) -> None:
+        in_bar: list[QAction] = []
         file_menu = self.menuBar().addMenu(self.tr("&File"))
-        for text, shortcut, slot in (
-            (self.tr("&New"), QKeySequence.StandardKey.New, self.new_model),
-            (self.tr("&Open..."), QKeySequence.StandardKey.Open, self.open_file),
-            (self.tr("&Save"), QKeySequence.StandardKey.Save, self.save),
-            (self.tr("Save &as..."), QKeySequence.StandardKey.SaveAs, self.save_as),
+        for text, drawing, shortcut, slot in (
+            (self.tr("&New"), "new", QKeySequence.StandardKey.New, self.new_model),
+            (self.tr("&Open..."), "open", QKeySequence.StandardKey.Open, self.open_file),
+            (self.tr("&Save"), "save", QKeySequence.StandardKey.Save, self.save),
+            (self.tr("Save &as..."), "", QKeySequence.StandardKey.SaveAs, self.save_as),
         ):
             action = QAction(text, self)
+            if drawing:
+                action.setIcon(icon(drawing))
+                in_bar.append(action)
             action.setShortcut(shortcut)
             action.triggered.connect(lambda _checked=False, slot=slot: slot())
             file_menu.addAction(action)
@@ -963,11 +1065,11 @@ class MainWindow(QMainWindow):
 
         edit_menu = self.menuBar().addMenu(self.tr("&Edit"))
         edits = self.yaml_editor.document()
-        self.undo_action = QAction(self.tr("&Undo"), self)
+        self.undo_action = QAction(icon("undo"), self.tr("&Undo"), self)
         self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
         self.undo_action.setToolTip(self.tr("Take back the last change of the model"))
         self.undo_action.triggered.connect(lambda _checked=False: self.undo())
-        self.redo_action = QAction(self.tr("&Redo"), self)
+        self.redo_action = QAction(icon("redo"), self.tr("&Redo"), self)
         self.redo_action.setShortcut(QKeySequence.StandardKey.Redo)
         self.redo_action.triggered.connect(lambda _checked=False: self.redo())
         for action, available in (
@@ -982,8 +1084,9 @@ class MainWindow(QMainWindow):
         self.model_menu.aboutToShow.connect(lambda: self.model_panel.fill_menu(self.model_menu))
         self.menuBar().addMenu(self.model_menu)
 
-        geometry_menu = self.menuBar().addMenu(self.tr("&Geometry"))
-        import_action = QAction(self.tr("&Import geometry file..."), self)
+        geometry_menu = self.geometry_menu
+        self.menuBar().addMenu(geometry_menu)
+        import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
         import_action.setShortcut(QKeySequence("Ctrl+I"))
         import_action.triggered.connect(lambda _checked=False: self.import_geometry())
         geometry_menu.addAction(import_action)
@@ -1010,30 +1113,47 @@ class MainWindow(QMainWindow):
         geometry_menu.addAction(self.preview_action)
 
         view_menu = self.menuBar().addMenu(self.tr("&View"))
+        view_menu.addActions(list(self.step_bar.step_actions.values()))
+        view_menu.addSeparator()
+        self.whole_tree_action = QAction(self.tr("&Whole model tree"), self)
+        self.whole_tree_action.setCheckable(True)
+        self.whole_tree_action.setChecked(_setting_on(WHOLE_TREE_KEY, default=False))
+        self.whole_tree_action.setToolTip(
+            self.tr("Show every section of the model beside the forms, not those of one step")
+        )
+        self.whole_tree_action.toggled.connect(self._show_whole_tree)
+        view_menu.addAction(self.whole_tree_action)
+        view_menu.addSeparator()
         for dock in (self.tree_dock, self.problems_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
+        view_menu.addSeparator()
+        add_language_menu(view_menu, self)
 
         run_menu = self.menuBar().addMenu(self.tr("&Run"))
-        self.run_action = QAction(self.tr("&Run model"), self)
+        self.run_action = QAction(icon("run"), self.tr("&Run model"), self)
         self.run_action.setShortcut(QKeySequence(Qt.Key.Key_F5))
         self.run_action.triggered.connect(lambda _checked=False: self.run_model())
-        self.abort_action = QAction(self.tr("&Abort run"), self)
+        self.abort_action = QAction(icon("stop"), self.tr("&Abort run"), self)
         self.abort_action.setShortcut(QKeySequence("Shift+F5"))
         self.abort_action.setEnabled(False)
         self.abort_action.triggered.connect(self.abort_run)
         engine_action = QAction(self.tr("&Engine settings..."), self)
         engine_action.triggered.connect(self.edit_engine_settings)
-        for action in (self.run_action, self.abort_action):
+        self.check_action = QAction(icon("check"), self.tr("&Check model"), self)
+        self.check_action.setShortcut(QKeySequence(Qt.Key.Key_F7))
+        self.check_action.setToolTip(self.tr("Check the model now and show what it lacks"))
+        self.check_action.triggered.connect(lambda _checked=False: self.check_model())
+        for action in (self.check_action, self.run_action, self.abort_action):
             run_menu.addAction(action)
         run_menu.addSeparator()
-        self.new_study_action = QAction(self.tr("&New sensitivity study"), self)
+        self.new_study_action = QAction(icon("sweep"), self.tr("&New sensitivity study"), self)
         self.new_study_action.triggered.connect(lambda _checked=False: self.new_study())
         self.open_study_action = QAction(self.tr("Open &sensitivity study..."), self)
         self.open_study_action.triggered.connect(lambda _checked=False: self.open_study())
         for action in (self.new_study_action, self.open_study_action):
             run_menu.addAction(action)
         run_menu.addSeparator()
-        self.results_action = QAction(self.tr("&Open results..."), self)
+        self.results_action = QAction(icon("results"), self.tr("&Open results..."), self)
         self.results_action.setShortcut(QKeySequence("Ctrl+R"))
         self.results_action.triggered.connect(lambda _checked=False: self.open_results())
         run_menu.addAction(self.results_action)
@@ -1047,15 +1167,42 @@ class MainWindow(QMainWindow):
         run_menu.addAction(self.vtk_action)
         run_menu.addSeparator()
         run_menu.addAction(engine_action)
-        toolbar = self.addToolBar(self.tr("Run"))
-        toolbar.setObjectName("run")
-        toolbar.addAction(self.run_action)
-        toolbar.addAction(self.abort_action)
+        self._make_bar(in_bar)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
-        about = QAction(self.tr("&About Omphys"), self)
+        about = QAction(icon("help"), self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
         help_menu.addAction(about)
+
+    def _make_bar(self, files: Sequence[QAction]) -> None:
+        """Make the bar of what is done most: well-known icons alone, the others with a word."""
+        bar = self.addToolBar(self.tr("Actions"))
+        bar.setObjectName("actions")
+        side = bar.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize) * 5 // 4
+        bar.setIconSize(QSize(side, side))
+        search = self.add_menus.search_action
+        for action, word in (
+            (search, self.tr("Add")),
+            (self.check_action, self.tr("Check")),
+            (self.run_action, self.tr("Run")),
+            (self.abort_action, self.tr("Stop")),
+        ):
+            action.setIconText(word)
+        runs = (self.check_action, self.run_action, self.abort_action)
+        for place, group in enumerate(
+            (files, (self.undo_action, self.redo_action), (search,), runs)
+        ):
+            if place:
+                bar.addSeparator()
+            for action in group:
+                bar.addAction(action)
+                button = bar.widgetForAction(action)
+                name = action.text().replace("&", "").removesuffix("...")
+                keys = action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+                button.setAccessibleName(name)
+                button.setToolTip(f"{name} ({keys})")
+                if isinstance(button, QToolButton) and place > 1:
+                    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
     def _about(self) -> None:
         from omphys import __version__
@@ -2248,6 +2395,7 @@ class MainWindow(QMainWindow):
         self.log.write(self.tr("Results of {0}: {1}").format(results.model, results.folder))
         for note in results.notes:
             self.log.write(self.tr("Results: {0}").format(note))
+        self._show_states()
         return ""
 
     def _show_indices(self, path: Path) -> str:
@@ -2276,6 +2424,7 @@ class MainWindow(QMainWindow):
         self.log.write(self.tr("Sweep of {0}: {1}").format(sweep.model, sweep.folder))
         for note in sweep.notes:
             self.log.write(self.tr("Sweep: {0}").format(note))
+        self._show_states()
         return ""
 
     def _show_sweep_tab(self, *, on: bool) -> None:
@@ -2339,8 +2488,8 @@ def _units(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
-def _item(node: OutlineNode) -> QStandardItem:
-    item = QStandardItem(node.label)
+def _item(node: OutlineNode, icon_of: Callable[[KeyPath], str]) -> QStandardItem:
+    item = QStandardItem(icon(icon_of(node.path)), node.label)
     item.setEditable(False)
     item.setData(json.dumps(list(node.path)), PATH_ROLE)
     item.setData(node.label, LABEL_ROLE)
@@ -2351,7 +2500,7 @@ def _item(node: OutlineNode) -> QStandardItem:
     item.setToolTip(help_text)
     item.setAccessibleText(f"{node.label} {node.detail}".strip())
     for child in node.children:
-        item.appendRow(_item(child))
+        item.appendRow(_item(child, icon_of))
     return item
 
 
@@ -2359,12 +2508,16 @@ SETTINGS_KEY = "engine"
 """Key of the engine settings in the GUI's settings store (QSettings)."""
 
 
+WHOLE_TREE_KEY = "view/whole_tree"
+"""Key of the choice to see the whole model tree, not the sections of one step."""
+
+
 VTK_KEY = "results/write_vtk"
 """Key of the choice to add ``vtk`` to a model's output formats before a run (on by default)."""
 
 
-def _setting_on(key: str) -> bool:
-    return str(QSettings().value(key, "true")).lower() == "true"
+def _setting_on(key: str, *, default: bool = True) -> bool:
+    return str(QSettings().value(key, default)).lower() == "true"
 
 
 def _load_engine_settings() -> EngineSettings:
@@ -2397,4 +2550,5 @@ def application() -> QApplication:
     app.setApplicationName("Omphys")
     app.setOrganizationName("Omphys")
     app.setWindowIcon(app_icon())
+    install_language(app)
     return app

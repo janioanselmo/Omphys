@@ -71,6 +71,7 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import Body, BoundaryCondition, PhysicsSetup
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx import BoundaryIntegrand, FenicsxContext, StateQuantity
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys_electric.domain.force_permittivity import force_refusals
 
 HELD = ("electric_potential", "ground", "floating_potential")
@@ -451,6 +452,7 @@ class _Harmonic:
         preconditioner = self.solver.getPC()
         preconditioner.setType("lu")
         preconditioner.setFactorSolverType("mumps")
+        retry_with_more_memory(self.solver)
 
     def solve(self, values: Any, what: str) -> None:
         """Compute ``gamma`` with the fixed nodes at ``values`` (one per node).

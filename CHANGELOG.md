@@ -6,8 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-28
+
 ### Added
 
+- Interface in other languages: *View > Language*, with the titles of the core and the modules in Portuguese; the rest is in progress. A module brings its own translations (`ModuleManifest.locales`), and `model_schema(modules=True, language=...)` returns them (ADR 0073, #612).
+- The documentation address opens an official page, in English and Portuguese, with features, gallery, validation, download and contact; the index of the documentation is now `documentation.html` and the other addresses are the same (#582).
+- Damped modes take `around` and bodies that nothing holds, whose rigid motions come at zero, for a `pde` with `mass` and `damping` and for a prestressed solid: `damped: true` takes `prestress: previous`, with the stiffness-proportional damping of the unloaded body, as in transient steps (ADR 0051, #604).
+- `omphys-multiphysics`: coupling `electromagnetic_heating`, the losses of a time-harmonic wave as a source of heat, with an optional `duty_factor`. It needs the physics of `omphys-rf`, which is in development and in no release, and reports `electromagnetic_power` per region. `omphys-rf` gives `dissipated_power_density` and `dissipated_power` (ADR 0072, #607).
+- For module authors: a coupling role may carry a `hint`, said when the physics bound to it does not solve its fields (#607).
+- GUI: the search of *Add* also finds by the words an engineer uses ("voltage", "fan", "clamped"). A module declares them as `synonyms` of a physics, a boundary condition, a source or a coupling, in the schema as `x-omphys-synonyms` (#608).
 - GUI: *Add → Search...* (Ctrl+K) finds what to add by title, name in the file, area of science, kind or description, for every physics and study of the model. What the model cannot take is listed with the reason (#606).
 - The complete JSON Schema has the description of each physics, and its form shows it (#606).
 - The direct solver scales the fields of a system to the same size when its factorisation outgrows the memory estimated for it, before it asks for more memory. Flows in wide domains with a low viscosity now solve on finer meshes. The solution, its residual and the tolerances are those of the system as given, and `engine.notes` says when it was done (#591).
@@ -35,6 +43,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Eigenvalue steps repeat a factorisation that ran out of the memory estimated, as the other steps do (#604).
 - `mesh.optimize: true` with `mesh.adaptive` now improves every refined 3D mesh, not only the first one, between the same boundaries and interfaces. On eight cases with exact solutions the same true error took 23 to 75 % fewer unknowns, and the estimated error was closer to the true one. With first-order elements it often takes longer than it saves. `engine.adaptive.optimized_meshes` counts the meshes that changed (ADR 0062, #600).
 - GUI: menus, the model tree, forms and results show names in words ("Heat transfer"); the tooltip has the name used in the model file (#585, merged with #587).
 - GUI: what a model still lacks is "missing", apart from errors, and says what to do; the words of the check are in the tooltip (#586, merged with #587).
@@ -49,6 +58,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Interface: a number typed with a decimal comma, or with a point where the system uses a comma, is no longer written as another number (`1,5` became 15; `0.5` became 5 with the system in Portuguese; 1.1.0 to 1.3.1). The text stays, the field is marked and the message says to use a point, also in `omphys validate` (#610).
+- GUI: the list of probes calls a physics by its title unless the user named it (#608).
 - GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
 - GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
@@ -68,10 +79,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
-- GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
-- An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
-- A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - In a coupled group with inertia (`dynamics: dynamic`, or a `pde` with `mass`), a step solved more than once for a state variable with `coupling: implicit` on a physics without a time derivative started again from the velocity, acceleration, work and dissipation of the previous solve, not from those of the start of the step. The motion was wrong, without a warning: up to 3.3 times the displacement and 4.8 times the kinetic energy in the measured case. Affects 1.0.1 to 1.3.0; `coupling: explicit` was right (#560).
 
 ## [1.3.0] - 2026-12-27
@@ -1757,7 +1764,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...v1.2.0

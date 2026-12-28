@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 import yaml
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QModelIndex, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 from pytestqt.qtbot import QtBot
@@ -203,7 +203,7 @@ def test_the_shapes_are_renamed_and_removed_from_the_tree_too(window: MainWindow
 def test_a_right_click_selects_and_offers(window: MainWindow, qtbot: QtBot) -> None:
     window.select_path(("physics",))
     place = window.tree.visualRect(window.tree.currentIndex()).center()
-    window.select_path(())
+    window.tree.setCurrentIndex(QModelIndex())
     window.tree.customContextMenuRequested.emit(QPoint(place))
     assert window.selected_path == ("physics",)
     menus = [m for m in window.model_panel.findChildren(QMenu) if m.isVisible()]

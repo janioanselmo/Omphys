@@ -32,6 +32,7 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
+from omphys_gui.model.language import later, tr
 
 NO_TAG = 0
 """Tag of a cell that has no region, boundary or interface (as ``omphys.api.preview``)."""
@@ -49,7 +50,7 @@ MESH_SUFFIX = ".msh"
 IMPORTED_MESH_SUFFIXES = (".inp", ".bdf", ".nas", ".vtk", ".vtu", ".xdmf")
 """Meshes of other programs (ADR 0060): none says its length unit."""
 
-IMPORT_FILTER = (
+IMPORT_FILTER = later(
     "Geometry files (*.step *.stp *.iges *.igs *.brep *.FCStd *.fcstd *.stl *.msh "
     "*.inp *.bdf *.nas *.vtk *.vtu *.xdmf);;"
     "CAD (*.step *.stp *.iges *.igs *.brep);;FreeCAD document (*.FCStd *.fcstd);;STL (*.stl);;"
@@ -239,22 +240,21 @@ class Pick:
     def text(self) -> str:
         """A line that says what was picked (status bar, log, accessible text)."""
         if self.shape:
-            return f"shape {self.shape}, in no region"
-        what = "face" if self.facet else "region cell"
-        parts = [f"{what} #{self.entity}"]
-        for kind, name in (
-            ("boundary", self.boundary),
-            ("interface", self.interface),
-            ("region", self.region),
-        ):
-            if name:
-                parts.append(f"{kind} {name}")
+            return tr("shape {0}, in no region").format(self.shape)
+        what = tr("face #{0}") if self.facet else tr("region cell #{0}")
+        parts = [what.format(self.entity)]
+        if self.boundary:
+            parts.append(tr("boundary {0}").format(self.boundary))
+        if self.interface:
+            parts.append(tr("interface {0}").format(self.interface))
+        if self.region:
+            parts.append(tr("region {0}").format(self.region))
         if self.sides:
-            parts.append(f"on {', '.join(self.sides)}")
+            parts.append(tr("on {0}").format(", ".join(self.sides)))
         if self.between:
-            parts.append(f"an interface between {' and '.join(self.between)}")
+            parts.append(tr("an interface between {0}").format(_all_of(self.between)))
         elif self.facet and not self.boundary and not self.interface:
-            parts.append("no boundary name")
+            parts.append(tr("no boundary name"))
         return ", ".join(parts)
 
 
@@ -675,13 +675,13 @@ def run_preview(
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return _failed(f"the preview took longer than {timeout:g} s", start)
+            return _failed(tr("the preview took longer than {0:g} s").format(timeout), start)
         except OSError as error:
-            return _failed(f"cannot start the preview: {error}", start)
+            return _failed(tr("cannot start the preview: {0}").format(error), start)
         if not output.is_file():
             detail = (done.stderr or done.stdout or "").strip().splitlines()
             return _failed(
-                "the preview process failed" + (f": {detail[-1]}" if detail else ""), start
+                tr("the preview process failed") + (f": {detail[-1]}" if detail else ""), start
             )
         return outcome_from_json(json.loads(output.read_text(encoding="utf-8")), start)
     finally:
@@ -729,7 +729,9 @@ def write_beside(text: str, folder: Path) -> Path:
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
             stream.write(text)
         return Path(name)
-    raise OSError(f"cannot write a temporary model in {folder} nor in the temporary folder")
+    raise OSError(
+        tr("cannot write a temporary model in {0} nor in the temporary folder").format(folder)
+    )
 
 
 # ---------------------------------------------------------------------- the source
@@ -785,7 +787,11 @@ def import_source(file: Path, base_folder: Path) -> dict[str, Any]:
     if suffix in IMPORTED_MESH_SUFFIXES:
         return {"mesh": shown, "unit": "mm"}
     known = ", ".join((*CAD_SUFFIXES, ".FCStd", STL_SUFFIX, MESH_SUFFIX, *IMPORTED_MESH_SUFFIXES))
-    raise ValueError(f"Omphys does not read {suffix or 'files without a suffix'}; use {known}")
+    raise ValueError(
+        tr("Omphys does not read {0}; use {1}").format(suffix, known)
+        if suffix
+        else tr("Omphys does not read files without a suffix; use {0}").format(known)
+    )
 
 
 def primitives_for(space: Any) -> tuple[str, ...]:
@@ -973,18 +979,22 @@ def propose_common(inventory: Sequence[CadFace], entities: Sequence[int], space:
     """
     wanted = tuple(sorted(set(entities)))
     alone = len(wanted) == 1
-    what = f"face #{wanted[0]}" if alone else f"faces {_tags(wanted)}"
+    what = tr("face #{0}").format(wanted[0]) if alone else tr("faces {0}").format(_tags(wanted))
     top = max((e.dim for e in inventory), default=0)
     faces = [e for e in inventory if e.dim == top - 1 and e.tag in wanted]
     if len(faces) != len(wanted):
         missing = [tag for tag in wanted if tag not in {f.tag for f in faces}]
-        return Proposal(None, message=f"face {_tags(missing)} is not in the CAD inventory")
+        return Proposal(
+            None, message=tr("face {0} is not in the CAD inventory").format(_tags(missing))
+        )
     for face in faces:
         if not face.outer:
-            between = " and ".join(face.between)
+            between = _all_of(face.between)
             return Proposal(
                 None,
-                message=f"face #{face.tag} lies between {between}: an interface, not a boundary",
+                message=tr("face #{0} lies between {1}: an interface, not a boundary").format(
+                    face.tag, between
+                ),
             )
     planar = top == 2
     axes = (("r", "z") if space == "2d_axisymmetric" else ("x", "y")) if planar else _AXES
@@ -1004,7 +1014,9 @@ def propose_common(inventory: Sequence[CadFace], entities: Sequence[int], space:
         kind = "line" if planar else "plane"
         if takes == wanted:
             return Proposal({kind: {axes[axis]: text}}, takes, f"{kind} {axes[axis]} = {text}")
-        tried.append(f"{kind} {axes[axis]} = {text} takes faces {_tags(takes)}")
+        tried.append(
+            f"{kind} {axes[axis]} = {text}: " + tr("takes faces {0}").format(_tags(takes))
+        )
     corners_of = [_unpadded(face) for face in faces]
     inner_low = [min(low[a] for low, _ in corners_of) for a in range(3)]
     inner_high = [max(high[a] for _, high in corners_of) for a in range(3)]
@@ -1019,15 +1031,24 @@ def propose_common(inventory: Sequence[CadFace], entities: Sequence[int], space:
     takes = selected(inventory, low, high)
     box = [[text for text, _ in corners[0]], [text for text, _ in corners[1]]]
     if takes == wanted:
-        return Proposal({"box": box}, takes, f"box around the {'face' if alone else 'faces'}")
-    tried.append(f"a box around {'it' if alone else 'them'} takes faces {_tags(takes)}")
+        return Proposal(
+            {"box": box}, takes, tr("box around the face") if alone else tr("box around the faces")
+        )
+    tried.append(
+        (
+            tr("a box around it takes faces {0}")
+            if alone
+            else tr("a box around them takes faces {0}")
+        ).format(_tags(takes))
+    )
     return Proposal(
         None,
         takes,
-        f"no plane or box takes only {what} ({'; '.join(tried)}); "
-        "name it in the CAD file, or select it by hand"
+        tr(
+            "no plane or box takes only {0} ({1}); name it in the CAD file, or select it by hand"
+        ).format(what, "; ".join(tried))
         if alone
-        else f"no plane or box takes only {what} ({'; '.join(tried)})",
+        else tr("no plane or box takes only {0} ({1})").format(what, "; ".join(tried)),
     )
 
 
@@ -1038,29 +1059,33 @@ def propose(preview: Preview, entities: Sequence[int]) -> Proposal:
     """
     if preview.source_kind in ("cad", "stl"):
         if not preview.inventory:
-            return Proposal(None, message="No CAD inventory: the face cannot be selected.")
+            return Proposal(None, message=tr("No CAD inventory: the face cannot be selected."))
         return propose_common(preview.inventory, entities, preview.space)
     if preview.source_kind == "freecad":
         return Proposal(
             None,
-            message="Faces of a FreeCAD document are named in it, by a SubShapeBinder (then "
-            "Geometry > Choose from FreeCAD document...), or by a plane or a box written in the "
-            "YAML tab.",
+            message=tr(
+                "Faces of a FreeCAD document are named in it, by a "
+                "SubShapeBinder (then Geometry > Choose from FreeCAD "
+                "document...), or by a plane or a box written in the YAML tab."
+            ),
         )
     if preview.source_kind == "shapes" and preview.faces:
         return propose_sides(preview, entities)
     if preview.source_kind != "primitive":
         return Proposal(
             None,
-            message=f"Faces of a {preview.source_kind or 'geometry'} source are named there "
-            "(mesh: physical groups; shapes: their boundaries).",
+            message=tr(
+                "Faces of a {0} source are named there (mesh: physical groups; "
+                "shapes: their boundaries)."
+            ).format(preview.source_kind or "geometry"),
         )
     sides = [propose_side(preview, entity) for entity in entities]
     wrong = next((side for side in sides if not side.ok), None)
     if wrong is not None or len(sides) == 1:
         return wrong or sides[0]
     names = [str(side.selector) for side in sides]
-    return Proposal(names, tuple(entities), f"sides {', '.join(names)}", "sides")
+    return Proposal(names, tuple(entities), tr("sides {0}").format(", ".join(names)), "sides")
 
 
 def propose_sides(preview: Preview, entities: Sequence[int]) -> Proposal:
@@ -1074,13 +1099,15 @@ def propose_sides(preview: Preview, entities: Sequence[int]) -> Proposal:
     for entity in entities:
         face = preview.face(entity)
         if face is None or not face.names:
-            return Proposal(None, message=f"no side of a shape holds face #{entity}")
+            return Proposal(None, message=tr("no side of a shape holds face #{0}").format(entity))
         if face.interface:
-            between = " and ".join(face.regions)
+            between = _all_of(face.regions)
             return Proposal(
                 None,
-                message=f"face #{entity} lies between {between}: an interface, not a boundary "
-                "(Geometry > Name interfaces...)",
+                message=tr(
+                    "face #{0} lies between {1}: an interface, not a boundary "
+                    "(Geometry > Name interfaces...)"
+                ).format(entity, between),
             )
         options: list[tuple[str, ...]] = [(side,) for side in face.sides] or [face.partial]
         best = min(options, key=lambda option: _others(preview, entities, option))
@@ -1088,18 +1115,21 @@ def propose_sides(preview: Preview, entities: Sequence[int]) -> Proposal:
         if named:
             return Proposal(
                 None,
-                message=f"{', '.join(best)} also holds a face of boundary {named[0]}: "
-                "add to it, or take the side out of it first",
+                message=tr(
+                    "{0} also holds a face of boundary {1}: add to it, or take the "
+                    "side out of it first"
+                ).format(", ".join(best), named[0]),
             )
         chosen.extend(side for side in best if side not in chosen)
     takes = tuple(sorted({entity for _, entity in _taken(preview, chosen)}))
     more = len(set(takes) - set(entities))
     chosen = _copies_together(preview, chosen)
-    message = f"{'side' if len(chosen) == 1 else 'sides'} {', '.join(chosen)}" + (
-        f" (takes {more} more {'face' if more == 1 else 'faces'})" if more else ""
-    )
+    message = (tr("side {0}") if len(chosen) == 1 else tr("sides {0}")).format(", ".join(chosen))
+    if more:
+        extra = tr("takes 1 more face") if more == 1 else tr("takes {0} more faces").format(more)
+        message += f" ({extra})"
     if len(chosen) == 1 and (every := every_copy(chosen[0])) != chosen[0]:
-        message += f"; {every} takes every copy"
+        message += "; " + tr("{0} takes every copy").format(every)
     return Proposal(chosen[0] if len(chosen) == 1 else chosen, takes, message)
 
 
@@ -1151,14 +1181,18 @@ def propose_side(preview: Preview, entity: int) -> Proposal:
     if preview.primitive not in SIDED_PRIMITIVES:
         return Proposal(
             None,
-            message=f"the sides of a {preview.primitive or 'shape'} are named in its "
-            "geometry.source (see the model file reference)",
+            message=tr(
+                "the sides of a {0} are named in its geometry.source (see the "
+                "model file reference)"
+            ).format(preview.primitive or "shape"),
             key="sides",
         )
     facet = preview.dimension - 1
     cells = preview.cells_of_entity(entity, facet)
     if not cells:
-        return Proposal(None, message=f"no facet #{entity} in the preview", key="sides")
+        return Proposal(
+            None, message=tr("no facet #{0} in the preview").format(entity), key="sides"
+        )
     low, high = preview.bounds(cells)
     g_low, g_high = preview.bounds()
     diagonal = sum((h - lo) ** 2 for lo, h in zip(g_low, g_high, strict=True)) ** 0.5
@@ -1167,10 +1201,14 @@ def propose_side(preview: Preview, entity: int) -> Proposal:
         if high[axis] - low[axis] > tol:
             continue
         if abs(low[axis] - g_low[axis]) <= tol:
-            return Proposal(f"{_AXES[axis]}min", (entity,), f"side {_AXES[axis]}min", "sides")
+            return Proposal(
+                f"{_AXES[axis]}min", (entity,), tr("side {0}min").format(_AXES[axis]), "sides"
+            )
         if abs(high[axis] - g_high[axis]) <= tol:
-            return Proposal(f"{_AXES[axis]}max", (entity,), f"side {_AXES[axis]}max", "sides")
-    return Proposal(None, message=f"facet #{entity} is not a side", key="sides")
+            return Proposal(
+                f"{_AXES[axis]}max", (entity,), tr("side {0}max").format(_AXES[axis]), "sides"
+            )
+    return Proposal(None, message=tr("facet #{0} is not a side").format(entity), key="sides")
 
 
 def _unpadded(face: CadFace) -> tuple[list[float], list[float]]:
@@ -1192,8 +1230,13 @@ def _length(value: float, unit: str) -> tuple[str, float]:
     return text, number * scale
 
 
+def _all_of(names: Sequence[str]) -> str:
+    """Name the regions a face is between: two, save in a mesh that is wrong."""
+    return tr("{0} and {1}").format(*names) if len(names) == 2 else ", ".join(names)
+
+
 def _tags(tags: Sequence[int]) -> str:
-    return ", ".join(f"#{t}" for t in tags) if tags else "none"
+    return ", ".join(f"#{t}" for t in tags) if tags else tr("none")
 
 
 # ---------------------------------------------------------------------- the document
@@ -1229,13 +1272,13 @@ def add_boundary(document: ModelDocument, name: str, proposal: Proposal) -> None
         If the name is taken, the proposal has no selector, or the text cannot be read.
     """
     if not proposal.ok:
-        raise DocumentError(proposal.message or "no selector to write")
+        raise DocumentError(proposal.message or tr("no selector to write"))
     name = name.strip()
     if not name:
-        raise DocumentError("a boundary needs a name")
+        raise DocumentError(tr("a boundary needs a name"))
     names = declared(document, "boundaries")
     if name in names:
-        raise DocumentError(f"there is a boundary {name!r} already")
+        raise DocumentError(tr("there is a boundary {0!r} already").format(name))
     current = document.value(("geometry", "boundaries"))
     if isinstance(current, list):
         document.set_value(("geometry", "boundaries", len(current)), name)
@@ -1259,11 +1302,13 @@ def add_boundaries(document: ModelDocument, wanted: Sequence[tuple[str, Proposal
     taken = {*declared(document, "boundaries"), *declared(document, "interfaces")}
     for name, proposal in wanted:
         if not name:
-            raise DocumentError("a boundary needs a name")
+            raise DocumentError(tr("a boundary needs a name"))
         if name in taken:
-            raise DocumentError(f"there is a boundary or an interface {name!r} already")
+            raise DocumentError(
+                tr("there is a boundary or an interface {0!r} already").format(name)
+            )
         if not proposal.ok:
-            raise DocumentError(proposal.message or "no selector to write")
+            raise DocumentError(proposal.message or tr("no selector to write"))
         taken.add(name)
     for name, proposal in wanted:
         add_boundary(document, name, proposal)
@@ -1282,9 +1327,11 @@ def add_interfaces(
     taken = {*declared(document, "boundaries"), *declared(document, "interfaces")}
     for name, _ in interfaces:
         if not name:
-            raise DocumentError("an interface needs a name")
+            raise DocumentError(tr("an interface needs a name"))
         if name in taken:
-            raise DocumentError(f"there is a boundary or an interface {name!r} already")
+            raise DocumentError(
+                tr("there is a boundary or an interface {0!r} already").format(name)
+            )
         taken.add(name)
     if not isinstance(document.value(("geometry", "interfaces")), Mapping):
         document.set_value(("geometry", "interfaces"), CommentedMap())
