@@ -57,6 +57,19 @@ The target is the error of the mesh, **not** that of the time steps, which nothi
 estimates. The validation, the end of the run and the manifest (`time_error: not estimated`) say
 so.
 
+### Several study steps (2026-12-28)
+
+One mesh serves all the steps of all the studies, and every round solves all of them again. Each
+physics has an estimate in each step, relative to its own solution there, and each has to reach
+the target; they are summed to mark the cells as those of several physics are. The energy of a
+stationary step and the one of a transient step, integrated over time, have different units, and
+the ratio has none. A physics solved in a step without an estimate stops the run: its error would
+pass for zero.
+
+The manifest only gains: with more than one step, each round has `steps`, with the study, the
+number of the step and what a round of one step has. `unknowns` is then that of the step with
+most of them, and `estimated_relative_energy_error` the largest.
+
 ### What is taken and what is refused
 
 A physics takes a transient step only after a check against an exact solution, as in ADR 0062:
@@ -65,7 +78,7 @@ its interface says `adaptive_transient=True`. Taken: `heat_transfer`, `bioheat`,
 `electrostatics` and the quasi-static linear solids, alone or together, also through
 `joule_heating` and `thermal_expansion`, one way and both ways, segregated or monolithic; with
 backward Euler and Crank-Nicolson, and with fixed or adaptive steps. When the model is validated,
-these are refused, each with its reason: inertia, more than one study step, eigenvalue and
+these are refused, each with its reason: inertia, eigenvalue and
 buckling steps, and what ADR 0062 refuses (co-simulation, state variables, periodic conditions,
 contacts, radiation between surfaces), and:
 
@@ -229,6 +242,13 @@ with the values it was solved with.
   one agree within 0.0005 K at the thermostat, 1.03 K above the start.
 
 State variables of the user stay refused.
+
+The same move of the source as **two study steps** (`two_steps` in `transient_cases.py`, backward
+Euler, 18 steps and then 10) gives each state its own target. The two true errors stay close, 0.059
+and 0.069 on the last mesh, and the estimate is 0.87 to 0.98 of them. Work with all the meshes
+against the uniform one: 1.1 times less for an error of 0.28, 1.8 for 0.14 and 2.6 for 0.07 (2850
+unknowns instead of 19 240). A stationary potential, singular at a corner, followed by the heat it
+gives in time is an integration test: the step of the potential decides the mesh.
 
 ## Alternatives considered
 
