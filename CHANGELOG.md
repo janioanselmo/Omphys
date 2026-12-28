@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-multiphysics`: `electromagnetic_heating` gives the heat of the metal walls
+  (`surface_impedance`) to the surface, on an outer boundary or on an interface with a metal in
+  which only the heat is solved, and reports `electromagnetic_wall_power` (W) per wall; a run note
+  says what is left out (ADR 0072, #627).
 - GUI: the model is built in six steps (geometry, materials, physics, mesh, study and results), in a
   bar that says how far each one is; the tree shows the sections of the current step, with buttons
   for what goes in it, and *View > Whole model tree* brings the whole tree back (#624).
@@ -18,8 +22,6 @@ All notable changes to this project are documented here. The format follows
   the estimated angle and the power sent back) and `surface_impedance` (a metal wall with losses),
   with `outgoing_power` and `wall_dissipated_power` (W) per boundary; a boundary with two conditions
   is refused (ADR 0072, #615).
-- `omphys-multiphysics`: `electromagnetic_heating` notes the power taken by the walls, which it does
-  not give to the temperature (#615).
 - The `lu` blocks of a `fieldsplit`, the superposition and Maxwell force solves of electrostatics
   and the first acceleration of a mixed solid with inertia also repeat a factorisation that ran out
   of the memory MUMPS estimated (#616).
