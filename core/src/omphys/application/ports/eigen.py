@@ -112,6 +112,25 @@ class EigenPairs:
 
 
 @dataclass(frozen=True, slots=True)
+class ModeQuantity:
+    """What a physics reports of one of its modes (ADR 0051, note on the quantities of a mode).
+
+    Parameters
+    ----------
+    name : str
+        Its name, a key of the mode in the manifest: none of those a mode already has.
+    unit : str
+        SI unit; empty for a number.
+    value : float
+        The value, the same on every process.
+    """
+
+    name: str
+    unit: str
+    value: float
+
+
+@dataclass(frozen=True, slots=True)
 class ModalMass:
     """Participation factors and effective masses of one natural mode (ADR 0051, section 6).
 

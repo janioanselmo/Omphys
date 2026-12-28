@@ -13,6 +13,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from omphys.application.ports.eigen import ModeQuantity
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
@@ -730,6 +731,34 @@ class GeometricStiffness(Protocol):
         ------
         SimulationError
             For a setup whose geometric stiffness is not offered.
+        """
+        ...
+
+
+class ModeQuantities(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: what it reports of each mode (ADR 0051)."""
+
+    def mode_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, mode: Any, eigenvalue: float
+    ) -> list[ModeQuantity]:
+        """Return the quantities of one mode of an eigenvalue step, in SI.
+
+        Called for every real mode, in the order they are written; not for the complex modes of
+        a damped problem or of a field carried by a flow. What :attr:`FenicsxContext.notes`
+        holds in the end goes to the run's notes. Collective.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The context given to :meth:`FenicsxFormulation.stationary`.
+        setup : PhysicsSetup
+            The physics being solved.
+        mode : Any
+            dolfinx function with the shape, scaled as the step says: the field itself, without
+            the auxiliary unknowns of a mixed element.
+        eigenvalue : float
+            ``omega^2`` (1/s^2), a decay rate (1/s) or a load factor; exactly 0 for a mode at
+            zero.
         """
         ...
 

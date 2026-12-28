@@ -704,7 +704,7 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
             lines.extend(_modal_mass_lines(f"{physics}: effective mass", study, step, found))
         elif kind == "eigenfrequency":
             values = ", ".join(
-                "0 (rigid)"
+                f"0 ({m.flag})"
                 if m.zero
                 else "unstable"
                 if m.frequency is None
@@ -727,14 +727,28 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
                 "0" if m.zero else f"{m.eigenvalue:.6g}{_carried(m)}" for m in found
             )
             lines.append(f"{physics}: decay rates (study {study}, step {step}): {values} 1/s")
+        lines.extend(_mode_quantity_lines(physics, study, step, found))
+    return lines
+
+
+def _mode_quantity_lines(
+    physics: str, study: str, step: int, modes: Sequence[ModeSummary]
+) -> list[str]:
+    """One line per quantity the physics reports of its modes; ``-`` for a mode without it."""
+    units = {q.name: q.unit for m in modes for q in m.quantities}
+    lines = []
+    for name, unit in units.items():
+        known = [next((q.value for q in m.quantities if q.name == name), None) for m in modes]
+        values = ", ".join("-" if value is None else f"{value:.6g}" for value in known)
+        lines.append(f"{physics}: {name} (study {study}, step {step}): {values} {unit}".rstrip())
     return lines
 
 
 def _damped(mode: ModeSummary) -> str:
     """Return the damped frequency and the damping ratio of a mode, or its rate, and its flag."""
     assert mode.root is not None
-    if mode.flag == "rigid":
-        return "0 (rigid)"
+    if mode.zero:
+        return f"0 ({mode.flag})"
     if mode.root.imag:
         what = f"{mode.damped_frequency:.6g} Hz (damping ratio {mode.damping_ratio:.4g}"
     else:

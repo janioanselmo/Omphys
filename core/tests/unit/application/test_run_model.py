@@ -466,6 +466,50 @@ def test_manifest_entries_of_modes() -> None:
     ]
 
 
+def test_quantities_that_a_physics_reports_of_its_modes() -> None:
+    from omphys.application.ports import ModeQuantity
+    from omphys.application.use_cases.run_model import (
+        EIGENVALUE_COLUMNS,
+        _mode_entry,
+        eigenvalue_columns,
+        eigenvalue_rows,
+    )
+    from omphys.application.use_cases.sweep_model import scalar_results
+    from omphys.interfaces.cli.main import _mode_lines
+
+    where = ("main", 1, "box", "electric_field", "eigenfrequency")
+    static = ModeSummary(*where, 1, 0.0, 1e-12, zero=True, zero_flag="static")
+    wave = ModeSummary(
+        *where, 2, 25.0, 1e-12, zero_flag="static",
+        quantities=(ModeQuantity("cells", "", 8.0), ModeQuantity("lost", "W", 0.5)),
+    )  # fmt: skip
+    plain, entry = _mode_entry(static), _mode_entry(wave)
+    assert (static.flag, plain["flag"], plain["rigid"], plain["frequency"]) == (
+        "static",
+        "static",
+        False,
+        0.0,
+    )
+    assert "quantities" not in plain
+    assert (entry["cells"], entry["lost"], entry["lost_unit"]) == (8.0, 0.5, "W")
+    assert entry["quantities"] == ["cells", "lost"] and "cells_unit" not in entry
+    columns = eigenvalue_columns((static, wave))
+    assert columns == (*EIGENVALUE_COLUMNS, "cells", "lost", "lost_unit")
+    rows = eigenvalue_rows((static, wave))
+    assert [row[len(EIGENVALUE_COLUMNS) :] for row in rows] == [["", "", ""], [8.0, 0.5, "W"]]
+    assert _mode_lines([static, wave]) == [
+        "box: natural frequencies (study main, step 1): 0 (static), 0.795775 Hz",
+        "box: cells (study main, step 1): -, 8",
+        "box: lost (study main, step 1): -, 0.5 W",
+    ]
+    found = scalar_results({"modes": [plain, entry]})
+    assert found["mode.box.2.cells"] == (8.0, "") and found["mode.box.2.lost"] == (0.5, "W")
+    assert "mode.box.1.cells" not in found
+    taken = ModeSummary(*where, 1, 25.0, 1e-12, quantities=(ModeQuantity("frequency", "Hz", 1),))
+    with pytest.raises(ValueError, match="already has a value named frequency"):
+        _mode_entry(taken)
+
+
 def test_damped_modes() -> None:
     import math
 

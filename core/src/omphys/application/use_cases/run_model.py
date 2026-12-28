@@ -42,7 +42,7 @@ from omphys.application.use_cases.validate_model import ValidationReport, valida
 from omphys.domain.coupling import RecordedData
 from omphys.domain.materials import ExpressionModel, PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import PhysicsSetup, RecordedSpecification
+from omphys.domain.physics import RIGID, PhysicsSetup, RecordedSpecification
 from omphys.domain.results import LineProbe, PointProbe, Probe
 from omphys.domain.shared import Quantity, si_symbol
 from omphys.domain.sweep import ModelParameter
@@ -271,7 +271,8 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     ``oscillation_frequency`` (Hz), with the flags ``oscillating`` and ``sensitive``.
     A damped mode, whose ``eigenvalue`` is ``|lambda|^2``, adds ``lambda`` in 1/s
     (``eigenvalue_real``, ``eigenvalue_imaginary`` and ``eigenvalue_error``),
-    ``damped_frequency`` (Hz), ``damping_ratio`` and ``imaginary_file``.
+    ``damped_frequency`` (Hz), ``damping_ratio`` and ``imaginary_file``. What the physics
+    reports of the mode is a key each (:func:`_put_quantities`).
     """
     entry: dict[str, Any] = {
         "study": mode.study,
@@ -286,7 +287,7 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["eigenvalue_unit"] = "1/s^2"
         entry["frequency"] = mode.frequency
         entry["frequency_unit"] = "Hz"
-        entry["rigid"] = mode.zero
+        entry["rigid"] = mode.zero and mode.zero_flag == RIGID
         if mode.root is not None:
             entry["eigenvalue_real"] = mode.root.real
             entry["eigenvalue_imaginary"] = mode.root.imag
@@ -317,7 +318,28 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["file"] = str(mode.file)
     if mode.imaginary_file is not None:
         entry["imaginary_file"] = str(mode.imaginary_file)
+    _put_quantities(entry, mode)
     return entry
+
+
+def _put_quantities(entry: dict[str, Any], mode: ModeSummary) -> None:
+    """Add the quantities of the physics: ``<name>``, ``<name>_unit``, and their names in a list.
+
+    Raises
+    ------
+    ValueError
+        For a name that the entry already has: a mistake of the module.
+    """
+    if not mode.quantities:
+        return
+    for quantity in mode.quantities:
+        if quantity.name in entry:
+            msg = f"physics {mode.physics}: a mode already has a value named {quantity.name}"
+            raise ValueError(msg)
+        entry[quantity.name] = quantity.value
+        if quantity.unit:
+            entry[f"{quantity.name}_unit"] = quantity.unit
+    entry["quantities"] = [quantity.name for quantity in mode.quantities]
 
 
 def _modal_mass_entry(mode: ModeSummary) -> dict[str, Any]:
@@ -394,12 +416,19 @@ _DAMPED_COLUMNS = {
 
 
 def eigenvalue_columns(modes: tuple[ModeSummary, ...]) -> tuple[str, ...]:
-    """Columns of the table: :data:`EIGENVALUE_COLUMNS`, and those of complex eigenvalues."""
+    """Columns of the table: :data:`EIGENVALUE_COLUMNS`, complex eigenvalues, quantities.
+
+    The last ones are what the physics report of their modes, with ``<name>_unit``.
+    """
     more: dict[str, str] = {}
     if any(mode.imaginary is not None for mode in modes):
         more |= _OSCILLATION_COLUMNS
     if any(mode.root is not None for mode in modes):
         more |= _DAMPED_COLUMNS
+    for quantity in (q for mode in modes for q in mode.quantities):
+        more[quantity.name] = quantity.name
+        if quantity.unit:
+            more[f"{quantity.name}_unit"] = f"{quantity.name}_unit"
     return (*EIGENVALUE_COLUMNS, *more)
 
 
@@ -430,7 +459,7 @@ def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
                 mode.residual,
                 mode.flag,
                 *(_cell(entry.get(name)) for name in MODAL_MASS_COLUMNS),
-                *(_cell(entry.get(keys[name])) for name in more),
+                *(_cell(entry.get(keys.get(name, name))) for name in more),
             ]
         )
     return rows

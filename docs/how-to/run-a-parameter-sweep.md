@@ -131,6 +131,7 @@ match one of its patterns (`*` any text, `?` one character):
 | `field.<physics>.<field>.min` / `.max` | the range of a field |
 | `mode.<physics>.<n>.frequency` / `.decay_rate` / `.oscillation_frequency` / `.load_factor` | eigenvalue and buckling steps |
 | `mode.<physics>.<n>.effective_mass_<d>` | the effective mass of a natural mode of a displacement along `x`, `y` or `z` |
+| `mode.<physics>.<n>.<name>` | what the physics itself reports of a mode, as `cells_per_wavelength` of `cavity_modes` |
 | `mesh.cells`, `mesh.vertices` | the mesh of the point |
 
 When several study steps give the same kind of result, `@<study>.<step>` (the

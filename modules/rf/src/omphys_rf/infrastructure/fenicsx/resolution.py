@@ -8,6 +8,7 @@ so the same number tells whether the decay is resolved. dolfinx is imported in t
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any
 
 from omphys.domain.physics import PhysicsSetup
@@ -24,15 +25,22 @@ wavelength); degree 2: 6.7 % with 2.9, 3.9 % with 3.3 and at most 4.5 % with 3.4
 """
 
 
-def resolution_note(context: FenicsxContext, setup: PhysicsSetup, k_squared: Any) -> str:
-    """Return the note on the region with the fewest cells per wavelength.
+@dataclass(frozen=True, slots=True)
+class Resolution:
+    """The region with the fewest cells per wavelength; the wavelength in it is in m."""
+
+    cells: float
+    region: str
+    wavelength: float
+
+
+def resolution(context: FenicsxContext, k_squared: Any) -> Resolution:
+    """Return the region with the fewest cells per wavelength. Collective.
 
     Parameters
     ----------
     context : FenicsxContext
         The context of the physics.
-    setup : PhysicsSetup
-        The physics.
     k_squared : tuple of UFL expressions
         Real part of ``k^2`` and minus its imaginary part, both in 1/m^2.
     """
@@ -63,10 +71,17 @@ def resolution_note(context: FenicsxContext, setup: PhysicsSetup, k_squared: Any
             op=MPI.SUM,
         )
         found.append((float(volume / waves), str(name), float(length / volume)))
-    cells_per_wave, region, wavelength = min(found)
+    return Resolution(*min(found))
+
+
+def resolution_note(context: FenicsxContext, setup: PhysicsSetup, k_squared: Any) -> str:
+    """Return the note of a wave with ``k_squared`` (:func:`resolution`)."""
+    worst = resolution(context, k_squared)
+    cells_per_wave = worst.cells
     note = (
-        f"physics {setup.label}: {cells_per_wave:.3g} cells per wavelength in region {region} "
-        f"({wavelength:.3g} m in its material), elements of degree {context.degree}"
+        f"physics {setup.label}: {cells_per_wave:.3g} cells per wavelength in region "
+        f"{worst.region} ({worst.wavelength:.3g} m in its material), elements of degree "
+        f"{context.degree}"
     )
     enough = CELLS_PER_WAVELENGTH[context.degree]
     if cells_per_wave >= enough:

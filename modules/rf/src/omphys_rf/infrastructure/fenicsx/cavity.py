@@ -19,13 +19,16 @@ dolfinx and ufl are imported inside the methods.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
+from omphys.application.ports.eigen import ModeQuantity
 from omphys.domain.physics import PhysicsSetup
 from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, NonlinearTerms
 from omphys_rf.domain.cavity_modes import CAVITY_MODES
-from omphys_rf.domain.constants import EPS_0, MU_0
+from omphys_rf.domain.constants import EPS_0, LIGHT_SPEED, MU_0
 from omphys_rf.infrastructure.fenicsx.checks import check
+from omphys_rf.infrastructure.fenicsx.resolution import CELLS_PER_WAVELENGTH, resolution
 
 
 class CavityFenicsxFormulation:
@@ -78,6 +81,35 @@ class CavityFenicsxFormulation:
     ) -> NonlinearTerms | None:
         """Return ``None``: the problem is linear."""
         return None
+
+    def mode_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, mode: Any, eigenvalue: float
+    ) -> list[ModeQuantity]:
+        """Return ``cells_per_wavelength`` of a mode, where they are fewest.
+
+        The first mode that the mesh does not resolve leaves a note, which holds for those above
+        it too. A static field has no wavelength.
+        """
+        from dolfinx import default_scalar_type, fem
+
+        del mode
+        if eigenvalue <= 0:
+            return []
+        k_squared = fem.Constant(context.mesh, default_scalar_type(eigenvalue / LIGHT_SPEED**2))
+        medium = context.material_field("relative_permeability", 1.0) * context.material_field(
+            "relative_permittivity"
+        )
+        worst = resolution(context, (k_squared * medium, 0.0))
+        enough = CELLS_PER_WAVELENGTH[context.degree]
+        start = f"physics {setup.label}: the mesh is too coarse for the modes from "
+        if worst.cells < enough and not any(note.startswith(start) for note in context.notes):
+            context.notes.append(
+                f"{start}{math.sqrt(eigenvalue) / (2 * math.pi):.4g} Hz up: {worst.cells:.3g} "
+                f"cells per wavelength in region {worst.region} ({worst.wavelength:.3g} m in its "
+                f"material), and elements of degree {context.degree} need {enough:g}: reduce "
+                "mesh.max_size" + (", or use degree 2" if context.degree == 1 else "")
+            )
+        return [ModeQuantity("cells_per_wavelength", "", worst.cells)]
 
 
 def _conductors(context: FenicsxContext, setup: PhysicsSetup, space: Any) -> list[Any]:
