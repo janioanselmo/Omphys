@@ -10,4 +10,5 @@ MANIFEST = ModuleManifest(
     summary="Reactions of a published mechanism among diluted species, with their heat",
     couplings=("reactions",),
     depends_on=("species", "heat"),
+    locales="omphys_chemistry:locales",
 )

@@ -10,4 +10,5 @@ MANIFEST = ModuleManifest(
     summary="Heat transfer: conduction, convection, surface radiation",
     physics=("heat_transfer",),
     benchmarks="omphys_heat:benchmarks/benchmarks.yaml",
+    locales="omphys_heat:locales",
 )

@@ -61,6 +61,10 @@ class ModuleManifest:
         Where the module declares its benchmarks (RF-11, ADR 0047): a file in
         one of its packages, ``"<package>:<path>"``, e.g.
         ``"omphys_heat:benchmarks/benchmarks.yaml"``; empty when it declares none.
+    locales : str, optional
+        Where the module keeps its titles and descriptions in other languages (ADR 0073):
+        a folder in one of its packages, ``"omphys_heat:locales"``, with a file for each
+        language (``pt_BR.json``); empty when it has them in English only.
     schema_version : int, optional
         Version of the model-file blocks the module reads (ADR 0056). It is raised only
         by an incompatible change, with a migrator published under ``omphys.migrations``.
@@ -82,6 +86,7 @@ class ModuleManifest:
     depends_on: tuple[str, ...] = ()
     benchmarks: str = ""
     schema_version: int = 1
+    locales: str = ""
 
     def __post_init__(self) -> None:
         """Validate the manifest invariants."""
@@ -100,6 +105,11 @@ class ModuleManifest:
             msg = (
                 f"module {self.name!r}: benchmarks must be '<package>:<path>', "
                 f"got {self.benchmarks!r}"
+            )
+            raise InvariantViolationError(msg)
+        if self.locales and not _RESOURCE_PATTERN.match(self.locales):
+            msg = (
+                f"module {self.name!r}: locales must be '<package>:<folder>', got {self.locales!r}"
             )
             raise InvariantViolationError(msg)
         if self.schema_version < 1:

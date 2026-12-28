@@ -10,4 +10,5 @@ MANIFEST = ModuleManifest(
     summary="Couplings between physics: Joule heating, thermal expansion",
     couplings=("joule_heating", "thermal_expansion"),
     depends_on=("electric", "heat", "solid"),
+    locales="omphys_multiphysics:locales",
 )
