@@ -24,8 +24,11 @@ from ruamel.yaml.error import YAMLError
 from ruamel.yaml.nodes import MappingNode, ScalarNode, SequenceNode
 from ruamel.yaml.tokens import CommentToken
 
+from omphys_gui.model.language import tr
+
 KeyPath = tuple[str | int, ...]
 """Where a value is in the model: keys of maps and indices of lists, as ``Problem.location``."""
+
 
 NEW_MODEL = """\
 schema_version: 1
@@ -161,7 +164,7 @@ class ModelDocument:
         """
         target = Path(path) if path is not None else self.path
         if target is None:
-            raise DocumentError("the model has no file yet: choose where to save it")
+            raise DocumentError(tr("the model has no file yet: choose where to save it"))
         target.write_text(self._text, encoding="utf-8", newline="")
         self.path = target
         self._saved_text = self._text
@@ -251,7 +254,9 @@ class ModelDocument:
         parent, key = self._parent(path, create=True)
         if isinstance(parent, list):
             if not isinstance(key, int) or not -len(parent) <= key <= len(parent):
-                raise DocumentError(f"no item {key!r} in the list at {_dotted(path[:-1])}")
+                raise DocumentError(
+                    tr("no item {0!r} in the list at {1}").format(key, _dotted(path[:-1]))
+                )
             if key == len(parent):
                 blank = _take_trailing_lines(parent)
                 parent.append(value)
@@ -301,11 +306,11 @@ class ModelDocument:
         parent, place = self._entry(path)
         old = path[-1]
         if not isinstance(parent, CommentedMap):
-            raise DocumentError(f"{_dotted(path)} is not a name")
+            raise DocumentError(tr("{0} is not a name").format(_dotted(path)))
         if name == old:
             return
         if name in parent:
-            raise DocumentError(f"there is {_dotted((*path[:-1], name))} already")
+            raise DocumentError(tr("there is {0} already").format(_dotted((*path[:-1], name))))
         value, comment = parent[old], parent.ca.items.pop(old, None)
         del parent[old]
         parent.insert(place, name, value)
@@ -328,7 +333,7 @@ class ModelDocument:
         for edit in edits:
             node = _node_at(root, edit.path, key=edit.key)
             if node is None:
-                raise DocumentError(f"nothing at {_dotted(edit.path)}")
+                raise DocumentError(tr("nothing at {0}").format(_dotted(edit.path)))
             end = node.end_mark.index
             head = _HEAD.match(self._text, node.start_mark.index, end)
             start = node.start_mark.index if head is None else head.end()
@@ -431,7 +436,7 @@ class ModelDocument:
     def _entry(self, path: KeyPath) -> tuple[Any, int]:
         """Return the map or list that holds ``path``, read afresh, and the entry's place."""
         if self.value(path, _MISSING) is _MISSING:
-            raise DocumentError(f"nothing at {_dotted(path)}")
+            raise DocumentError(tr("nothing at {0}").format(_dotted(path)))
         self.set_text(self._text)  # an edit leaves the lines the reader noted out of date
         parent, key = self._parent(path, create=False)
         if isinstance(key, int):
@@ -470,7 +475,7 @@ class ModelDocument:
 
     def _parent(self, path: KeyPath, *, create: bool) -> tuple[Any, str | int]:
         if self._data is None:
-            raise DocumentError("the YAML text has a syntax error: fix it in the YAML tab")
+            raise DocumentError(tr("the YAML text has a syntax error: fix it in the YAML tab"))
         if not path:
             raise DocumentError("an empty key path names the whole model")
         node: Any = self._data
@@ -478,11 +483,13 @@ class ModelDocument:
             child = self.value(path[: depth + 1], _MISSING)
             if child is _MISSING:
                 if not create or not isinstance(node, MutableMapping) or not isinstance(key, str):
-                    raise DocumentError(f"nothing at {_dotted(path[: depth + 1])}")
+                    raise DocumentError(tr("nothing at {0}").format(_dotted(path[: depth + 1])))
                 child = CommentedMap()
                 node[key] = child
             if not isinstance(child, CommentedMap | CommentedSeq | dict | list):
-                raise DocumentError(f"{_dotted(path[: depth + 1])} holds a value, not a section")
+                raise DocumentError(
+                    tr("{0} holds a value, not a section").format(_dotted(path[: depth + 1]))
+                )
             node = child
         return node, path[-1]
 
@@ -694,4 +701,4 @@ def _dotted(path: KeyPath) -> str:
     text = ""
     for key in path:
         text += f"[{key}]" if isinstance(key, int) else (f".{key}" if text else key)
-    return text or "the model"
+    return text or tr("the model")

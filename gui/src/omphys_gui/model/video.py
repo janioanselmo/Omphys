@@ -27,17 +27,19 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal
 
+from omphys_gui.model.language import later, tr
 from omphys_runner.process import Cancellation, run_process
 
 VideoFormat = Literal["gif", "png", "mp4"]
 
+
 FFMPEG_VARIABLE = "OMPHYS_FFMPEG"
 """Environment variable with the path of ``ffmpeg``, when it is not on the ``PATH``."""
 
-NO_FFMPEG = (
+NO_FFMPEG = later(
     "MP4 needs the ffmpeg program, which does not come with Omphys: install it "
     "(https://ffmpeg.org/download.html) so that it is on the PATH, or set "
-    f"{FFMPEG_VARIABLE} to its file, and start the GUI again. GIF and PNG need nothing more."
+    "OMPHYS_FFMPEG to its file, and start the GUI again. GIF and PNG need nothing more."
 )
 
 SWING_PICTURES = 24
@@ -110,17 +112,21 @@ class VideoJob:
     def __post_init__(self) -> None:
         """Check what the process could only fail at later."""
         if not self.frames:
-            raise VideoError("there is no step to show")
+            raise VideoError(tr("there is no step to show"))
         if not 1 <= self.rate <= 60:
-            raise VideoError(f"the pictures per second must be from 1 to 60, got {self.rate}")
+            raise VideoError(
+                tr("the pictures per second must be from 1 to 60, got {0}").format(self.rate)
+            )
         low, high = SIZE_LIMITS
         if not (low <= self.width <= high and low <= self.height <= high):
-            raise VideoError(f"the size must be from {low} to {high} pixels each way")
+            raise VideoError(
+                tr("the size must be from {0} to {1} pixels each way").format(low, high)
+            )
         if self.format == "mp4":
             if self.width % 2 or self.height % 2:
-                raise VideoError("the width and the height of an MP4 must be even")
+                raise VideoError(tr("the width and the height of an MP4 must be even"))
             if not self.ffmpeg:
-                raise VideoError(NO_FFMPEG)
+                raise VideoError(tr(NO_FFMPEG))
 
     def to_json(self) -> str:
         """Return the job as JSON."""
@@ -213,7 +219,9 @@ def choose_encoder(listed: str) -> str:
     for name in ENCODERS:
         if name in names:
             return name
-    raise VideoError(f"this ffmpeg cannot write MP4: it has none of {', '.join(ENCODERS)}")
+    raise VideoError(
+        tr("this ffmpeg cannot write MP4: it has none of {0}").format(", ".join(ENCODERS))
+    )
 
 
 def ffmpeg_command(job: VideoJob, encoder: str, output: Path) -> list[str]:
@@ -294,11 +302,15 @@ def export_video(
     """
     target = Path(job.target)
     if job.format == "png" and target.exists() and (target.is_file() or any(target.iterdir())):
-        return VideoOutcome(target, problem=f"{target} exists already: choose another name")
+        return VideoOutcome(
+            target, problem=tr("{0} exists already: choose another name").format(target)
+        )
     try:
         work = Path(tempfile.mkdtemp(prefix=".omphys-video-", dir=target.parent))
     except OSError as error:
-        return VideoOutcome(target, problem=f"cannot write in {target.parent}: {error.strerror}")
+        return VideoOutcome(
+            target, problem=tr("cannot write in {0}: {1}").format(target.parent, error.strerror)
+        )
     said: dict[str, Any] = {}
     last = ""
 
@@ -328,14 +340,16 @@ def export_video(
         if result.cancelled:
             return VideoOutcome(target, cancelled=True)
         if not result.ok or not said.get("pictures"):
-            reason = said.get("problem") or last or f"exit code {result.code}"
+            reason = said.get("problem") or last or tr("exit code {0}").format(result.code)
             return VideoOutcome(target, problem=str(reason))
         if job.format == "png" and target.is_dir():
             target.rmdir()  # empty, else it was refused above
         output.replace(target)
         return VideoOutcome(target, said["pictures"], notes=tuple(said.get("notes", ())))
     except OSError as error:
-        return VideoOutcome(target, problem=f"cannot write {target}: {error.strerror or error}")
+        return VideoOutcome(
+            target, problem=tr("cannot write {0}: {1}").format(target, error.strerror or error)
+        )
     finally:
         _remove(work)
 

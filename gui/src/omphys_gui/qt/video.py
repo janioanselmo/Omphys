@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys_gui.model.language import tr
 from omphys_gui.model.results import ResultField
 from omphys_gui.model.video import (
     NO_FFMPEG,
@@ -200,7 +201,7 @@ class VideoDialog(QDialog):
     def problem(self) -> str:
         """Why it cannot be saved as chosen; empty if it can."""
         if self.format == "mp4" and not self._ffmpeg:
-            return NO_FFMPEG
+            return tr(NO_FFMPEG)
         if not self.frames:
             return self.tr("The first step comes after the last one.")
         if self.format == "mp4" and any(side % 2 for side in self.picture_size):

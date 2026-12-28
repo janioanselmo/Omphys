@@ -18,6 +18,7 @@ from dataclasses import replace
 from typing import Any
 
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.schema import Schema, SchemaIndex
 from omphys_gui.model.titles import field_title
 from omphys_gui.model.validation import Finding, Severity, by_rank
@@ -25,12 +26,12 @@ from omphys_gui.model.validation import Finding, Severity, by_rank
 SOURCE: KeyPath = ("geometry", "source")
 
 _TASKS: Mapping[KeyPath, str] = {
-    ("geometry", "regions"): "Add a shape, import a geometry file or name the regions",
-    SOURCE: "Add a shape or import a geometry file",
-    (*SOURCE, "sides"): "Say which side of the shape each boundary is",
-    ("materials",): "Add a material",
-    ("physics",): "Add at least one physics",
-    ("studies",): "Add a study",
+    ("geometry", "regions"): later("Add a shape, import a geometry file or name the regions"),
+    SOURCE: later("Add a shape or import a geometry file"),
+    (*SOURCE, "sides"): later("Say which side of the shape each boundary is"),
+    ("materials",): later("Add a material"),
+    ("physics",): later("Add at least one physics"),
+    ("studies",): later("Add a study"),
 }
 """What to do about the sections of a model file; for any other key, fill it in."""
 
@@ -92,7 +93,7 @@ def _explain(
     region = _NO_MATERIAL.search(item.message)
     if region and region[1] not in _with_material(data):
         path: KeyPath = ("materials",)
-        return (missing(path, f'Add a material for the region "{region[1]}"'),)
+        return (missing(path, tr('Add a material for the region "{0}"').format(region[1])),)
     lacking = _lacking(index, data, item)
     return tuple(missing(path, _task(index, data, path)) for path in lacking) or (item,)
 
@@ -140,11 +141,12 @@ def _wanted(index: SchemaIndex, data: Any, path: KeyPath) -> bool:
 
 def _task(index: SchemaIndex, data: Any, path: KeyPath) -> str:
     if path in _TASKS:
-        return _TASKS[path]
+        return tr(_TASKS[path])
     key = str(path[-1])
     rule: Schema | None = index.at(data, path[:-1]).get("properties", {}).get(key)
     known = rule is not None or key == "type" or path[2:-1] == ("properties",)
-    return f'Fill in "{field_title(key, rule or {}) if known else key}"'  # else the user's name
+    title = field_title(key, rule or {}) if known else key  # else the user's name
+    return tr('Fill in "{0}"').format(title)
 
 
 def _value(data: Any, path: KeyPath) -> Any:

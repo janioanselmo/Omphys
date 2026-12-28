@@ -128,6 +128,7 @@ from omphys.infrastructure.fenicsx.blocks import (
     split_blocks,
 )
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys_electric.domain.electrostatics import (
     FIXED,
     FLOATING,
@@ -655,6 +656,7 @@ class _UnitSolves:
         preconditioner = self.solver.getPC()
         preconditioner.setType("lu")
         preconditioner.setFactorSolverType("mumps")
+        retry_with_more_memory(self.solver)
         zero = fem.Constant(contexts[0].mesh, default_scalar_type(0.0))
         self.nothing = [
             zero * ufl.TestFunction(space) * context.dx()

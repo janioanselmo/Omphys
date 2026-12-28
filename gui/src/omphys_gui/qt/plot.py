@@ -118,7 +118,8 @@ class TableModel(QAbstractTableModel):
             return None
         if orientation == Qt.Orientation.Horizontal:
             # Qt may still ask for a column of the table shown before.
-            return self.table.header[section] if section < len(self.table.header) else None
+            names = self.table.labels or self.table.header
+            return names[section] if section < len(names) else None
         return section + 1
 
 
