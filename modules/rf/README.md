@@ -18,10 +18,10 @@ default) or 1.
   with losses). Every outer boundary needs one.
 - Source: `current_density` (A/m2, real and imaginary parts by component).
 
-The coupling `electromagnetic_heating` of `omphys-multiphysics` puts the losses into a temperature; its
+The coupling `electromagnetic_heating` of `omphys-multiphysics` puts the losses, those of the walls too, into a temperature; its
 tests are here (`test_rf_heating*.py`).
 
-Next (ADR 0072): the heat of the walls, perfectly matched layers, cavity modes.
+Next (ADR 0072): perfectly matched layers, cavity modes.
 
 ## Layout (ADR 0008)
 

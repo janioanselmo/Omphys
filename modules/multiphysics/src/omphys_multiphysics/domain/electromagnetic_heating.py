@@ -5,7 +5,8 @@ The coupling has two roles, bound to physics by the fields they solve: ``electri
 frequency) and ``heat`` (``temperature`` in K, whose residual is a power per unit volume,
 W/m^3). It writes the mean power over a period that the medium absorbs,
 ``(omega eps_0 eps'' + sigma) |E|^2 / 2``, into the heat equation; the physics of the wave gives
-that expression. The heat goes one way: the wave is solved first, with properties that do not
+that expression. What the walls of a real metal take (``surface_impedance``) enters as heat of the
+surface. The heat goes one way: the wave is solved first, with properties that do not
 depend on the temperature.
 
 ``duty_factor`` (dimensionless, in [0, 1], 1 by default) multiplies the source, as in
@@ -33,6 +34,10 @@ LOSSES = (("dielectric_loss", ""), ("electrical_conductivity", "S/m"))
 """Properties that make the medium absorb, with their units."""
 
 
+WALL = Identifier("surface_impedance")
+"""Condition of the wave whose boundaries take power, which heats the surface."""
+
+
 def lossless_regions(model: SimulationModel, setup: CouplingSetup) -> tuple[Identifier, ...]:
     """Return the regions of the coupling whose material gives no losses: nothing heats them."""
     found = []
@@ -43,14 +48,31 @@ def lossless_regions(model: SimulationModel, setup: CouplingSetup) -> tuple[Iden
     return tuple(found)
 
 
-def lossless_refusal(model: SimulationModel, setup: CouplingSetup) -> str | None:
-    """Refuse a coupling that heats none of its regions, or ``None``."""
+def heated_walls(model: SimulationModel, setup: CouplingSetup) -> tuple[Identifier, ...]:
+    """Return the walls of a real metal whose heat the coupling may give.
+
+    An interface with the metal counts if the region of the wave beside it is of the coupling.
+    Which regions an outer boundary touches is known only on the mesh, so all of those count.
+    """
+    wave = model.physics_setup(dict(setup.bindings)[ELECTRIC])
     regions = model.coupling_regions(setup)
-    if set(lossless_regions(model, setup)) != set(regions):
+    return tuple(
+        name
+        for condition in wave.boundary_conditions
+        if str(condition.type) == str(WALL)
+        for name in condition.boundaries
+        if model.geometry.boundary(name).sides is None or model.inner_side(wave, name) in regions
+    )
+
+
+def lossless_refusal(model: SimulationModel, setup: CouplingSetup) -> str | None:
+    """Refuse a coupling that heats none of its regions nor a wall, or ``None``."""
+    regions = model.coupling_regions(setup)
+    if set(lossless_regions(model, setup)) != set(regions) or heated_walls(model, setup):
         return None
     return (
         f"no material of {', '.join(map(str, regions))} has losses, so the wave heats nothing: "
-        f"give {' or '.join(name for name, _ in LOSSES)}"
+        f"give {' or '.join(name for name, _ in LOSSES)}, or a {WALL} at a wall"
     )
 
 
@@ -115,7 +137,8 @@ ELECTROMAGNETIC_HEATING = CouplingInterface(
         ),
     ),
     description=(
-        "Losses of a wave, D (omega eps0 eps'' + sigma) |E|^2 / 2, into the heat equation; needs "
+        "Losses of a wave, D (omega eps0 eps'' + sigma) |E|^2 / 2, and of the walls of a real "
+        "metal into the heat equation; needs "
         "a physics that solves electric_field_real and electric_field_imag (omphys-rf, in "
         "development)"
     ),
