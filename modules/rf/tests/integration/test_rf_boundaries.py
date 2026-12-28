@@ -167,9 +167,10 @@ probes:
     exact = (1 - cosine) / (1 + cosine)
     angle = math.degrees(math.acos(cosine))
     print(f"TM at {angle:.1f} degrees: {ratio}, exact {exact} (of the magnetic field)")
-    assert abs(ratio) == pytest.approx(exact, abs=1e-2)
+    assert abs(ratio) == pytest.approx(exact, abs=5e-3)
+    # the normal field converges from above: 48 degrees with cells of 5 mm, 46 with 3 mm
     (said,) = [n for n in notes if "absorbing boundary outlet" in n]
-    assert f"arrives at about {angle:.0f} degrees" in said
+    assert float(said.split("arrives at about ")[1].split()[0]) == pytest.approx(angle, abs=1.6)
 
 
 def test_the_power_out_is_the_flux_of_the_field(

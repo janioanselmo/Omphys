@@ -317,7 +317,7 @@ formulation or `omphys run`:
 | The same field in an earlier step, then a transient temperature with a `duty_factor` in $t$ | to 1e-7 of the sum of backward Euler |
 | Load (4 − 1j, 10 mm) against a short circuit in a WR-90 guide, 1 W; the heat also in the air and in a wall behind the short, where there is no wave: a product of closed functions; 2.5 mm cells | power absorbed 0.6794 W, exact 0.6806 W; temperature within 0.2 % of its largest value at ten points |
 | WR-90 guide with an `absorbing` end, TE10 at 69.5°, 55.0°, 41.0° and 30.3° from the normal; 3 mm cells | $S_{11}$ within 1.1e-4 of $-(1 - \cos \theta) / (1 + \cos \theta) \, e^{-2 j \beta L}$; the note gives the angle to 1° |
-| Square guide with an `absorbing` end, TM11 (the other polarisation) | TMRESULT |
+| Square guide with an `absorbing` end, TM11 (the other polarisation) | at 45°, 0.1719 of the amplitude comes back, exact 0.1712; the note gives 46° with 3 mm cells and 48° with 5 mm |
 | Plane wave at a right angle into an `absorbing` boundary of a medium with losses (3 − 1j) | `outgoing_power` within 2e-4 of the exact value; the flux from $\nabla \times \mathbf{E}$ within 7e-3 |
 | WR-90 guide of copper and of a metal of 1e4 S/m, 30 mm, against $\alpha = R_s (2 b \pi^2 + a^3 k^2) / (a^3 b \beta k \eta)$ | power lost in the walls within 4e-4 and 8e-3 |
 | Powers with walls, an absorbing end, losses in the regions and a port | add up to 1 within 1e-5, by construction |
