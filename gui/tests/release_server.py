@@ -164,6 +164,7 @@ def _certificate(folder: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
     )
     (folder / "server.pem").write_bytes(private + pem)
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.minimum_version = ssl.TLSVersion.TLSv1_2
     server.load_cert_chain(folder / "server.pem")
     client = ssl.create_default_context(cadata=pem.decode())
     client.verify_flags &= ~ssl.VERIFY_X509_STRICT  # it wants extensions this one has not
