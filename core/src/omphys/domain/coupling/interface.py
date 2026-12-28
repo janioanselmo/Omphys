@@ -77,6 +77,9 @@ class CouplingRole:
         Whether a model may leave the role out.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
+    hint : str, optional
+        Which physics plays the role, said after the refusal of one that does not solve its
+        fields; for a field that few physics solve.
 
     Raises
     ------
@@ -95,6 +98,7 @@ class CouplingRole:
     several: bool = False
     optional: bool = False
     title: str = ""
+    hint: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

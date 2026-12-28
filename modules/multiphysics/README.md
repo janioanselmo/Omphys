@@ -26,6 +26,7 @@ point (no import of `omphys-solid`). Either field may jump on an interface (`the
 | Coupling | From → to | Status |
 | --- | --- | --- |
 | Joule heating | electric → heat | done (segregated and monolithic) |
+| Electromagnetic heating (ADR 0072) | wave → heat | done; needs `electromagnetic_waves` of `omphys-rf`, in development and in no release yet |
 | Thermal expansion | heat → solid | done (segregated and monolithic) |
 | Thermal damage (Arrhenius) | heat → material state | planned |
 
@@ -34,8 +35,8 @@ point (no import of `omphys-solid`). Either field may jump on an interface (`the
 | Item | Where |
 | --- | --- |
 | Manifest | `src/omphys_multiphysics/manifest.py` |
-| Coupling interface (domain) | `src/omphys_multiphysics/domain/joule_heating.py`, `thermal_expansion.py` |
-| Terms (FEniCSx) | `src/omphys_multiphysics/infrastructure/fenicsx/joule.py`, `thermal.py` |
+| Coupling interface (domain) | `src/omphys_multiphysics/domain/joule_heating.py`, `electromagnetic_heating.py`, `thermal_expansion.py` |
+| Terms (FEniCSx) | `src/omphys_multiphysics/infrastructure/fenicsx/joule.py`, `electromagnetic.py`, `thermal.py` |
 | Theory page | `docs/theory/multiphysics.md` (main docs) |
 | Examples | `examples/multiphysics/joule_wire/`, `examples/multiphysics/thermal_stress_pipe/` |
 | Tests | `tests/` (unit), `tests/integration/` (FEM: wire, Kohlrausch, coupled MMS, thermal stress) |
