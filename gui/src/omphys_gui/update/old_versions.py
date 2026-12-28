@@ -33,6 +33,8 @@ from importlib.resources import files
 from pathlib import Path
 from threading import Event
 
+from omphys_gui.update.versions import is_older
+
 ENGINE = "Omphys"
 """Name of the engine's distribution up to 1.4.0; then ``Omphys-<version>``."""
 
@@ -136,30 +138,6 @@ class Removal:
 
 class CopyError(Exception):
     """The files of the user were not all copied; the originals are where they were."""
-
-
-# ------------------------------------------------------------------ versions
-def version_key(version: str) -> tuple[int, int, int, bool, str] | None:
-    """Return what orders versions, or ``None`` for one without a number (a development one).
-
-    Examples
-    --------
-    >>> version_key("1.10.0") > version_key("1.9.3") > version_key("1.9.3rc1")
-    True
-    >>> version_key("dev-1a2b3c4") is None
-    True
-    """
-    found = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(.*)", version.strip())
-    if found is None:
-        return None
-    major, minor, patch, rest = found.groups()
-    return int(major), int(minor), int(patch), not rest, rest
-
-
-def is_older(version: str, than: str) -> bool:
-    """Whether a version came before another; never, if one of them has no number."""
-    one, other = version_key(version), version_key(than)
-    return one is not None and other is not None and one < other
 
 
 # ------------------------------------------------------------------ the engine

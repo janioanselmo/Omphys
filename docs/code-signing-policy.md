@@ -112,7 +112,12 @@ This program will not transfer any information to other networked systems unless
 specifically requested by the user or the person installing or operating it.
 
 Omphys collects no data: no telemetry, no usage statistics, no crash reports. The only
-network access is what the user asks for: `Install-Omphys.ps1` reads the release list from
+network access is what the user asks for. The interface asks GitHub for the list of files of the latest
+release, at most once a day, only if the user answered yes to its question or turned this on in *Help*, or at once with
+*Help → Check for updates*. The request carries the fixed name `Omphys`: no version, no identifier and nothing about
+the user or the models; GitHub sees the network address, as in any visit. *Help* turns it off again, and the environment
+variable `OMPHYS_NO_UPDATE_CHECK=1` turns it off for everyone on a computer
+([New versions](how-to/use-the-gui.md#new-versions)). `Install-Omphys.ps1` reads the release list from
 the GitHub API and downloads the release files from GitHub (covered by the
 [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)),
 and `wsl --install` / `wsl --update`, when the script has to run them, contact Microsoft's

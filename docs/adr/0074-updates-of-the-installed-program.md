@@ -139,6 +139,19 @@ open, of either version, reads it and finishes or undoes. Nothing old is touched
 The installers leave a small file that says how the program was installed. Without it, the updater looks
 at the environment and shows the command; it never changes an environment it did not make.
 
+*Note (2026-12-28, part 2):* no new file was needed. Every installer already leaves `share/omphys/licences.md` in its folder, and
+nothing else puts it there, so that is what tells an installed program; a test checks that the three installers go on
+doing it.
+
+*Answers of Jânio (2026-12-28, during part 2):*
+
+- `corrects_results` is `true` also in the versions after the one that made the correction, because a user may skip
+  versions. Their notes say which versions gave wrong results and what was corrected. The format does not change.
+- A question closed without an answer comes once more, at the next opening, and then never again; *No* is an answer.
+  An opening in which the question was not shown does not count. The menu *Help* turns the checks on at any time.
+- On Windows too the notice has a *Download* button, which opens the address of the installer in the browser, until
+  *Update* takes its place (part 5).
+
 | Installed with | Notice |
 | --- | --- |
 | pip, uv, conda | the upgrade command of that tool, for all the `omphys` packages installed |
