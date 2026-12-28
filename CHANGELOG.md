@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: on Windows, the button *Update* downloads, installs and tries a new version beside the one in use, opens it with the
+  same model and then removes the old one. If something fails, or the program closes in the middle, the next start finishes
+  the update or undoes it (ADR 0074, part 5; #680).
 - The installation of a new version beside the old one, with a record that lets the next start finish or undo it (ADR 0074,
   part 4); no button calls it yet. `Install-Omphys.ps1 -EngineFile` installs and tries an engine without using it (#677).
 - GUI: tells of a new version. It asks once, on the second opening, whether to check (once more if there is no answer), then
@@ -129,6 +132,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Docker mode (FreeCAD add-on and GUI): a working folder with a colon in its name now works on Linux and macOS (#682).
+- `omphys-runner`: `EngineRun.command` is the command that runs; in docker mode it named another container (#682).
 - An icon pinned to the taskbar goes back to the version that stays also when the one removed has no uninstaller (#677).
 - The value of a `diffusion` source of species and the `enthalpy_flow` of an `advection` of heat, given in part of the
   regions, are read in those regions only. Where the value does not exist in the others, the species did not converge, and
