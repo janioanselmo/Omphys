@@ -63,6 +63,9 @@ no such problem: ``C = a_M M + b_K K`` leaves the undamped modes as they are
 with the stiffness ``K_0`` of the unloaded body as in transient steps, and the problem is
 quadratic if ``b_K`` is not zero.
 
+What a formulation with ``mode_quantities`` reports of each real mode goes with it, and what it
+notes in the context to the run's notes (:class:`~.context.ModeQuantities`).
+
 The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
 masses (:class:`ModalMasses`; ADR 0051, section 6), with the same ``M``.
@@ -105,7 +108,11 @@ from omphys.domain.study import (
 )
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
-from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
+from omphys.infrastructure.fenicsx.context import (
+    FenicsxContext,
+    FenicsxFormulation,
+    LinearForms,
+)
 from omphys.infrastructure.fenicsx.direct import set_up_eigensolver
 from omphys.infrastructure.fenicsx.free_level import fix_free_constant
 from omphys.infrastructure.fenicsx.mixed import FieldView
@@ -374,7 +381,11 @@ class ModeResult:
         options and the number of converged pairs.
     constraint : dict, optional
         The physics' periodic constraints, for the manifest's ``engine.constraints``.
+    forms : LinearForms
+        The forms of the physics: their space gives its finite elements to the manifest.
     """
+
+    forms: LinearForms
 
     files: list[Path] = field(default_factory=list)
     modes: list[ModeSummary] = field(default_factory=list)
@@ -587,11 +598,12 @@ def solve_modes(
                 "pressure undetermined (not verified; ADR 0051)"
             )
             raise SimulationError(msg)
-    result = ModeResult()
+    result = ModeResult(forms)
     if periodic is not None:
         result.constraint = periodic.entry
         result.notes.extend(periodic.notes)
     variable = setup.interface.variable(forms.field_name)
+    quantities_of = getattr(formulation, "mode_quantities", None)
     if viscous is not None:
         from omphys.infrastructure.fenicsx.eigen_quadratic import solve_damped_modes
 
@@ -605,6 +617,8 @@ def solve_modes(
         finally:
             for matrix in (a, b, c):
                 matrix.destroy()
+        if quantities_of is not None:
+            result.notes.extend(note for note in context.notes if note not in result.notes)
         return _described(result, model, forms.space, variable, label)
     rayleigh: tuple[float, float] | None = None
     if isinstance(step, Eigenfrequency) and step.damped:
@@ -737,6 +751,10 @@ def solve_modes(
                         normalise_mode(vector, b, step.normalization, shown.x.array[:rows])
                     shown.x.scatter_forward()
                 output.write(shown, float(number))
+                found_of = ()
+                if quantities_of is not None and not carried:
+                    exact = 0.0 if size < threshold else value
+                    found_of = tuple(quantities_of(context, setup, shown, exact))
                 off = pairs.errors[number - 1] if carried else math.inf
                 root = None
                 if rayleigh is not None:
@@ -759,6 +777,8 @@ def solve_modes(
                         off if math.isfinite(off) else None,
                         root,
                         root is not None,
+                        quantities=found_of,
+                        zero_flag=variable.zero_mode,
                     )
                 )
         if modal is not None:
@@ -768,6 +788,8 @@ def solve_modes(
         result.files.extend(output.files)
         if output.note is not None:
             result.notes.append(output.note)
+        if quantities_of is not None:
+            result.notes.extend(note for note in context.notes if note not in result.notes)
     finally:
         a.destroy()
         b.destroy()

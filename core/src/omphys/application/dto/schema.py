@@ -523,7 +523,8 @@ EQUATION_JSON_SCHEMA: dict[str, Any] = {
 
 
 class DiscretizationDoc(BaseModel):
-    """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
+    """Finite elements of a physics (ADR 0017), of ``degree`` (1 is linear); the physics chooses
+    their family.
 
     Which degrees are allowed depends on the physics; the conversion checks it.
     A model that gives no ``degree`` takes 1 where the physics offers it, otherwise the

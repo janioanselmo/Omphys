@@ -29,6 +29,7 @@ from omphys.application.use_cases.bench_modules import (
     CheckOutcome,
     Verdict,
 )
+from omphys.application.use_cases.elements import element_lines
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
 from omphys.application.use_cases.mesh_quality import (
     quality_lines,
@@ -38,7 +39,6 @@ from omphys.application.use_cases.mesh_quality import (
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.physics import (
     ConfigurablePhysics,
-    Discretization,
     FieldRank,
     FieldVariable,
     PhysicsInterface,
@@ -341,10 +341,8 @@ def run_command(
         typer.echo(f"    warning: {poor}")
     for line in _mapping_lines(mesh.report):
         typer.echo(f"    {line}")
-    solved = report.validation.model
-    for setup in solved.physics if solved is not None else ():
-        if setup.discretization != Discretization():  # P1 goes without saying
-            typer.echo(f"    {setup.label}: Lagrange {setup.discretization} elements")
+    for line in element_lines(report.result.info.get("elements", ())):
+        typer.echo(f"    {line}")
     for f in report.result.fields:
         at = "" if f.time is None else f" at t = {f.time:g} s"
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
@@ -704,7 +702,7 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
             lines.extend(_modal_mass_lines(f"{physics}: effective mass", study, step, found))
         elif kind == "eigenfrequency":
             values = ", ".join(
-                "0 (rigid)"
+                f"0 ({m.flag})"
                 if m.zero
                 else "unstable"
                 if m.frequency is None
@@ -727,14 +725,28 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
                 "0" if m.zero else f"{m.eigenvalue:.6g}{_carried(m)}" for m in found
             )
             lines.append(f"{physics}: decay rates (study {study}, step {step}): {values} 1/s")
+        lines.extend(_mode_quantity_lines(physics, study, step, found))
+    return lines
+
+
+def _mode_quantity_lines(
+    physics: str, study: str, step: int, modes: Sequence[ModeSummary]
+) -> list[str]:
+    """One line per quantity the physics reports of its modes; ``-`` for a mode without it."""
+    units = {q.name: q.unit for m in modes for q in m.quantities}
+    lines = []
+    for name, unit in units.items():
+        known = [next((q.value for q in m.quantities if q.name == name), None) for m in modes]
+        values = ", ".join("-" if value is None else f"{value:.6g}" for value in known)
+        lines.append(f"{physics}: {name} (study {study}, step {step}): {values} {unit}".rstrip())
     return lines
 
 
 def _damped(mode: ModeSummary) -> str:
     """Return the damped frequency and the damping ratio of a mode, or its rate, and its flag."""
     assert mode.root is not None
-    if mode.flag == "rigid":
-        return "0 (rigid)"
+    if mode.zero:
+        return f"0 ({mode.flag})"
     if mode.root.imag:
         what = f"{mode.damped_frequency:.6g} Hz (damping ratio {mode.damping_ratio:.4g}"
     else:

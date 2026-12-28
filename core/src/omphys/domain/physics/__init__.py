@@ -93,6 +93,7 @@ from omphys.domain.physics.state import (
     affine_in,
 )
 from omphys.domain.physics.variables import (
+    RIGID,
     FieldRank,
     FieldVariable,
     InitialCondition,
@@ -106,6 +107,7 @@ __all__ = [
     "DEFAULT_COUPLING_TOLERANCE",
     "DEFAULT_DEGREE",
     "RESERVED_FIELD_NAMES",
+    "RIGID",
     "Affine",
     "Aggregate",
     "Body",

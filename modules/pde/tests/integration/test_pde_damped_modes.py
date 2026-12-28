@@ -350,3 +350,47 @@ def test_a_free_body_damped_on_one_half(
         off = min(abs(exact - root) for exact in found) / abs(root)
         print(f"{name} around {around}: {root}, off by {off:.1e}")
         assert off < 4e-3
+
+
+def test_quantities_of_a_mode_are_asked_of_real_modes_only(
+    solve: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook of ADR 0051: once per mode, scaled, in order; never for a complex one."""
+    import ufl
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    from omphys.application.ports import ModeQuantity
+    from omphys.infrastructure.fenicsx.backend import load_formulation
+
+    asked: list[float] = []
+
+    def mode_quantities(
+        self: Any, context: Any, setup: Any, mode: Any, eigenvalue: float
+    ) -> list[ModeQuantity]:
+        asked.append(eigenvalue)
+        context.notes.append("a note of the physics")
+        square = fem.assemble_scalar(fem.form(ufl.inner(mode, mode) * ufl.dx))
+        size = MPI.COMM_WORLD.allreduce(square, op=MPI.SUM)
+        return [ModeQuantity("square", "m", size)] if eigenvalue else []
+
+    before = solve("plain", "mass: 2 s^2/m^2, diffusion: 1", conditions="").manifest
+    kind = type(load_formulation("pde"))
+    monkeypatch.setattr(kind, "mode_quantities", mode_quantities, raising=False)
+    report = solve("asked", "mass: 2 s^2/m^2, diffusion: 1", conditions="")
+    modes = report.manifest["modes"]
+    assert asked == [m["eigenvalue"] for m in modes]
+    assert asked[0] == 0 and "quantities" not in modes[0]  # a uniform field
+    assert modes[0]["flag"] == "rigid"
+    assert [m["square"] for m in modes[1:]] == pytest.approx([0.5] * 3)  # the mass is 2
+    assert report.manifest["engine"]["notes"].count("a note of the physics") == 1
+    added = {"square", "square_unit", "quantities"}
+    for old, new in zip(before["modes"], modes, strict=True):
+        assert set(new) - set(old) <= added
+        assert {k: v for k, v in new.items() if k not in {*added, "file"}} == pytest.approx(
+            {k: v for k, v in old.items() if k != "file"}
+        )
+
+    asked.clear()
+    solve("damped", "mass: 2 s^2/m^2, damping: 0.8 s/m^2, diffusion: 1")
+    assert not asked

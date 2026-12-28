@@ -1365,7 +1365,8 @@ Krylov–Schur, shift-and-invert, MUMPS LU; only the direct solver). The problem
 loads, sources and the values of fixed conditions are ignored; Robin terms
 (convection) stay. The operator of an `eigenfrequency` step must be symmetric. A zero eigenvalue (a rigid-body motion of an unsupported
 body, the uniform temperature of an insulated one) is reported as 0 and
-flagged (`rigid` for frequencies, `time_constant: null` for rates).
+flagged (`rigid` for frequencies, `static` for the electrostatic field of `cavity_modes`,
+`time_constant: null` for rates).
 
 The modes are written to `<study>_<physics>` (or `<study>_step<n>_<physics>`),
 one instant per mode whose *time value is the mode number* (1, 2, …), and listed
@@ -1501,6 +1502,10 @@ and those of the modal mass, below; a run with modes of a field carried by a flo
 for a zero natural frequency, `reversed` for a negative load factor, `oscillating` or
 `sensitive` as above). Each mode
 in the manifest also has `flag`, and a buckling mode `load_factor`.
+
+A physics may report more of its modes (ADR 0051): `cavity_modes` gives `cells_per_wavelength`. In the manifest each is a key of
+the mode, with `<name>_unit` if it has a unit, and `quantities` lists their names; in the table they are the last columns. A mode
+that does not have one has no key, and an empty cell.
 
 ### Participation factors and effective modal mass
 
@@ -2080,6 +2085,10 @@ physics:
   `discretization` a physics uses P1, or the lowest degree it offers where it
   does not offer 1: `laminar_flow` uses degree 2 for the velocity.
 - `electromagnetic_waves` and `cavity_modes` use Nédélec elements of the first kind, of degree 2 (its default) or 1.
+- `manifest.json` records, under `engine.elements`, the elements that each physics was solved with, read
+  from its spaces: `family`, `degree` and the `fields` they hold. A flow has two entries (velocity and
+  pressure), and so has a solid with `formulation: mixed`: the elements of its pressure have
+  `auxiliary: true` and no field.
 - Each physics lists the degrees it offers; `omphys validate` reports any other
   at `physics.<label>.discretization.degree`, with the degrees available.
   Heat transfer offers 1, 2 and 3.
@@ -3467,7 +3476,7 @@ library materials, data of the couplings) are skipped (`--restart` solves them a
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `region.<physics>.<quantity>.<region>`,
 `total.<physics>.<quantity>` (a region quantity without a region), `field.<physics>.<field>.min|max`,
-`mode.<physics>.<n>.frequency|decay_rate|oscillation_frequency|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
+`mode.<physics>.<n>.frequency|decay_rate|oscillation_frequency|load_factor|effective_mass_<d>|<name>` (`<name>` is what the physics reports of a mode, `<d>` is `x`, `y`
 or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the region quantities likewise, of the probes and
 boundary quantities when more than one step gives any of them, and of a field when
 more than one step solves it.

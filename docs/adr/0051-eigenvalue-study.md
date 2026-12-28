@@ -531,6 +531,25 @@ first of these notes).
 9. *LAPACK* may refuse to put in order eigenvalues almost equal, as those of equal bodies (once in
    20 random starts, three bars, two processes): the search then starts from another vector.
 
+**2026-12-28, quantities of each mode** (asked for by the cavity modes of ADR 0072).
+
+An eigenvalue step gives the same table for every physics: frequency, residual and, for a displacement, the modal mass. What a
+physics knows of its own modes (the cells per wavelength at the frequency of each, a quality factor) had no way out, and what a
+formulation leaves in `context.notes` was dropped.
+
+1. *Hook.* An optional method of the formulation, `mode_quantities(context, setup, mode, eigenvalue)`, returns a list of
+   `ModeQuantity(name, unit, value)`, in SI. The core calls it for each mode, in the order they are written, after the
+   normalisation; the eigenvalue is exactly 0 for a mode at zero. What a mode does not have is left out of its list, never given as zero.
+2. *Real modes only.* It is not called for complex ones: damped modes, and those of a field carried by a flow.
+3. *Outputs, only added to* (ADR 0056). In the manifest's `modes` entry, a flat key per quantity, as for the modal mass, with
+   `<name>_unit` if it has a unit, and `quantities`, the list of the names; a name that the entry already has is an error. The same names
+   are the last columns of `<name>_eigenvalues.csv`, one more line per quantity in the summary of `omphys run`, and
+   `mode.<physics>.<n>.<name>` in a sweep.
+4. *Notes.* `context.notes` goes to the run's notes for a formulation that has the method. The others keep the output they have
+   today, to the letter; passing on the notes they leave is a change of their own.
+5. *A mode at zero* is flagged `rigid`, which is right for a solid and wrong for an electrostatic field between two conductors. The field
+   says it: `FieldVariable.zero_mode`, `rigid` by default, is the flag. The key `rigid` stays, and is true only for a rigid motion.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

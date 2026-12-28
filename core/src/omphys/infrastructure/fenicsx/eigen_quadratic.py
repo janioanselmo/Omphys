@@ -279,6 +279,7 @@ def solve_damped_modes(
                     error=pair.error if math.isfinite(pair.error) else None,
                     root=pair.value,
                     imaginary_file=mode_file(output_dir, other, formats),
+                    zero_flag=variable.zero_mode,
                 )
             )
     for vector in vectors:
