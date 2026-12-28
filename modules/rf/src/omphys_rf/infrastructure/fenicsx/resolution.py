@@ -120,10 +120,12 @@ def _diagonal(context: FenicsxContext) -> float:
 
     mesh = context.mesh
     points = mesh.geometry.x
-    # a process without cells has no points
-    low = mesh.comm.allreduce(points.min(axis=0, initial=np.inf), op=MPI.MIN)
-    high = mesh.comm.allreduce(points.max(axis=0, initial=-np.inf), op=MPI.MAX)
-    return float(np.linalg.norm(high - low))
+    # largest of the coordinates and of their negatives; a process without cells has no points
+    ends = np.concatenate(
+        [points.max(axis=0, initial=-np.inf), -points.min(axis=0, initial=np.inf)]
+    )
+    mesh.comm.Allreduce(MPI.IN_PLACE, ends, op=MPI.MAX)
+    return float(np.linalg.norm(ends[:3] + ends[3:]))
 
 
 def _mesh_note(context: FenicsxContext, setup: PhysicsSetup, regions: list[Resolution]) -> str:

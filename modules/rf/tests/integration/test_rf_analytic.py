@@ -291,8 +291,8 @@ def test_the_note_on_both_sides_of_its_limit(over: float, write_model: Write) ->
     error, notes = _small_box(
         write_model, f"small{over}", ratio * LIGHT_SPEED / math.hypot(0.01, 0.04, 0.06)
     )
-    # The error of the mesh, as at 2 GHz (1.5e-2): at the limit the field is still right.
-    assert error < 2e-2
+    # 2.9e-3 on both sides, the error of the mesh: at the limit the field is still right.
+    assert error < 6e-3
     if over > 1:
         assert notes == []
         return
@@ -305,4 +305,4 @@ def test_a_conductor_is_measured_in_its_own_wavelength(write_model: Write) -> No
     """At 1 kHz the vacuum wavelength is 4e6 models; in the conductor, 1400, and it is right."""
     error, notes = _small_box(write_model, "conductor", 1e3, sigma=1.0)
     assert notes == []
-    assert error < 2e-2
+    assert error < 6e-3  # 2.9e-3 too
