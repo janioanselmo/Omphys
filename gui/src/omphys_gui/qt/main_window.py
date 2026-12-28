@@ -1071,7 +1071,7 @@ class MainWindow(QMainWindow):
         if not self._document.value(("geometry", "source")):
             self._preview_generation += 1
             self.view.clear()
-            self.view.show_message(
+            self.view.show_state(
                 self.tr(
                     "The model has no geometry source: import a file, choose a primitive or "
                     "add a shape (Geometry menu)."
@@ -1089,7 +1089,7 @@ class MainWindow(QMainWindow):
             self._document.base_folder,
             saved=saved,
         )
-        self.view.show_message(self.tr("Building the geometry preview..."))
+        self.view.show_state(self.tr("Building the geometry preview..."))
 
     def import_geometry(self, path: str | Path | None = None) -> bool:
         """Make a CAD, FreeCAD, STL or mesh file the geometry source, asking for it if not given.
@@ -1579,7 +1579,7 @@ class MainWindow(QMainWindow):
         if freecad.sets_cells(self._document.value(("geometry", "source"))):
             # FreeCAD would open the document, which runs its add-ons: only when asked (ADR 0067)
             self._preview_timer.stop()
-            self.view.show_message(
+            self.view.show_state(
                 self.tr(
                     "The model sets cells of the FreeCAD document: Update preview (F6) shows it, "
                     "with FreeCAD if a value is not that of the file. Do it only with a document "
@@ -1604,7 +1604,7 @@ class MainWindow(QMainWindow):
                 else p.message
                 for p in outcome.problems
             ]
-            self.view.show_message(
+            self.view.show_state(
                 self.tr("No preview (the geometry must validate): {0}").format(
                     texts[0] if texts else ""
                 )

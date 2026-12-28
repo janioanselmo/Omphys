@@ -16,6 +16,7 @@ from omphys_gui.model.geometry import (
     Pick,
     Preview,
     PreviewOutcome,
+    PreviewProblem,
     Proposal,
     declared,
     run_preview,
@@ -165,6 +166,30 @@ def _wait_preview(window: MainWindow, qtbot: QtBot) -> Preview:
     assert outcome is not None
     assert outcome.preview is not None, outcome.problems
     return outcome.preview
+
+
+def test_the_empty_view_says_what_it_waits_for(window: MainWindow, examples: Path) -> None:
+    asked: list[object] = []
+    window._previewer.request = lambda *args, **more: asked.append(args)  # type: ignore[method-assign]
+    text = window.view.placeholder.text
+    assert "once the model has a geometry source" in text()
+    window.update_preview()
+    assert "no geometry source" in text() and not asked
+    assert window.open_file(examples / "bio" / "muscle_slab" / "model.yaml")
+    window.update_preview()
+    assert asked and text() == "Building the geometry preview..."
+    problem = PreviewProblem("no such side", ("geometry",))
+    window._previewed(window._preview_generation, PreviewOutcome(None, (problem,), 0.1))
+    assert "no such side" in text() and text() == window.view.status.text()
+
+
+def test_a_view_that_cannot_draw_keeps_saying_why(qtbot: QtBot) -> None:
+    view = GeometryView(render=True, graphics=GraphicsCheck(ok=False, reason="no driver"))
+    qtbot.addWidget(view)
+    view.show_preview(_square())
+    view.show_state("Building the geometry preview...")
+    assert "no driver" in view.placeholder.text()
+    assert view.status.text() == "Building the geometry preview..."
 
 
 def _names_editor(window: MainWindow, picks: str) -> NamesEditor:
