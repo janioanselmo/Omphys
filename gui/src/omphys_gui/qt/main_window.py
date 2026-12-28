@@ -373,7 +373,7 @@ class MainWindow(QMainWindow):
             self.tr("Problems"), self.problems, Qt.DockWidgetArea.BottomDockWidgetArea
         )
         self.log_dock = self._dock(
-            self.tr("Message log"), self.log, Qt.DockWidgetArea.BottomDockWidgetArea
+            self.tr("Log"), self.log, Qt.DockWidgetArea.BottomDockWidgetArea
         )
         self.tabifyDockWidget(self.problems_dock, self.log_dock)
         for dock in (self.problems_dock, self.log_dock):

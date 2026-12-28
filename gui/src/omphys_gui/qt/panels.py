@@ -409,7 +409,7 @@ class LogPanel(QPlainTextEdit):
         self.setTabChangesFocus(True)
         self.setFont(monospace())
         self.setMaximumBlockCount(20_000)
-        self.setAccessibleName(self.tr("Message log"))
+        self.setAccessibleName(self.tr("Log"))
 
     def write(self, line: str) -> None:
         """Add a line at the end."""
