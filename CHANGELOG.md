@@ -8,8 +8,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The descriptions of the model file and of the modules in Portuguese, except radio frequency and
+  electromagnetic heating, which are still changing (#617, #618, #619).
+- The outline, the search, the forms, the results tables and the messages of the interface follow
+  its language; a file written from a table keeps the English names of the columns (#622).
 - GUI: icons in the menus, the model tree, the search and the bar, which now has new, open, save, undo, redo, add, check, run and stop; the area of science that a module declares chooses the icon of its physics; *Run > Check model* (F7) (#609).
 - `mesh.adaptive` in a transient step takes `perfusion_damage: exponential` and `stasis` of `bioheat`. The error it leaves in the accumulated damage is not in the estimate, and `omphys validate` says so (ADR 0071, #613).
+
+### Changed
+
+- Clearer English descriptions of the geometry sources, the solid, Joule heating, thermal expansion
+  and the ambient temperature of an enclosure (#617, #618, #619).
 
 ## [1.4.0] - 2026-12-28
 
