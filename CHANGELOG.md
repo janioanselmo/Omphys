@@ -8,6 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The installation of a new version beside the old one, with a record that lets the next start finish or undo it (ADR 0074,
+  part 4); no button calls it yet. `Install-Omphys.ps1 -EngineFile` installs and tries an engine without using it (#677).
+- GUI: tells of a new version. It asks once, on the second opening, whether to check (once more if there is no answer), then
+  checks at most once a day a list signed with the project's key, and shows a bar with what is new and how to update;
+  *Help → Check for updates* checks at once. `OMPHYS_NO_UPDATE_CHECK=1` turns it off (ADR 0074, #674).
+- Windows: *Help → Remove older versions...*, also offered at the start, removes earlier interfaces and engines. It always
+  asks, and copies the user's files inside them to `Documents\Omphys\from-X.Y.Z` first (ADR 0074, #675).
+- `Install-Omphys.ps1`: `-KeepOld`, `-RemoveOld`, and exit code 12: the new engine is in use, but an older one could not be
+  removed (#675).
+- Each release carries `omphys-update.json`, the list of its installers signed with Ed25519, and attestations of where its
+  files were built. The author's command publishes it, after checking every file (ADR 0074, #668).
+- `electromagnetic_waves`: the permittivity, the losses and the conductivity may follow the temperature. With
+  `electromagnetic_heating` the wave and the heat are then solved in turns until they agree, in stationary and transient
+  steps. Not beside a port, in a `matched_layer` or in `cavity_modes`, which refuse it with a reason (ADR 0072, #671).
+- GUI: damped frequency and damping ratio in the table of modes and its CSV file; in Portuguese, the last known messages of
+  the check and those about a decimal comma (#667).
 - Expressions of material properties, state variables, events and region integrals read the components of a vector field,
   such as `velocity_x` and `diff(velocity_x, y)`; the last three also those of their own physics (#664).
 - `pde` with `mass` and `damping`: damped modes about a stationary solution, with `prestress: previous`, for an equation
@@ -78,6 +94,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Site: titles of ordinary size on every page; they went up to 160 pixels (#678).
+- Windows: `Install-Omphys.ps1` installs the new engine beside the old one, as `Omphys-X.Y.Z`, and tries it before using it.
+  Only then does it remove the old one, after copying the files kept inside it to `Documents\Omphys\from-X.Y.Z`. If a step
+  fails, the old engine is still in use (ADR 0074, #675).
+- `Install-Omphys.ps1 -Uninstall` removes every Omphys engine, or the one of `-Version`; `-InstallLocation` gets a folder for
+  each engine (#675).
+- Windows: the interface has one shortcut, *Omphys*, without the version. It belongs to the version installed last, and an
+  icon pinned to the taskbar follows the updates (#631, #675).
+- A release is a draft until it is signed, and an installer that fails holds it back. Once published, its files no longer
+  change (#668).
 - Benchmarks: the hydrogen permeation case gives the whole flow curve in one run
   (`output.boundary_series`), with the same flows as before; the weekly open-reference workflow also
   solves the Petri dish (example parameters) with Gmsh and scikit-fem, on three meshes (#640).
@@ -88,11 +114,6 @@ All notable changes to this project are documented here. The format follows
   the same size, and stays so if that leaves far fewer. A cavity of 1 km takes 4 linear solves instead
   of 30; ordinary flows keep the same bits. A matrix that is singular only with those scales is now
   factorised as given (#633).
-- Windows installer of the interface: each version has its own folder in the Start menu,
-  `Omphys <version>`, instead of the shared folder `Omphys`, so no version's shortcut depends on
-  another's. On one PC the shared folder was gone after 1.3.1 was uninstalled beside 1.4.0; this was
-  not reproduced on a clean Windows and its cause is not known. The installer is now tested beside
-  1.3.1, 1.4.0 and a later version (#631).
 - GUI: the 3D view takes the background of the theme, and the regions have colours that are seen in
   both themes and told apart with colour blindness (#635).
 - The validation warns of a field that an interval, a rectangle or a box ignores, such as `radius`
@@ -108,6 +129,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An icon pinned to the taskbar goes back to the version that stays also when the one removed has no uninstaller (#677).
+- The value of a `diffusion` source of species and the `enthalpy_flow` of an `advection` of heat, given in part of the
+  regions, are read in those regions only. Where the value does not exist in the others, the species did not converge, and
+  the heat ended without an error but with an `enthalpy_flow` that was not a number; its temperature was right (#673).
+- An axisymmetric solid in a segregated group, and a physics solved on its own by Newton's method, use the Jacobian of their
+  own residual, as monolithic groups do since #662: a linear solid with a
+  periodic condition or an elastic interface takes 1 iteration where it took up to 14. The field of a
+  linear solid in such a group changes by 2e-5 or less, under a hundredth of the error of the mesh (#672).
+- A material property given as an expression with no value outside the regions of its material, such as `1 / temperature`
+  where the temperature is solved in part of the regions only, stopped the run as if Newton's method did not converge. It is
+  now evaluated in the regions of its material only. No wrong result was found: the runs stopped (ADR 0045, #669).
+- GUI: `0,5` typed alone in a list of values became 0 and 5. It stays as typed, and the field asks for `0.5` or `0, 5` (#667).
+- `omphys validate` refuses `prestress: previous` in a linear `pde` with `mass` and no damping, which the run refused only
+  after the stationary step (#670).
+- `pde` with `mass`, `damping` and a coefficient that varies in time takes `prestress: previous`, with the modes at the end of
+  the step before; the check refused what the run asked for (#670).
 - A monolithic group of an axisymmetric model whose data vary in space converges as a plane one: its Jacobian is
   integrated with the quadrature degree of the residual. It took up to 9 iterations where 2 do, or stopped with an error;
   the results were not wrong (#662).

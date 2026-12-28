@@ -2,11 +2,11 @@
 
 The policy is ADR 0016, section 6: a tag `vX.Y.Z` on `main` builds `omphys` and the
 official modules, publishes them to PyPI with Trusted Publishing (no stored token;
-attestations on), creates the GitHub release with the distributions attached, and Zenodo
-mints a DOI from that release. Before the PyPI upload, the same workflow builds the engine
-image from `conda-lock.yml` and the wheels about to be released and tests it; after PyPI it
-pushes that image to GHCR and attaches the WSL distribution and the Windows installer to the
-release (ADR 0030, Decisions 1 and 2).
+attestations on) and leaves a **draft** of the GitHub release with every file attached. The author signs
+the list of the installers and publishes the draft with a command
+([ADR 0074](../adr/0074-updates-of-the-installed-program.md)); Zenodo then mints a DOI from the release. Before
+the PyPI upload, the same workflow builds the engine image from `conda-lock.yml` and the wheels about to be
+released, and the installers, and tests them; after PyPI it pushes that image to GHCR (ADR 0030, Decisions 1 and 2).
 
 ## What is released
 
@@ -49,18 +49,10 @@ Besides the PyPI packages, each release publishes (`.github/workflows/image.yml`
 | `Omphys-X.Y.Z-Linux-x86_64-licences.md` | release asset | licence inventory of the Linux installer (also on its licence page); both files' SHA-256 are added to `Omphys-X.Y.Z-SHA256SUMS.txt` |
 | `Omphys-GUI-X.Y.Z-Windows-x86_64.exe` and `-licences.md` | release assets | Windows installer of the interface (`installer-windows.yml`), unsigned for now, without the engine; their SHA-256 go into the same file, and that of the `.exe` into the notes ([how-to](use-on-windows.md#install-the-desktop-interface)) |
 
-Order (Jânio, 09/12/2026): `build` → `image` (build the image from the release's wheels,
-integration tests inside it with 1 and 2 MPI processes, export the `.wsl`) → `pypi` →
-`github-release`, `ghcr` and `release-assets`. A failing image test blocks the PyPI upload,
-so nothing is published; the `ghcr` job pushes the very image that was tested (saved as a
-run artifact, not rebuilt), and nothing reaches GHCR or the release before PyPI succeeds.
-If the image fails, fix on `main`, delete and recreate the tag (below), as for any failure
-before publishing. The Linux installer (`installer` job, `installer.yml`) is built and
-smoke-tested from the release's wheels in parallel with the image; the `installer-asset`
-job attaches it after `release-assets` and adds its SHA-256 to the same SHA256SUMS file. It
-does not gate the PyPI upload: if it fails, re-run the failed jobs (or attach the artifact of
-a manual *Linux installer* run by hand). The macOS installer and the Windows installer of the
-interface follow in the same way, one after the other, each in jobs of its own.
+The order of the jobs, what can be undone and what to do when one fails are in
+[What happens after the tag](maintain-and-update.md#what-happens-after-the-tag). A failing image test or
+installer blocks the PyPI upload, so nothing is published; the `ghcr` job pushes the very image that was
+tested.
 
 The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI (ADR 0021);
 it is distributed through FreeCAD's Addon Manager. It carries the packages' version in
@@ -200,24 +192,15 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    git push origin vX.Y.Z
    ```
 
-5. In *Actions → Release*, approve the `pypi` deployment when it asks. The workflow checks
-   that the tag matches the versions, builds and checks the distributions, builds and tests
-   the engine image (measured on a pull request, 09/12/2026: about 25 minutes, most of it the
-   integration tests inside the image; the `pypi` approval is asked after that), publishes the
-   distributions to PyPI, creates the GitHub release with the files attached, pushes the
-   image to GHCR and attaches `Omphys-X.Y.Z.wsl`, its SHA-256, the licence inventory,
-   `Install-Omphys.ps1` and the Linux installer `Omphys-X.Y.Z-Linux-x86_64.sh` with its
-   inventory (their SHA-256 appended to `Omphys-X.Y.Z-SHA256SUMS.txt`).
-6. Nothing to do for the Windows installer: the `release-assets` job attaches
-   `installer/windows/Install-Omphys.ps1` from the tag (ADR 0030, Decision 2), after the WSL
-   distribution, and appends its SHA-256 and a link to the
-   [code signing policy](../code-signing-policy.md) to the release notes. The script is
-   not signed until SignPath Foundation grants signing (ADR 0030, answer 6), so the notes
-   are how a user checks it (`Get-FileHash .\Install-Omphys.ps1`). Check that the notes
-   end with a *Windows installer* section. Before tagging, try the script on Windows with
-   the `engine-assets` artifact of the *Engine image* workflow:
-   `.\Install-Omphys.ps1 -WslFile .\Omphys-dev-<sha>.wsl -WhatIf`, then without `-WhatIf`
-   on a machine where replacing its Omphys engine is fine (or with `-KeepOld`).
+5. In *Actions → Release*, approve the `pypi` deployments when it asks, within a day: it does so after the
+   image and the installers were built and tested and the draft was made.
+6. When the whole run has ended well, read the notes of the draft and publish it with
+   `scripts/sign_release.py publish`: [Sign and publish](maintain-and-update.md#sign-and-publish). Only then does
+   the version appear on GitHub and on Zenodo. The Windows installers are not signed until SignPath Foundation
+   grants signing (ADR 0030, answer 6; [code signing policy](../code-signing-policy.md)). Before tagging, try the
+   engine script on Windows with the `engine-assets` artifact of the *Engine image* workflow:
+   `.\Install-Omphys.ps1 -WslFile .\Omphys-dev-<sha>.wsl -WhatIf`, then without `-WhatIf` on a machine where
+   replacing its Omphys engine is fine (or with `-KeepOld`).
 7. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and

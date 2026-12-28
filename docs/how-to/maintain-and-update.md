@@ -89,8 +89,7 @@ To check the workflows locally: `uvx zizmor .github`.
 
 [Make a release](make-a-release.md) has the version bump, the tag, the one-time setup on PyPI, GitHub and
 Zenodo, and how to add a module. Since [ADR 0074](../adr/0074-updates-of-the-installed-program.md) the
-workflow ends with a **draft**, and the author publishes it with a command: what this section says
-replaces the order given there.
+workflow ends with a **draft**, and the author publishes it with a command, as this section says.
 
 ### What happens after the tag
 
