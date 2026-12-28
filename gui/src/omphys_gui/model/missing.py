@@ -6,8 +6,10 @@ into what is left to do ("Add at least one physics"), as :attr:`~.validation.Sev
 
 It decides by the place of a problem, not by its words: the model has nothing there, and the key
 is required or was written empty, to be filled in. A key the schema does not know is a mistake,
-and so is any value. Any other problem stays as the check gave it, and what it said is kept in
-:attr:`~.validation.Finding.detail`. The model is valid only when nothing is left of either.
+and so is any value. A value of a list that may be one number or two (``0,5``) is told as that,
+whatever the check makes of it. Any other problem stays as the check gave it, and what it said is
+kept in :attr:`~.validation.Finding.detail`. The model is valid only when nothing is left of
+either.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from omphys_gui.model.builder import TWO_WAYS, two_ways
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.schema import Schema, SchemaIndex
@@ -88,6 +91,8 @@ def _explain(
         line = item.line if path == item.path else line_of(path)
         return Finding(Severity.MISSING, text, path, line, detail=item.message)
 
+    if unclear := _unclear(data, item):
+        return (replace(item, message=tr(TWO_WAYS).format(unclear), detail=item.message),)
     if _empty(_value(data, item.path)) and _wanted(index, data, item.path):
         return (missing(item.path, _task(index, data, item.path)),)
     region = _NO_MATERIAL.search(item.message)
@@ -96,6 +101,17 @@ def _explain(
         return (missing(path, tr('Add a material for the region "{0}"').format(region[1])),)
     lacking = _lacking(index, data, item)
     return tuple(missing(path, _task(index, data, path)) for path in lacking) or (item,)
+
+
+def _unclear(data: Any, item: Finding) -> str:
+    """Return the value of a list, at a problem, that may be one number or two."""
+    value = _value(data, item.path)
+    if isinstance(value, str):  # a direction, or an item of a list; never a corner's coordinate
+        inside = isinstance(item.path[-1], int) and "points" not in item.path
+        value = [value] if inside or item.path[-1] in ("axis", "normal") else []
+    if not isinstance(value, Sequence):
+        return ""
+    return next((text for text in value if isinstance(text, str) and two_ways(text)), "")
 
 
 def _lacking(index: SchemaIndex, data: Any, item: Finding) -> tuple[KeyPath, ...]:

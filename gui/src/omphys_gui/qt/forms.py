@@ -27,7 +27,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from omphys_gui.model import freecad
-from omphys_gui.model.builder import split_values
+from omphys_gui.model.builder import TWO_WAYS, split_values, two_ways
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.forms import (
     REMOVE,
@@ -38,6 +38,7 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
+from omphys_gui.model.language import tr
 from omphys_gui.model.titles import plain
 from omphys_gui.model.units import (
     convert,
@@ -47,6 +48,7 @@ from omphys_gui.model.units import (
     unit_choices,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
+from omphys_gui.qt.numbers import tell
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
     CompactBox,
@@ -153,13 +155,17 @@ class TextEditor(FieldEditor):
 class ListEditor(TextEditor):
     """Values on a line, separated by commas: ``10 cm, $width``."""
 
+    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+        super().__init__(spec, parent)
+        self.setToolTip(_values_help(self, spec))
+
     def set_value(self, value: Any) -> None:  # noqa: D102
         FieldEditor.set_value(self, value)
         items = value if isinstance(value, Sequence) and not isinstance(value, str) else [value]
         self.line.setText("" if value is None else ", ".join(map(str, items)))
 
     def _finished(self) -> None:
-        items = [item for item in split_values(self.line.text()) if item]
+        items = _items(self.line, self.line.text())
         values = [join_quantity(item, "") if _is_number(item) else item for item in items]
         self._commit(values or REMOVE)
 
@@ -169,6 +175,7 @@ class DirectionEditor(FieldEditor):
 
     def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
         super().__init__(spec, parent)
+        self.setToolTip(_values_help(self, spec))
         self.box = CompactBox(self)
         self.box.setEditable(True)
         self.box.setInsertPolicy(CompactBox.InsertPolicy.NoInsert)
@@ -192,7 +199,7 @@ class DirectionEditor(FieldEditor):
 
     def _finished(self) -> None:
         text = self.line.text().strip().strip("[]")
-        items = [item for item in split_values(text) if item]
+        items = _items(self.line, text)
         if len(items) == 1 and not _is_number(items[0]):
             self._commit(items[0])
             return
@@ -886,6 +893,19 @@ def _same(a: Any, b: Any) -> bool:
 def _help(spec: FieldSpec) -> str:
     """Return the help of a field, with what the model file calls it."""
     return with_file_name(plain(spec.description), spec.in_file)
+
+
+def _values_help(editor: QWidget, spec: FieldSpec) -> str:
+    rule = editor.tr("Values: a comma and a space between them, a point for decimals: 1.5, 2")
+    return "\n".join(filter(None, (_help(spec), rule)))
+
+
+def _items(line: QLineEdit, text: str) -> list[str]:
+    """Split the values typed on a line; say what to write if one can be read in two ways."""
+    items = [item for item in split_values(text) if item]
+    if unclear := next(filter(two_ways, items), ""):
+        tell(line, tr(TWO_WAYS).format(unclear))
+    return items
 
 
 def _written(value: Any) -> str:
