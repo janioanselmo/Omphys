@@ -23,17 +23,22 @@ default) or 1.
 The coupling `electromagnetic_heating` of `omphys-multiphysics` puts the losses, those of the walls too, into a temperature; its
 tests are here (`test_rf_heating*.py`).
 
-Next (ADR 0072): cavity modes.
+Status: `cavity_modes`, field `electric_field` (V/m): natural frequencies and fields of a closed cavity without
+losses, 3D, `eigenfrequency` steps. Material: `relative_permittivity`, `relative_permeability`. Conditions:
+`perfect_electric_conductor`, `perfect_magnetic_conductor`.
+
+How to write a model: `docs/how-to/model-a-waveguide.md`. Next: the quality factor of cavity modes.
 
 ## Layout (ADR 0008)
 
 | Item | Where |
 | --- | --- |
 | Manifest | `src/omphys_rf/manifest.py` |
-| Declarative physics description (domain) | `src/omphys_rf/domain/electromagnetic_waves.py` |
+| Declarative physics description (domain) | `src/omphys_rf/domain/electromagnetic_waves.py`, `cavity_modes.py` |
 | Weak form (FEniCSx) | `src/omphys_rf/infrastructure/fenicsx/formulation.py` |
 | Ports and S-parameters | `src/omphys_rf/infrastructure/fenicsx/ports.py` |
 | Absorbing boundaries and walls | `src/omphys_rf/infrastructure/fenicsx/boundaries.py` |
+| Cavity modes | `src/omphys_rf/infrastructure/fenicsx/cavity.py` |
 | Matched layers | `src/omphys_rf/infrastructure/fenicsx/layers.py` |
 | Real and imaginary parts as two blocks (core) | `core/src/omphys/infrastructure/fenicsx/complex_forms.py` |
 | Theory page | `docs/theory/electromagnetic-waves.md` (main docs) |

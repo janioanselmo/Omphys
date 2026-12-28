@@ -41,7 +41,6 @@ from omphys_rf.domain.electromagnetic_waves import (
     CURRENT_REAL,
     ELECTROMAGNETIC_WAVES,
     currents_of,
-    open_boundary_refusal,
     ports_of,
 )
 from omphys_rf.infrastructure.fenicsx.boundaries import (
@@ -50,6 +49,7 @@ from omphys_rf.infrastructure.fenicsx.boundaries import (
     sheet_forms,
     wall_notes,
 )
+from omphys_rf.infrastructure.fenicsx.checks import check
 from omphys_rf.infrastructure.fenicsx.layers import inside_layers, on_a_layer, read_layers
 from omphys_rf.infrastructure.fenicsx.medium import Medium
 from omphys_rf.infrastructure.fenicsx.ports import port_forms, port_quantities, read_ports
@@ -71,7 +71,7 @@ class WavesFenicsxFormulation:
         """
         import ufl
 
-        self._check(context, setup)
+        check(context, setup)
         medium = Medium.of(context, setup)
         stiffness, storage, loss = 1 / medium.permeability, medium.storage, medium.loss
         layers = read_layers(context, setup, medium)
@@ -238,39 +238,6 @@ class WavesFenicsxFormulation:
             f"physics {setup.label}: the real and imaginary parts of the electric field are "
             "solved together, in a stationary step (ADR 0072)"
         )
-
-    @staticmethod
-    def _check(context: FenicsxContext, setup: PhysicsSetup) -> None:
-        """Refuse what the validation refuses, and an outer facet without a condition."""
-        import numpy as np
-        from dolfinx import mesh
-        from mpi4py import MPI
-
-        interface = setup.interface
-        found = [f for r in interface.rules for f in r(setup, context.model.geometry.space)]
-        found += [f for r in interface.step_rules for f in r(setup, context.step)]
-        found += [f for r in interface.model_rules for f in r(context.model, setup, context.step)]
-        for finding in found:
-            raise SimulationError(f"physics {setup.label}: {finding.message}", finding.path)
-
-        faces = context.mesh.topology.dim - 1
-        context.mesh.topology.create_connectivity(faces, faces + 1)
-        outer = mesh.exterior_facet_indices(context.mesh.topology)
-        given = [context.boundary_facets(c.boundaries) for c in setup.boundary_conditions]
-        bare = np.setdiff1d(outer, np.concatenate([np.empty(0, np.int32), *given]))
-        comm = context.mesh.comm
-        if comm.allreduce(len(bare), op=MPI.SUM):
-            names = [
-                str(name)
-                for name in context.outer_faces()
-                if comm.allreduce(
-                    len(np.intersect1d(bare, context.boundary_facets([name]))), op=MPI.SUM
-                )
-            ]
-            refusal = open_boundary_refusal(
-                names or ["outer faces that no boundary or interface names"]
-            )
-            raise SimulationError(f"physics {setup.label}: {refusal}")
 
     @staticmethod
     def _vector(context: FenicsxContext, source: Any, prefix: str) -> Any | None:
