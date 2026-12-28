@@ -528,7 +528,8 @@ class TimeEstimate:
     The difference of two nearly equal fields over a short step is mostly round-off, which
     grows as the step gets shorter: ``content``, what the derivative is taken of, says how large
     it can be. A quasi-static physics has none: its residual is that of a stationary problem at
-    every instant, and only the sum over the time is the same.
+    every instant, the start of the span included, and the trapezoidal rule sums them. A state
+    that only exists at the start (the first pair of electrodes of ADR 0069) is then in the sum.
     """
 
     def __init__(self, estimator: _Estimator, content: Any, start: float) -> None:
@@ -536,6 +537,7 @@ class TimeEstimate:
         self.content = content
         self.noise: float | None = None  # of a step of 1 s; that of a step goes with 1/dt^2
         self.last = start
+        self.before: tuple[Any, float, float] | None = None  # quasi-static: at ``last``
         self.shares: Any = 0.0
         self.squared = 0.0
         self.norm_squared = 0.0
@@ -543,20 +545,30 @@ class TimeEstimate:
     def add(self, at: float, residual: Any, dt: float | None) -> None:
         """Add the step just accepted, which ends at ``at`` (s).
 
-        ``dt`` is the length of its last solve (s), ``None`` for a quasi-static physics. The
-        solution at the start of the span, which no step ends at, does not count.
+        ``dt`` is the length of its last solve (s), ``None`` for a quasi-static physics, whose
+        solution at the start of the span counts. That of the others is given, not solved.
         """
         length = at - self.last  # not that of the last solve, which may be half a step
+        if self.content is None:
+            now = self.estimator.measure(residual)
+            if self.before is not None and length > 0.0:
+                for shares, squared, norm_squared in (self.before, now):
+                    self._sum(length / 2, shares, squared, norm_squared)
+            self.before, self.last = now, at
+            return
         if length <= 0.0:
             return
         if self.noise is None:
-            self.noise = 0.0 if self.content is None else self.estimator.content(self.content)
+            self.noise = self.estimator.content(self.content)
         noise = self.noise / dt**2 if self.noise and dt is not None else 0.0
-        shares, squared, norm_squared = self.estimator.measure(residual, noise)
+        self._sum(length, *self.estimator.measure(residual, noise))
+        self.last = at
+
+    def _sum(self, length: float, shares: Any, squared: float, norm_squared: float) -> None:
+        """Add what :meth:`_Estimator.measure` gave, over ``length`` (s)."""
         self.shares = self.shares + length * shares
         self.squared += length * squared
         self.norm_squared += length * norm_squared
-        self.last = at
 
     def result(self) -> ErrorEstimate:
         """Return the estimate over the steps added."""

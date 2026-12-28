@@ -161,7 +161,7 @@ def test_refuses_inertia(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "inertia (a second-order time derivative)" in _refused(data)
 
 
-def test_refuses_events(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_takes_events(monkeypatch: pytest.MonkeyPatch) -> None:
     data = _transient(monkeypatch)
     data["global_variables"] = {"peak": {"unit": "K", "initial": "300 K"}}
     data["probes"] = {"at": {"point": ["0 m", "0 m", "0 m"]}}
@@ -174,9 +174,8 @@ def test_refuses_events(monkeypatch: pytest.MonkeyPatch) -> None:
             "probe": "at",
         }
     }
-    text = messages(run(data))
-    assert "mesh adaptive does not support events yet" in text
-    assert "mesh adaptive does not support state variables yet" in text
+    report = run(data)
+    assert report.ok, messages(report)
 
 
 def test_refuses_two_steps() -> None:
