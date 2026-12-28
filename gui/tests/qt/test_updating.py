@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,7 @@ from omphys_gui.update.old_versions import Engine, Interface, Kept, Removal
 from .. import release_server as rs
 from ..update_world import NEW, NEW_ENGINE, OLD, World
 
+BRING = install_files._bring
 MODEL = "schema_version: 1\nname: plate\n"
 
 
@@ -186,6 +189,30 @@ def test_from_the_notice_to_the_new_window(
     assert turn == []  # one message at a time
     press(new, "Close")
     assert turn == ["the rest"] and not told(new)
+
+
+def test_the_files_come_from_whom_the_list_was_trusted_from(
+    qtbot: QtBot, make: Make, pc: Pc, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(install_files, "_bring", BRING)
+    offer = pc.offer()
+    assert offer.engine is not None
+    with rs.release_server(tmp_path) as server:
+        for file in (offer.interface, offer.engine):
+            server.answers[f"/{file.name}"] = pc.server / file.name
+        here = server.source.address.removesuffix(rs.LIST)
+        offer = replace(
+            offer,
+            interface=replace(offer.interface, url=f"{here}/{offer.interface.name}"),
+            engine=replace(offer.engine, url=f"{here}/{offer.engine.name}"),
+        )
+        window = make()
+        window.updating.begin(offer)  # the system does not know this server
+        settle(qtbot, window)
+        assert "download failed" in told(window) and "install engine" not in pc.calls
+        window.updating.begin(offer, server.source.tls)
+        qtbot.waitUntil(lambda: not window.isVisible(), timeout=20_000)
+    assert pc.engine_in_use() == NEW_ENGINE
 
 
 def test_without_an_update_to_end_the_rest_has_its_turn_at_once(make: Make) -> None:
@@ -399,6 +426,12 @@ def left_by(pc: Pc) -> None:
     [
         (Outcome(Result.DONE), False, "updated to 1.5.0", ["Close"]),
         (
+            Outcome(Result.OLD_KEPT, removals=(Removal(INTERFACE, Kept.IN_USE),)),
+            False,
+            "Remove older versions, in the menu Help",
+            ["Close"],
+        ),
+        (
             Outcome(Result.OLD_ENGINE_KEPT, Problem.ENGINE_DOES_NOT_WORK),
             False,
             "engine of before stays",
@@ -456,6 +489,28 @@ def test_what_each_end_says_at_the_start(
         assert turn == []
         press(window, "Close")
     assert turn == ([] if record_stays else ["the rest"])  # it waits for the update to end
+
+
+def test_an_older_version_that_stays_for_good_is_told_once(
+    qtbot: QtBot, make: Make, pc: Pc, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert pc.install().result is Result.OPENED
+    monkeypatch.setattr(old, "interface_in_use", lambda _: True)
+    monkeypatch.setattr(updating, "HANDOVER", 0.3)
+    said = []
+    for _ in range(4):
+        turn: list[str] = []
+        window = make(NEW)
+        window.updating.start(partial(turn.append, "the rest"))
+        qtbot.waitUntil(lambda: bool(turn or "Close" in buttons(window)), timeout=20_000)  # noqa: B023
+        said.append(told(window))
+        if said[-1]:
+            press(window, "Close")
+        assert turn == (["the rest"] if len(said) > 2 else [])
+    assert ["not finished yet" in text for text in said] == [True, True, False, False]
+    assert "could not be removed" in said[2] and said[3] == ""
+    # Nor does the question of the start offer it: only the menu.
+    assert str(pc.folder(OLD)) in old_versions._kept()
 
 
 def test_an_older_window_gives_place_to_the_new_one(

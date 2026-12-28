@@ -76,6 +76,7 @@ from omphys.infrastructure.gmsh.common import (
 )
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, located, malformed, meters
 from omphys.infrastructure.gmsh.periodic import match_sides
+from omphys.infrastructure.gmsh.session import start_gmsh
 
 FORMATS = {".step": "step", ".stp": "step", ".iges": "iges", ".igs": "iges", ".brep": "brep"}
 """CAD file suffixes and their format."""
@@ -685,7 +686,7 @@ def inventory(path: Path, unit: str | None = None) -> tuple[CadEntity, ...]:
         import gmsh
     except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
-    gmsh.initialize()
+    start_gmsh(gmsh)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         top, labelled = _import(gmsh, CadFile(CadSource(cad=str(path)), path, kind, scale))

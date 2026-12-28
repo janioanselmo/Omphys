@@ -52,7 +52,7 @@ OPEN_TIMEOUT = 300.0
 """Seconds for the new interface to say that it works: its first start is the slowest."""
 
 MOST_TRIES = 3
-"""Starts after which a new version that cannot be removed is left where it is."""
+"""Starts after which a version that cannot be removed, new or old, is left where it is."""
 
 FAILED_TRIAL = 9
 """Exit code of ``Install-Omphys.ps1`` when the new engine did not solve the model."""
@@ -196,6 +196,9 @@ class Result(Enum):
     """The new version is open and works: close this one, and the new one ends the update."""
     DONE = auto()
     """The new version is in use and the old one is gone."""
+    OLD_KEPT = auto()
+    """The new version is in use; something of the old one, in ``removals``, could not go, and no
+    start tries again."""
     OLD_ENGINE_KEPT = auto()
     """The new interface stays, with the old engine: the new engine does not work."""
     UNDONE = auto()
@@ -698,11 +701,20 @@ class _Work:
         engine = Engine(record.old_engine, record.old_engine_version)
         if record.engine and engine.distribution.lower() not in keep:
             gone += self._remove_old_engine(engine)
-        if any(removal.kept is not None for removal in gone):
-            self.write(tries=record.tries + 1)
+        kept = any(removal.kept is not None for removal in gone)
+        if kept and self._try_again():
             return Outcome(Result.LATER, removals=tuple(gone))
         self._end()
-        return Outcome(Result.DONE, removals=tuple(gone))
+        return Outcome(Result.OLD_KEPT if kept else Result.DONE, removals=tuple(gone))
+
+    def _try_again(self) -> bool:
+        """Count a start that could not remove something; ``False`` if it was the last one."""
+        if self.outside.closing.is_set():  # it had no time to: it does not count
+            return True
+        if self.record.tries + 1 >= MOST_TRIES:
+            return False
+        self.write(tries=self.record.tries + 1)
+        return True
 
     def _remove_old_engine(self, engine: Engine) -> list[Removal]:
         try:
@@ -738,8 +750,7 @@ class _Work:
         if all(removal.kept is None for removal in gone):
             gone += self._remove_new_engines()
         kept = any(removal.kept is not None for removal in gone)
-        if kept and self.record.tries + 1 < MOST_TRIES:
-            self.write(tries=self.record.tries + 1)
+        if kept and self._try_again():
             return Outcome(Result.LATER, problem, detail, removals=gone)
         self._end()
         return Outcome(Result.UNDONE, problem, detail, removals=gone)

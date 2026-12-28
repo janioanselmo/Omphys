@@ -32,6 +32,7 @@ from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
 from omphys.infrastructure.gmsh.mesher import builder_for
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
+from omphys.infrastructure.gmsh.session import start_gmsh
 
 _NODES = {15: (1, 1), 1: (2, 2), 2: (3, 3), 4: (4, 4), 8: (3, 2), 9: (6, 3), 11: (10, 4)}
 """Nodes and vertices of Gmsh's simplex element types: point, line, triangle and tetrahedron,
@@ -70,7 +71,7 @@ class GmshPreviewer:
             import gmsh
         except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
             raise gmsh_missing(error) from error
-        gmsh.initialize()
+        start_gmsh(gmsh)
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             report = plan.build(gmsh, min(plan.dimension, 2))

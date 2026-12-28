@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.infrastructure.gmsh.curved import is_curved
+from omphys.infrastructure.gmsh.session import start_gmsh
 
 if TYPE_CHECKING:
     from omphys.infrastructure.gmsh.common import GmshPlan
@@ -73,7 +74,7 @@ class CurvedShape:
         def build() -> None:
             import gmsh
 
-            gmsh.initialize()
+            start_gmsh(gmsh)
             try:
                 gmsh.option.setNumber("General.Terminal", 0)
                 self.plan.build(gmsh, 0)

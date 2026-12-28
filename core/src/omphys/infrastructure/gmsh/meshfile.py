@@ -75,6 +75,7 @@ from omphys.infrastructure.gmsh.facets import (
 )
 from omphys.infrastructure.gmsh.imported import coincident_nodes, load_imported
 from omphys.infrastructure.gmsh.locations import SOURCE, check_declared, malformed
+from omphys.infrastructure.gmsh.session import start_gmsh
 from omphys.infrastructure.io.meshes import CELL_DATA_SUFFIXES, IMPORTED_SUFFIXES, MeshFileError
 
 MESH_SUFFIXES = (".msh", *IMPORTED_SUFFIXES)
@@ -688,7 +689,7 @@ def mesh_groups(path: Path, cell_data: str | None = None) -> tuple[MeshGroup, ..
         import gmsh
     except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
-    gmsh.initialize()
+    start_gmsh(gmsh)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         if suffix == ".msh":
