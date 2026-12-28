@@ -7,13 +7,15 @@ Run from the repository root, on a computer with OpenGL and an engine::
 Without options the engine is the one of the engine file (``Run > Engine settings``); with
 ``--distribution``, the ``omphys`` micromamba environment of that WSL distribution. The steps
 use the same widgets as the reader; each is checked, so a change of the interface that breaks
-the tutorial stops here. The window is not shown on the screen.
+the tutorial stops here. The window is not shown on the screen. With ``QT_QPA_PLATFORM=offscreen``
+Qt does not touch the screen at all; on Windows its letters are then a little different.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -22,8 +24,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtGui import QFont, QFontDatabase, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QMenu
 
 from omphys_gui.model.builder import SHAPES
@@ -60,6 +62,51 @@ def settle(seconds: float = 0.6) -> None:
     wait(lambda: time.monotonic() > end, "settle")
 
 
+def picture_of(plotter: Any) -> Any:
+    """Return the colours of the 3D scene; offscreen, Qt has no window for VTK to draw in."""
+    if QApplication.platformName() != "offscreen":
+        return plotter.screenshot(return_img=True)[..., :3].copy()
+    from pyvista import wrap
+    from vtkmodules.vtkRenderingCore import vtkRenderWindow, vtkWindowToImageFilter
+
+    own, other = plotter.render_window, vtkRenderWindow()
+    own.SetSize(plotter.width(), plotter.height())
+    other.SetOffScreenRendering(1)
+    other.SetNumberOfLayers(own.GetNumberOfLayers())
+    other.SetSize(plotter.width(), plotter.height())
+    renderers = list(own.GetRenderers())
+    for renderer in renderers:
+        own.RemoveRenderer(renderer)
+        other.AddRenderer(renderer)
+    other.Render()  # the scene fits the size at the start of a drawing: it shows in the next
+    grab = vtkWindowToImageFilter()
+    grab.SetInput(other)
+    grab.ReadFrontBufferOff()
+    grab.Update()
+    image = wrap(grab.GetOutput())
+    width, height, _ = image.dimensions
+    for renderer in renderers:
+        other.RemoveRenderer(renderer)
+        own.AddRenderer(renderer)
+    return image.active_scalars.reshape(height, width, -1)[::-1, :, :3].copy()
+
+
+class _Screen:
+    """A desktop's screen: the one of the offscreen platform is smaller than the window."""
+
+    def availableGeometry(self) -> QRect:  # noqa: N802 (Qt's name)
+        return QRect(0, 0, 1920, 1040)
+
+
+def like_a_desktop() -> None:
+    """Give the offscreen platform a screen and letters."""
+    if sys.platform == "win32":
+        QApplication.setFont(QFont("Segoe UI", 9))
+        fixed = QFont("Consolas", 9)
+        QFontDatabase.systemFont = staticmethod(lambda _kind: QFont(fixed))  # type: ignore[method-assign,assignment]
+    MainWindow.screen = lambda _self: _Screen()  # type: ignore[method-assign,assignment,return-value]
+
+
 def save(window: MainWindow, name: str) -> None:
     """Save the window as a picture, with the 3D scene that Qt cannot grab drawn in its place."""
     settle()
@@ -69,7 +116,7 @@ def save(window: MainWindow, name: str) -> None:
     for plotter in plotters:
         if plotter is None or not plotter.isVisible():
             continue
-        scene = plotter.screenshot(return_img=True)[..., :3].copy()
+        scene = picture_of(plotter)
         height, width = scene.shape[:2]
         image = QImage(scene.data, width, height, 3 * width, QImage.Format.Format_RGB888)
         place = plotter.mapTo(window, QPoint(0, 0))
@@ -151,8 +198,12 @@ def main() -> None:
         if chosen
         else EngineSettings()
     )
+    if sys.platform == "win32":  # where the offscreen platform looks for letters
+        os.environ.setdefault("QT_QPA_FONTDIR", str(Path(os.environ["SYSTEMROOT"], "Fonts")))
     application = QApplication([])
     application.setStyle("Fusion")
+    if application.platformName() == "offscreen":
+        like_a_desktop()
     folder = Path(tempfile.mkdtemp(prefix="omphys-tutorial-"))
     window = MainWindow(engine_settings=settings)
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)

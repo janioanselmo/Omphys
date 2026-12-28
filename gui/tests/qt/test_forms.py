@@ -19,6 +19,7 @@ from omphys_gui.qt.forms import (
     YamlEditor,
 )
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.qt.panels import UnitBox
 
 
 @pytest.fixture
@@ -217,3 +218,27 @@ def test_the_schema_loads_in_a_worker(qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: main.schema_index is not None, timeout=60_000)
     main.select_path(())
     assert main.form is not None
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+def test_the_whole_unit_shows_with_any_font(qtbot: QtBot, scale: float) -> None:
+    editor = QuantityEditor(FieldSpec("h", ("h",), FieldKind.QUANTITY, "h", unit="W/(m^2*K)"))
+    qtbot.addWidget(editor)
+    font = editor.font()
+    font.setPointSizeF(font.pointSizeF() * scale)
+    editor.setFont(font)
+    editor.set_value("5 K")
+    editor.show()
+    editor.resize(editor.minimumSizeHint())
+    line = editor.unit.lineEdit()
+    assert line is not None
+    narrow = editor.unit.minimumSizeHint().width()
+    for unit in ("W/(m^2*K)", "kW/(m^2*K)"):
+        editor.set_value(f"5 {unit}")
+        qtbot.waitUntil(lambda: editor.unit.width() >= editor.unit.minimumSizeHint().width())
+        assert line.width() > line.fontMetrics().horizontalAdvance(unit)
+        assert line.cursorPosition() == 0
+    assert editor.unit.minimumSizeHint().width() > narrow
+    editor.set_value("5 " + "kg*m/s^2*" * 20 + "K")
+    widest = line.fontMetrics().averageCharWidth() * UnitBox.LONGEST
+    assert editor.unit.minimumSizeHint().width() < 2 * widest  # it does not push the form

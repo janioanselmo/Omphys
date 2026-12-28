@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.results import ResultsError, open_results, request_vtk
 
 DATA = Path(__file__).parent / "data"
@@ -32,7 +33,27 @@ def test_a_steady_heat_run() -> None:
     assert [f.label for f in field.frames] == ["steady"]
     assert field.title() == "temperature (K)"
     assert results.label(field) == "heat: Temperature"
+    assert results.label(field, lambda _data, _path: "Heat") == "heat: Temperature"
     assert results.displacement_for(field) is None
+
+
+def test_a_physics_without_a_name_of_its_own_is_called_by_its_title() -> None:
+    results = open_results(DATA / "heated_plate" / "manifest.json")
+    kind = results.manifest["physics"]["heat"]["type"]
+    results.manifest["physics"] = {kind: results.manifest["physics"]["heat"]}
+    field = replace(results.fields[0], physics=kind)
+    assert kind == "heat_transfer"
+    assert results.label(field) == "Heat transfer: Temperature"
+    asked = []
+
+    def title(data: Any, path: KeyPath) -> str:
+        asked.append(data["physics"][path[1]]["type"])
+        return "Heat, in solids"
+
+    assert results.label(field, title) == "Heat, in solids: Temperature"
+    assert asked == [kind]
+    results.manifest.pop("physics")  # an old manifest does not say the type
+    assert results.label(field, title) == "heat_transfer: Temperature"
 
 
 def test_a_transient_run_has_its_instants() -> None:

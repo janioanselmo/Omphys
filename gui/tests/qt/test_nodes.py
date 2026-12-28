@@ -7,8 +7,9 @@ from typing import Any
 
 import pytest
 import yaml
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMenu, QWidget
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import NEW_MODEL, KeyPath, ModelDocument
@@ -25,6 +26,7 @@ from omphys_gui.qt.forms import (
 )
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.nodes import MaterialDialog
+from omphys_gui.qt.search import SearchDialog
 
 WALL = NEW_MODEL.replace("regions: []", "regions: [wall]").replace("ies: []", "ies: [hot, cold]")
 
@@ -167,7 +169,12 @@ def test_what_can_be_done_with_the_selected_node(window: MainWindow) -> None:
     window.model_menu.aboutToShow.emit()
     actions = window.model_menu.actions()
     assert actions[-2:] == [panel.rename_action, panel.remove_action]
-    assert [a.text().replace("&", "") for a in actions][:2] == ["Material", "Physics"]
+    assert [a.text().replace("&", "") for a in actions][:4] == [
+        "Search...",
+        "",
+        "Material",
+        "Physics",
+    ]
 
 
 def test_the_keys_of_the_tree(window: MainWindow, qtbot: QtBot) -> None:
@@ -488,3 +495,48 @@ def test_a_choice_is_in_words_and_writes_the_name(window: MainWindow) -> None:
     assert editor.combo.itemData(place, Qt.ItemDataRole.ToolTipRole).endswith("eigenfrequency")
     editor.choose("eigenfrequency")
     assert window._document.value((*path, "type")) == "eigenfrequency"
+
+
+def test_search_and_add_with_the_keyboard(window: MainWindow, qtbot: QtBot) -> None:
+    _add(window, "Physics", "heat_transfer")
+    _add(window, "Study", "stationary")  # the physics is no longer the selected node
+    seen: list[str] = []
+
+    def type_it() -> None:
+        dialog = QApplication.activeModalWidget()
+        assert isinstance(dialog, SearchDialog)
+        try:
+            assert dialog.focusWidget() is dialog.line
+            QTest.keyClicks(dialog.line, "contact")
+            assert not dialog.add_button.isEnabled()
+            seen.append(dialog.details.text())
+            QTest.keyClick(dialog.line, Qt.Key.Key_Return)  # refused: the dialog stays
+            assert dialog.isVisible()
+            dialog.line.clear()
+            QTest.keyClicks(dialog.line, "heat")
+            QTest.keyClick(dialog.line, Qt.Key.Key_Down)
+            second = dialog.chosen()
+            assert second is not None and second.title == "Heat flux"
+            QTest.keyClick(dialog.line, Qt.Key.Key_Return)
+        finally:
+            if dialog.isVisible():  # a failure above would leave it open
+                dialog.reject()
+
+    QTimer.singleShot(0, type_it)
+    window.add_menus.search_action.trigger()
+    assert "Not available: needs an interface" in seen[0]
+    here = ("physics", "heat_transfer", "boundary_conditions", 0)
+    assert window.selected_path == here
+    assert window.document.value((*here, "type")) == "heat_flux"
+    before = window.document.text
+    window.ask_what_to_add = lambda _entries: None  # type: ignore[method-assign]
+    assert not window.search_to_add()
+    assert window.document.text == before
+
+
+def test_the_search_is_in_the_menus_once_the_modules_are_read(window: MainWindow) -> None:
+    window.model_panel.add_menu.aboutToShow.emit()
+    first = window.model_panel.add_menu.actions()[0]
+    assert first is window.add_menus.search_action and first.shortcut().toString() == "Ctrl+K"
+    window._catalog = None
+    assert not window.search_to_add()

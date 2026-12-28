@@ -36,10 +36,17 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.graphics import GraphicsCheck
-from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, open_results
+from omphys_gui.model.results import (
+    Frame,
+    ResultField,
+    ResultsError,
+    RunResults,
+    TypeTitles,
+    open_results,
+)
 from omphys_gui.model.units import display_unit
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
-from omphys_gui.qt.panels import CompactBox
+from omphys_gui.qt.panels import CompactBox, with_file_name
 from omphys_gui.qt.plot import letter_scale
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
@@ -178,6 +185,7 @@ class ResultsView(QWidget):
     ) -> None:
         super().__init__(parent)
         self.setAccessibleName(self.tr("Results"))
+        self._titles: TypeTitles | None = None
         self.results: RunResults | None = None
         self.scene: ResultsScene | None = None
         self.mesh: Any = None
@@ -399,6 +407,13 @@ class ResultsView(QWidget):
         return self.play_button.isChecked()
 
     # ------------------------------------------------------------------ results
+    def set_titles(self, titles: TypeTitles) -> None:
+        """Call each physics by the title of its type, also in the results already open."""
+        self._titles = titles
+        if self.results is not None:
+            for index, field in enumerate(self.results.fields):
+                self.field_box.setItemText(index, self.results.label(field, titles))
+
     def open(self, path: str | Path) -> RunResults:
         """Show the results of a run: its first field, at its last instant.
 
@@ -419,8 +434,10 @@ class ResultsView(QWidget):
         for page in (self.line_page, self.probe_page, self.quantity_page):
             page.open(results)
         with QSignalBlocker(self.field_box):
-            for item in results.fields:
-                self.field_box.addItem(results.label(item))
+            self.field_box.addItems([results.label(f, self._titles) for f in results.fields])
+            for index, item in enumerate(results.fields):
+                tip = with_file_name("", f"{item.physics}, {item.name}")
+                self.field_box.setItemData(index, tip, Qt.ItemDataRole.ToolTipRole)
         if not results.fields:
             self.status.setText(" ".join(results.notes))
             return results
@@ -474,6 +491,8 @@ class ResultsView(QWidget):
         field = self.field
         if field is None:
             return
+        tip = self.field_box.currentData(Qt.ItemDataRole.ToolTipRole)
+        self.field_box.setToolTip(str(tip or ""))
         self.play_button.setChecked(False)
         self._stop_scan()
         frame = self.frame_box.currentIndex()

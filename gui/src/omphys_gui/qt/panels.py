@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionComboBox,
     QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
@@ -105,6 +106,53 @@ class CompactBox(QComboBox):
         bar = self.view().verticalScrollBar().sizeHint().width()
         self.view().setMinimumWidth(self.view().sizeHintForColumn(0) + bar)
         super().showPopup()
+
+
+class UnitBox(CompactBox):
+    """An editable list of units, wide enough for the one in it, whatever the font.
+
+    Beyond :attr:`LONGEST` letters it stays as it is, showing the start of the text.
+    """
+
+    LONGEST = 16
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent, 4)
+        self.setEditable(True)
+        line = self.lineEdit()
+        assert line is not None
+        line.textChanged.connect(self._text_changed)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        """Return the smallest size, which shows the whole unit."""
+        return self._wide_enough(super().minimumSizeHint())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        """Return the size it asks for."""
+        return self._wide_enough(super().sizeHint())
+
+    def _wide_enough(self, size: QSize) -> QSize:
+        metrics = self.fontMetrics()
+        unit = self.currentText()
+        width = min(metrics.horizontalAdvance(unit), metrics.averageCharWidth() * self.LONGEST)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        style = self.style()
+        field = style.subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        around = option.rect.width() - field.width()  # the frame and the arrow
+        inside = metrics.averageCharWidth()  # the margins of the text and its cursor
+        return size.expandedTo(QSize(width + inside + around, 0))
+
+    def _text_changed(self, _text: str) -> None:
+        self.updateGeometry()
+        line = self.lineEdit()
+        if line is not None and not line.hasFocus():
+            line.setCursorPosition(0)
 
 
 class SettingsPanel(QWidget):

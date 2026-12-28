@@ -460,6 +460,14 @@ def test_titles_are_those_declared_or_made_from_the_name(schema: dict[str, Any])
     assert (kinds["x-omphys-titles"], kinds["x-omphys-areas"]) == ({"glow": "Glow"}, {})
 
 
+def test_a_physics_says_what_it_is() -> None:
+    told = replace(GLOW, description="Light from a hot body.")
+    out = complete_model_schema([told, replace(told, name=Identifier("dark"), description="")], [])
+    dark, glow = (rule["then"] for rule in out["$defs"]["PhysicsDoc"]["allOf"])
+    assert glow["description"] == "Light from a hot body."
+    assert "description" not in dark
+
+
 def test_every_type_and_parameter_has_a_title(schema: dict[str, Any]) -> None:
     variants = [d for n, d in schema["$defs"].items() if n.startswith(("BoundaryC", "Source."))]
     assert variants
