@@ -251,15 +251,15 @@ def test_the_scaled_system(small_estimate: Any) -> None:
 @pytest.mark.parametrize(
     ("counts", "outcome"),
     [
-        ([(44, 900)], "few"),
-        ([(100, 900), (51, 900)], "no better"),
-        ([(100, 900), (50, 900)], "scaled"),
+        ([(35, 900)], "few"),
+        ([(100, 900), (76, 900)], "no better"),
+        ([(100, 900), (75, 900)], "scaled"),
     ],
 )
 def test_many_delayed_pivots(
     monkeypatch: pytest.MonkeyPatch, counts: list[tuple[int, int]], outcome: str
 ) -> None:
-    """The fields are scaled if that halves the pivots delayed; if not, nothing changes a bit."""
+    """Scaled if that leaves far fewer pivots delayed; if not, the solution keeps its bits."""
     matrix, _ = _uneven(_matrix(), 2.0**-20)
     _, expected = _solve(_solver(matrix, retry=False))
     solver = _solver(matrix, retry=False)

@@ -21,7 +21,7 @@ poor. In a cavity of 1 km with 1e-6 Pa s and the heat it carries, 131 pivots wer
 rows and the residual of the velocity stayed at 1e-8 of its terms, where Newton's method went on
 until its iterations ran out, to start again with the rows as they are (30 factorisations, and 4
 with the fields scaled). From :data:`_DELAYED` per row the fields are therefore scaled as in 1, and
-stay so if that halves the pivots delayed. The number is MUMPS' own, not the size of the domain.
+stay so if that leaves far fewer. The number is MUMPS' own, not the size of the domain.
 
 The numbers of :math:`D` are those of the first matrix that needed them. A later one that MUMPS
 finds singular with them is factorised as given, and so are those after it.
@@ -65,11 +65,16 @@ _TOO_SMALL = frozenset({-8, -9, -17, -20})
 _WORTH = 16.0
 """Least ratio between the numbers of two fields for which scaling them is tried."""
 
-_DELAYED = 0.05
+_DELAYED = 0.04
 """Delayed pivots (``INFOG(13)``) per row from which a factorisation that worked is tried again
-with the fields scaled. Measured in flows with the heat they carry, at most 0.034
-where Newton's method converged in its usual iterations, 0.066 to 0.28 where the solutions of the
-linear systems were too poor for it and it stalled."""
+with the fields scaled. Measured in flows with the heat they carry: at most 0.033 where Newton's
+method converged as it should, 0.047 to 0.28 in eight where the solutions of the linear systems
+were too poor for it, which took one iteration more or all of them. A ninth, at 0.036, is left as
+it was: a lower limit would be too close to the ordinary flows."""
+
+_FEWER = 0.75
+"""Most delayed pivots after scaling, as a part of those before, for the scaled matrix to stay.
+It was 0.1 to 0.55 in those eight, and 0.85 in one that scaling did not help."""
 
 _NOISE = 1.0e-12
 """Entries below this part of the largest of a block are round-off: not part of its size."""
@@ -329,8 +334,8 @@ class _Retry:
     def _scale_if_better(self, solver: Any) -> bool:
         """Scale a matrix whose factorisation worked with many delayed pivots; say whether it did.
 
-        Tried once: if that does not leave half of them at most, the matrix is factorised again as
-        it was given, which it is from then on. MUMPS counts them over all the processes.
+        Tried once: if that does not leave far fewer (:data:`_FEWER`), the matrix is factorised
+        again as it was given, which it is from then on. MUMPS counts over all the processes.
         """
         if self._as_given or self._compared or self._margin is not None:
             return False  # a larger margin was needed: scaling was not worth it
@@ -338,7 +343,7 @@ class _Retry:
         if delayed < _DELAYED * rows:
             return False
         self._compared = True
-        return self._scale(solver, delayed // 2)
+        return self._scale(solver, int(_FEWER * delayed))
 
     def _scale(self, solver: Any, most: int | None = None) -> bool:
         """Factorise with the fields scaled alike; say whether that is what the solver has now.
