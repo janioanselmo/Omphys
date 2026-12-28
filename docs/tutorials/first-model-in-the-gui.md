@@ -144,7 +144,7 @@ Double-click the problem to go to it. Press Ctrl+Z to undo the change: the marks
 Press F5 (*Run → Run model*). The status bar shows the progress, and the log what the engine
 says. The first run takes longer, because the equations are compiled.
 
-The *Results* tab opens by itself with the temperature. The colours change only along x: the
+The window passes to the *Results* step by itself and shows the temperature. The colours change only along x: the
 other four faces are insulated.
 
 ```{figure} images/gui-results.png

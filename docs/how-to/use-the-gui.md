@@ -357,8 +357,10 @@ same check from a terminal (exit code 0 when the view can draw). The environment
 
 ## The results
 
-When a run ends, the **Results** tab beside the geometry view opens its first field at its last
-instant. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
+When a run ends well, the window passes to the **Results** step, and the tab of the same name
+beside the geometry view opens the first field at its last instant. If you changed the model
+meanwhile, or are typing in a field, only the tab opens and the step stays; after an error,
+nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
 another machine opens too, and so does the folder of one point of a sweep; a
 `sweep.json` opens the [sweep](#sweeps) as a whole.
@@ -367,6 +369,7 @@ another machine opens too, and so does the folder of one point of a sweep; a
 | --- | --- |
 | *Field* | the fields each physics wrote, derived ones included (a stress, a current density) |
 | magnitude, x, y, z | the component of a vector to colour by |
+| the colours | exactly those of the scale beside the picture: no light shades them. The edges, in a line, show the shape |
 | *Step* | the instant of a transient step, or the mode of an eigenvalue step, with its frequency |
 | *Section* | *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
 | *Deformed, scale* | moves the geometry by the displacement times the scale, whatever the field shown: a temperature or a stress is drawn on the deformed body when a displacement of the same step was written. *Auto* chooses a round scale that makes it visible; 1 is the true size. The gray lines are the original geometry |
@@ -658,7 +661,7 @@ problem to report.
    output; it ends with the run's result. Run again and abort it (Shift+F5): it stops in a
    few seconds and nothing of the run is left in the Task Manager (`omphys`, `mpirun`,
    `python`).
-9. **Results:** the *Results* tab opened by itself with the temperature and a colour bar in K.
+9. **Results:** the window passed to the *Results* step by itself, with the temperature and a colour bar in K.
    Choose another field and another step; *Section → Clip* and move the slider. Then open and run
    `examples/solid/cantilever/model.yaml` and tick *Deformed, scale*: the beam bends down. The
    log says that `vtk` was added to the model's output formats. In *Line plot* the

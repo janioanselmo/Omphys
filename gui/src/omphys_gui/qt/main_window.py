@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -87,6 +88,7 @@ from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, in_words, plain
+from omphys_gui.model.units import with_carets
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     Finding,
@@ -235,6 +237,7 @@ class MainWindow(QMainWindow):
         self.run_progress = RunProgress()
         self.last_outcome: RunOutcome | None = None
         self._run_active = False
+        self._at_run: tuple[tuple[str, str], tuple[QLineEdit | None, str]] = (("", ""), (None, ""))
         self._run_document: ModelDocument | None = None
         self._run_panel: SweepPanel | StudyPanel | None = None
         self._last_lines: deque[str] = deque(maxlen=LAST_LINES)
@@ -2270,6 +2273,9 @@ class MainWindow(QMainWindow):
             self.report_error(self.tr("Cannot start the engine: {0}").format(error))
             return False
         self._run_active = True
+        line = QApplication.focusWidget()
+        typed = (line, line.text()) if isinstance(line, QLineEdit) else (None, "")
+        self._at_run = self._texts(), typed
         self._run_document = self._document
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
         self._run_panel = panel
@@ -2443,14 +2449,17 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Finished: {0}").format(where))
             self.run_label.setText(self.tr("finished"))
             shown = (SWEEP_FILE, UQ_FILE)
+            problem = ""
             if outcome.manifest and ours and Path(outcome.manifest).name not in shown:
-                self._show_results(Path(outcome.manifest))
+                problem = self._show_results(Path(outcome.manifest))
+            if ours and not problem and not self.at_start and not self._edited_since_the_run():
+                self._to_the_results()
         elif self._runner.cancelled or outcome.process.cancelled:
             self.log.write(self.tr("Run aborted."))
             self.run_label.setText(self.tr("aborted"))
         else:
             for error in outcome.errors:
-                self.log.write(f"error: {error.message}")
+                self.log.write(f"error: {with_carets(error.message)}")
             if failed_points:
                 self.log.write(
                     self.tr("Sweep finished with {0} failed points.").format(failed_points)
@@ -2460,6 +2469,27 @@ class MainWindow(QMainWindow):
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
+
+    def _to_the_results(self) -> None:
+        """Pass to the last step, with the page of the results that the run has just shown."""
+        page = self.view_tabs.currentWidget()
+        if page is self.view:
+            return  # they could not be shown
+        self.go_to_step(Step.RESULTS)
+        self.view_tabs.setCurrentWidget(page)
+        if QApplication.focusWidget() is None:  # it was in the form that this closed
+            self.tree.setFocus()
+
+    def _texts(self) -> tuple[str, str]:
+        return self._document.text, self.yaml_editor.toPlainText()
+
+    def _edited_since_the_run(self) -> bool:
+        """Whether the user changed the model since the run began, or is typing in a field."""
+        texts, typed = self._at_run
+        if self._texts() != texts:
+            return True
+        line = QApplication.focusWidget()
+        return isinstance(line, QLineEdit) and line.isModified() and (line, line.text()) != typed
 
     def _study_finished(self, outcome: RunOutcome) -> None:
         """Show the indices of a study that ended, or why there are none."""

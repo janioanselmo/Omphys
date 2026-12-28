@@ -12,11 +12,13 @@ from typing import Any
 import numpy as np
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLineEdit
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.model.results import ResultsError
 from omphys_gui.model.run import EngineSettings
+from omphys_gui.model.steps import Step
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.view3d.results_widget import ResultsView
 
@@ -199,6 +201,65 @@ def test_a_run_ends_with_its_results(window: MainWindow, qtbot: QtBot) -> None:
     window.new_model()  # another model: these are not its results
     assert window.results_view.results is None
     assert window.view_tabs.currentWidget() is window.view
+
+
+def _run_to_its_end(window: MainWindow, qtbot: QtBot) -> None:
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    wait(qtbot, window.results_view)
+
+
+def test_a_run_that_ends_well_passes_to_its_results(window: MainWindow, qtbot: QtBot) -> None:
+    folder = window.document.base_folder
+    shutil.copytree(DATA / "heated_plate", folder / "results" / "heated_plate")
+    condition = ("physics", "heat", "boundary_conditions", 0)
+    window.select_path(condition)
+    assert window.step is Step.PHYSICS
+    window.run_popen = _engine_that_solved("results/heated_plate/manifest.json")
+    assert window.run_model()
+    _run_to_its_end(window, qtbot)
+    assert window.step is Step.RESULTS
+    assert window.view_tabs.currentWidget() is window.results_view
+    window.go_to_step(Step.PHYSICS)
+    assert window.selected_path == condition  # where the user was
+
+
+def test_an_edit_while_the_model_runs_keeps_the_step(window: MainWindow, qtbot: QtBot) -> None:
+    folder = window.document.base_folder
+    shutil.copytree(DATA / "heated_plate", folder / "results" / "heated_plate")
+    window.go_to_step(Step.MATERIALS)
+    window.run_popen = _engine_that_solved("results/heated_plate/manifest.json")
+    assert window.run_model()
+    window.document.set_value(("description",), "changed")
+    _run_to_its_end(window, qtbot)
+    assert window.step is Step.MATERIALS
+    assert window.results_view.results is not None
+
+
+def test_a_field_half_typed_keeps_the_step(window: MainWindow, qtbot: QtBot) -> None:
+    folder = window.document.base_folder
+    shutil.copytree(DATA / "heated_plate", folder / "results" / "heated_plate")
+    window.select_path(("physics", "heat", "boundary_conditions", 0))
+    window.show()
+    window.activateWindow()
+    window.run_popen = _engine_that_solved("results/heated_plate/manifest.json")
+    assert window.run_model()
+    line = next(e for e in window.form.findChildren(QLineEdit) if e.isVisible())
+    line.setFocus()
+    qtbot.waitUntil(line.hasFocus, timeout=5_000)
+    qtbot.keyClicks(line, "12")  # and no Enter: the model does not have it yet
+    typed = line.text()
+    _run_to_its_end(window, qtbot)
+    assert window.step is Step.PHYSICS
+    assert line.hasFocus()
+    assert line.text() == typed
+
+
+def test_results_that_cannot_be_shown_keep_the_step(window: MainWindow, qtbot: QtBot) -> None:
+    window.go_to_step(Step.MATERIALS)
+    window.run_popen = _engine_that_solved("results/nowhere/manifest.json")
+    assert window.run_model()
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    assert window.step is Step.MATERIALS
 
 
 def test_the_model_is_left_alone_when_vtk_is_turned_off(window: MainWindow, qtbot: QtBot) -> None:
