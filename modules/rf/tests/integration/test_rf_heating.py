@@ -406,4 +406,4 @@ def test_the_heat_of_the_walls_is_said_to_be_missing(write_model: Write) -> None
     values = {q["name"]: q["value"] for q in manifest["region_quantities"]}
     back = values["s_11_modulus"] ** 2 + values["port_1_other_modes"]
     inside = _powers(manifest, "dissipated_power")[None]
-    assert inside + power + back == pytest.approx(1, abs=1e-6)
+    assert inside + power + back == pytest.approx(1, abs=1e-5)

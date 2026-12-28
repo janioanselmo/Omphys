@@ -124,7 +124,13 @@ The impedance is that of a flat, thick wall of a good conductor, so:
   its cells. Roughness is not modelled: a rough wall loses more.
 
 **Around a port** these walls are accepted, but the mode of the port is that of a guide without losses. The port
-then reflects about $\alpha / (\sqrt 2 \beta)$ of the amplitude, with the attenuation $\alpha$ of the guide. MEASURED
+then reflects up to $\alpha / (\sqrt 2 \beta)$ of the amplitude, with the attenuation $\alpha$ of the guide; the run says so
+above 2e-3. In 30 mm of WR-90 at 10 GHz with a port at each end:
+
+| Walls | Bound for each port | $|S_{11}|$ (0 is exact) | Error of $|S_{21}|$ |
+| --- | --- | --- | --- |
+| copper, 5.8e7 S/m | 6e-5 | 9e-5, that of the mesh | 1e-5 |
+| a poor metal, 1e4 S/m | 4e-3 | 1.5e-3 | 2e-4 |
 
 ## Ports and S-parameters
 

@@ -116,9 +116,11 @@ def sheet_forms(context: FenicsxContext, sheets: list[Sheet], u: Any, v: Any) ->
     normal = ufl.FacetNormal(context.mesh)
     total = ComplexPair()
     for sheet in sheets:
-        both = ufl.inner(ufl.cross(normal, u), ufl.cross(normal, v)) * context.ds([sheet.name])
+        both = ufl.inner(ufl.cross(normal, u), ufl.cross(normal, v))
+        ds = context.ds([sheet.name])
         total += ComplexPair(
-            None if sheet.g_real is None else sheet.g_real * both, sheet.g_imag * both
+            None if sheet.g_real is None else sheet.g_real * both * ds,
+            sheet.g_imag * both * ds,
         )
     return total
 

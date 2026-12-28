@@ -178,7 +178,7 @@ def read_ports(context: FenicsxContext, setup: PhysicsSetup, medium: Medium) -> 
         if mismatch > WALLS:
             note += (
                 "; the mode is that of a guide without losses, and with those of the walls "
-                f"around it the port reflects about {mismatch:.2g} of the amplitude"
+                f"around it the port may reflect up to {mismatch:.2g} of the amplitude"
             )
         context.notes.append(note)
     return ports

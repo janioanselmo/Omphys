@@ -265,12 +265,15 @@ def test_the_attenuation_of_a_guide_of_real_metal(conductivity: float, write_mod
         f"{found['port_1_other_modes'] + found['port_2_other_modes']}"
     )
     assert power == pytest.approx(1 - math.exp(-lost), rel=2e-2)
+    # the ports take the mode of a guide without losses
+    assert found["s_21_modulus"] == pytest.approx(math.exp(-lost / 2), abs=1e-3)
+    assert found["s_11_modulus"] < 3e-3
     total = power + sum(found[f"port_{i}_other_modes"] for i in (1, 2))
     total += found["s_11_modulus"] ** 2 + found["s_21_modulus"] ** 2
     assert total == pytest.approx(1, abs=1e-6)  # by construction
     (wall,) = [n for n in notes if "wall walls: skin depth" in n]
     assert "smallest cell" not in wall
-    ports = [n for n in notes if "the port reflects about" in n]
+    ports = [n for n in notes if "the port may reflect up to" in n]
     assert len(ports) == (2 if conductivity < 1e5 else 0)
 
 
