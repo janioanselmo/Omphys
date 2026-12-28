@@ -370,7 +370,8 @@ def test_a_port_beside_a_material_that_changes(write_model: Write) -> None:
         )
         .replace(
             "CONDITIONS",
-            "    boundary_conditions:\n      - {type: temperature, boundaries: metal, temperature: 300 K}",
+            "    boundary_conditions:\n"
+            "      - {type: temperature, boundaries: metal, temperature: 300 K}",
         )
         .replace('{expression: "min(t / 20[s], 1)"}', "1")
         .replace("STEP", "{type: stationary}")
