@@ -142,6 +142,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             ),
             description="Fixed potential (an electrode), on outer boundaries or interfaces.",
             placement=Placement.ANY,
+            synonyms=("voltage", "electrode", "terminal"),
         ),
         BoundaryConditionType(
             Identifier("ground"),
@@ -149,6 +150,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             (),
             description="Zero potential (V = 0), on outer boundaries or interfaces.",
             placement=Placement.ANY,
+            synonyms=("earth", "voltage"),
         ),
         BoundaryConditionType(
             Identifier("normal_current_density"),
@@ -167,6 +169,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             ),
             placement=Placement.OUTER,
             title="Current density",
+            synonyms=("amperes", "electrode", "terminal"),
         ),
         BoundaryConditionType(
             Identifier("electrical_contact"),
@@ -187,6 +190,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
                 "continuous and equals (V_first - V_second)/R_c; the potential jumps."
             ),
             placement=Placement.INTERFACE,
+            synonyms=("resistance", "joint"),
         ),
         BoundaryConditionType(
             Identifier("thin_resistive_layer"),
@@ -214,6 +218,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
                 "a contact resistance R_c = d/sigma_l; the potential jumps across it."
             ),
             placement=Placement.INTERFACE,
+            synonyms=("oxide", "coating", "film"),
         ),
     ),
     source_types=(
@@ -228,6 +233,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
                 ),
             ),
             description="Volumetric current source Q_j (mainly for manufactured solutions).",
+            synonyms=("injection",),
         ),
     ),
     material_properties=(
@@ -255,4 +261,5 @@ ELECTRIC_CURRENTS = PhysicsInterface(
     options=(FORMULATION,),
     rules=(electroquasistatic_rules,),
     area="electromagnetics",
+    synonyms=("voltage", "conductor", "resistance"),
 )

@@ -443,11 +443,14 @@ def test_titles_are_those_declared_or_made_from_the_name(schema: dict[str, Any])
         Identifier("inertia"), ("true", "false"), "true", choice_titles=(("false", "Creeping"),)
     )
     out = complete_model_schema(
-        [replace(GLOW, title="Glow, slow", area="light", options=(option,))], []
+        [replace(GLOW, title="Glow, slow", area="light", synonyms=("shine",), options=(option,))],
+        [],
+        [],
     )
     kinds = out["$defs"]["PhysicsDoc"]["properties"]["type"]
     assert kinds["x-omphys-titles"] == {"glow": "Glow, slow"}
     assert kinds["x-omphys-areas"] == {"glow": "light"}
+    assert kinds["x-omphys-synonyms"] == {"glow": ["shine"]}
     then = out["$defs"]["PhysicsDoc"]["allOf"][0]["then"]["properties"]
     assert then["options"]["properties"]["inertia"]["x-omphys-titles"] == {
         "true": "Yes",

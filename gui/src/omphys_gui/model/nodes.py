@@ -31,7 +31,7 @@ from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
-from omphys_gui.model.titles import AREAS, TITLE, TITLES, choice_text
+from omphys_gui.model.titles import AREAS, SYNONYMS, TITLE, TITLES, choice_text
 
 MATERIALS: KeyPath = ("materials",)
 PHYSICS: KeyPath = ("physics",)
@@ -118,6 +118,8 @@ class Offer:
         Whether ``name`` is a word of the model file, not only what this is called here.
     label : str, optional
         The title its module gives it.
+    synonyms : tuple of str, optional
+        Other words of its module that find it.
     """
 
     name: str
@@ -126,6 +128,7 @@ class Offer:
     place: KeyPath = ()
     written: bool = True
     label: str = ""
+    synonyms: tuple[str, ...] = ()
 
     @property
     def title(self) -> str:
@@ -166,7 +169,8 @@ class Catalog:
         found = []
         for name in map(str, rule.get("enum", ())):
             about = self._about_physics(name)
-            found.append(Offer(name, about if about != plain else "", label=titles.get(name, "")))
+            text, words = about if about != plain else "", _words(rule, name)
+            found.append(Offer(name, text, label=titles.get(name, ""), synonyms=words))
         return tuple(found)
 
     def _about_physics(self, kind: str) -> str:
@@ -185,7 +189,7 @@ class Catalog:
     def items_of(self, kind: str, block: str) -> tuple[Offer, ...]:
         """Return the conditions or sources that a type of physics declares, for any model."""
         return tuple(
-            Offer(name, _line(schema), label=_label(schema))
+            Offer(name, _line(schema), label=_label(schema), synonyms=_words(schema))
             for name, schema in self._variants(kind, block).items()
         )
 
@@ -211,7 +215,7 @@ class Catalog:
             return self._refused_items(data, physics, block)
         if block == STEPS:
             every = tuple(
-                Offer(name, _line(schema), label=_label(schema))
+                Offer(name, _line(schema), label=_label(schema), synonyms=_words(schema))
                 for name, schema in self._step_schemas().items()
             )
             why = "solves no physics of the model as it is"
@@ -241,7 +245,7 @@ class Catalog:
             name: self._entry_schema(section, name) for name in map(str, kind.get("enum", ()))
         }
         every = tuple(
-            Offer(name, _line(schema), label=titles.get(name, ""))
+            Offer(name, _line(schema), label=titles.get(name, ""), synonyms=_words(kind, name))
             for name, schema in schemas.items()
         )
         return tuple(
@@ -316,7 +320,7 @@ class Catalog:
             return self._configured(data, entry, block, interfaces=interfaces)
         space = _space(data)
         return tuple(
-            Offer(name, _line(schema), label=_label(schema))
+            Offer(name, _line(schema), label=_label(schema), synonyms=_words(schema))
             for name, schema in found.items()
             if (interfaces or schema.get("x-omphys-placement") != "interface")
             and self._fits(space, {**self._setup(kind), block: [self._sample(schema)]})
@@ -326,7 +330,7 @@ class Catalog:
         """Return the types of step that at least one physics of the model can be solved in."""
         entries = _names(data, PHYSICS)
         return tuple(
-            Offer(name, _line(schema), label=_label(schema))
+            Offer(name, _line(schema), label=_label(schema), synonyms=_words(schema))
             for name, schema in self._step_schemas().items()
             if not entries or self.solves(data, name)
         )
@@ -369,7 +373,7 @@ class Catalog:
             found = [(name, self._entry_schema(section, name)) for name in types]
             titles = schema["properties"]["type"].get(TITLES, {})
             return tuple(
-                Offer(name, _line(each), label=titles.get(name, ""))
+                Offer(name, _line(each), label=titles.get(name, ""), synonyms=_words(kind, name))
                 for name, each in found
                 if not self._roles(each) or self._bindings(data, section, each)
             )
@@ -849,6 +853,7 @@ class Catalog:
                 _first_line(each.description),
                 tuple(str(p.name) for p in each.parameters if p.required),
                 label=each.title,
+                synonyms=each.synonyms,
             )
             for each in types
             if interfaces or block == SOURCES or each.placement.value != "interface"
@@ -1209,6 +1214,12 @@ def _sentence(schema: Mapping[str, Any], key: str) -> str:
 
 def _label(schema: Mapping[str, Any]) -> str:
     return str(schema.get(TITLE, ""))
+
+
+def _words(schema: Mapping[str, Any], kind: str = "") -> tuple[str, ...]:
+    """Return the synonyms of a type: its own, or those a list of types has for it."""
+    found = schema.get(SYNONYMS, {} if kind else ())
+    return tuple(found.get(kind, ()) if kind else found)
 
 
 def _line(schema: Mapping[str, Any]) -> str:

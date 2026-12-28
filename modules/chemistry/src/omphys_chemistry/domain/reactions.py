@@ -180,5 +180,6 @@ REACTIONS = CouplingInterface(
     ),
     rules=(_species_bound, _one_temperature, _inside_the_tables, _heat_and_notes),
     title="Reactions from a file",
+    synonyms=("cantera", "combustion", "kinetics"),
 )
 """Published in the ``omphys.couplings`` entry-point group."""

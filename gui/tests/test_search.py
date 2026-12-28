@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -82,6 +83,46 @@ def test_the_name_in_the_file_and_several_words_find(entries: tuple[Entry, ...])
     assert search(entries, "plane stress")[0].title == "Solid mechanics, plane stress"
     assert search(entries, "heat zzz") == ()
     assert search(entries, "  ") == entries
+
+
+@pytest.mark.parametrize(
+    ("word", "title"),
+    [
+        ("fan", "Convection"),
+        ("insulated", "Heat flux"),
+        ("clamped", "Fixed support"),
+        ("thermal expansion", "Thermal expansion"),
+        ("voltage", "Electric currents"),
+        ("stress", "Solid mechanics, plane stress"),
+    ],
+)
+def test_the_words_of_an_engineer_find(entries: tuple[Entry, ...], word: str, title: str) -> None:
+    assert search(entries, word)[0].title == title
+
+
+def test_a_synonym_ranks_after_the_name_and_before_the_area() -> None:
+    offer = Offer("dirichlet", "a voltage", label="Potential", synonyms=("voltage", "wall plug"))
+    entry = Entry("sources", "Potential", "Source", offer, offer.description, area="volts")
+    ranks = [entry.rank(w) for w in ("poten", "tial", "dirich", "voltage", "volts", "source")]
+    assert ranks == sorted(ranks) and len(set(ranks)) == 6
+    assert entry.rank("plug") == entry.rank("voltage")
+    assert entry.rank("lug") is None  # a synonym is found from the start of a word
+
+
+def test_every_module_gives_its_words(complete_schema: dict[str, Any]) -> None:
+    """Few, and none empty, repeated or already in the title (the core refuses the last three)."""
+    found: dict[str, tuple[str, list[str]]] = {}
+    for name, schema in complete_schema["$defs"].items():
+        if name.startswith(("BoundaryCondition.", "Source.")) and "x-omphys-synonyms" in schema:
+            found[name] = (schema["x-omphys-title"], schema["x-omphys-synonyms"])
+    for name in ("PhysicsDoc", "CouplingDoc"):
+        rule = complete_schema["$defs"][name]["properties"]["type"]
+        found |= {k: (rule["x-omphys-titles"][k], w) for k, w in rule["x-omphys-synonyms"].items()}
+    assert len(found) > 50
+    for name, (title, words) in found.items():
+        assert 1 <= len(words) <= 5, name
+        assert all(words) and len(set(words)) == len(words), name
+        assert not set(words) & set(re.findall(r"[a-z0-9]+", title.lower())), name
 
 
 def test_what_fits_comes_before_what_does_not(entries: tuple[Entry, ...]) -> None:

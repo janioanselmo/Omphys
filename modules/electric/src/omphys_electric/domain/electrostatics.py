@@ -330,6 +330,7 @@ ELECTROSTATICS = PhysicsInterface(
             ),
             description="Fixed potential (an electrode), on outer boundaries or interfaces.",
             placement=Placement.ANY,
+            synonyms=("voltage", "electrode", "terminal"),
         ),
         BoundaryConditionType(
             Identifier("ground"),
@@ -337,6 +338,7 @@ ELECTROSTATICS = PhysicsInterface(
             (_terminal_spec(),),
             description="Zero potential (V = 0), on outer boundaries or interfaces.",
             placement=Placement.ANY,
+            synonyms=("earth", "voltage"),
         ),
         BoundaryConditionType(
             Identifier("zero_charge"),
@@ -347,6 +349,7 @@ ELECTROSTATICS = PhysicsInterface(
                 "(the explicit type only documents it)."
             ),
             placement=Placement.OUTER,
+            synonyms=("insulated", "symmetry"),
         ),
         BoundaryConditionType(
             Identifier("surface_charge_density"),
@@ -364,6 +367,7 @@ ELECTROSTATICS = PhysicsInterface(
                 "the jump of the normal displacement, n1 . (D2 - D1) = rho_s."
             ),
             placement=Placement.ANY,
+            synonyms=("electrode", "charged"),
         ),
         BoundaryConditionType(
             Identifier(FLOATING),
@@ -385,6 +389,7 @@ ELECTROSTATICS = PhysicsInterface(
                 "carrying the total charge Q (0 by default); solved by superposition."
             ),
             placement=Placement.OUTER,
+            synonyms=("unconnected", "isolated"),
         ),
         BoundaryConditionType(
             Identifier(LAYER),
@@ -412,6 +417,7 @@ ELECTROSTATICS = PhysicsInterface(
                 "D_n = eps_0 eps_l (V_first - V_second)/d is continuous; the potential jumps."
             ),
             placement=Placement.INTERFACE,
+            synonyms=("coating", "film"),
         ),
     ),
     source_types=(
@@ -426,6 +432,7 @@ ELECTROSTATICS = PhysicsInterface(
                 ),
             ),
             description="Volumetric charge rho_v, e.g. fixed ions or a manufactured source.",
+            synonyms=("volume charge", "ions"),
         ),
     ),
     material_properties=(
@@ -451,4 +458,5 @@ ELECTROSTATICS = PhysicsInterface(
     step_rules=(_superposition_of_a_changing_layer,),
     model_rules=(provisional_reads, linear_superposition, terminals_outside, force_needs),
     area="electromagnetics",
+    synonyms=("voltage", "capacitor", "insulator", "dielectric"),
 )
