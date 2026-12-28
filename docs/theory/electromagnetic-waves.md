@@ -1,7 +1,7 @@
 # Electromagnetic waves
 
-Module `omphys-rf`, physics type `electromagnetic_waves` (ADR 0072): the electric field of a
-source at one frequency, in three dimensions. The module is in development: it is in the
+Module `omphys-rf` (ADR 0072), in three dimensions: `electromagnetic_waves`, the electric field of a
+source at one frequency, and `cavity_modes`, the [fields that a closed cavity holds](#cavity-modes) without any source. The module is in development: it is in the
 repository and in no release yet. This page follows the code:
 
 - declarative interface: `modules/rf/src/omphys_rf/domain/electromagnetic_waves.py`;
@@ -326,12 +326,60 @@ $$
 
 by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not depend on each other.
 
+## Cavity modes
+
+A closed cavity without losses holds an electric field at its natural frequencies $\omega / 2 \pi$:
+
+$$
+\nabla \times \left( \mu_r^{-1} \nabla \times \mathbf{E} \right)
+= \left( \frac{\omega}{c} \right)^2 \varepsilon_r \mathbf{E}, \qquad
+\nabla \cdot (\varepsilon_r \mathbf{E}) = 0 .
+$$
+
+```yaml
+physics:
+  box:
+    type: cavity_modes
+    boundary_conditions:
+      - {type: perfect_electric_conductor, boundaries: walls}
+studies:
+  main:
+    steps:
+      - {type: eigenfrequency, modes: 6}      # around: 2.45 GHz gives the closest ones
+```
+
+The field is `electric_field`; `modes` of `manifest.json` has the `frequency` (Hz) of each. The materials give `relative_permittivity` and, if
+it is not 1, `relative_permeability`.
+
+- **Every outer boundary needs** a `perfect_electric_conductor` or a `perfect_magnetic_conductor`. With a symmetry plane only the modes of
+  that symmetry are found: solve again with the other condition for the rest.
+- **Losses are left out.** The validation warns where a material has a `dielectric_loss` or a conductivity. There is no quality factor yet.
+- **Scale:** $\int \varepsilon |\mathbf{E}|^2 = 1$ J, half a joule in the mode. `normalization: max` is refused: the unknowns
+  of these elements are not values of the field.
+- **0 Hz, flag `rigid`:** the electrostatic field between separate conductors, $n - 1$ of them for $n$ conductors in one cavity. The flag has
+  the name it has for solids. Ask for as many more `modes`.
+- The run does not give the cells per wavelength here. Take the [limits below](#cells-per-wavelength) for the highest mode, or compare
+  with a finer mesh.
+
+Without the second equation every gradient of a potential is a field with $\omega = 0$, as many as the mesh has nodes inside, and the
+eigensolver finds them in place of the modes. So the weak form has one more unknown $p$, in Lagrange elements of the
+same degree, zero on the electric conductors:
+
+$$
+\int_\Omega \frac{1}{\mu_0 \mu_r} \nabla \times \mathbf{E} \cdot \nabla \times \mathbf{v} \, dx
++ \int_\Omega \frac{\varepsilon_r}{\mu_0} \left( \nabla p \cdot \mathbf{v} + \mathbf{E} \cdot \nabla q \right) dx
+= \omega^2 \int_\Omega \varepsilon_0 \varepsilon_r \mathbf{E} \cdot \mathbf{v} \, dx .
+$$
+
+$p$ is zero in every mode, so it changes none of them.
+
 ## Limits
 
-- 3D, one frequency, stationary steps, direct solver. A frequency response is a
+- The waves: 3D, one frequency, stationary steps, direct solver. A frequency response is a
   [sweep](../how-to/run-a-parameter-sweep.md) of `frequency`.
 - **Without losses the problem has no solution at the resonances** of a closed cavity, and near one the
-  field is very large and very sensitive to the mesh. Give the materials their losses.
+  field is very large and very sensitive to the mesh. Give the materials their losses, or look for the
+  resonances themselves with [`cavity_modes`](#cavity-modes).
 - The mesh must resolve the wavelength **in the material**, $\lambda = 2 \pi / \mathrm{Re}\, k$,
   $k = k_0 \sqrt{\mu_r \varepsilon_c}$; see [below](#cells-per-wavelength).
 - In a good conductor the field decays in the skin depth $\sqrt{2 / (\omega \mu \sigma)}$, 1.3 µm for
@@ -339,7 +387,7 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
 - At low frequency, when the model is much smaller than the wavelength, the matrix becomes
   ill-conditioned: use the physics of `omphys-electric`.
 - Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, the far
-  field, properties that depend on the temperature, cavity modes, periodic sides, anisotropic materials.
+  field, properties that depend on the temperature, periodic sides, anisotropic materials.
 
 ## Cells per wavelength
 
@@ -396,3 +444,6 @@ formulation or `omphys run`:
 | WR-90 guide of copper and of a metal of 1e4 S/m, 30 mm, against $\alpha = R_s (2 b \pi^2 + a^3 k^2) / (a^3 b \beta k \eta)$ | power lost in the walls within 4e-4 and 8e-3 |
 | Powers with walls, an absorbing end, losses in the regions and a port | add up to 1 within 1e-5, by construction |
 | Ports with different media, a guide turned by 45°, a bend turned by 90°, $S_{12} = S_{21}$ | as above; reciprocity to rounding |
+| Ten lowest modes of a box of 1 × 0.6 × 0.8 m, two of them double, `max_size` 0.1 m | none missing, none extra; $\omega^2$ within 2.8e-4 for degree 2 (rate 4.5) and 1.7e-2 for degree 1 (2.3) |
+| The same with $\varepsilon_r$ = 4 in half of the height, against the transcendental equations of TE and TM | within 7.2e-4 (rate 3.8) and 3.1e-2 (2.3) |
+| Magnetic walls all around; metal ends and magnetic sides, with a static field | the frequencies of the closed solutions; one mode at 0 Hz, uniform; $\int \varepsilon |\mathbf{E}|^2$ = 1 J |
