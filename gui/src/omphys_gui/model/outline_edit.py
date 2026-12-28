@@ -401,7 +401,7 @@ def _value(text: str) -> Any:
 
 def _values(text: str) -> list[Any]:
     """Split a point at its commas, those inside brackets left alone."""
-    return [_value(item) for item in builder.split_list(text) if item]
+    return [_value(item) for item in builder.split_values(text) if item]
 
 
 def _plain(value: Any) -> Any:

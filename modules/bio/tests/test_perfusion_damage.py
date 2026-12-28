@@ -33,7 +33,7 @@ def test_bioheat_offers_the_option_and_the_critical_damage() -> None:
     option = options["perfusion_damage"]
     assert option.choices == PERFUSION_DAMAGE_MODELS == ("none", "exponential", "stasis")
     assert option.default == "none"  # feedback off unless asked for
-    assert option.not_adaptive_transient == ("exponential", "stasis")  # ADR 0071
+    assert option.not_adaptive_transient == ()  # ADR 0071
     parameters = {str(p.name): p for p in BIOHEAT.parameters}
     stasis = parameters["stasis_damage"]
     assert not stasis.required
@@ -99,3 +99,23 @@ def test_bad_feedback_input_is_refused(
     report = validate(path, [LIBRARY])
     assert not report.ok
     assert any(where in str(p) for p in report.problems), [str(p) for p in report.problems]
+
+
+@pytest.mark.parametrize("choice", ["none", "exponential", "stasis"])
+def test_an_adaptive_mesh_says_what_its_estimate_leaves_out(tmp_path: Path, choice: str) -> None:
+    """The damage carries an error that the estimate does not see (ADR 0071)."""
+    path = tmp_path / "model.yaml"
+    text = MODEL.format(choice=choice, extra="")
+    for old, new in (
+        ("space: 1d", "space: 2d"),
+        ("primitive: interval, size: [20 mm]", "primitive: rectangle, size: [20 mm, 20 mm]"),
+    ):
+        assert old in text
+        text = text.replace(old, new)
+    path.write_text(
+        text + "mesh: {max_size: 5 mm, adaptive: {target_energy_error: 0.1}}\n", encoding="utf-8"
+    )
+    report = validate(path, [LIBRARY])
+    assert report.ok, report.problems
+    notes = [n for n in report.notes if "the accumulated damage" in n.message]
+    assert len(notes) == (0 if choice == "none" else 1)

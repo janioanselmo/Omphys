@@ -101,6 +101,30 @@ A physics, a boundary condition, a source and a coupling take `synonyms` too: th
 someone would type to find it, in lowercase, such as `synonyms=("voltage", "electrode")` for an electric
 potential. Leave out the words of the title and of the name, which are searched already.
 
+### Titles and descriptions in other languages
+
+Write them in English in the code. A translation is a file of your package, named by the language,
+with the English text of each title and description as the key (ADR 0073):
+
+```json
+{
+  "Heat flux": "Fluxo de calor"
+}
+```
+
+Save it as `src/omphys_<name>/locales/pt_BR.json` and name the folder in the manifest:
+`ModuleManifest(..., locales="omphys_<name>:locales")`. What is not in the file is shown in English,
+so it can be filled in little by little. Keep names in double backquotes as they are. For Portuguese, use
+the [terms of the project](../reference/portuguese-terms.md). In this repository,
+
+```bash
+uv run python scripts/translations.py                 # how much of each file is translated
+uv run python scripts/translations.py --missing heat  # the texts that are left, ready to fill in
+```
+
+When you change an English text, change it in the file too: the tests refuse a translation whose
+English text is gone.
+
 A physics may also declare (ADR 0027; the heat module's `surface_to_surface`
 uses all of them):
 

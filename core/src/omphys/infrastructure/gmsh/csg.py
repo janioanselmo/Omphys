@@ -250,7 +250,7 @@ IntersectionExpression.model_rebuild()
 
 
 class CsgSource(BaseModel):
-    """Shape of ``geometry.source`` for shapes combined by boolean operations (ADR 0046)."""
+    """Shapes combined by union, difference and intersection as the geometry (ADR 0046)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

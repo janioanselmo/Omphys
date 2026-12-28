@@ -4,13 +4,14 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="bio",
-    version="1.3.1",
+    version="1.4.0",
     kind=ModuleKind.APPLICATION,
-    core_compatibility=">=1.3.1,<2",
+    core_compatibility=">=1.4,<2",
     summary=(
         "Biomedical engineering: Pennes bioheat transfer (perfusion, metabolic heat), "
         "Arrhenius thermal damage, specific absorption rate"
     ),
     physics=("bioheat",),
     depends_on=("heat",),
+    locales="omphys_bio:locales",
 )

@@ -802,13 +802,20 @@ with most of it are split, and the step is solved again from its start.
   `electrostatics` and the quasi-static linear solids, alone or together, also coupled by
   `joule_heating` and `thermal_expansion`; with both schemes and with fixed or adaptive time
   steps. Each physics has its own error and has to reach the target.
-- Refused: inertia (`dynamics: dynamic`, `mass`),
-  `formulation: electroquasistatic`, `perfusion_damage`, and `immobile_exchange`.
+- Refused: inertia (`dynamics: dynamic`, `mass`), `formulation: electroquasistatic` and
+  `immobile_exchange`.
+- With `perfusion_damage` in `bioheat`, the target is still the error of the temperature. The
+  error that the accumulated damage carries, and passes on to the perfusion, is not in the
+  estimate, and a note says so: compare the lesion with that of a smaller target.
 - `target_energy_error` is the error **of the mesh**, integrated over the time and relative to
   the solution integrated in the same way. **The error of the time steps is not estimated**:
   `omphys validate`, the end of the run and the manifest (`time_error: not estimated`) say so.
   Compare with a run with a shorter `span.step`, or a smaller `tolerance`.
 - `estimated_energy_error` is then the square root of an energy times a time.
+- Version 1.4.0 left the solution of a quasi-static physics (a potential, a displacement) at the
+  start of the span out of the estimate. Its errors differ a little from those of later versions,
+  and a state that is on only at the start, such as the first pair of switched electrodes, got no
+  small cells there.
 - It pays when what needs small cells stays in one place: a layer under a wall, a source that
   does not move, a corner. When it moves, every cell on its way stays small during the whole step
   and there is little or no gain over a uniform mesh.

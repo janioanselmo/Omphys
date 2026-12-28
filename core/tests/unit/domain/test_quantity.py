@@ -1,4 +1,5 @@
 import math
+import re
 
 import pytest
 
@@ -172,3 +173,20 @@ def test_is_immutable() -> None:
     quantity = Quantity.of(1, "m")
     with pytest.raises(AttributeError):
         quantity.si_value = 2.0  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("text", "hint"),
+    [
+        ("1,5 mm", "use a point for decimals: 1.5 mm"),
+        ("-0,25", "use a point for decimals: -0.25"),
+        ("1,5e-3 m", "use a point for decimals: 1.5e-3 m"),
+        ("1,500 m", "decimals, 1.500 m, and nothing between thousands, 1500 m"),
+        ("0,001", "use a point for decimals: 0.001"),
+        ("1.500,5 m", "as in 1.5, and nothing between thousands"),
+        ("1,500,000", "as in 1.5, and nothing between thousands"),
+    ],
+)
+def test_a_comma_is_refused_with_what_to_write(text: str, hint: str) -> None:
+    with pytest.raises(UnitError, match=re.escape(hint)):
+        Quantity.parse(text)

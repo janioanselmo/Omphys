@@ -4,12 +4,13 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="electric",
-    version="1.3.1",
+    version="1.4.0",
     kind=ModuleKind.PHYSICS,
-    core_compatibility=">=1.3.1,<2",
+    core_compatibility=">=1.4,<2",
     summary=(
         "Electric currents in conductors (stationary, quasi-static, electroquasistatic) "
         "and electrostatics in dielectrics"
     ),
     physics=("electric_currents", "electrostatics"),
+    locales="omphys_electric:locales",
 )

@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -31,6 +30,7 @@ from omphys_gui.model.run import (
     most_jobs,
     runner_config,
 )
+from omphys_gui.qt.numbers import WholeBox
 from omphys_runner import EngineRun, RunnerConfig
 from omphys_runner.engine import MODES
 from omphys_runner.engine_file import EngineFile
@@ -162,11 +162,11 @@ class EngineDialog(QDialog):
         self.micromamba.setPlaceholderText(self.tr("none: run the command directly"))
         self.environment = QLineEdit(settings.environment, self)
         self.docker_image = QLineEdit(settings.docker_image, self)
-        self.processes = QSpinBox(self)
+        self.processes = WholeBox(self)
         self.processes.setRange(1, 256)
         self.processes.setValue(settings.processes)
         self.processes.setToolTip(self.tr("MPI processes of a run (mpirun -n N); 1: serial"))
-        self.jobs = QSpinBox(self)
+        self.jobs = WholeBox(self)
         self.jobs.setRange(0, most_jobs())
         self.jobs.setSpecialValueText(self.tr("automatic ({0})").format(default_jobs()))
         self.jobs.setValue(settings.jobs)

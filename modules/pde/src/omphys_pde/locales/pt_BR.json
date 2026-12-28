@@ -1,0 +1,6 @@
+{
+  "A scalar PDE written in the model file, in coefficient, general or weak form (ADR 0026).": "Uma EDP escalar escrita no arquivo do modelo, na forma de coeficientes, geral ou fraca.",
+  "Equation (PDE)": "Equação (EDP)",
+  "The physics, by the name its module publishes.": "A física, pelo nome que o módulo dela publica.",
+  "pde": "pde"
+}

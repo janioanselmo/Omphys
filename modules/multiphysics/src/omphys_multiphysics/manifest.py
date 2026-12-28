@@ -4,11 +4,12 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="multiphysics",
-    version="1.3.1",
+    version="1.4.0",
     kind=ModuleKind.COUPLING,
-    core_compatibility=">=1.3.1,<2",
+    core_compatibility=">=1.4,<2",
     summary="Couplings between physics: Joule heating, electromagnetic heating, thermal expansion",
     couplings=("electromagnetic_heating", "joule_heating", "thermal_expansion"),
     # omphys-rf, whose wave electromagnetic_heating reads, is not released: not a dependency.
     depends_on=("electric", "heat", "solid"),
+    locales="omphys_multiphysics:locales",
 )
