@@ -79,12 +79,15 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.physics import ParameterValue, PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.study import Eigenvalue
 from omphys.infrastructure.fenicsx import (
+    RATES_MAY_BE_FAR_OFF,
     BoundaryIntegrand,
     BoundaryReaction,
     FenicsxContext,
     LinearForms,
     NonlinearTerms,
+    largest_on_cells,
 )
 from omphys.infrastructure.fenicsx.user_state import reaction_measure
 from omphys_pde.domain import (
@@ -170,10 +173,15 @@ class PdeFenicsxFormulation:
         ]
         peclet = cell_peclet(context, setup)
         if peclet is not None and peclet > 1:
+            consequence = (
+                RATES_MAY_BE_FAR_OFF
+                if isinstance(context.step, Eigenvalue)
+                else "convection dominates diffusion on the cells and the solution may oscillate "
+                "(no stabilisation yet, ADR 0026); refine the mesh where the flow is fastest"
+            )
             context.notes.append(
-                f"physics {setup.label}: largest cell Péclet number {peclet:.3g} > 1: convection "
-                "dominates diffusion on the cells and the solution may oscillate (no "
-                "stabilisation yet, ADR 0026); refine the mesh where the flow is fastest"
+                f"physics {setup.label}: largest cell Péclet number {peclet:.3g} > 1: "
+                f"{consequence}"
             )
         return LinearForms(str(form.field), space, a, rhs, bcs)
 
@@ -513,7 +521,8 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
     ``None`` too when a convection or diffusion coefficient depends on the
     physics' own field (the number would change with the solution) or on the
     field of another physics (in a coupled group the forms are built before
-    that field is solved, ADR 0018, so its values are not known here).
+    that field is solved, ADR 0018, so its values are not known here), save in an
+    eigenvalue step, which has those of the steps before it.
     """
     import numpy as np
     import ufl
@@ -537,7 +546,9 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
         if not flows or diffusion is None:
             continue
         scalars = [s for item in (*flows, diffusion) for s in _scalars(item)]
-        if any(Dependence.FIELD in _depends(s, own) for s in scalars):
+        read = {n for s in scalars if isinstance(s, Expression) for n in s.fields}
+        others = any(Dependence.FIELD in _depends(s, own) for s in scalars)
+        if others and not (isinstance(context.step, Eigenvalue) and read <= set(context.fields)):
             return None
         velocity: Any = ufl.as_vector([0.0] * dim)
         for flow in flows:
@@ -557,6 +568,12 @@ def cell_peclet(context: FenicsxContext, setup: PhysicsSetup) -> float | None:
         else:
             along = context.value(diffusion)
         speed = ufl.sqrt(ufl.dot(velocity, velocity))
+        if others:
+            here = regions or context.regions()
+            mean = bool(context.entity_maps)
+            found = largest_on_cells(context, speed * h / (2 * along), here, mean=mean)
+            largest = max(largest, found)
+            continue
         number = fem.Function(space)
         number.interpolate(
             fem.Expression(speed * h / (2 * along), space.element.interpolation_points)

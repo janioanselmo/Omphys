@@ -129,7 +129,8 @@ cell Péclet number :math:`\rho c_p |\mathbf{u}| h / (2 k)` of the advection and
 whether SUPG is on; where the velocity or a material reads another field, it is
 evaluated after the solve, at the end of the step
 (:meth:`HeatFenicsxFormulation.scalar_quantities`), because a field solved in the same
-step has no values yet while the forms are built. Axisymmetric models add the
+step has no values yet while the forms are built. An eigenvalue step has the fields of the
+steps before it from the start, so there the number is noted at once. Axisymmetric models add the
 cylindrical term of the diffusive residual. A velocity that depends on time
 multiplies the unknown, so its terms go to :meth:`HeatFenicsxFormulation.nonlinear`
 (Newton's method converges in one iteration); in a transient step SUPG is then off
@@ -167,8 +168,9 @@ from omphys.domain.materials import TabulatedModel
 from omphys.domain.physics import ModelRule, PhysicsSetup, Source
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
-from omphys.domain.study import Stationary
+from omphys.domain.study import Eigenvalue, Stationary
 from omphys.infrastructure.fenicsx import (
+    RATES_MAY_BE_FAR_OFF,
     BoundaryIntegrand,
     BoundaryReaction,
     FenicsxContext,
@@ -178,6 +180,7 @@ from omphys.infrastructure.fenicsx import (
     StateQuantity,
     StreamlineTest,
     divergence_note,
+    largest_on_cells,
     streamline_test,
 )
 from omphys.infrastructure.fenicsx.user_state import reaction_measure
@@ -332,7 +335,10 @@ class HeatFenicsxFormulation:
                 if test is not None and shared:  # the source in the SUPG residual
                     rhs += test.tested(context, context.value(power), shared)
         if advection is not None:
-            if _peclet_reads(context, setup):  # noted in :meth:`scalar_quantities`
+            reads = _peclet_reads(context, setup)
+            if reads and isinstance(context.step, Eigenvalue):  # what it reads is known already
+                context.notes.append(_peclet_of_fields(context, setup, reads))
+            elif reads:  # noted in :meth:`scalar_quantities`
                 self._reference_conductivity(context)  # refused now, not after the solve
             else:
                 context.notes.append(_peclet_note(context, setup, advection))
@@ -794,17 +800,7 @@ class HeatFenicsxFormulation:
         reads = _peclet_reads(context, setup)
         if not reads:  # noted in :meth:`stationary`
             return []
-        known = {*context.fields, *context.state_fields, *context.global_fields}
-        if missing := sorted(reads - known):  # external data (ADR 0053)
-            context.notes.append(
-                f"physics {setup.label}: advection, largest cell Péclet number not evaluated "
-                f"(it reads {', '.join(missing)}, not kept after the solve); "
-                f"{_supg_note(_supg_factor(context, setup))}"
-            )
-            return []
-        advection = self._advection(context, setup)
-        assert advection is not None
-        context.notes.append(_peclet_note(context, setup, advection, solved=True))
+        context.notes.append(_peclet_of_fields(context, setup, reads, solved=True))
         return []
 
     @staticmethod
@@ -936,6 +932,22 @@ def _peclet_reads(context: FenicsxContext, setup: PhysicsSetup) -> frozenset[str
     return frozenset(found - {FIELD, "t"})
 
 
+def _peclet_of_fields(
+    context: FenicsxContext, setup: PhysicsSetup, reads: frozenset[str], *, solved: bool = False
+) -> str:
+    """Return the Péclet note of an advection that reads fields, or that it is not evaluated."""
+    known = {*context.fields, *context.state_fields, *context.global_fields}
+    if missing := sorted(reads - known):  # external data (ADR 0053)
+        return (
+            f"physics {setup.label}: advection, largest cell Péclet number not evaluated "
+            f"(it reads {', '.join(missing)}, not kept after the solve); "
+            f"{_supg_note(_supg_factor(context, setup))}"
+        )
+    advection = HeatFenicsxFormulation._advection(context, setup)
+    assert advection is not None
+    return _peclet_note(context, setup, advection, solved=solved)
+
+
 def _peclet_note(
     context: FenicsxContext, setup: PhysicsSetup, advection: _Advection, *, solved: bool = False
 ) -> str:
@@ -947,30 +959,19 @@ def _peclet_note(
     ADR 0025), which only an integral reads. With ``solved``, after the solve: the
     note then names the time of a transient step.
     """
-    import numpy as np
     import ufl
-    from dolfinx import fem
-    from mpi4py import MPI
 
-    space = fem.functionspace(context.mesh, ("DG", 0))
     u = advection.velocity
     k = context.along(HeatFenicsxFormulation._reference_conductivity(context), u)
     number = advection.capacity * ufl.sqrt(ufl.dot(u, u)) * context.cell_diameter
-    values = fem.Function(space)
-    if context.entity_maps:
-        q = ufl.TestFunction(space)
-        dx = context.dx(advection.regions)
-        total = fem.assemble_vector(context.form(number / (2 * k) * q * dx)).array
-        size = fem.assemble_vector(context.form(q * dx)).array
-        values.x.array[:] = np.divide(total, size, out=np.zeros_like(total), where=size > 0)
+    largest = largest_on_cells(
+        context, number / (2 * k), advection.regions, mean=bool(context.entity_maps)
+    )
+    if isinstance(context.step, Eigenvalue) and largest > 1:
+        supg = f"on (streamline_stabilization {advection.factor:g})" if advection.factor else "off"
+        how = f"SUPG {supg}: {RATES_MAY_BE_FAR_OFF}"
     else:
-        values.interpolate(fem.Expression(number / (2 * k), space.element.interpolation_points))
-    owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local
-    tags = [context.region_tag(r) for r in advection.regions]
-    cells = np.concatenate([context.cell_tags.find(tag) for tag in tags])
-    local = values.x.array[cells[cells < owned]]
-    largest = context.mesh.comm.allreduce(float(local.max(initial=0.0)), op=MPI.MAX)
-    how = _supg_note(advection.factor) if advection.factor > 0 or largest > 1 else "SUPG off"
+        how = _supg_note(advection.factor) if advection.factor > 0 or largest > 1 else "SUPG off"
     at = f" at t = {float(context.time.value):g} s"
     when = at if solved and not isinstance(context.step, Stationary) else ""
     return (

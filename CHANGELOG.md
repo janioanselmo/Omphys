@@ -8,6 +8,26 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Tutorial *A window in a waveguide* and the example `examples/rf/waveguide_window`: S11 and S21 of a PTFE plug from
+  8 to 12 GHz, against the transmission line (#649).
+- GUI in Portuguese: the problems of the model and the names of the fields in the results. What is not translated yet
+  stays in English, and the tooltip keeps the original. A module translates its own messages in
+  `locales/pt_BR.messages.json` (ADR 0073, #648).
+- `cavity_modes`: the quality factor of each mode, from small losses in the materials and in the walls
+  (`surface_impedance`), in total and for each kind (ADR 0072, #647).
+- Example `examples/flow/thermosolutal_cavity`, how-to and verification of the buoyancy of a dissolved species, alone
+  and with that of heat (#646).
+- A physics can report quantities of its own for each real mode of an eigenvalue step, in the manifest, the table,
+  `omphys run` and sweeps; `cavity_modes` gives the cells per wavelength of each mode, and a note when the mesh is
+  too coarse (ADR 0051, #645).
+- `manifest.json` has `engine.elements`: the family and the degree of the finite elements each physics
+  was solved with, read from its spaces (#642).
+- GUI: the whole window in Portuguese (#644).
+- `omphys-rf`: physics `cavity_modes`, the natural frequencies and fields of closed cavities without
+  losses, in 3D, through the `eigenfrequency` step (#638).
+- How-to guide for `omphys-rf` (in development): from the model of a waveguide to its S-parameters,
+  with phase and reference planes, metal losses, open ends (`absorbing` and `matched_layer`), heating
+  of a load, choice of the mesh and how to check the result (ADR 0072, part 10) (#636).
 - `omphys-rf`: `matched_layer`, regions around the others where a wave dies at any angle, for open
   space. With 12 mm and cells of 3 mm it sends back 8.1e-3 of the amplitude or less at angles from
   30 to 70 degrees, where the `absorbing` boundary sends back 0.07 to 0.48 (#634).
@@ -42,6 +62,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Benchmarks: the hydrogen permeation case gives the whole flow curve in one run
+  (`output.boundary_series`), with the same flows as before; the weekly open-reference workflow also
+  solves the Petri dish (example parameters) with Gmsh and scikit-fem, on three meshes (#640).
+- GUI: after a run that ends well, the window passes to the *Results* step, unless the model was
+  edited meanwhile or the cursor was put in a field of the form (#639).
 - Monolithic groups of flow and heat in very wide domains no longer stall on poor linear solutions: a
   factorisation that delays many pivots (4 % of the rows or more) is tried with the fields scaled to
   the same size, and stays so if that leaves far fewer. A cavity of 1 km takes 4 linear solves instead
@@ -67,6 +92,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `omphys run` and the run report name all the elements of a flow and of a mixed solid, those of the
+  pressure too, and the right family for `omphys-rf` (#642).
+- A coupled group with a flow whose sources cancel at every point (equal and opposite buoyancies of
+  heat and of a species) converges in two iterations: each source is now a term of its own in the
+  size its residual is judged by. It took hundreds of iterations with
+  `coupling_strategy: monolithic`, or stopped with an error (#643).
+- GUI: 3D results are drawn in exactly the colours of their scale, in the view, saved pictures and
+  videos; a light darkened the faces, in 1.1.0 to 1.4.0 at least. The numbers were right. The edges
+  now show the shape (#639).
+- GUI: messages write units as the fields do, `W/(m^2*K)` (#639).
 - GUI: a fine mesh no longer hides the colour of its region, and the form of a primitive shows only
   the fields it takes (#635).
 - `mesh.adaptive` in a transient step: the solution of a quasi-static physics at the start of the

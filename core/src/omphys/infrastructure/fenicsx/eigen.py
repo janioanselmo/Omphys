@@ -63,8 +63,9 @@ no such problem: ``C = a_M M + b_K K`` leaves the undamped modes as they are
 with the stiffness ``K_0`` of the unloaded body as in transient steps, and the problem is
 quadratic if ``b_K`` is not zero.
 
-What a formulation with ``mode_quantities`` reports of each real mode goes with it, and what it
-notes in the context to the run's notes (:class:`~.context.ModeQuantities`).
+What a formulation with ``mode_quantities`` reports of each real mode goes with it
+(:class:`~.context.ModeQuantities`). What any formulation notes in the context goes to the run's
+notes, once.
 
 The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
@@ -617,9 +618,7 @@ def solve_modes(
         finally:
             for matrix in (a, b, c):
                 matrix.destroy()
-        if quantities_of is not None:
-            result.notes.extend(note for note in context.notes if note not in result.notes)
-        return _described(result, model, forms.space, variable, label)
+        return _described(result, context, forms.space, variable, label)
     rayleigh: tuple[float, float] | None = None
     if isinstance(step, Eigenfrequency) and step.damped:
         assert setup.damping is not None  # the model requires it
@@ -788,8 +787,6 @@ def solve_modes(
         result.files.extend(output.files)
         if output.note is not None:
             result.notes.append(output.note)
-        if quantities_of is not None:
-            result.notes.extend(note for note in context.notes if note not in result.notes)
     finally:
         a.destroy()
         b.destroy()
@@ -820,7 +817,7 @@ def solve_modes(
         result.notes.append(
             f"study {where[0]}, step {where[1]}, physics {label}: {got} of {wanted} {what}"
         )
-    return _described(result, model, forms.space, variable, label)
+    return _described(result, context, forms.space, variable, label)
 
 
 def _undamped_only(step: Eigenfrequency, own: bool, periodic: bool, mixed: bool) -> str:
@@ -852,10 +849,17 @@ def rayleigh_root(square: float, mass: float, stiffness: float) -> complex:
 
 
 def _described(
-    result: ModeResult, model: SimulationModel, function_space: Any, variable: Any, label: str
+    result: ModeResult, context: FenicsxContext, function_space: Any, variable: Any, label: str
 ) -> ModeResult:
-    """Return the result with what the space says of its modes, and the unknowns of the field."""
-    space = model.geometry.space
+    """Return the result with the unknowns of the field and the notes on its modes.
+
+    Those of the physics, left in the context while its forms were built or its modes read,
+    each once, and what the space says.
+    """
+    for note in context.notes:
+        if note not in result.notes:
+            result.notes.append(note)
+    space = context.model.geometry.space
     if space is Space.AXISYMMETRIC:
         result.notes.append(
             f"physics {label}: the modes of a 2d_axisymmetric model are axisymmetric "

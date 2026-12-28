@@ -387,3 +387,40 @@ def test_a_negligible_velocity_changes_nothing(
         assert settings["problem"] == "symmetric_definite"
         found.append([m.eigenvalue for m in report.result.modes])
     assert found[0] == pytest.approx(found[1], rel=1e-12)
+
+
+@pytest.mark.parametrize(("stabilised", "speed"), [(0, 2), (1, 2), (0, 0.5)])
+def test_cells_too_large_for_the_velocity_are_noted(
+    stabilised: int, speed: float, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """With and without stabilisation the first rate is far off at a cell Péclet number of 2."""
+    v = speed * 2 * ALPHA * 20
+    velocity = f"velocity_x: {v} m/s, streamline_stabilization: {stabilised}"
+    report = _solve(write_model, shared_dir, "coarse", BAR, velocity, h=0.05, degree=1, modes=3)
+    [note] = [n for n in report.manifest["engine"]["notes"] if "Péclet" in n]
+    assert f"largest cell Péclet number {speed:g} (rho c_p |u| h / 2k); SUPG " in note
+    off = 1 - report.result.modes[0].eigenvalue / (ALPHA * math.pi**2 + v**2 / (4 * ALPHA))
+    print(f"s = {stabilised}, cell Péclet number {speed}: {off}")
+    assert ("the decay rates may be far off" in note) == (speed > 1)
+    assert off > 0.1 if speed > 1 else abs(off) < 0.02
+
+
+def test_local_axes_that_vary_are_noted(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """A note of the core on the material (ADR 0048), in a step without any advection."""
+    text = MODEL.format(
+        name="turned", geometry=DUCT, h=0.4, degree=1, modes=2, velocity="velocity_x: 0 m/s",
+        conditions="      - {type: temperature, boundaries: walls, temperature: 300 K}",
+        mesh="", extra="", more="",
+    )  # fmt: skip
+    axes = (
+        "{principal: [2 W/(m*K), 1 W/(m*K), 1 W/(m*K)], orientation: "
+        '{axes: {e1: ["1 + x/1[m]", 0, 0], e2: [0, 1, 0]}}}'
+    )
+    text = text.replace("thermal_conductivity: 2 W/(m*K)", f"thermal_conductivity: {axes}")
+    text = text.replace("    sources:\n      - {type: advection, velocity_x: 0 m/s}\n", "")
+    report = run(write_model("turned", text), shared_dir / "turned")
+    assert report.ok, [str(p) for p in report.problems]
+    [note] = [n for n in report.manifest["engine"]["notes"] if "local axes" in n]
+    assert "of thermal_conductivity vary in space" in note

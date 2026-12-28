@@ -71,7 +71,7 @@ studies:
 
 
 def test_modes_in_a_solved_flow(write_model: Callable[[str, str], Path], shared_dir: Path) -> None:
-    found = {}
+    found, notes = {}, {}
     for name, velocity in (("solved", COMPUTED), ("written", f"velocity_x: {PARABOLA}")):
         text = CHANNEL.format(name=name, velocity=velocity, parabola=PARABOLA)
         report = run(write_model(name, text), shared_dir / name)
@@ -80,6 +80,12 @@ def test_modes_in_a_solved_flow(write_model: Callable[[str, str], Path], shared_
         modes = report.result.modes
         assert [m.physics for m in modes[:1]] == ["heat"] and len(modes) >= 6
         assert not any(m.flag == "sensitive" for m in modes)
+        [note] = [n for n in report.manifest["engine"]["notes"] if "Péclet" in n]
+        assert note.startswith("physics heat: advection, largest cell Péclet number 0.")
+        notes[name] = note
+        degrees = [n for n in report.manifest["engine"]["notes"] if "elements of degree 2" in n]
+        assert len(degrees) == (2 if name == "solved" else 0)  # heat and species (ADR 0063)
         found[name] = [complex(m.eigenvalue, m.imaginary or 0) for m in modes]
     print(f"modes in a channel: {found}")
+    assert notes["solved"] == notes["written"]  # the velocity is known before the step
     assert found["solved"] == pytest.approx(found["written"], rel=1e-7)

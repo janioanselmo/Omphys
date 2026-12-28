@@ -316,7 +316,8 @@ studies:
   largest cell Péclet number |α + β| h / (2 c_v) (c_v the diffusion along the flow, h the cell diameter)
   and leaves a note when it exceeds 1: the solution may oscillate, as no
   stabilisation is offered yet. The note is printed and kept in `manifest.json`
-  (`engine.notes`), also when the physics is solved in a coupled group.
+  (`engine.notes`), also when the physics is solved in a coupled group. In an `eigenvalue` step the note
+  says that the decay rates may be far off, and there the coefficients may read a field of an earlier step.
 - A coefficient that reads the field of another physics makes the physics
   need it (ADR 0018): the solve order and coupled groups take it into account,
   and `omphys validate` lists the read (`u reads w from w (equation: source)`).
