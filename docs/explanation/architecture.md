@@ -122,13 +122,13 @@ medido", no fim dos requisitos não funcionais.
 | RNF-05 | Extensibilidade | Novo módulo entra como plugin em pacote próprio; o núcleo não importa nenhum módulo | Done | Contrato "Core never imports modules" (`pyproject.toml`, `lint-imports` no CI); sete módulos em pacotes próprios (`modules/*`) |
 | RNF-06 | Isolamento do domínio | `domain/` não importa motor, malhador, CAD ou I/O; checado pelo import-linter | Done | Contrato "Domain is pure" em `pyproject.toml`, passo `lint-imports` do job de lint |
 | RNF-07 | Desempenho | Série de desempenho medida e publicada, reproduzível: tempo de parede por fase (malha, montagem, solve, saída) e memória de pico × graus de liberdade, em 2D e 3D, P1 e P2, até algumas centenas de milhares de células, com 1, 2 e 4 processos MPI, numa máquina de referência descrita no resultado; custo do Omphys sobre o FEniCSx puro no mesmo problema. Reformulado em 13/12/2026 (Jânio): a meta inicial (caso termo-elétrico com ~1 milhão de elementos em < 10 min com 8 processos) passa a ser meta para quando houver uma máquina com 8 ou mais núcleos físicos; a máquina de referência atual tem 4. | Done | 6.048 medições, 0 falhas (25 e 26/12/2026; ADR 0055): [Performance](performance.md), `benchmarks/performance/results/2026-12-24-i7-8565U/` |
-| RNF-08 | Portabilidade | Linux e macOS via conda-forge; Windows via WSL2; imagem Docker oficial | Partial | Imagem no GHCR (#135, `.github/workflows/image.yml`), WSL2 (`scripts/setup-wsl.sh`, `docs/how-to/use-on-windows.md`), instaladores Linux (#199) e macOS com Apple silicon (#480, instalado e testado na CI); interface nativa no Windows (#487). **Falta:** pacotes no conda-forge (receitas em `packaging/conda-forge/`, ainda em revisão no staged-recipes) |
+| RNF-08 | Portabilidade | Instaladores próprios para Linux, macOS e Windows (motor no WSL2); imagem Docker oficial | Done | Imagem no GHCR (#135, `.github/workflows/image.yml`), WSL2 (`scripts/setup-wsl.sh`, `docs/how-to/use-on-windows.md`), instaladores Linux (#199) e macOS com Apple silicon (#480, instalado e testado na CI); interface nativa no Windows (#487). **Requisito mudado (Jânio, 28/12/2026):** pedia "Linux e macOS via conda-forge", o que depende da aprovação de terceiros; os instaladores próprios já cobrem os três sistemas. O conda-forge continua como extra: receitas em `packaging/conda-forge/`, em revisão no staged-recipes |
 | RNF-09 | Qualidade | Ruff sem avisos, mypy estrito, cobertura ≥ 85% em domain e application | Done | Ruff e mypy estrito no job de lint; cobertura medida em 13/12/2026 nos testes unitários: `domain` + `application` do núcleo 98,0 % das instruções (97,5 % com ramos); ver "Estado medido" abaixo |
 | RNF-10 | Estabilidade | SemVer; `schema_version` no YAML com migração automática | Done | SemVer (1.0.0 e 1.0.1, #277, #291); `schema_version: 1` obrigatório (`schema.py`); ADR 0056 e registro de migradores (`application/dto/migration.py`, #329); leitura com aviso, `omphys run --strict` e `omphys migrate` (#453; `core/tests/unit/interfaces/test_cli_migrate.py`); só existe a versão 1 |
 | RNF-11 | Erros úteis | Erro de configuração aponta arquivo, linha, campo e sugestão | Done | Arquivo, linha e campo (#13; `core/tests/unit/interfaces/test_validate_text.py`); nomes desconhecidos listam os válidos (regiões, condições, materiais); chave mal escrita em qualquer nível e nomes de parâmetros, opções, campos e seções com "did you mean" via difflib, lista das chaves válidas em bloco pequeno (#328; `core/tests/unit/interfaces/test_unknown_key_suggestion.py`, `core/tests/unit/domain/test_suggest.py`) |
 | RNF-12 | Licença e citação | Licença permissiva, `CITATION.cff`, DOI por release | Done | BSD-3-Clause (ADR 0007, `LICENSE`), `CITATION.cff`, DOIs do Zenodo por release (#190, #297) |
 
-### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07, RF-06, RF-18, RF-20, RF-32 e RF-33 em 26/12/2026)
+### Estado medido (13/12/2026; RF-04, RNF-02 e RNF-11 em 14/12/2026; RF-05 em 23/12/2026; RNF-07, RF-06, RF-18, RF-20, RF-32 e RF-33 em 26/12/2026; RNF-08 e contagem em 28/12/2026)
 
 Contagem sobre as tabelas acima, em duas contas: **só Done** (Done = 1, Partial e Missing = 0)
 e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
@@ -137,10 +137,10 @@ e **com Partial pela metade** (Done = 1, Partial = ½, Missing = 0).
 | --- | --- | --- | --- | --- | --- | --- |
 | RF, prioridade M | 24 | 24 | 0 | 0 | 100,0 % | 100,0 % |
 | RF, prioridade S | 7 | 7 | 0 | 0 | 100,0 % | 100,0 % |
-| RF, prioridade C | 3 | 2 | 1 | 0 | 66,7 % | 83,3 % |
-| RF, total | 34 | 33 | 1 | 0 | 97,1 % | 98,5 % |
-| RNF | 12 | 11 | 1 | 0 | 91,7 % | 95,8 % |
-| Todos | 46 | 44 | 2 | 0 | 95,7 % | 97,8 % |
+| RF, prioridade C | 3 | 3 | 0 | 0 | 100,0 % | 100,0 % |
+| RF, total | 34 | 34 | 0 | 0 | 100,0 % | 100,0 % |
+| RNF | 12 | 12 | 0 | 0 | 100,0 % | 100,0 % |
+| Todos | 46 | 46 | 0 | 0 | 100,0 % | 100,0 % |
 
 Cobertura dos testes unitários, medida com o mesmo comando do CI
 (`uv run pytest -p no:pytest-qt -m "not integration and not mpi and not qt" --cov`, Windows,
