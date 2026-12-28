@@ -93,14 +93,15 @@ empty guide, with the `beta` of the notes:
 import cmath, json, math
 
 with open("results/load/manifest.json", encoding="utf-8") as file:
-    quantities = {q["name"]: q["value"] for q in json.load(file)["region_quantities"]
-                  if q["region"] is None}
+    quantities = {
+        q["name"]: q["value"] for q in json.load(file)["region_quantities"] if q["region"] is None
+    }
 s11 = complex(quantities["s_11_real"], quantities["s_11_imag"])
 s21 = complex(quantities["s_21_real"], quantities["s_21_imag"])
-beta, before, after = 158.238, 0.015, 0.020                      # rad/m, m, m
-s11 *= cmath.exp(2j * beta * before)                             # there and back
+beta, before, after = 158.238, 0.015, 0.020  # rad/m, m, m
+s11 *= cmath.exp(2j * beta * before)  # there and back
 s21 *= cmath.exp(1j * beta * (before + after))
-print([round(math.degrees(cmath.phase(s)), 1) for s in (s11, s21)])   # [146.7, -126.7]
+print([round(math.degrees(cmath.phase(s)), 1) for s in (s11, s21)])  # [146.7, -126.7]
 ```
 
 The exact phases at the faces, from transmission line theory, are 146.7° and -126.8°.
