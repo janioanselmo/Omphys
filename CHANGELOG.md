@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Titles for what a person reads: a module may give a `title` to what it declares, `choice_titles` to an option and an `area` to a physics; without them they are made from the name. The complete schema has them in `x-omphys-title`, `x-omphys-titles` and `x-omphys-areas`, and the GUI shows them, with the type in grey beside the name the user gave. The names of the model file do not change (ADR 0036, #596 and #597, merged with #599).
 - The table of a parameter sweep has the region quantities (integrals and aggregates over regions, energy, force on a body, lesion volume): `region.<physics>.<quantity>.<region>`, and `total.<physics>.<quantity>` for one of the whole physics (#595).
 - `mesh.geometric_order: 2` together with `mesh.adaptive`: the mesh is refined with straight cells and each round is solved on cells that follow the curved sides. With elements of degree 2 the error was 2.4 to 3.7 times smaller with about as many unknowns; a note suggests the option where it helps (ADR 0062, #592).
 - `damped: true` in an `eigenfrequency` step uses the Rayleigh damping of the physics: each undamped mode also gets its damped frequency, damping ratio and complex eigenvalue. The default is `false`, the undamped modes as before; a note says that the damping is not used, and names the key (ADR 0051, #589).
@@ -44,6 +45,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
 - A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - `bodies` and `options: {maxwell_force: conductors}` of `electrostatics` with `mesh.adaptive`: the run stopped with an error after the first refinement (1.1.0 to 1.3.0) (#566).
@@ -61,6 +63,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
 - A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - In a coupled group with inertia (`dynamics: dynamic`, or a `pde` with `mass`), a step solved more than once for a state variable with `coupling: implicit` on a physics without a time derivative started again from the velocity, acceleration, work and dissipation of the previous solve, not from those of the start of the step. The motion was wrong, without a warning: up to 3.3 times the displacement and 4.8 times the kinetic energy in the measured case. Affects 1.0.1 to 1.3.0; `coupling: explicit` was right (#560).
