@@ -45,6 +45,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Benchmarks: the hydrogen permeation case gives the whole flow curve in one run
+  (`output.boundary_series`), with the same flows as before; the weekly open-reference workflow also
+  solves the Petri dish (example parameters) with Gmsh and scikit-fem, on three meshes (#640).
 - GUI: after a run that ends well, the window passes to the *Results* step, unless the model was
   edited meanwhile or the cursor was put in a field of the form (#639).
 - Monolithic groups of flow and heat in very wide domains no longer stall on poor linear solutions: a
