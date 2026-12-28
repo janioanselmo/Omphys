@@ -1,0 +1,86 @@
+# Natural convection driven by heat and by a dissolved species at once: one side of a square cavity
+# is warm and rich in vapour, the opposite one cold and poor in it. Both make the air lighter, so
+# the flow reads the temperature and the concentration (body_force, Boussinesq), and both read
+# the velocity (advection): one coupled group of three physics. See README.md.
+schema_version: 1
+name: thermosolutal_cavity
+description: Natural convection of air in a square cavity, driven by heat and by water vapour.
+
+parameters:
+  Ra: 8e3                           # thermal Rayleigh number, g beta_T delta_T L^3 / (nu alpha)
+  N: 0.25                           # buoyancy ratio, beta_c delta_c / (beta_T delta_T)
+  Le: 1                             # Lewis number, alpha / D (0.86 for water vapour in air)
+  L: 2 cm                           # side
+  T0: 300 K                         # mean temperature
+  c0: 0.8 mol/m^3                   # mean concentration of the vapour
+  rho: 1.177 kg/m^3                 # air at T0
+  cp: 1005 J/(kg*K)
+  k: 0.0262 W/(m*K)
+  mu: $(0.71*k/cp)                  # Prandtl number 0.71
+  beta_T: 0.0033333333333333335 1/K # -(d rho / d T) / rho = 1/T0, a perfect gas
+  beta_c: 0.0093 m^3/mol            # -(d rho / d c) / rho: a mole of vapour is 11 g lighter than air
+  g: 9.81 m/s^2
+  delta_T: $(Ra*mu*k/(rho^2*cp*g*beta_T*L^3))   # difference between the sides
+  delta_c: $(N*beta_T*delta_T/beta_c)
+
+geometry:
+  space: 2d
+  regions: [air]
+  boundaries: [warm, cold, floor_and_roof]
+  source:
+    primitive: rectangle
+    size: [$L, $L]
+    sides: {warm: xmin, cold: xmax, floor_and_roof: [ymin, ymax]}
+mesh:
+  max_size: $(L/40)
+
+materials:
+  air:
+    regions: air
+    properties:
+      density: $rho
+      dynamic_viscosity: $mu
+      thermal_conductivity: $k
+      heat_capacity: $cp
+      diffusivity: $(k/(rho*cp*Le))
+
+physics:
+  flow:
+    type: laminar_flow
+    sources:
+      # the weight at T0 and c0 is left out: it only adds a hydrostatic pressure
+      - {type: body_force, force_density_y: {expression: "rho*g*beta_T*(temperature - T0)"}}
+      - {type: body_force, force_density_y: {expression: "rho*g*beta_c*(concentration - c0)"}}
+    boundary_conditions:
+      - {type: wall, boundaries: [warm, cold, floor_and_roof]}
+  heat:
+    type: heat_transfer
+    initial: {temperature: $T0}     # where the solver starts
+    sources:
+      - type: advection
+        velocity_x: {expression: velocity_x}
+        velocity_y: {expression: velocity_y}
+    boundary_conditions:
+      - {type: temperature, boundaries: warm, temperature: $(T0 + delta_T/2)}
+      - {type: temperature, boundaries: cold, temperature: $(T0 - delta_T/2)}
+  vapour:
+    type: species_transport
+    initial: {concentration: $c0}
+    sources:
+      - type: advection
+        velocity_x: {expression: velocity_x}
+        velocity_y: {expression: velocity_y}
+    boundary_conditions:
+      - {type: concentration, boundaries: warm, concentration: $(c0 + delta_c/2)}
+      - {type: concentration, boundaries: cold, concentration: $(c0 - delta_c/2)}
+
+studies:
+  main:
+    steps:
+      - type: stationary
+        coupling_strategy: monolithic
+        # or, in turn until they agree: coupling: {acceleration: aitken}
+
+probes:
+  vertical: {line: {from: [$(L/2), 0 cm], to: [$(L/2), $L], points: 401}}
+  horizontal: {line: {from: [0 cm, $(L/2)], to: [$L, $(L/2)], points: 401}}
