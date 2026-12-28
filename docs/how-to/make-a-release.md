@@ -217,7 +217,7 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    end with a *Windows installer* section. Before tagging, try the script on Windows with
    the `engine-assets` artifact of the *Engine image* workflow:
    `.\Install-Omphys.ps1 -WslFile .\Omphys-dev-<sha>.wsl -WhatIf`, then without `-WhatIf`
-   on a machine where replacing the `Omphys` distribution is fine.
+   on a machine where replacing its Omphys engine is fine (or with `-KeepOld`).
 7. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and

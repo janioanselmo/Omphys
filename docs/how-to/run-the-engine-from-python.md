@@ -5,7 +5,7 @@ separate process, reads its [progress events](../reference/progress.md) while it
 and gives back how it ended: the `done` event and the manifest written. It is what the
 Omphys GUI (ADR 0036) and the FreeCAD add-on use; a script can use it too. It needs only
 the standard library (Python 3.11 or newer) and no GUI toolkit, and works with every way
-of reaching the engine: native (Linux, macOS), the `Omphys` WSL distribution or the
+of reaching the engine: native (Linux, macOS), the Omphys WSL distribution or the
 developer environment on Windows, and Docker.
 
 Install it from PyPI (from release 1.0.0 on) or, before that, from the repository:

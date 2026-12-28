@@ -9,7 +9,7 @@ The [desktop interface](use-the-gui.md) does run natively, and has an
 
 There are two ways to get the engine:
 
-- **Install (one step)**, for users: the `Omphys` WSL distribution from a
+- **Install (one step)**, for users: the Omphys WSL distribution from a
   release, with the FreeCAD add-on set up to find it (ADR 0030).
 - **Developer setup** (sections 1 to 3 below): your own Ubuntu in WSL with an
   editable install from a checkout, to change Omphys and run its tests.
@@ -28,36 +28,65 @@ powershell -ExecutionPolicy Bypass -File .\Install-Omphys.ps1
 ```
 
 It checks Windows and WSL, downloads `Omphys-<version>.wsl` (about 1 GB, *to
-measure*) and checks its SHA-256, installs it as the WSL distribution `Omphys`,
-runs `omphys --version` inside it, and writes `%APPDATA%\Omphys\engine.json`,
-through which the [FreeCAD add-on](use-omphys-in-freecad.md) finds the engine.
+measure*) and checks its SHA-256, installs it as the WSL distribution `Omphys-<version>`,
+tries it (`omphys --version` and a small model), and writes `%APPDATA%\Omphys\engine.json`,
+through which the [interface](use-the-gui.md) and the [FreeCAD add-on](use-omphys-in-freecad.md)
+find the engine. Up to 1.4.0 the distribution was called `Omphys`, without a version.
 
 - **WSL missing:** the script runs `wsl --install --no-distribution`, which asks
   for administrator rights once. If Windows then needs a restart, the script says
   so (exit code 4): restart and run the same command again; it continues.
 - **WSL older than 2.4.4** (no `wsl --install --from-file`): it runs
   `wsl --update`.
-- **Updating:** run the script again. It replaces the `Omphys` distribution after
-  asking, and **everything stored inside the distribution is lost**: keep models
-  and results on Windows drives (`C:\`, `D:\`..., `/mnt/c`, `/mnt/d` inside WSL).
-- **Options:** `-Version 1.0.0` (default: the latest release), `-Force` (replace
-  without asking), `-WhatIf` (dry run: check and resolve, change nothing),
-  `-InstallLocation D:\WSL\Omphys` (where the virtual disk goes),
+- **Updating:** run the script of the new version. See [the next section](#update-the-engine).
+- **Options:** `-Version 1.0.0` (default: the latest release), `-Force` (yes to every
+  question), `-WhatIf` (dry run: check and resolve, change nothing),
+  `-KeepOld` (do not remove the older engines), `-RemoveOld` (only remove them, install nothing),
+  `-InstallLocation D:\WSL` (where the virtual disks go, each in a folder with the name of its engine),
   `-KeepDownload`, `-WslFile <file>` with `-Sha256 <hex>` (a `.wsl` already on
   disk, e.g. the `engine-assets` artifact of the *Engine image* workflow; the
-  `SHA256SUMS` file next to it is used if present), `-Uninstall` (removes the
-  distribution after asking, and the engine file if it points to it).
-- **A shell in the engine:** `wsl -d Omphys`; the first time it asks for a Linux
-  user name. Administrator tasks: `wsl -d Omphys -u root`.
+  `SHA256SUMS` file next to it is used if present), `-Uninstall` (removes every Omphys engine, or
+  the one of `-Version`, after asking, and the engine file if it points to it).
+- **A shell in the engine:** `wsl -d Omphys-<version>` (`wsl --list` shows the names); the first time it
+  asks for a Linux user name. Administrator tasks: `wsl -d Omphys-<version> -u root`.
 
 Exit codes: 0 done; 2 unsupported Windows; 3 WSL missing or too old; 4 restart
 Windows and run again; 5 release or download failed; 6 SHA-256 mismatch or no
-checksum; 7 cancelled; 8 the WSL import failed; 9 `omphys --version` failed
-inside the distribution; 10 the engine file was not written; 11 `-Uninstall`
-failed; 1 anything else.
+checksum; 7 cancelled; 8 the WSL import failed; 9 the new engine failed its trial;
+10 the engine file was not written; 11 `-Uninstall` left an engine it should have removed;
+12 the new engine is in use, but an older one could not be removed; 1 anything else.
+After 5 to 10, the engine you had is still in use.
 
 Docker is the alternative ([Use Omphys in FreeCAD](use-omphys-in-freecad.md),
 section 1).
+
+## Update the engine
+
+The script does not touch the engine you have until the new one has solved a model
+([ADR 0074](../adr/0074-updates-of-the-installed-program.md)):
+
+1. It asks once whether to go on, if there are older engines to remove.
+2. It installs the new one beside the old one, and tries it. If anything fails up to here, the new one is
+   removed and all is as before.
+3. It replaces `engine.json`: from here on the interface and FreeCAD use the new engine.
+4. It looks for files of yours in the old one, copies them to `Documents\Omphys\from-<version>`, checks
+   the copies, says where they are, and only then removes the old engine.
+
+Both engines are on the disk for some minutes, so it needs room for a second one.
+
+- **An old engine stays** if something runs in it, if a copy fails, or if WSL does not answer. The script says
+  which and why (exit code 12), and the new engine is in use all the same. Close what uses the old one and run
+  `.\Install-Omphys.ps1 -RemoveOld`, or use *Help → Remove older versions...* in the interface.
+- **What it looks for:** every file in the home folders (`/home`, `/root`), and those elsewhere that did not
+  come with the engine or changed since. It leaves out caches, links to other places, and the folders of the
+  system: `/tmp`, `/var`, `/etc`, `/run`. Models and results are still safer on the Windows drives
+  (`/mnt/c`, `/mnt/d` inside WSL).
+- **What it never removes:** a distribution that this script did not install, whatever its name. It knows its own by the
+  records in `%LOCALAPPDATA%\Omphys\engines`, and the `Omphys` of 1.4.0 and before by what is inside.
+- **The same version again:** the second one is called `Omphys-<version>-2`, because WSL cannot
+  rename a distribution, and the first is then removed.
+- **If you typed the name `Omphys`** in the settings of the FreeCAD add-on or of the interface, instead of
+  leaving them to the engine file, change it to the new name, or clear it.
 
 ## Install the desktop interface
 
@@ -80,8 +109,8 @@ modules), without a network connection. It is a
 3. Keep *Just Me*: it needs no administrator rights. The default folder is
    `%LOCALAPPDATA%\Programs\omphys-gui-<version>`. Another one must be empty; spaces
    and accents are fine.
-4. **Open it** from the desktop or the Start menu: *Omphys \<version\>*, in a folder with the same name (up to 1.4.0, in the
-   folder *Omphys*), with the icon of Omphys (an O
+4. **Open it** from the desktop or the Start menu: *Omphys*, in the folder *Omphys GUI* (up to 1.4.0,
+   *Omphys \<version\>*, in the folder *Omphys*), with the icon of Omphys (an O
    crossed by a wave). To keep it in the taskbar, right-click the shortcut and choose *Pin to taskbar*.
 5. **Install the engine**, which solves the models, with `Install-Omphys.ps1` ([above](#install-one-step)),
    in the same version. The interface finds it through `%APPDATA%\Omphys\engine.json`; *Check engine*, in
@@ -92,9 +121,13 @@ modules), without a network connection. It is a
   `PATH`, nor any Python you have.
 - **Without questions:** `Omphys-GUI-<version>-Windows-x86_64.exe /S`, and `/D=<folder>` last, without
   quotes, for another folder.
-- **Update:** each version has its own folder and shortcut; install the new one, then uninstall the old one.
-  Versions 1.3.0, 1.3.1 and 1.4.0 share a folder in the Start menu. If the shortcut of 1.4.0 is missing there after
-  you remove an older one (seen once, cause unknown), copy the one on the desktop to the Start menu.
+- **Update:** install the new version, which has its own folder. The shortcut *Omphys*, and the icon you
+  pinned to the taskbar, open the version installed last. The first time it opens, the interface offers to remove the
+  older versions, of the interface and of the engine; later, *Help → Remove older versions...* does the same. It always
+  asks, copies files of yours from inside them to `Documents\Omphys\from-<version>` first, and leaves
+  a version that is open.
+- **Go back:** if you uninstall the version installed last and an older one is still there, the shortcut opens that one
+  (from the version after 1.4.0 on).
 - **Uninstall:** *Settings → Apps → Installed apps → Omphys GUI \<version\>*. It deletes the **whole folder**
   of the program: do not keep models in it. It leaves the settings of the interface
   (`HKEY_CURRENT_USER\Software\Omphys`), the small folders that Gmsh and matplotlib make in your profile
