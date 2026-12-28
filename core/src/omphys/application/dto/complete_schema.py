@@ -33,6 +33,9 @@ domain, never written by hand:
     holds a name here. The core's own fields have them only where the name does not say it well.
 ``x-omphys-areas``
     Beside the types of physics: the field of science of each one that declares it.
+``x-omphys-synonyms``
+    Other words that find something in a search: a list on a boundary condition or a source; beside
+    the types of physics and of couplings, a list for each one that declares them.
 ``x-omphys-advanced``
     Most models leave the field at its default: a form folds it away (also in the plain schema).
 ``x-omphys-placement``
@@ -221,6 +224,18 @@ def _titles(specs: Iterable[_Declared]) -> dict[str, str]:
     return {str(spec.name): _title(spec) for spec in specs}
 
 
+def _with_synonyms(schema: JsonSchema, synonyms: Sequence[str]) -> JsonSchema:
+    if synonyms:
+        schema["x-omphys-synonyms"] = list(synonyms)
+    return schema
+
+
+def _synonyms(
+    specs: Iterable[PhysicsInterface | ConfigurablePhysics | CouplingInterface],
+) -> dict[str, list[str]]:
+    return {str(spec.name): list(spec.synonyms) for spec in specs if spec.synonyms}
+
+
 def _described(schema: JsonSchema, description: str) -> JsonSchema:
     if description:
         schema["description"] = description
@@ -253,7 +268,7 @@ def _condition_schema(condition: BoundaryConditionType) -> JsonSchema:
         "x-omphys-kind": condition.kind.value,
         "x-omphys-placement": condition.placement.value,
     }
-    return _declared(out, condition)
+    return _with_synonyms(_declared(out, condition), condition.synonyms)
 
 
 def _source_schema(source: SourceType) -> JsonSchema:
@@ -269,7 +284,7 @@ def _source_schema(source: SourceType) -> JsonSchema:
         "required": ["type", *required],
         "additionalProperties": False,
     }
-    return _declared(out, source)
+    return _with_synonyms(_declared(out, source), source.synonyms)
 
 
 def _variants(
@@ -378,6 +393,7 @@ def _add_physics(
             "x-omphys-areas": {
                 str(p.name): p.area for p in sorted(physics, key=lambda p: str(p.name)) if p.area
             },
+            "x-omphys-synonyms": _synonyms(sorted(physics, key=lambda p: str(p.name))),
         }
     rules = [
         {
@@ -447,6 +463,7 @@ def _add_couplings(defs: dict[str, JsonSchema], couplings: Sequence[CouplingInte
         "enum": [str(c.name) for c in ordered],
         "description": "The coupling, by the name its module publishes.",
         "x-omphys-titles": _titles(ordered),
+        "x-omphys-synonyms": _synonyms(ordered),
     }
     doc["allOf"] = [
         {

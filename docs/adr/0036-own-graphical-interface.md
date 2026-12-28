@@ -844,6 +844,8 @@ reads is now a title:
   their name in it.
 - **`area`** of a physics (`heat`, `solid`...), in `x-omphys-areas` beside the types, for the search of
   what to add (Ctrl+K) and icons by field of science. It is an open list: nothing is checked against it.
+- **`synonyms`** of a physics, a boundary condition, a source and a coupling (`voltage` for a potential),
+  in `x-omphys-synonyms`: a few words for that search. The GUI has no list of its own.
 
 None of it changes what a model file may have. The names stay in the file, the commands, the results
 and the tooltips ("In the file: heat_transfer"); names the user gives are never changed.

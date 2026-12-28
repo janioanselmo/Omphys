@@ -61,9 +61,9 @@ What it does now:
 *Model* menu and a right-click on the tree (or the menu key) offer the same. What you add gets a
 free name, its form opens, and the first field that must be filled in has the keyboard.
 
-*Add → Search...* (Ctrl+K) finds the same by typing: the title, the name in the model file, the area
-of science (`heat`, `electromagnetics`...), the kind (`coupling`) or a word of the description. The
-arrows choose in the list and Enter adds, all with the keyboard. The conditions of every physics of
+*Add → Search...* (Ctrl+K) finds the same by typing: the title, the name in the model file, a usual
+word for it (`voltage`, `fan`, `stress`), the area of science (`heat`, `electromagnetics`...), the kind
+(`coupling`) or a word of the description. The arrows choose in the list and Enter adds, all with the keyboard. The conditions of every physics of
 the model are there, whatever is selected. What the model cannot take comes last, in italics, with
 the reason (*needs an interface between two regions, in Geometry*).
 

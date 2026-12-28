@@ -121,6 +121,7 @@ SAR_SOURCE = SourceType(
         "each region's material (W/kg times kg/m^3)."
     ),
     title="Specific absorption rate (SAR)",
+    synonyms=("absorbed power", "microwave", "antenna"),
 )
 
 DAMAGE_FREQUENCY_FACTOR = ParameterSpec(
@@ -325,5 +326,6 @@ BIOHEAT = replace(
         tissue_needs,
         tissue_modes,
     ),
+    synonyms=("tissue", "blood", "perfusion", "thermal"),
 )
 """The ``bioheat`` physics, published in the ``omphys.physics`` entry-point group."""

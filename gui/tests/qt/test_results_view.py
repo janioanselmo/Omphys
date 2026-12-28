@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.graphics import GraphicsCheck, check_graphics
@@ -39,7 +40,11 @@ def test_the_last_instant_first_then_each_one(view: ResultsView, qtbot: QtBot) -
     wait(qtbot, view)
     assert view.field_box.currentText() == "heat: Temperature"
     assert view.field_box.toolTip() == "In the file: heat, temperature"
+    assert view.probe_page.series_box.itemData(0, Qt.ItemDataRole.ToolTipRole) == (
+        "In the file: heat, temperature"
+    )
     view.set_titles(lambda _data, _path: "Heat transfer")
+    assert view.probe_page.series_box.itemText(0) == "heat: temperature at the point probes"
     assert view.field_box.currentText() == "heat: Temperature"  # the name the user gave
     assert view.frame_box.currentText() == "t = 600 s"
     assert "338.706 to 343.15 K" in view.status.text()
