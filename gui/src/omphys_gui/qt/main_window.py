@@ -96,6 +96,7 @@ from omphys_gui.model.validation import (
 from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
+from omphys_gui.qt.footer import ProblemsFooter
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
@@ -303,7 +304,6 @@ class MainWindow(QMainWindow):
         self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
-        splitter.addWidget(self.tabs)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
         if self._index is not None:
@@ -325,8 +325,9 @@ class MainWindow(QMainWindow):
         self._show_sweep_tab(on=False)
         self._show_study_tab(on=False)
         splitter.addWidget(self.view_tabs)
-        splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 3)
+        splitter.addWidget(self.tabs)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
         scroll = QScrollArea(self)  # only where the screen is too low for the controls
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -347,7 +348,8 @@ class MainWindow(QMainWindow):
             self.tr("Log"), self.log, Qt.DockWidgetArea.BottomDockWidgetArea
         )
         self.tabifyDockWidget(self.problems_dock, self.log_dock)
-        self.problems_dock.raise_()
+        for dock in (self.problems_dock, self.log_dock):
+            dock.hide()  # until it is needed: the foot of the window counts the problems
 
         self._text_timer = QTimer(self)
         self._text_timer.setSingleShot(True)
@@ -369,6 +371,10 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(False)
         self.run_label = QLabel(self)
         self.run_label.setAccessibleName(self.tr("Run status"))
+        self.footer = ProblemsFooter(self)
+        self.footer.list_requested.connect(lambda: self._bring(self.problems_dock))
+        self.footer.problem_requested.connect(self.go_to_problem)
+        self.statusBar().addPermanentWidget(self.footer)
         self.statusBar().addPermanentWidget(self.run_label)
         self.statusBar().addPermanentWidget(self.progress_bar)
 
@@ -398,9 +404,8 @@ class MainWindow(QMainWindow):
         room = width - self.view_tabs.minimumSizeHint().width() - FORMS_WIDTH * 5 // 4
         tree = max(width // 6, min(self.model_panel.wanted_width(), room))
         self.resizeDocks([self.tree_dock], [tree], Qt.Orientation.Horizontal)
-        self.resizeDocks([self.problems_dock], [height // 5], Qt.Orientation.Vertical)
         forms = (width - tree) * 2 // 5
-        splitter.setSizes([forms, width - tree - forms])
+        splitter.setSizes([width - tree - forms, forms])
 
     # ------------------------------------------------------------------ state
     @property
@@ -460,9 +465,16 @@ class MainWindow(QMainWindow):
     def check_model(self) -> None:
         """Check the model now and show the problems, in front of the log."""
         self._flush_text()
-        self.problems_dock.show()
-        self.problems_dock.raise_()
+        self._bring(self.problems_dock)
         self.validate_now()
+
+    def _bring(self, dock: QDockWidget) -> None:
+        """Show a list of the foot of the window, in front of the other."""
+        closed = self.problems_dock.isHidden() and self.log_dock.isHidden()
+        dock.show()
+        dock.raise_()
+        if closed:
+            self.resizeDocks([dock], [self.height() // 5], Qt.Orientation.Vertical)
 
     def _schedule_validation(self) -> None:
         self.study_panel.check()  # its parameters are the model's
@@ -493,12 +505,12 @@ class MainWindow(QMainWindow):
             if self._index is not None:
                 findings = explained(findings, self._index, document.data, document.line_of)
         self._findings = findings
-        self.problems.show_problems(
-            [
-                ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
-                for i in findings
-            ]
-        )
+        rows = [
+            ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
+            for i in findings
+        ]
+        self.problems.show_problems(rows)
+        self.footer.show_problems(rows)
         self._marks = node_marks(findings, self._nodes)
         self._apply_marks()
         self._show_states()
@@ -775,6 +787,9 @@ class MainWindow(QMainWindow):
         if row.path:
             self.select_path(row.path)
             self.tabs.setCurrentWidget(self.settings)
+            field = self.form.widget_of(row.path) if self.form is not None else None
+            if field is not None:
+                self.settings.keep_in_sight(field)
         if row.line is not None:
             block = self.yaml_editor.document().findBlockByLineNumber(row.line - 1)
             cursor = self.yaml_editor.textCursor()
@@ -1080,12 +1095,19 @@ class MainWindow(QMainWindow):
             available.connect(action.setEnabled)
             edit_menu.addAction(action)
 
-        self.model_menu = QMenu(self.tr("&Model"), self)
-        self.model_menu.aboutToShow.connect(lambda: self.model_panel.fill_menu(self.model_menu))
-        self.menuBar().addMenu(self.model_menu)
-
+        edit_menu.addSeparator()
+        self.model_menu = QMenu(self.tr("&Add"), self)
+        self.model_menu.setIcon(icon("add"))
+        self.model_menu.aboutToShow.connect(self._fill_add_menu)
+        edit_menu.addMenu(self.model_menu)
         geometry_menu = self.geometry_menu
-        self.menuBar().addMenu(geometry_menu)
+        geometry_menu.setIcon(icon("geometry"))
+        edit_menu.addMenu(geometry_menu)
+        edit_menu.addSeparator()
+        panel = self.model_panel
+        edit_menu.addActions(
+            [panel.up_action, panel.down_action, panel.rename_action, panel.remove_action]
+        )
         import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
         import_action.setShortcut(QKeySequence("Ctrl+I"))
         import_action.triggered.connect(lambda _checked=False: self.import_geometry())
@@ -1174,6 +1196,10 @@ class MainWindow(QMainWindow):
         about.triggered.connect(self._about)
         help_menu.addAction(about)
 
+    def _fill_add_menu(self) -> None:
+        self.model_menu.clear()
+        self.add_menus.fill(self.model_menu)
+
     def _make_bar(self, files: Sequence[QAction]) -> None:
         """Make the bar of what is done most: well-known icons alone, the others with a word."""
         bar = self.addToolBar(self.tr("Actions"))
@@ -1240,7 +1266,7 @@ class MainWindow(QMainWindow):
             self.view.show_state(
                 self.tr(
                     "The model has no geometry source: import a file, choose a primitive or "
-                    "add a shape (Geometry menu)."
+                    "add a shape (Add geometry)."
                 )
             )
             return
@@ -1336,7 +1362,9 @@ class MainWindow(QMainWindow):
             self.report_error(
                 self.tr("The FreeCAD document is still being read, or cannot be: see the log.")
                 if self._report_key is not None
-                else self.tr("The geometry is not a FreeCAD document (Geometry > Import...).")
+                else self.tr(
+                    "The geometry is not a FreeCAD document (Edit > Geometry > Import...)."
+                )
             )
             return False
         solids, faces = freecad.choices(self._document, report)
@@ -2112,7 +2140,7 @@ class MainWindow(QMainWindow):
             result = validate(self._document.text, self._document.base_folder)
             self._validated(self._generation, result)
         if not result.ok:
-            self.problems_dock.raise_()
+            self._bring(self.problems_dock)
             wrong = any(item.severity is Severity.ERROR for item in self._findings)
             self.report_error(
                 self.tr("The model has errors: fix them before running it.")
@@ -2159,7 +2187,7 @@ class MainWindow(QMainWindow):
             panel.begin(lambda name: Path(host_path(config, name, str(folder))), jobs)
         self.study_panel.set_busy(True)
         self.log.write("$ " + " ".join(command))
-        self.log_dock.raise_()
+        self._bring(self.log_dock)
         self.run_action.setEnabled(False)
         self.abort_action.setEnabled(True)
         self.progress_bar.setValue(0)

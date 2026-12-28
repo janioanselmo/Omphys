@@ -168,7 +168,9 @@ def test_what_can_be_done_with_the_selected_node(window: MainWindow) -> None:
     assert not panel.rename_button.isEnabled() and not panel.remove_button.isEnabled()
     window.model_menu.aboutToShow.emit()
     actions = window.model_menu.actions()
-    assert actions[-2:] == [panel.rename_action, panel.remove_action]
+    menu = QMenu()
+    panel.fill_menu(menu)
+    assert menu.actions()[-2:] == [panel.rename_action, panel.remove_action]
     assert [a.text().replace("&", "") for a in actions][:4] == [
         "Search...",
         "",
@@ -477,8 +479,7 @@ def test_the_menus_and_the_tree_are_in_words(window: MainWindow) -> None:
         actions = _menu(window, kind).actions() if kind != "Step" else []
         assert all("_" not in action.text() for action in actions), kind
     assert "In the file: heat_flux" in _menu(window, "Boundary condition").actions()[1].toolTip()
-    geometry = next(a for a in window.menuBar().actions() if a.text() == "&Geometry").menu()
-    assert isinstance(geometry, QMenu)
+    geometry = window.geometry_menu
     shapes = [b.text() for a in geometry.actions() if (m := a.menu()) for b in m.actions()]  # type: ignore[attr-defined]
     assert "Rectangle (2D, 2D axisymmetric)" in shapes
 

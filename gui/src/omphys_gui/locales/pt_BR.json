@@ -185,7 +185,7 @@
   "exit code {0}": "código de saída {0}",
   "face #{0}": "face #{0}",
   "face #{0} lies between {1}: an interface, not a boundary": "a face #{0} fica entre {1}: é uma interface, não um contorno",
-  "face #{0} lies between {1}: an interface, not a boundary (Geometry > Name interfaces...)": "a face #{0} fica entre {1}: é uma interface, não um contorno (Geometry > Name interfaces...)",
+  "face #{0} lies between {1}: an interface, not a boundary (Edit > Geometry > Name interfaces...)": "a face #{0} fica entre {1}: é uma interface, não um contorno (Edit > Geometry > Name interfaces...)",
   "face {0} is not in the CAD inventory": "a face {0} não está no inventário do CAD",
   "faces {0}": "faces {0}",
   "facet #{0} is not a side": "a faceta #{0} não é um lado",

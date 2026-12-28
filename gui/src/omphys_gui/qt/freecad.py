@@ -56,8 +56,8 @@ class DocumentDialog(QDialog):
             self._text(
                 self.tr(
                     "The faces are the SubShapeBinders of the document. For faces between two "
-                    "regions, name the interface first (Geometry > Name interfaces...), and give "
-                    "its name to the faces."
+                    "regions, name the interface first (Edit > Geometry > Name interfaces...), "
+                    "and give its name to the faces."
                 )
             )
         )
