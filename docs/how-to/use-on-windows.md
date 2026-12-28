@@ -93,8 +93,8 @@ modules), without a network connection. It is a
 - **Without questions:** `Omphys-GUI-<version>-Windows-x86_64.exe /S`, and `/D=<folder>` last, without
   quotes, for another folder.
 - **Update:** each version has its own folder and shortcut; install the new one, then uninstall the old one.
-  With 1.3.0, 1.3.1 and 1.4.0, which share a folder in the Start menu, removing one can take the shortcut of another
-  with it: copy the one on the desktop to the Start menu, or install the version you want again.
+  Versions 1.3.0, 1.3.1 and 1.4.0 share a folder in the Start menu. If the shortcut of 1.4.0 is missing there after
+  you remove an older one (seen once, cause unknown), copy the one on the desktop to the Start menu.
 - **Uninstall:** *Settings → Apps → Installed apps → Omphys GUI \<version\>*. It deletes the **whole folder**
   of the program: do not keep models in it. It leaves the settings of the interface
   (`HKEY_CURRENT_USER\Software\Omphys`), the small folders that Gmsh and matplotlib make in your profile

@@ -215,8 +215,9 @@ def menu(version: str, gui: str) -> dict[str, Any]:
     identity (``omphys_gui.qt.icon``), so its window belongs to this shortcut in the taskbar.
 
     The folder in the Start menu is of this version alone. Up to 1.4.0 all versions shared the
-    folder ``Omphys``, and uninstalling 1.3.1 was seen to delete it with the shortcut of 1.4.0
-    inside; the published uninstallers cannot change, so the folder must not be ``Omphys``.
+    folder ``Omphys``, and on one PC it was gone, with the shortcut of 1.4.0, after uninstalling
+    1.3.1. The cause is not known: menuinst 2.5.2 removes only an empty folder, and on a clean
+    Windows the shortcut of 1.4.0 stays. With a folder each, no version depends on another's.
 
     ``-s`` leaves out the packages the user installed with ``pip install --user`` for another
     Python of the same version, which would come before the installed ones.
