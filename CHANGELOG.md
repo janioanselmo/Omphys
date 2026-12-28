@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Tutorial *A window in a waveguide* and the example `examples/rf/waveguide_window`: S11 and S21 of a PTFE plug from
+  8 to 12 GHz, against the transmission line (#649).
 - GUI in Portuguese: the problems of the model and the names of the fields in the results. What is not translated yet
   stays in English, and the tooltip keeps the original. A module translates its own messages in
   `locales/pt_BR.messages.json` (ADR 0073, #648).
