@@ -246,6 +246,8 @@ def test_physics_types_and_details(schema: dict[str, Any]) -> None:
     assert then["options"]["properties"]["model"] == {
         "enum": ["linear", "saturating"],
         "default": "linear",
+        "x-omphys-title": "Model",
+        "x-omphys-titles": {"linear": "Linear", "saturating": "Saturating"},
     }
     assert then["discretization"]["properties"]["degree"] == {"enum": [1, 2], "default": 1}
     assert then["parameters"]["properties"]["ambient"]["default"] == "1 cd/m^2"
@@ -434,3 +436,33 @@ def test_advanced_fields_are_marked_and_nothing_required_is(schema: dict[str, An
 
 def test_only_a_configured_physics_takes_an_equation(schema: dict[str, Any]) -> None:
     assert _errors(schema, _model(equation={"diffusion": 1}))
+
+
+def test_titles_are_those_declared_or_made_from_the_name(schema: dict[str, Any]) -> None:
+    option = PhysicsOption(
+        Identifier("inertia"), ("true", "false"), "true", choice_titles=(("false", "Creeping"),)
+    )
+    out = complete_model_schema(
+        [replace(GLOW, title="Glow, slow", area="light", options=(option,))], []
+    )
+    kinds = out["$defs"]["PhysicsDoc"]["properties"]["type"]
+    assert kinds["x-omphys-titles"] == {"glow": "Glow, slow"}
+    assert kinds["x-omphys-areas"] == {"glow": "light"}
+    then = out["$defs"]["PhysicsDoc"]["allOf"][0]["then"]["properties"]
+    assert then["options"]["properties"]["inertia"]["x-omphys-titles"] == {
+        "true": "Yes",
+        "false": "Creeping",
+    }
+    assert out["$defs"]["BucklingDoc"]["x-omphys-title"] == "Linear buckling"
+    kinds = schema["$defs"]["PhysicsDoc"]["properties"]["type"]
+    assert (kinds["x-omphys-titles"], kinds["x-omphys-areas"]) == ({"glow": "Glow"}, {})
+
+
+def test_every_type_and_parameter_has_a_title(schema: dict[str, Any]) -> None:
+    variants = [d for n, d in schema["$defs"].items() if n.startswith(("BoundaryC", "Source."))]
+    assert variants
+    for variant in (v for v in variants if "additionalProperties" in v and "type" in v):
+        assert variant.get("x-omphys-title") or variant["additionalProperties"] is not False
+        for key, rule in variant["properties"].items():
+            if "x-omphys-unit" in rule:
+                assert rule["x-omphys-title"], key

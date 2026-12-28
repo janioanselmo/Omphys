@@ -484,7 +484,7 @@ def test_a_choice_is_in_words_and_writes_the_name(window: MainWindow) -> None:
     editor = window.form.editor((*path, "type"))
     assert isinstance(editor, ChoiceEditor)
     place = editor.items.index("eigenfrequency")
-    assert editor.combo.itemText(place) == "Eigenfrequency"
+    assert editor.combo.itemText(place) == "Natural modes"
     assert editor.combo.itemData(place, Qt.ItemDataRole.ToolTipRole).endswith("eigenfrequency")
     editor.choose("eigenfrequency")
     assert window._document.value((*path, "type")) == "eigenfrequency"

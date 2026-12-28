@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from omphys.domain.cosimulation.keys import CoSimulationKeys
 from omphys.domain.physics import Finding
 from omphys.domain.physics.discretization import SettingsReader
+from omphys.domain.shared.titles import check_title
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
@@ -41,6 +42,8 @@ class CoSimulationType:
         forms made from it. ``None`` by default: the schema leaves the block open.
     description : str, optional
         What the other program does, in one line.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
     """
 
     name: str
@@ -48,3 +51,8 @@ class CoSimulationType:
     check: Callable[[SimulationModel], Iterable[Finding]] = _nothing
     keys: CoSimulationKeys | None = None
     description: str = ""
+    title: str = ""
+
+    def __post_init__(self) -> None:
+        """Check the title."""
+        check_title(self.title, f"co-simulation {self.name}")

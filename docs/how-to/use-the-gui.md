@@ -13,7 +13,8 @@ What it does now:
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte;
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
-  study and probe, each boundary condition, source and study step;
+  study and probe, each boundary condition, source and study step; the type of what you named
+  is in grey beside the name;
 - **adds, renames, moves and removes** materials, physics, boundary conditions, sources, studies,
   steps, couplings, constraints, probes, variables, events, parameters, and the output,
   verification and co-simulation blocks, without writing YAML

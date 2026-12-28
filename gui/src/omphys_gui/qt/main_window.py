@@ -8,6 +8,7 @@ from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -97,7 +98,9 @@ from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
+    BESIDE_ROLE,
     SEVERITY_MARKS,
+    BesideDelegate,
     LogPanel,
     ProblemRow,
     ProblemsPanel,
@@ -246,6 +249,7 @@ class MainWindow(QMainWindow):
         self.tree = QTreeView(self)
         self.tree.setModel(self.tree_model)
         self.tree.setHeaderHidden(True)
+        self.tree.setItemDelegate(BesideDelegate(self.tree))
         self.tree.setAccessibleName(self.tr("Model tree"))
         self.tree.selectionModel().currentChanged.connect(self._tree_current_changed)
         self.add_menus = AddMenus(
@@ -507,6 +511,8 @@ class MainWindow(QMainWindow):
         self._index = SchemaIndex(schema)
         self._catalog = nodes.Catalog(self._index)
         self.log.write(self.tr("Forms ready."))
+        self._nodes = self._outline()
+        self._fill_tree()
         self._show_findings(self._checked)  # said again, now that the schema tells what is missing
         self._show_selected(force=True)
 
@@ -633,10 +639,16 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, self.tr("Omphys"), message)
 
     # ------------------------------------------------------------------ tree
+    def _outline(self) -> tuple[OutlineNode, ...]:
+        titles = None
+        if self._index is not None:
+            titles = partial(self._index.type_title, self._document.data)
+        return outline(self._document.data, titles)
+
     def refresh(self) -> None:
         """Rebuild the tree and the problems from the document."""
         self._text_timer.stop()
-        self._nodes = outline(self._document.data)
+        self._nodes = self._outline()
         self._fill_tree()
         problem = self._document.syntax_problem
         if problem is not None:  # at once; the check that follows says the same
@@ -802,7 +814,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, lambda: self._reshape(path))
             return
         self._sync_text()
-        self._nodes = outline(self._document.data)
+        self._nodes = self._outline()
         self._fill_tree()
         self._update_title()
         self._schedule_validation()
@@ -1553,7 +1565,7 @@ class MainWindow(QMainWindow):
     def _document_changed(self) -> None:
         """Show an edit made to the document outside the forms and the YAML tab."""
         self._sync_text()
-        self._nodes = outline(self._document.data)
+        self._nodes = self._outline()
         self._fill_tree()
         self._update_title()
         self._schedule_validation()
@@ -2303,6 +2315,7 @@ def _item(node: OutlineNode) -> QStandardItem:
     item.setData(node.detail, DETAIL_ROLE)
     help_text = with_file_name(node.detail or node.label, node.in_file)
     item.setData(help_text, HELP_ROLE)
+    item.setData(node.type_beside, BESIDE_ROLE)
     item.setToolTip(help_text)
     item.setAccessibleText(f"{node.label} {node.detail}".strip())
     for child in node.children:

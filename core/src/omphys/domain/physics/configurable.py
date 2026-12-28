@@ -29,6 +29,7 @@ from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.physics.interface import PhysicsInterface, PhysicsSetup, ValuePath
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared.titles import check_area, check_title
 
 type EquationValue = str | int | float | Expression | tuple[EquationValue, ...] | EquationBlock
 """A node of an equation block: a text (a name, a unit or a quantity such as
@@ -142,15 +143,24 @@ class ConfigurablePhysics:
         One line.
     boundary_flows : tuple of Identifier, optional
         As in :class:`~omphys.domain.physics.PhysicsInterface`, for every model.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
+    area : str, optional
+        The field of science it belongs to, as a lowercase name (``heat``, ``solid``), by
+        which an interface groups the physics. Nothing is checked against it.
     """
 
     name: Identifier
     configure: Configure
     description: str = ""
     boundary_flows: tuple[Identifier, ...] = ()
+    title: str = ""
+    area: str = ""
 
     def __post_init__(self) -> None:
         """Store the flows as a tuple."""
+        check_title(self.title, f"physics {self.name}")
+        check_area(self.area, f"physics {self.name}")
         object.__setattr__(self, "boundary_flows", tuple(self.boundary_flows))
 
     def configured(self, equation: EquationBlock, space: Space) -> ConfiguredPhysics:

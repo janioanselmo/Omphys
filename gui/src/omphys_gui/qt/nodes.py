@@ -41,7 +41,6 @@ from omphys_gui.model.nodes import (
     Offer,
     owner,
 )
-from omphys_gui.model.outline import entry_label
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.panels import with_file_name
 
@@ -104,7 +103,7 @@ class AddMenus(QObject):
         self._offers(menu, self.tr("&Physics"), "physics", lambda: catalog.physics(data))
 
         def shown(section: KeyPath, name: str) -> str:
-            return entry_label(name, data[section[0]][name]) if name else ""
+            return catalog.entry_label(data, (*section, name)) if name else ""
 
         physics = owner(data, PHYSICS, selected)
         for block, text in (
