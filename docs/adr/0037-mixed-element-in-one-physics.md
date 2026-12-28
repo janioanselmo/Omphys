@@ -169,6 +169,25 @@ segregated group (`MixedSteps`, in `mixed.py`).
 - *Refused:* stiffness-proportional damping (it needs the rate of the pressure), the
   monolithic group, periodic constraints, co-simulation.
 
+**2026-12-28.** The monolithic group, refused by decision 3 (ADR 0018, item 3).
+
+- *Why it was refused.* The block of that strategy judges each physics by one norm of its rows. A
+  mixed solid has two kinds, forces and volumes, that no constant makes comparable from the
+  start: both are zero in a body at its reference temperature.
+- *Block.* The mixed function is one block of the system of `fields_block.py`, the one of groups
+  with a flow. Each iteration also assembles the solid's own equations with the other fields as
+  they are and judges its residual by kind of row and its change as the segregated loop does; no
+  other factorisation. The other physics keep their own scales. *Rejected:* two blocks, `u` and
+  `p`, with a weight each: the couplings write on the mixed function, and the weights have no
+  value at the start.
+- *Steps.* Full ones, for every member of such a group, then the pseudo-transient continuation: a
+  line search would weigh forces against volumes.
+- *Enclosed body.* The source that balances the pressure rows follows the other fields at every
+  evaluation of the residual; its derivative (dense) is left out of the Jacobian. What does not
+  fit is refused with the final fields.
+- *Still refused in such a group:* a linear solver other than `direct` (the pressure block is
+  indefinite, or zero at ν = 0.5), inertia, a physics of several fields.
+
 ## References
 
 - C. Taylor, P. Hood, "A numerical solution of the Navier-Stokes equations using
