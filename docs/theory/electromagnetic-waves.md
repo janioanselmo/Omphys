@@ -228,8 +228,23 @@ studies:
 - **Between the ports** the integral of $Q$ is what does not leave: the incident power times
   $1 - \sum_i |S_{ij}|^2$ less the power in other modes. It is so **by construction** on any mesh (to rounding in
   the tests), so it does not check the mesh.
-- **Only the regions heat.** The power that a `surface_impedance` takes is computed and not given to the temperature; a run
-  note says how much it is, in W.
+
+**The walls heat too.** The power that a `surface_impedance` takes, $q_w = |\mathbf{E}_t|^2 / (4 R_s)$ in W/m², stays within
+a skin depth, so it enters the temperature as a heat of the surface, times the `duty_factor`:
+
+- on an outer boundary of the model, into the region that it bounds;
+- on an interface with a metal in which **only the heat** is solved, into the metal. With a `thermal_contact` on the same
+  interface the side matters: the heat is born on that of the metal.
+
+The coupling reports it as `electromagnetic_wall_power` (W), per wall and in total, beside `electromagnetic_power`. The two
+together are the `duty_factor` times `wall_dissipated_power` and `dissipated_power` of the wave.
+
+- **The heat of a metal enters once.** A metal that is a region of the wave has its own $Q$, and its face is then no outer
+  boundary of the wave: a `surface_impedance` there is refused.
+- With `regions` in the coupling, the walls beside other regions give no heat. The same happens where the heat is
+  solved in part of the regions of the wave. A run note gives the power that is left out, in W.
+- The heat must also be solved in the regions of the wave beside the metal: two physics that share no region
+  cannot be coupled.
 
 ## Weak form
 
@@ -271,9 +286,8 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
   copper at 2.45 GHz: leave metals out of the regions and use `surface_impedance`, or `perfect_electric_conductor`.
 - At low frequency, when the model is much smaller than the wavelength, the matrix becomes
   ill-conditioned: use the physics of `omphys-electric`.
-- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, matched layers, the heat
-  of the walls, properties that depend on the temperature, cavity modes, periodic sides,
-  anisotropic materials.
+- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, matched layers,
+  properties that depend on the temperature, cavity modes, periodic sides, anisotropic materials.
 
 ## Cells per wavelength
 
@@ -319,6 +333,8 @@ formulation or `omphys run`:
 | WR-90 guide with an `absorbing` end, TE10 at 69.5°, 55.0°, 41.0° and 30.3° from the normal; 3 mm cells | $S_{11}$ within 1.1e-4 of $-(1 - \cos \theta) / (1 + \cos \theta) \, e^{-2 j \beta L}$; the note gives the angle to 1° |
 | Square guide with an `absorbing` end, TM11 (the other polarisation) | at 45°, 0.1719 of the amplitude comes back, exact 0.1712; the note gives 46° with 3 mm cells and 48° with 5 mm |
 | Plane wave at a right angle into an `absorbing` boundary of a medium with losses (3 − 1j) | `outgoing_power` within 2e-4 of the exact value; the flux from $\nabla \times \mathbf{E}$ within 7e-3 |
+| Plane wave in air against a block of 1e4 S/m in which only the heat is solved, `duty_factor` 0.25, with and without a `thermal_contact` at the face | heat of the wall within 5e-5 of the exact one; temperature of the block and of the air within 1e-4 of that of this heat |
+| Heat of the load and of the walls of a WR-90 guide, `duty_factor` 0.5 | leaves by the ends at 300 K to 1e-6 |
 | WR-90 guide of copper and of a metal of 1e4 S/m, 30 mm, against $\alpha = R_s (2 b \pi^2 + a^3 k^2) / (a^3 b \beta k \eta)$ | power lost in the walls within 4e-4 and 8e-3 |
 | Powers with walls, an absorbing end, losses in the regions and a port | add up to 1 within 1e-5, by construction |
 | Ports with different media, a guide turned by 45°, a bend turned by 90°, $S_{12} = S_{21}$ | as above; reciprocity to rounding |

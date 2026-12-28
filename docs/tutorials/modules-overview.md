@@ -185,7 +185,8 @@ never depend on each other. It offers three couplings:
 - `thermal_expansion`: the temperature strains a solid,
   $\alpha (T - T_\mathrm{ref})$, for thermal stress, also with inertia
   (thermal shock);
-- `electromagnetic_heating`: the losses of a wave heat the material. It needs the physics of
+- `electromagnetic_heating`: the losses of a wave heat the material, and those of metal walls their
+  surface. It needs the physics of
   `omphys-rf`, which is in no release yet.
 
 Physics may also be coupled through the
