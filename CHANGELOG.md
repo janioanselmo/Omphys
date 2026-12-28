@@ -68,10 +68,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
-- GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
-- An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
-- A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - In a coupled group with inertia (`dynamics: dynamic`, or a `pde` with `mass`), a step solved more than once for a state variable with `coupling: implicit` on a physics without a time derivative started again from the velocity, acceleration, work and dissipation of the previous solve, not from those of the start of the step. The motion was wrong, without a warning: up to 3.3 times the displacement and 4.8 times the kinetic energy in the measured case. Affects 1.0.1 to 1.3.0; `coupling: explicit` was right (#560).
 
 ## [1.3.0] - 2026-12-27
