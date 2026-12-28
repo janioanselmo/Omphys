@@ -393,7 +393,7 @@ probes:
         value = complex(parts[0][name], parts[1][name])
         wave = cmath.exp(-0.5j * k0 * (1.8 + 0.4 * math.cos(math.pi * y)) * length)
         print(f"{name}: {value}, exact {wave}")
-        assert abs(value - wave) < 3e-2
+        assert abs(value - wave) < 2e-3
 
 
 def test_a_sweep_with_a_wall_and_an_open_end(write_model: Write) -> None:
