@@ -39,6 +39,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Monolithic groups of flow and heat in very wide domains no longer stall on poor linear solutions: a
+  factorisation that delays many pivots (4 % of the rows or more) is tried with the fields scaled to
+  the same size, and stays so if that leaves far fewer. A cavity of 1 km takes 4 linear solves instead
+  of 30; ordinary flows keep the same bits. A matrix that is singular only with those scales is now
+  factorised as given (#633).
 - Windows installer of the interface: each version has its own folder in the Start menu,
   `Omphys <version>`, instead of the shared folder `Omphys`, so no version's shortcut depends on
   another's. On one PC the shared folder was gone after 1.3.1 was uninstalled beside 1.4.0; this was
