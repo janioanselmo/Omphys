@@ -26,6 +26,7 @@ Used by ``run_transient.py`` and by the integration tests.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -180,8 +181,6 @@ GIVEN = {
 
 def in_units(expression: str) -> str:
     """Give the coordinates and the time of an expression their units taken away."""
-    import re
-
     unit = {**dict.fromkeys("xyrz", "m"), "t": "s"}
     return re.sub(r"\b([xyrzt])\b", lambda m: f"({m[1]}/1[{unit[m[1]]}])", expression)
 
@@ -245,6 +244,23 @@ def model_text(
     if case == "switched":
         lines.append(SWITCHED.rstrip())
     return "\n".join(lines) + "\n" + more
+
+
+def two_steps(case: str, first: str, second: str, size: float, settings: str) -> str:
+    """Write ``linear`` or ``switched`` as two steps of a study, without the event.
+
+    ``first`` and ``second`` are the ``span`` of each. ``switched`` needs backward Euler, which
+    reads the source at the end of its steps, and the end of the first at ``SWITCH``.
+    """
+    text = model_text(case, "SPAN", size=size, settings=settings)
+    [step] = [line for line in text.splitlines() if line.startswith("studies:")]
+    one = step[step.index("[") + 1 : step.rindex("]")]
+    both = ", ".join(one.replace("SPAN", f"span: {{{span}}}") for span in (first, second))
+    text = text.replace(one, both)
+    if case == "switched":
+        text = text.replace(SWITCHED.rstrip(), "")
+        text = re.sub(r"\bsecond\b", f"if(t > {SWITCH + 1e-6}[s], 1, 0)", text)
+    return text
 
 
 @dataclass
@@ -323,8 +339,6 @@ def solve_solid(
     plane_stress: bool = False,
 ) -> tuple[TransientRounds, dict[str, Any]]:
     """Run a case of ``elastic_cases.py`` whose load grows as 1/2 + t (not ``column``)."""
-    import re
-
     name, text, density = elastic_model(case, degree, size, settings, plane_stress=plane_stress)
     text = re.sub(r'expression: "(.*?)"', rf'expression: "{GROWING}*(\1)"', text)
     text = text.replace("type: stationary", f"type: transient, {step}")

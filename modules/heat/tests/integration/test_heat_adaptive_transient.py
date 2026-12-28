@@ -19,7 +19,7 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[4] / "benchmarks" / "verification" / "adaptive_mesh")
 )
 
-from transient_cases import THERMOSTAT, model_text, solve_transient
+from transient_cases import THERMOSTAT, model_text, solve_transient, two_steps
 
 pytestmark = pytest.mark.integration
 
@@ -119,6 +119,34 @@ def test_an_event_that_follows_the_solution_does_not_stop_the_rounds(
     assert relative == sorted(relative, reverse=True)
     switched = report.manifest["engine"]["events"]
     assert {round(c["value"], 9) for c in switched} == {0.0, 1.0}
+
+
+def test_two_steps_have_an_error_each(write_model: Write, shared_dir: Path) -> None:
+    """The second goes on from the first, on the same mesh."""
+    spans = ("end: 0.1 s, step: 0.05 s", "start: 0.1 s, end: 0.4 s, step: 0.1 s")
+    text = two_steps("linear", *spans, 0.25, TWICE)
+    rounds, manifest = solve_transient(write_model, shared_dir / "out", "linear", text)
+    assert all(0.85 < value < 1.1 for value in rounds.efficiency)
+    entries = manifest["engine"]["adaptive"]["rounds"]
+    assert len(entries) == 3
+    for number, entry in enumerate(entries):
+        assert [(e["study"], e["step"]) for e in entry["steps"]] == [("main", 1), ("main", 2)]
+        given = [e["estimated_energy_error"] for e in entry["steps"]]
+        assert given == rounds.estimates[2 * number : 2 * number + 2]
+        relative = [e["estimated_relative_energy_error"] for e in entry["steps"]]
+        assert entry["estimated_relative_energy_error"] == max(relative)
+        assert entry["unknowns"] == entry["steps"][0]["unknowns"]
+
+
+def test_a_short_step_counts_as_much_as_a_long_one(write_model: Write, shared_dir: Path) -> None:
+    """The heat is elsewhere in the second step, a ninth as long: it reaches the target too."""
+    spans = ("end: 0.9 s, step: 0.1 s", "start: 0.9 s, end: 1 s, step: 0.02 s")
+    text = two_steps("switched", *spans, 0.0625, "target_energy_error: 0.2")
+    rounds, manifest = solve_transient(write_model, shared_dir / "out", "switched", text)
+    found = manifest["engine"]["adaptive"]
+    assert found["target_reached"]
+    for errors, norms in ((rounds.errors[-2:], rounds.norms[-2:]),):
+        assert all(e < 0.25 * n for e, n in zip(errors, norms, strict=True))
 
 
 def test_what_the_run_writes(write_model: Write, shared_dir: Path) -> None:

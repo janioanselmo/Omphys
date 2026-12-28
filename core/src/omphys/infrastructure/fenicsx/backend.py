@@ -448,6 +448,10 @@ class FenicsxSolverBackend:
                 plan = model.solve_plan(study, step)
                 first_file = len(files)
                 _step_started(study.name, number, len(study.steps), step, plan.groups)
+                if estimator is not None:
+                    estimator.begin_step(
+                        str(study.name), number, (str(n) for group in plan.groups for n in group)
+                    )
                 solved: list[tuple[PhysicsSetup, Any, Any, int, Any, Any, Any, Any, Any]] = []
                 for cluster in _in_solve_order(model, step, plan):
                     labels = [label for group in cluster for label in group]

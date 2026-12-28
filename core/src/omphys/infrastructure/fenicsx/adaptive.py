@@ -31,6 +31,10 @@ reads as exact: what it inherits from their errors is not in it.
 **Transient steps** (ADR 0071). One mesh serves the whole step, which is solved again from its
 start on each mesh; the shares of the cells are summed over the time (:class:`TimeEstimate`).
 
+**Several study steps.** One mesh serves them all, and every round solves all of them again. Each
+physics has an error in each step, over the energy norm of its solution there, and they are
+marked with and held to the target as those of several physics are.
+
 **Tags.** A child cell takes the region of its parent, and a facet that lies on
 a facet of the parent takes its boundary or interface. The measures of every
 region, boundary and interface are compared with those of the first mesh.
@@ -46,7 +50,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -89,6 +93,8 @@ class ErrorEstimate:
         Unknowns of the solution (all processes).
     label : str
         The physics.
+    step : (str, int), optional
+        The study and the number of its step, from 1.
     """
 
     energy: float
@@ -96,6 +102,7 @@ class ErrorEstimate:
     cells: Any
     unknowns: int
     label: str
+    step: tuple[str, int] = ("", 1)
 
     def weighted(self) -> Any:
         """Shares of the cells without their unit, to be summed with those of other physics."""
@@ -110,13 +117,23 @@ class Estimator:
     """Receives, from the backend, what the errors of a round are estimated from."""
 
     def __init__(self) -> None:
-        self._found: list[ErrorEstimate | TimeEstimate] = []
+        self._found: list[tuple[tuple[str, int], ErrorEstimate | TimeEstimate]] = []
+        self._step = ("", 1)
+        self._due: list[tuple[tuple[str, int], str]] = []
+
+    def begin_step(self, study: str, number: int, labels: Iterable[str]) -> None:
+        """Say which step the next estimates are of, and the physics solved there.
+
+        ``number`` counts from 1.
+        """
+        self._step = (study, number)
+        self._due.extend((self._step, label) for label in labels)
 
     def __call__(
         self, context: Any, forms: Any, residual: Any, setup: PhysicsSetup, uh: Any
     ) -> None:
         """Estimate the error of a stationary solution (:func:`estimate_error`)."""
-        self._found.append(estimate_error(context, forms, residual, setup, uh))
+        self._found.append((self._step, estimate_error(context, forms, residual, setup, uh)))
 
     def over_time(
         self,
@@ -134,13 +151,31 @@ class Estimator:
         derivative is taken of, both at ``uh``; ``None`` for a quasi-static physics.
         """
         estimate = TimeEstimate(_Estimator(context, forms, spatial, setup, uh), content, start)
-        self._found.append(estimate)
+        self._found.append((self._step, estimate))
         return estimate
 
     def take(self) -> list[ErrorEstimate]:
-        """Return the estimates of the round, one per physics, and forget them."""
-        found = [e.result() if isinstance(e, TimeEstimate) else e for e in self._found]
+        """Return the estimates of the round, one per physics and step, and forget them.
+
+        Raises
+        ------
+        SimulationError
+            If a physics solved in a step gave none: its error would pass for zero.
+        """
+        found = [
+            replace(e.result() if isinstance(e, TimeEstimate) else e, step=step)
+            for step, e in self._found
+        ]
+        given = {(e.step, e.label) for e in found}
+        for (study, number), label in self._due:
+            if ((study, number), label) not in given:
+                msg = (
+                    f"mesh.adaptive: physics {label} gave no error estimate in step {number} of "
+                    f"study {study}"
+                )
+                raise SimulationError(msg, ("mesh", "adaptive"))
         self._found.clear()
+        self._due.clear()
         return found
 
 
@@ -182,7 +217,8 @@ def solve_adaptively(
         raise SimulationError(msg, ("mesh", "adaptive"))
     first = _measures(mesh)
     rounds: list[dict[str, Any]] = []
-    transient = any(isinstance(step, Transient) for study in model.studies for step in study.steps)
+    kinds = {isinstance(step, Transient) for study in model.studies for step in study.steps}
+    transient = True in kinds
     moved = left = held = improved = 0
     gap = 0.0
     curved = mesh.shape is not None and model.mesh.geometric_order > 1
@@ -239,7 +275,13 @@ def solve_adaptively(
     info = dict(result.info)
     info["adaptive"] = {
         "estimator": "hierarchical",
-        "norm": "energy, integrated over time" if transient else "energy",
+        "norm": (
+            "energy"
+            if not transient
+            else "energy, integrated over time"
+            if False not in kinds
+            else "energy, integrated over time in the transient steps"
+        ),
         **({"time_error": "not estimated"} if transient else {}),
         "target_energy_error": settings.target_energy_error,
         "target_reached": stopped == "target_energy_error",
@@ -254,7 +296,7 @@ def solve_adaptively(
             f"mesh.adaptive did not reach its target: it stopped at {stopped} ({limit}) with an "
             "estimated relative error in the energy norm of "
             f"{rounds[-1]['estimated_relative_energy_error']:.3g}"
-            f"{_worst(rounds[-1])}, and the target is {settings.target_energy_error:g}"
+            f"{_worst(estimates)}, and the target is {settings.target_energy_error:g}"
         )
         if rounds[-1]["estimated_relative_energy_error"] == math.inf:
             warning += (
@@ -301,11 +343,28 @@ def solve_adaptively(
 
 
 def _round_entry(estimates: list[ErrorEstimate]) -> dict[str, Any]:
-    """Unknowns and errors of a round; per physics too when there are several.
+    """Unknowns and errors of a round; per step, and per physics, when there are several.
 
-    The energies of several physics cannot be summed, so only the largest relative error is
-    given for the round.
+    The energies of several physics cannot be summed, nor those of a stationary and of a
+    transient step, so only the largest relative error is given for the round. The unknowns are
+    those of the step with most of them.
     """
+    steps = list(dict.fromkeys(e.step for e in estimates))
+    if len(steps) == 1:
+        return _step_entry(estimates)
+    each = [_step_entry([e for e in estimates if e.step == step]) for step in steps]
+    return {
+        "unknowns": max(entry["unknowns"] for entry in each),
+        "estimated_relative_energy_error": max(e.relative for e in estimates),
+        "steps": [
+            {"study": study, "step": number, **entry}
+            for (study, number), entry in zip(steps, each, strict=True)
+        ],
+    }
+
+
+def _step_entry(estimates: list[ErrorEstimate]) -> dict[str, Any]:
+    """Unknowns and errors of one step of a round."""
     each = [
         {
             "unknowns": e.unknowns,
@@ -329,25 +388,30 @@ def _reads_coarser(model: SimulationModel) -> list[str]:
     What a physics inherits is of a higher order than the error of the physics it reads, but
     not than its own when its elements are richer.
     """
-    [(study, step)] = [(study, step) for study in model.studies for step in study.steps]
     degree = {p.label: p.discretization.degree for p in model.physics}
+    read = dict.fromkeys(
+        (need.physics, solver)
+        for need in model.field_needs()
+        for solver in model.solvers_of(need.field)
+        if solver != need.physics
+    )
     return [
         f"mesh.adaptive: the estimated error of physics {label} does not include what it inherits "
         f"from physics {other}, which may be the larger part: its elements are of degree "
         f"{degree[label]}, and those of {other} of degree {degree[other]}"
-        for label, needed in model.solve_plan(study, step).needs
-        for other in needed
+        for label, other in read
         if degree[label] > degree[other]
     ]
 
 
-def _worst(entry: dict[str, Any]) -> str:
-    """Name the physics with the largest relative error of a round, when there are several."""
-    if "physics" not in entry:
-        return ""
-    key = "estimated_relative_energy_error"
-    label = max(entry["physics"], key=lambda name: entry["physics"][name][key])
-    return f" (physics {label})"
+def _worst(estimates: list[ErrorEstimate]) -> str:
+    """Name the physics, and the step, with the largest relative error, if there are several."""
+    worst = max(estimates, key=lambda e: e.relative)
+    study, number = worst.step
+    names = [f"physics {worst.label}"] if len({e.label for e in estimates}) > 1 else []
+    if len({e.step for e in estimates}) > 1:
+        names.append(f"step {number} of study {study}")
+    return f" ({', '.join(names)})" if names else ""
 
 
 # ------------------------------------------------------------------------------------ estimate
