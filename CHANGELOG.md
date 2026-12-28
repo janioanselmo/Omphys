@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-rf` (not on PyPI yet): the boundary conditions `absorbing` (first order, with a note on
+  the estimated angle and the power sent back) and `surface_impedance` (a metal wall with losses),
+  with `outgoing_power` and `wall_dissipated_power` (W) per boundary; a boundary with two conditions
+  is refused (ADR 0072, #615).
+- `omphys-multiphysics`: `electromagnetic_heating` notes the power taken by the walls, which it does
+  not give to the temperature (#615).
 - The `lu` blocks of a `fieldsplit`, the superposition and Maxwell force solves of electrostatics
   and the first acceleration of a mixed solid with inertia also repeat a factorisation that ran out
   of the memory MUMPS estimated (#616).
