@@ -1169,8 +1169,12 @@ def damped_modes_rule(
         return
     base: ValuePath = ("physics", str(setup.label), "equation")
     without = "; without damping (d_a) the step gives the undamped modes and takes it (ADR 0051)"
-    if step.prestress is Prestress.PREVIOUS:
-        yield Finding(f"damped modes do not take prestress: previous yet{without}", base)
+    if step.prestress is Prestress.PREVIOUS and not _reads_own_field(setup):
+        yield Finding(
+            f"no coefficient or condition reads {form.field}, so the previous solution does not "
+            "change its modes: leave out prestress: previous (ADR 0051)",
+            base,
+        )
     if model.constraints_of(str(setup.label)):
         yield Finding(f"damped modes do not take periodic constraints yet{without}", base)
     if setup.damping is not None:
@@ -1225,17 +1229,22 @@ def inertia_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Ite
         )
 
 
+def _reads_own_field(setup: PhysicsSetup) -> bool:
+    """Whether a coefficient or a condition reads the field of the equation."""
+    form = _form(setup)
+    conditions = (v.value for v in setup.values() if v.path[0] == "boundary_conditions")
+    values = (*(value for _, _, value in form.values()), *conditions)
+    return any(destination(value, str(form.field), bilinear=False) != "L" for value in values)
+
+
 def _buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse a buckling step of a linear equation: its stiffness ignores the load (ADR 0051)."""
     if not isinstance(step, Buckling):
         return
-    form = _form(setup)
-    conditions = (v.value for v in setup.values() if v.path[0] == "boundary_conditions")
-    values = (*(value for _, _, value in form.values()), *conditions)
-    if all(destination(value, str(form.field), bilinear=False) == "L" for value in values):
+    if not _reads_own_field(setup):
         yield Finding(
             f"a buckling step needs a stiffness that changes with the load, and no coefficient "
-            f"or condition reads {form.field} (ADR 0051)",
+            f"or condition reads {_form(setup).field} (ADR 0051)",
             ("equation",),
         )
 

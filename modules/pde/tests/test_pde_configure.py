@@ -412,14 +412,19 @@ def test_what_damped_modes_do_not_take(
     assert not any(message in p.message for p in undamped.problems)
 
 
-def test_damped_modes_take_no_prestress_constraint_nor_rayleigh(tmp_path: Path) -> None:
-    linear = GOOD.replace(
+def test_damped_modes_take_no_constraint_nor_rayleigh(tmp_path: Path) -> None:
+    reading = GOOD.replace(FLUX_T, "0 mol/(m^2*s)")
+    reading = reading.replace("damping: 1", "damping: 1\n        mass: 1 s")
+    model = reading.replace(
         '{expression: "1e-4[1/s] + 2e-5[1/s]*(concentration/1[mol/m^3])"}', "2e-4 1/s"
-    ).replace(FLUX_T, "0 mol/(m^2*s)")
-    model = linear.replace("damping: 1", "damping: 1\n        mass: 1 s")
+    )
     about = "stationary}, {type: eigenfrequency, prestress: previous"
-    [message] = messages(check(tmp_path, model, about))
-    assert "damped modes do not take prestress: previous" in message
+    report = check(tmp_path, reading, about)
+    assert report.ok, messages(report)
+    report = check(tmp_path, model, about)  # nothing reads the field: the state changes nothing
+    [message] = messages(report)
+    assert "no coefficient or condition reads concentration" in message
+    assert report.problems[0].location == ("physics", "drug", "equation")
 
     rayleigh = "    damping: {rayleigh: {mass: 1 1/s}}\n"
     [message] = messages(check(tmp_path, model + rayleigh, "eigenfrequency, modes: 2"))

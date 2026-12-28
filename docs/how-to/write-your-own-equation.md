@@ -75,3 +75,37 @@ discretization), see [Verify your own equation](verify-your-own-equation.md).
 `source_unit` × m³). Written this way, the heat equation above gives the same
 temperatures as the `heat_transfer` physics to round-off (the module's tests
 check it).
+
+## 5. Small oscillations about a solution
+
+An equation with `mass` (second order in time) that reads its own field may
+oscillate about a stationary solution. Find the solution first, then the modes
+about it with `prestress: previous`. With `damping` too, they are damped modes:
+
+```yaml
+physics:
+  u:
+    type: pde
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/m^2
+      coefficients:
+        mass: 1 s^2/m^2
+        damping: 0.8 s/m^2
+        diffusion: 1
+        source: {expression: "2[1/m^2] - 1[1/m^2]*u - 1[1/m^2]*u^3"}
+    initial: {u: 0.5}                     # where Newton's method starts
+studies:
+  main:
+    steps:
+      - {type: stationary}
+      - {type: eigenfrequency, modes: 3, prestress: previous}
+```
+
+Here `u = 1` everywhere, and on a bar of 1 m the modes have
+`λ = −0.4 ± i √((nπ)² + 3.84)`, in 1/s. `manifest.json` gives, for each,
+`damped_frequency` and `damping_ratio`. A mode flagged `unstable` grows: the
+equation does not stay at that solution. See the
+[`pde` reference](../reference/pde.md) for what each value means.

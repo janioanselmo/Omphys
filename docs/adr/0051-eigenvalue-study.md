@@ -582,6 +582,19 @@ formulation, also for damped modes. Only notes: frequencies, tables and files st
    of three copies lost, from zero and around a frequency. The non-symmetric problem has no second start: it stops with the error
    of PETSc and gives no mode. No failure came up there in 180 problems of two to six equal bodies, on one and on two processes.
 
+**2026-12-28, damped modes about a state** (replaces, for `prestress: previous`, point 9 of the first note on damped modes).
+
+1. *Equation that reads its field.* A `pde` with `mass` and `damping` takes `prestress: previous`: `(λ² M + λ C + K_T(u₀)) u = 0`. `mass` and `damping`
+   vary in space only, so the state enters by the tangent alone, and the solver is the same.
+2. *Measured,* on a bar, against references that do not use the solver. Uniform state ($u + u^3 = 2$, so $\omega_n^2 = (n \pi)^2 + 4$): 6e-6 for
+   three modes with cells of 0.05 m, degree 2. A state that varies ($-u'' + u^3 = 40$, zero at the ends, one half damped), cells of 0.025 m: within 2e-6 of finite
+   differences on 200 cells, extrapolated; its closest mode without the state is 0.37 1/s away. An unstable state has a mode that grows, flagged `unstable`.
+3. *Equation that does not read its field.* `omphys validate` refuses `prestress: previous` with damping, as before, now because the state would
+   change nothing.
+4. *Rayleigh damping, prestress and a periodic constraint.* With $b_K$ the run always stopped, but only after the stationary step. `omphys validate` now
+   says it, by the rule the solver uses. Seven models tried in 1.4.0, in 2D and 3D, all stopped (ADR 0056: nothing that ran is refused). With
+   $a_M$ alone it is solved, as before.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

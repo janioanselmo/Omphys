@@ -54,7 +54,7 @@ from omphys_rf.infrastructure.fenicsx.checks import check
 from omphys_rf.infrastructure.fenicsx.layers import inside_layers, on_a_layer, read_layers
 from omphys_rf.infrastructure.fenicsx.medium import Medium, on_the_mesh
 from omphys_rf.infrastructure.fenicsx.ports import port_forms, port_quantities, read_ports
-from omphys_rf.infrastructure.fenicsx.resolution import resolution_note
+from omphys_rf.infrastructure.fenicsx.resolution import resolution_notes
 
 REAL, IMAG = (str(v.name) for v in ELECTROMAGNETIC_WAVES.variables)
 
@@ -80,7 +80,7 @@ class WavesFenicsxFormulation:
         free = [r for r in context.regions() if layers is None or r not in layers.regions]
         dx = context.dx(free)
         if not names_followed(context.model, setup):  # else told after the solve
-            context.notes.append(resolution_note(context, setup, medium.k_squared))
+            context.notes.extend(resolution_notes(context, setup, medium.k_squared))
         context.notes.extend(wall_notes(context, setup, medium.omega))
         ports = read_ports(context, setup, still)
         sheets = read_sheets(context, setup, medium)
@@ -191,9 +191,9 @@ class WavesFenicsxFormulation:
         medium = Medium.of(context, setup)
         if names := names_followed(context.model, setup):
             said = ", ".join(sorted(set().union(*names.values())))
-            context.notes.append(
-                f"{resolution_note(context, setup, medium.k_squared)} (with the {said} at the "
-                "end of the step)"
+            context.notes.extend(
+                f"{note} (with the {said} at the end of the step)"
+                for note in resolution_notes(context, setup, medium.k_squared)
             )
         sheets = read_sheets(context, setup, medium)
         sheets = [sheet for sheet in sheets if not on_a_layer(context, setup, sheet.name)]

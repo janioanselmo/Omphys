@@ -24,6 +24,7 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Aggregate, Event, PhysicsSetup
 from omphys.domain.shared import Quantity
+from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.user_state import user_states
 
@@ -150,7 +151,9 @@ class EventRunner:
             try:
                 current = {v.name: v.function for v in user_states(context)}
                 driver = fem.Function(u.function_space)
-                ufl_value = context.value(event.value, {**current, own: driver})
+                base = {**context.fields, **context.state_fields, **current}
+                solved = components_over(base, {own: driver}, context.coordinates)
+                ufl_value = context.value(event.value, {**current, **solved})
             except SimulationError as error:
                 raise SimulationError(f"event {name}: {error}", error.location) from error
             import ufl

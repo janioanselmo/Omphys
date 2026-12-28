@@ -48,6 +48,7 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.results import IntegralOperation, RegionIntegral
 from omphys.domain.shared import Identifier, Quantity
+from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.coupling import (
     BoundaryIntegrals,
@@ -249,6 +250,12 @@ class RegionSeries:
                 entries.append((f"{self._field}_{suffix}", label, self._unit, value, at))
         return entries
 
+    def _read(self, u: Any, fields: Mapping[str, Any]) -> dict[str, Any]:
+        """Return the fields given, over the context's, with the components of the vector ones."""
+        context = self._context
+        base = {**context.fields, **context.state_fields}
+        return components_over(base, {**fields, self._field: u}, context.coordinates)
+
     def _extreme(
         self, item: RegionIntegral, u: Any, fields: Mapping[str, Any], at: float
     ) -> list[RegionEntry]:
@@ -264,7 +271,7 @@ class RegionSeries:
         cached = self._forms.get(key)
         if cached is None or cached[0] != id(u):
             try:
-                f = context.value(item.expression, {**fields, self._field: u})
+                f = context.value(item.expression, self._read(u, fields))
             except SimulationError as error:
                 raise SimulationError(
                     f"region integral {name}: {error}", error.location
@@ -316,7 +323,7 @@ class RegionSeries:
 
             def build(members: tuple[Identifier, ...] = members) -> tuple[Any, Any]:
                 try:
-                    f = context.value(item.expression, {**fields, self._field: u})
+                    f = context.value(item.expression, self._read(u, fields))
                 except SimulationError as error:
                     raise SimulationError(
                         f"region integral {name}: {error}", error.location

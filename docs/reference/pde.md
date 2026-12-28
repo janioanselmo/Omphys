@@ -278,8 +278,16 @@ metre of depth on plane 2D models, [f]·m in 1D).
     has a mode with `λ = 0`, flagged `rigid`, and, if the damping acts on it, another real one:
     the decay of its speed (`−d_a/e_a` for uniform coefficients). A decay below 5e-7 of the
     fastest frequency of the mesh cannot be told from rounding, and is refused.
-  - Not taken yet: `prestress: previous` and periodic constraints, which the step takes without
-    `damping`. The options of the eigensolver start with `pep_`, or with `eps_` if `around` is
+  - With terms that read the field, the modes are those about the solution of the step before, with `prestress: previous`
+    (a mode that grows, `unstable`, says that this solution does not last):
+
+    ```yaml
+    steps:
+      - {type: stationary}
+      - {type: eigenfrequency, modes: 6, prestress: previous}
+    ```
+
+  - Not taken yet: periodic constraints, which the step takes without `damping`. The options of the eigensolver start with `pep_`, or with `eps_` if `around` is
     not 0.
 - Both need a symmetric operator: `convection` and `conservative_convection` are refused
   in them, unless they cancel. Terms that read the field need a stationary step before and

@@ -492,8 +492,12 @@ def solve_modes(
             "stiffness, which its formulation does not offer"
         )
         raise SimulationError(msg)
-    if refusal := model.reversed_stress_refusal(label, step):
-        raise SimulationError(refusal)  # the validation says it too
+    for refusal in (
+        model.reversed_stress_refusal(label, step),
+        model.damped_constraint_refusal(label, step),
+    ):
+        if refusal:
+            raise SimulationError(refusal)  # the validation says it too
     terms_of = getattr(formulation, "nonlocal_terms", None)
     if terms_of is not None and terms_of(context, setup, probe):
         msg = f"physics {label}: non-local terms cannot be solved in a {kind} step yet"
@@ -551,7 +555,6 @@ def solve_modes(
     viscous = None
     if isinstance(step, Eigenfrequency):
         viscous = viscous_form(formulation, context, setup, forms.space)
-        own = viscous is not None  # of the equation itself, whose modes about a state come later
         if viscous is None and prestressed and step.damped and setup.damping is not None:
             a_m, b_k = setup.damping.coefficients
             if b_k:  # not b_K times the K of this step: no mode of it is one of the damped body
@@ -559,8 +562,7 @@ def solve_modes(
                 if a_m:
                     viscous = viscous + a_m * formulation.mass(context, setup, forms.space)
     if viscous is not None:
-        assert isinstance(step, Eigenfrequency)
-        refused = _undamped_only(step, own, periodic is not None, forms.primary is not None)
+        refused = _undamped_only(periodic is not None, forms.primary is not None)
         if refused:
             msg = f"physics {label}: damped modes are not solved {refused} yet (ADR 0051)"
             raise SimulationError(msg)
@@ -825,10 +827,8 @@ def solve_modes(
     return _described(result, context, forms.space, variable, label)
 
 
-def _undamped_only(step: Eigenfrequency, own: bool, periodic: bool, mixed: bool) -> str:
+def _undamped_only(periodic: bool, mixed: bool) -> str:
     """Say what of a step damped modes do not take; empty if nothing. The validation too."""
-    if own and step.prestress is Prestress.PREVIOUS:
-        return "with prestress: previous"
     if periodic:
         return "with periodic constraints"
     return "in a mixed formulation" if mixed else ""
