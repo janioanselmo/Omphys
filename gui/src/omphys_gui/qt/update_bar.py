@@ -136,7 +136,7 @@ class UpdateBar(QFrame):
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
         letters = self.fontMetrics().averageCharWidth()
-        label.setMinimumWidth(30 * letters)  # a longer word does not widen the window
+        label.setMinimumWidth(20 * letters)  # a longer word does not widen the window
         label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         return label
 
