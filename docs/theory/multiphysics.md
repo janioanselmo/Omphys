@@ -195,8 +195,8 @@ of each member, and the couplings' region quantities. `omphys run` prints it.
 With `coupling_strategy: monolithic` a coupled group is one block system. Its
 rows are the residuals of the members, each as the segregated strategy builds
 it (time scheme and coupling terms included; a quasi-static row has no mass),
-its unknowns the members' fields, each in its own space and degree (a
-mixed solid is one block, ADR 0037), and one Newton's method solves them together:
+its unknowns the members' fields, each in its own space and degree (no mixed
+element), and one Newton's method solves them together:
 
 ```{math}
 \begin{bmatrix} \partial R_V/\partial V & \partial R_V/\partial T \\

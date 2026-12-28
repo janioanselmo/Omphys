@@ -17,9 +17,6 @@ All notable changes to this project are documented here. The format follows
   (`surface_impedance`), in total and for each kind (ADR 0072, #647).
 - Example `examples/flow/thermosolutal_cavity`, how-to and verification of the buoyancy of a dissolved species, alone
   and with that of heat (#646).
-- A solid with `formulation: mixed` is solved in a monolithic group with physics that read it and that it reads, up to
-  `poissons_ratio: 0.5`, linear and `incompressible_neo_hookean` (ADR 0037). Not yet with a `linear_solver` other than
-  `direct`, with `dynamics: dynamic` or with a flow in the group (#641).
 - A physics can report quantities of its own for each real mode of an eigenvalue step, in the manifest, the table,
   `omphys run` and sweeps; `cavity_modes` gives the cells per wavelength of each mode, and a note when the mesh is
   too coarse (ADR 0051, #645).
