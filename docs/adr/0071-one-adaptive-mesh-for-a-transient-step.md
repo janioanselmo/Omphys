@@ -74,8 +74,8 @@ contacts, radiation between surfaces), and:
   and the estimate measures the error of the rate with it. For a potential switched on over an
   L-shaped plate it was 0.9 to 1.1 times the error with a relaxation time $\varepsilon/\sigma$ of
   1 ms, but 19 times (steps of 0.02 s) and 395 times (1 ms) with one of 1 s.
-- **A perfusion that depends on the damage** in `bioheat`: the equation then has a variable that
-  accumulates in time, whose error is not in the estimate. The exchange of `species_transport`
+- **A perfusion that depends on the damage** in `bioheat` (taken since 2026-12-28, see the note at
+  the end). The exchange of `species_transport`
   with an immobile form brings a state variable, refused already by ADR 0062.
 
 `bdf2` is refused by the model for a heat physics alone (ADR 0033), so it is not covered here.
@@ -226,3 +226,32 @@ refinements.
 - Where advection dominates conduction inside a cell, the estimate is larger than the error, and
   the mesh is finer than needed.
 - With several physics one mesh serves them all, and the one furthest from the target decides.
+
+## Note of 2026-12-28: a perfusion that depends on the damage
+
+`perfusion_damage: exponential` and `stasis` of `bioheat` are now taken. The perfusion left is a
+factor in the equation of the step, so the residual and the energy norm have it, and the damage
+advances after the estimate of the step is made. What stays out is the error of the **accumulated**
+damage, which the temperature inherits; a note of the run and of the validation says so.
+
+Checked with an exact solution whose hot spot of 6 mm grows in a plate of 10 cm, P1, 10
+Crank-Nicolson steps of 1 s (`benchmarks/verification/adaptive_mesh/run_damage.py`). With `stasis`
+the perfusion, and the source with it, jumps on a front that moves out from the spot.
+
+- **Estimated over true error**: 0.73 and 0.75 on the first mesh, 0.78 to 0.93 on the next ones,
+  0.81 to 0.99 on uniform meshes. The error inherited from the damage is thus a small part here.
+- **Work** (unknowns times steps, all the meshes of the adaptive run, interpolated to the error of
+  the uniform mesh):
+
+| Case | Error | Uniform: N | Adaptive: N, sum of all meshes | Work, uniform / adaptive |
+| --- | --- | --- | --- | --- |
+| exponential | 0.130 | 1935 | 282, 836 | 2.3 |
+| exponential | 0.063 | 7549 | 701, 2028 | 3.7 |
+| stasis | 0.127 | 1935 | 289, 832 | 2.3 |
+| stasis | 0.062 | 7549 | 699, 2012 | 3.8 |
+
+In a plate of 4 cm there was almost no gain (1.0 to 1.1, `stasis`, errors of 0.064 and 0.039).
+
+**The lesion needs a smaller target than the temperature**: the rate of the damage grows by almost
+half for each kelvin here. The area with a damage of 1 or more was 4.5 % (exponential) and 3.3 %
+(stasis) too large with errors of 0.039 and 0.034, and 17 % with 0.063 on the uniform mesh.

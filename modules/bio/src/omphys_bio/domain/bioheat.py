@@ -59,6 +59,7 @@ from omphys.domain.physics import (
     ParameterSpec,
     PhysicsOption,
     PhysicsSetup,
+    Severity,
     SourceType,
 )
 from omphys.domain.property_needs import constant_only, follows_solution, models_of, space_only
@@ -168,7 +169,6 @@ PERFUSION_DAMAGE = PhysicsOption(
     "Thermal damage feeding back into the blood perfusion (vascular stasis; needs "
     "thermal_damage: arrhenius): none: the perfusion ignores the damage; exponential: "
     "omega_b = omega_b0 exp(-Omega); stasis: omega_b = 0 where Omega >= stasis_damage.",
-    not_adaptive_transient=tuple(m for m in PERFUSION_DAMAGE_MODELS if m != NO_FEEDBACK),
 )
 STASIS_DAMAGE = ParameterSpec(
     Identifier("stasis_damage"),
@@ -244,6 +244,27 @@ def damage_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Ite
             f"thermal_damage: arrhenius, but no material of the physics gives {both}",
             (*here, "thermal_damage"),
         )
+
+
+DAMAGE_ERROR_NOTE = (
+    "the target of mesh.adaptive is the error of the temperature; the error it leaves in the "
+    "accumulated damage, and in the perfusion that follows the damage, is not in the estimate: "
+    "compare the lesion with that of a run with a smaller target_energy_error"
+)
+"""What ``mesh.adaptive`` does not control when the damage acts on the perfusion (ADR 0071)."""
+
+
+def damage_on_adaptive_mesh(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterator[Finding]:
+    """Say what the estimated error of the mesh leaves out with ``perfusion_damage``."""
+    if (
+        model.mesh.adaptive is not None
+        and isinstance(step, Transient)
+        and (choice := setup.option("perfusion_damage")) != NO_FEEDBACK
+    ):
+        path = ("physics", str(setup.label), "options", "perfusion_damage")
+        yield Finding(f"perfusion_damage: {choice}: {DAMAGE_ERROR_NOTE}", path, Severity.NOTE)
 
 
 def tissue_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
@@ -323,6 +344,7 @@ BIOHEAT = replace(
         *HEAT_TRANSFER.model_rules,
         damage_across_contacts,
         damage_needs,
+        damage_on_adaptive_mesh,
         tissue_needs,
         tissue_modes,
     ),
