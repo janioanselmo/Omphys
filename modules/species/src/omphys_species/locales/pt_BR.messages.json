@@ -2,5 +2,7 @@
   "concentration": "concentração",
   "molar flow": "fluxo molar",
   "{0} amount": "quantidade de {0}",
-  "{0} total amount": "quantidade total de {0}"
+  "{0} total amount": "quantidade total de {0}",
+  "advection reads {0} along {1:names} only: {2} not given, taken as zero; give {3}: {{expression: {4}}}, or 0 m/s if that is meant": "a advecção lê {0} só ao longo de {1}: falta {2}, que fica em zero; dê {3}: {{expression: {4}}}, ou 0 m/s se for essa a intenção",
+  "advection reads {0} along {1:names} only: {2:names} not given, taken as zero; give {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, or 0 m/s if that is meant": "a advecção lê {0} só ao longo de {1}: faltam {2}, que ficam em zero; dê {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, ou 0 m/s se for essa a intenção"
 }

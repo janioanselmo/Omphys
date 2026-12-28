@@ -78,6 +78,33 @@ def test_a_field_to_fill_in(
     assert not [item for item in found if item.severity is Severity.ERROR]
 
 
+@pytest.mark.parametrize(
+    ("size", "unclear"),
+    [(["0,5"], True), (["0,5 cm", "1 cm"], True), (["0.5 cm", "1 cm"], False)],
+)
+def test_a_value_that_may_be_two(
+    index: SchemaIndex, examples: Path, size: list[str], unclear: bool
+) -> None:
+    folder = examples / "thermal" / "steel_wall"
+    data = _read(folder / "model.yaml")
+    data["geometry"]["source"]["size"] = size
+    raw, found = _check(index, data, folder)
+    assert [item.path for item in found] == [item.path for item in raw]
+    assert found[0].severity is Severity.ERROR
+    assert ("two ways" in found[0].message) is unclear
+    assert "needs 3 value(s)" in (found[0].detail if unclear else found[0].message)
+
+
+def test_a_decimal_comma_in_one_value_keeps_its_message(
+    index: SchemaIndex, examples: Path
+) -> None:
+    folder = examples / "thermal" / "steel_wall"
+    data = _read(folder / "model.yaml")
+    data["mesh"]["max_size"] = "1,5 cm"
+    _, found = _check(index, data, folder)
+    assert "use a point for decimals: 1.5 cm" in found[0].message
+
+
 def test_a_block_of_parameters_that_is_not_there(index: SchemaIndex, examples: Path) -> None:
     folder = examples / "bio" / "muscle_slab"
     data = _read(folder / "model.yaml")

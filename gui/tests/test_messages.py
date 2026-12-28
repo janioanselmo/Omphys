@@ -43,6 +43,63 @@ def portuguese() -> Iterator[None]:
             "estudo main, passo 1: resolve flow, depois heat",
         ),
         ("  heat reads T from flow (coupling a)", "  heat lê T de flow (acoplamento a)"),
+        (
+            "physics heat: advection reads velocity along r only: velocity_z not given, taken as "
+            "zero; give velocity_z: {expression: velocity_z}, or 0 m/s if that is meant",
+            "física heat: a advecção lê velocity só ao longo de r: falta velocity_z, que fica em "
+            "zero; dê velocity_z: {expression: velocity_z}, ou 0 m/s se for essa a intenção",
+        ),
+        (
+            "physics c: advection reads u along x only: velocity_y, velocity_z not given, taken "
+            "as zero; give velocity_y: {expression: u_y}, velocity_z: {expression: u_z}, or 0 m/s "
+            "if that is meant",
+            "física c: a advecção lê u só ao longo de x: faltam velocity_y, velocity_z, que ficam "
+            "em zero; dê velocity_y: {expression: u_y}, velocity_z: {expression: u_z}, ou 0 m/s "
+            "se for essa a intenção",
+        ),
+        (
+            "coupling k: my reactions.yml has species bound to no physics: E, P; give the physics "
+            "that solves the concentration of each one, species: {E: physics label, ...}",
+            "acoplamento k: my reactions.yml tem espécies sem física: E, P; diga a física que "
+            "resolve a concentração de cada uma, species: {E: nome da física, ...}",
+        ),
+        (
+            "coupling k: the rates depend on the temperature: bind a physics that solves it to "
+            "the role heat (which gets the heat of reaction) or temperature (which does not), or "
+            "give temperature: 350 K",
+            "acoplamento k: as taxas dependem da temperatura: ligue a física que a resolve ao "
+            "papel heat (que recebe o calor de reação) ou temperature (que não o recebe), ou dê "
+            "temperature: 350 K",
+        ),
+        (
+            "state variable peak: the maximum has the dimension of dimensionless, not that of V/m",
+            "variável de estado peak: maximum tem a dimensão de dimensionless, e não a de V/m",
+        ),
+        (
+            "state variable dose: the rate has the dimension of V/m, not that of J/m^3 per second",
+            "variável de estado dose: rate tem a dimensão de V/m, e não a de J/m^3 por segundo",
+        ),
+        *(
+            (
+                f"{name}: cannot read file: No such file or directory",
+                f"{name}: não foi possível ler o arquivo: o arquivo não existe",
+            )
+            for name in ("300 K", "reactions.yml", r"C:\my models\a.yml", "../sub dir/a b.yml")
+        ),
+        (
+            "'1,5 mm' has a comma: use a point for decimals: 1.5 mm",
+            "'1,5 mm' tem vírgula: use ponto nos decimais: 1.5 mm",
+        ),
+        (
+            "'1,500' has a comma: use a point for decimals, 1.500, and nothing between "
+            "thousands, 1500",
+            "'1,500' tem vírgula: use ponto nos decimais, 1.500, e nada entre os milhares, 1500",
+        ),
+        (
+            "'1.000,5' has a comma: use a point for decimals, as in 1.5, and nothing between "
+            "thousands",
+            "'1.000,5' tem vírgula: use ponto nos decimais, como em 1.5, e nada entre os milhares",
+        ),
         # The powers as the check writes them, and as the interface does.
         (
             "convection: h must have the dimension of 'W/(m**2*K)', got 5",
@@ -89,6 +146,7 @@ def test_a_strange_name_is_copied_as_it_is(name: str) -> None:
         "physics heat: something that no one has translated",
         "unknown parameter 'a'; parameters: k; something else",
         "Field required, and more",
+        "a.yml: cannot read file: something that no one has translated",
         "a região wall não tem material",
         "",
     ],

@@ -162,6 +162,8 @@ empty and listed in *Problems*: the interface does not make up a physical value.
 
 Numbers take a point for decimals, `1.5`, in every language of the system. One typed with a comma
 stays as it is and its field is marked, because `1,500` could be two different numbers.
+Between values on one line goes a comma, best with a space after it: `10 cm, 2.5 cm`. Without spaces, `1,1,0` and `0.5,1.5` are
+lists too, but `0,5` could be one number or two: it stays as typed, and the message asks for `0.5` or `0, 5`.
 
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows above the tree) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines

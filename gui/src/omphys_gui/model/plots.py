@@ -17,7 +17,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from omphys_gui.model.builder import split_values
+from omphys_gui.model.builder import TWO_WAYS, split_values, two_ways
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import field_words
 from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
@@ -170,7 +170,9 @@ def parse_point(text: str) -> tuple[float, float, float]:
         value = None if split is None else convert(split.number, split.unit or "m", "m")
         if value is None or not math.isfinite(float(value)):
             told = (
-                tr("{0!r} is not a coordinate: use a point for decimals, as in 1.5")
+                tr(TWO_WAYS)
+                if two_ways(part)
+                else tr("{0!r} is not a coordinate: use a point for decimals, as in 1.5")
                 if "," in part
                 else tr("{0!r} is not a coordinate: write 0, 50 mm, 0")
             )
@@ -487,6 +489,8 @@ _MASS_COLUMNS = (
 
 _MODE_COLUMNS = (
     ("frequency", later("frequency [Hz]")),
+    ("damped_frequency", later("damped frequency [Hz]")),
+    ("damping_ratio", later("damping ratio")),
     ("load_factor", later("load factor")),
     ("decay_rate", later("decay rate [1/s]")),
     ("time_constant", later("time constant [s]")),

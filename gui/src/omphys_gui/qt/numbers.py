@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QLocale, QPoint
 from PySide6.QtGui import QValidator
-from PySide6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QSpinBox, QToolTip, QWidget
+from PySide6.QtWidgets import QDoubleSpinBox, QSpinBox, QToolTip, QWidget
 
 Validated = tuple[QValidator.State, str, int]
 """What Qt asks of a text: whether it is a number, the text and the place of the cursor."""
@@ -33,7 +33,7 @@ class NumberBox(QDoubleSpinBox):
     def fixup(self, text: str) -> str:
         """Say what to write; Qt then puts the value before back."""
         if "," in text:
-            _tell(self, self.tr("Use a point for decimals, as in 1.5."))
+            tell(self, self.tr("Use a point for decimals, as in 1.5."))
             return text
         return super().fixup(text)
 
@@ -55,11 +55,12 @@ class WholeBox(QSpinBox):
     def fixup(self, text: str) -> str:
         """Say what to write; Qt then puts the value before back."""
         if "," in text or "." in text:
-            _tell(self, self.tr("Write a whole number, with nothing between thousands."))
+            tell(self, self.tr("Write a whole number, with nothing between thousands."))
             return text
         return super().fixup(text)
 
 
-def _tell(box: QAbstractSpinBox, text: str) -> None:
+def tell(box: QWidget, text: str) -> None:
+    """Show a tip under a box that is in sight."""
     if box.isVisible():
         QToolTip.showText(box.mapToGlobal(QPoint(0, box.height())), text, box)
