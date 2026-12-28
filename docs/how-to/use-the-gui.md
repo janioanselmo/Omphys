@@ -622,7 +622,7 @@ this one, tries it, opens it, and then removes this one.
 - **If you close Omphys, or the power goes,** the next start finishes the update or undoes it.
 - **Files of yours** in the folder of the old version, or in the old engine, are first copied to
   `Documents\Omphys\from-<version>`; the bar says so. Something still in use is not removed: Omphys tries again
-  the next time it opens.
+  the next two times it opens, then says so once and leaves it to *Help → Remove older versions...*.
 - **Room on the disk:** both versions are there for some minutes. If there is not enough, nothing begins, and the bar says how
   much to free.
 

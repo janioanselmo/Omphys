@@ -217,6 +217,27 @@ reuses the format of the list and its test files. It becomes a package of its ow
   have their turn; they come when the message about the update is closed.
 - **An old window opened after the update** has a button that opens the new one; it does not change by itself.
 
+### Note of 2026-12-28: part 6, from one version to the next in the CI
+
+`installer/windows/tests/smoke_versions.py` updates a runner of GitHub with the button of the window, the real installers
+and the real WSL. The answer to *To measure* is that the runner can do it all.
+
+- **What is not real:** the server and the key are of the test; the `.wsl` of the next version is the published one under
+  the next number; and the old interface is that of the pull request, because 1.4.0 has no button.
+- **Killed at each step,** with the process of the window ended by force: in the download, while the script installs the
+  engine, while the installer of the interface runs, before the trial, before the new window opens, while it opens, before
+  the engine file changes, in both removals, and while undoing. The next start always finished or undid the update.
+- **Measured once:** 6.8 GB used at the most, for 7.6 GB asked for. Of `MARGIN` (1.2), 1.05 was needed, so it stays. The new
+  window said that it works after 3 s. `OPEN_TIMEOUT` (300 s) stays too: a runner has a fast disk, and its files had just been
+  written; a user's PC may be much slower, and waiting does no harm. Installing took 2 min 15 s and removing the old version 31 s.
+- **Whom to trust as the server** goes from the source of the list to the downloads. In the program that is always the
+  system's authorities; the test changes it from outside, in Python, and there is no setting, file or variable for it.
+- **An old version that can never be removed** ended no update: each start tried again. After three starts the update is
+  over, the bar says so once, and *Help → Remove older versions...* is left. A start in which the program was closed before
+  the end does not count.
+- **Still to be seen with the next published version:** the download from GitHub, the author's key, SmartScreen, and the
+  first update of a user, which can only be from the version after 1.4.0 to the one after that.
+
 ## Alternatives considered
 
 Read in the official documentation and repositories on 2026-12-28.

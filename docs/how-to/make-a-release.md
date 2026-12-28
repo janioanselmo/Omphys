@@ -159,6 +159,10 @@ size ([Install on Linux](install-on-linux.md)).
 the `.exe` silently in a folder with a space and accents, checks the packages, opens the window with no
 display and from the Start menu, uninstalls it and lists what is left. The artifact is `installer-windows`.
 
+On a pull request, its jobs *Update to the next version* also build the next version and update to it with the button,
+the installers and WSL, from a server and with a key made for the test: once to the end, once for each
+kind of refusal, and with the window killed at each step (`installer/windows/tests/smoke_versions.py`).
+
 Locally, from the repository root (about 10 GB of disk while building):
 
 ```bash

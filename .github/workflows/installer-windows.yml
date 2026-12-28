@@ -499,8 +499,10 @@ jobs:
             tests: killed_in_the_download killed_while_the_engine_installs killed_while_the_interface_installs
           - group: killed before the new window
             tests: killed_before_the_trial killed_before_the_new_window killed_while_it_undoes
-          - group: killed after it
-            tests: killed_while_the_new_window_opens killed_at_each_of_the_last_steps
+          - group: killed while the new window opens
+            tests: killed_while_the_new_window_opens
+          - group: killed at the last steps
+            tests: killed_at_each_of_the_last_steps
     env:
       OLD_ENGINE: "1.4.0"
       TESTS: ${{ matrix.tests }}
