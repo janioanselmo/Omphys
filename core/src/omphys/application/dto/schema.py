@@ -523,10 +523,10 @@ EQUATION_JSON_SCHEMA: dict[str, Any] = {
 
 
 class DiscretizationDoc(BaseModel):
-    """Finite elements of a physics (ADR 0017), of ``degree`` (1 is linear); the physics chooses
-    their family.
+    """Finite elements of a physics (ADR 0017), of ``degree`` (1 is linear).
 
-    Which degrees are allowed depends on the physics; the conversion checks it.
+    The physics chooses their family, and which degrees are allowed; the conversion
+    checks it.
     A model that gives no ``degree`` takes 1 where the physics offers it, otherwise the
     lowest it offers, unless it prefers another (``PhysicsInterface.default_degree``).
     Every other key is a block of settings of one of the physics' methods (e.g.
