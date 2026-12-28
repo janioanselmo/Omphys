@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -137,3 +139,22 @@ def test_real_errors_are_told_and_many_of_them_quickly() -> None:
     seconds = time.perf_counter() - start
     assert all(new.message != old.message for new, old in zip(told, result.findings, strict=True))
     assert seconds < 2.0, f"{len(told)} findings took {seconds:.2f} s"
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_what_is_missing_is_still_found_in_a_translated_check() -> None:
+    from omphys.interfaces.api import model_schema
+    from omphys_gui.model.missing import explained
+    from omphys_gui.model.schema import SchemaIndex
+
+    data = {
+        "schema_version": 1,
+        "name": "m",
+        "geometry": {"space": "2d", "regions": ["wall"], "boundaries": ["hot"]},
+        "physics": {"heat": {"type": "heat_transfer"}},
+        "studies": {"s": {"steps": [{"type": "stationary"}]}},
+    }
+    result = validate(json.dumps(data))
+    schema: Any = model_schema(modules=True, language="pt_BR")
+    found = translated(explained(result.findings, SchemaIndex(schema), data, lambda _: None))
+    assert 'Adicionar um material para a região "wall"' in [item.message for item in found]

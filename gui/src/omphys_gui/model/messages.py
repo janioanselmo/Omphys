@@ -175,6 +175,12 @@ def _messages(code: str) -> Messages:
     return Messages(read(folders, code), language.tr)
 
 
+def prepare() -> None:
+    """Read the messages of the language in use, so that the first ones shown do not wait."""
+    if language.current() != language.ENGLISH:
+        _messages(language.current())
+
+
 def translated(findings: Sequence[Finding]) -> tuple[Finding, ...]:
     """Return the findings with their messages in the language of the interface.
 

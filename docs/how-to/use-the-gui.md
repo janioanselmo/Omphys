@@ -608,8 +608,9 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
 - **Language:** *View > Language* chooses *System*, *English* or *Português*, from the next start.
   The translation to Portuguese is in progress, so *System* does not choose it yet, and what is left
-  shows in English. The YAML text, the units, the way of writing numbers and the messages of
-  *Problems* are the same in every language. The search finds a title in both.
+  shows in English, as some messages of *Problems* do; the tooltip of a translated one has what
+  the check said in English, the same as in `omphys validate`. The YAML text, the units and the way
+  of writing numbers are the same in every language. The search finds a title in both.
 - **Installer:** the Windows `.exe` comes with 1.3.0, unsigned for now
   ([how to install it](use-on-windows.md#install-the-desktop-interface)); until then, pip or uv.
 - **Accessibility:** names, labels, the order of the Tab key and the contrast are checked by tests;

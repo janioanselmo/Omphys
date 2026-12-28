@@ -57,7 +57,7 @@ window. How it is done was chosen by the main session under his standing approva
 choices; he has not reviewed this design.
 
 - The core and the modules keep writing finished sentences in English, and `omphys validate`,
-  the logs and the API do not change. Only the interface shows them in another language.
+  what the engine writes and the API do not change. Only the interface shows them in another language.
 - Beside `pt_BR.json`, a package may have `pt_BR.messages.json`, with a translation of each kind
   of sentence: `"region {0} has no material": "a região {0} não tem material"`. A place says what
   may stand in it (`{1:names}`, `{2:value}`, `{1:said}` for a message inside another).
