@@ -99,3 +99,6 @@ bash benchmarks/validation/waveguide_iris_reference/run_variants.sh
 uv run --only-group reference-ngsolve python \
     benchmarks/validation/waveguide_iris_reference/reference_open/compare.py --from-runs VERSION
 ```
+
+The weekly workflow `open-reference.yml` solves the order 3 run of NGSolve again and checks it
+against both committed result files (`open_reference_check.py --tool ngsolve`).

@@ -35,7 +35,7 @@ LIGHT_SPEED = 299_792_458.0  # m/s
 WIDTH, HEIGHT = 22.86, 10.16  # mm, WR-90
 SLOT, WALL, DISTANCE = 12.0, 2.0, 15.0  # mm
 FREQUENCIES = tuple(8.5e9 + 0.5e9 * i for i in range(8))  # Hz
-MODES = 6  # TE_10 to TE_60 at each port
+PORT_MODES = 6  # TE_10 to TE_60 at each port
 # name -> (order, levels of geometric refinement, mesh size in mm)
 RUNS = {"p3_l2_h8": (3, 2, 8.0), "p4_l3_h8": (4, 3, 8.0), "p5_l4_h8": (5, 4, 8.0)}
 YARDSTICK = "p5_l4_h8"
@@ -137,7 +137,7 @@ def solve(
     norm = math.sqrt(2 / (WIDTH * HEIGHT))
     loads = []
     for port in ("port1", "port2"):
-        for m in range(1, MODES + 1):
+        for m in range(1, PORT_MODES + 1):
             mode = norm * ng.sin(m * math.pi / WIDTH * ng.y)
             load = ng.LinearForm(space)
             load += mode * v.Trace()[2] * ng.ds(port, bonus_intorder=6)
@@ -160,10 +160,10 @@ def solve(
             worst = max(worst, ng.Norm(rest) / ng.Norm((free * load).Evaluate()))
             z[:, j] = [ng.InnerProduct(other, field) for other in loads]
         gamma = np.array(
-            [cmath.sqrt((m * math.pi / WIDTH) ** 2 - k0**2) for m in range(1, MODES + 1)] * 2
+            [cmath.sqrt((m * math.pi / WIDTH) ** 2 - k0**2) for m in range(1, PORT_MODES + 1)] * 2
         )
         a = np.linalg.solve(np.eye(len(loads)) + z * gamma, 2 * gamma[0] * z[:, 0])
-        s11, s21 = complex(a[0] - 1), complex(a[MODES])
+        s11, s21 = complex(a[0] - 1), complex(a[PORT_MODES])
         points[f"{f / 1e9:g}"] = {"s11": [s11.real, s11.imag], "s21": [s21.real, s21.imag]}
     return {
         "order": order,
