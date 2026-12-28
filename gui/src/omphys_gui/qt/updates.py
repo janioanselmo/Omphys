@@ -1,0 +1,276 @@
+"""When to look for a new version and what to tell of it (ADR 0074, part 2).
+
+Nothing is sent before the user says yes, in the bar of the second opening or in the menu *Help*.
+The check of the day never says why it failed; the one asked for in the menu does.
+"""
+
+from __future__ import annotations
+
+import datetime
+import os
+import threading
+from collections.abc import Callable, Mapping
+from importlib.resources import files
+
+from PySide6.QtCore import QObject, QSettings, Signal
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QMenu
+
+from omphys_gui import __version__
+from omphys_gui.qt.update_bar import HowTo, UpdateBar
+from omphys_gui.update import installed as installation
+from omphys_gui.update import notice
+from omphys_gui.update.installed import Installed, Way
+from omphys_runner import RunnerConfig
+
+ADDRESS = "https://github.com/janioanselmo/Omphys/releases/latest/download/omphys-update.json"
+OFF_VARIABLE = "OMPHYS_NO_UPDATE_CHECK"
+"""Set to anything but ``0``, no version is ever looked for: for a whole laboratory."""
+
+OPENED_KEY = "update/opened"
+"""How many times the window was opened, up to the second."""
+ASKED_KEY = "update/asked"
+CHECK_KEY = "update/check"
+"""The user's choice; not there until it is made."""
+LAST_KEY = "update/last"
+"""The day of the last check."""
+SKIPPED_KEY = "update/skipped"
+
+
+def omphys_source() -> notice.Source:
+    """Return where the list of Omphys is, with the public keys that come in the package."""
+    keys = files("omphys_gui.update").joinpath("keys.json").read_text(encoding="utf-8")
+    return notice.Source("omphys", ADDRESS, notice.read_keys(keys), "Omphys")
+
+
+class Updates(QObject):
+    """Looks for new versions and shows them in a bar.
+
+    Parameters
+    ----------
+    bar : UpdateBar
+        Where to ask and tell.
+    engine : callable, optional
+        Returns how the engine is reached now, to say how to update it too.
+    source : Source, optional
+        Where the list is; that of Omphys by default.
+    installed : Installed, optional
+        How the interface was installed; found out by default.
+    running : str, optional
+        The version in use.
+    environ : mapping, optional
+        The environment, ``os.environ`` by default.
+    """
+
+    _found = Signal(object)
+
+    def __init__(
+        self,
+        bar: UpdateBar,
+        engine: Callable[[], RunnerConfig] | None = None,
+        *,
+        source: notice.Source | None = None,
+        installed: Installed | None = None,
+        running: str = __version__,
+        environ: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(bar)
+        self._bar = bar
+        self._engine = engine
+        self._source = omphys_source() if source is None else source
+        self._installed = installation.look() if installed is None else installed
+        self._running = running
+        self._off = notice.turned_off(os.environ if environ is None else environ, OFF_VARIABLE)
+        self._looking = False
+        self._by_hand = False
+        self._found.connect(self._show)
+        bar.answered.connect(self.choose)
+        bar.skipped.connect(lambda version: _store(SKIPPED_KEY, version))
+
+    # ------------------------------------------------------------------ what starts a check
+    def start(self) -> None:
+        """Do what belongs to an opening: the question of the second one, or the check of the day.
+
+        Call it once, after the window is shown; it does not wait for the network.
+        """
+        if self._refusal():
+            return
+        opened = min(_number(OPENED_KEY) + 1, 2)
+        _store(OPENED_KEY, opened)
+        if _stored(CHECK_KEY):
+            self._daily()
+        elif opened == 2 and not _stored(ASKED_KEY):
+            _store(ASKED_KEY, "true")  # when shown: another window does not ask again
+            self._bar.ask()
+
+    def choose(self, on: bool) -> None:
+        """Turn the check of the day on or off, and make it now if it is due."""
+        _store(ASKED_KEY, "true")
+        _store(CHECK_KEY, "true" if on else "false")
+        if self._bar.asking:
+            self._bar.close_bar()
+        if on:
+            self._daily()
+
+    def check_now(self) -> None:
+        """Look for a new version because the user asked, and say what came of it."""
+        refusal = self._refusal()
+        if refusal:
+            self._bar.say(refusal)
+            return
+        self._bar.say(self.tr("Looking for a new version..."), waiting=True)
+        self._by_hand = True
+        self._look()
+
+    def add_to_menu(self, menu: QMenu) -> None:
+        """Add the check and the choice of checking every day to the menu *Help*."""
+        now = QAction(self.tr("Check for &updates"), menu)
+        now.triggered.connect(lambda _checked=False: self.check_now())
+        daily = QAction(self.tr("Check for new versions once a &day"), menu)
+        daily.setCheckable(True)
+        daily.setEnabled(not self._refusal())
+        daily.triggered.connect(self.choose)
+
+        def show_choice() -> None:  # another window may have changed it
+            daily.setChecked(daily.isEnabled() and _stored(CHECK_KEY) == "true")
+
+        show_choice()
+        menu.aboutToShow.connect(show_choice)
+        menu.addActions([now, daily])
+
+    def _refusal(self) -> str:
+        """Say why no version can be looked for here, or nothing."""
+        if self._off:
+            return self.tr(
+                "The checks for new versions are turned off on this computer ({0})."
+            ).format(OFF_VARIABLE)
+        if self._installed.way is Way.SOURCE:
+            return self.tr("This Omphys runs from its source code: update it there.")
+        if not self._source.keys:
+            return self.tr(
+                "This version cannot check for new ones: it has no key to tell a list of Omphys "
+                "from a false one."
+            )
+        return ""
+
+    def _daily(self) -> None:
+        if _stored(CHECK_KEY) == "true" and notice.is_due(_stored(LAST_KEY), _today()):
+            self._look()
+
+    def _look(self) -> None:
+        if self._looking:
+            return
+        self._looking = True
+        _store(LAST_KEY, _today().isoformat())  # before it: a check that fails counts too
+        # A daemon: the program closes without waiting for the network.
+        threading.Thread(target=self._read, name="omphys-update", daemon=True).start()
+
+    def _read(self) -> None:
+        found: notice.Release | notice.NoticeError
+        try:
+            found = notice.latest(self._source)
+        except notice.NoticeError as error:
+            found = error
+        try:
+            self._found.emit(found)
+        except RuntimeError:  # the window went away meanwhile
+            return
+
+    # ------------------------------------------------------------------ what is told
+    def _show(self, found: notice.Release | notice.NoticeError) -> None:
+        by_hand, self._by_hand, self._looking = self._by_hand, False, False
+        if isinstance(found, notice.NoticeError):
+            if by_hand:
+                self._bar.say(self._why(found))
+        elif not notice.is_newer(found.version, self._running):
+            if by_hand:
+                self._bar.say(
+                    self.tr("You have the latest version, Omphys {0}.").format(self._running)
+                )
+        elif by_hand or found.version != _stored(SKIPPED_KEY):
+            self._bar.offer(
+                found.version,
+                self._running,
+                found.notes,
+                self._how(found),
+                corrects=found.corrects_results,
+            )
+
+    def _why(self, error: notice.NoticeError) -> str:
+        if isinstance(error, notice.NoListError):
+            return self.tr("The latest version on GitHub has no list of files to check.")
+        if isinstance(error, notice.UnreachableError):
+            text = self.tr("The list of the latest version did not come ({0}). Try again later.")
+        elif isinstance(error, notice.SignatureError):
+            text = self.tr(
+                "The list of the latest version was refused, because its signature is not right "
+                "({0}). Nothing was changed. If it happens again, report it."
+            )
+        else:
+            text = self.tr(
+                "The list of the latest version cannot be read by this one ({0}). "
+                "See the releases of Omphys on GitHub."
+            )
+        return text.format(error)
+
+    def _how(self, release: notice.Release) -> list[HowTo]:
+        """Return how to update the interface and, if it is known, the engine."""
+        here = self._installed
+        lines = []
+        if here.way is Way.INSTALLER:
+            file = release.file(installation.this_system(), "interface", "all")
+            lines.append(
+                HowTo(
+                    self.tr(
+                        "Install the new version beside this one. Once it opens, remove this one, "
+                        "in {0}; first save elsewhere any file of yours in that folder."
+                    ).format(here.folder),
+                    download=file.url if file is not None else release.notes,
+                )
+            )
+        elif here.command:
+            lines.append(
+                HowTo(
+                    self.tr("Close Omphys and update it where it is installed, {0}:").format(
+                        here.folder
+                    ),
+                    here.command,
+                )
+            )
+        engine = self._engine() if self._engine is not None else None
+        if engine is None:
+            return lines
+        if engine.mode == "docker" and engine.docker_image.startswith(installation.IMAGE):
+            lines.append(
+                HowTo(
+                    self.tr(
+                        "The engine runs in Docker: get the new image, then choose it in "
+                        "Run, Engine settings:"
+                    ),
+                    installation.image_command(release.version),
+                )
+            )
+        elif engine.mode == "wsl" or (engine.mode == "native" and here.way is not Way.INSTALLER):
+            lines.append(HowTo(self.tr("Update the engine to the same version too.")))
+        return lines
+
+
+def _today() -> datetime.date:
+    return datetime.datetime.now().astimezone().date()
+
+
+def _stored(key: str) -> str:
+    settings = QSettings()
+    settings.sync()  # another window may have written
+    return str(settings.value(key, ""))
+
+
+def _number(key: str) -> int:
+    text = _stored(key)
+    return int(text) if text.isdecimal() else 0
+
+
+def _store(key: str, value: object) -> None:
+    settings = QSettings()
+    settings.setValue(key, value)
+    settings.sync()

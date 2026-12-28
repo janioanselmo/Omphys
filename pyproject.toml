@@ -412,6 +412,19 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "The notice of new versions stands alone, for other programs to take it (ADR 0074 §7)"
+type = "forbidden"
+source_modules = ["omphys_gui.update"]
+# Its part `install`, when there is one, is forbidden to `notice` too: gui/tests/test_update.py
+# already checks that `notice` imports nothing of Omphys.
+forbidden_modules = [
+    "omphys_gui.model", "omphys_gui.qt", "omphys_gui.view3d", "omphys", "omphys_runner",
+    "omphys_heat", "omphys_electric", "omphys_solid", "omphys_species", "omphys_flow", "omphys_pde",
+    "omphys_multiphysics", "omphys_bio", "omphys_cosim", "omphys_chemistry", "omphys_battery", "omphys_rf", "omphys_freecad",
+    "PySide6", "PySide", "PyQt5", "PyQt6",
+]
+
+[[tool.importlinter.contracts]]
 name = "Omphys and the runner never import the GUI"
 type = "forbidden"
 source_modules = [

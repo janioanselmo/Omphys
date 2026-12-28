@@ -582,6 +582,31 @@ Then *Check engine*: it runs `omphys --version` there and says the engine's vers
 From the repository, with the development environment: `uv sync`, then
 `uv run omphys-gui examples/bio/muscle_slab/model.yaml`.
 
+## New versions
+
+The second time it opens, Omphys asks once, in a bar under the actions, whether to check for new
+versions. Until you say yes, nothing is sent. If you do not answer, it does not ask again and does not
+check; *Help → Check for new versions once a day* turns the checks on and off at any time.
+
+- **When:** at most once a day, after the window opened, without holding it. If there is no network or
+  the answer is not right, nothing appears.
+- **What is sent:** a request to GitHub for the list of files of the latest release, with the
+  name `Omphys`: nothing about the version you have, you or your models. GitHub sees your network address,
+  as in any visit.
+- **What is trusted:** a list signed with the key of the project
+  ([ADR 0074](../adr/0074-updates-of-the-installed-program.md)). Without a valid signature it is refused.
+- **What appears:** a bar with the new version and how to update what you have: the installer to download, or the
+  command of pip, uv, pipx, conda or Docker to copy. It says so when the version corrects wrong
+  results of earlier ones. *Later* closes it until the next check; *Skip this version* does not show that version
+  again. Omphys installs nothing by itself.
+
+*Help → Check for updates* checks at once, whatever you chose before, and says what failed if there is
+no answer.
+
+**On all the computers of a laboratory:** the environment variable `OMPHYS_NO_UPDATE_CHECK=1` turns
+everything off: no question, no check, and the menu says why. An Omphys that runs from a checkout of the
+repository never checks.
+
 ## Known limitations
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
