@@ -348,12 +348,16 @@ class _Retry:
     def _scale(self, solver: Any, most: int | None = None) -> bool:
         """Factorise with the fields scaled alike; say whether that is what the solver has now.
 
-        Not if they are alike already, nor if the scaled matrix fails in another way. With
+        Not if they are alike already, nor if the scaled matrix fails in another way, nor in a
+        solver that factorises another matrix than its operator (a derivative of low rank is in
+        the operator only: :mod:`~.nonlocal_terms`), whose equations are not the matrix's. With
         ``most``, only if it works too, with no more delayed pivots than that.
         """
         if self._as_given:
             return False
-        matrix = solver.getOperators()[0]
+        operator, matrix = solver.getOperators()
+        if operator.handle != matrix.handle:
+            return False
         scales = block_scales(matrix, self._sizes)
         if max(scales) < _WORTH * min(scales):
             return False

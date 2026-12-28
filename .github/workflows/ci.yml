@@ -136,6 +136,8 @@ jobs:
             folders: modules/flow/tests
           - part: pde, species
             folders: modules/pde/tests modules/species/tests
+          - part: rf
+            folders: modules/rf/tests
           - part: rest
             folders: ""
     env:
@@ -143,7 +145,7 @@ jobs:
       # Files of these folders that another part runs.
       WITHOUT: ${{ matrix.without }}
       # The folders of the parts above: what `rest` leaves out.
-      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests
+      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests modules/rf/tests
       # MPICH (conda-forge) talks through UCX, which tried the RDMA card (Azure MANA) some
       # runners have and failed with "Address not valid" in MPI_Init: the job died now and then
       # with code 143 within a second (08/12/2026). Shared memory and TCP only.

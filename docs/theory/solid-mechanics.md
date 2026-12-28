@@ -730,7 +730,9 @@ At $\nu = 0.5$, $J = J_\theta$. The strain measure is that of `neo_hookean`; the
 not the same, so below $\nu = 0.5$ their stresses agree to first order in the strain only.
 
 The temperature may come from an earlier step, the same step or a
-segregated group in which it depends on the displacement.
+group in which it depends on the displacement, segregated or monolithic. In a monolithic one
+the forces and the volumes of the solid are judged apart, each against its own terms, and
+Newton's method takes full steps for every physics of the group.
 
 The pressure is **positive in compression** (minus the mean normal stress) and is
 written as the derived field `pressure` (the P1 unknown itself), next to
@@ -765,7 +767,7 @@ depend on it.
   $\int_\Gamma \mathbf{u} \cdot \mathbf{n} \, ds = \int_\Omega 3 \alpha \Delta T \, dx$: a body
   held all around cannot be heated, and the run says by how much the volumes differ. For
   `incompressible_neo_hookean` the condition is $\int_\Omega (J - J_\theta) \, dX = 0$. In a
-  segregated loop the final temperature decides: the first sweeps may not fit.
+  coupled group the final temperature decides: the first iterations may not fit.
 
 - **Choosing.** Use `mixed` from $\nu \approx 0.45$ up, and always at
   $\nu = 0.5$; the pressure adds about 12 % to the unknowns of P2 displacement in
@@ -794,8 +796,8 @@ depend on it.
   $\alpha \Delta T$ from $-0.2$ to $0.6$ was solved in one step, $0.8$ and $-0.6$ in a ramp.
 - **Not available yet** (refused with a message): `formulation: mixed` with
   `saint_venant_kirchhoff` or `neo_hookean`, with degree 1 (P1-P1 is not stable),
-  in a monolithic group with physics that read each
-  other, periodic constraints and contact interfaces; plane stress (no locking there:
+  in a monolithic group with inertia, with a flow or with a linear solver other than `direct`,
+  periodic constraints and contact interfaces; plane stress (no locking there:
   $\sigma_{zz} = 0$ frees the thickness).
 
 ## Verification
@@ -979,6 +981,24 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     reaction $\mu (\lambda - \lambda^{-2}) A_0$ ($\mu (\lambda - \lambda^{-3})$ in plane
     strain), Cauchy $\sigma_{11}$, von Mises and the pressure $-\sigma_{11}/3$
     ($-(\sigma_{11} + \sigma_{33})/3$ in plane strain), all to 1e-8 or better.
+- **Mixed form in a monolithic group** (`test_solid_mixed_monolithic.py`), serial and
+  `mpirun -n 2`: the solid expands with the temperature and the heat source reads the
+  displacement.
+  - Manufactured solution in plane strain, P2-P1 with a P2 temperature, meshes 1/4, 1/8 and 1/16,
+    L2 rates at $\nu$ = 0.3, 0.4999 and 0.5: temperature 2.96, displacement 3.00 to 3.01, pressure
+    2.03 to 2.09. Axisymmetric, $\nu$ = 0.4999 and 0.5: 2.95, 3.02 and 2.10. In 3D, $\nu$ = 0.5,
+    meshes 1/3 and 1/6: 3.24, 2.65 and 1.93.
+  - A good conductor cooled on its sides, a scalar equation for its temperature: the rise (67 K,
+    and 70 K for `incompressible_neo_hookean`) within 3e-6.
+  - The fields of the converged segregated loop within 3e-11 (relative L2) in 15 cases: $\nu$ from
+    0.3 to 0.5, axisymmetric, 3D, `incompressible_neo_hookean`, radiation, a stiffness that reads
+    the temperature, Joule heating as a third physics, Euler, Crank-Nicolson and adaptive steps,
+    state variables (implicit, explicit, the highest temperature reached). The enclosed body too, in
+    2 iterations against 22, and in time.
+  - Bars held between rollers at $\nu$ = 0.5, two of them in one group and one in 3D, against their
+    closed form: displacement within 1.2e-4, pressure within 2.5e-3 (meshes of 0.05 m).
+  - A body at its reference temperature does not move (1e-18 m), and a rise of 1e-8 K expands it as
+    in the loop, within 2e-6.
 - **Pressure level of an enclosed incompressible body** (`test_solid_pressure_level.py`),
   serial and `mpirun -n 2`, $\nu = 0.5$, $\mu$ = 1 Pa:
   - fixed unit square with a manufactured displacement and $p = y \cos \pi x$ (zero mean):

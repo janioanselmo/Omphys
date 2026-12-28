@@ -6,5 +6,11 @@
   "electric displacement": "deslocamento elétrico",
   "electric energy density": "densidade de energia elétrica",
   "displacement current density": "densidade de corrente de deslocamento",
-  "total current density": "densidade de corrente total"
+  "total current density": "densidade de corrente total",
+  "current": "corrente",
+  "contact power": "potência no contato",
+  "charge": "carga",
+  "layer energy": "energia na camada",
+  "electric energy": "energia elétrica",
+  "maxwell force {0}": "força de Maxwell {0}"
 }

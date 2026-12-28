@@ -387,6 +387,10 @@ class FreeLevel:
         if terms is not None:
             residual += ufl.replace(terms.form, {unknown: self._lift})
         self._residual = context.form(ufl.replace(residual, tested))
+        self._ones = fem.Function(space)
+        self._auxiliary = np.flatnonzero(auxiliary)  # local, ghosts included
+        self._total = ufl.replace(ufl.replace(residual, tested), {test: self._ones})
+        self._slopes: dict[Any, Any] = {}
         self._weights = _rows(context.form(q * context.dx()), self._owned)
         """Integral of each auxiliary shape function (owned rows)."""
         self._volumes = self._sums(self._weights)
@@ -462,6 +466,39 @@ class FreeLevel:
             return None
         body = int(np.flatnonzero(wrong)[0])
         return self.report.excess(float(excess[body]), self.regions(body))
+
+    def sources(self) -> list[Any]:
+        """Return, per free body, the owned rows of a unit source: what :meth:`spread` scales."""
+        import numpy as np
+
+        labels = self._labels[: self._owned]
+        return [np.where(labels == body, self._weights, 0.0) for body in np.flatnonzero(self.free)]
+
+    def slopes(self, other: Any) -> list[Any]:
+        """Return, per free body, the derivative of its source with respect to another field.
+
+        The owned values of a vector on the space of ``other``, at its present values.
+        Collective.
+        """
+        import numpy as np
+        import ufl
+
+        if other not in self._slopes:
+            slope = ufl.derivative(self._total, other, ufl.TestFunction(other.function_space))
+            slope = ufl.algorithms.expand_derivatives(slope)
+            self._slopes[other] = None if slope.empty() else self.context.form(slope)
+        dofmap = other.function_space.dofmap
+        owned = dofmap.index_map.size_local * dofmap.index_map_bs
+        found = []
+        for body in np.flatnonzero(self.free):
+            if self._slopes[other] is None:
+                found.append(np.zeros(owned))
+                continue
+            chosen = self._auxiliary[self._labels[self._auxiliary] == body]
+            self._ones.x.array[:] = 0.0
+            self._ones.x.array[chosen] = 1.0
+            found.append(_rows(self._slopes[other], owned) / self._volumes[body])
+        return found
 
     def follow(self, update: Callable[[], None]) -> Callable[[], None]:
         """Return ``update`` (of the prescribed values to a new time) followed by a balance."""

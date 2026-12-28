@@ -163,18 +163,37 @@ state_variables:
     ("scheme", "more", "kind", "message"),
     [
         ("backward_euler", "", 'rate: "1/1[s]"', None),
+        ("backward_euler", "", 'rate: "(temperature/1[K] - 300)/1[s]", coupling: implicit', None),
+        ("backward_euler", ", adaptive: {}", 'rate: "1/1[s]", coupling: implicit', None),
+        ("backward_euler", "", 'rate: "norm(velocity)/1[m]", coupling: implicit', None),
+        ("backward_euler", "", 'rate: "pressure/1[Pa*s]"', None),
         (
             "backward_euler",
             "",
-            'rate: "(temperature/1[K] - 300)/1[s]", coupling: implicit',
-            "physics heat: state variables with coupling: implicit or that keep a maximum (dose) "
-            "are not available solved together with flow, a physics with several fields "
-            "(velocity, pressure) yet; use coupling: explicit (ADR 0033, ADR 0042)",
+            'rate: "pressure/1[Pa*s]", coupling: implicit',
+            "physics heat: the state variable dose with coupling: implicit reads pressure, solved "
+            "with it by flow, which is not available yet; write its rate without it, or use "
+            "coupling: explicit (ADR 0033, ADR 0042)",
+        ),
+        (
+            "backward_euler",
+            "",
+            'maximum: "temperature/1[K]"',
+            "physics heat: state variables that keep a maximum (dose) are not available solved "
+            "together with flow, a physics with several fields (velocity, pressure) yet; solve "
+            "heat in another step (ADR 0033, ADR 0068)",
         ),
         (
             "bdf2",
             "",
             'rate: "1/1[s]"',
+            "physics heat: state variables (dose) are not advanced by scheme bdf2 yet; choose "
+            "backward_euler (ADR 0033, ADR 0042)",
+        ),
+        (
+            "bdf2",
+            "",
+            'rate: "1/1[s]", coupling: implicit',
             "physics heat: state variables (dose) are not advanced by scheme bdf2 yet; choose "
             "backward_euler (ADR 0033, ADR 0042)",
         ),
@@ -211,6 +230,78 @@ def test_what_a_transient_group_does_not_advance(
         assert model is not None
         given = replace(model.studies[0].steps[0], scheme=TimeScheme.BDF2)
         assert model.shared_step_refusals(given, ["flow", "heat"]) == (message,)
+
+
+SITES = """{{type: immobile_exchange, capacity: 1 mol/m^3, release_constant: RELEASE,
+      capture_constant: 1 m^3/(mol*s)}}"""
+
+
+@pytest.mark.parametrize(
+    ("scheme", "release", "message"),
+    [
+        ("backward_euler", "1 1/s", None),
+        (
+            "backward_euler",
+            '{{expression: "pressure/1[Pa*s]"}}',
+            "physics species: the state variable concentration_immobile with coupling: implicit "
+            "reads pressure, solved with it by flow, which is not available yet; write its rate "
+            "without it (ADR 0033, ADR 0042)",
+        ),
+        (
+            "bdf2",
+            "1 1/s",
+            "physics species: state variables (concentration_immobile) are not advanced by scheme "
+            "bdf2 yet; choose backward_euler (ADR 0033, ADR 0042)",
+        ),
+    ],
+)
+def test_the_sites_that_hold_a_carried_species(
+    scheme: str, release: str, message: str | None, tmp_path: Path
+) -> None:
+    """The variable of ``immobile_exchange`` is always implicit: no advice to make it explicit."""
+    carried = "sources: [{{type: advection, {species}}}"
+    text = MODEL.replace(carried, f"{carried}, {SITES.replace('RELEASE', release)}")
+    values = {"space": "2d", "viscosity": VISCOSITY, "heat": WHOLE, "species": WHOLE}
+    path = tmp_path / "held.yaml"
+    path.write_text(text.format(step=SCHEMED.format(scheme), **values), encoding="utf-8")
+    report = validate(path)
+    if message is None:
+        assert report.ok, report.problems
+    else:
+        assert [p.message for p in report.problems] == [f"study main, step 1: {message}"]
+
+
+def test_an_implicit_variable_of_a_physics_that_stores_nothing(tmp_path: Path) -> None:
+    """It is iterated around the step, which a group with a flow does not take."""
+    current = """\
+  current:
+    type: electric_currents
+    boundary_conditions:
+      - {{type: electric_potential, boundaries: inlet, electric_potential: 1 V}}
+      - {{type: electric_potential, boundaries: outlet, electric_potential: 0 V}}
+"""
+    dose = DOSE.replace("KIND", 'rate: "electric_potential/1[V*s]", coupling: implicit')
+    dose = dose.replace("physics: heat", "physics: current")
+    text = MODEL.replace("  flow:\n", current + "  flow:\n") + dose
+    table = "{{table: {{temperature: [280 K, 360 K], value: [1 S/m, 2 S/m]}}}}"
+    text = text.replace(
+        "      diffusivity", f"      electrical_conductivity: {table}\n      diffusivity"
+    )
+    text = text.replace(
+        "sources: [{{type: advection, {heat}}}", "sources: [{{type: advection, {heat}}}, HEAT"
+    )
+    text = text.replace(
+        "HEAT", '{{type: heat_source, power_density: {{expression: "1[W/m^3]*dose"}}}}'
+    )
+    values = {"space": "2d", "viscosity": VISCOSITY, "heat": WHOLE, "species": WHOLE}
+    path = tmp_path / "current.yaml"
+    path.write_text(text.format(step=TRANSIENT, **values), encoding="utf-8")
+    assert [p.message for p in validate(path).problems] == [
+        "study main, step 1: physics current: the state variable dose with coupling: implicit, on "
+        "a physics without a time derivative, is not available solved together with flow, a "
+        "physics with several fields (velocity, pressure) yet; use coupling: explicit (ADR 0033, "
+        "ADR 0042)"
+    ]
 
 
 CONTACT = """\
@@ -557,3 +648,37 @@ def test_a_global_variable_called_like_a_component_keeps_its_name() -> None:
     assert velocity_read(context, setup, values) == (velocity, ("x", "y"))
     context.fields = {"velocity_x": SimpleNamespace(function_space=None)}  # a field so called
     assert velocity_read(context, setup, values) is None
+
+
+@pytest.mark.parametrize("coupling", ["explicit", "implicit"])
+@pytest.mark.parametrize("together", [True, False])
+def test_a_variable_reads_the_fields_of_its_own_regions(
+    coupling: str, together: bool, tmp_path: Path
+) -> None:
+    """Its rate is evaluated on its carrier's mesh; the run stopped with a raw error before."""
+    heat = JOINED["heat"].replace("type: thermal_contact", "type: heat_flux")
+    heat = heat.replace("contact_resistance: 1e-4 m^2*K/W", "heat_flux: 1 W/m^2")
+    heat = heat.replace("boundaries: wet", "boundaries: top")
+    dose = f"""\
+state_variables:
+  dose: {{physics: heat, regions: [fluid], unit: "1", initial: 0, coupling: {coupling},
+         rate: "norm(velocity)/1[m]"}}
+"""
+    span = "span: {end: 2 s, step: 1 s}"
+    steps = f"{{type: transient, {span}}}"
+    if not together:
+        steps = ", ".join(
+            f"{{type: transient, physics: [{label}], {span}}}" for label in ("flow", "heat")
+        )
+    path = tmp_path / "apart.yaml"
+    path.write_text(
+        CONTACT + heat + dose + f"studies: {{main: {{steps: [{steps}]}}}}\n", encoding="utf-8"
+    )
+    [problem] = validate(path).problems
+    assert problem.message == (
+        f"study main, step {1 if together else 2}: physics heat: state variable dose reads "
+        "velocity, solved by physics flow on other regions, which is not available yet; solve "
+        "both on the same regions, or give the variable to a physics on the regions of flow "
+        "(ADR 0025, ADR 0042)"
+    )
+    assert problem.location == ("state_variables", "dose", "rate")

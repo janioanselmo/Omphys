@@ -325,9 +325,9 @@ class ResultsView(QWidget):
 
         first = QHBoxLayout()
         first.addWidget(self.open_button)
-        self._labelled(first, self.tr("F&ield"), self.field_box, stretch=2)
+        self._labelled(first, self.tr("F&ield"), self.field_box, stretch=5)
         first.addWidget(self.component_box)
-        self._labelled(first, self.tr("Ste&p"), self.frame_box, stretch=1)
+        self._labelled(first, self.tr("Ste&p"), self.frame_box, stretch=4)
         second = QHBoxLayout()
         self._labelled(second, self.tr("Se&ction"), self.section_box)
         second.addWidget(self.axis_box)

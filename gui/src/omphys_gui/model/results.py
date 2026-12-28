@@ -521,7 +521,7 @@ def _mode_label(number: int, mode: Mapping[str, Any]) -> str:
             loads = key == "load_factor"
             text += ": " + (tr("load factor {0}").format(shown) if loads else shown)
             break
-    return f"{text} ({mode['flag']})" if mode.get("flag") else text
+    return f"{text} ({field_words(str(mode['flag']))})" if mode.get("flag") else text
 
 
 def missing_files(frame: Frame) -> tuple[Path, ...]:

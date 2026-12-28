@@ -1,0 +1,13 @@
+{
+  "a battery cell needs scheme: backward_euler; {0} would mix the heat of two time windows": "uma célula de bateria precisa de scheme: backward_euler; {0} misturaria o calor de duas janelas de tempo",
+  "a cell heats regions: name regions, not boundaries": "uma célula aquece regiões: use regiões, não contornos",
+  "a cell heats regions: name them in 'regions'": "uma célula aquece regiões: escreva-as em 'regions'",
+  "a cell takes the mean temperature of its regions; nothing else is written": "uma célula recebe a temperatura média das suas regiões; nada mais é escrito",
+  "the cells of a model heat one physics; these heat {0:names}": "as células de um modelo aquecem uma só física; estas aquecem {0}",
+  "tolerance: expected a temperature difference above zero": "tolerance: escreva uma diferença de temperatura maior que zero",
+  "max_iterations: expected a whole number from 2, got {0:value}": "max_iterations: escreva um número inteiro a partir de 2; recebido {0}",
+  "initial_soc: expected a number from 0 (empty) to 1 (full), got {0:value}": "initial_soc: escreva um número de 0 (vazia) a 1 (cheia); recebido {0}",
+  "exchange: expected the scheme explicit or implicit, got {0:value}": "exchange: escreva o esquema explicit ou implicit; recebido {0}",
+  "at_limit: expected error or stop, got {0:value}": "at_limit: escreva error ou stop; recebido {0}",
+  "unknown model {0}; models: {1:names}": "o modelo {0} não existe; modelos: {1}"
+}

@@ -3,5 +3,18 @@
   "electric field imag": "campo elétrico, parte imaginária",
   "electric field norm": "módulo do campo elétrico",
   "electric field": "campo elétrico",
-  "dissipated power density": "densidade de potência dissipada"
+  "dissipated power density": "densidade de potência dissipada",
+  "static": "estático",
+  "dissipated power": "potência dissipada",
+  "outgoing power": "potência que sai",
+  "port {0} other modes": "outros modos na porta {0}",
+  "s {0} real": "S{0}, parte real",
+  "s {0} imag": "S{0}, parte imaginária",
+  "s {0} modulus": "módulo de S{0}",
+  "s {0} db": "S{0} em dB",
+  "s {0} phase": "fase de S{0}",
+  "cells per wavelength": "células por comprimento de onda",
+  "quality factor": "fator de qualidade",
+  "dielectric quality factor": "fator de qualidade do dielétrico",
+  "wall quality factor": "fator de qualidade das paredes"
 }

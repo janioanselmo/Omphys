@@ -398,8 +398,11 @@ class StateElimination:
                         context.state_fields[variable.name] = variable.function
 
     def bind(self, fields: Mapping[str, Any]) -> None:
-        """Give the solved fields by name: what each stand-in stands for."""
-        self.mapping = {self.stand_ins[name]: field for name, field in fields.items()}
+        """Give the solved fields by name: what each stand-in stands for.
+
+        ``fields`` may have others, which no rate reads (the pressure of a flow).
+        """
+        self.mapping = {function: fields[name] for name, function in self.stand_ins.items()}
         for system in self.systems:
             system.compile(self.replace)
         self.show(on_stand_ins=False)
