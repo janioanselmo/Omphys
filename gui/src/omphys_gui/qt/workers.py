@@ -10,12 +10,15 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
+from omphys_gui.model import language
 from omphys_gui.model.geometry import PreviewOutcome, run_preview
 from omphys_gui.model.validation import ValidationResult, validate
 
 
 class SchemaLoader(QObject):
     """Load ``api.model_schema(modules=True)`` in a thread (importing the modules takes seconds).
+
+    Its titles and descriptions come in the language of the interface.
 
     Signals
     -------
@@ -36,7 +39,11 @@ class SchemaLoader(QObject):
         try:
             from omphys.interfaces.api import model_schema
 
-            schema: Any = model_schema(modules=True)
+            now = language.current()
+            if now == language.ENGLISH:
+                schema: Any = model_schema(modules=True)
+            else:
+                schema = model_schema(modules=True, language=now)
         except Exception as error:  # noqa: BLE001 (any failure of a module: shown, not raised)
             self.failed.emit(f"{type(error).__name__}: {error}")
             return

@@ -10,4 +10,5 @@ MANIFEST = ModuleManifest(
     summary="A scalar PDE written in the model file, in coefficient or general form (ADR 0026)",
     physics=("pde",),
     benchmarks="omphys_pde:benchmarks/benchmarks.yaml",
+    locales="omphys_pde:locales",
 )

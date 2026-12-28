@@ -11,6 +11,7 @@ progress
 model-file
 pde
 materials
+portuguese-terms
 ```
 
 ## Modules

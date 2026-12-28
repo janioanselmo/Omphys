@@ -9,4 +9,5 @@ MANIFEST = ModuleManifest(
     core_compatibility=">=1.3.1,<2",
     summary="Laminar incompressible flow: Stokes and Navier-Stokes",
     physics=("laminar_flow",),
+    locales="omphys_flow:locales",
 )

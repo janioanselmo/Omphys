@@ -11,4 +11,5 @@ MANIFEST = ModuleManifest(
         "Lithium-ion cells: the heat of an electrochemical model in a region of a thermal model"
     ),
     depends_on=("heat",),
+    locales="omphys_battery:locales",
 )
