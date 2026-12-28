@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from omphys_gui.model.language import tr
 from omphys_gui.model.plots import Curve, Plot, Table
 from omphys_gui.model.results import SWEEP_FILE, ResultsError
 from omphys_gui.model.units import display_unit
@@ -112,9 +113,11 @@ def open_sweep(path: str | Path) -> SweepResults:
     try:
         data = json.loads(file.read_text(encoding="utf-8"))
     except OSError as error:
-        raise ResultsError(f"no sweep summary at {file}: {error.strerror or error}") from error
+        raise ResultsError(
+            tr("no sweep summary at {0}: {1}").format(file, error.strerror or error)
+        ) from error
     except ValueError as error:
-        raise ResultsError(f"{file} is not valid JSON: {error}") from error
+        raise ResultsError(tr("{0} is not valid JSON: {1}").format(file, error)) from error
     try:
         points = tuple(
             SweepPoint(
@@ -138,7 +141,9 @@ def open_sweep(path: str | Path) -> SweepResults:
             notes=_notes(data, points),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as error:
-        raise ResultsError(f"{file} does not hold a sweep summary: {error!r}") from error
+        raise ResultsError(
+            tr("{0} does not hold a sweep summary: {1!r}").format(file, error)
+        ) from error
 
 
 def _numbers(items: Mapping[str, Any]) -> dict[str, float]:
@@ -154,12 +159,13 @@ def _notes(data: Mapping[str, Any], points: Sequence[SweepPoint]) -> tuple[str, 
     notes = []
     failed = [point for point in points if point.status == FAILED]
     if failed:
-        why = f" Point {failed[0].index}: {'; '.join(failed[0].problems)}."
-        notes.append(f"{len(failed)} of {len(points)} points failed.{why}")
+        why = tr("Point {0}: {1}.").format(failed[0].index, "; ".join(failed[0].problems))
+        count = tr("{0} of {1} points failed.").format(len(failed), len(points))
+        notes.append(f"{count} {why}")
     unmatched = data.get("unmatched_results") or ()
     if unmatched:
         names = ", ".join(map(str, unmatched))
-        notes.append(f"No result matches {names} (sweep.results).")
+        notes.append(tr("No result matches {0} (sweep.results).").format(names))
     notes.extend(f"{str(note)[:1].upper()}{str(note)[1:]}." for note in data.get("notes") or ())
     return tuple(notes)
 
@@ -183,7 +189,7 @@ def points_table(
         )
         for point in points
     )
-    return Table("Sweep", tuple(header), rows)
+    return Table(tr("Sweep"), tuple(header), rows)
 
 
 def _titled(column: Column) -> str:
@@ -266,9 +272,11 @@ def sweep_plot(
     note = "; ".join(_equal(n, v, units) for n, v in (fixed or {}).items())
     failed = sum(p is not None and p.status == FAILED for at in found for p in at)
     if failed:
-        note = " ".join(filter(None, (f"{note}." if note else "", f"Failed points: {failed}.")))
+        note = " ".join(
+            filter(None, (f"{note}." if note else "", tr("Failed points: {0}.").format(failed)))
+        )
     plot = Plot(
-        title=f"{result} against {against}",
+        title=tr("{0} against {1}").format(result, against),
         x_name=against,
         x_unit=units[against],
         y_name=result,

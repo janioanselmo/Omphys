@@ -15,6 +15,7 @@ from typing import Any
 
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, yaml_value
+from omphys_gui.model.language import tr
 from omphys_gui.model.units import SplitQuantity, convert, join_quantity, spacing, split_quantity
 
 
@@ -92,9 +93,9 @@ def declare(document: ModelDocument, text: str) -> str:
     """
     name, equals, value = (part.strip() for part in text.partition("="))
     if not (name and equals and value):
-        raise DocumentError("write a parameter as name = value, e.g. k = 14.9 W/(m*K)")
+        raise DocumentError(tr("write a parameter as name = value, e.g. k = 14.9 W/(m*K)"))
     if document.value(("parameters", name)) is not None:
-        raise DocumentError(f"the parameter {name} exists already")
+        raise DocumentError(tr("the parameter {0} exists already").format(name))
     document.set_value(("parameters", name), _value(value))
     return name
 
@@ -182,7 +183,7 @@ def add_item(document: ModelDocument, name: str) -> None:
     path = (*SWEEP_PATH, name)
     values = document.value(path)
     if not isinstance(values, list):
-        raise DocumentError(f"the values of {name} are not a list")
+        raise DocumentError(tr("the values of {0} are not a list").format(name))
     declared = document.value(("parameters", name), 1)
     document.set_value((*path, len(values)), values[-1] if values else declared)
 

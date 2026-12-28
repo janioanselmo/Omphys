@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys_gui.model.language import tr
 from omphys_gui.model.plots import (
     MASSES_TITLE,
     MODES_TITLE,
@@ -416,11 +417,11 @@ class QuantityPage(QWidget):
         table = self._tables[index]
         self.panel.file_name = f"{table.title.lower().replace(',', '').replace(' ', '_')}.csv"
         note = self.tr("From the run manifest.")
-        if table.title in (MODES_TITLE, MASSES_TITLE):
+        if table.title in (tr(MODES_TITLE), tr(MASSES_TITLE)):
             note += self.tr(" Double-click a mode to see its shape.")
         self.panel.show_table(table, note)
 
     def _activated(self, index: QModelIndex) -> None:
         table = self.panel.table
-        if table is not None and table.title in (MODES_TITLE, MASSES_TITLE):
+        if table is not None and table.title in (tr(MODES_TITLE), tr(MASSES_TITLE)):
             self.mode_chosen.emit(dict(zip(table.header, table.rows[index.row()], strict=True)))

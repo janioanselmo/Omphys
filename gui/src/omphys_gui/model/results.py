@@ -28,6 +28,7 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from omphys_gui.model.document import KeyPath, ModelDocument
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.outline import entry_label
 from omphys_gui.model.titles import in_words
 from omphys_gui.model.units import display_unit
@@ -121,14 +122,18 @@ class ResultField:
         """Return the field's name in words, with the component of a vector."""
         text = self.name.replace("_", " ")
         if self.vector:
-            text = f"{text} magnitude" if component is None else f"{text} {'xyz'[component]}"
+            text = (
+                tr("{0} magnitude").format(text)
+                if component is None
+                else f"{text} {'xyz'[component]}"
+            )
         return text
 
     def title(self, component: int | None = None) -> str:
         """Return the title of the colour bar: the field, the component and the unit."""
         text = self.quantity(component)
         if self.modes:
-            return f"{text} (mode shape, any scale)"
+            return tr("{0} (mode shape, any scale)").format(text)
         return f"{text} ({display_unit(self.unit)})" if self.unit else text
 
 
@@ -181,7 +186,7 @@ class RunResults:
         steps = {f.step for f in self.fields if f.study == field.study}
         where = [field.study] if len(studies) > 1 else []
         if len(steps) > 1:
-            where.append(f"step {field.step}")
+            where.append(tr("step {0}").format(field.step))
         return f"{text} ({', '.join(where)})" if where else text
 
     def displacement_for(self, field: ResultField) -> ResultField | None:
@@ -224,20 +229,24 @@ def open_results(path: str | Path) -> RunResults:
             file = file.parent / SWEEP_FILE
     if file.name == SWEEP_FILE:
         raise ResultsError(
-            f"{file} is a sweep's summary: open the {MANIFEST_FILE} of one of its points"
+            tr("{0} is a sweep's summary: open the {1} of one of its points").format(
+                file, MANIFEST_FILE
+            )
         )
     try:
         manifest = json.loads(file.read_text(encoding="utf-8"))
     except OSError as error:
-        raise ResultsError(f"no run manifest at {file}: {error.strerror or error}") from error
+        raise ResultsError(
+            tr("no run manifest at {0}: {1}").format(file, error.strerror or error)
+        ) from error
     except ValueError as error:
-        raise ResultsError(f"{file} is not valid JSON: {error}") from error
+        raise ResultsError(tr("{0} is not valid JSON: {1}").format(file, error)) from error
     if not isinstance(manifest, dict):
-        raise ResultsError(f"{file} does not hold a run manifest")
+        raise ResultsError(tr("{0} does not hold a run manifest").format(file))
     fields, notes = _fields(file.parent, manifest)
     if not fields and not notes:
         in_sweep = _POINT_FOLDER.fullmatch(file.parent.name) is not None
-        notes.append(_NOTHING_IN_POINT if in_sweep else _nothing(manifest))
+        notes.append(tr(_NOTHING_IN_POINT) if in_sweep else _nothing(manifest))
     return RunResults(file.parent, manifest, tuple(fields), tuple(notes))
 
 
@@ -288,7 +297,7 @@ def _flow(items: list[str]) -> CommentedSeq:
 _POINT_FOLDER = re.compile(r"point_\d+")
 """The folders the engine makes for the points of a sweep."""
 
-_NOTHING_IN_POINT = (
+_NOTHING_IN_POINT = later(
     "This sweep point has no VTK field files; its tables and probe plots work. A sweep run here "
     "does not add vtk by itself (every point would write its fields): to see them, write "
     "formats: [xdmf, vtk] in the model's output section and run the sweep again."
@@ -297,12 +306,13 @@ _NOTHING_IN_POINT = (
 
 def _nothing(manifest: Mapping[str, Any]) -> str:
     if any(_stem(name).suffix == ".xdmf" for name in manifest.get("files") or ()):
-        return (
-            "The run wrote its fields as XDMF only, which the GUI does not read: add vtk to "
-            "output.formats and run again (Run, Write VTK files for the results view, does it), "
-            "or open them in ParaView."
+        return tr(
+            "The run wrote its fields as XDMF only, which the GUI does not "
+            "read: add vtk to output.formats and run again (Run, Write VTK "
+            "files for the results view, does it), or open them in "
+            "ParaView."
         )
-    return "The run wrote no field files."
+    return tr("The run wrote no field files.")
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -332,7 +342,7 @@ def _fields(folder: Path, manifest: Mapping[str, Any]) -> tuple[list[ResultField
         try:
             frames = _frames(pvd, modes.get(pvd.stem, []))
             if not frames:
-                raise ResultsError(f"{name} lists no instant")
+                raise ResultsError(tr("{0} lists no instant").format(name))
             array, components = _array(frames[0].file)
         except ResultsError as error:
             notes.append(str(error))
@@ -471,15 +481,15 @@ def _parse(path: Path) -> ET.Element:
     try:
         return ET.parse(path).getroot()
     except FileNotFoundError as error:
-        raise ResultsError(f"{path.name} is missing from {path.parent}") from error
+        raise ResultsError(tr("{0} is missing from {1}").format(path.name, path.parent)) from error
     except (OSError, ET.ParseError) as error:
-        raise ResultsError(f"cannot read {path.name}: {error}") from error
+        raise ResultsError(tr("cannot read {0}: {1}").format(path.name, error)) from error
 
 
 def _frames(pvd: Path, modes: Sequence[Mapping[str, Any]]) -> tuple[Frame, ...]:
     root = _parse(pvd)
     if root.get("type") != "Collection":
-        raise ResultsError(f"{pvd.name} is not a VTK collection")
+        raise ResultsError(tr("{0} is not a VTK collection").format(pvd.name))
     items = sorted(
         (float(item.get("timestep") or 0.0), str(item.get("file")))
         for item in root.iter("DataSet")
@@ -491,7 +501,7 @@ def _frames(pvd: Path, modes: Sequence[Mapping[str, Any]]) -> tuple[Frame, ...]:
         if modes:
             label = _mode_label(int(value), by_number.get(int(value), {}))
         elif len(items) == 1 and value == 0.0:
-            label = "steady"
+            label = tr("steady")
         else:
             label = f"t = {value:.6g} s"
         frames.append(Frame(value, pvd.parent / name, label))
@@ -499,12 +509,13 @@ def _frames(pvd: Path, modes: Sequence[Mapping[str, Any]]) -> tuple[Frame, ...]:
 
 
 def _mode_label(number: int, mode: Mapping[str, Any]) -> str:
-    text = f"mode {number}"
+    text = tr("mode {0}").format(number)
     for key, unit in (("frequency", " Hz"), ("load_factor", ""), ("decay_rate", " 1/s")):
         value = _float(mode.get(key))
         if value is not None:
-            what = "load factor " if key == "load_factor" else ""
-            text += f": {what}{value:.4g}{unit}"
+            shown = f"{value:.4g}{unit}"
+            loads = key == "load_factor"
+            text += ": " + (tr("load factor {0}").format(shown) if loads else shown)
             break
     return f"{text} ({mode['flag']})" if mode.get("flag") else text
 
@@ -528,4 +539,4 @@ def _array(file: Path) -> tuple[str, int]:
                 name = array.get("Name", "")
                 if name and not name.startswith("vtk"):
                     return name, int(array.get("NumberOfComponents") or 1)
-    raise ResultsError(f"{file.name} holds no field")
+    raise ResultsError(tr("{0} holds no field").format(file.name))

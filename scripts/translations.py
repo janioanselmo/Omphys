@@ -28,7 +28,7 @@ MARKS = re.compile(r"\{[^{}]*\}|``[^`]+``|\$\w+|\w*_\w+")
 
 
 def gui_texts() -> frozenset[str]:
-    """Return the English texts inside the ``tr()`` calls of the interface."""
+    """Return the English texts inside the ``tr()`` and ``later()`` calls of the interface."""
     return frozenset(text for file in sorted(GUI.rglob("*.py")) for text in _said(file))
 
 
@@ -44,8 +44,12 @@ def _said(file: Path) -> Iterator[str]:
     for call in ast.walk(tree):
         if not _is_tr(call):
             continue
-        for part in ast.walk(call.args[0]):  # tr("a" if x else "b") says both
-            if _is_text(part):
+        parts = [call.args[0]]
+        while parts:
+            part = parts.pop()
+            if isinstance(part, ast.IfExp):  # tr("a" if x else "b") says both
+                parts += [part.body, part.orelse]
+            elif _is_text(part) and part.value:
                 yield part.value
             elif isinstance(part, ast.Name) and part.id in named:
                 yield named[part.id]
@@ -83,7 +87,7 @@ def _is_tr(node: ast.AST) -> bool:
     if not isinstance(node, ast.Call) or not node.args:
         return False
     name = node.func
-    return getattr(name, "attr", getattr(name, "id", "")) == "tr"
+    return getattr(name, "attr", getattr(name, "id", "")) in ("tr", "later")
 
 
 def schema_texts() -> dict[str, frozenset[str]]:
