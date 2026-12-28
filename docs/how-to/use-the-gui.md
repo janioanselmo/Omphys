@@ -118,6 +118,9 @@ give, to regions, materials or a physics, are shown as you wrote them.
 Values that the modules give a default for come filled in, with their unit. The others are left
 empty and listed in *Problems*: the interface does not make up a physical value.
 
+Numbers take a point for decimals, `1.5`, in every language of the system. One typed with a comma
+stays as it is and its field is marked, because `1,500` could be two different numbers.
+
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows beside *Add*) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.

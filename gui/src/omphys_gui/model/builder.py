@@ -106,6 +106,25 @@ def split_list(text: str) -> list[str]:
     return [item.strip() for item in items]
 
 
+def split_values(text: str) -> list[str]:
+    """Split a line of numbers and quantities at its commas.
+
+    Where some commas have a space after them, one between two digits is a decimal comma: it
+    stays in its value, which the check then refuses, instead of making two values of one.
+
+    Examples
+    --------
+    >>> split_values("1, 1, 0"), split_values("1,1,0")
+    (['1', '1', '0'], ['1', '1', '0'])
+    >>> split_values("0,5 cm, 2 cm")
+    ['0,5 cm', '2 cm']
+    """
+    if not re.search(r",\s", text):
+        return split_list(text)
+    kept = split_list(re.sub(r"(?<=\d),(?=\d)", "\0", text))
+    return [item.replace("\0", ",") for item in kept]
+
+
 # ---------------------------------------------------------------------- shapes
 def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
     """Add a shape with a starting size; return its name.
