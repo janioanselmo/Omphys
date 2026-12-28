@@ -122,7 +122,7 @@ geometry:
     boundaries:
       metal: [s.xmin, s.ymin, s.ymax, s.zmin, s.zmax, g.ymin, g.ymax, g.zmin, g.zmax]
       outlet: g.xmax
-mesh: {{max_size: 5 mm}}
+mesh: {{max_size: 3 mm}}
 materials:
   air: {{regions: [source, guide], properties: {{relative_permittivity: 1}}}}
 physics:
