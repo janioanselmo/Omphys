@@ -6,6 +6,7 @@ Orphans and broken translations fail. What is left is only reported (``-rP`` sho
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -39,10 +40,26 @@ def said() -> dict[str, frozenset[str]]:
 
 
 def test_every_translation_has_its_english_text(said: dict[str, frozenset[str]]) -> None:
-    orphans = {
-        name: sorted(translations.translated(name).keys() - texts) for name, texts in said.items()
-    }
-    assert not {name: texts for name, texts in orphans.items() if texts}
+    todo = [line for name, texts in said.items() for line in translations.orphans(name, texts)]
+    if todo:
+        pytest.fail(
+            "An English text changed, and its translation was left behind. To pass:\n"
+            + "\n".join(todo),
+            pytrace=False,
+        )
+
+
+def test_an_orphan_is_told_with_its_line(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    file = tmp_path / "pt_BR.json"
+    file.write_text('{\n  "Heat flux": "Fluxo",\n  "Old \\"q\\"": "Velho"\n}\n', encoding="utf-8")
+    monkeypatch.setattr(translations, "ROOT", tmp_path)
+    monkeypatch.setattr(translations, "locale_file", lambda *_: file)
+    monkeypatch.setattr(
+        translations, "translated", lambda _: json.loads(file.read_text(encoding="utf-8"))
+    )
+    changed, gone = translations.orphans("gui", frozenset({"Heat fluxes", "Mesh"}))
+    assert changed.startswith('pt_BR.json:2: the English text now is "Heat fluxes": put it here')
+    assert gone.startswith("pt_BR.json:3: the English text is gone: delete the line")
 
 
 def test_translations_keep_what_is_filled_in_and_the_names(
@@ -85,6 +102,7 @@ def test_what_is_left_is_reported(said: dict[str, frozenset[str]]) -> None:
         ("{0} of {1}", "{0} de"),
         ("A ``name``.", "Um nome."),
         ("&Run", "Rodar"),
+        ("Needs thermal_damage.", "Precisa do dano."),
         ("Run", " "),
     ],
 )

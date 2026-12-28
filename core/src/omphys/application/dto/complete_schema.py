@@ -169,7 +169,12 @@ def parameter_schema(spec: ParameterSpec) -> JsonSchema:
     if spec.kind is ParameterKind.IDENTIFIER:
         return _declared({"type": "string", "x-omphys-kind": ParameterKind.IDENTIFIER.value}, spec)
     forms: list[JsonSchema] = [
-        {"type": "string", "description": f"A value with its unit, e.g. '1 {spec.unit}'."}
+        {
+            "type": "string",
+            "description": f"A value with its unit, e.g. '1 {spec.unit}'."
+            if spec.unit
+            else "A dimensionless value.",
+        }
     ]
     if not spec.unit:
         forms.append({"type": "number", "description": "A dimensionless value."})

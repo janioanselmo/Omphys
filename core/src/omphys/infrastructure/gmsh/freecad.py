@@ -92,7 +92,7 @@ Labels = str | Annotated[list[str], Field(min_length=1)]
 
 
 class FreeCadSource(BaseModel):
-    """Shape of ``geometry.source`` for a FreeCAD document."""
+    """A FreeCAD document as the geometry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
