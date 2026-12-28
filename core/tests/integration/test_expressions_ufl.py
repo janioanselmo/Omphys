@@ -66,6 +66,7 @@ CASES: list[tuple[str, Reference]] = [
         "if(x < 0.5[m] and not (y > 0.7[m]) or t >= 3[s], 1[K], -1[K])",
         lambda x, y, temp: 1.0 if (x < 0.5 and not y > 0.7) or T_NOW >= 3 else -1.0,
     ),
+    ("tanh((x - 0.5[m])/1[um])", lambda x, y, temp: math.copysign(1.0, x - 0.5)),
     ("(x/1[m])^2.5 - x^2/1[m^2] + 2^(y/1[m])", lambda x, y, temp: x**2.5 - x**2 + 2**y),
     ("5[K/min]*t + 20[degC]", lambda x, y, temp: 5 / 60 * T_NOW + 293.15),
     ("temperature - 300[K]", lambda x, y, temp: temp - 300.0),
@@ -135,3 +136,24 @@ def test_unavailable_fields_and_unchecked_extrapolation_are_refused() -> None:
     table = _table("x", "m", Interpolation.LINEAR, extrapolation=Extrapolation.ERROR)
     with pytest.raises(SimulationError, match="table in x with extrapolation: error"):
         _evaluate(table)
+
+
+def test_the_derivative_of_tanh_at_any_argument() -> None:
+    """A steep step in a field: ``ufl.tanh`` gives not a number beyond an argument of 710."""
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.expressions import tanh
+
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 8)
+    space = fem.functionspace(domain, ("DG", 0))
+    arguments = [-1e6, -800.0, -400.0, -2.0, 0.0, 0.5, 300.0, 1e6]
+    field = fem.Function(space)
+    field.x.array[:] = arguments
+    at = ufl.variable(field)
+    slope = ufl.algorithms.expand_derivatives(ufl.diff(tanh(at), at))
+    found = fem.Function(space)
+    found.interpolate(fem.Expression(slope, space.element.interpolation_points))
+    exact = [1 - math.tanh(a) ** 2 for a in arguments]
+    assert found.x.array == pytest.approx(exact, rel=1e-12, abs=1e-15)
