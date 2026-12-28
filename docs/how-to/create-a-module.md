@@ -125,6 +125,19 @@ uv run python scripts/translations.py --missing heat  # the texts that are left,
 When you change an English text, change it in the file too: the tests refuse a translation whose
 English text is gone.
 
+The messages of your checks go in a file of their own, `locales/pt_BR.messages.json`, one line for
+each kind of sentence, with places for what changes in it:
+
+```json
+{
+  "{0} must be at least {1:value}, got {2:value}": "{0} deve ser no mínimo {1}; recebido {2}"
+}
+```
+
+Write the message as your code makes it, without what the program puts before it (`physics heat: `).
+`{0}` takes one name, `{0:names}` a list of names and `{0:value}` a number, a list or a map; the
+places are numbered in the order of the English text. Only the graphical interface uses this file.
+
 A physics may also declare (ADR 0027; the heat module's `surface_to_surface`
 uses all of them):
 
