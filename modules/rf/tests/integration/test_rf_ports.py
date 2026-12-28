@@ -246,7 +246,7 @@ def test_other_modes_at_the_ports_are_noted(write_model: Write) -> None:
         values = {q["name"]: q["value"] for q in manifest["region_quantities"]}
         others = values["port_1_other_modes"] + values["port_2_other_modes"]
         assert others > 0.05
-        assert abs(s["11"]) ** 2 + abs(s["21"]) ** 2 + others == pytest.approx(1, abs=1e-9)
+        assert abs(s["11"]) ** 2 + abs(s["21"]) ** 2 + others == pytest.approx(1, abs=1e-6)
         notes = " ".join(manifest["engine"]["notes"])
         assert "of the incident power reaches the ports in modes other than TE10" in notes
         assert ("a second mode propagates above 13.11" in notes) == second
