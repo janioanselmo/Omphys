@@ -212,7 +212,9 @@ the stationary loop does not converge, marching to the steady state is another w
 
 - `coupling_strategy: monolithic` where another physics of the group reads the pressure, and
   `linear_solver: fieldsplit` or `iterative` with a flow;
-- in a transient step, a solid with inertia in the group; state variables with
-  `coupling: implicit` or that keep a `maximum`;
+- in a transient step, a solid with inertia in the group; state variables that keep a `maximum`; and
+  state variables with `coupling: implicit` whose rate reads the pressure, or that belong to a
+  physics without a time derivative (an electric potential). On the heat or on a species they are
+  taken, and so is `immobile_exchange`;
 - with `bdf2`, also `adaptive` steps, state variables and a `thermal_contact` (or another
   condition that breaks a field on an interface) in the group.

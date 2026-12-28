@@ -1072,16 +1072,26 @@ class SimulationModel:
     def state_reads_across_meshes(
         self, step: Step, labels: Iterable[Identifier | str]
     ) -> tuple[Located, ...]:
-        """Refusals of the state variables read from a physics of another mesh, located.
+        """Refusals of what crosses meshes by a state variable, located.
 
         Of the physics a step solves together: a state variable (ADR 0042), such as the
         immobile form of a species (ADR 0061), lives with its carrier's mesh, and only the
-        members on that mesh see it while it changes. A later step reads its result. The
-        validation and the solver both use it.
+        members on that mesh see it while it changes. A later step reads its result. What
+        advances it in a transient step sees the fields of that mesh only, whichever step solves
+        them. The validation and the solver both use it.
         """
         together = {str(label) for label in labels}
         found: list[Located] = []
         for need, solver in self.reads_across_meshes(together):
+            if need.via.startswith("state variable ") and isinstance(step, Transient):
+                message = (
+                    f"physics {need.physics}: {need.via} reads {need.field}, solved by physics "
+                    f"{solver} on other regions, which is not available yet; solve both on the "
+                    f"same regions, or give the variable to a physics on the regions of {solver} "
+                    "(ADR 0025, ADR 0042)"
+                )
+                found.append((message, need.path))
+                continue
             if str(solver) not in together or not self._is_state(need.field):
                 continue
             setup = self.physics_setup(need.physics)
@@ -1389,9 +1399,6 @@ class SimulationModel:
             )
         for setup in setups:
             states = self.state_variables_of(setup.label)
-            held = [
-                s for s in states if s.maximum is not None or s.coupling is StateCoupling.IMPLICIT
-            ]
             if setup.inertial:
                 found.append(
                     f"physics {setup.label}: inertia (dynamics: dynamic) is not available "
@@ -1410,12 +1417,33 @@ class SimulationModel:
                     f"({', '.join(str(s.name) for s in states)}) are not advanced by scheme "
                     "bdf2 yet; choose backward_euler (ADR 0033, ADR 0042)"
                 )
-            elif held:
+                continue
+            maxima = [s for s in states if s.maximum is not None]
+            if maxima:
                 found.append(
-                    f"physics {setup.label}: state variables with coupling: implicit or that "
-                    f"keep a maximum ({', '.join(str(s.name) for s in held)}) are not available "
-                    f"{group} yet; use coupling: explicit (ADR 0033, ADR 0042)"
+                    f"physics {setup.label}: state variables that keep a maximum "
+                    f"({', '.join(str(s.name) for s in maxima)}) are not available {group} yet; "
+                    f"solve {setup.label} in another step (ADR 0033, ADR 0068)"
                 )
+            solved_with = {str(v.name) for s in several for v in s.interface.variables[1:]}
+            for spec in states:
+                if spec.coupling is not StateCoupling.IMPLICIT or spec.rate is None:
+                    continue
+                if setup.quasi_static:
+                    found.append(
+                        f"physics {setup.label}: the state variable {spec.name} with coupling: "
+                        f"implicit, on a physics without a time derivative, is not available "
+                        f"{group} yet; use coupling: explicit (ADR 0033, ADR 0042)"
+                    )
+                elif read := sorted(solved_with & set(spec.rate.fields)):
+                    # the variable of a source is always implicit
+                    instead = "" if spec.origin else ", or use coupling: explicit"
+                    found.append(
+                        f"physics {setup.label}: the state variable {spec.name} with coupling: "
+                        f"implicit reads {', '.join(read)}, solved with it by {first.label}, "
+                        f"which is not available yet; write its rate without it{instead} "
+                        "(ADR 0033, ADR 0042)"
+                    )
         return tuple(found)
 
     # ------------------------------------------------------------ checks

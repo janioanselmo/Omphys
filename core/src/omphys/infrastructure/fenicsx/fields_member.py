@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -203,9 +204,9 @@ class FieldsMember(_Member):
             if bdf2 is not None:
                 weights = tuple(rate * c for c in bdf2.weights)
             self.system = stepping_forms(self.system, weights, self.lasts, self.olders)
+        if elimination is not None:  # the blocks give the scale of the rows too, not only them
+            self.system = _with_states(self.system, elimination)
         rows = stationary_residuals(self.system, self.functions)
-        if elimination is not None:
-            rows = [elimination.replace(row) for row in rows]
         self.residual = rows
         self.control = FieldControl(self.system, [0.0] * len(rows))
         self.newton = stationary_newton(
@@ -469,3 +470,24 @@ class FieldsMember(_Member):
         return self._quantities(None, flow_instant, instant)
 
     _quantities: BoundaryValues | None = None
+
+
+def _with_states(system: FieldForms, elimination: StateElimination) -> FieldForms:
+    """Return the block system with the solved fields where eliminated variables read them.
+
+    After the time difference is written: its old level then keeps the variables of the new one.
+    """
+    if system.nonlinear is None:
+        nonlinear = None
+    else:
+        terms = system.nonlinear
+
+        def nonlinear(functions: list[Any]) -> list[Any]:
+            return [elimination.replace(term) for term in terms(functions)]
+
+    return replace(
+        system,
+        a=[[elimination.replace(block) for block in row] for row in system.a],
+        L=[elimination.replace(load) for load in system.L],
+        nonlinear=nonlinear,
+    )

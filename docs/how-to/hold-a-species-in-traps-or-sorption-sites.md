@@ -64,6 +64,13 @@ as long as they stay fast for the problem the answer is the same.
 The step must then follow the *diffusion*, slowed to about `D / (1 + k n / p)` when few places are
 taken.
 
+## In a flow that the species drives
+
+The species may be solved together with a flow that it lifts or makes heavier (see
+[Couple a flow with the temperature](couple-a-flow-with-the-temperature.md#add-the-buoyancy-of-a-dissolved-species)),
+with either `coupling_strategy`, a fixed or an adaptive step and `scheme: backward_euler`; `bdf2` does
+not take state variables. The body force may read `sorbed` as well as `c`, in a transient step.
+
 ## Stationary steps
 
 At a steady state the exchange is zero and `sorbed = k c n / (k c + p)`. A `stationary` step uses
