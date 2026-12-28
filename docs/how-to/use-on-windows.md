@@ -63,6 +63,9 @@ section 1).
 
 ## Update the engine
 
+The button *Update* of the interface runs this script too, and then these steps are not needed
+([Update with the button](use-the-gui.md#update-with-the-button)). By hand:
+
 The script does not touch the engine you have until the new one has solved a model
 ([ADR 0074](../adr/0074-updates-of-the-installed-program.md)):
 
@@ -125,7 +128,9 @@ modules), without a network connection. It is a
   `PATH`, nor any Python you have.
 - **Without questions:** `Omphys-GUI-<version>-Windows-x86_64.exe /S`, and `/D=<folder>` last, without
   quotes, for another folder.
-- **Update:** install the new version, which has its own folder. The shortcut *Omphys*, and the icon you
+- **Update:** the button *Update*, in the bar that tells of a new version, replaces the interface and the engine
+  ([how it goes](use-the-gui.md#update-with-the-button)). It is there in the versions after 1.4.0.
+- **Update by hand:** install the new version, which has its own folder. The shortcut *Omphys*, and the icon you
   pinned to the taskbar, open the version installed last. The first time it opens, the interface offers to remove the
   older versions, of the interface and of the engine; later, *Help → Remove older versions...* does the same. It always
   asks, copies files of yours from inside them to `Documents\Omphys\from-<version>` first, and leaves

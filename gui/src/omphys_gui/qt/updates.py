@@ -11,7 +11,7 @@ import datetime
 import os
 import threading
 from collections.abc import Callable, Mapping
-from functools import cached_property
+from functools import cached_property, partial
 from importlib.resources import files
 
 from PySide6.QtCore import QObject, QSettings, Signal
@@ -20,8 +20,10 @@ from PySide6.QtWidgets import QMenu
 
 from omphys_gui import __version__
 from omphys_gui.qt.update_bar import HowTo, UpdateBar
+from omphys_gui.qt.updating import Updating, size_text
 from omphys_gui.update import installed as installation
 from omphys_gui.update import notice
+from omphys_gui.update.install import Offer
 from omphys_gui.update.installed import Installed, Way
 from omphys_gui.update.versions import is_older
 from omphys_runner import RunnerConfig
@@ -58,6 +60,8 @@ class Updates(QObject):
         Where to ask and tell.
     engine : callable, optional
         Returns how the engine is reached now, to say how to update it too.
+    updating : Updating, optional
+        What installs a new version when asked; without it only the commands are shown.
     source : Source, optional
         Where the list is; that of Omphys by default.
     installed : Installed, optional
@@ -68,13 +72,14 @@ class Updates(QObject):
         The environment, ``os.environ`` by default.
     """
 
-    _found = Signal(object)
+    _found = Signal(object, object)
 
     def __init__(
         self,
         bar: UpdateBar,
         engine: Callable[[], RunnerConfig] | None = None,
         *,
+        updating: Updating | None = None,
         source: notice.Source | None = None,
         installed: Installed | None = None,
         running: str = __version__,
@@ -83,6 +88,7 @@ class Updates(QObject):
         super().__init__(bar)
         self._bar = bar
         self._engine = engine
+        self._updating = updating
         self._source = omphys_source() if source is None else source
         self._given = installed
         self._running = running
@@ -124,6 +130,8 @@ class Updates(QObject):
 
     def check_now(self) -> None:
         """Look for a new version because the user asked, and say what came of it."""
+        if self._working:
+            return  # the bar says so
         refusal = self._refusal()
         if refusal:
             self._bar.say(refusal)
@@ -141,11 +149,16 @@ class Updates(QObject):
         daily.triggered.connect(self.choose)
 
         def show_choice() -> None:  # another window may have changed it
+            now.setEnabled(not self._working)
             daily.setEnabled(not self._refusal())
             daily.setChecked(daily.isEnabled() and _stored(CHECK_KEY) == "true")
 
         menu.aboutToShow.connect(show_choice)
         menu.addActions([now, daily])
+
+    @property
+    def _working(self) -> bool:
+        return self._updating is not None and self._updating.working
 
     def _refusal(self) -> str:
         """Say why no version can be looked for here, or nothing."""
@@ -180,14 +193,26 @@ class Updates(QObject):
             found = notice.latest(self._source)
         except notice.NoticeError as error:
             found = error
+        offer = None
+        if self._updating is not None and isinstance(found, notice.Release) and self._news(found):
+            offer = self._updating.offered(found)  # it may ask WSL, so not in the window
         try:
-            self._found.emit(found)
+            self._found.emit(found, offer)
         except RuntimeError:  # the window went away meanwhile
             return
 
     # ------------------------------------------------------------------ what is told
-    def _show(self, found: notice.Release | notice.NoticeError) -> None:
+    def _news(self, release: notice.Release) -> bool:
+        """Whether to tell of a version: a newer one, not skipped unless the user asked."""
+        return is_older(self._running, release.version) and (
+            self._by_hand or release.version != _stored(SKIPPED_KEY)
+        )
+
+    def _show(self, found: notice.Release | notice.NoticeError, offer: Offer | None) -> None:
+        news = isinstance(found, notice.Release) and self._news(found)
         by_hand, self._by_hand, self._looking = self._by_hand, False, False
+        if self._working:
+            return  # an update began while it looked
         if isinstance(found, notice.NoticeError):
             if by_hand:
                 self._bar.say(self._why(found))
@@ -196,14 +221,29 @@ class Updates(QObject):
                 self._bar.say(
                     self.tr("You have the latest version, Omphys {0}.").format(self._running)
                 )
-        elif by_hand or found.version != _stored(SKIPPED_KEY):
+        elif news:
             self._bar.offer(
                 found.version,
                 self._running,
                 found.notes,
-                self._how(found),
+                [self._what_the_button_does(offer)] if offer is not None else self._how(found),
                 corrects=found.corrects_results,
+                update=self._button(offer),
             )
+
+    def _button(self, offer: Offer | None) -> Callable[[], None] | None:
+        if self._updating is None or offer is None:
+            return None
+        return partial(self._updating.begin, offer)
+
+    def _what_the_button_does(self, offer: Offer) -> HowTo:
+        files = [offer.interface] + ([offer.engine] if offer.engine is not None else [])
+        return HowTo(
+            self.tr(
+                "Update downloads {0} and installs the new version while you work. Then it opens "
+                "in place of this one, which is removed."
+            ).format(size_text(sum(file.size for file in files)))
+        )
 
     def _why(self, error: notice.NoticeError) -> str:
         if isinstance(error, notice.NoListError):

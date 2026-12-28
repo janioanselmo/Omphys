@@ -202,6 +202,21 @@ reuses the format of the list and its test files. It becomes a package of its ow
 - **What does not go in three starts** (a new version that is in use, or an engine that does not answer) is left
   installed, and the update is over. The old version is in use, as before.
 
+### Note of 2026-12-28: how part 5 does the button
+
+- **Unsaved work is asked about before the new version opens,** and not at step 0. The downloads and the installation
+  take minutes in which the user goes on working, so only the last question counts. A run that began meanwhile is waited for.
+- **While the new version opens, the old window can only cancel.** A change made there would not reach the new
+  window, which has already read the model. If the new version does not open, everything can be used again.
+- **"It works"** is said once the forms are there, that is, once the modules were imported. A window without them does
+  not say it, and the old version undoes the update.
+- **The commands take the place of the button** when the engine in use is not ours, when the user chose the engine in the
+  settings of the interface, when `engine.json` cannot be read, and when the folder of the programs cannot be written to
+  (an installation for all users). Without any engine, the button replaces the interface alone.
+- **One message at a time.** While `update-*.json` is there, neither the older versions nor the notice of the day
+  have their turn; they come when the message about the update is closed.
+- **An old window opened after the update** has a button that opens the new one; it does not change by itself.
+
 ## Alternatives considered
 
 Read in the official documentation and repositories on 2026-12-28.
