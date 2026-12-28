@@ -77,6 +77,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A coupled group with a flow whose sources cancel at every point (equal and opposite buoyancies of
+  heat and of a species) converges in two iterations: each source is now a term of its own in the
+  size its residual is judged by. It took hundreds of iterations with
+  `coupling_strategy: monolithic`, or stopped with an error (#643).
 - GUI: 3D results are drawn in exactly the colours of their scale, in the view, saved pictures and
   videos; a light darkened the faces, in 1.1.0 to 1.4.0 at least. The numbers were right. The edges
   now show the shape (#639).
