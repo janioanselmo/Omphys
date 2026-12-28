@@ -10,7 +10,6 @@ from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-from omphys_gui import __version__
 from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, icon_colours
 
 ICON_FILE = Path(__file__).resolve().parent.parent / "icons" / "omphys.ico"
@@ -19,10 +18,11 @@ ICON_FILE = Path(__file__).resolve().parent.parent / "icons" / "omphys.ico"
 ACTIONS = ICON_FILE.parent / "actions"
 """The drawings of the actions and of the parts of a model, 16 units wide, in two colours."""
 
-APP_USER_MODEL_ID = f"Omphys.GUI.{__version__}"
+APP_USER_MODEL_ID = "Omphys.GUI"
 """What the taskbar of Windows groups windows by; the installer's shortcut carries the same.
 
-With the version: Windows shows one entry per identity, and versions are installed side by side.
+Without the version, so that an icon pinned to the taskbar is still of the program after an
+update (ADR 0074).
 """
 
 

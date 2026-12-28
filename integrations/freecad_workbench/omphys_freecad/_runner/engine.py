@@ -9,7 +9,7 @@ Omphys runs as a separate program, in one of three ways:
     On Windows, the default (ADR 0021, answer 5). Two variants:
 
     - the Omphys WSL distribution (ADR 0030), ``omphys`` on its ``PATH``:
-      ``wsl.exe -d Omphys --cd <folder> -- env PYTHONUNBUFFERED=1 omphys ...``
+      ``wsl.exe -d Omphys-1.5.0 --cd <folder> -- env PYTHONUNBUFFERED=1 omphys ...``
       (:attr:`RunnerConfig.micromamba` empty, as the engine file sets it);
     - the developer environment that ``scripts/setup-wsl.sh`` creates (the
       default without an engine file):

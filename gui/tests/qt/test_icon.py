@@ -16,7 +16,6 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPalette
 from PySide6.QtWidgets import QStyleFactory
 
-from omphys_gui import __version__
 from omphys_gui.model.icons import AREA_ICONS, BLOCK_ICONS
 from omphys_gui.qt import icon
 from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, contrast, icon_colours
@@ -78,7 +77,7 @@ if sys.platform == "win32":
     )
     assert done.returncode == 0, done.stderr
     if sys.platform == "win32":
-        assert done.stdout.strip() == f"Omphys.GUI.{__version__}"
+        assert done.stdout.strip() == "Omphys.GUI"
 
 
 # ------------------------------------------------------------------ actions and parts of a model

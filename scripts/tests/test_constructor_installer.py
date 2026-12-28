@@ -154,31 +154,32 @@ def test_the_windows_installer_is_the_gui_for_one_user(tmp_path: Path) -> None:
         placed[place] = output / source
     assert {"share/licenses/qt/LGPL-3.0.txt", "share/omphys/post_install.py"} <= placed.keys()
     shortcut = json.loads(placed["Menu/omphys-gui.json"].read_text(encoding="utf-8"))
-    # A folder of this version alone: up to 1.4.0 they shared the folder "Omphys".
-    assert shortcut["menu_name"] == "Omphys 1.2.3"
+    # The same for every version (ADR 0074), and not in the folder that 1.3.0 to 1.4.0 share.
+    assert shortcut["menu_name"] == "Omphys GUI"
     (item,) = shortcut["menu_items"]
-    assert item["name"] == "Omphys 1.2.3"
+    assert item["name"] == "Omphys"
     # The icon, of the shortcut and of the .exe files, and the identity the program gives itself.
     assert item["icon"] == "{{ MENU_DIR }}/omphys.ico"
     icon = (_ROOT / "gui/src/omphys_gui/icons/omphys.ico").read_bytes()
     assert placed["Menu/omphys.ico"].read_bytes() == icon
     assert (output / data["icon_image"]).read_bytes() == icon
-    assert item["platforms"]["win"]["app_user_model_id"] == "Omphys.GUI.1.2.3"
+    program = (_ROOT / "gui/src/omphys_gui/qt/icon.py").read_text(encoding="utf-8")
+    identity = item["platforms"]["win"]["app_user_model_id"]
+    assert f'APP_USER_MODEL_ID = "{identity}"' in program
     assert item["platforms"]["win"]["desktop"] is True
     assert item["command"][-2:] == ["-m", "omphys_gui"]
-    for name in (data["post_install"], data["license_file"]):  # Windows line ends
+    keeper = placed["share/omphys/shortcuts_windows.py"].read_text(encoding="utf-8")
+    assert f'NAME = "{item["name"]}"\nFOLDER = "{shortcut["menu_name"]}"\n' in keeper
+    for name in (
+        data["post_install"],
+        data["pre_uninstall"],
+        data["license_file"],
+    ):  # Windows line ends
         text = (output / name).read_bytes()
         assert text.count(b"\n") == text.count(b"\r\n") > 0
     assert (
         make_construct.installer_file("1.2.3", "win-64") == "Omphys-GUI-1.2.3-Windows-x86_64.exe"
     )
-
-
-def test_the_shortcut_has_the_identity_of_the_packaged_gui() -> None:
-    """An installer of a pull request is ``dev-<commit>``; its GUI still has a version."""
-    names = ["omphys-1.2.3-py3-none-any.whl", "omphys_gui-1.2.3-py3-none-any.whl"]
-    assert make_construct.gui_version(names, "dev-0123abc") == "1.2.3"
-    assert make_construct.gui_version([], "1.0.0") == "1.0.0"
 
 
 def test_prepare_needs_an_omphys_wheel(tmp_path: Path) -> None:

@@ -103,5 +103,5 @@ lists every one.
 | Module | A package `omphys-<name>` that adds physics (`PHYSICS`), couplings (`COUPLING`) or the content of a field (`APPLICATION`); listed by `omphys modules`. | Módulo |
 | Module manifest (`ModuleManifest`) | What a module publishes about itself: kind, version, core compatibility, dependencies, physics and couplings. | Manifesto do módulo |
 | Entry point | The Python packaging hook (group `omphys.modules` and others) through which the core finds installed modules. | Ponto de entrada |
-| Windows installer | `Install-Omphys.ps1`, which installs the `Omphys` WSL distribution with the engine and writes the **engine file** the FreeCAD add-on reads. | Instalador para Windows |
+| Windows installer | `Install-Omphys.ps1`, which installs the WSL distribution `Omphys-<version>` with the engine and writes the **engine file** that the interface and the FreeCAD add-on read. | Instalador para Windows |
 | ADR | Architecture Decision Record, the numbered decisions in `docs/adr/`. | Registro de decisão de arquitetura |

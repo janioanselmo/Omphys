@@ -4,7 +4,9 @@
 # post_install_windows.py. No FEM engine: it runs in WSL (installer/windows/Install-Omphys.ps1).
 # installer/constructor/build.sh does the work; this workflow then installs it silently in a
 # folder with a space and accents, opens the GUI, uninstalls it and looks at what is left. Pull
-# requests also test it beside other versions: the published ones, and one built after it.
+# requests also test it beside other versions: the published ones, which it then removes as its
+# window does, and one built after it. The job `engine` installs the engine for real, in WSL, over
+# the published one, with Install-Omphys.ps1.
 #
 # - Pull requests that touch the installer, and by hand (Actions -> Windows installer -> Run
 #   workflow): build and test; the installer is kept as a run artifact for a week.
@@ -15,8 +17,9 @@ name: Windows installer
 on:
   pull_request:
     paths:
-      - "installer/constructor/**"
+      - "installer/**"
       - "gui/src/omphys_gui/icons/**"
+      - "gui/src/omphys_gui/update/**"
       - "docker/licence_inventory.py"
       - "docker/export-requirements.sh"
       - "uv.lock"
@@ -119,8 +122,11 @@ jobs:
             if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw "the SHA-256 of $old is not the published one" }
             Install-Gui $file "$env:RUNNER_TEMP\omphys-gui-$old"
             Remove-Item $file
-            if (-not (Test-Path (Get-StartLink $old 'Omphys'))) { throw "no shortcut of $old" }
+            if (-not (Test-Path (Get-OldLink $old))) { throw "no shortcut of $old" }
           }
+          # What Windows does when the user pins the icon to the taskbar.
+          New-Item -ItemType Directory -Force $Pins | Out-Null
+          Copy-Item (Get-OldLink 1.4.0) $Pins
           Show-Shortcuts 'of the published versions'
       # As a user would, but silently and in a folder with a space and accents. An engine file is
       # there before: the installer and the uninstaller must leave it as it is.
@@ -188,7 +194,7 @@ jobs:
           . installer\constructor\shortcuts.ps1
           Add-Type -AssemblyName System.Drawing
           $pictures = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures"
-          $link = Get-StartLink $env:VERSION
+          $link = $StartLink
           $ico = (New-Object -ComObject WScript.Shell).CreateShortcut($link).IconLocation -replace ',\d+$'
           if ((Resolve-Path $ico).Path -ne (Resolve-Path "$env:PREFIX_DIR\Menu\omphys.ico").Path) { throw "the shortcut's icon is $ico" }
           $files = @{
@@ -196,10 +202,10 @@ jobs:
             uninstaller = "$env:PREFIX_DIR\Uninstall-Omphys-GUI.exe"
             shortcut = $ico
           }
-          Assert-Shortcuts $env:VERSION $env:PREFIX_DIR
+          Assert-Shortcuts $env:PREFIX_DIR
           $shell = New-Object -ComObject WScript.Shell
           $same = 'TargetPath', 'Arguments', 'IconLocation'
-          if (Compare-Object $shell.CreateShortcut($link) $shell.CreateShortcut("$Desktop\Omphys $env:VERSION.lnk") -Property $same) { throw 'the shortcuts differ' }
+          if (Compare-Object $shell.CreateShortcut($link) $shell.CreateShortcut($DesktopLink) -Property $same) { throw 'the shortcuts differ' }
           foreach ($name in $files.Keys) {
             $picture = [Drawing.Icon]::ExtractAssociatedIcon($files[$name]).ToBitmap()
             $picture.Save("$pictures\$name.png")
@@ -212,7 +218,7 @@ jobs:
         run: |
           . installer\constructor\shortcuts.ps1
           $clock = [Diagnostics.Stopwatch]::StartNew()
-          $window = Open-FromStartMenu $env:VERSION $env:PREFIX_DIR
+          $window = Open-FromStartMenu $env:PREFIX_DIR
           "| Window open from the Start menu (not its first start) | $([int]$clock.Elapsed.TotalSeconds) s |" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           "window: $($window.MainWindowTitle)"
           # A picture of the screen, taskbar included, to look at; not every runner can take it.
@@ -230,25 +236,33 @@ jobs:
           name: installer-windows-pictures
           path: ${{ runner.temp }}/pictures/
           retention-days: 7
-      - name: Uninstall the published versions, and the shortcut of this one stays and opens
+      # As the window does (omphys_gui.update.old_versions), with the Python of the installed program.
+      - name: Remove the published versions, and the shortcut of this one stays and opens
         if: env.RELEASE != 'true'
+        env:
+          PYTHONUTF8: "1"
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . installer\constructor\shortcuts.ps1
           Show-Shortcuts 'with every version installed'
-          foreach ($item in -split $env:OLD_VERSIONS) {
-            $old = ($item -split '=')[0]
-            Uninstall-Gui "$env:RUNNER_TEMP\omphys-gui-$old"
-            Show-Shortcuts "after uninstalling $old"
-            Assert-Shortcuts $env:VERSION $env:PREFIX_DIR
-          }
-          Close-Window (Open-FromStartMenu $env:VERSION $env:PREFIX_DIR)
-      - name: Install the later version beside it
+          & "$env:PREFIX_DIR\python.exe" installer\constructor\smoke_remove_old.py "$env:RUNNER_TEMP\Documentos do José"
+          Show-Shortcuts 'after removing the published versions'
+          if (Test-Path "$StartMenu\Omphys\*") { throw 'a shortcut of a removed version is still there' }
+          Assert-Shortcuts $env:PREFIX_DIR
+          Close-Window (Open-FromStartMenu $env:PREFIX_DIR)
+      - name: A later version takes the shortcut, and gives it back if it goes
         if: env.RELEASE != 'true'
         run: |
           . installer\constructor\shortcuts.ps1
-          Install-Gui (Resolve-Path "next\Omphys-GUI-$env:VERSION-next-Windows-x86_64.exe").Path "$env:RUNNER_TEMP\omphys-gui-next"
-          Assert-Shortcuts $env:VERSION $env:PREFIX_DIR
-          Assert-Shortcuts "$env:VERSION-next" "$env:RUNNER_TEMP\omphys-gui-next"
+          $next = "$env:RUNNER_TEMP\omphys-gui-next"
+          $installer = (Resolve-Path "next\Omphys-GUI-$env:VERSION-next-Windows-x86_64.exe").Path
+          Install-Gui $installer $next
+          Assert-Shortcuts $next
+          Uninstall-Gui $next
+          Show-Shortcuts 'after uninstalling the later version'
+          Assert-Shortcuts $env:PREFIX_DIR
+          Install-Gui $installer $next
+          Assert-Shortcuts $next
       - name: Uninstall silently and look at what is left
         run: |
           . installer\constructor\shortcuts.ps1
@@ -261,12 +275,11 @@ jobs:
             # Removing this version leaves the later one; then it goes too.
             Show-Shortcuts "after uninstalling $env:VERSION"
             $next = "$env:RUNNER_TEMP\omphys-gui-next"
-            Assert-Shortcuts "$env:VERSION-next" $next
-            if (Test-Path "$StartMenu\Omphys $env:VERSION") { throw 'the folder in the Start menu is still there' }
-            Close-Window (Open-FromStartMenu "$env:VERSION-next" $next)
+            Assert-Shortcuts $next
+            Close-Window (Open-FromStartMenu $next)
             Uninstall-Gui $next
           }
-          if (Test-Path "$StartMenu\Omphys*") { throw 'the shortcut is still there' }
+          if (Test-Path "$StartMenu\Omphys GUI") { throw 'the shortcut is still there' }
           if (Test-Path "$Desktop\Omphys*.lnk") { throw 'the desktop shortcut is still there' }
           if (Get-ItemProperty "$key\*" | Where-Object DisplayName -Like 'Omphys*') { throw 'still in the list of programs' }
           $engine = Get-Content -Raw "$env:APPDATA\Omphys\engine.json"
@@ -292,8 +305,8 @@ jobs:
           $data = "C:\Users\$name\AppData"
           $folder = "$data\Local\Programs\omphys-gui-$env:VERSION"
           foreach ($file in "$folder\Lib\site-packages\omphys_gui\__init__.py", "$folder\Uninstall-Omphys-GUI.exe",
-                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys $env:VERSION\Omphys $env:VERSION.lnk",
-                            "C:\Users\$name\Desktop\Omphys $env:VERSION.lnk") {
+                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys GUI\Omphys.lnk",
+                            "C:\Users\$name\Desktop\Omphys.lnk") {
             if (-not (Test-Path $file)) { throw "no $file" }
             $file
           }
@@ -313,3 +326,86 @@ jobs:
           path: assets/
           if-no-files-found: error
           retention-days: 7
+
+  # The engine, with the real WSL: the published 1.4.0 as its own script installs it, then the same
+  # .wsl with the script of this checkout, which has to try it, use it, save the files of the user
+  # and only then remove the first. The .wsl is the published one: the script is what is tested.
+  engine:
+    name: Update the engine in WSL
+    if: ${{ !inputs.release }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      OLD: "1.4.0"
+    defaults:
+      run:
+        shell: powershell # 5.1, which every Windows has
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: WSL of this machine
+        run: |
+          $env:WSL_UTF8 = '1'
+          wsl.exe --version
+          wsl.exe --update
+          wsl.exe --version
+          wsl.exe --list --verbose
+          exit 0
+      - name: Download the published engine and its script
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $from = "https://github.com/janioanselmo/Omphys/releases/download/v$env:OLD"
+          New-Item -ItemType Directory engine | Out-Null
+          foreach ($name in "Omphys-$env:OLD.wsl", "Omphys-$env:OLD-SHA256SUMS.txt", 'Install-Omphys.ps1') {
+            curl.exe --fail --location --silent --show-error --retry 3 --output "engine\$name" "$from/$name"
+            if ($LASTEXITCODE -ne 0) { throw "no $name" }
+          }
+      - name: Install it as its users did, and keep files in it
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File engine\Install-Omphys.ps1 -WslFile "engine\Omphys-$env:OLD.wsl"
+          if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+          Get-Content "$env:APPDATA\Omphys\engine.json"
+          wsl.exe -d Omphys --exec sh -c 'mkdir -p /root/casos /home/omphys/.cache && echo model > /root/casos/modelo.yaml && echo x > /home/omphys/.cache/x'
+          if ($LASTEXITCODE -ne 0) { throw 'no file written' }
+          # What the script and the window trust when wsl --list fails.
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+          $names = Get-ChildItem $key | ForEach-Object { $_.GetValue('DistributionName') }
+          if ("$names" -ne 'Omphys') { throw "in the registry: $names" }
+      - name: Update it, while something runs in it
+        run: |
+          $run = Start-Process wsl.exe -ArgumentList '-d Omphys --exec sleep 1500' -PassThru -WindowStyle Hidden
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -WslFile "engine\Omphys-$env:OLD.wsl" -Force
+          $code = $LASTEXITCODE
+          "| Install and try an engine beside another | $([int]$clock.Elapsed.TotalSeconds) s |" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ($code -ne 12) { throw "exit code $code, not 12 (the old one is in use)" }
+          $engine = Get-Content -Raw "$env:APPDATA\Omphys\engine.json" | ConvertFrom-Json
+          if ($engine.wsl_distribution -ne "Omphys-$env:OLD") { throw "in use: $($engine.wsl_distribution)" }
+          $env:WSL_UTF8 = '1'
+          $names = wsl.exe --list --quiet
+          "$names"
+          if ($names -notcontains 'Omphys') { throw 'the engine in use was removed' }
+          Stop-Process $run -Force
+      - name: Remove the old one, with nothing running in it
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -RemoveOld -Force
+          if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+          $env:WSL_UTF8 = '1'
+          $names = wsl.exe --list --quiet
+          if ($names -contains 'Omphys' -or $names -notcontains "Omphys-$env:OLD") { throw "left: $names" }
+          $saved = Join-Path ([Environment]::GetFolderPath('MyDocuments')) "Omphys\from-$env:OLD"
+          $files = @(Get-ChildItem -Recurse -File $saved | ForEach-Object FullName)
+          $files
+          if ($files.Count -ne 1 -or (Get-Content $files[0]) -ne 'model') { throw 'the files of the user' }
+      - name: Uninstall
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -Uninstall -Force
+          if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+          if (Test-Path "$env:APPDATA\Omphys\engine.json") { throw 'the engine file is still there' }
+          $env:WSL_UTF8 = '1'
+          if ((wsl.exe --list --quiet) -like 'Omphys*') { throw 'an engine is still there' }
+          # With none, wsl --list ends with an error: it is not "cannot list".
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -Uninstall -Force
+          if ($LASTEXITCODE -ne 0) { throw "with no distribution: exit code $LASTEXITCODE" }
+          exit 0
