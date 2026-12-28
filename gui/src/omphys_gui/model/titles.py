@@ -18,6 +18,9 @@ TITLE = "x-omphys-title"
 TITLES = "x-omphys-titles"
 """What a person reads for each value of a choice."""
 
+AREAS = "x-omphys-areas"
+"""The area of science of each type of physics."""
+
 _AXIS = re.compile(r"(.+)_([xyzr])")
 _VOWELS = frozenset("aeiouy")
 _SHORT_WORD = re.compile(r"[^aeiouy][aeiouy][^aeiouy]")

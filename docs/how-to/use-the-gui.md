@@ -61,6 +61,12 @@ What it does now:
 *Model* menu and a right-click on the tree (or the menu key) offer the same. What you add gets a
 free name, its form opens, and the first field that must be filled in has the keyboard.
 
+*Add → Search...* (Ctrl+K) finds the same by typing: the title, the name in the model file, the area
+of science (`heat`, `electromagnetics`...), the kind (`coupling`) or a word of the description. The
+arrows choose in the list and Enter adds, all with the keyboard. The conditions of every physics of
+the model are there, whatever is selected. What the model cannot take comes last, in italics, with
+the reason (*needs an interface between two regions, in Geometry*).
+
 Menus, tree, forms and lists say the names of the model file in words: `heat_transfer` reads *Heat
 transfer*. The tooltip ends with what the file calls it (*In the file: heat_transfer*). The names you
 give, to regions, materials or a physics, are shown as you wrote them.
@@ -639,7 +645,7 @@ problem to report.
     rename the physics (F2): the YAML tab has the new name, with the comments kept. Select a
     condition and press Delete: it goes; Ctrl+Z once and it is back. *Add → Material → From the
     library...* shows the values with their references. Repeat one *Add* with the keyboard alone (Tab
-    to *Add*, Space, arrows, Enter).
+    to *Add*, Space, arrows, Enter), and another with Ctrl+K, a word, arrows and Enter.
     Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → Point* and type
     `5 mm, 5 mm, 5 mm`; *Add → Parameter...*, `k = 2`; remove the coupling and add it again: its two
     physics come filled in. Select a boundary condition and press Alt+Down: it changes place, with its

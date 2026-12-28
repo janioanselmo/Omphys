@@ -67,9 +67,12 @@ class AddMenus(QObject):
         :data:`~omphys_gui.model.nodes.ENTRIES` or
         :data:`~omphys_gui.model.nodes.BLOCKS` or ``parameters``, and the
         :class:`~omphys_gui.model.nodes.Offer` chosen (``None`` for a material or a parameter).
+    search_requested()
+        Find what to add by typing.
     """
 
     add_requested = Signal(str, object)
+    search_requested = Signal()
 
     def __init__(
         self,
@@ -82,10 +85,17 @@ class AddMenus(QObject):
         self._data = data
         self._selected = selected
         self._catalog = catalog
+        self.search_action = QAction(self.tr("Searc&h..."), self)
+        self.search_action.setShortcut(QKeySequence("Ctrl+K"))
+        self.search_action.setToolTip(self.tr("Find what to add by its name, area or use"))
+        self.search_action.triggered.connect(lambda _checked=False: self.search_requested.emit())
 
     def fill(self, menu: QMenu) -> None:
         """Put the menus of each kind of node in a menu."""
         data, selected = self._data(), self._selected() or ()
+        if self._catalog() is not None:
+            menu.addAction(self.search_action)
+            menu.addSeparator()
         material = self._menu(menu, self.tr("&Material"))
         for key, text in (
             ("library", self.tr("From the &library...")),
