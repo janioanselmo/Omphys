@@ -13,7 +13,7 @@ Regras da fila e dos tickets: `governance/README.md`.
    célula inteira em `governance/FILA.md`, até o último bloco datado e o **Falta:**.
    `AGUARDA-AUTOR` é feito ou pronto e à espera dele, nunca "não começou".
 4. Conferir que o código está são: `uv run ruff check .`, `uv run mypy`, `uv run lint-imports`,
-   `uv run pytest -q`.
+   `uv run pytest -q -m "not integration"` (os de integração precisam do motor, no WSL ou na CI).
 5. Entregar ao autor, curto e em português: onde paramos (branch, PR, CI); o que está aberto, em
    tabela (ticket, estado, o que falta); o próximo passo proposto pela ORDEM; e as ações dele
    (`AGUARDA-AUTOR`), cada uma com a sugestão. Nada se edita antes de o autor dizer para seguir.

@@ -18,6 +18,8 @@ from omphys.application.ports.eigen import EigenProblem, EigenRequest
 from omphys.application.ports.simulation import SimulationError, SolveResult
 from omphys.infrastructure.fenicsx.direct import direct_solves
 
+pytest.importorskip("slepc4py")
+
 pytestmark = pytest.mark.integration
 
 CELLS = 40
