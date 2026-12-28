@@ -19,7 +19,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-rf` | physics | `electromagnetic_waves` (in development, in no release yet) | `electric_field_real`, `electric_field_imag` (V/m, vectors) | stationary |
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
-| `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
+| `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion`, `electromagnetic_heating` (needs `omphys-rf`) | none of its own | as the physics it couples |
 | `omphys-chemistry` | coupling | `reactions`, and a command that reads a mechanism | none of its own | as the physics it couples |
 | `omphys-cosim` | coupling | none: the type `precice` of `co_simulation`, which exchanges the data of a boundary with another program | none of its own | transient |
 | `omphys-battery` | application | none: the type `battery_cell` of `co_simulation`, which heats a region of `heat_transfer` | none of its own | transient |
@@ -152,8 +152,8 @@ fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec e
 | Material properties | `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m), `relative_permeability` |
 | Boundary conditions | `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (`number`, `incident_power`; TE10 of a rectangular guide); every outer boundary needs one |
 | Source | `current_density` (A/m², `current_density_real_x`, ..., `current_density_imag_z`) |
-| Derived field | `electric_field_norm` (V/m) |
-| Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes` |
+| Derived fields | `electric_field_norm` (V/m), `dissipated_power_density` (W/m³) |
+| Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes`; `dissipated_power` (W) per region |
 
 Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md).
 
@@ -178,13 +178,17 @@ Theory: [A PDE written in the model file](../theory/pde.md); keys:
 ## Couplings (`omphys-multiphysics`)
 
 A coupling module adds terms that link physics, so that the physics modules
-never depend on each other. It offers two couplings:
+never depend on each other. It offers three couplings:
 
 - `joule_heating`: the electric current heats the conductor with
   $\sigma|\nabla V|^2$ (W/m³), and it reports the `joule_power` per region;
 - `thermal_expansion`: the temperature strains a solid,
   $\alpha (T - T_\mathrm{ref})$, for thermal stress, also with inertia
-  (thermal shock). Physics may also be coupled through the
+  (thermal shock);
+- `electromagnetic_heating`: the losses of a wave heat the material. It needs the physics of
+  `omphys-rf`, which is in no release yet.
+
+Physics may also be coupled through the
 data alone: an `electrical_conductivity` tabulated in `temperature` makes the
 electric physics read the temperature.
 

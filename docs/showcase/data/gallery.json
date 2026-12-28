@@ -1,0 +1,160 @@
+{
+  "plates": [
+    {
+      "name": "street",
+      "width": 1760,
+      "height": 660,
+      "home": true,
+      "map": "field",
+      "low": "0",
+      "high": "1.4 m/s",
+      "model": "docs/showcase/models/vortex_street.yaml",
+      "title": [
+        "Vortex street behind a cylinder",
+        "Esteira de vórtices atrás de um cilindro"
+      ],
+      "alt": [
+        "Speed of the flow: dark behind the cylinder, with waves that grow downstream.",
+        "Velocidade do escoamento: escura atrás do cilindro, com ondas que crescem a jusante."
+      ],
+      "text": [
+        "The flow of the home page, by its speed. The cells round the cylinder are curved, so the mesh follows the circle. Laminar flow is a preview.",
+        "O escoamento da página inicial, pela velocidade. As células em torno do cilindro são curvas, e a malha segue o círculo. O escoamento laminar é uma prévia."
+      ],
+      "quantity": [
+        "speed",
+        "velocidade"
+      ]
+    },
+    {
+      "name": "needles",
+      "width": 1500,
+      "height": 1200,
+      "home": true,
+      "map": "field",
+      "low": "0",
+      "high": "1.3 kV/cm",
+      "model": "examples/bio/electroporation_needles",
+      "title": [
+        "Two needles in a banana",
+        "Duas agulhas numa banana"
+      ],
+      "alt": [
+        "Half disc of tissue cut through two needle holes; the electric field is strongest along the needles.",
+        "Meio disco de tecido cortado por dois furos de agulha; o campo elétrico é mais forte ao longo das agulhas."
+      ],
+      "text": [
+        "500 V between two needles opens pores in the cells and raises the conductivity. Next to published measurements the current is 7 % low at 200 V and 20 % low at 500 V; the example discusses why.",
+        "500 V entre duas agulhas abrem poros nas células e aumentam a condutividade. Perto das medições publicadas, a corrente fica 7 % abaixo a 200 V e 20 % abaixo a 500 V; o exemplo discute o motivo."
+      ],
+      "quantity": [
+        "electric field",
+        "campo elétrico"
+      ]
+    },
+    {
+      "name": "corner",
+      "width": 1100,
+      "height": 1100,
+      "home": true,
+      "map": "heat",
+      "low": "300",
+      "high": "426 K",
+      "model": "examples/thermal/reentrant_corner",
+      "title": [
+        "A corner that needs small cells",
+        "Um canto que pede células pequenas"
+      ],
+      "alt": [
+        "L-shaped plate, cold along the notch and hot at the opposite corner.",
+        "Placa em L, fria ao longo do entalhe e quente no canto oposto."
+      ],
+      "text": [
+        "At the inner corner the heat flux of the exact solution has no limit. The mesh goes from 10 cm down to 1 mm there.",
+        "No canto interno o fluxo de calor da solução exata não tem limite. A malha vai de 10 cm a 1 mm ali."
+      ],
+      "quantity": [
+        "temperature",
+        "temperatura"
+      ]
+    },
+    {
+      "name": "mode",
+      "width": 1600,
+      "height": 760,
+      "home": false,
+      "map": "field",
+      "low": "0",
+      "high": "1",
+      "model": "examples/solid/cantilever_modes",
+      "title": [
+        "How a steel bar vibrates",
+        "Como vibra uma barra de aço"
+      ],
+      "alt": [
+        "Bar clamped at its left end, bent in a wave, beside its shape at rest.",
+        "Barra engastada na ponta esquerda, curvada em onda, ao lado da sua forma em repouso."
+      ],
+      "text": [
+        "Second bending mode of a bar of 1 m clamped at one end, 252.9 Hz. The dark spot hardly moves. The movement is enlarged.",
+        "Segundo modo de flexão de uma barra de 1 m engastada numa ponta, 252,9 Hz. A mancha escura quase não se move. O movimento está ampliado."
+      ],
+      "quantity": [
+        "displacement, relative",
+        "deslocamento, relativo"
+      ]
+    },
+    {
+      "name": "ablation",
+      "width": 1050,
+      "height": 1120,
+      "home": false,
+      "map": "heat",
+      "low": "37",
+      "high": "88 °C",
+      "model": "examples/bio/rf_ablation",
+      "title": [
+        "Heating liver with a needle",
+        "Aquecimento do fígado com uma agulha"
+      ],
+      "alt": [
+        "Section through a needle in liver: hot around the bare tip, with a white line around the damaged tissue.",
+        "Corte por uma agulha no fígado: quente em torno da ponta exposta, com uma linha branca em volta do tecido danificado."
+      ],
+      "text": [
+        "Electric current, heat, blood and thermal damage in one model. The white line bounds the damaged tissue after 120 s at 22 V: 0.738 cm³.",
+        "Corrente elétrica, calor, sangue e dano térmico num só modelo. A linha branca limita o tecido danificado depois de 120 s a 22 V: 0,738 cm³."
+      ],
+      "quantity": [
+        "temperature",
+        "temperatura"
+      ]
+    },
+    {
+      "name": "cavity",
+      "width": 1100,
+      "height": 1100,
+      "home": false,
+      "map": "heat",
+      "low": "T0 − ΔT/2",
+      "high": "T0 + ΔT/2",
+      "model": "examples/flow/heated_cavity",
+      "title": [
+        "Air turning in a warm cavity",
+        "Ar girando numa cavidade aquecida"
+      ],
+      "alt": [
+        "Square of air, warm on the left and cold on the right, with the warm layer spreading under the roof.",
+        "Quadrado de ar, quente à esquerda e frio à direita, com a camada quente espalhada sob o teto."
+      ],
+      "text": [
+        "The flow and the temperature depend on each other and are solved together, Rayleigh number 10⁴.",
+        "O escoamento e a temperatura dependem um do outro e são resolvidos juntos, número de Rayleigh 10⁴."
+      ],
+      "quantity": [
+        "temperature",
+        "temperatura"
+      ]
+    }
+  ]
+}

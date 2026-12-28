@@ -15,6 +15,8 @@ import numpy as np
 import pytest
 
 from omphys.application.ports.eigen import EigenProblem, EigenRequest
+from omphys.application.ports.simulation import SimulationError, SolveResult
+from omphys.infrastructure.fenicsx.direct import direct_solves
 
 pytestmark = pytest.mark.integration
 
@@ -37,8 +39,8 @@ def _petsc(matrix: Any) -> Any:
     from petsc4py import PETSc
 
     size = len(matrix)
-    out = PETSc.Mat().createAIJ([size, size], nnz=size, comm=MPI.COMM_SELF)
-    for i in range(size):
+    out = PETSc.Mat().createAIJ([size, size], nnz=size, comm=MPI.COMM_WORLD)
+    for i in range(*out.getOwnershipRange()):
         out.setValue(i, i, matrix[i, i])
         for j in np.flatnonzero(matrix[i]):
             out.setValue(i, int(j), matrix[i, j])
@@ -53,19 +55,14 @@ def _constrained(matrix: Any, rows: int, diagonal: float) -> Any:
     return out
 
 
-def _solve(k: Any, c: Any, m: Any, modes: int, rows: int = 2) -> Any:
+def _solve(k: Any, c: Any, m: Any, modes: int, rows: int = 2, around: float = 0.0) -> Any:
     from omphys.infrastructure.fenicsx.eigen import diagonal_ratio
-    from omphys.infrastructure.fenicsx.eigen_quadratic import (
-        solve_quadratic,
-        stiffness_is_singular,
-    )
+    from omphys.infrastructure.fenicsx.eigen_quadratic import solve_quadratic
 
     kk, cc, mm = (_petsc(_constrained(x, rows, d)) for x, d in ((k, 1.0), (c, 0.0), (m, 0.0)))
     ratio = diagonal_ratio(kk, mm)
     try:
-        if stiffness_is_singular(kk, mm, ratio, "test_"):
-            return None
-        request = EigenRequest(modes, 0.0, prefix="test_", problem=EigenProblem.QUADRATIC)
+        request = EigenRequest(modes, around, prefix="test_", problem=EigenProblem.QUADRATIC)
         return solve_quadratic(kk, cc, mm, ratio, request)
     finally:
         for matrix in (kk, cc, mm):
@@ -127,17 +124,38 @@ def test_the_modes_are_those_of_a_dense_solve(name: str) -> None:
     assert solved.complete and not solved.left_out
 
 
+def _check_copies(solved: Any, exact: Any, copies: int) -> None:
+    """Two eigenvalues, every copy of each, with orthogonal vectors that solve the problem."""
+    from mpi4py import MPI
+
+    found = [pair.value for pair in solved.pairs]
+    assert found == pytest.approx(np.repeat(exact, copies), rel=1e-8)
+    assert max(pair.residual for pair in solved.pairs) < 1e-7
+    for start in (0, copies):
+        group = np.array([p.vector for p in solved.pairs[start : start + copies]])
+        products = MPI.COMM_WORLD.allreduce(group.conj() @ group.T)
+        assert abs(products - np.eye(copies)).max() < 1e-10
+
+
+@pytest.mark.parametrize("seed", [1, 7, 20])
 @pytest.mark.parametrize("copies", [2, 3])
-def test_every_copy_of_a_repeated_mode_is_found(copies: int) -> None:
+def test_every_copy_of_a_repeated_mode_is_found(
+    copies: int, seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("omphys.infrastructure.fenicsx.eigen_quadratic.SEED", seed)
     k, m = _bar(15)
     for damping in (30 * m + 1e-6 * k, 2.5e4 * m):  # oscillating, and with real eigenvalues
-        one = _dense(k, damping, m, 3)
         solved = _solve(*(np.kron(np.eye(copies), x) for x in (k, damping, m)), 2 * copies)
-        found = [pair.value for pair in solved.pairs]
-        assert found == pytest.approx(np.repeat(one, copies)[: 2 * copies], rel=1e-8)
-        for start in (0, copies):
-            group = np.array([p.vector for p in solved.pairs[start : start + copies]])
-            assert np.linalg.svd(group, compute_uv=False).min() > 0.1  # independent
+        _check_copies(solved, _dense(k, damping, m, 3)[:2], copies)
+
+
+def test_a_field_with_small_coefficients() -> None:
+    """The 1 of the constrained rows is then the largest entry of ``K``."""
+    k, m = _bar()
+    c = _dashpot(k, m)
+    solved = _solve(1e-18 * k, 1e-9 * c, m, 6)
+    exact = 1e-9 * _dense(k, c, m, 6)
+    assert [p.value for p in solved.pairs] == pytest.approx(exact, rel=1e-8, abs=0)
 
 
 def test_critical_damping_is_solved_and_said_to_be_ill_conditioned() -> None:
@@ -160,13 +178,170 @@ def test_an_indefinite_stiffness_gives_a_growing_mode() -> None:
     assert found[0] == pytest.approx(rate, rel=1e-8)
 
 
-@pytest.mark.parametrize("name", ["none", "of the mass", "of the stiffness"])
+def _nearest(k: Any, c: Any, m: Any, around: float, modes: int) -> Any:
+    """Return the eigenvalues closest to ``i around``, one of each pair, by ``|lambda|``."""
+    everything = _dense(k, c, m, 2 * len(k))
+    chosen = sorted(everything, key=lambda value: abs(value - 1j * around))[:modes]
+    return np.array(sorted(chosen, key=abs))
+
+
+@pytest.mark.parametrize("name", DAMPINGS)
+@pytest.mark.parametrize("place", [0.5, 2.9, 10.2])
+def test_the_modes_around_a_frequency(name: str, place: float) -> None:
+    k, m = _bar()
+    c = DAMPINGS[name](k, m)
+    around = place * math.pi * math.sqrt(YOUNG / DENSITY)
+    exact = _nearest(k, c, m, around, 4)
+    solved = _solve(k, c, m, 4, around=around)
+    found = np.array([pair.value for pair in solved.pairs])
+    if name.startswith("overdamped fast") or name.startswith("every"):
+        # real eigenvalues crowd at -1 / b_K there: what is given is true to its error
+        everything = _dense(k, c, m, 2 * len(k))
+        for pair in solved.pairs:
+            off = abs(everything - pair.value).min()
+            assert off <= max(pair.error, 1e-7 * abs(pair.value))
+        return
+    off = abs(found - exact) / abs(exact)
+    print(f"{name} around {place}: {found[:2]}, off by {off.max():.1e}")
+    assert off.max() < 1e-7
+    assert solved.complete and not solved.left_out
+
+
+def test_a_part_without_mass_around_a_frequency() -> None:
+    k, m = _bar()
+    half = len(k) // 2
+    m[:half], m[:, :half] = 0, 0
+    c = 100 * m
+    around = 5.0 * math.pi * math.sqrt(YOUNG / DENSITY)
+    exact = _nearest(k, c, m, around, 3)
+    solved = _solve(k, c, m, 3, around=around)
+    assert [pair.value for pair in solved.pairs] == pytest.approx(exact, rel=1e-7)
+
+
+def test_copies_around_a_frequency_are_found() -> None:
+    k, m = _bar(15)
+    c = 30 * m + 1e-6 * k
+    around = 2.4 * math.pi * math.sqrt(YOUNG / DENSITY)
+    one = _nearest(k, c, m, around, 2)
+    solved = _solve(*(np.kron(np.eye(3), x) for x in (k, c, m)), 6, around=around)
+    _check_copies(solved, one, 3)
+
+
+def test_the_factorisation_around_a_frequency_is_repeated() -> None:
+    """With an estimate of the memory that is too small (``direct``)."""
+    from petsc4py import PETSc
+
+    k, m = _bar(60)
+    c = 30 * m
+    around = 2.4 * math.pi * math.sqrt(YOUNG / DENSITY)
+    exact = [pair.value for pair in _solve(k, c, m, 2, around=around).pairs]
+    found: list[complex] = []
+
+    def solve() -> SolveResult:
+        found.extend(pair.value for pair in _solve(k, c, m, 2, around=around).pairs)
+        return SolveResult((), (), {})
+
+    option = "test_shift_mat_mumps_icntl_14"
+    PETSc.Options().setValue(option, -70)
+    try:
+        [note] = direct_solves(solve).info["notes"]
+    finally:
+        PETSc.Options().delValue(option)
+    assert "needed more memory than estimated" in note
+    assert found == pytest.approx(exact, rel=1e-8)
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_a_search_that_fails_in_lapack_starts_again(failures: int) -> None:
+    """Seen once in 20 seeds with three equal bars on two processes."""
+    from petsc4py import PETSc
+
+    from omphys.infrastructure.fenicsx.eigen_quadratic import _search
+
+    class Solver:
+        solves = 0
+
+        def setInitialSpace(self, start: Any) -> None:  # noqa: N802 - the name in SLEPc
+            self.start = start
+
+        def solve(self) -> None:
+            self.solves += 1
+            if self.solves <= failures:
+                raise PETSc.Error(76)
+
+    solver, start = Solver(), PETSc.Vec().createMPI(4)
+    random = PETSc.Random().create()
+    if failures < 3:
+        _search(solver, start, random)
+        assert solver.solves == failures + 1
+    else:
+        with pytest.raises(PETSc.Error):
+            _search(solver, start, random)
+    del solver.start
+    start.destroy()
+    random.destroy()
+
+
+FREE = {
+    "none": lambda k, m: 0 * m,
+    "of the mass": lambda k, m: 100 * m,
+    "of the stiffness": lambda k, m: 1e-6 * k,
+    "dashpot": _dashpot,
+    "half": _half,
+}
+
+
+def _moving(k: Any, c: Any, m: Any, still: float) -> list[complex]:
+    """Return the eigenvalues above ``still``, one of each pair, where ``K`` may be singular."""
+    size, inverse = len(k), np.linalg.inv(m)
+    scale = math.sqrt(np.linalg.norm(k) / np.linalg.norm(m))
+    zero, one = np.zeros((size, size)), np.eye(size)
+    first = np.block([[zero, one], [-inverse @ k / scale**2, -inverse @ c / scale]])
+    values = scale * np.linalg.eigvals(first)
+    return sorted((v for v in values if v.imag >= 0 and abs(v) > still), key=abs)
+
+
+@pytest.mark.parametrize("name", FREE)
 @pytest.mark.parametrize("unit", [1.0, 1e-9])
-def test_a_free_body_is_recognised_in_any_unit(name: str, unit: float) -> None:
+@pytest.mark.parametrize("bodies", [1, 2])
+def test_a_free_body(name: str, unit: float, bodies: int) -> None:
+    """One zero for each body, and none of the pairs that rounding makes of a double one."""
+    k, m = _bar(20, held=False)
+    c = unit * FREE[name](k, m)  # with every lambda 1e-9 times as large: slower than one an hour
+    k = unit**2 * k
+    fastest = math.sqrt(abs(np.linalg.eigvals(np.linalg.solve(m, k))).max())
+    exact = _moving(k, c, m, 1e-6 * fastest)[:4]
+    solved = _solve(*(np.kron(np.eye(bodies), x) for x in (k, c, m)), 5 * bodies)
+    found = [pair.value for pair in solved.pairs]
+    print(f"{name}, {bodies}: {found}")
+    assert found[:bodies] == [0] * bodies and all(found[bodies:])
+    assert found[bodies:] == pytest.approx(np.repeat(exact, bodies), rel=1e-6, abs=0)
+    assert solved.complete
+
+
+def test_a_free_body_with_hardly_any_damping_is_refused() -> None:
     k, m = _bar(held=False)
-    k, m = unit * k, m / unit  # eigenvalues 1e-9 times as large: slower than one an hour
-    c = {"none": 0 * m, "of the mass": 100 * m, "of the stiffness": 1e-6 * k}[name]
-    assert _solve(k, c, m, 3) is None
+    with pytest.raises(SimulationError, match="too slowly to tell"):
+        _solve(k, 1e-3 * m, m, 3)
+
+
+@pytest.mark.parametrize("seed", [1, 7, 20])
+def test_a_free_body_slowly_damped_has_its_decay(
+    seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``-2`` and ``-1 +- i w`` with ``w`` = 15900: the decay is 1e-7 of the fastest frequency."""
+    monkeypatch.setattr("omphys.infrastructure.fenicsx.eigen_quadratic.SEED", seed)
+    k, m = _bar(held=False)
+    solved = _solve(k, 2 * m, m, 3)
+    rigid, decay, first = solved.pairs
+    squares = np.sort(np.linalg.eigvals(np.linalg.solve(m, k)).real)
+    exact = complex(-1, math.sqrt(squares[1] - 1))
+    assert rigid.value == 0
+    assert abs(decay.value + 2) <= decay.error < 1e-3
+    # what is reported covers the error, and stays near the rounding of K, about 1e-10 of it
+    assert abs(first.value - exact) <= first.error < 1e-9 * abs(exact)
+    # the rounding of K moves the frequency only: the decay has more digits
+    assert first.value.real == pytest.approx(-1, abs=1e-8)
 
 
 @pytest.mark.parametrize("softness", [1e-4, 1e-6, 1e-8, 1e-9])

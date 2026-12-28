@@ -21,6 +21,9 @@ TITLES = "x-omphys-titles"
 AREAS = "x-omphys-areas"
 """The area of science of each type of physics."""
 
+SYNONYMS = "x-omphys-synonyms"
+"""Other words that find something in a search."""
+
 _AXIS = re.compile(r"(.+)_([xyzr])")
 _VOWELS = frozenset("aeiouy")
 _SHORT_WORD = re.compile(r"[^aeiouy][aeiouy][^aeiouy]")

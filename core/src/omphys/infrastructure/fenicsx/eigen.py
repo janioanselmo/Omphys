@@ -59,7 +59,9 @@ An ``eigenfrequency`` step of a formulation with a first time derivative next to
 (``viscous_damping``) gives damped modes, ``(lambda^2 M + lambda C + K) u = 0``
 (:mod:`.eigen_quadratic`). The Rayleigh damping of a physics, used with ``damped: true``, needs
 no such problem: ``C = a_M M + b_K K`` leaves the undamped modes as they are
-(:func:`rayleigh_root`).
+(:func:`rayleigh_root`). About a prestress that holds for ``a_M`` only: ``C = a_M M + b_K K_0``,
+with the stiffness ``K_0`` of the unloaded body as in transient steps, and the problem is
+quadratic if ``b_K`` is not zero.
 
 The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
@@ -104,6 +106,7 @@ from omphys.domain.study import (
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
+from omphys.infrastructure.fenicsx.direct import set_up_eigensolver
 from omphys.infrastructure.fenicsx.free_level import fix_free_constant
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
@@ -241,6 +244,7 @@ def configured(a: Any, b: Any, request: EigenRequest, count: int) -> Iterator[An
         pc.setFactorSolverType("mumps")
         try:
             eps.setFromOptions()
+            set_up_eigensolver(eps)
         except (PETSc.Error, SystemError) as error:
             msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
             raise SimulationError(msg) from error
@@ -436,7 +440,8 @@ def solve_modes(
         nonlinear terms outside a buckling or prestressed step, or whose
         stiffness or tangent is not symmetric in such a step or an eigenfrequency
         one (e.g. a follower pressure); for damped modes of a free body, with periodic
-        constraints, prestress, a mixed element or around a frequency; a buckling or
+        constraints, a mixed element or around a frequency (but for a Rayleigh damping that
+        keeps the undamped modes); a buckling or
         prestressed step of a linear physics without a geometric stiffness,
         without a previous solution, with an antiperiodic constraint, or
         (buckling) of an unsupported body; or if the solver fails.
@@ -498,7 +503,7 @@ def solve_modes(
             "nonlinear model in a mixed formulation does not give; use max (ADR 0051)"
         )
         raise SimulationError(msg)
-    stiffness = forms.a  # K
+    stiffness = unloaded_stiffness = forms.a  # K
     geometric: Any = None  # K_sigma
     if about_state:
         reference = _reference(
@@ -511,10 +516,11 @@ def solve_modes(
         if nonlinear:
             trial = ufl.TrialFunction(forms.space)
             at_state = _tangent(formulation, context, setup, reference, trial)
+            unloaded = fem.Function(forms.space, name="unloaded")
+            at_zero = _tangent(formulation, context, setup, unloaded, trial)
+            unloaded_stiffness = forms.a + at_zero
             if buckling:
-                unloaded = fem.Function(forms.space, name="unloaded")
-                at_zero = _tangent(formulation, context, setup, unloaded, trial)
-                stiffness = forms.a + at_zero
+                stiffness = unloaded_stiffness
                 geometric = at_state - at_zero
             else:
                 stiffness = forms.a + at_state
@@ -533,9 +539,16 @@ def solve_modes(
     viscous = None
     if isinstance(step, Eigenfrequency):
         viscous = viscous_form(formulation, context, setup, forms.space)
+        own = viscous is not None  # of the equation itself, whose modes about a state come later
+        if viscous is None and prestressed and step.damped and setup.damping is not None:
+            a_m, b_k = setup.damping.coefficients
+            if b_k:  # not b_K times the K of this step: no mode of it is one of the damped body
+                viscous = b_k * unloaded_stiffness
+                if a_m:
+                    viscous = viscous + a_m * formulation.mass(context, setup, forms.space)
     if viscous is not None:
         assert isinstance(step, Eigenfrequency)
-        refused = _undamped_only(step, periodic is not None, forms.primary is not None)
+        refused = _undamped_only(step, own, periodic is not None, forms.primary is not None)
         if refused:
             msg = f"physics {label}: damped modes are not solved {refused} yet (ADR 0051)"
             raise SimulationError(msg)
@@ -598,11 +611,10 @@ def solve_modes(
         assert setup.damping is not None  # the model requires it
         rayleigh = setup.damping.coefficients
     elif isinstance(step, Eigenfrequency) and _has_rayleigh(setup):
-        how = "" if prestressed else "; damped: true in the step gives the damped ones"
         result.notes.append(
             f"study {where[0]}, step {where[1]}, physics {label}: its Rayleigh damping is not "
             "used in an eigenfrequency step; the frequencies and modes given are the undamped "
-            f"ones{how} (ADR 0051)"
+            "ones; damped: true in the step gives the damped ones (ADR 0051)"
         )
     try:
         settings = step.eigensolver
@@ -789,11 +801,9 @@ def solve_modes(
     return _described(result, model, forms.space, variable, label)
 
 
-def _undamped_only(step: Eigenfrequency, periodic: bool, mixed: bool) -> str:
+def _undamped_only(step: Eigenfrequency, own: bool, periodic: bool, mixed: bool) -> str:
     """Say what of a step damped modes do not take; empty if nothing. The validation too."""
-    if step.around.si_value:
-        return "around a frequency"
-    if step.prestress is Prestress.PREVIOUS:
+    if own and step.prestress is Prestress.PREVIOUS:
         return "with prestress: previous"
     if periodic:
         return "with periodic constraints"

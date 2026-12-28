@@ -111,6 +111,47 @@ Refused, with the reason: a face that is not flat or not one rectangle, a square
 same cut-off), a section cut by a symmetry plane, losses or two materials at the face, two ports with
 `incident_power`, and a `current_density` together with one.
 
+## Losses and heat
+
+A medium absorbs, as a mean over a period and with $\mathbf{E}$ a peak value,
+
+$$
+Q = \tfrac{1}{2} \left( \omega \varepsilon_0 \varepsilon'' + \sigma \right) |\mathbf{E}|^2
+\qquad \text{in W/m³.}
+$$
+
+If some material has losses the run writes $Q$ as the derived field `dissipated_power_density` and its
+integral as `dissipated_power` (W), per region and in total, under `region_quantities`.
+
+The coupling `electromagnetic_heating` of `omphys-multiphysics` puts $Q$ into a temperature:
+
+```yaml
+couplings:
+  microwave:
+    type: electromagnetic_heating
+    physics: {electric: waves, heat: heat}
+    regions: [load]          # optional; default: where both physics apply
+    duty_factor: 0.3         # optional, 1 by default; may be an expression in x and t
+studies:
+  main:
+    steps:
+      - {type: stationary, physics: waves}
+      - {type: transient, physics: heat, span: {end: 1 min, step: 1 s}}
+```
+
+- **One way.** The wave is solved first, in an earlier step or in the same stationary one, and the heat reads
+  its field. A property of the wave that depends on the temperature is refused. A `heat` step without the wave
+  before it is refused too: the heat is never zero in silence.
+- The heat may apply to every region and the wave to part of them, or the other way round. Two parts that
+  only overlap are refused.
+- **Two powers.** The coupling reports `electromagnetic_power` (`engine.coupling` in `manifest.json`), the heat
+  given to the temperature, **with** the `duty_factor`; `dissipated_power` is that of the wave, **without** it.
+- A coupling whose regions all have no losses is refused; if only some have none, a run note names them.
+- **Between the ports** the integral of $Q$ is what does not leave: the incident power times
+  $1 - \sum_i |S_{ij}|^2$ less the power in other modes. It is so **by construction** on any mesh (to rounding in
+  the tests), so it does not check the mesh.
+- Only volumes heat. The losses of a metal wall, which is a perfect conductor here, are not computed.
+
 ## Weak form
 
 Find $\mathbf{E}$, with $\mathbf{n} \times \mathbf{E} = 0$ on the electric conductors, such that for
@@ -151,8 +192,9 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
   copper at 2.45 GHz: leave metals out of the regions and use `perfect_electric_conductor`.
 - At low frequency, when the model is much smaller than the wavelength, the matrix becomes
   ill-conditioned: use the physics of `omphys-electric`.
-- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, absorbing and impedance boundaries, matched layers, losses as a heat
-  source, cavity modes, periodic sides, anisotropic materials.
+- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, absorbing and impedance
+  boundaries, matched layers, properties that depend on the temperature, cavity modes, periodic sides,
+  anisotropic materials.
 
 ## Cells per wavelength
 
@@ -190,4 +232,9 @@ formulation or `omphys run`:
 | Straight guide WR-90 at 10 GHz, 30 mm, from each end | $S_{21}$ within 1e-3 of $e^{-j \beta L}$, $|S_{11}|$ 2e-4 |
 | Slab with $\varepsilon_r$ = 4 and 4 − 0.4j that fills the guide, against the transmission line; 3 mm cells | S11 and S21 within 1.2e-3 |
 | Iris (slot of 12 mm, wall of 2 mm) against mode matching with 60 modes in the slot | within 2.5e-2 with 3 mm cells, 9e-3 with 1 mm in the slot, 6.7e-3 with 0.7 mm: the field is singular at the edges |
+| The same slab, 4 − 0.4j: `dissipated_power` against $1 - |S_{11}|^2 - |S_{21}|^2$ less the other modes | 1e-6, by construction |
+| Straight guide in a sweep of `frequency`, at 9 and 11 GHz | $S_{21}$ within 3e-3 of $e^{-j \beta L}$ |
+| Uniform field in a box, half of it with losses, `duty_factor` 0.25; the temperature jumps at a contact | powers and temperatures to 1e-7 |
+| The same field in an earlier step, then a transient temperature with a `duty_factor` in $t$ | to 1e-7 of the sum of backward Euler |
+| Load (4 − 1j, 10 mm) against a short circuit in a WR-90 guide, 1 W; the heat also in the air and in a wall behind the short, where there is no wave: a product of closed functions; 2.5 mm cells | power absorbed 0.6794 W, exact 0.6806 W; temperature within 0.2 % of its largest value at ten points |
 | Ports with different media, a guide turned by 45°, a bend turned by 90°, $S_{12} = S_{21}$ | as above; reciprocity to rounding |

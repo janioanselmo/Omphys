@@ -162,17 +162,21 @@ class RunResults:
         """Return where a file the manifest names is now: in the results folder."""
         return self.folder / _stem(name)
 
-    def label(self, field: ResultField, titles: TypeTitles | None = None) -> str:
-        """Return a field's name for a list, with only what tells it from the others.
+    def physics_label(self, physics: str, titles: TypeTitles | None = None) -> str:
+        """Return what to call a physics of the run.
 
-        A physics that has no name of its own is called by the title of its type, which
-        ``titles`` gives (:meth:`~omphys_gui.model.schema.SchemaIndex.type_title`); the name
-        that the user gave is kept.
+        One that has no name of its own is called by the title of its type, which ``titles``
+        gives (:meth:`~omphys_gui.model.schema.SchemaIndex.type_title`); the name that the user
+        gave is kept.
         """
         known = _mapping(self.manifest.get("physics"))
-        entry = known.get(field.physics)
-        title = titles({"physics": known}, ("physics", field.physics)) if titles and entry else ""
-        text = f"{entry_label(field.physics, entry, title)}: {in_words(field.name)}"
+        entry = known.get(physics)
+        title = titles({"physics": known}, ("physics", physics)) if titles and entry else ""
+        return entry_label(physics, entry, title)
+
+    def label(self, field: ResultField, titles: TypeTitles | None = None) -> str:
+        """Return a field's name for a list, with only what tells it from the others."""
+        text = f"{self.physics_label(field.physics, titles)}: {in_words(field.name)}"
         studies = {f.study for f in self.fields}
         steps = {f.step for f in self.fields if f.study == field.study}
         where = [field.study] if len(studies) > 1 else []

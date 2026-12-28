@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from omphys.interfaces.api import run
+from omphys.interfaces.api import run, sweep
 from omphys_rf.infrastructure.fenicsx.medium import LIGHT_SPEED
 
 pytestmark = pytest.mark.integration
@@ -154,12 +154,47 @@ def _slab(permittivity: complex, before: float, d: float, after: float) -> tuple
 def test_a_slab_against_the_transmission_line(loss: float, write_model: Write) -> None:
     slab = f"relative_permittivity: 4, dielectric_loss: {loss}"
     text = _guide([(0.012, AIR), (0.006, slab), (0.018, AIR)], size="3 mm")
-    s, _ = _solve(write_model, f"slab{loss}", text)
+    s, manifest = _solve(write_model, f"slab{loss}", text)
     exact = _slab(4 - 1j * loss, 0.012, 0.006, 0.018)
     print("exact", exact)
     assert abs(s["11"] - exact[0]) < 5e-3 and abs(s["21"] - exact[1]) < 5e-3
     absorbed = 1 - abs(s["11"]) ** 2 - abs(s["21"]) ** 2
     assert absorbed == pytest.approx(1 - abs(exact[0]) ** 2 - abs(exact[1]) ** 2, abs=5e-3)
+    # the losses integrated over the slab are what does not leave by the ports, in any mode: an
+    # identity of the discrete problem, so it checks the expression of the losses, not the mesh
+    values = {(q["name"], q.get("region")): q["value"] for q in manifest["region_quantities"]}
+    others = sum(v for (name, _), v in values.items() if name.endswith("_other_modes"))
+    assert ("dissipated_power", None) in values or not loss
+    if loss:
+        assert values["dissipated_power", None] == pytest.approx(absorbed - others, rel=1e-6)
+        assert values["dissipated_power", "part1"] == values["dissipated_power", None]
+
+
+def test_a_frequency_response(write_model: Write) -> None:
+    """A sweep of the frequency, with S-parameters in its table; notes of ports not repeated."""
+    import csv
+
+    from mpi4py import MPI
+
+    text = _guide([(0.03, AIR)], size="4.5 mm", frequency="$f")
+    text = text.replace("mesh: {", "parameters: {f: 10 GHz}\nmesh: {", 1) + (
+        "sweep:\n  parameters: {f: [9 GHz, 11 GHz]}\n"
+        '  results: ["total.waves.s_21_real", "total.waves.s_21_imag"]\n'
+    )
+    path = write_model("response", text)
+    _, manifest = _solve(write_model, "one", text.replace("name: guide", "name: one"))
+    ports = [n for n in manifest["engine"]["notes"] if "electric field along" in n]
+    assert len(ports) == len(set(ports)) == 2
+    if MPI.COMM_WORLD.size > 1:
+        return  # the sweep starts its own processes
+    folder = path.parent / "response"
+    assert sweep(path, folder).ok
+    with (folder / "sweep.csv").open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 2
+    for row, frequency in zip(rows, (9e9, 11e9), strict=True):
+        found = complex(*(float(row[f"total.waves.s_21_{part} [1]"]) for part in ("real", "imag")))
+        assert abs(found - cmath.exp(-1j * _beta(1, frequency) * 0.03)) < 3e-3
 
 
 def test_ports_with_different_media(write_model: Write) -> None:

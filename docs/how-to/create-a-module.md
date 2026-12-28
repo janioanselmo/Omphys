@@ -97,6 +97,10 @@ Give the physics its `area` too, a lowercase name (`heat`, `solid`, `fluid`, `el
 `chemistry`, `mathematics`), by which it is grouped. The model file and the results always use the
 names.
 
+A physics, a boundary condition, a source and a coupling take `synonyms` too: the few other words that
+someone would type to find it, in lowercase, such as `synonyms=("voltage", "electrode")` for an electric
+potential. Leave out the words of the title and of the name, which are searched already.
+
 A physics may also declare (ADR 0027; the heat module's `surface_to_surface`
 uses all of them):
 

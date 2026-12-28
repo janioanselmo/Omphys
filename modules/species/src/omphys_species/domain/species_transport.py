@@ -391,6 +391,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
             ),
             description="Fixed concentration, on outer boundaries or interfaces.",
             placement=Placement.ANY,
+            synonyms=("prescribed", "dissolved"),
         ),
         BoundaryConditionType(
             Identifier("molar_flux"),
@@ -410,6 +411,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "Boundaries without a condition are impermeable."
             ),
             placement=Placement.OUTER,
+            synonyms=("permeation", "release", "impermeable"),
         ),
         BoundaryConditionType(
             Identifier("mass_transfer"),
@@ -431,6 +433,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
             ),
             description="Mass transfer to a surrounding fluid: -N . n = k_m (c_ext - c).",
             placement=Placement.OUTER,
+            synonyms=("convection", "evaporation"),
         ),
         BoundaryConditionType(
             Identifier("outflow"),
@@ -441,6 +444,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "leaves with the velocity (N . n = c u . n)."
             ),
             placement=Placement.OUTER,
+            synonyms=("outlet", "exit"),
         ),
         BoundaryConditionType(
             Identifier(PARTITION),
@@ -473,6 +477,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
             ),
             placement=Placement.INTERFACE,
             title="Solubility jump",
+            synonyms=("partition coefficient", "membrane"),
         ),
     ),
     source_types=(
@@ -499,6 +504,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
             ),
             carrier=CarryingVelocity("velocity", HIGH_DEGREE),
             title="Advection by a given velocity",
+            synonyms=("flow", "convection"),
         ),
         SourceType(
             Identifier("reaction"),
@@ -513,6 +519,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
             ),
             description="First-order consumption k c (decay, a first-order reaction).",
             title="First-order reaction",
+            synonyms=("decay", "consumption", "degradation"),
         ),
         SourceType(
             Identifier("power_law_reaction"),
@@ -546,6 +553,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "(nonlinear: Newton's method)."
             ),
             title="Power-law reaction",
+            synonyms=("kinetics",),
         ),
         SourceType(
             Identifier("michaelis_menten"),
@@ -571,6 +579,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "Arrhenius' law (nonlinear: Newton's method)."
             ),
             title="Michaelis-Menten reaction",
+            synonyms=("enzyme", "uptake", "kinetics"),
         ),
         SourceType(
             Identifier("diffusion"),
@@ -590,6 +599,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "regions: D(x), D(c) (nonlinear, Newton's method) or D(T)."
             ),
             title="Diffusivity by region",
+            synonyms=("diffusion coefficient",),
         ),
         SourceType(
             Identifier("species_source"),
@@ -607,6 +617,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "Volumetric production R, which may read the fields of the other physics "
                 "(other species: reactions between species)."
             ),
+            synonyms=("production", "release"),
         ),
         IMMOBILE_EXCHANGE_SOURCE,
     ),
@@ -636,4 +647,5 @@ SPECIES_TRANSPORT = PhysicsInterface(
     step_rules=(stabilised_storage,),
     model_rules=(eigen_needs, advected_modes),
     area="chemistry",
+    synonyms=("concentration", "diffusion", "solute"),
 )

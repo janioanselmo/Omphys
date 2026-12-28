@@ -288,6 +288,12 @@ on later). `joule_power` is then the cycle-mean power, $D$ times $\sum V I$.
 $T(r) = T_s + D \sigma (U/L)^2 (R^2 - r^2)/(4k)$, to 1e-9 K, and the power to
 1e-9, for $D$ = 0.1 (as `100 us * 1 kHz`), 0.25 (an expression in $t$) and 1.
 
+**A wave instead of a current** (ADR 0072). The coupling `electromagnetic_heating` does the same with the
+losses of a time-harmonic wave, $D (\omega \varepsilon_0 \varepsilon'' + \sigma) |\mathbf{E}|^2 / 2$. Its role
+`electric` needs a physics that solves `electric_field_real` and `electric_field_imag`: only
+`electromagnetic_waves`, of the module `omphys-rf`, **which is in development and in no release yet**. See
+[Losses and heat](electromagnetic-waves.md#losses-and-heat).
+
 **Contacts** (ADR 0020). An electrical contact between the regions $a$ and $b$ dissipates
 $q_c = g_c (V_a - V_b)^2 = J_n^2 R_c$ (W/m²) on its interface $\Gamma$. The coupling adds
 half of it to each side,

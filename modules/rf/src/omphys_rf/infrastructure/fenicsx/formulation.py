@@ -28,6 +28,7 @@ from omphys.domain.physics import PhysicsSetup
 from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, NonlinearTerms
 from omphys.infrastructure.fenicsx.complex_forms import ComplexPair, complex_blocks
 from omphys.infrastructure.fenicsx.context import DerivedField, StateQuantity
+from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys_rf.domain.electromagnetic_waves import (
     AXES,
@@ -97,22 +98,47 @@ class WavesFenicsxFormulation:
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[DerivedField]:
-        r"""Return ``electric_field_norm`` (V/m), the norm of the complex peak value.
+        r"""Return ``electric_field_norm`` (V/m) and ``dissipated_power_density`` (W/m^3).
 
-        :math:`\sqrt{|\mathbf{E}_r|^2 + |\mathbf{E}_i|^2}`, interpolated cell by cell in
-        discontinuous Lagrange elements of the degree of the field, since its normal component
-        jumps between materials.
+        The norm of the complex peak value, :math:`\sqrt{|\mathbf{E}_r|^2 + |\mathbf{E}_i|^2}`,
+        and, if some material has losses, the heat of :meth:`loss_density`. Both are
+        interpolated cell by cell in discontinuous Lagrange elements of the degree of the
+        field, since the normal component of the field and the losses jump between materials.
         """
         import ufl
         from dolfinx import fem
 
-        del setup
         parts = (context.solved[REAL], context.solved[IMAG])
         space = fem.functionspace(context.mesh, ("DG", context.degree))
-        norm = fem.Function(space)
-        size = ufl.sqrt(sum(ufl.inner(part, part) for part in parts))
-        norm.interpolate(fem.Expression(size, space.element.interpolation_points))
-        return [DerivedField("electric_field_norm", "V/m", norm)]
+
+        def nodal(expression: Any) -> Any:
+            function = fem.Function(space)
+            function.interpolate(fem.Expression(expression, space.element.interpolation_points))
+            return function
+
+        norm = nodal(ufl.sqrt(sum(ufl.inner(part, part) for part in parts)))
+        found = [DerivedField("electric_field_norm", "V/m", norm)]
+        if (density := self.loss_density(context, setup, *parts)) is not None:
+            found.append(DerivedField("dissipated_power_density", "W/m^3", nodal(density)))
+        return found
+
+    def loss_density(
+        self, context: FenicsxContext, setup: PhysicsSetup, real: Any, imag: Any
+    ) -> Any | None:
+        """Return the heat of the field, in W/m^3 as UFL; ``None`` if no material has losses.
+
+        ``(omega eps_0 eps'' + sigma) |E|^2 / 2``: the mean over a period, which the coupling
+        ``electromagnetic_heating`` puts into a temperature.
+        """
+        return Medium.of(context, setup).loss_density(real, imag)
+
+    def region_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[RegionIntegrand]:
+        """Return ``dissipated_power`` (W), the integral of :meth:`loss_density` per region."""
+        del u
+        density = self.loss_density(context, setup, context.solved[REAL], context.solved[IMAG])
+        return [] if density is None else [RegionIntegrand("dissipated_power", "W", density)]
 
     def scalar_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any

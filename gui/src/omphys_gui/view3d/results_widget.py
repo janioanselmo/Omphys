@@ -409,6 +409,7 @@ class ResultsView(QWidget):
     def set_titles(self, titles: TypeTitles) -> None:
         """Call each physics by the title of its type, also in the results already open."""
         self._titles = titles
+        self.probe_page.set_titles(titles)
         if self.results is not None:
             for index, field in enumerate(self.results.fields):
                 self.field_box.setItemText(index, self.results.label(field, titles))

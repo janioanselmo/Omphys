@@ -7,7 +7,8 @@ electromagnetic waves**. Type `PHYSICS`; depends on no module. Decision: ADR 007
 
 Status: `electromagnetic_waves`, fields `electric_field_real` and `electric_field_imag` (V/m, peak
 values, time factor e^(+jwt)) at one `frequency`, 3D, stationary steps; derived field
-`electric_field_norm`. Nedelec elements of the first kind: `discretization: {degree: 2}` (the
+`electric_field_norm`, and with losses `dissipated_power_density` (W/m3) and `dissipated_power` (W) per
+region. Nedelec elements of the first kind: `discretization: {degree: 2}` (the
 default) or 1.
 
 - Material: `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m),
@@ -16,8 +17,10 @@ default) or 1.
   rectangular guide, with S-parameters). Every outer boundary needs one.
 - Source: `current_density` (A/m2, real and imaginary parts by component).
 
-Next (ADR 0072): losses as a heat source, absorbing and impedance
-boundaries, perfectly matched layers, cavity modes.
+The coupling `electromagnetic_heating` of `omphys-multiphysics` puts the losses into a temperature; its
+tests are here (`test_rf_heating*.py`).
+
+Next (ADR 0072): absorbing and impedance boundaries, perfectly matched layers, cavity modes.
 
 ## Layout (ADR 0008)
 

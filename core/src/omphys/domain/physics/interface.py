@@ -57,7 +57,7 @@ from omphys.domain.shared import (
     UnknownEntityError,
     did_you_mean,
 )
-from omphys.domain.shared.titles import check_area, check_title
+from omphys.domain.shared.titles import check_area, check_synonyms, check_title
 from omphys.domain.study import Step
 
 if TYPE_CHECKING:  # the model imports this package
@@ -327,6 +327,8 @@ class PhysicsInterface:
     area : str, optional
         The field of science it belongs to, as a lowercase name (``heat``, ``solid``), by
         which an interface groups the physics. Nothing is checked against it.
+    synonyms : tuple of str, optional
+        Other words that find it in a search, in lowercase (``voltage`` for a potential).
 
     Raises
     ------
@@ -363,11 +365,14 @@ class PhysicsInterface:
     boundary_flows: tuple[Identifier, ...] = ()
     title: str = ""
     area: str = ""
+    synonyms: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         check_title(self.title, f"physics {self.name}")
         check_area(self.area, f"physics {self.name}")
+        object.__setattr__(self, "synonyms", tuple(self.synonyms))
+        check_synonyms(self.synonyms, f"physics {self.name}", str(self.name), self.title)
         if self.residual_unit is not None:
             Quantity.of(1, self.residual_unit)  # raises UnitError if unknown
         object.__setattr__(self, "degrees", tuple(self.degrees))

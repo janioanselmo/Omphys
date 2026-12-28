@@ -39,11 +39,13 @@ multiphysics = "omphys_multiphysics.manifest:MANIFEST"
 
 # One entry per coupling interface (ADR 0018); the name must match the interface name.
 [project.entry-points."omphys.couplings"]
+electromagnetic_heating = "omphys_multiphysics.domain.electromagnetic_heating:ELECTROMAGNETIC_HEATING"
 joule_heating = "omphys_multiphysics.domain.joule_heating:JOULE_HEATING"
 thermal_expansion = "omphys_multiphysics.domain.thermal_expansion:THERMAL_EXPANSION"
 
 # FEniCSx terms of each coupling, by coupling name (ADR 0018, section 4).
 [project.entry-points."omphys.fenicsx.couplings"]
+electromagnetic_heating = "omphys_multiphysics.infrastructure.fenicsx:ELECTROMAGNETIC_HEATING_FENICSX"
 joule_heating = "omphys_multiphysics.infrastructure.fenicsx:JOULE_HEATING_FENICSX"
 thermal_expansion = "omphys_multiphysics.infrastructure.fenicsx:THERMAL_EXPANSION_FENICSX"
 

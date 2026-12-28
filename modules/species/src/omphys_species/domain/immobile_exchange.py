@@ -145,6 +145,7 @@ IMMOBILE_EXCHANGE_SOURCE = SourceType(
     ),
     state=SourceState(Identifier("field"), "immobile", UNIT, _law),
     title="Exchange with an immobile form",
+    synonyms=("sorption", "adsorption", "binding", "trap"),
 )
 
 

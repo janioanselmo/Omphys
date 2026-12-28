@@ -7,7 +7,8 @@ MANIFEST = ModuleManifest(
     version="1.3.1",
     kind=ModuleKind.COUPLING,
     core_compatibility=">=1.3.1,<2",
-    summary="Couplings between physics: Joule heating, thermal expansion",
-    couplings=("joule_heating", "thermal_expansion"),
+    summary="Couplings between physics: Joule heating, electromagnetic heating, thermal expansion",
+    couplings=("electromagnetic_heating", "joule_heating", "thermal_expansion"),
+    # omphys-rf, whose wave electromagnetic_heating reads, is not released: not a dependency.
     depends_on=("electric", "heat", "solid"),
 )
