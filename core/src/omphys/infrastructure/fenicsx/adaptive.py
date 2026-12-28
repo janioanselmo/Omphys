@@ -59,6 +59,7 @@ from omphys.domain.physics import BoundaryConditionKind, PhysicsSetup
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx import progress as events
 from omphys.infrastructure.fenicsx.curved_sides import curve_cells, follow_sides, largest_gap
+from omphys.infrastructure.fenicsx.optimized import optimize_refined
 
 MEASURE_TOLERANCE = 1e-9
 """Largest relative change of the measure of a region or boundary over the refinements."""
@@ -182,7 +183,7 @@ def solve_adaptively(
     first = _measures(mesh)
     rounds: list[dict[str, Any]] = []
     transient = any(isinstance(step, Transient) for study in model.studies for step in study.steps)
-    moved = left = held = 0
+    moved = left = held = improved = 0
     gap = 0.0
     curved = mesh.shape is not None and model.mesh.geometric_order > 1
 
@@ -219,6 +220,11 @@ def solve_adaptively(
                     _check_measures(_measures(mesh), _measures(finer))
                     count, left = follow_sides(finer, projector)
                     moved += count
+                if not stopped and model.mesh.optimize:
+                    better = optimize_refined(finer, settings.max_cells)
+                    if better is not None:
+                        _check_measures(_measures(finer), _measures(better))
+                        finer, improved = better, improved + 1
             rounds[-1]["elapsed_s"] = round(time.perf_counter() - started, 3)
             if stopped:
                 break
@@ -240,6 +246,7 @@ def solve_adaptively(
         "stopped_by": stopped,
         "marking": settings.marking,
         "rounds": rounds,
+        **({"optimized_meshes": improved} if model.mesh.optimize else {}),
     }
     if stopped != "target_energy_error":
         limit = getattr(settings, stopped)
