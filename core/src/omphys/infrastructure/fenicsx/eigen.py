@@ -57,7 +57,9 @@ eigenvalues; its symmetry is measured (:func:`asymmetry`).
 
 An ``eigenfrequency`` step of a formulation with a first time derivative next to its inertia
 (``viscous_damping``) gives damped modes, ``(lambda^2 M + lambda C + K) u = 0``
-(:mod:`.eigen_quadratic`).
+(:mod:`.eigen_quadratic`). The Rayleigh damping of a physics, used with ``damped: true``, needs
+no such problem: ``C = a_M M + b_K K`` leaves the undamped modes as they are
+(:func:`rayleigh_root`).
 
 The modes of an ``eigenfrequency`` step of a displacement field (a vector of
 time order 2 in a unit of length) carry their participation factors and effective
@@ -591,11 +593,16 @@ def solve_modes(
             for matrix in (a, b, c):
                 matrix.destroy()
         return _described(result, model, forms.space, variable, label)
-    if isinstance(step, Eigenfrequency) and _has_rayleigh(setup):
+    rayleigh: tuple[float, float] | None = None
+    if isinstance(step, Eigenfrequency) and step.damped:
+        assert setup.damping is not None  # the model requires it
+        rayleigh = setup.damping.coefficients
+    elif isinstance(step, Eigenfrequency) and _has_rayleigh(setup):
+        how = "" if prestressed else "; damped: true in the step gives the damped ones"
         result.notes.append(
             f"study {where[0]}, step {where[1]}, physics {label}: its Rayleigh damping is not "
             "used in an eigenfrequency step; the frequencies and modes given are the undamped "
-            "ones (transient steps use it; ADR 0051)"
+            f"ones{how} (ADR 0051)"
         )
     try:
         settings = step.eigensolver
@@ -646,6 +653,9 @@ def solve_modes(
             "prefix": request.prefix,
             "converged": pairs.converged,
         }
+        if rayleigh is not None:
+            a_m, b_k = rayleigh
+            result.settings["rayleigh"] = {"mass_1/s": a_m, "stiffness_s": b_k}
         if buckling:
             shown_pairs = _real_factors(pairs) if indefinite else pairs
             found = _load_factors(shown_pairs, step.modes)
@@ -716,6 +726,9 @@ def solve_modes(
                     shown.x.scatter_forward()
                 output.write(shown, float(number))
                 off = pairs.errors[number - 1] if carried else math.inf
+                root = None
+                if rayleigh is not None:
+                    root = rayleigh_root(0.0 if size < threshold else value, *rayleigh)
                 result.modes.append(
                     ModeSummary(
                         where[0],
@@ -732,6 +745,8 @@ def solve_modes(
                         missing,
                         imaginary,
                         off if math.isfinite(off) else None,
+                        root,
+                        root is not None,
                     )
                 )
         if modal is not None:
@@ -788,6 +803,20 @@ def _undamped_only(step: Eigenfrequency, periodic: bool, mixed: bool) -> str:
 def _has_rayleigh(setup: PhysicsSetup) -> bool:
     """Whether a Rayleigh coefficient of the physics is not zero."""
     return setup.damping is not None and any(setup.damping.coefficients)
+
+
+def rayleigh_root(square: float, mass: float, stiffness: float) -> complex:
+    """``lambda`` of an undamped mode ``omega^2 = square`` damped by ``C = a_M M + b_K K``.
+
+    The shape stays, and ``lambda^2 + (a_M + b_K omega^2) lambda + omega^2 = 0`` (ADR 0051): the
+    root with ``Im lambda > 0``, or the larger of two real ones, the one that decays last.
+    """
+    half = (mass + stiffness * square) / 2
+    inside = half**2 - square
+    if inside < 0:
+        return complex(-half, math.sqrt(-inside))
+    faster = -(half + math.sqrt(inside))
+    return complex(square / faster) if square and faster else 0j
 
 
 def _described(
