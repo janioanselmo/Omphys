@@ -150,8 +150,8 @@ def quantity(window: MainWindow, path: tuple[str | int, ...], number: str, unit:
 
 
 def add(window: MainWindow, kind: str, text: str) -> tuple[str | int, ...]:
-    """Choose an entry of the menus of the button Add; return the place of the new node."""
-    menu = window.model_panel.add_menu
+    """Choose an entry of *Edit > Add*, as in the buttons of the step; return its place."""
+    menu = window.model_menu
     menu.aboutToShow.emit()
     inner = next(a.menu() for a in menu.actions() if a.text().replace("&", "") == kind)
     assert isinstance(inner, QMenu)
@@ -223,7 +223,9 @@ def steps(window: MainWindow, path: Path) -> None:
     """Follow the page, section by section."""
     wait(lambda: window.schema_index is not None, "forms")
     # 1. The box
-    window.new_model()
+    window.show_start()
+    save(window, "gui-start")
+    window.start_page.cards["3d"].click()
     window.select_path(())
     write(window, ("name",), "steel_wall")
     window.select_path(("geometry",))
@@ -272,7 +274,9 @@ def steps(window: MainWindow, path: Path) -> None:
     settle()
     wait(lambda: bool(window.findings), "the problem")
     window.select_path(condition)
+    window.footer.count_button.click()
     save(window, "gui-problem")
+    window.problems_dock.hide()
     window.yaml_editor.setPlainText(made)
     settle()
     wait(lambda: window.last_result is not None and window.last_result.ok, "a valid model")

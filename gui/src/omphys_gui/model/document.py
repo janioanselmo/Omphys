@@ -127,6 +127,7 @@ class ModelDocument:
     def __init__(self, text: str = NEW_MODEL, path: Path | None = None) -> None:
         self.path = path
         self._saved_text = text if path is not None else ""
+        self._offered = NEW_MODEL
         self._text = ""
         self._data: Any = None
         self._problem: SyntaxProblem | None = None
@@ -134,6 +135,18 @@ class ModelDocument:
         self.set_text(text)
 
     # ------------------------------------------------------------------ files
+    @classmethod
+    def new(cls, space: str = "3d") -> ModelDocument:
+        """Return an empty model in a space: ``2d``, ``2d_axisymmetric`` or ``3d``."""
+        return cls.starting_from(NEW_MODEL.replace("space: 3d", f"space: {space}"))
+
+    @classmethod
+    def starting_from(cls, text: str) -> ModelDocument:
+        """Return a new model, without a file, that has a text to begin with."""
+        document = cls(text)
+        document._offered = document.text
+        return document
+
     @classmethod
     def open(cls, path: str | Path) -> ModelDocument:
         """Read a model file (UTF-8).
@@ -174,6 +187,11 @@ class ModelDocument:
     def modified(self) -> bool:
         """Whether the text differs from the file (always, for a model never saved)."""
         return self.path is None or self._text != self._saved_text
+
+    @property
+    def untouched(self) -> bool:
+        """Whether nothing of the user would be lost: a new model still as it was offered."""
+        return self.path is None and self._text == self._offered
 
     @property
     def base_folder(self) -> Path:
