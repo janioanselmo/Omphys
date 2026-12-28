@@ -39,6 +39,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- GUI: the 3D view takes the background of the theme, and the regions have colours that are seen in
+  both themes and told apart with colour blindness (#635).
+- The validation warns of a field that an interval, a rectangle or a box ignores, such as `radius`
+  (#635).
 - GUI: a physics folds its options, and its initial values when no step is transient; what is filled
   in stays open (#624).
 - GUI: the view is in the middle and the forms on its right. The menus are *File*, *Edit*, *View*,
@@ -50,6 +54,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: a fine mesh no longer hides the colour of its region, and the form of a primitive shows only
+  the fields it takes (#635).
 - `mesh.adaptive` in a transient step: the solution of a quasi-static physics at the start of the
   span now counts in the estimate. In 1.4.0 a state that is on only at the start, such as the first
   pair of switched electrodes, got no small cells near it. The estimated errors of quasi-static
