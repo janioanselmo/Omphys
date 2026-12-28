@@ -32,7 +32,7 @@ from omphys.domain.physics import (
 )
 from omphys.domain.physics.discretization import SettingsReader
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, did_you_mean
-from omphys.domain.shared.titles import check_title
+from omphys.domain.shared.titles import check_synonyms, check_title
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
@@ -77,6 +77,9 @@ class CouplingRole:
         Whether a model may leave the role out.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
+    hint : str, optional
+        Which physics plays the role, said after the refusal of one that does not solve its
+        fields; for a field that few physics solve.
 
     Raises
     ------
@@ -95,6 +98,7 @@ class CouplingRole:
     several: bool = False
     optional: bool = False
     title: str = ""
+    hint: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -299,6 +303,8 @@ class CouplingInterface:
         physics it couples; ``False`` (the default): an adaptive mesh is refused.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
+    synonyms : tuple of str, optional
+        Other words that find it in a search, in lowercase (``voltage`` for a potential).
 
     Raises
     ------
@@ -319,10 +325,13 @@ class CouplingInterface:
     model_rules: tuple[CouplingModelRule, ...] = ()
     adaptive_mesh: bool = False
     title: str = ""
+    synonyms: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         check_title(self.title, f"coupling {self.name}")
+        object.__setattr__(self, "synonyms", tuple(self.synonyms))
+        check_synonyms(self.synonyms, f"coupling {self.name}", str(self.name), self.title)
         for attr in ("roles", "writes", "reads", "parameters", "rules", "model_rules"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if not self.roles:

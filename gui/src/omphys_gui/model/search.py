@@ -7,6 +7,7 @@ model lacks to take the rest: what does not fit stays in the list, with the reas
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -44,7 +45,7 @@ _KINDS = {
     CO_SIMULATION: "Co-simulation",
 }
 
-_IN_TITLE, _INSIDE_TITLE, _IN_NAME, _IN_AREA, _IN_KIND, _IN_TEXT = range(6)
+_IN_TITLE, _INSIDE_TITLE, _IN_NAME, _IN_SYNONYM, _IN_AREA, _IN_KIND, _IN_TEXT = range(7)
 _DECISION = re.compile(r" \(ADR \d+[^()]*\)")
 _APART = re.compile(r"[^a-z0-9]+")
 
@@ -97,20 +98,35 @@ class Entry:
 
     def rank(self, word: str) -> int | None:
         """Return how well a word of the search matches, 0 the best, or ``None``."""
-        title = self.title.lower()
+        title = _plain_letters(self.title)
         name = self.offer.name if self.offer is not None and self.offer.written else ""
         if any(part.startswith(word) for part in _APART.split(title)):
             return _IN_TITLE
         for place, text in (
             (_INSIDE_TITLE, title),
             (_IN_NAME, name.lower()),
+            (_IN_SYNONYM, self._synonym(word)),
             (_IN_AREA, self.area),
-            (_IN_KIND, self.kind.lower()),
-            (_IN_TEXT, self.description.lower()),
+            (_IN_KIND, _plain_letters(self.kind)),
+            (_IN_TEXT, _plain_letters(self.description)),
         ):
             if word in text:
                 return place
         return None
+
+    def _synonym(self, start: str) -> str:
+        """Return the synonym with a word that starts so, if there is one."""
+        synonyms = self.offer.synonyms if self.offer is not None else ()
+        for synonym in map(_plain_letters, synonyms):
+            if any(part.startswith(start) for part in (synonym, *_APART.split(synonym))):
+                return synonym
+        return ""
+
+
+def _plain_letters(text: str) -> str:
+    """Return a text in lowercase and without accents: ``condução`` is found by ``conducao``."""
+    apart = unicodedata.normalize("NFKD", text.lower())
+    return "".join(letter for letter in apart if not unicodedata.combining(letter))
 
 
 def _plain(text: str) -> str:
@@ -130,10 +146,11 @@ def everything(catalog: Catalog, data: Any) -> tuple[Entry, ...]:
 def search(entries: Sequence[Entry], text: str) -> tuple[Entry, ...]:
     """Return the entries with every word of a text: what the model can take, then the rest.
 
-    A word is looked for in the title, in the name of the model file, in the area, in the kind
-    and in the description, and the best matches come first.
+    A word is looked for in the title, in the name of the model file, in the synonyms, in the
+    area, in the kind and in the description, and the best matches come first. Capitals and
+    accents make no difference.
     """
-    words = text.lower().split()
+    words = _plain_letters(text).split()
     if not words:
         return tuple(entries)
     found: list[tuple[bool, int, int]] = []

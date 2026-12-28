@@ -15,6 +15,8 @@ tangent at the stationary solution (hyperelastic).
 - The column at its own buckling load (the reference load times ``lambda_1``):
   ``omega_1 -> 0`` through the ``previous`` path, the same critical load as the
   ``buckling`` step.
+- With Rayleigh damping and ``damped: true``: ``C = a_M M + b_K K_0``, ``K_0`` the stiffness
+  of the unloaded beam, against the closed form of the sine mode.
 - Beyond the buckling load: a negative ``omega^2``, flagged ``unstable``, with no
   frequency and a note.
 - Saint Venant-Kirchhoff (the hyperelastic path, item 6): the tangent gives the
@@ -180,6 +182,70 @@ def test_axial_load_moves_the_first_frequency_as_euler_bernoulli(
     assert (settings["step"], prestressed["step"]) == (2, 3)
     entry = next(m for m in report.manifest["modes"] if m["step"] == 3 and m["mode"] == 1)
     assert entry["frequency"] == pytest.approx(math.sqrt(loaded.eigenvalue) / (2 * math.pi))
+
+
+DAMPED = (
+    "      - {type: eigenfrequency, modes: 2, normalization: max, prestress: previous, "
+    "damped: true}\n"
+)
+
+
+@pytest.mark.parametrize("options", ["", SVK], ids=["linear", "svk"])
+@pytest.mark.parametrize("ratio", [0.5, 1.5])
+@pytest.mark.parametrize("part", ["mass", "both"])
+def test_rayleigh_damping_about_a_prestress(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    options: str,
+    ratio: float,
+    part: str,
+) -> None:
+    """``lambda^2 + (a_M + b_K w0^2) lambda + w0^2 (1 - P / P_cr) = 0`` of Euler-Bernoulli.
+
+    The sine is a mode of the beam with and without the axial load, and the damping is that
+    of the unloaded beam: ``b_K w0^2``, not ``b_K w0^2 (1 - P / P_cr)``.
+    """
+    if options and ratio > 1:
+        pytest.skip("the stationary step of a nonlinear beam beyond its buckling load")
+    a_m, b_k = 0.05 * OMEGA_0, (0.2 / OMEGA_0 if part == "both" else 0.0)
+    name = f"damped_{part}_{'svk' if options else 'linear'}_{ratio:g}".replace(".", "_")
+    text = _beam(name, _traction(ratio), DAMPED, options).replace(
+        "    boundary_conditions:",
+        f"    damping: {{rayleigh: {{mass: {a_m!r} 1/s, stiffness: {b_k!r} s}}}}\n"
+        "    boundary_conditions:",
+    )
+    report = _run(write_model, shared_dir, name, text)
+    entry = report.manifest["modes"][0]
+    found = complex(entry["eigenvalue_real"], entry["eigenvalue_imaginary"])
+    half = (a_m + b_k * OMEGA_0**2) / 2
+    inside = half**2 - OMEGA_0**2 * (1 - ratio)
+    exact = -half + (math.sqrt(inside) if inside > 0 else 1j * math.sqrt(-inside))
+    print(f"{name}: {found!r}, Euler-Bernoulli {exact!r}")
+    assert found == pytest.approx(exact, rel=1e-2 if ratio < 1 else 2e-2)
+    [settings] = report.manifest["engine"]["eigensolver"]
+    assert settings["problem"] == ("quadratic" if b_k else "symmetric_definite")
+    assert entry["flag"] == ("unstable" if ratio > 1 else "")
+
+
+def test_damped_modes_of_a_loaded_beam_around_a_frequency(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The same modes as those found from the slowest one up."""
+    damping = "    damping: {rayleigh: {stiffness: 1e-4 s}}\n    boundary_conditions:"
+    found = []
+    for name, step in (("up", "modes: 4"), ("near", "modes: 2, around: 150 Hz")):
+        text = _beam(f"damped_{name}", _traction(0.5), DAMPED.replace("modes: 2", step))
+        text = text.replace("    boundary_conditions:", damping)
+        report = run(write_model(f"damped_{name}", text), shared_dir / f"damped_{name}")
+        assert report.ok, [str(p) for p in report.problems]
+        found.append(
+            [complex(m["eigenvalue_real"], m["eigenvalue_imaginary"])
+             for m in report.manifest["modes"]]
+        )  # fmt: skip
+    target = 2j * math.pi * 150
+    nearest = sorted(sorted(found[0], key=lambda r: abs(r - target))[:2], key=abs)
+    print(f"up {found[0]}, near {found[1]}")
+    assert found[1] == pytest.approx(nearest, rel=1e-6)
 
 
 def test_the_buckling_load_through_prestress_gives_zero_frequency(

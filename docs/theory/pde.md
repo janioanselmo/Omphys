@@ -146,6 +146,9 @@ made zero, inertia and damping included, at $t_{n+1-\alpha_f}$.
   $e_a\lambda^2 + d_a\lambda + a = 0$, to 1e-9; a bar with uniform damping, below and above the
   critical one, at rate 2 (P1) and 4 (P2); damping, or mass, on one half of the bar, against
   $k_1\coth(k_1/2) + k_2\coth(k_2/2) = 0$, $k^2 = (e_a\lambda^2 + d_a\lambda)/c$; a growing mode;
+  a free bar, square and cube, the slowest modes and those around a frequency, with uniform
+  damping (two and three copies of a mode) and with one half damped,
+  $k_1\tanh(k_1/2) + k_2\tanh(k_2/2) = 0$, $k^2 = \lambda^2 + d\lambda + (m\pi)^2$;
   the solver itself against a dense one (`test_eigen_quadratic.py`).
 - **Second-order modes** (`test_pde_wave_modes.py`, ADR 0051), serial and `mpirun -n 2`:
   membrane $\omega = \pi \sqrt{(m^2 + n^2)\,c / e_a}$ on the unit square, $\omega^2$ at rate 2

@@ -10,13 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QModelIndex, QSignalBlocker, Signal
+from PySide6.QtCore import QModelIndex, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -34,8 +33,9 @@ from omphys_gui.model.plots import (
     quantity_tables,
     read_probes,
 )
-from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults
-from omphys_gui.qt.panels import CompactBox
+from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, TypeTitles
+from omphys_gui.qt.numbers import WholeBox
+from omphys_gui.qt.panels import CompactBox, with_file_name
 from omphys_gui.qt.plot import PlotPanel, TablePanel, prepare_matplotlib
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.results import colour_limits, sample_line
@@ -85,7 +85,7 @@ class LinePage(QWidget):
         self.line_box = _wide_box(self)
         self.start_edit = QLineEdit(self)
         self.end_edit = QLineEdit(self)
-        self.points_box = QSpinBox(self)
+        self.points_box = WholeBox(self)
         self.points_box.setRange(2, 10001)
         self.points_box.setValue(LINE_POINTS)
         self.points_box.setKeyboardTracking(False)
@@ -267,17 +267,32 @@ class ProbePage(QWidget):
         self._series: tuple[ProbeSeries, ...] = ()
         self._data: ProbeData | None = None
         self._file: Path | None = None
+        self._titles: TypeTitles | None = None
+        self._results: RunResults | None = None
         self._task = LatestTask("omphys-probes", self)
         self._task.finished.connect(self._loaded)
+
+    def set_titles(self, titles: TypeTitles) -> None:
+        """Call each physics by the title of its type, also in the probes already listed."""
+        self._titles = titles
+        if self._results is not None:
+            self._series = probe_series(self._results, titles)
+            for index, series in enumerate(self._series):
+                self.series_box.setItemText(index, series.label)
 
     def open(self, results: RunResults | None) -> None:
         """List a run's probes; their file is read when the page is looked at."""
         self._task.drop()
         self._data = self._file = None
-        self._series = probe_series(results) if results is not None else ()
+        self._results = results
+        self._series = probe_series(results, self._titles) if results is not None else ()
         with QSignalBlocker(self.series_box):
             self.series_box.clear()
             self.series_box.addItems([s.label for s in self._series])
+            for index, series in enumerate(self._series):
+                names = [str(series.entries[0].get(key) or "") for key in ("physics", "field")]
+                tip = with_file_name("", ", ".join(filter(None, names)))
+                self.series_box.setItemData(index, tip, Qt.ItemDataRole.ToolTipRole)
         with QSignalBlocker(self.time_box):
             self.time_box.clear()
         self.series_box.setEnabled(bool(self._series))

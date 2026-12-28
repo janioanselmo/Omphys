@@ -1,0 +1,10 @@
+{#- The documentation, by Furo, under the tabs of the official site. -#}
+{% extends "!page.html" %}
+{% block body -%}
+<nav class="site-tabs" aria-label="Omphys">
+  {%- for name, label in tabs %}
+  <a href="{{ pathto(name) }}"{% if name == "documentation" %} aria-current="true"{% endif %}>{{ label }}</a>
+  {%- endfor %}
+</nav>
+{{ super() }}
+{%- endblock %}

@@ -189,6 +189,7 @@ HEAT_TRANSFER = PhysicsInterface(
             (_spec("temperature", "K", "Prescribed temperature.", varies_in=SPACE_TIME),),
             description="Fixed temperature, on outer boundaries or interfaces.",
             placement=Placement.ANY,
+            synonyms=("prescribed", "isothermal"),
         ),
         BoundaryConditionType(
             Identifier("heat_flux"),
@@ -203,6 +204,7 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             description="Prescribed heat flux. Boundaries without a condition are insulated.",
             placement=Placement.OUTER,
+            synonyms=("heating", "insulated", "adiabatic"),
         ),
         BoundaryConditionType(
             Identifier("convection"),
@@ -224,6 +226,7 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             description="Newton cooling: q = h (T_ext - T).",
             placement=Placement.OUTER,
+            synonyms=("fan", "cooling", "air", "film coefficient"),
         ),
         BoundaryConditionType(
             Identifier("radiation"),
@@ -247,6 +250,7 @@ HEAT_TRANSFER = PhysicsInterface(
             description="Radiation to the surroundings: q = eps * sigma * (T_amb**4 - T**4).",
             placement=Placement.OUTER,
             title="Radiation to the surroundings",
+            synonyms=("emissivity", "ambient"),
         ),
         BoundaryConditionType(
             CONDITION,
@@ -283,6 +287,7 @@ HEAT_TRANSFER = PhysicsInterface(
             placement=Placement.OUTER,
             with_essential=True,  # a surface at a fixed temperature still radiates
             title="Surface-to-surface radiation",
+            synonyms=("enclosure", "view factor", "emissivity"),
         ),
         BoundaryConditionType(
             Identifier("surface_heat_source"),
@@ -300,6 +305,7 @@ HEAT_TRANSFER = PhysicsInterface(
                 "jumps by q_s, the temperature stays continuous."
             ),
             placement=Placement.INTERFACE,
+            synonyms=("heater", "friction"),
         ),
         BoundaryConditionType(
             Identifier("thermal_contact"),
@@ -319,6 +325,7 @@ HEAT_TRANSFER = PhysicsInterface(
                 "equals (T_first - T_second)/R_c; the temperature jumps across the interface."
             ),
             placement=Placement.INTERFACE,
+            synonyms=("resistance", "gap"),
         ),
     ),
     source_types=(
@@ -333,6 +340,7 @@ HEAT_TRANSFER = PhysicsInterface(
                 ),
             ),
             description="Volumetric heat source Q.",
+            synonyms=("power", "generation", "heater"),
         ),
         SourceType(
             Identifier("advection"),
@@ -357,6 +365,7 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             carrier=CarryingVelocity("velocity", HIGH_DEGREE),
             title="Advection by a given velocity",
+            synonyms=("moving", "flow"),
         ),
     ),
     material_properties=(
@@ -405,4 +414,5 @@ HEAT_TRANSFER = PhysicsInterface(
         advected_modes,
     ),
     area="heat",
+    synonyms=("thermal", "conduction", "temperature"),
 )

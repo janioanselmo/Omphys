@@ -7,6 +7,7 @@ transfer"). The model file, the commands and the results always use the name.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from omphys.domain.shared.errors import InvariantViolationError
 
@@ -81,6 +82,36 @@ def check_area(area: str, owner: str) -> None:
     if area and not _AREA.fullmatch(area):
         msg = f"{owner}: an area is a lowercase name such as heat, got {area!r}"
         raise InvariantViolationError(msg)
+
+
+def check_synonyms(synonyms: Sequence[str], owner: str, name: str, title: str) -> None:
+    """Check the words that also find something: lowercase, once each, none of its title.
+
+    Parameters
+    ----------
+    synonyms : sequence of str
+        Words, or a few together (``heat loss``), that someone would type for it.
+    owner : str
+        What declares them, for the message.
+    name, title : str
+        Its name, and its title if it declares one.
+
+    Raises
+    ------
+    InvariantViolationError
+        If one is empty, is not in lowercase, is there twice or is a word of the title.
+    """
+    known = set(re.findall(r"[a-z0-9]+", (title or title_from(name)).lower()))
+    for place, word in enumerate(synonyms):
+        if not word or word != " ".join(word.lower().split()) or len(word) > MAX_TITLE_LENGTH:
+            why = f"is one to a few lowercase words, up to {MAX_TITLE_LENGTH} characters"
+        elif word in synonyms[:place]:
+            why = "is given once"
+        elif word in known:
+            why = "is not a word of the title, which is searched too"
+        else:
+            continue
+        raise InvariantViolationError(f"{owner}: a synonym {why}, got {word!r}")
 
 
 def _word(word: str) -> str:

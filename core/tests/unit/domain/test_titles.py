@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from omphys.domain.physics import ParameterSpec, PhysicsOption
+from omphys.domain.physics import ParameterSpec, PhysicsOption, SourceType
 from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.domain.shared.titles import check_area, check_title, choice_title, title_from
 
@@ -55,3 +55,25 @@ def test_an_area_is_a_lowercase_name() -> None:
     check_area("heat", "physics heat")
     with pytest.raises(InvariantViolationError, match="an area is a lowercase name"):
         check_area("Heat transfer", "physics heat")
+
+
+@pytest.mark.parametrize(
+    ("words", "why"),
+    [
+        (("",), "one to a few lowercase words"),
+        (("Voltage",), "one to a few lowercase words"),
+        (("heat  loss",), "one to a few lowercase words"),
+        (("voltage", "voltage"), "given once"),
+        (("electric",), "not a word of the title"),
+    ],
+)
+def test_a_synonym_adds_a_word(words: tuple[str, ...], why: str) -> None:
+    name = Identifier("electric_potential")
+    with pytest.raises(InvariantViolationError, match=why):
+        SourceType(name, (), synonyms=words)
+    assert SourceType(name, (), synonyms=("voltage", "wall plug")).synonyms == (
+        "voltage",
+        "wall plug",
+    )
+    with pytest.raises(InvariantViolationError, match="not a word of the title"):
+        SourceType(name, (), title="Voltage (V)", synonyms=("voltage",))

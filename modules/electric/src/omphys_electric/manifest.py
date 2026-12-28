@@ -12,4 +12,5 @@ MANIFEST = ModuleManifest(
         "and electrostatics in dielectrics"
     ),
     physics=("electric_currents", "electrostatics"),
+    locales="omphys_electric:locales",
 )

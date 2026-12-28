@@ -8,7 +8,7 @@ physics, the couplings' roles, the keys of each type of co-simulation, the mater
 each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
 (`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`, `x-omphys-advanced`,
-`x-omphys-title`, `x-omphys-titles`, `x-omphys-areas`,
+`x-omphys-title`, `x-omphys-titles`, `x-omphys-areas`, `x-omphys-synonyms`,
 `x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`,
 `x-omphys-boundary-flows`, `x-omphys-read-flags`, `x-omphys-flux-forms`, bounds) carry what JSON
 Schema cannot; they are
@@ -1239,9 +1239,9 @@ the factorisation is then repeated with each field scaled to the same size, whic
 cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
 or if that is not enough, it is repeated with twice the memory, at most three times.
 `engine.notes` says which; the pivoting and the tolerances do not change. This is
-so in stationary and time steps, linear or not. The blocks of `fieldsplit` with `lu`, the
-electrostatic superposition and the harmonic solves of the Maxwell force have one field, so only
-the memory is raised. Eigenvalue steps stop with an error instead.
+so in stationary and time steps, linear or not. Only the memory is raised in eigenvalue steps, in
+the blocks of `fieldsplit` solved with `lu` and in the superposition and force solves of
+electrostatics.
 
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
@@ -1326,12 +1326,18 @@ and the formulation's mass (ADR 0028), instead of marching:
   `eigenvalue_imaginary` (`λ`, 1/s), `damped_frequency` (Hz) and `damping_ratio`,
   `ζ = a_M/(2ω₀) + b_K ω₀/2`. With `ζ ≥ 1` the mode has the flag `overdamped` and `λ` is the
   slower of its two rates (the other is `eigenvalue / λ`). A rigid motion is reported with
-  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken yet: `prestress: previous`,
-  and `b_K` with `formulation: mixed`.
+  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken
+  yet: `b_K` with `formulation: mixed`.
+
+  With `prestress: previous`, `b_K` multiplies the stiffness of the *unloaded* body, as in
+  transient steps, so with it (`a_M` alone changes nothing of the above) the modes are those of
+  a quadratic problem: the outputs and the limits are then those of the next item, and the
+  modes have no modal mass.
 - *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
-  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|`, a conjugate pair counted as one
+  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|` or, with `around: f`, those closest to
+  `i 2π f`, a conjugate pair counted as one
   (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
-  is not taken (`around`, `prestress: previous`, periodic constraints, a field that nothing holds).
+  is not taken (`prestress: previous`, periodic constraints).
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
@@ -3044,6 +3050,7 @@ model file; `omphys modules` says which.
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
 | `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total, at every output instant of a transient step |
+| `electromagnetic_heating` | `electric` (`electric_field_real` and `electric_field_imag`; properties `dielectric_loss`, `electrical_conductivity`), `heat` (`temperature`) | the field of the wave | D (ωε₀ε″ + σ)\|E\|²/2 into `heat` (W/m³) | `electromagnetic_power` per region and total, with D, at every output instant of a transient step |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
 | `reactions` | `species` (several, each under the name of a species of the file; a concentration of any name), `heat` (`temperature`; optional), `temperature` (`temperature`; optional) | the concentrations and the temperature | Σ ν r into each species (mol/(m³·s)), −Σ Δh r into `heat` (W/m³) | `reaction_rate_1`, … (one per reaction, with its equation) and `reaction_heat`, per region and total, at every output instant of a transient step |
 
@@ -3051,6 +3058,12 @@ model file; `omphys modules` says which.
 default; ADR 0040): the source is the mean over a pulse cycle, D σ|∇V|², with V the
 potential during a pulse. Write it as a fraction, as the pulse width times the
 repetition rate (`duty_factor: 100 us * 1 kHz`), or as an expression in x and t.
+
+`electromagnetic_heating` (ADR 0072) takes the same `duty_factor`. **Its role `electric` needs a physics that
+solves `electric_field_real` and `electric_field_imag`: only `electromagnetic_waves`, of the module
+`omphys-rf`, which is in development and in no release yet.** The wave is solved first, in the same
+stationary step or in an earlier one, with properties that do not depend on the temperature; see
+[Losses and heat](../theory/electromagnetic-waves.md#losses-and-heat).
 
 Where the electric physics has an `electrical_contact` or a `thin_resistive_layer`,
 `joule_heating` also deposits the power of the contact, D (V_first − V_second)²/R_c

@@ -24,12 +24,10 @@ from typing import Any
 from PySide6.QtCore import QElapsedTimer, QObject, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QSlider,
-    QSpinBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -46,6 +44,7 @@ from omphys_gui.model.results import (
 )
 from omphys_gui.model.units import display_unit
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
+from omphys_gui.qt.numbers import NumberBox, WholeBox
 from omphys_gui.qt.panels import CompactBox, with_file_name
 from omphys_gui.qt.plot import letter_scale
 from omphys_gui.qt.video import VideoDialog, VideoRow
@@ -238,12 +237,12 @@ class ResultsView(QWidget):
         self.warp_box = QCheckBox(self.tr("&Deformed, scale"), self)
         self.warp_box.setToolTip(self.tr("Move the geometry by the displacement times the scale"))
         self.warp_box.toggled.connect(self._warp_toggled)
-        self.scale_box = QDoubleSpinBox(self)
+        self.scale_box = NumberBox(self)
         self.scale_box.setDecimals(3)
         self.scale_box.setRange(0.0, 1e12)
         self.scale_box.setValue(1.0)
         self.scale_box.setKeyboardTracking(False)
-        self.scale_box.setStepType(QDoubleSpinBox.StepType.AdaptiveDecimalStepType)
+        self.scale_box.setStepType(NumberBox.StepType.AdaptiveDecimalStepType)
         self.scale_box.valueChanged.connect(self._redraw)
         self.auto_button = QPushButton(self.tr("Au&to"), self)
         self.auto_button.setToolTip(self.tr("Choose a scale that makes the displacement visible"))
@@ -255,7 +254,7 @@ class ResultsView(QWidget):
         self.time_slider = QSlider(Qt.Orientation.Horizontal, self)
         self.time_slider.setPageStep(1)
         self.time_slider.valueChanged.connect(self.frame_box.setCurrentIndex)
-        self.speed_box = QSpinBox(self)
+        self.speed_box = WholeBox(self)
         self.speed_box.setRange(1, 30)
         self.speed_box.setValue(10)
         self.speed_box.setSuffix(self.tr(" per second"))
@@ -410,6 +409,7 @@ class ResultsView(QWidget):
     def set_titles(self, titles: TypeTitles) -> None:
         """Call each physics by the title of its type, also in the results already open."""
         self._titles = titles
+        self.probe_page.set_titles(titles)
         if self.results is not None:
             for index, field in enumerate(self.results.fields):
                 self.field_box.setItemText(index, self.results.label(field, titles))

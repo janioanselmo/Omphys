@@ -17,7 +17,8 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from omphys_gui.model.results import ResultsError, RunResults
+from omphys_gui.model.builder import split_values
+from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
 from omphys_gui.model.units import convert, display_unit, split_quantity
 
 MAX_CURVES = 8
@@ -148,13 +149,14 @@ def parse_point(text: str) -> tuple[float, float, float]:
     >>> parse_point("1.5, 20 mm")
     (1.5, 0.02, 0.0)
     """
-    parts = [part.strip() for part in text.strip().strip("[]()").split(",")]
+    parts = split_values(text.strip().strip("[]()"))
     found = []
     for part in parts:
         split = split_quantity(part)
         value = None if split is None else convert(split.number, split.unit or "m", "m")
         if value is None or not math.isfinite(float(value)):
-            raise ResultsError(f"{part!r} is not a coordinate: write 0, 50 mm, 0")
+            hint = "use a point for decimals, as in 1.5" if "," in part else "write 0, 50 mm, 0"
+            raise ResultsError(f"{part!r} is not a coordinate: {hint}")
         found.append(float(value))
     if len(found) > 3:
         raise ResultsError(f"{text!r} has more than three coordinates")
@@ -221,8 +223,11 @@ class ProbeData:
     values: dict[str, tuple[tuple[tuple[float, ...], ...], ...]]
 
 
-def probe_series(results: RunResults) -> tuple[ProbeSeries, ...]:
-    """List what the run's probes can show, in the manifest's order."""
+def probe_series(results: RunResults, titles: TypeTitles | None = None) -> tuple[ProbeSeries, ...]:
+    """List what the run's probes can show, in the manifest's order.
+
+    ``titles`` gives the title of a type of physics, as in :meth:`RunResults.label`.
+    """
     entries = [e for e in results.manifest.get("probes") or () if isinstance(e, Mapping)]
     studies = {e.get("study") for e in entries}
     steps = {(e.get("study"), e.get("step")) for e in entries}
@@ -236,7 +241,7 @@ def probe_series(results: RunResults) -> tuple[ProbeSeries, ...]:
         where = [str(study)] if len(studies) > 1 else []
         if len(steps) > len(studies):
             where.append(f"step {step}")
-        prefix = f"{physics}: " if physics else ""
+        prefix = f"{results.physics_label(str(physics), titles)}: " if physics else ""
         suffix = f" ({', '.join(where)})" if where else ""
         points = tuple(e for e in own if e.get("kind") == "point")
         sets = [(points, False)] if points else []

@@ -115,5 +115,6 @@ JOULE_HEATING = CouplingInterface(
         ),
     ),
     description="Joule (resistive) heating: D grad V . sigma grad V into the heat equation",
+    synonyms=("resistive", "ohmic", "electrothermal"),
 )
 """Published in the ``omphys.couplings`` entry-point group."""
