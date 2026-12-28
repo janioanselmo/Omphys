@@ -392,7 +392,7 @@ transient ones without inertia), each side with its own thermal strain; see
 thermal strain is then multiplied by the stiffness of the same temperature. See
 [a stiffness that follows the temperature](solid-mechanics.md#a-stiffness-that-follows-the-temperature).
 
-**Incompressible solids.** A solid with `formulation: mixed` takes the thermal strain in
+**Incompressible solids** (with inertia too, `spectral_radius` below 1). A solid with `formulation: mixed` takes the thermal strain in
 the equation of its pressure, up to $\nu = 0.5$
 ([theory](solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
 Measured (`test_thermal_expansion_mixed.py`; same with `mpirun -n 2`), P2-P1:

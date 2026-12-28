@@ -7,7 +7,7 @@ its estimated error to the true one?
 on part of the regions, `elastic_cases.py` those of linear elasticity, `chain_cases.py`
 several physics (Joule heating and thermal expansion, one way and both ways, in 2D, 3D and
 axisymmetric, and close to a thermal runaway) and `curved_cases.py` heat conduction between
-circles, cylinders and spheres, where the new nodes follow the walls; the integration tests
+circles, cylinders and spheres, where the new nodes follow the walls (`-followed`: the cells do too); the integration tests
 use short versions of them. `run_study.py` runs the whole study, by hand:
 
 ```bash
@@ -19,6 +19,9 @@ The error is in the energy norm, `error ~ N^-rate` with `N` the unknowns, over t
 half of the rounds. The best rate is `p/d`, with `p` the degree and `d` the dimension.
 Efficiency is the estimated over the true error. The results of 2026-12-23, 2026-12-24 and 2026-12-27 are in
 [ADR 0062](../../../docs/adr/0062-adaptive-mesh-refinement.md).
+
+`run_optimize.py` compares runs with and without `mesh.optimize` in 3D: unknowns, true error and
+time to the same target.
 
 `transient_cases.py` and `run_transient.py` do the same for one mesh that serves a whole
 transient step, for each physics and for Joule heating and thermal expansion together: the

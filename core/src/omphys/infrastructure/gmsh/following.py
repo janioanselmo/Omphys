@@ -171,22 +171,15 @@ class Projector:
             places[group], distance[group], found[group] = closest[nearer], away[nearer], curved
         return nodes[found], places[found]
 
-    def gap(self, tags: Any, corners: Any) -> float:
-        """Largest distance from straight facets ``(n, dim, 3)`` to the curved sides they are on.
-
-        Measured in the middle of each facet and of its edges.
-        """
+    def gap(self, tags: Any, places: Any) -> float:
+        """Largest distance from points of facets ``(n, points, 3)`` to their curved sides."""
         import numpy as np
 
         largest = 0.0
         for tag in np.unique(tags):
             if (self._dimension - 1, int(tag)) not in self._curved:
                 continue
-            facets = corners[tags == tag]
-            middles = [facets.mean(axis=1)]
-            if self._dimension == 3:
-                middles += [0.5 * (facets[:, i] + facets[:, (i + 1) % 3]) for i in range(3)]
-            points = np.concatenate(middles)
+            points = places[tags == tag].reshape(-1, 3)
             away = self.closest(self._dimension - 1, int(tag), points) - points
             largest = max(largest, float(np.linalg.norm(away, axis=1).max()))
         return largest

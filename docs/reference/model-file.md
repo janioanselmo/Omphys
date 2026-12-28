@@ -7,7 +7,8 @@ Schema for editor autocompletion with `omphys schema -o omphys.schema.json`.
 physics, the couplings' roles, the keys of each type of co-simulation, the material properties
 each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
-(`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`,
+(`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`, `x-omphys-advanced`,
+`x-omphys-title`, `x-omphys-titles`, `x-omphys-areas`,
 `x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`,
 `x-omphys-boundary-flows`, `x-omphys-read-flags`, `x-omphys-flux-forms`, bounds) carry what JSON
 Schema cannot; they are
@@ -80,7 +81,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
-    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow), 2, 3
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow and electromagnetic_waves), 2, 3
     # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
@@ -750,7 +751,7 @@ mesh:
   `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` and
   `solid_mechanics_plane_stress`, alone or together, on every region or on part of them, in one stationary
   step or one transient step (below), in 2D (`2d_axisymmetric` too) and 3D, linear or not, and
-  under `mpirun`. Curved cells,
+  under `mpirun`. Mesh files with curved cells,
   contacts, periodic conditions, state variables, co-simulation and radiation between
   surfaces are refused.
 - Solids: `linear_elastic` only, without `formulation: mixed`, and with a Poisson's ratio of at
@@ -774,9 +775,12 @@ mesh:
 - Regions, boundaries and interfaces keep their names, and flat ones their sizes.
 - **Curved sides** (primitives, `shapes`, CAD files and FreeCAD documents): a node added on a
   curved boundary, or on a curved face between two regions, is moved onto it, so the mesh gets
-  closer to the geometry as it is refined. The cells stay straight, and the estimate does not
+  closer to the geometry as it is refined. With straight cells the estimate does not
   see the sliver left between them and the curve: with elements of `degree: 2` or more the true
-  error was up to 2.1 times the estimate. The manifest has the size of that sliver, the nodes
+  error was up to 2.1 times the estimate. Add `geometric_order: 2` there: each round is
+  solved on [curved cells](#curved-cells), and on a ring in P2 the estimate was then within 5 % of
+  the true error, itself 2.4 times smaller with as many unknowns. A cell that would fold over
+  follows its side only part of the way (`cells_held_back`, with a note). The manifest has the size of that sliver, the nodes
   moved, and those left on the chord because the move would fold or flatten a cell
   (`engine.adaptive.curved_sides`: `largest_gap_m`, `nodes_moved`, `nodes_left`). A few cells
   along each curve in the first mesh are enough; far fewer leave more nodes behind.
@@ -842,7 +846,13 @@ Measured on the examples (Gmsh 4.15.2, straight cells; SICN is 1 for the best ce
   close to what they were, and gives the same mesh every time.
 - With `geometric_order: 2` the straight cells are improved first and then curved. Next to a
   curved side the worst cell may gain nothing: what limits it there is the bulge of the side.
-- With `adaptive`, the first mesh is optimised; the cells split from it are not.
+- With `adaptive`, every refined mesh is optimised too, between the same surfaces and before
+  `geometric_order: 2` curves it. A region keeps the cells it had if its worst cell would get
+  worse, and the whole mesh does if it would exceed `max_cells`;
+  `engine.adaptive.optimized_meshes` counts the refined meshes that changed. The same true error
+  took 23 to 75 % fewer unknowns, and the estimate got closer to it. Process 0 does this
+  alone and holds the whole mesh: with first-order elements it took longer than it saved in most
+  of the cases measured, with up to 40 000 unknowns ([ADR 0062](../adr/0062-adaptive-mesh-refinement.md)).
 - Refused, with a message: 1D and 2D models, which have no tetrahedra, and a ready-made mesh
   (`geometry.source.mesh`), which is used as it is.
 
@@ -868,6 +878,8 @@ given: allow about 2 more than on straight cells. A geometry without curves gain
 - Primitives, shapes and CAD files take it, with interfaces, refinements,
   physics on part of the regions and `mpirun`. A mesh file brings the order of its
   own cells (see [Gmsh mesh file](#gmsh-mesh-file)).
+- With [`adaptive`](#adaptive-refinement), the refined mesh stays straight and the
+  cells are curved for each solution.
 - Between two curved sides close to each other (a coating thinner than the
   cells), a curved cell may fold over itself. Omphys has Gmsh repair such cells
   (`geometry.repaired_cells` in `manifest.json`) and, if some remain, stops with
@@ -1220,6 +1232,16 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
+`direct` asks for the memory that MUMPS estimates before it factorises, plus 20 %. Where the terms
+of the equations differ by many orders of magnitude, as in a wide domain with a fluid of low
+viscosity, the factors outgrow it. In a system with several fields, such as velocity and pressure,
+the factorisation is then repeated with each field scaled to the same size, which removes the
+cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
+or if that is not enough, it is repeated with twice the memory, at most three times.
+`engine.notes` says which; the pivoting and the tolerances do not change. This is
+so in stationary and time steps, linear or not; eigenvalue steps, the blocks of `fieldsplit` and
+the electrostatic superposition stop with an error instead.
+
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
 the residual hardly falling, as with fast reactions close to equilibrium. It has no protection against a step that makes things worse, so
@@ -1286,6 +1308,29 @@ and the formulation's mass (ADR 0028), instead of marching:
   `species_transport`, a `pde` with `damping`): the
   field decays as `φ e^(−λt)`; `λ` is a decay rate in 1/s, reported with the time
   constant `1/λ`; `around` is a rate (default 0 1/s).
+
+**Damped modes.** With damping, the free motion is `u e^(λt)`, `λ = −ζω₀ ± iω₀√(1 − ζ²)`:
+
+- *Rayleigh damping* (`damping: {rayleigh: …}` of the physics, e.g. a solid) is used in an
+  `eigenfrequency` step only if the step has `damped: true` (default `false`: the undamped
+  modes, and the run says that the damping is not used):
+
+  ```yaml
+  steps:
+    - {type: eigenfrequency, modes: 6, damped: true}
+  ```
+
+  The modes, their shapes, `frequency`, `eigenvalue` (`ω₀²`) and modal masses stay those
+  without damping, a free body included, and each gets `eigenvalue_real` and
+  `eigenvalue_imaginary` (`λ`, 1/s), `damped_frequency` (Hz) and `damping_ratio`,
+  `ζ = a_M/(2ω₀) + b_K ω₀/2`. With `ζ ≥ 1` the mode has the flag `overdamped` and `λ` is the
+  slower of its two rates (the other is `eigenvalue / λ`). A rigid motion is reported with
+  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken yet: `prestress: previous`,
+  and `b_K` with `formulation: mixed`.
+- *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
+  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|`, a conjugate pair counted as one
+  (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
+  is not taken (`around`, `prestress: previous`, periodic constraints, a field that nothing holds).
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
@@ -2002,10 +2047,12 @@ physics:
       degree: 2                   # 1 (P1, the default) | 2 (P2) | 3 (P3) for heat
 ```
 
-- The elements are continuous Lagrange elements; `degree: 1` is P1 (linear in
+- The elements are continuous Lagrange elements, except for `electromagnetic_waves` (below);
+  `degree: 1` is P1 (linear in
   each cell), `2` is P2 (quadratic), `3` is P3 (cubic). Without
   `discretization` a physics uses P1, or the lowest degree it offers where it
   does not offer 1: `laminar_flow` uses degree 2 for the velocity.
+- `electromagnetic_waves` uses Nédélec elements of the first kind, of degree 2 (its default) or 1.
 - Each physics lists the degrees it offers; `omphys validate` reports any other
   at `physics.<label>.discretization.degree`, with the degrees available.
   Heat transfer offers 1, 2 and 3.
@@ -2077,8 +2124,12 @@ with a note; displacements that change its volume are refused (see the
 [theory page](../theory/solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
 Eigenvalue steps take it too
 (ADR 0051): the pressure has no inertia, and the mode files hold the displacement only.
-It takes `thermal_expansion`, also at `poissons_ratio: 0.5`, and is solved with other physics in segregated groups. It is refused, for now, with
-`dynamics: dynamic`, in a monolithic group with physics that read each other, with periodic constraints and with contact interfaces.
+It takes `thermal_expansion`, also at `poissons_ratio: 0.5`, and is solved with other physics in segregated groups. With `dynamics: dynamic` it takes
+`spectral_radius` below 1 (the default is 0.8), and 1 only for `linear_elastic` alone, with
+prescribed displacements that do not change in time; no stiffness-proportional damping
+([theory](../theory/solid-mechanics.md#the-mixed-form-with-inertia)). With a support that moves or
+a coupling, a warning says that the pressure and the reaction forces of the first steps may be wrong. It is refused, for now,
+in a monolithic group with physics that read each other, with periodic constraints and with contact interfaces.
 
 ## Physics parameters
 
@@ -2113,8 +2164,10 @@ or `{"expression": "..."}` for an expression.
 | `bioheat` | `blood_density` | kg/m³ | required, > 0 (`bio/blood`) |
 | `bioheat` | `blood_heat_capacity` | J/(kg·K) | required, > 0 (`bio/blood`) |
 | `bioheat` | `arterial_temperature` | K | required; may vary in space and time |
+| `electromagnetic_waves` | `frequency` | Hz | required, > 0 |
 
-See the [bioheat theory page](../theory/bioheat.md).
+See the [bioheat](../theory/bioheat.md) and [electromagnetic waves](../theory/electromagnetic-waves.md)
+theory pages.
 
 ## Bodies
 
@@ -3378,9 +3431,10 @@ solved for the same model, values and content of the files the model names (geom
 library materials, data of the couplings) are skipped (`--restart` solves them again);
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
-`boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
+`boundary.<physics>.<quantity>.<boundary>`, `region.<physics>.<quantity>.<region>`,
+`total.<physics>.<quantity>` (a region quantity without a region), `field.<physics>.<field>.min|max`,
 `mode.<physics>.<n>.frequency|decay_rate|oscillation_frequency|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
-or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the probes and
+or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the region quantities likewise, of the probes and
 boundary quantities when more than one step gives any of them, and of a field when
 more than one step solves it.
 
@@ -3423,6 +3477,12 @@ more than one step solves it.
   (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
   `bdf2`, no state variable, no condition that breaks a field on an interface
   (`thermal_contact`) and no `adaptive` steps either.
+- An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
+  it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
+  property that depends on anything but the coordinates; one with no `current_density` and no `port`
+  with an `incident_power`, or with more than one of these; ports with the same number. The run also
+  refuses a `port` that is not the section of a rectangular guide above its cut-off
+  ([ports](../theory/electromagnetic-waves.md#ports-and-s-parameters)).
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not solved in a monolithic group with physics that read

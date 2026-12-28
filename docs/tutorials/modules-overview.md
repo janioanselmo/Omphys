@@ -16,6 +16,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary, transient (quasi-static or dynamic), eigenfrequency |
 | `omphys-species` | physics | `species_transport` | `concentration` (mol/m³) | stationary, transient |
 | `omphys-flow` | physics | `laminar_flow` | `velocity` (m/s, vector), `pressure` (Pa) | stationary, transient |
+| `omphys-rf` | physics | `electromagnetic_waves` (in development, in no release yet) | `electric_field_real`, `electric_field_imag` (V/m, vectors) | stationary |
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion` | none of its own | as the physics it couples |
@@ -26,9 +27,11 @@ of the model file is in the [model file reference](../reference/model-file.md).
 Common to the physics modules:
 
 - Geometry in `1d`, `2d`, `3d` and `2d_axisymmetric` (solid mechanics: `2d`
-  is plane strain or plane stress, `3d`, `2d_axisymmetric`; laminar flow: not `1d`).
+  is plane strain or plane stress, `3d`, `2d_axisymmetric`; laminar flow: not `1d`;
+  electromagnetic waves: only `3d`).
 - Lagrange elements P1 by default, P2 (and P3 for heat and electric currents)
   with `discretization: {degree: 2}`; laminar flow starts at P2.
+  Electromagnetic waves use Nédélec elements.
 - Values of conditions and sources as constants with a unit, expressions or
   tables in space and time; see
   [Values that vary](../reference/model-file.md#values-that-vary-expressions-and-tables).
@@ -136,6 +139,23 @@ is of degree 2 by default, or 3 (the pressure takes one degree less). Not in 1D.
 | Boundary quantities | `volumetric_flow` (m³/s, positive leaving), `force_x`, `force_y`, ... (N, by the fluid on the boundary) |
 
 Theory: [Laminar incompressible flow](../theory/laminar-flow.md).
+
+## Electromagnetic waves (`omphys-rf`)
+
+In development: in the repository, in no release yet. The electric field at one frequency, as two
+fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec elements of degree 2
+(the default) or 1.
+
+| | |
+| --- | --- |
+| Parameter | `frequency` (Hz) |
+| Material properties | `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m), `relative_permeability` |
+| Boundary conditions | `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (`number`, `incident_power`; TE10 of a rectangular guide); every outer boundary needs one |
+| Source | `current_density` (A/m², `current_density_real_x`, ..., `current_density_imag_z`) |
+| Derived field | `electric_field_norm` (V/m) |
+| Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes` |
+
+Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md).
 
 ## Your own equation (`omphys-pde`)
 

@@ -246,6 +246,7 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             description="Radiation to the surroundings: q = eps * sigma * (T_amb**4 - T**4).",
             placement=Placement.OUTER,
+            title="Radiation to the surroundings",
         ),
         BoundaryConditionType(
             CONDITION,
@@ -281,6 +282,7 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             placement=Placement.OUTER,
             with_essential=True,  # a surface at a fixed temperature still radiates
+            title="Surface-to-surface radiation",
         ),
         BoundaryConditionType(
             Identifier("surface_heat_source"),
@@ -354,6 +356,7 @@ HEAT_TRANSFER = PhysicsInterface(
                 "physics), stabilised by SUPG by default (ADR 0040)."
             ),
             carrier=CarryingVelocity("velocity", HIGH_DEGREE),
+            title="Advection by a given velocity",
         ),
     ),
     material_properties=(
@@ -388,6 +391,7 @@ HEAT_TRANSFER = PhysicsInterface(
             CONDITION,
             read_settings,
             "Patches, view factors and cache of surface-to-surface radiation (ADR 0022).",
+            title="Surface-to-surface radiation",
         ),
     ),
     rules=(surface_to_surface_rules, advection_rules, _partly_read),
@@ -400,4 +404,5 @@ HEAT_TRANSFER = PhysicsInterface(
         eigen_needs,
         advected_modes,
     ),
+    area="heat",
 )

@@ -301,17 +301,18 @@ to 0.10 (`shell`) and 0.14 (`ring`), against 0.60 on flat sides.
 **The estimate still does not see the sliver** between a straight cell and the curve. Its share
 of the error falls with `h^1.5`: faster than P1, slower than P2. Uniform P2 meshes therefore lose
 half an order (0.77 instead of 1), and the P2 efficiency is lower than on flat sides, down to 0.47.
+Curved cells remove it: see the note "curved cells" below.
 
 **Alternatives left out.**
 
 - **Meshing again with Gmsh from a map of sizes.** It follows the curves, coarsens too and keeps
   better cells. But each round would mesh and partition everything on one process, mesh files
   would need the present path anyway, and models with flat sides would change their results.
-- **Curved (second-order) cells.** They would remove the sliver, and P2 would keep its order.
-  dolfinx 0.11 does not refine them.
+- **Curved (second-order) cells.** (Done since, by the note "curved cells".) dolfinx 0.11 does not
+  refine them.
 - **Exact moves by a formula per primitive.** No second geometry to build, but nothing for CAD.
 - **Moving the interior nodes as well** (smoothing). It would leave fewer nodes behind and better
-  cells. It can come later without changing the model file.
+  cells. (Measured since, by the note "optimised meshes".)
 - **Adding the sliver to the estimate.** It needs the flux of each physics on the boundary, which
   the weak form does not give.
 
@@ -477,3 +478,88 @@ exact temperature; without that Newton's method did not converge at 0.9 on a coa
   *Appl. Numer. Math.* 32 (2000) 195-218.
 - O. C. Zienkiewicz, J. Z. Zhu, "A simple error estimator and adaptive procedure for
   practical engineering analysis", *Int. J. Numer. Meth. Eng.* 24 (1987) 337-357.
+
+## Note (2026-12-27): curved cells
+
+Ticket `ADAPTIVE_MESH_EXTRAS`. `mesh.geometric_order: 2` was refused together with `adaptive`.
+
+**Decision.** They are accepted together. The mesh that is refined stays straight. Each round is
+solved on a copy with the same topology and tags, whose edges have a node in the middle, on the
+curve or surface of the geometry when the edge is on a curved side. The estimator, the marking and
+the refinement do not change, and without `geometric_order: 2` nothing does.
+
+- **No folded cells.** The Jacobian determinant of such a cell is a polynomial, and its smallest
+  Bernstein coefficient bounds it in the whole cell. Where the bound is under 0.1 of the straight
+  cell, the middles of the curved edges go half of the way, a quarter, down to 1/16, or stay.
+  `engine.adaptive.curved_sides.cells_held_back` counts these cells, and a note says so.
+- **A note suggests the option** when the cells are straight, a side is curved and a physics has
+  elements of degree 2 or more.
+- **Still refused:** mesh files with second-order cells, which dolfinx cannot refine, and radiation
+  between surfaces.
+
+**Measured** by `run_study.py` (the cases `-followed`), P2, marking 0.5, to compare with the table of
+the note "curved sides":
+
+| Case | Best rate, p/d | Rate, adaptive | Rate, uniform | Efficiency | Efficiency, straight cells |
+| --- | --- | --- | --- | --- | --- |
+| ring | 1.00 | 1.02 | 1.00 | 0.97 to 1.05 | 0.47 to 0.79 |
+| layers | 1.00 | 0.98 | 1.01 | 0.94 to 1.03 | 0.61 to 0.72 |
+| pipe, 3D | 0.67 | 0.62 | not measured | 0.92 to 0.95 | 0.59 to 0.67 |
+| shell, 3D | 0.67 | 0.56 | not measured | 0.77 to 0.93 | 0.52 to 0.62 |
+
+The efficiencies are of both markings. The 3D runs have two or three meshes, too few for a rate to
+be final. With about as many unknowns the true error was 2.4 (`ring`), 3.3 (`layers`), 3.7 (`pipe`)
+and 2.6 (`shell`) times smaller. In `shell`, 25 cells of 8956 were held back on the last mesh, and
+they are why its efficiency falls to 0.77: with those edges left straight it was 0.59. P1 gains
+almost nothing. A tube under pressure in P2 (`solid_mechanics`) had an efficiency of 0.97 to
+1.01, and Joule heating between circles 0.95 to 1.07, one way and both ways.
+
+**Alternatives left out.** Estimating the sliver needs the flux of each physics on the boundary, and
+would report the error without removing it. Curving the edges inside the body too would hold fewer
+cells back, but needs a smoothing of the whole mesh.
+
+## Note (2026-12-27): optimised meshes
+
+Ticket `ADAPTIVE_MESH_EXTRAS`. Refinement only splits cells, and a flat tetrahedron leaves flatter
+children: the smallest SICN fell to 0.10 in `shell`. `mesh.optimize` acted on the first mesh only.
+
+**Decision.** With `mesh.optimize: true`, each refined 3D mesh goes through the Netgen optimiser of
+Gmsh, after its new nodes are on the curved sides and before the cells are curved. dolfinx cannot
+reconnect a mesh, so process 0 gathers it, optimises it and distributes it again with its tags.
+Without the option nothing changes.
+
+- **Fixed surfaces.** The outside, the facets between regions and every facet with a tag stay, node
+  by node; the cells are optimised in the volumes that these facets separate. The size of each
+  region, boundary and interface is compared before and after.
+- **Only for the better.** A volume keeps its old cells if its worst cell would get worse or one of
+  its fixed facets were missing. The mesh is left as it was if it would have more than `max_cells`.
+- **One decision.** Process 0 decides and tells the others, and a failure of Gmsh there stops
+  every process with its message.
+- **Transient steps** (ADR 0071) need nothing else: each round marches the step from its start, so
+  no field goes from one mesh to the next.
+- **Manifest.** `engine.adaptive.optimized_meshes`: the refined meshes that changed.
+
+**Measured** by `run_optimize.py`, marking 0.5, to the same estimated error, on one process. The last
+true errors differ, so "for the same error" interpolates both runs at the larger of the two.
+
+| Case | Unknowns, without and with | True error | Unknowns for the same error | Efficiency | SICN (min) | Time, s (optimising) |
+| --- | --- | --- | --- | --- | --- | --- |
+| shell, P1 | 38322, 20976 | 0.185, 0.175 | 38322, 17778 | 0.86, 0.99 | 0.10, 0.50 | 9.4, 19.5 (14.7) |
+| shell, P2, curved cells | 40908, 19867 | 0.045, 0.028 | 40908, 10429 | 0.63, 0.98 | 0.11, 0.50 | 6.0, 4.9 (2.1) |
+| pipe, P1 | 31121, 8012 | 0.060, 0.080 | 13585, 8012 | 0.88, 0.99 | 0.19, 0.20 | 6.7, 6.2 (4.4) |
+| pipe, P2, curved cells | 31611, 13389 | 0.0061, 0.0089 | 17471, 13389 | 0.94, 0.95 | 0.28, 0.28 | 3.9, 2.1 (0.6) |
+| edge, P1 | 9744, 7264 | 0.054, 0.049 | 9744, 5516 | 0.80, 0.92 | 0.22, 0.47 | 2.5, 7.8 (5.5) |
+| edge, P2 | 5123, 7963 | 0.036, 0.024 | 5123, 3399 | 0.70, 0.76 | 0.31, 0.55 | 0.7, 2.2 (1.0) |
+| edge, four regions, P1 | 6594, 4349 | 0.061, 0.060 | 6594, 4165 | 0.81, 0.87 | 0.25, 0.50 | 2.0, 5.6 (3.9) |
+| elastic, corner, P1 | 12552, 11370 | 0.62, 0.57 | 12552, 8493 | 0.83, 0.93 | 0.22, 0.49 | 2.8, 5.5 (2.7) |
+
+The same error takes 23 to 75 % fewer unknowns, and the estimate is closer to it. The time is
+another matter: in P1 the optimiser took longer than the smaller systems saved, except in `pipe`. The
+times are of a computer in use by others, good to compare only roughly. A larger or nonlinear
+model, or P2, has more to gain; so does the memory of the solver, but process 0 must hold the mesh.
+
+**Smoothing the interior nodes, left out.** A prototype on one process moved each interior node
+towards the mean of its neighbours when that improved the worst cell around it. Over `N^(-p/d)`, the
+error fell by 7 % (P1) and 6 % (P2, curved cells) on `ring`; on `shell` it changed by -2 % (P1) and
++0.3 % (P2, curved cells), or -4 % when only the cells under a SICN of 0.4 were smoothed. That is
+little for the code it needs between processes, and it cannot reconnect the flat cells.

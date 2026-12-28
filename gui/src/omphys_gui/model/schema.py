@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.titles import TITLE, TITLES, choice_text
 
 Schema = dict[str, Any]
 """A JSON Schema object (a plain ``dict``)."""
@@ -80,6 +81,18 @@ class SchemaIndex:
                 if name is not None:
                     found[name] = option
         return found
+
+    def type_title(self, data: Any, path: KeyPath) -> str:
+        """Return what a person reads for the ``type`` of the entry or item at ``path``."""
+        raw, value = self.raw_at(data, path)
+        kind = value.get("type") if isinstance(value, Mapping) else None
+        if not isinstance(kind, str):
+            return ""
+        variant = self.variants(raw).get(kind)
+        if variant is not None:
+            return str(variant.get(TITLE) or choice_text(kind))
+        rule = self.deref(raw).get("properties", {}).get("type", {})
+        return choice_text(kind, rule.get(TITLES))
 
     def deref(self, schema: Mapping[str, Any]) -> Schema:
         """Follow ``$ref`` (keeping the keys written next to it)."""

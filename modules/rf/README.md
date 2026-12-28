@@ -1,0 +1,32 @@
+# omphys-rf (in development)
+
+Physics module of [Omphys](https://github.com/janioanselmo/Omphys): **time-harmonic
+electromagnetic waves**. Type `PHYSICS`; depends on no module. Decision: ADR 0072.
+
+**Not released yet.** It is in the repository only, and its options may still change.
+
+Status: `electromagnetic_waves`, fields `electric_field_real` and `electric_field_imag` (V/m, peak
+values, time factor e^(+jwt)) at one `frequency`, 3D, stationary steps; derived field
+`electric_field_norm`. Nedelec elements of the first kind: `discretization: {degree: 2}` (the
+default) or 1.
+
+- Material: `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m),
+  `relative_permeability`; constant or varying in space.
+- Conditions: `perfect_electric_conductor`, `perfect_magnetic_conductor` and `port` (TE10 of a
+  rectangular guide, with S-parameters). Every outer boundary needs one.
+- Source: `current_density` (A/m2, real and imaginary parts by component).
+
+Next (ADR 0072): losses as a heat source, absorbing and impedance
+boundaries, perfectly matched layers, cavity modes.
+
+## Layout (ADR 0008)
+
+| Item | Where |
+| --- | --- |
+| Manifest | `src/omphys_rf/manifest.py` |
+| Declarative physics description (domain) | `src/omphys_rf/domain/electromagnetic_waves.py` |
+| Weak form (FEniCSx) | `src/omphys_rf/infrastructure/fenicsx/formulation.py` |
+| Ports and S-parameters | `src/omphys_rf/infrastructure/fenicsx/ports.py` |
+| Real and imaginary parts as two blocks (core) | `core/src/omphys/infrastructure/fenicsx/complex_forms.py` |
+| Theory page | `docs/theory/electromagnetic-waves.md` (main docs) |
+| Tests | `tests/` (unit), `tests/integration/` (FEM) |

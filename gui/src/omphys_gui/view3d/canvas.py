@@ -62,10 +62,23 @@ class Canvas(QWidget):
         self.setMinimumSize(200, 150)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
+        self._hint, self._refused = hint, False
         self.placeholder = QLabel(hint, self)
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setWordWrap(True)
         self._layout.addWidget(self.placeholder)
+
+    def say(self, text: str = "") -> None:
+        """Say in place of the first drawing why there is none yet; nothing gives the hint back.
+
+        That this machine cannot draw stays said.
+        """
+        if not self._refused:
+            self.placeholder.setText(text or self._hint)
+
+    def _refuse(self, text: str) -> None:
+        self._refused = True
+        self.placeholder.setText(text)
 
     def prepare(self) -> None:
         """Start the OpenGL check in the background."""
@@ -85,7 +98,7 @@ class Canvas(QWidget):
             plotter = QtInteractor(self)
         except Exception as error:  # noqa: BLE001 (no PyVista, no OpenGL: the rest still works)
             self._render = False
-            self.placeholder.setText(self.tr("No 3D view: {0}").format(error))
+            self._refuse(self.tr("No 3D view: {0}").format(error))
             return None
         plotter.setAccessibleName(self._name)
         self.placeholder.setVisible(False)
@@ -110,5 +123,5 @@ class Canvas(QWidget):
         self.graphics = check
         if not check.ok:
             self._render = False
-            self.placeholder.setText(check.message(self._without))
+            self._refuse(check.message(self._without))
         return check.ok

@@ -57,6 +57,7 @@ from omphys.domain.shared import (
     UnknownEntityError,
     did_you_mean,
 )
+from omphys.domain.shared.titles import check_area, check_title
 from omphys.domain.study import Step
 
 if TYPE_CHECKING:  # the model imports this package
@@ -253,6 +254,9 @@ class PhysicsInterface:
         P1 by default: a module lists a higher degree once its formulation
         builds its spaces with the model's degree and its verification (MMS)
         covers it.
+    preferred_degree : int, optional
+        Degree of a model that gives none, one of ``degrees``. ``None`` (the default): 1, or
+        the lowest offered without it.
     quasi_static : bool, optional
         The physics has no time derivative (electric currents, ADR 0018): a
         transient step solves it as a stationary problem at each instant of
@@ -318,6 +322,11 @@ class PhysicsInterface:
         and a co-simulation may send (ADR 0053), such as ``heat_flow``; that of a vector field
         without its component. For forms and editors: nothing is checked against it. Empty
         (the default): it declares none, and they are given as free text.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
+    area : str, optional
+        The field of science it belongs to, as a lowercase name (``heat``, ``solid``), by
+        which an interface groups the physics. Nothing is checked against it.
 
     Raises
     ------
@@ -350,10 +359,15 @@ class PhysicsInterface:
     bodies: str = ""
     holds_level: bool = False
     buckling: bool = False
+    preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
+    title: str = ""
+    area: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"physics {self.name}")
+        check_area(self.area, f"physics {self.name}")
         if self.residual_unit is not None:
             Quantity.of(1, self.residual_unit)  # raises UnitError if unknown
         object.__setattr__(self, "degrees", tuple(self.degrees))
@@ -372,6 +386,9 @@ class PhysicsInterface:
             check_degree(degree, what=f"physics {self.name}: element degree")
         if repeated := _repeated(self.degrees):
             msg = f"physics {self.name} repeats element degrees: {', '.join(repeated)}"
+            raise InvariantViolationError(msg)
+        if self.preferred_degree is not None and self.preferred_degree not in self.degrees:
+            msg = f"physics {self.name}: preferred degree {self.preferred_degree} is not offered"
             raise InvariantViolationError(msg)
         for attr in ("variables", "boundary_condition_types", "source_types"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
@@ -516,7 +533,9 @@ class PhysicsInterface:
 
     @property
     def default_degree(self) -> int:
-        """Element degree of a model that gives none: 1, or the lowest offered without it."""
+        """Element degree of a model that gives none (:attr:`preferred_degree`)."""
+        if self.preferred_degree is not None:
+            return self.preferred_degree
         return DEFAULT_DEGREE if DEFAULT_DEGREE in self.degrees else min(self.degrees)
 
     def check_discretization(self, discretization: Discretization, *, context: str = "") -> None:

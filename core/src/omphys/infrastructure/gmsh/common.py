@@ -92,6 +92,8 @@ class GmshPlan:
 def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, Any]:
     """Build the plan and mesh it fully, with curved cells for ``mesh.geometric_order: 2``.
 
+    With ``mesh.adaptive`` the cells are straight here, and
+    :func:`~omphys.infrastructure.fenicsx.curved_sides.curve_cells` curves them.
     ``mesh.optimize`` acts on the straight cells, before their order is raised.
     The preview does not come here: it tessellates the geometry with straight
     cells whatever the order.
@@ -114,6 +116,8 @@ def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, A
         report = {**report, "curved_sides": curved}  # ADR 0062
     if plan.ready_made or model.mesh.geometric_order == 1:
         return report
+    if model.mesh.adaptive is not None:  # refined straight, and curved for each solution
+        return {**report, "geometric_order": 2} if curved_sides(gmsh, plan.dimension) else report
     region_tags, _, _ = model_tags(model)
     repaired = raise_order(gmsh, plan.dimension, region_tags.values(), GEOMETRIC_ORDER)
     return {**report, "geometric_order": 2, "repaired_cells": repaired}
@@ -135,10 +139,15 @@ def optimize_cells(gmsh: Any) -> None:
     SimulationError
         If this Gmsh was built without Netgen.
     """
+    require_netgen(gmsh)
+    gmsh.model.mesh.optimize("Netgen")
+
+
+def require_netgen(gmsh: Any) -> None:
+    """Raise :class:`SimulationError` if this Gmsh was built without the Netgen optimiser."""
     if "Netgen" not in gmsh.option.getString("General.BuildOptions").split():
         msg = "this Gmsh was built without the Netgen optimiser: leave mesh.optimize out"
         raise SimulationError(msg, ("mesh", "optimize"))
-    gmsh.model.mesh.optimize("Netgen")
 
 
 def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
@@ -287,10 +296,10 @@ def model_tags(model: SimulationModel) -> tuple[dict[str, int], dict[str, int], 
 
 
 _meshed = False
-"""Whether this process has already made a dolfinx mesh (see :func:`_free_earlier_meshes`)."""
+"""Whether this process has already made a dolfinx mesh (see :func:`free_earlier_meshes`)."""
 
 
-def _free_earlier_meshes() -> None:
+def free_earlier_meshes() -> None:
     """Collect Python's cyclic garbage before a new mesh, at a point every process reaches.
 
     dolfinx and UFL objects of an earlier run in the same Python process (a sweep,
@@ -380,7 +389,7 @@ def to_dolfinx(
     faces need it, and without it they lose those facets silently. The
     partitioner is :func:`cell_partitioner`.
     """
-    _free_earlier_meshes()
+    free_earlier_meshes()
     from dolfinx.io import gmsh as gmshio
 
     partitioner = cell_partitioner() if comm.size > 1 else None

@@ -7,8 +7,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
+from PySide6.QtCore import (
+    QCoreApplication,
+    QModelIndex,
+    QPersistentModelIndex,
+    QSize,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPalette
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -16,6 +23,10 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QScrollArea,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionComboBox,
+    QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -27,7 +38,12 @@ from omphys_gui.model.document import KeyPath
 from omphys_gui.model.outline import OutlineNode
 from omphys_gui.qt.focus import follow_reading_order
 
-SEVERITY_MARKS: Mapping[str, str] = {"error": "✖", "warning": "⚠", "note": "ℹ"}  # noqa: RUF001
+SEVERITY_MARKS: Mapping[str, str] = {
+    "error": "✖",
+    "missing": "○",
+    "warning": "⚠",
+    "note": "ℹ",  # noqa: RUF001
+}
 """The sign of each severity, shown with its word: never colour alone (ADR 0036 §8)."""
 
 
@@ -37,6 +53,12 @@ def letter_points(font: QFont) -> float:
     if points > 0:
         return points
     return font.pixelSize() * 72.0 / QGuiApplication.primaryScreen().logicalDotsPerInchY()
+
+
+def with_file_name(text: str, name: str) -> str:
+    """Return a help text that ends with what the model file calls the thing, if it is given."""
+    named = QCoreApplication.translate("FileName", "In the file: {0}").format(name) if name else ""
+    return "\n".join(filter(None, (text, named)))
 
 
 def monospace() -> QFont:
@@ -57,6 +79,7 @@ def severity_colour(severity: str, palette: QPalette) -> QColor | None:
     ``None`` is the colour of any other text (a note). Beside it there is always a sign.
     """
     colours = {"error": ("#b00020", "#ff8a80"), "warning": ("#8a5a00", "#ffb74d")}
+    colours["missing"] = colours["warning"]
     if severity not in colours:
         return None
     return QColor(colours[severity][dark(palette)])
@@ -83,6 +106,53 @@ class CompactBox(QComboBox):
         bar = self.view().verticalScrollBar().sizeHint().width()
         self.view().setMinimumWidth(self.view().sizeHintForColumn(0) + bar)
         super().showPopup()
+
+
+class UnitBox(CompactBox):
+    """An editable list of units, wide enough for the one in it, whatever the font.
+
+    Beyond :attr:`LONGEST` letters it stays as it is, showing the start of the text.
+    """
+
+    LONGEST = 16
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent, 4)
+        self.setEditable(True)
+        line = self.lineEdit()
+        assert line is not None
+        line.textChanged.connect(self._text_changed)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        """Return the smallest size, which shows the whole unit."""
+        return self._wide_enough(super().minimumSizeHint())
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        """Return the size it asks for."""
+        return self._wide_enough(super().sizeHint())
+
+    def _wide_enough(self, size: QSize) -> QSize:
+        metrics = self.fontMetrics()
+        unit = self.currentText()
+        width = min(metrics.horizontalAdvance(unit), metrics.averageCharWidth() * self.LONGEST)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        style = self.style()
+        field = style.subControlRect(
+            QStyle.ComplexControl.CC_ComboBox,
+            option,
+            QStyle.SubControl.SC_ComboBoxEditField,
+            self,
+        )
+        around = option.rect.width() - field.width()  # the frame and the arrow
+        inside = metrics.averageCharWidth()  # the margins of the text and its cursor
+        return size.expandedTo(QSize(width + inside + around, 0))
+
+    def _text_changed(self, _text: str) -> None:
+        self.updateGeometry()
+        line = self.lineEdit()
+        if line is not None and not line.hasFocus():
+            line.setCursorPosition(0)
 
 
 class SettingsPanel(QWidget):
@@ -201,7 +271,7 @@ class ProblemRow:
     Parameters
     ----------
     severity : str
-        ``error``, ``warning`` or ``note``.
+        ``error``, ``missing``, ``warning`` or ``note``.
     message : str
         What is wrong.
     path : KeyPath, optional
@@ -210,6 +280,8 @@ class ProblemRow:
         1-based line of the text.
     column : int or None, optional
         1-based column, when known.
+    detail : str, optional
+        What the check said, where ``message`` says it otherwise.
     """
 
     severity: str
@@ -217,6 +289,7 @@ class ProblemRow:
     path: KeyPath = ()
     line: int | None = None
     column: int | None = None
+    detail: str = ""
 
     @property
     def where(self) -> str:
@@ -271,7 +344,7 @@ class ProblemsPanel(QTreeWidget):
                     row.message,
                 ]
             )
-            item.setToolTip(3, row.message)
+            item.setToolTip(3, "\n".join(filter(None, (row.message, row.detail))))
             self.addTopLevelItem(item)
         for column in range(3):
             self.resizeColumnToContents(column)
@@ -296,3 +369,51 @@ class LogPanel(QPlainTextEdit):
     def write(self, line: str) -> None:
         """Add a line at the end."""
         self.appendPlainText(line)
+
+
+BESIDE_ROLE = Qt.ItemDataRole.UserRole + 20
+"""What a tree shows in grey after the text of a node."""
+
+
+class BesideDelegate(QStyledItemDelegate):
+    """Draw a node of a tree with a second text in grey after its own, where there is room."""
+
+    GAP = 8
+
+    def paint(  # noqa: D102
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        super().paint(painter, option, index)
+        beside = index.data(BESIDE_ROLE)
+        if not beside:
+            return
+        margin = option.widget.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 1
+        start = margin + self._width(option, index.data()) + self.GAP
+        place = option.rect.adjusted(start, 0, -margin, 0)
+        if place.width() <= 0:
+            return
+        chosen = bool(option.state & QStyle.StateFlag.State_Selected)
+        role = QPalette.ColorRole.HighlightedText if chosen else QPalette.ColorRole.Text
+        colour = option.palette.color(role)
+        colour.setAlphaF(0.65)
+        text = option.fontMetrics.elidedText(beside, Qt.TextElideMode.ElideRight, place.width())
+        painter.save()
+        painter.setPen(colour)
+        painter.setFont(option.font)
+        painter.drawText(place, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        painter.restore()
+
+    def sizeHint(  # noqa: D102, N802
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
+    ) -> QSize:
+        size = super().sizeHint(option, index)
+        if beside := index.data(BESIDE_ROLE):
+            size.setWidth(size.width() + self.GAP + self._width(option, beside))
+        return size
+
+    @staticmethod
+    def _width(option: QStyleOptionViewItem, text: object) -> int:
+        return option.fontMetrics.horizontalAdvance(str(text))

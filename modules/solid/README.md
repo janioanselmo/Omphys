@@ -43,7 +43,7 @@ generalized-alpha (`spectral_radius`), Rayleigh `damping`, initial `displacement
 `velocity` whole or by component (`velocity_x`, expressions in space), the velocity (and on
 request the acceleration) written, and the energies and the work of the loads in the
 manifest; also with the thermal strain of `thermal_expansion` (a dynamic member of the
-coupled loop).
+coupled loop) and with `formulation: mixed` (theory page, "The mixed form with inertia").
 
 Hyperelasticity (ADR 0034): `options: {material_model: neo_hookean}` (compressible) or
 `saint_venant_kirchhoff` on `solid_mechanics` (3D, plane strain, axisymmetric), from the same

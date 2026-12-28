@@ -10,6 +10,7 @@ reviewer or a thesis committee reads.
 heat-transfer
 electric-currents
 electrostatics
+electromagnetic-waves
 solid-mechanics
 species-transport
 reaction-kinetics

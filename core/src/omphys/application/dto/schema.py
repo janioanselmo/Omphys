@@ -72,6 +72,22 @@ def picks(*kinds: str) -> dict[str, Any]:
     return {"x-omphys-picks": list(kinds)}
 
 
+ADVANCED: dict[str, Any] = {"x-omphys-advanced": True}
+"""JSON Schema keyword of a field that most models leave at its default.
+
+``x-omphys-advanced`` (ADR 0036) tells a form to fold it away. It changes nothing in what a
+model file may have.
+"""
+
+
+def titled(**titles: str) -> dict[str, Any]:
+    """JSON Schema keyword with what a person reads for some values of a choice.
+
+    ``x-omphys-titles`` (ADR 0036): only those whose name does not say it well.
+    """
+    return {"x-omphys-titles": titles}
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -296,8 +312,8 @@ class MaterialDoc(_Strict):
     name: str | None = None
     regions: NameList = Field(json_schema_extra=picks("regions"))
     properties: dict[str, PropertyDoc | QuantityText] = Field(default_factory=dict)
-    references: dict[str, ReferenceDoc] = Field(default_factory=dict)
-    orientation: OrientationDoc | None = None
+    references: dict[str, ReferenceDoc] = Field(default_factory=dict, json_schema_extra=ADVANCED)
+    orientation: OrientationDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     """Orientation of the local axes of every property given by ``principal`` values
     (ADR 0048); a property's own ``orientation`` overrides it."""
 
@@ -396,12 +412,14 @@ class MeshDoc(_Strict):
     """
 
     max_size: QuantityText | None = None
-    min_size: QuantityText | None = None
-    geometric_order: int = 1
-    cell_shape: Literal["simplex", "hypercube"] = "simplex"
+    min_size: QuantityText | None = Field(default=None, json_schema_extra=ADVANCED)
+    geometric_order: int = Field(default=1, json_schema_extra=ADVANCED)
+    cell_shape: Literal["simplex", "hypercube"] = Field(
+        default="simplex", json_schema_extra=ADVANCED
+    )
     refinements: dict[str, MeshRefinementDoc] = Field(default_factory=dict)
-    adaptive: AdaptiveMeshDoc | None = None
-    optimize: bool = False
+    adaptive: AdaptiveMeshDoc | None = Field(default=None, json_schema_extra=ADVANCED)
+    optimize: bool = Field(default=False, json_schema_extra=ADVANCED)
 
 
 # --------------------------------------------------------------------------- constraints
@@ -508,8 +526,8 @@ class DiscretizationDoc(BaseModel):
     """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
 
     Which degrees are allowed depends on the physics; the conversion checks it.
-    A model that gives no ``degree`` takes 1 where the physics offers it, otherwise
-    the lowest it offers (``PhysicsInterface.default_degree``).
+    A model that gives no ``degree`` takes 1 where the physics offers it, otherwise the
+    lowest it offers, unless it prefers another (``PhysicsInterface.default_degree``).
     Every other key is a block of settings of one of the physics' methods (e.g.
     ``surface_to_surface: {patches: facets}`` in heat transfer, ADR 0022), read
     by the physics during the conversion.
@@ -581,14 +599,16 @@ class PhysicsDoc(_Strict):
 
     type: str
     regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
-    field: str | None = None
+    field: str | None = Field(default=None, json_schema_extra=ADVANCED)
     equation: Annotated[dict[str, Any] | None, WithJsonSchema(EQUATION_JSON_SCHEMA)] = None
     boundary_conditions: list[BoundaryConditionDoc] = Field(default_factory=list)
     sources: list[SourceDoc] = Field(default_factory=list)
     initial: dict[str, ParameterValueDoc] = Field(default_factory=dict)
-    discretization: DiscretizationDoc | None = None
-    dynamics: Literal["quasi_static", "dynamic"] | None = None
-    damping: DampingDoc | None = None
+    discretization: DiscretizationDoc | None = Field(default=None, json_schema_extra=ADVANCED)
+    dynamics: Literal["quasi_static", "dynamic"] | None = Field(
+        default=None, json_schema_extra=ADVANCED | titled(quasi_static="Quasi-static")
+    )
+    damping: DampingDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     options: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
     parameters: dict[str, ParameterValueDoc] = Field(default_factory=dict)
     bodies: dict[str, Annotated[NameList, Field(json_schema_extra=picks("regions"))]] = Field(
@@ -721,9 +741,11 @@ class StationaryDoc(_Strict):
 
     type: Literal["stationary"]
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: SolverDoc | None = None
-    coupling_strategy: CouplingStrategyName | None = None
-    coupling: CouplingSettingsDoc | None = None
+    solver: SolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
+    coupling_strategy: CouplingStrategyName | None = Field(
+        default=None, json_schema_extra=ADVANCED
+    )
+    coupling: CouplingSettingsDoc | None = Field(default=None, json_schema_extra=ADVANCED)
 
 
 class AdaptiveDoc(_Strict):
@@ -742,15 +764,22 @@ class TransientDoc(_Strict):
     type: Literal["transient"]
     span: SpanDoc
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    scheme: Literal["backward_euler", "crank_nicolson", "bdf2", "generalized_alpha"] = (
-        "backward_euler"
+    scheme: Literal["backward_euler", "crank_nicolson", "bdf2", "generalized_alpha"] = Field(
+        default="backward_euler",
+        json_schema_extra=titled(
+            backward_euler="Backward Euler",
+            crank_nicolson="Crank-Nicolson",
+            generalized_alpha="Generalized alpha",
+        ),
     )
-    solver: SolverDoc | None = None
+    solver: SolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     output_every: int = 1
-    adaptive: AdaptiveDoc | None = None
-    coupling_strategy: CouplingStrategyName | None = None
-    coupling: CouplingSettingsDoc | None = None
-    spectral_radius: float = 0.8
+    adaptive: AdaptiveDoc | None = Field(default=None, json_schema_extra=ADVANCED)
+    coupling_strategy: CouplingStrategyName | None = Field(
+        default=None, json_schema_extra=ADVANCED
+    )
+    coupling: CouplingSettingsDoc | None = Field(default=None, json_schema_extra=ADVANCED)
+    spectral_radius: float = Field(default=0.8, json_schema_extra=ADVANCED)
 
 
 class EigenfrequencyDoc(_Strict):
@@ -758,37 +787,46 @@ class EigenfrequencyDoc(_Strict):
 
     ``prestress: previous`` gives the modes about the previous step's solution
     (its stress, or the tangent of a nonlinear physics; ADR 0051); ``none`` is
-    the default.
+    the default. ``damped: true`` uses the Rayleigh damping of the physics.
     """
+
+    model_config = ConfigDict(json_schema_extra={"x-omphys-title": "Natural modes"})
 
     type: Literal["eigenfrequency"]
     modes: int = Field(default=6, strict=True)
     around: QuantityText | None = None
-    normalization: Literal["mass", "max"] = "mass"
+    normalization: Literal["mass", "max"] = Field(default="mass", json_schema_extra=ADVANCED)
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: EigenSolverDoc | None = None
+    solver: EigenSolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     prestress: Literal["none", "previous"] = "none"
+    damped: bool = Field(
+        default=False, strict=True, json_schema_extra={"x-omphys-title": "With damping"}
+    )
 
 
 class EigenvalueDoc(_Strict):
     """Decay rates and modes of first-order physics (ADR 0028)."""
 
+    model_config = ConfigDict(json_schema_extra={"x-omphys-title": "Eigenvalues"})
+
     type: Literal["eigenvalue"]
     modes: int = Field(default=6, strict=True)
     around: QuantityText | None = None
-    normalization: Literal["mass", "max"] = "mass"
+    normalization: Literal["mass", "max"] = Field(default="mass", json_schema_extra=ADVANCED)
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: EigenSolverDoc | None = None
+    solver: EigenSolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
 
 
 class BucklingDoc(_Strict):
     """Linear buckling load factors and modes about the previous step's stress (ADR 0051)."""
 
+    model_config = ConfigDict(json_schema_extra={"x-omphys-title": "Linear buckling"})
+
     type: Literal["buckling"]
     modes: int = Field(default=4, strict=True)
-    normalization: Literal["max", "stiffness"] = "max"
+    normalization: Literal["max", "stiffness"] = Field(default="max", json_schema_extra=ADVANCED)
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    solver: EigenSolverDoc | None = None
+    solver: EigenSolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
 
 
 StepDoc = Annotated[
@@ -864,7 +902,7 @@ class RegionIntegralDoc(_Strict):
     regions: NameList = Field(default_factory=list, json_schema_extra=picks("regions"))
     physics: str | None = Field(default=None, json_schema_extra=picks("physics"))
     operation: Literal["integral", "mean", "max", "min"] = "integral"
-    points_degree: int | None = Field(default=None, ge=0)
+    points_degree: int | None = Field(default=None, ge=0, json_schema_extra=ADVANCED)
 
 
 class OutputDoc(_Strict):
@@ -924,10 +962,14 @@ class StateVariableDoc(_Strict):
     rate: str | None = None
     maximum: str | None = None
     initial: ParameterValueDoc | None = None
-    scheme: Literal["exponential", "explicit", "implicit"] | None = None
-    degree: int | None = Field(default=None, strict=True)
-    coupling: Literal["explicit", "implicit"] = "explicit"
-    coupling_tolerance: float = Field(default=1e-8, gt=0.0, lt=1.0)
+    scheme: Literal["exponential", "explicit", "implicit"] | None = Field(
+        default=None, json_schema_extra=ADVANCED
+    )
+    degree: int | None = Field(default=None, strict=True, json_schema_extra=ADVANCED)
+    coupling: Literal["explicit", "implicit"] = Field(
+        default="explicit", json_schema_extra=ADVANCED
+    )
+    coupling_tolerance: float = Field(default=1e-8, gt=0.0, lt=1.0, json_schema_extra=ADVANCED)
 
 
 class GlobalVariableDoc(_Strict):

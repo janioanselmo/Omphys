@@ -3,7 +3,7 @@
 The walls are at given temperatures, 1 K apart, and the exact field is one of the radius
 only: ``log r`` between circles and cylinders, ``1/r`` between spheres. Straight cells
 inside a circle solve another problem, whose solution no refinement brings to the exact
-one unless the new nodes go onto the circle.
+one unless the new nodes go onto the circle. With ``order=2`` the cells follow it too.
 
 - ``ring``: between circles of radii 0.2 and 1.
 - ``layers``: the same with two materials, ten times more conductive outside radius 0.5,
@@ -57,8 +57,11 @@ SOURCES = {
 }
 
 
-def curved_text(case: str, degree: int, size: float, settings: str) -> str:
-    """Write the model file of a case; ``settings`` go in ``mesh.adaptive``."""
+def curved_text(case: str, degree: int, size: float, settings: str, order: int = 1) -> str:
+    """Write the model file of a case; ``settings`` go in ``mesh.adaptive``.
+
+    ``order`` is ``mesh.geometric_order``.
+    """
     space, regions, source = SOURCES[case]
     materials = "".join(
         f"  m{i}: {{regions: {name}, properties: {{thermal_conductivity: {k} W/(m*K)}}}}\n"
@@ -72,7 +75,7 @@ geometry:
   regions: [{regions}]
   boundaries: [hot, cold]
   source: {source}
-mesh: {{max_size: {size} m, adaptive: {{{settings}}}}}
+mesh: {{max_size: {size} m, geometric_order: {order}, adaptive: {{{settings}}}}}
 materials:
 {materials}physics:
   heat:
@@ -104,6 +107,7 @@ def solve_curved(
     size: float = 0.5,
     settings: str = "target_energy_error: 0.01",
     chords: bool = False,
+    order: int = 1,
 ) -> tuple[Rounds, dict[str, Any], float]:
     """Run a case and measure its true error at each round.
 
@@ -115,6 +119,8 @@ def solve_curved(
         One of :data:`SOURCES`.
     chords : bool, optional
         Leave the new nodes on the chords, as before they followed the sides.
+    order : int, optional
+        Order of the cells: 1, straight; 2, curved.
 
     Returns
     -------
@@ -146,7 +152,7 @@ def solve_curved(
         error = slope / conductivity - ufl.grad(uh)
         return conductivity * ufl.inner(error, error)
 
-    text = curved_text(case, degree, size, settings)
+    text = curved_text(case, degree, size, settings, order)
     name = f"{case}_{degree}"
     if chords:
         from omphys.infrastructure.gmsh import common

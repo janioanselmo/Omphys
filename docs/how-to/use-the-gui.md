@@ -13,7 +13,8 @@ What it does now:
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte;
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
-  study and probe, each boundary condition, source and study step;
+  study and probe, each boundary condition, source and study step; the type of what you named
+  is in grey beside the name;
 - **adds, renames, moves and removes** materials, physics, boundary conditions, sources, studies,
   steps, couplings, constraints, probes, variables, events, parameters, and the output,
   verification and co-simulation blocks, without writing YAML
@@ -26,12 +27,14 @@ What it does now:
 - **checks the model as you edit** (as `omphys validate`, 0.3 s after the last edit, in the
   background): each error, warning and note appears in the **Problems** panel with its place
   and line (double-click it to go there), on its node of the tree and on every node above it
-  (✖ error, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
+  (✖ error, ○ missing, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
   in its tooltip and accessible description); a problem of the node itself shows on top of
   the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed.
+  What is not there yet is *missing*, not an error, and says what to do (*Add at least one
+  physics*, *Fill in "Boundaries"*); its tooltip has the words of `omphys validate`.
   What only building the geometry finds (a CAD solid that is not in the file, a selector that
   takes no face) appears there too, once the 3D view was updated;
-- **runs the model in the engine** (*Run → Run model*, F5): the model must have no error;
+- **runs the model in the engine** (*Run → Run model*, F5): the model must have no error and lack nothing;
   a changed model is saved first; `omphys run` (or `omphys sweep`, for a model with a
   `sweep:` block) `--progress jsonl` starts as a separate process, natively, in the `Omphys`
   WSL distribution or in Docker; the status bar shows the phase (meshing, step, time,
@@ -58,6 +61,16 @@ What it does now:
 *Model* menu and a right-click on the tree (or the menu key) offer the same. What you add gets a
 free name, its form opens, and the first field that must be filled in has the keyboard.
 
+*Add → Search...* (Ctrl+K) finds the same by typing: the title, the name in the model file, the area
+of science (`heat`, `electromagnetics`...), the kind (`coupling`) or a word of the description. The
+arrows choose in the list and Enter adds, all with the keyboard. The conditions of every physics of
+the model are there, whatever is selected. What the model cannot take comes last, in italics, with
+the reason (*needs an interface between two regions, in Geometry*).
+
+Menus, tree, forms and lists say the names of the model file in words: `heat_transfer` reads *Heat
+transfer*. The tooltip ends with what the file calls it (*In the file: heat_transfer*). The names you
+give, to regions, materials or a physics, are shown as you wrote them.
+
 - **Material:** *From the library...* lists the materials of `materials/` and `data/materials/`,
   beside the model or in the folder the interface was started from, and those that come with
   Omphys ([list](../reference/materials.md)), with their values and the reference of each; the
@@ -79,9 +92,9 @@ free name, its form opens, and the first field that must be filled in has the ke
   rate, or a maximum over time), **Global variable** and **Event:** what each one is, is in the
   [model file](../reference/model-file.md). Coordinates are typed with commas:
   `10 mm, 10 mm, 0 mm`.
-- **Output (results to write):** each key that the model does not have yet. *boundary_series* and
-  *acceleration* are turned on; *formats* and *region_aggregates* start empty, to be filled in;
-  *region_integrals* adds one named expression, as many times as you need. With several physics,
+- **Output (results to write):** each key that the model does not have yet. *Boundary series* and
+  *Acceleration* are turned on; *Formats* and *Region aggregates* start empty, to be filled in;
+  *Region integrals* adds one named expression, as many times as you need. With several physics,
   an integral names the selected one.
 - **Verification** starts the block that `omphys verify` reads, with the manufactured solution to
   write. With several physics it names the selected one, or leaves it to choose. A model has one.
@@ -89,7 +102,7 @@ free name, its form opens, and the first field that must be filled in has the ke
   that the type can take, and the model has no sweep. It names the study and the step when there
   is only one possible, and starts with an interface and the keys the type needs, empty (preCICE:
   `participant`, `configuration` and the `mesh` of the interface). After that, the menu adds another
-  *interface* and the optional keys of the type (`exchange`, `at_limit` and `initial_soc` of a
+  *Interface* and the optional keys of the type (`exchange`, `at_limit` and `initial_soc` of a
   battery cell).
   The form of an interface has the data it **reads** and **writes**, one box for each, with *Add*
   and *Remove* (the last one removed takes the key with it). *Data* is the name in the other
@@ -471,8 +484,11 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | `type` of a condition, source or study step | changing it changes the form; keys the new type does not know go away, the others (`boundaries`) stay |
 | a PDE's `equation`, tables, point lists, anything else | a YAML block, read when it loses focus or with *Apply* |
 
-A material's form lists only the properties a physics of the model reads (all of them while
-the model has no physics). Edits are written into the YAML at once, with the file's comments
+Settings that most models leave alone (*Discretization*, *Damping*, the solver of a step) are under
+**Advanced**, at the end of the form. A material's form lists the properties that a physics or a
+coupling of the model reads and those it already has; **Show all** has the others. Either opens by
+itself where something in it is filled in or has a problem and, closed, names what is filled in.
+Edits are written into the YAML at once, with the file's comments
 kept; the YAML tab shows them.
 
 ## Install and start
@@ -614,12 +630,12 @@ problem to report.
 13. **Sensitivity study** (the engine needs SALib): open `examples/thermal/wall_sweep/model.yaml`,
     *Run → New sensitivity study*, *Add* `k` and `h`: 30 runs. Press *Run study*: the samples turn
     to *done*, then the bars show `h` above `k` for the temperature.
-14. **Copies of a shape:** *File → New*, select *Geometry*, *Add shape → box*, then *cylinder*; in its
+14. **Copies of a shape:** *File → New*, select *Geometry*, *Add shape → Box*, then *Cylinder*; in its
     form set the radius to 5 mm, the height to 1 cm and the origin to `2 cm, 2 cm, 0 cm`, tick *Repeat*
     and set the count to 4 and the step to `2 cm, 0 cm, 0 cm`. Select the box and the cylinder (Ctrl)
     and press *Difference*: four holes. Click the wall of the second: the name offered is
     `cylinder_2_outer`. Untick *box* in the list: only the walls of the holes stay. Tick it again.
-15. **Outline:** *File → New*, select *Geometry*, *Add shape → extrude*. In the table write
+15. **Outline:** *File → New*, select *Geometry*, *Add shape → Extrude*. In the table write
     `12 cm, 3 cm` in *Arc through* of row 2: the drawing shows the arc at once, and the 3D view a few
     seconds later. Write `top` in *Side name* of the same row and click that face in the view: the
     name offered comes from `top`. Write `0 cm` in the *y* of row 3, on top of the first
@@ -629,14 +645,14 @@ problem to report.
     rename the physics (F2): the YAML tab has the new name, with the comments kept. Select a
     condition and press Delete: it goes; Ctrl+Z once and it is back. *Add → Material → From the
     library...* shows the values with their references. Repeat one *Add* with the keyboard alone (Tab
-    to *Add*, Space, arrows, Enter).
-    Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → point* and type
+    to *Add*, Space, arrows, Enter), and another with Ctrl+K, a word, arrows and Enter.
+    Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → Point* and type
     `5 mm, 5 mm, 5 mm`; *Add → Parameter...*, `k = 2`; remove the coupling and add it again: its two
     physics come filled in. Select a boundary condition and press Alt+Down: it changes place, with its
     comments. Open `examples/thermal/fin_sweep/model.yaml`, select the parameter `h` and press F2: the
     sweep and the convection have the new name, and one Ctrl+Z brings the old one back everywhere.
     Open `examples/species/sorption_in_a_slab/model.yaml`, select *Output* and press Delete; then
-    *Add → Output → region_integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
+    *Add → Output → Region integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
     and Ctrl+Z goes back one action at a time.
 17. **FreeCAD document:** *File → New*, *Geometry → Import geometry file...* and choose
     `core/tests/data/freecad/part.FCStd` of the source: a dialog lists its solids and faces. Unmark `Pin`,
@@ -667,7 +683,7 @@ tables and texts: inside them, use the arrows. In the YAML tab it leaves the edi
 spaces. A tab bar takes the arrows.
 
 Every field has a name for screen readers, and what is wrong with it as its description. Problems
-carry an icon and the word `error`, `warning` or `note`; curves differ by their marks and bars by
+carry an icon and the word `error`, `missing`, `warning` or `note`; curves differ by their marks and bars by
 their fill: never by colour alone. The colours follow the light or dark theme, and the letters, those
 of the plots too, the size set in the system.
 

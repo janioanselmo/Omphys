@@ -42,6 +42,7 @@ from omphys_gui.model.nodes import (
     owner,
 )
 from omphys_gui.qt.focus import follow_reading_order
+from omphys_gui.qt.panels import with_file_name
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
 
@@ -66,9 +67,12 @@ class AddMenus(QObject):
         :data:`~omphys_gui.model.nodes.ENTRIES` or
         :data:`~omphys_gui.model.nodes.BLOCKS` or ``parameters``, and the
         :class:`~omphys_gui.model.nodes.Offer` chosen (``None`` for a material or a parameter).
+    search_requested()
+        Find what to add by typing.
     """
 
     add_requested = Signal(str, object)
+    search_requested = Signal()
 
     def __init__(
         self,
@@ -81,10 +85,17 @@ class AddMenus(QObject):
         self._data = data
         self._selected = selected
         self._catalog = catalog
+        self.search_action = QAction(self.tr("Searc&h..."), self)
+        self.search_action.setShortcut(QKeySequence("Ctrl+K"))
+        self.search_action.setToolTip(self.tr("Find what to add by its name, area or use"))
+        self.search_action.triggered.connect(lambda _checked=False: self.search_requested.emit())
 
     def fill(self, menu: QMenu) -> None:
         """Put the menus of each kind of node in a menu."""
         data, selected = self._data(), self._selected() or ()
+        if self._catalog() is not None:
+            menu.addAction(self.search_action)
+            menu.addSeparator()
         material = self._menu(menu, self.tr("&Material"))
         for key, text in (
             ("library", self.tr("From the &library...")),
@@ -100,6 +111,10 @@ class AddMenus(QObject):
             menu.addAction(waiting)
             return
         self._offers(menu, self.tr("&Physics"), "physics", lambda: catalog.physics(data))
+
+        def shown(section: KeyPath, name: str) -> str:
+            return catalog.entry_label(data, (*section, name)) if name else ""
+
         physics = owner(data, PHYSICS, selected)
         for block, text in (
             (CONDITIONS, self.tr("&Boundary condition")),
@@ -107,7 +122,7 @@ class AddMenus(QObject):
         ):
             self._offers(
                 menu,
-                self._of(text, physics, self.tr("select a physics")),
+                self._of(text, shown(PHYSICS, physics), self.tr("select a physics")),
                 block,
                 partial(catalog.items, data, physics, block),
                 on=bool(physics),
@@ -116,7 +131,7 @@ class AddMenus(QObject):
         study = owner(data, STUDIES, selected)
         self._offers(
             menu,
-            self._of(self.tr("St&ep"), study, self.tr("select a study")),
+            self._of(self.tr("St&ep"), shown(STUDIES, study), self.tr("select a study")),
             STEPS,
             lambda: catalog.steps(data),
             on=bool(study),
@@ -172,9 +187,10 @@ class AddMenus(QObject):
             return
         for offer in offers:
             inside = len(offer.place) > 1  # one of several maps that may lack the key
-            text = self.tr("{0} of {1}").format(offer.name, offer.place[-1]) if inside else ""
-            action = QAction(text or offer.name, menu)
-            action.setToolTip(offer.description or offer.name)
+            text = self.tr("{0} of {1}").format(offer.title, offer.place[-1]) if inside else ""
+            action = QAction(text or offer.title, menu)
+            help_text = with_file_name(offer.description, offer.name if offer.written else "")
+            action.setToolTip(help_text or offer.title)
             action.setStatusTip(offer.description)
             action.triggered.connect(partial(self._chosen, block, offer))
             menu.addAction(action)

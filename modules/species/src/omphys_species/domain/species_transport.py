@@ -472,6 +472,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "the concentration jumps."
             ),
             placement=Placement.INTERFACE,
+            title="Solubility jump",
         ),
     ),
     source_types=(
@@ -497,6 +498,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "SUPG by default."
             ),
             carrier=CarryingVelocity("velocity", HIGH_DEGREE),
+            title="Advection by a given velocity",
         ),
         SourceType(
             Identifier("reaction"),
@@ -510,6 +512,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 ),
             ),
             description="First-order consumption k c (decay, a first-order reaction).",
+            title="First-order reaction",
         ),
         SourceType(
             Identifier("power_law_reaction"),
@@ -542,6 +545,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "Consumption of order n, k c_ref (c/c_ref)^n, optionally with Arrhenius' law "
                 "(nonlinear: Newton's method)."
             ),
+            title="Power-law reaction",
         ),
         SourceType(
             Identifier("michaelis_menten"),
@@ -566,6 +570,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "Saturating consumption V_max c / (K_M + c) (enzyme kinetics), optionally with "
                 "Arrhenius' law (nonlinear: Newton's method)."
             ),
+            title="Michaelis-Menten reaction",
         ),
         SourceType(
             Identifier("diffusion"),
@@ -584,6 +589,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
                 "Diffusivity given by the model, replacing the material's in the source's "
                 "regions: D(x), D(c) (nonlinear, Newton's method) or D(T)."
             ),
+            title="Diffusivity by region",
         ),
         SourceType(
             Identifier("species_source"),
@@ -629,4 +635,5 @@ SPECIES_TRANSPORT = PhysicsInterface(
     ),
     step_rules=(stabilised_storage,),
     model_rules=(eigen_needs, advected_modes),
+    area="chemistry",
 )

@@ -45,8 +45,8 @@ from omphys_gui.model.units import (
     split_quantity,
     unit_choices,
 )
-from omphys_gui.model.validation import Finding, field_findings, worst
-from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
+from omphys_gui.model.validation import Finding, Severity, field_findings, worst
+from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox, UnitBox, with_file_name
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
@@ -72,7 +72,7 @@ class FieldEditor(QWidget):
         """The part that has the keyboard first."""
         self._label: QLabel | None = None
         self._value: Any = None
-        self.setToolTip(spec.description)
+        self.setToolTip(_help(spec))
         self.setAccessibleName(spec.title)
         self.setAccessibleDescription(spec.description)
 
@@ -276,10 +276,10 @@ class ChoiceEditor(FieldEditor):
         self.combo.setAccessibleName(spec.title)
         self._items: list[Any] = []
         if not spec.required:
-            default = "" if spec.default is None else f" ({spec.default})"
+            default = "" if spec.default is None else f" ({spec.say(spec.default)})"
             self._add(self.tr("default") + default, REMOVE)
         for choice in spec.choices:
-            self._add(_choice_text(choice), choice)
+            self._add(spec.say(choice), choice)
         self.combo.activated.connect(self._chosen)
         _single(self, self.combo)
 
@@ -293,7 +293,7 @@ class ChoiceEditor(FieldEditor):
         wanted = REMOVE if value is None else value
         index = next((i for i, item in enumerate(self._items) if _same(item, wanted)), -1)
         if index < 0:
-            self._add(_choice_text(value), value)
+            self._add(self.spec.say(value), value)
             index = len(self._items) - 1
         self.combo.setCurrentIndex(index)
 
@@ -305,6 +305,9 @@ class ChoiceEditor(FieldEditor):
 
     def _add(self, text: str, value: Any) -> None:
         self.combo.addItem(text)
+        if value is not REMOVE and text != _written(value):
+            help_text = with_file_name("", _written(value))
+            self.combo.setItemData(len(self._items), help_text, Qt.ItemDataRole.ToolTipRole)
         self._items.append(value)
 
     def _chosen(self, index: int) -> None:
@@ -414,8 +417,7 @@ class QuantityEditor(FieldEditor):
         if spec.default is not None:
             self.number.setPlaceholderText(str(spec.default))
         self.number.editingFinished.connect(self._finished)
-        self.unit = CompactBox(self, 4)
-        self.unit.setEditable(True)
+        self.unit = UnitBox(self)
         self.unit.setAccessibleName(self.tr("{0}: unit").format(spec.title))
         for choice in unit_choices(spec.unit):
             self.unit.addItem(choice)
@@ -427,7 +429,7 @@ class QuantityEditor(FieldEditor):
         self.expression.editingFinished.connect(self._finished)
         self.yaml = YamlEditor(spec, self)
         self.yaml.committed.connect(self._yaml_committed)
-        tip = spec.description
+        tip = _help(spec)
         if spec.dimension:
             tip = f"{tip}\n[{spec.dimension}]".strip()
         if spec.varies_in:
@@ -559,6 +561,71 @@ class YamlEditor(FieldEditor):
             self.committed.emit(value)
 
 
+class Fold(QWidget):
+    """Fields folded away under a button, which tells what is filled in inside.
+
+    Parameters
+    ----------
+    title : str
+        What the fields are.
+    fields : sequence of FieldSpec
+        The fields inside.
+    values : Callable
+        Gives the model's value at a key path.
+    """
+
+    def __init__(
+        self,
+        title: str,
+        fields: Sequence[FieldSpec],
+        values: Callable[[KeyPath], Any],
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._title, self._fields, self._values = title, tuple(fields), values
+        self._severity: Severity | None = None
+        self.button = QToolButton(self)
+        self.button.setCheckable(True)
+        self.button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.button.setToolTip(", ".join(spec.title for spec in self._fields))
+        self.button.setAccessibleDescription(self.button.toolTip())
+        self.inside = QWidget(self)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        layout.addWidget(self.inside)
+        self.button.toggled.connect(self._toggled)
+        self.button.setChecked(bool(self.filled()))
+        self._toggled(self.button.isChecked())
+
+    def holds(self, path: KeyPath) -> bool:
+        """Whether the field or the group at ``path`` is inside."""
+        return any(path[: len(spec.path)] == spec.path for spec in self._fields)
+
+    def filled(self) -> tuple[str, ...]:
+        """Return the titles of the fields that the model gives a value."""
+        return tuple(s.title for s in self._fields if self._values(s.path) not in (None, {}, []))
+
+    def refresh(self, severity: Severity | None = None) -> None:
+        """Say again what is inside, and open where a problem is new."""
+        if severity is not None and self._severity is None:
+            self.button.setChecked(True)
+        self._severity = severity
+        self._write()
+
+    def _toggled(self, on: bool) -> None:
+        self.button.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+        self.inside.setVisible(on)
+        self._write()
+
+    def _write(self) -> None:
+        sign = f"{SEVERITY_MARKS[self._severity]} " if self._severity else ""
+        filled = "" if self.button.isChecked() else ", ".join(self.filled())
+        text = self.tr("{0} (filled in: {1})").format(self._title, filled) if filled else ""
+        self.button.setText(sign + (text or self._title))
+
+
 class FormWidget(QWidget):
     """A form drawn from a :class:`FormSpec`.
 
@@ -593,6 +660,8 @@ class FormWidget(QWidget):
         """The groups that can be turned on and off, by their key path."""
         self.buttons: dict[KeyPath, QPushButton] = {}
         """The buttons that add an entry to a group, or remove one, by the group's key path."""
+        self.folds: list[Fold] = []
+        """What is folded away: the advanced fields, the properties that no physics reads."""
         self._labels: dict[KeyPath, QLabel] = {}
         self._values = values
         self._names = names
@@ -618,7 +687,10 @@ class FormWidget(QWidget):
         return self._labels.get(path)
 
     def widget_of(self, path: KeyPath) -> QWidget | None:
-        """Return what takes the keyboard for the field or the group at ``path``."""
+        """Return what takes the keyboard for the field or the group at ``path``, unfolded."""
+        for fold in self.folds:
+            if fold.holds(path):
+                fold.button.setChecked(True)
         editor = self.editors.get(path)
         if editor is None:
             inside = (e.main or e for p, e in self.editors.items() if p[: len(path)] == path)
@@ -653,10 +725,12 @@ class FormWidget(QWidget):
             severity = worst(group)
             title = spec.title + (" *" if spec.required else "")
             label.setText(f"{SEVERITY_MARKS[severity]} {title}" if severity else title)
-            messages = "\n".join(f"{item.severity}: {item.message}" for item in group)
-            label.setToolTip("\n".join(text for text in (messages, spec.description) if text))
+            messages = "\n".join(item.help for item in group)
+            label.setToolTip("\n".join(text for text in (messages, _help(spec)) if text))
             self.editors[path].explain(messages or spec.description)
             self.editors[path].show_findings(group)
+        for fold in self.folds:
+            fold.refresh(worst([i for path, g in by_field.items() if fold.holds(path) for i in g]))
         self._marked = by_field
         rest = [item for item in here if id(item) not in placed]
         if rest:
@@ -676,31 +750,34 @@ class FormWidget(QWidget):
         return grouped
 
     def _build(self, fields: tuple[FieldSpec, ...], layout: QVBoxLayout) -> None:
-        plain = [f for f in fields if not f.advanced and not f.group]
+        folded = {id(f) for f in fields if f.unread or f.advanced}
+        if len(folded) == len(fields) and not any(f.unread for f in fields):
+            folded = set()  # nothing else to show
+        plain = [f for f in fields if id(f) not in folded and not f.group]
         groups: dict[str, list[FieldSpec]] = {}
         for spec in fields:
-            if spec.group and not spec.advanced:
+            if spec.group and id(spec) not in folded:
                 groups.setdefault(spec.group, []).append(spec)
-        advanced = [f for f in fields if f.advanced]
         layout.addLayout(self._rows(plain))
         for title, specs in groups.items():
             box = QGroupBox(title, self)
             box_layout = QVBoxLayout(box)
             box_layout.addLayout(self._rows(specs))
             layout.addWidget(box)
-        if advanced:
-            box = QGroupBox(self.tr("Advanced"), self)
-            box.setCheckable(True)
-            box.setChecked(False)
-            inner = QWidget(box)
-            inner_layout = QVBoxLayout(inner)
-            inner_layout.setContentsMargins(0, 0, 0, 0)
-            inner_layout.addLayout(self._rows(advanced))
-            inner.setVisible(False)
-            box.toggled.connect(inner.setVisible)
-            box_layout = QVBoxLayout(box)
-            box_layout.addWidget(inner)
-            layout.addWidget(box)
+        unread = [f for f in fields if f.unread]
+        self._fold(self.tr("Show all: {0} more").format(len(unread)), unread, layout)
+        rest = [f for f in fields if id(f) in folded and not f.unread]
+        self._fold(self.tr("Advanced"), rest, layout)
+
+    def _fold(self, title: str, fields: list[FieldSpec], layout: QVBoxLayout) -> None:
+        if not fields:
+            return
+        fold = Fold(title, fields, self._values, self)
+        inner = QVBoxLayout(fold.inside)
+        inner.setContentsMargins(12, 0, 0, 0)
+        inner.addLayout(self._rows(fields))
+        self.folds.append(fold)
+        layout.addWidget(fold)
 
     def _rows(self, fields: list[FieldSpec]) -> QFormLayout:
         form = QFormLayout()
@@ -710,7 +787,7 @@ class FormWidget(QWidget):
         for spec in fields:
             if spec.kind is FieldKind.GROUP:
                 box = QGroupBox(spec.title, self)
-                box.setToolTip(spec.description)
+                box.setToolTip(_help(spec))
                 box.setAccessibleName(spec.title)
                 inner = QVBoxLayout(box)
                 self._build(spec.fields, inner)
@@ -724,7 +801,7 @@ class FormWidget(QWidget):
             editor.set_value(self._values(spec.path) if spec.shown is None else spec.shown)
             editor.committed.connect(lambda value, path=spec.path: self.edited.emit(path, value))
             label = QLabel(spec.title + (" *" if spec.required else ""), self)
-            label.setToolTip(spec.description)
+            label.setToolTip(_help(spec))
             editor.set_label(label)
             self.editors[spec.path] = editor
             self._labels[spec.path] = label
@@ -797,10 +874,15 @@ def _single(owner: FieldEditor, widget: QWidget) -> None:
 def _same(a: Any, b: Any) -> bool:
     if a is REMOVE or b is REMOVE:
         return a is b
-    return bool(type(a) is type(b) and a == b) or _choice_text(a) == _choice_text(b)
+    return bool(type(a) is type(b) and a == b) or _written(a) == _written(b)
 
 
-def _choice_text(value: Any) -> str:
+def _help(spec: FieldSpec) -> str:
+    """Return the help of a field, with what the model file calls it."""
+    return with_file_name(spec.description, spec.in_file)
+
+
+def _written(value: Any) -> str:
     """Text of a choice as the model file writes it: a flag is ``true`` or ``false``."""
     if value is None:
         return ""

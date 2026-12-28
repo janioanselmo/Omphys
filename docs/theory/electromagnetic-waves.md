@@ -1,0 +1,193 @@
+# Electromagnetic waves
+
+Module `omphys-rf`, physics type `electromagnetic_waves` (ADR 0072): the electric field of a
+source at one frequency, in three dimensions. The module is in development: it is in the
+repository and in no release yet. This page follows the code:
+
+- declarative interface: `modules/rf/src/omphys_rf/domain/electromagnetic_waves.py`;
+- weak form (FEniCSx): `modules/rf/src/omphys_rf/infrastructure/fenicsx/formulation.py`;
+- real and imaginary parts as two real fields:
+  `core/src/omphys/infrastructure/fenicsx/complex_forms.py` and `symmetric.py`.
+
+## Strong form
+
+Every field varies in time as $e^{+j\omega t}$, $\omega = 2 \pi f$, and is given by its complex
+**peak** value: $\mathbf{E}(t) = \mathrm{Re}(\mathbf{E}\, e^{j \omega t})
+= \mathbf{E}_r \cos \omega t - \mathbf{E}_i \sin \omega t$. With $k_0 = \omega / c$,
+
+$$
+\nabla \times \left( \mu_r^{-1} \nabla \times \mathbf{E} \right)
+- k_0^2 \left( \varepsilon' - j \varepsilon'' - \frac{j \sigma}{\omega \varepsilon_0} \right)
+  \mathbf{E} = -j \omega \mu_0 \mathbf{J} .
+$$
+
+| Symbol | Meaning | SI unit | Model file name |
+| --- | --- | --- | --- |
+| $\mathbf{E}_r$, $\mathbf{E}_i$ | real and imaginary parts of the electric field | V/m | fields `electric_field_real`, `electric_field_imag` |
+| $f$ | frequency | Hz | `frequency` (parameter of the physics, required, $> 0$) |
+| $\varepsilon'$ | relative permittivity | 1 | `relative_permittivity` (material, $> 0$) |
+| $\varepsilon''$ | dielectric loss | 1 | `dielectric_loss` (material, optional, 0) |
+| $\sigma$ | conductivity | S/m | `electrical_conductivity` (material, optional, 0) |
+| $\mu_r$ | relative permeability, real | 1 | `relative_permeability` (material, optional, 1) |
+| $\mathbf{J}$ | impressed current density, peak value | A/m² | source `current_density` (`current_density_real_x`, ..., `current_density_imag_z`) |
+
+The properties may vary in space, not with the time or a field. If a table of $\varepsilon''$ already
+includes the conduction, as most measured ones do, leave $\sigma$ out: the two add up.
+
+The run also writes `electric_field_norm`, $\sqrt{|\mathbf{E}_r|^2 + |\mathbf{E}_i|^2}$ (V/m): $\sqrt 2$
+times the effective value of the field. It is the peak in time only where $\mathbf{E}_r$ and
+$\mathbf{E}_i$ are parallel; elsewhere the field turns along an ellipse and its peak is lower.
+
+## Boundary conditions
+
+| Type | Condition | Use |
+| --- | --- | --- |
+| `perfect_electric_conductor` | $\mathbf{n} \times \mathbf{E} = 0$ | metal without losses; symmetry plane that the field crosses at a right angle |
+| `perfect_magnetic_conductor` | $\mathbf{n} \times \mathbf{H} = 0$ | symmetry plane that the field is parallel to |
+| `port` | the TE10 mode comes in and goes out | the section of a rectangular guide; see [Ports](#ports-and-s-parameters) |
+
+The magnetic conductor is the natural condition of the weak form, so a boundary left without a
+condition would be one without the model saying so. **Every outer boundary needs a condition:**
+`omphys validate` refuses the model and names the boundaries without one. For a physics on part of
+the regions, the interfaces with the other regions are outer boundaries. The run also refuses outer
+faces that no boundary or interface of the model names.
+
+A model without a `current_density` and without a port with an `incident_power` is refused: nothing
+makes a field.
+
+## Ports and S-parameters
+
+```yaml
+boundary_conditions:
+  - {type: port, boundaries: inlet, number: 1, incident_power: 1 W}
+  - {type: port, boundaries: outlet, number: 2}
+```
+
+A port is the whole section of a rectangular guide with metal on its four sides. Its width $a$ (the longer
+side), its height $b$ and its normal are read from the mesh, and the material must be the same over the face and
+without losses. The mode is TE10:
+
+$$
+\mathbf{e} = \sqrt{\tfrac{2}{ab}} \, \sin \frac{\pi \xi}{a} \, \hat{\mathbf{v}}, \qquad
+\beta = \sqrt{k_0^2 \varepsilon' \mu_r - (\pi / a)^2}, \qquad
+P = \frac{\beta}{2 \omega \mu_0 \mu_r} |A|^2 .
+$$
+
+With the incident amplitude $A$, zero without `incident_power`, a port adds to the weak form
+
+$$
+\frac{j \beta}{\mu_r} \int \mathbf{E}_t \cdot \mathbf{v}_t \, ds
+= \frac{2 j \beta}{\mu_r} A \int \mathbf{e} \cdot \mathbf{v} \, ds .
+$$
+
+The run reports, under `region_quantities` of `manifest.json` (`region: null`), with $j$ the port with
+`incident_power`:
+
+| Name | Meaning |
+| --- | --- |
+| `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase` (rad) | wave going out of port $i$ over the wave coming in at port $j$ |
+| `port_<i>_other_modes` | power that port $i$ absorbs in modes other than TE10, over the incident one |
+
+- **One run gives one column of the matrix.** The whole one takes a run for each port, with the
+  `incident_power` on another port each time; in a sweep the names are `total.<physics>.s_21_modulus`, and so on.
+- The amplitudes have the power as their square, so the matrix of a reciprocal device is symmetric even
+  between unequal guides. The value of `incident_power` changes the fields, not the S-parameters.
+- **Reference planes:** the faces of the ports. A length $l$ of guide before the device turns $S_{11}$ by
+  $e^{-2 j \beta l}$. A wave that moves forward has a phase that falls ($e^{+j \omega t}$).
+- **Sign:** $\hat{\mathbf{v}}$, the direction of the field across the shorter side, points to the positive side of
+  its largest component; of equal ones the first in the order x, y, z counts. The run notes give it. So turning
+  a model may change the sign of $S_{ij}$ between ports that are not parallel, and nothing else.
+- **Below the cut-off** of TE10 the run is refused. Where a second mode propagates, a note says from which
+  frequency.
+- **Other modes.** The port is exact for TE10 only. Near a discontinuity, or with a second mode that propagates,
+  it reflects part of the others. With an iris in a WR-90 guide at 10 GHz, S11 and S21 were wrong by 0.6 to 0.8 of
+  the power in other modes: 5e-4 with the ports at 0.44 $a$ from the iris (part 8e-4), 4e-3 at 0.31 $a$ (7e-3)
+  and 0.05 at 0.15 $a$ (0.07). The run warns above 5e-3. **Leave half a width of straight guide before each
+  port.**
+- $\sum_i |S_{ij}|^2$, the losses and the power in other modes add up to 1 **by construction**, on any mesh: the
+  sum is not a check of the mesh. Compare with a finer one.
+
+Refused, with the reason: a face that is not flat or not one rectangle, a square section (two modes with the
+same cut-off), a section cut by a symmetry plane, losses or two materials at the face, two ports with
+`incident_power`, and a `current_density` together with one.
+
+## Weak form
+
+Find $\mathbf{E}$, with $\mathbf{n} \times \mathbf{E} = 0$ on the electric conductors, such that for
+every $\mathbf{v}$ of the same space
+
+$$
+\int_\Omega \mu_r^{-1} \nabla \times \mathbf{E} \cdot \nabla \times \mathbf{v} \, dx
+- k_0^2 \int_\Omega \varepsilon' \mathbf{E} \cdot \mathbf{v} \, dx
++ j \int_\Omega \left( k_0^2 \varepsilon'' + \omega \mu_0 \sigma \right)
+  \mathbf{E} \cdot \mathbf{v} \, dx
+= -j \omega \mu_0 \int_\Omega \mathbf{J} \cdot \mathbf{v} \, dx .
+$$
+
+The elements are Nédélec's of the first kind, of degree 2 (the default) or 1. They keep the tangential
+field continuous and let the normal one jump, as it does between two permittivities. Continuous
+elements would not, and give wrong solutions at sharp edges. The results hold each part as
+discontinuous Lagrange elements, for viewers and probes.
+
+No factor is conjugated, so the matrix is symmetric. It is solved in real numbers,
+
+$$
+\begin{bmatrix} A_r & -A_i \\ -A_i & -A_r \end{bmatrix}
+\begin{bmatrix} \mathbf{E}_r \\ \mathbf{E}_i \end{bmatrix}
+= \begin{bmatrix} b_r \\ -b_i \end{bmatrix} ,
+$$
+
+by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not depend on each other.
+
+## Limits
+
+- 3D, one frequency, stationary steps, direct solver. A frequency response is a
+  [sweep](../how-to/run-a-parameter-sweep.md) of `frequency`.
+- **Without losses the problem has no solution at the resonances** of a closed cavity, and near one the
+  field is very large and very sensitive to the mesh. Give the materials their losses.
+- The mesh must resolve the wavelength **in the material**, $\lambda = 2 \pi / \mathrm{Re}\, k$,
+  $k = k_0 \sqrt{\mu_r \varepsilon_c}$; see [below](#cells-per-wavelength).
+- In a good conductor the field decays in the skin depth $\sqrt{2 / (\omega \mu \sigma)}$, 1.3 µm for
+  copper at 2.45 GHz: leave metals out of the regions and use `perfect_electric_conductor`.
+- At low frequency, when the model is much smaller than the wavelength, the matrix becomes
+  ill-conditioned: use the physics of `omphys-electric`.
+- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, absorbing and impedance boundaries, matched layers, losses as a heat
+  source, cavity modes, periodic sides, anisotropic materials.
+
+## Cells per wavelength
+
+The run notes (printed, and `engine.notes` in `manifest.json`) give the cells per wavelength of the region
+where they are fewest, and say when the mesh is too coarse. The length of a cell is its longest edge,
+averaged over the region by volume; in Gmsh meshes it was up to 1.65 times `mesh.max_size`.
+
+The limits, **3.3 cells for degree 2 and 22 for degree 1**, are those that gave a plane wave to 5 % ($L^2$
+error of the field) in unstructured tetrahedra, over one to three wavelengths:
+
+| Degree | Cells per wavelength | Error of the field | Phase error per wavelength |
+| --- | --- | --- | --- |
+| 2 | 2.1 | 11.7 % | 0.41° |
+| 2 | 2.9 | 6.7 % | 0.26° |
+| 2 | 3.3 | 3.9 % | 0.03° |
+| 2 | 5.0 | 1.6 % | 0.01° |
+| 1 | 6.2 | 19.8 % | 1.90° |
+| 1 | 12.5 | 8.6 % | 0.37° |
+| 1 | 21.7 | 5.1 % | 0.12° |
+
+With a loss tangent of 1, 3.5 cells of degree 2 gave 3.8 %; in a good conductor, where $\lambda$ is $2 \pi$
+skin depths, 3.4 gave 4.5 %. The limit is about the wave only: a sharp edge or a field near a resonance
+asks for more, so compare with a finer mesh.
+
+## Verification
+
+Run by the test suite on one and two processes (`modules/rf/tests/integration`), through the
+formulation or `omphys run`:
+
+| Case | Result |
+| --- | --- |
+| Manufactured solution in a cube, every property varying in space, one magnetic conductor; rates of $\mathbf{E}$ and of $\nabla \times \mathbf{E}$ in $L^2$ | degree 1: 1.05 and 1.09; degree 2: 2.17 and 2.23 |
+| Closed box with $J_x = J_0 \sin(\pi y / b) \sin(\pi z / d)$, off resonance, with and without losses: $E_x = -j \omega \mu_0 J_x / (k_m^2 - k_0^2 \varepsilon_c)$, $k_m^2 = (\pi/b)^2 + (\pi/d)^2$ | within 1.1 % of the amplitude at two probes, on 394 cells |
+| Plane wave between plates, from a current in air into a lossy magnetic block | within 0.5 % of the largest value at nine probes |
+| Straight guide WR-90 at 10 GHz, 30 mm, from each end | $S_{21}$ within 1e-3 of $e^{-j \beta L}$, $|S_{11}|$ 2e-4 |
+| Slab with $\varepsilon_r$ = 4 and 4 − 0.4j that fills the guide, against the transmission line; 3 mm cells | S11 and S21 within 1.2e-3 |
+| Iris (slot of 12 mm, wall of 2 mm) against mode matching with 60 modes in the slot | within 2.5e-2 with 3 mm cells, 9e-3 with 1 mm in the slot, 6.7e-3 with 0.7 mm: the field is singular at the edges |
+| Ports with different media, a guide turned by 45°, a bend turned by 90°, $S_{12} = S_{21}$ | as above; reciprocity to rounding |

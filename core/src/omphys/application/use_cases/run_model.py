@@ -269,6 +269,9 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
     ``modal_mass_note``, the reason why it is not available. A mode of a field carried by a
     flow adds ``eigenvalue_imaginary`` and ``eigenvalue_error`` (1/s) and
     ``oscillation_frequency`` (Hz), with the flags ``oscillating`` and ``sensitive``.
+    A damped mode, whose ``eigenvalue`` is ``|lambda|^2``, adds ``lambda`` in 1/s
+    (``eigenvalue_real``, ``eigenvalue_imaginary`` and ``eigenvalue_error``),
+    ``damped_frequency`` (Hz), ``damping_ratio`` and ``imaginary_file``.
     """
     entry: dict[str, Any] = {
         "study": mode.study,
@@ -284,6 +287,14 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["frequency"] = mode.frequency
         entry["frequency_unit"] = "Hz"
         entry["rigid"] = mode.zero
+        if mode.root is not None:
+            entry["eigenvalue_real"] = mode.root.real
+            entry["eigenvalue_imaginary"] = mode.root.imag
+            if not mode.proportional:
+                entry["eigenvalue_error"] = mode.error
+            entry["damped_frequency"] = mode.damped_frequency
+            entry["damped_frequency_unit"] = "Hz"
+            entry["damping_ratio"] = mode.damping_ratio
     elif mode.kind == "buckling":
         entry["eigenvalue_unit"] = "1"
         entry["load_factor"] = mode.load_factor
@@ -304,6 +315,8 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         entry["modal_mass_note"] = mode.modal_mass_note
     if mode.file is not None:
         entry["file"] = str(mode.file)
+    if mode.imaginary_file is not None:
+        entry["imaginary_file"] = str(mode.imaginary_file)
     return entry
 
 
@@ -370,12 +383,24 @@ _OSCILLATION_COLUMNS = {
 }
 """Last columns of the table of a run with non-symmetric modes, and their manifest keys."""
 
+_DAMPED_COLUMNS = {
+    "eigenvalue_real_1_s": "eigenvalue_real",
+    "eigenvalue_imaginary_1_s": "eigenvalue_imaginary",
+    "eigenvalue_error_1_s": "eigenvalue_error",
+    "damped_frequency_Hz": "damped_frequency",
+    "damping_ratio": "damping_ratio",
+}
+"""The same, of a run with damped modes."""
+
 
 def eigenvalue_columns(modes: tuple[ModeSummary, ...]) -> tuple[str, ...]:
-    """Columns of the table: :data:`EIGENVALUE_COLUMNS`, and those of fields carried by a flow."""
-    if all(mode.imaginary is None for mode in modes):
-        return EIGENVALUE_COLUMNS
-    return (*EIGENVALUE_COLUMNS, *_OSCILLATION_COLUMNS)
+    """Columns of the table: :data:`EIGENVALUE_COLUMNS`, and those of complex eigenvalues."""
+    more: dict[str, str] = {}
+    if any(mode.imaginary is not None for mode in modes):
+        more |= _OSCILLATION_COLUMNS
+    if any(mode.root is not None for mode in modes):
+        more |= _DAMPED_COLUMNS
+    return (*EIGENVALUE_COLUMNS, *more)
 
 
 def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
@@ -384,6 +409,7 @@ def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
     The values are those of the manifest's ``modes`` list, in SI.
     """
     rows: list[list[Any]] = []
+    keys = _OSCILLATION_COLUMNS | _DAMPED_COLUMNS
     more = eigenvalue_columns(modes)[len(EIGENVALUE_COLUMNS) :]
     for mode in modes:
         entry = _mode_entry(mode)
@@ -404,7 +430,7 @@ def eigenvalue_rows(modes: tuple[ModeSummary, ...]) -> list[list[Any]]:
                 mode.residual,
                 mode.flag,
                 *(_cell(entry.get(name)) for name in MODAL_MASS_COLUMNS),
-                *(_cell(entry.get(_OSCILLATION_COLUMNS[name])) for name in more),
+                *(_cell(entry.get(keys[name])) for name in more),
             ]
         )
     return rows

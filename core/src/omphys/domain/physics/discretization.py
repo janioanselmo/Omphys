@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared.titles import check_title
 
 DEFAULT_DEGREE = 1
 """Degree of a physics whose model gives no ``discretization`` (P1)."""
@@ -73,11 +74,18 @@ class DiscretizationSection:
         Builds the settings object from the block; raises :class:`SettingsError`.
     description : str, optional
         One line.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
     """
 
     name: Identifier
     read: SettingsReader
     description: str = ""
+    title: str = ""
+
+    def __post_init__(self) -> None:
+        """Check the title."""
+        check_title(self.title, f"discretization section {self.name}")
 
 
 @dataclass(frozen=True, slots=True)

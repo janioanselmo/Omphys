@@ -410,6 +410,8 @@ class _Steps:
 
     outputs: bool
     """Probes and boundary quantities, taken together."""
+    regions: bool
+    """Region quantities, taken together."""
     modes: bool
     """Modes, taken together."""
     fields: frozenset[tuple[str, str]]
@@ -419,17 +421,20 @@ class _Steps:
     def of(cls, manifests: Iterable[Mapping[str, Any]]) -> _Steps:
         """Look at every manifest, so that all the points of a sweep use the same names."""
         outputs: set[Any] = set()
+        regions: set[Any] = set()
         modes: set[Any] = set()
         fields: dict[tuple[str, str], set[Any]] = {}
         for manifest in manifests:
             for key in ("probes", "boundary_quantities"):
                 outputs.update(_step(e) for e in manifest.get(key, ()))
+            regions.update(_step(e) for e in manifest.get("region_quantities", ()))
             modes.update(_step(e) for e in manifest.get("modes", ()))
             for e in manifest.get("fields", ()):
                 if e.get("study"):  # manifests of older versions do not have it
                     fields.setdefault((e["physics"], e["name"]), set()).add(_step(e))
         return cls(
             len(outputs) > 1,
+            len(regions) > 1,
             len(modes) > 1,
             frozenset(name for name, steps in fields.items() if len(steps) > 1),
         )
@@ -455,20 +460,23 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
     - ``probe.<probe>.<physics>.<field>`` for a point probe (``.<component>``
       for a vector field), with ``.min`` and ``.max`` for a line;
     - ``boundary.<physics>.<quantity>.<boundary>`` for a boundary quantity;
+    - ``region.<physics>.<quantity>.<region>`` for a region quantity, and
+      ``total.<physics>.<quantity>`` for one of the whole physics (no region);
     - ``field.<physics>.<field>.min`` and ``.max`` for the range of a field;
     - ``mode.<physics>.<n>.frequency`` (Hz), ``.decay_rate`` (1/s; with
       ``.oscillation_frequency``, Hz, for a field carried by a flow) or
-      ``.load_factor``, and ``.effective_mass_<d>`` along each coordinate ``d``
-      for the natural modes of a displacement; left out, never zero, where the
-      run could not give it;
+      ``.load_factor``, with ``.damped_frequency`` (Hz), ``.damping_ratio`` and
+      ``.eigenvalue_real`` (1/s) for a damped mode, and ``.effective_mass_<d>``
+      along each coordinate ``d`` for the natural modes of a displacement; left out, never
+      zero, where the run could not give it;
     - ``mesh.cells`` and ``mesh.vertices``.
 
     A value that is not finite is left out: the manifest file has ``null`` there, so a point
     solved now and one kept from an earlier sweep give the same table.
 
     ``@<study>.<step>`` ends the names of the probes and boundary quantities when
-    more than one step gives any of them, of the modes when more than one step
-    gives modes, and of a field when more than one step solves it.
+    more than one step gives any of them, of the region quantities and of the modes
+    likewise, and of a field when more than one step solves it.
     """
     return _scalars(manifest, _Steps.of([manifest]))
 
@@ -496,6 +504,10 @@ def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
     for e in manifest.get("boundary_quantities", ()):
         name = f"boundary.{e['physics']}.{e['name']}.{e['boundary']}"
         put(_named(name, e, steps.outputs), e.get("value"), str(e.get("unit", "")))
+    for e in manifest.get("region_quantities", ()):
+        name = f"{e['physics']}.{e['name']}"
+        name = f"total.{name}" if e.get("region") is None else f"region.{name}.{e['region']}"
+        put(_named(name, e, steps.regions), e.get("value"), str(e.get("unit", "")))
     for e in manifest.get("fields", ()):
         several = bool(e.get("study")) and (e["physics"], e["name"]) in steps.fields
         for key in ("min", "max"):
@@ -505,6 +517,9 @@ def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
         put(steps.mode(e, "frequency"), e.get("frequency"), "Hz")
         put(steps.mode(e, "decay_rate"), e.get("decay_rate"), "1/s")
         put(steps.mode(e, "oscillation_frequency"), e.get("oscillation_frequency"), "Hz")
+        put(steps.mode(e, "damped_frequency"), e.get("damped_frequency"), "Hz")
+        put(steps.mode(e, "damping_ratio"), e.get("damping_ratio"), "")
+        put(steps.mode(e, "eigenvalue_real"), e.get("eigenvalue_real"), "1/s")
         put(steps.mode(e, "load_factor"), e.get("load_factor"), "")
         for d in ("x", "y", "z"):
             quantity = f"effective_mass_{d}"

@@ -246,6 +246,8 @@ def test_physics_types_and_details(schema: dict[str, Any]) -> None:
     assert then["options"]["properties"]["model"] == {
         "enum": ["linear", "saturating"],
         "default": "linear",
+        "x-omphys-title": "Model",
+        "x-omphys-titles": {"linear": "Linear", "saturating": "Saturating"},
     }
     assert then["discretization"]["properties"]["degree"] == {"enum": [1, 2], "default": 1}
     assert then["parameters"]["properties"]["ambient"]["default"] == "1 cd/m^2"
@@ -418,3 +420,59 @@ def test_what_is_read_and_written_is_told_and_restricts_nothing() -> None:
 def test_a_flow_is_declared_once() -> None:
     with pytest.raises(InvariantViolationError, match="repeats boundary flows: light"):
         replace(GLOW, boundary_flows=(Identifier("light"), Identifier("light")))
+
+
+def test_advanced_fields_are_marked_and_nothing_required_is(schema: dict[str, Any]) -> None:
+    """``x-omphys-advanced`` is a hint for forms, on fields that may be left out."""
+    marked = {
+        (name, key)
+        for name, definition in schema["$defs"].items()
+        for key, rule in definition.get("properties", {}).items()
+        if isinstance(rule, dict) and rule.get("x-omphys-advanced")
+    }
+    assert {("PhysicsDoc", "discretization"), ("MeshDoc", "adaptive")} <= marked
+    assert not [(n, k) for n, k in marked if k in schema["$defs"][n].get("required", ())]
+
+
+def test_only_a_configured_physics_takes_an_equation(schema: dict[str, Any]) -> None:
+    assert _errors(schema, _model(equation={"diffusion": 1}))
+
+
+def test_titles_are_those_declared_or_made_from_the_name(schema: dict[str, Any]) -> None:
+    option = PhysicsOption(
+        Identifier("inertia"), ("true", "false"), "true", choice_titles=(("false", "Creeping"),)
+    )
+    out = complete_model_schema(
+        [replace(GLOW, title="Glow, slow", area="light", options=(option,))], []
+    )
+    kinds = out["$defs"]["PhysicsDoc"]["properties"]["type"]
+    assert kinds["x-omphys-titles"] == {"glow": "Glow, slow"}
+    assert kinds["x-omphys-areas"] == {"glow": "light"}
+    then = out["$defs"]["PhysicsDoc"]["allOf"][0]["then"]["properties"]
+    assert then["options"]["properties"]["inertia"]["x-omphys-titles"] == {
+        "true": "Yes",
+        "false": "Creeping",
+    }
+    assert out["$defs"]["BucklingDoc"]["x-omphys-title"] == "Linear buckling"
+    damped = out["$defs"]["EigenfrequencyDoc"]["properties"]["damped"]
+    assert damped["x-omphys-title"] == "With damping"
+    kinds = schema["$defs"]["PhysicsDoc"]["properties"]["type"]
+    assert (kinds["x-omphys-titles"], kinds["x-omphys-areas"]) == ({"glow": "Glow"}, {})
+
+
+def test_a_physics_says_what_it_is() -> None:
+    told = replace(GLOW, description="Light from a hot body.")
+    out = complete_model_schema([told, replace(told, name=Identifier("dark"), description="")], [])
+    dark, glow = (rule["then"] for rule in out["$defs"]["PhysicsDoc"]["allOf"])
+    assert glow["description"] == "Light from a hot body."
+    assert "description" not in dark
+
+
+def test_every_type_and_parameter_has_a_title(schema: dict[str, Any]) -> None:
+    variants = [d for n, d in schema["$defs"].items() if n.startswith(("BoundaryC", "Source."))]
+    assert variants
+    for variant in (v for v in variants if "additionalProperties" in v and "type" in v):
+        assert variant.get("x-omphys-title") or variant["additionalProperties"] is not False
+        for key, rule in variant["properties"].items():
+            if "x-omphys-unit" in rule:
+                assert rule["x-omphys-title"], key

@@ -9,6 +9,7 @@ from pytestqt.qtbot import QtBot
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.forms import REMOVE, FieldKind, FieldSpec, form_at
 from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.validation import Finding, Severity
 from omphys_gui.qt.forms import (
     ChoiceEditor,
     FormWidget,
@@ -18,6 +19,7 @@ from omphys_gui.qt.forms import (
     YamlEditor,
 )
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.qt.panels import UnitBox
 
 
 @pytest.fixture
@@ -87,7 +89,7 @@ def test_changing_the_type_rebuilds_the_form(window: MainWindow, qtbot: QtBot) -
     assert window.document.value((*path, "external_temperature")) is None
     assert window.form.editor((*path, "boundaries")) is not None
     labels = [window.tree_model.itemFromIndex(window.tree.currentIndex()).text()]
-    assert labels == ["1. heat_flux"]
+    assert labels == ["1. Heat flux"]
 
 
 def test_a_flag_choice_reads_quoted_and_plain_values(qtbot: QtBot) -> None:
@@ -95,15 +97,51 @@ def test_a_flag_choice_reads_quoted_and_plain_values(qtbot: QtBot) -> None:
     editor = ChoiceEditor(spec)
     qtbot.addWidget(editor)
     shown = [editor.combo.itemText(k) for k in range(editor.combo.count())]
-    assert shown[0].endswith("(true)")
-    assert shown[1:] == ["true", "false"]
+    assert shown[0].endswith("(Yes)")
+    assert shown[1:] == ["Yes", "No"]
     for value in ("false", False):
         editor.set_value(value)
-        assert editor.combo.currentText() == "false"
+        assert editor.combo.currentText() == "No"
     assert editor.combo.count() == 3
     with qtbot.waitSignal(editor.committed) as signal:
         editor.choose(True)
     assert signal.args == [True]
+
+
+def test_what_is_folded_away_says_what_it_has(window: MainWindow, qtbot: QtBot) -> None:
+    path = ("physics", "tissue")
+    window._form_edited((*path, "discretization"), REMOVE)
+    window.select_path(path)
+    assert window.form is not None
+    (fold,) = window.form.folds
+    assert fold.button.text() == "Advanced" and not fold.button.isChecked()
+    assert fold.inside.isHidden() and "Discretization" in fold.button.toolTip()
+    fold.button.click()
+    assert not fold.inside.isHidden()
+    window._form_edited((*path, "discretization", "degree"), 2)
+    fold.button.click()
+    assert fold.inside.isHidden() and "Discretization" in fold.button.text()
+    window.select_path(("materials", "muscle"))
+    window.select_path(path)
+    assert not window.form.folds[0].inside.isHidden()  # it is filled in: it opens
+
+
+def test_a_problem_in_a_fold_opens_it_and_so_does_going_to_a_field(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    path = ("physics", "tissue")
+    window._form_edited((*path, "discretization"), REMOVE)
+    window.select_path(path)
+    assert window.form is not None
+    (fold,) = window.form.folds
+    degree = (*path, "discretization", "degree")
+    window.form.mark([Finding(Severity.ERROR, "no such degree", degree)])
+    assert not fold.inside.isHidden() and fold.button.text().startswith("✖")
+    fold.button.click()
+    window.form.mark([Finding(Severity.ERROR, "no such degree", degree)])
+    assert fold.inside.isHidden()  # closed by hand: it stays so, with the sign
+    window.form.mark([])
+    assert window.form.widget_of(degree) is not None and not fold.inside.isHidden()
 
 
 def test_unit_box_converts_the_number(qtbot: QtBot) -> None:
@@ -180,3 +218,27 @@ def test_the_schema_loads_in_a_worker(qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: main.schema_index is not None, timeout=60_000)
     main.select_path(())
     assert main.form is not None
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+def test_the_whole_unit_shows_with_any_font(qtbot: QtBot, scale: float) -> None:
+    editor = QuantityEditor(FieldSpec("h", ("h",), FieldKind.QUANTITY, "h", unit="W/(m^2*K)"))
+    qtbot.addWidget(editor)
+    font = editor.font()
+    font.setPointSizeF(font.pointSizeF() * scale)
+    editor.setFont(font)
+    editor.set_value("5 K")
+    editor.show()
+    editor.resize(editor.minimumSizeHint())
+    line = editor.unit.lineEdit()
+    assert line is not None
+    narrow = editor.unit.minimumSizeHint().width()
+    for unit in ("W/(m^2*K)", "kW/(m^2*K)"):
+        editor.set_value(f"5 {unit}")
+        qtbot.waitUntil(lambda: editor.unit.width() >= editor.unit.minimumSizeHint().width())
+        assert line.width() > line.fontMetrics().horizontalAdvance(unit)
+        assert line.cursorPosition() == 0
+    assert editor.unit.minimumSizeHint().width() > narrow
+    editor.set_value("5 " + "kg*m/s^2*" * 20 + "K")
+    widest = line.fontMetrics().averageCharWidth() * UnitBox.LONGEST
+    assert editor.unit.minimumSizeHint().width() < 2 * widest  # it does not push the form

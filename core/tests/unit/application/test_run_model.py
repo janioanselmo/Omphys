@@ -466,6 +466,84 @@ def test_manifest_entries_of_modes() -> None:
     ]
 
 
+def test_damped_modes() -> None:
+    import math
+
+    from omphys.application.use_cases.run_model import (
+        EIGENVALUE_COLUMNS,
+        _mode_entry,
+        eigenvalue_columns,
+        eigenvalue_rows,
+    )
+    from omphys.interfaces.cli.main import _mode_lines
+
+    def mode(number: int, root: complex, error: float | None = 1e-9) -> ModeSummary:
+        size = abs(root) ** 2
+        return ModeSummary(
+            "damped", 1, "string", "u", "eigenfrequency", number, size, 1e-12,
+            error=error, root=root,
+            file=Path("m.xdmf"), imaginary_file=Path("m_imaginary.xdmf"),
+        )  # fmt: skip
+
+    slow, fast = mode(1, complex(-3, 4)), mode(2, complex(-20, 0))
+    grows, doubtful = mode(3, complex(30, 0)), mode(4, complex(-40, 1), None)
+    still = mode(5, complex(1e-12, 50))  # rounding is no growth
+    modes = (slow, fast, grows, doubtful, still)
+    assert [m.flag for m in modes] == ["", "overdamped", "unstable", "sensitive", ""]
+    assert (slow.frequency, slow.damped_frequency, slow.damping_ratio) == pytest.approx(
+        (5 / (2 * math.pi), 4 / (2 * math.pi), 0.6)
+    )
+    assert (fast.frequency, fast.damped_frequency, fast.damping_ratio) == (None, 0.0, 1.0)
+    assert grows.damping_ratio == -1.0
+    entry = _mode_entry(slow)
+    assert (entry["eigenvalue_real"], entry["eigenvalue_imaginary"]) == (-3.0, 4.0)
+    assert (entry["eigenvalue"], entry["imaginary_file"]) == (25.0, "m_imaginary.xdmf")
+    columns = eigenvalue_columns(modes)
+    assert columns[: len(EIGENVALUE_COLUMNS)] == EIGENVALUE_COLUMNS
+    cells = dict(zip(columns, eigenvalue_rows(modes)[0], strict=True))
+    assert (cells["damping_ratio"], cells["eigenvalue_real_1_s"]) == (0.6, -3.0)
+    plain = ModeSummary("modes", 1, "string", "u", "eigenfrequency", 1, 25.0, 1e-12)
+    assert eigenvalue_columns((plain,)) == EIGENVALUE_COLUMNS
+    assert plain.damping_ratio is None and "damping_ratio" not in _mode_entry(plain)
+    assert _mode_lines([slow, fast, grows]) == [
+        "string: damped modes (study damped, step 1): 0.63662 Hz (damping ratio 0.6), "
+        "no oscillation (-20 1/s, overdamped), no oscillation (30 1/s, unstable)"
+    ]
+
+
+def test_modes_with_rayleigh_damping() -> None:
+    import math
+
+    from omphys.application.use_cases.run_model import _mode_entry
+    from omphys.infrastructure.fenicsx.eigen import rayleigh_root
+    from omphys.interfaces.cli.main import _mode_lines
+
+    def mode(number: int, square: float, mass: float, stiffness: float = 0.0) -> ModeSummary:
+        root = rayleigh_root(square, mass, stiffness)
+        return ModeSummary(
+            "s", 1, "solid", "displacement", "eigenfrequency", number, square, 1e-12,
+            zero=square == 0, root=root, proportional=True,
+        )  # fmt: skip
+
+    rigid, under, over = mode(1, 0.0, 6.0), mode(2, 25.0, 6.0), mode(3, 25.0, 1.0, 1.0)
+    assert (rigid.root, rigid.flag, rigid.frequency, rigid.damping_ratio) == (0, "rigid", 0, None)
+    assert under.root == pytest.approx(complex(-3, 4))
+    assert (under.damping_ratio, under.flag) == (pytest.approx(0.6), "")
+    assert over.root is not None and over.root**2 + 26 * over.root + 25 == pytest.approx(0)
+    assert over.root.real == pytest.approx(-1)  # the slower; the other is -25
+    assert (over.damping_ratio, over.flag) == (pytest.approx(2.6), "overdamped")
+    assert under.frequency == over.frequency == pytest.approx(5 / (2 * math.pi))
+    grows = mode(4, -4.0, 3.0)  # a stiffness that is not positive
+    assert grows.root == pytest.approx(1) and grows.flag == "unstable"
+    assert rayleigh_root(0.0, 0.0, 0.0) == 0 and rayleigh_root(9.0, 0.0, 0.0) == 3j
+    entry = _mode_entry(under)
+    assert "eigenvalue_error" not in entry and "imaginary_file" not in entry
+    assert _mode_lines([rigid, under, over]) == [
+        "solid: damped modes (study s, step 1): 0 (rigid), 0.63662 Hz (damping ratio 0.6), "
+        "no oscillation (-1 1/s, overdamped)"
+    ]
+
+
 def test_modes_of_a_field_carried_by_a_flow() -> None:
     import math
 

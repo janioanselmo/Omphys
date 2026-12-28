@@ -219,7 +219,8 @@ LOBPCG): an iterative eigensolver is its own decision when a benchmark needs it 
 ### 8. Out of scope (own ADRs when wanted)
 
 Coupled (monolithic) modes, such as piezoelectric or fluid–structure, after the monolithic
-blocks of ADR 0018; damped and gyroscopic modes (quadratic problem, SLEPc `PEP`); harmonic
+blocks of ADR 0018; damped (since done, see Notes) and gyroscopic modes (quadratic problem,
+SLEPc `PEP`); harmonic
 response and modal superposition (complex scalars or real 2×2 blocks); acoustic and
 electromagnetic modes (they reuse §1 once those physics exist; curl–curl needs Nédélec
 elements and a gradient-null-space treatment, its own note); nonlinear (post-) buckling by
@@ -435,6 +436,58 @@ matrix that is not symmetric. It was refused; it is now solved:
    starts at `ν = 0.40`, the same criterion. It has no mixed form (`incompressible_neo_hookean`
    is another law), so the warning advises two meshes: the physical factor changed by less than
    0.7 % from 4 to 32 cells, the spurious one at `ν = 0.40` from −1.81 (8 cells) to −1.00.
+
+**2026-12-27, damped modes** (`EIGEN_SLEPC`; section 8 left them for an ADR of their own, but
+nothing of the structure changes: no new step, key, port or hook).
+
+1. *Problem.* An `eigenfrequency` step of a formulation whose `viscous_damping` (ADR 0028) gives a
+   form `c` solves `(λ² M + λ C + K) u = 0`, `u e^(λt)`. Today that is a `pde` with `mass` and
+   `damping`. Without the form nothing changes, neither the solve nor the outputs.
+2. *Solver.* SLEPc's `PEP`: TOAR, scalar scaling, by inversion of `K` (one MUMPS LU of the size of
+   `K`; a linearisation would factorise twice that). `K` is factorised as a general matrix, so an
+   indefinite one (an unstable equilibrium) is taken. The scaling matters: without it a bar of 60
+   steel elements lost five digits (2e-7 against 5e-13).
+3. *Which modes.* Those of smallest `|λ|`. PETSc is built with real numbers, so no shift can be
+   put near `iω`: `around` is refused.
+4. *One pair, one mode.* Twice the modes asked for, and one more, are sought, so no pair is
+   cut at the limit. (An `eigenvalue` step lists the two members of a pair, as its modes are
+   counted in real vectors.) `eigenvalue` stays in 1/s² as `|λ|²`; `λ`, the damped frequency and
+   the damping ratio have their own keys; the imaginary parts of the shapes have their own file.
+5. *Free bodies are refused,* with any damping. With `C = 0`, or proportional to `K`, the zero is
+   a double eigenvalue with one vector, and came out as a pair at ±0.003 i, a slow oscillation
+   that does not exist. With `C` proportional to `M` it comes out right (0 and `−a_M`), but
+   telling the cases apart needs the action of `C` on every rigid motion. The test is relative:
+   the smallest `μ` of `K x = μ M x` against 1e-12 of `max K_ii / M_ii`. A body held by a spring is
+   solved down to that limit; at it, the rounding of `K` moves `λ` by about 1e-4 of its size.
+6. *Nothing lost in silence.* `PEP` has no deflation, so the search is repeated from other random
+   vectors until one brings nothing new; two and three equal bars give every copy. The rows
+   of prescribed values give eigenvalues at infinity, which come as large numbers: they are told
+   by `K⁻¹(λ² M + λ C) u`, zero for them and `−u` for a mode. The residual alone does not tell
+   them: that of the slow mode of a softly held body is also of order 1. A pair left out below
+   the last mode given, fewer modes than asked for and an unfinished search are noted.
+7. *Error.* The matrices are symmetric, so the left vector is the right one: `λ` moves by
+   `uᵀ r / uᵀ(2λM + C)u`. The divisor vanishes at critical damping, where the error reported grows
+   from 1e-10 to about 5e-4 of `λ`; above 1e-3 the mode is `sensitive`.
+8. *Rayleigh damping of a solid* (`damping: {rayleigh: …}`) is **not** used in `eigenfrequency`
+   steps, and up to 1.3.1 the run did not say so; it does now. Using it changes the output of
+   existing models (no modal mass, other keys): a decision of its own.
+9. *Left out,* and refused: `around`, `prestress: previous`, periodic constraints, mixed
+   formulations, a Rayleigh damping next to the coefficient, a negative constant `mass` or
+   `damping`, modal mass; gyroscopic terms and a damping that depends on the frequency.
+
+**2026-12-27, the Rayleigh damping of a solid** (point 8 of the note above).
+
+1. *Key.* `damped: true` in the `eigenfrequency` step, false by default. The coefficients are
+   the physics' already; what is missing is whether this step uses them, a property of the
+   step like `prestress`. Not `true` by itself: outputs of existing models would change.
+2. *Closed form.* `C = a_M M + b_K K` is diagonal in the undamped modes, so each `ω²` gives its `λ`
+   from `λ² + (a_M + b_K ω²) λ + ω² = 0`. No `PEP`: free bodies, `around`, periodic constraints and
+   modal mass are kept, and the shapes are real. Against `PEP` on the same matrices it agrees to
+   1e-7 (2D and 3D).
+3. *One row per undamped mode,* overdamped or not, with the slower of two real rates. (By
+   `|λ|`, as in `PEP`, the slow rates of the highest modes of the mesh, which tend to `1 / b_K`,
+   would come among the lowest modes.) `frequency` and `eigenvalue` stay those without damping.
+4. *Refused:* `prestress: previous`, and `b_K` in the mixed form, which transient steps refuse too.
 
 ## Alternatives considered
 

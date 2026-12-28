@@ -58,7 +58,8 @@ from omphys.domain.model import TIME_ERROR_NOTE, SimulationModel
 from omphys.domain.physics import BoundaryConditionKind, PhysicsSetup
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx import progress as events
-from omphys.infrastructure.fenicsx.curved_sides import follow_sides, largest_gap
+from omphys.infrastructure.fenicsx.curved_sides import curve_cells, follow_sides, largest_gap
+from omphys.infrastructure.fenicsx.optimized import optimize_refined
 
 MEASURE_TOLERANCE = 1e-9
 """Largest relative change of the measure of a region or boundary over the refinements."""
@@ -171,26 +172,30 @@ def solve_adaptively(
     Raises
     ------
     SimulationError
-        For a mesh of second-order cells, or what :func:`estimate_error` refuses.
+        For a mesh file of second-order cells, or what :func:`estimate_error` refuses.
     """
     if mesh.handle.mesh.geometry.cmaps[0].degree > 1:
         msg = (
-            "mesh.adaptive refines first-order cells only, and this mesh has curved "
-            "(second-order) ones"
+            "mesh.adaptive refines first-order cells only, and this mesh file has second-order "
+            "ones"
         )
         raise SimulationError(msg, ("mesh", "adaptive"))
     first = _measures(mesh)
     rounds: list[dict[str, Any]] = []
     transient = any(isinstance(step, Transient) for study in model.studies for step in study.steps)
-    moved = left = 0
+    moved = left = held = improved = 0
     gap = 0.0
+    curved = mesh.shape is not None and model.mesh.geometric_order > 1
 
     estimator = Estimator()
     comm = mesh.handle.mesh.comm
     with nullcontext() if mesh.shape is None else mesh.shape.projector(comm) as projector:
         while True:
             started = time.perf_counter()
-            result = solve(model, mesh, output_dir, estimator)
+            solved = mesh  # the refined mesh stays straight
+            if curved:
+                solved, held = curve_cells(mesh, projector)
+            result = solve(model, solved, output_dir, estimator)
             estimates = estimator.take()
             relative = max(e.relative for e in estimates)
             rounds.append(
@@ -215,13 +220,18 @@ def solve_adaptively(
                     _check_measures(_measures(mesh), _measures(finer))
                     count, left = follow_sides(finer, projector)
                     moved += count
+                if not stopped and model.mesh.optimize:
+                    better = optimize_refined(finer, settings.max_cells)
+                    if better is not None:
+                        _check_measures(_measures(finer), _measures(better))
+                        finer, improved = better, improved + 1
             rounds[-1]["elapsed_s"] = round(time.perf_counter() - started, 3)
             if stopped:
                 break
             mesh = finer
             events.emit("mesh_end", cells=mesh.cells, vertices=mesh.vertices)
         if mesh.shape is not None:
-            gap = largest_gap(mesh, projector)
+            gap = largest_gap(solved, projector)
     if len(rounds) > 1:
         if mesh.shape is None:
             _check_measures(first, _measures(mesh))
@@ -236,6 +246,7 @@ def solve_adaptively(
         "stopped_by": stopped,
         "marking": settings.marking,
         "rounds": rounds,
+        **({"optimized_meshes": improved} if model.mesh.optimize else {}),
     }
     if stopped != "target_energy_error":
         limit = getattr(settings, stopped)
@@ -262,12 +273,24 @@ def solve_adaptively(
             "nodes_moved": moved,
             "nodes_left": left,
             "largest_gap_m": gap,
+            **({"cells_held_back": held} if curved else {}),
         }
         note = (
             "mesh.adaptive: the nodes added on the curved sides of the geometry were moved onto "
-            f"them, but the cells are straight, and up to {gap:.3g} m away between the nodes; "
+            f"them, {'and' if curved else 'but'} the cells are "
+            f"{'curved' if curved else 'straight'}, and up to {gap:.3g} m away between the nodes; "
             "the estimated error does not include that difference"
         )
+        if not curved and any(p.discretization.degree > 1 for p in model.physics):
+            note += (
+                ", which may be the larger part with elements of degree 2 or more: "
+                "mesh.geometric_order: 2 gives cells that follow the sides"
+            )
+        if held:
+            note += (
+                f". {held} cell(s) would fold over if they followed their side all the way, and "
+                "stop before it"
+            )
         if left:
             note += (
                 f". {left} node(s) stay off their side, where moving them would fold or flatten a "

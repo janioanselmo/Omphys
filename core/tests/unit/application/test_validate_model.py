@@ -398,6 +398,14 @@ def test_buckling_step_after_a_stationary_one() -> None:
             [{"type": "eigenfrequency", "prestress": "previous"}],
             "prestress: previous needs the prestress state: physics heat must be solved",
         ),
+        (
+            [
+                {"type": "stationary"},
+                {"type": "eigenfrequency", "prestress": "previous", "damped": True},
+            ],
+            "damped: true does not take prestress: previous",
+        ),
+        ([{"type": "eigenfrequency", "damped": True}], "uses the Rayleigh damping"),
         ([{"type": "eigenvalue", "prestress": "none"}], "prestress"),
     ],
 )
@@ -820,6 +828,20 @@ def test_default_degree_is_the_lowest_where_1_is_not_offered(
     report = run(data)
     assert report.model is not None, messages(report)
     assert report.model.physics[0].discretization.degree == default
+
+
+def test_a_physics_may_prefer_another_degree(monkeypatch: pytest.MonkeyPatch) -> None:
+    toy = replace(TOY, degrees=(1, 2), preferred_degree=2)
+    monkeypatch.setattr(FakeCatalog, "get", lambda self, name: toy)
+    data = base()
+    for asked, degree in ((None, 2), (1, 1)):
+        if asked is not None:
+            data["physics"]["heat"]["discretization"] = {"degree": asked}
+        report = run(data)
+        assert report.model is not None, messages(report)
+        assert report.model.physics[0].discretization.degree == degree
+    with pytest.raises(InvariantViolationError, match="preferred degree 3 is not offered"):
+        replace(TOY, degrees=(1, 2), preferred_degree=3)
 
 
 def test_a_degree_1_asked_for_is_not_replaced(monkeypatch: pytest.MonkeyPatch) -> None:

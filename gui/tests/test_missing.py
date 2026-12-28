@@ -1,0 +1,155 @@
+"""What a model lacks is told apart from what is wrong in it, and nothing is hidden."""
+
+from __future__ import annotations
+
+import copy
+from io import StringIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ruamel.yaml import YAML
+
+from omphys_gui.model.document import NEW_MODEL, KeyPath
+from omphys_gui.model.missing import explained
+from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.validation import Finding, Severity, ValidationResult, validate
+
+
+@pytest.fixture(scope="module")
+def index(complete_schema: dict[str, Any]) -> SchemaIndex:
+    return SchemaIndex(complete_schema)
+
+
+def _check(index: SchemaIndex, data: Any, folder: Path) -> tuple[tuple[Finding, ...], Any]:
+    stream = StringIO()
+    YAML().dump(data, stream)
+    raw = validate(stream.getvalue(), folder).findings
+    return raw, explained(raw, index, data, lambda _path: 7)
+
+
+def _read(file: Path) -> Any:
+    return YAML(typ="safe").load(file.read_text(encoding="utf-8"))
+
+
+def test_a_new_model_has_things_to_do_and_no_error(index: SchemaIndex, tmp_path: Path) -> None:
+    raw, found = _check(index, YAML(typ="safe").load(NEW_MODEL), tmp_path)
+    assert {item.severity for item in raw} == {Severity.ERROR}
+    assert [(item.severity, item.message) for item in found] == [
+        (Severity.MISSING, "Add a shape, import a geometry file or name the regions"),
+        (Severity.MISSING, "Add at least one physics"),
+        (Severity.MISSING, "Add a study"),
+    ]
+    assert "at least 1 item" in found[0].detail
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "text"),
+    [
+        (("physics", "tissue", "boundary_conditions", 0, "boundaries"), [], "Boundaries"),
+        (
+            ("physics", "tissue", "boundary_conditions", 0, "external_temperature"),
+            None,
+            "External temperature",
+        ),
+        (("physics", "tissue", "boundary_conditions", 0, "type"), None, "Type"),
+        (("physics", "tissue", "parameters", "blood_density"), "", "Blood density"),
+        (("studies", "heating", "steps", 0, "type"), None, "Type"),
+    ],
+)
+@pytest.mark.parametrize("absent", [True, False])
+def test_a_field_to_fill_in(
+    index: SchemaIndex, examples: Path, path: KeyPath, value: Any, text: str, absent: bool
+) -> None:
+    folder = examples / "bio" / "muscle_slab"
+    data = _read(folder / "model.yaml")
+    if path[0] == "studies":
+        path = ("studies", next(iter(data["studies"])), *path[2:])
+    holder = data
+    for key in path[:-1]:
+        holder = holder[key]
+    if absent:
+        del holder[path[-1]]
+    else:
+        holder[path[-1]] = value
+    _, found = _check(index, data, folder)
+    lacking = [item for item in found if item.severity is Severity.MISSING]
+    assert [(item.path, item.message) for item in lacking] == [(path, f'Fill in "{text}"')]
+    assert not [item for item in found if item.severity is Severity.ERROR]
+
+
+def test_a_block_of_parameters_that_is_not_there(index: SchemaIndex, examples: Path) -> None:
+    folder = examples / "bio" / "muscle_slab"
+    data = _read(folder / "model.yaml")
+    del data["physics"]["tissue"]["parameters"]
+    _, found = _check(index, data, folder)
+    assert {item.path[2:] for item in found if item.severity is Severity.MISSING} == {
+        ("parameters", key)
+        for key in ("blood_density", "blood_heat_capacity", "arterial_temperature")
+    }
+
+
+def test_a_region_without_a_material_is_said_once(index: SchemaIndex, examples: Path) -> None:
+    folder = examples / "multiphysics" / "thermal_stress_bar"
+    data = _read(folder / "model.yaml")
+    data["materials"] = {}
+    raw, found = _check(index, data, folder)
+    about = [item for item in found if item.message == 'Add a material for the region "bar"']
+    assert len(about) == 1 and about[0].path == ("materials",)
+    assert len(about[0].detail.splitlines()) > 1
+    assert all(item.message in _told(found) for item in raw)
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("materails",), None),  # a key misspelt, with nothing in it
+        (("physics", "tissue", "boundary_conditions", 0, "boundaries"), "nowhere"),
+        (("physics", "tissue", "boundary_conditions", 0, "heat_transfer_coefficient"), "10 K"),
+        (("mesh", "max_size"), "2 kg"),
+    ],
+)
+def test_a_mistake_stays_as_the_check_said_it(
+    index: SchemaIndex, examples: Path, path: KeyPath, value: Any
+) -> None:
+    folder = examples / "bio" / "muscle_slab"
+    data = _read(folder / "model.yaml")
+    holder = data
+    for key in path[:-1]:
+        holder = holder[key]
+    holder[path[-1]] = value
+    raw, found = _check(index, data, folder)
+    assert raw and found == raw and raw[0].severity is Severity.ERROR
+
+
+def test_nothing_the_check_said_is_lost(index: SchemaIndex, examples: Path) -> None:
+    """Every key of a coupled model taken out, in turn: each problem is told somewhere."""
+    folder = examples / "multiphysics" / "thermal_stress_bar"
+    data = _read(folder / "model.yaml")
+    for path in _places(data):
+        short = copy.deepcopy(data)
+        holder = short
+        for key in path[:-1]:
+            holder = holder[key]
+        del holder[path[-1]]
+        raw, found = _check(index, short, folder)
+        assert all(item.message in _told(found) for item in raw), path
+        assert bool(raw) == bool(found), path
+
+
+def test_a_model_that_lacks_something_is_not_valid() -> None:
+    missing = Finding(Severity.MISSING, 'Fill in "Name"', ("name",))
+    result = ValidationResult((missing, missing), 0.1)
+    assert not result.ok and result.summary() == "2 missing (0.10 s)"
+
+
+def _told(found: tuple[Finding, ...]) -> str:
+    return "\n".join(item.detail or item.message for item in found)
+
+
+def _places(value: Any, path: KeyPath = ()) -> list[KeyPath]:
+    if isinstance(value, dict):
+        items = list(value.items())
+    else:
+        items = list(enumerate(value)) if isinstance(value, list) else []
+    return [p for key, inner in items for p in ((*path, key), *_places(inner, (*path, key)))]

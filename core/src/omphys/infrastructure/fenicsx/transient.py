@@ -83,7 +83,9 @@ from omphys.infrastructure.fenicsx.context import (
     NonlinearTerms,
     NonlocalTerm,
 )
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.free_level import FreeLevel, LevelledSteps
+from omphys.infrastructure.fenicsx.mixed import MixedSteps, first_step
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
@@ -297,6 +299,7 @@ class ThetaStepper:
         for key in self.options:
             del options[f"{self.prefix}{key}"]
         solver.setOperators(matrix)
+        retry_with_more_memory(solver)
         self.operators.append(_Operator(dt, theta, matrix, solver))
         return solver
 
@@ -1606,6 +1609,7 @@ class GeneralizedAlphaStepper:
         constraint: Any = None,
         nearly_null: NearNullspace | None = None,
         viscous: Any = None,
+        mixed: MixedSteps | None = None,
     ) -> None:
         """Compile the forms; :meth:`start` computes the initial acceleration."""
         import ufl
@@ -1639,6 +1643,13 @@ class GeneralizedAlphaStepper:
             self.on_viscous = fem.Function(space)
             effective += self.viscous_weight * viscous
             known += ufl.action(viscous, self.on_viscous)
+        self.mixed = mixed
+        self.end_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1}
+        loads = forms.L
+        if mixed is not None:  # the constraint at the end of the step
+            at_end = ufl.replace(forms.L, {time: self.end_time})
+            known = mixed.split(known, self.stiffness_weight * at_end)
+            loads = mixed.field_rows(loads)
         self.lhs = self.system.compile_lhs([[effective]])
         self.rhs = fem.form(known)
         self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
@@ -1657,13 +1668,14 @@ class GeneralizedAlphaStepper:
             initial -= self.damping_stiffness * ufl.action(forms.a, velocity)
         if viscous is not None:
             initial -= ufl.action(viscous, velocity)
+        self._initial = (mass, initial)
         self.initial_rhs = fem.form(initial)
         self.mass_form = fem.form(mass)
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
         self.strain = fem.form(0.5 * ufl.action(ufl.action(forms.a, state), state))
         self.increment = fem.Function(space)  # u_{n+1} - u_n
         self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
-        self.load_work = fem.form(ufl.action(forms.L, self.increment))
+        self.load_work = fem.form(ufl.action(loads, self.increment))
         dissipation = None
         if self.damping_mass:
             dissipation = self.damping_mass * ufl.action(
@@ -1681,7 +1693,8 @@ class GeneralizedAlphaStepper:
         self.work = 0.0
         """Work of the loads and of the reactions of moving prescribed values since the start,
         in J (J/m in plane 2D)."""
-        self.reactions = ReactionWork(self.step_residual, space, self.bcs, constraint)
+        moved = self.bcs if mixed is None else mixed.conditions(self.bcs)
+        self.reactions = ReactionWork(self.step_residual, space, moved, constraint)
         self.dissipated = 0.0
         """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = ufl.action(forms.a, state) - forms.L
@@ -1732,6 +1745,7 @@ class GeneralizedAlphaStepper:
         for key in self.options:
             del options[f"{self.prefix}{key}"]
         solver.setOperators(matrix)
+        retry_with_more_memory(solver)
         return solver
 
     def _solve(self, solver: Any, at: float) -> None:
@@ -1751,6 +1765,14 @@ class GeneralizedAlphaStepper:
         self.time.value = at
         if self.update is not None:
             self.update()
+        if self.mixed is not None:
+            mass, load = self._initial
+            functions = (self.state, self.velocity, self.acceleration)
+            self.mixed.prescribe(*functions[1:], self.bcs, self.time, self.update)
+            self.mixed.start(
+                mass, load, *functions, self.bcs, self.options, self.prefix, self.beta
+            )
+            return
         matrix = self.system.assemble_matrix(self.mass_form)
         self.system.assemble_load(self.vector, self.initial_rhs)
         with self.vector.localForm() as local:
@@ -1816,15 +1838,22 @@ class GeneralizedAlphaStepper:
             self.update()
         self.time.value = new_time - a_f * dt  # loads at t_{n+1-alpha_f}
         self.load_time.value = self.time.value
+        self.end_time.value = new_time
+        if self.mixed is not None:
+            self.mixed.hold(self.state)
         self.system.assemble_vector(self.vector, self.rhs, self.lhs)
         self._solve(solver, new_time)
         self.system.assign(self.solution, self.state)
+        if self.mixed is not None:
+            self.mixed.settle(self.state)
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
         self.end_acceleration.x.array[:] = at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        if self.mixed is not None:
+            self.mixed.clear(self.acceleration, self.end_acceleration, self.velocity)
         self.increment.x.array[:] = u - u0
         self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
         self.work += self._total(self.load_work)  # with the loads still at t_{n+1-alpha_f}
@@ -1958,6 +1987,7 @@ class NewtonAlphaStepper:
         nearly_null: NearNullspace | None = None,
         viscous: Any = None,
         follower: Any = None,
+        mixed: MixedSteps | None = None,
     ) -> None:
         """Build the residual of a step, its Newton solver and the energy forms."""
         import ufl
@@ -2020,6 +2050,11 @@ class NewtonAlphaStepper:
         internal_step = ufl.replace(nonlinear, middle) if gradient is None else gradient
         linear_part = ufl.action(forms.a, u) - forms.L
         residual += ufl.replace(linear_part, middle) + internal_step
+        self.mixed = mixed
+        self.end_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1}
+        if mixed is not None:  # the constraint at the end of the step
+            at_end = ufl.replace(spatial, {time: self.end_time})
+            residual = mixed.split(residual, (1 - self.alpha_f) * at_end)
         self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
         self.step_residual = ufl.replace(residual, {time: self.load_time})
         """As in :class:`GeneralizedAlphaStepper` (to Newton's tolerance)."""
@@ -2034,6 +2069,7 @@ class NewtonAlphaStepper:
         )
         if u is not state:
             copy_field(u, state)  # the energies at the start are those of the state
+        self._initial = (mass, start)
         self.mass_form = fem.form(mass)
         self.initial_rhs = fem.form(start)
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
@@ -2044,8 +2080,12 @@ class NewtonAlphaStepper:
         if follower is not None:  # like the other terms, at the generalized midpoint
             follower = ufl.replace(follower, middle)
             loads = loads - follower
+        if mixed is not None:
+            loads = mixed.field_rows(loads)
         if energy is None:  # the internal work of the nonlinear terms, step by step
             internal = internal_step if follower is None else internal_step - follower
+            if mixed is not None:
+                internal = mixed.field_rows(internal)
             self.internal_work = fem.form(ufl.action(internal, self.increment))
         self.accumulated = 0.0
         self.load_work = fem.form(ufl.action(loads, self.increment))
@@ -2053,7 +2093,8 @@ class NewtonAlphaStepper:
         self.work = 0.0
         """Work of the loads and of the reactions of moving prescribed values since the start,
         in J (J/m in plane 2D)."""
-        self.reactions = ReactionWork(self.step_residual, space, self.bcs, constraint)
+        moved = self.bcs if mixed is None else mixed.conditions(self.bcs)
+        self.reactions = ReactionWork(self.step_residual, space, moved, constraint)
         self.dissipated = 0.0
         """Energy taken out by the damping since the start, in J (J/m in plane 2D)."""
         self.residual = spatial
@@ -2101,6 +2142,14 @@ class NewtonAlphaStepper:
             self.update()
         if self.unknown is not self.state:
             copy_field(self.unknown, self.state)  # initial_rhs is built on the unknown
+        if self.mixed is not None:
+            mass, load = self._initial
+            linear = {k: v for k, v in self.options.items() if not k.startswith("snes_")}
+            functions = (self.state, self.velocity, self.acceleration)
+            self.mixed.prescribe(*functions[1:], self.bcs, self.time, self.update)
+            prefix = self.prefix + "initial_"
+            self.mixed.start(mass, load, *functions, self.bcs, linear, prefix, self.beta)
+            return
         matrix = self.system.assemble_matrix(self.mass_form)
         vector = self.system.create_vector()
         solution = vector.duplicate()
@@ -2118,6 +2167,7 @@ class NewtonAlphaStepper:
         for key in linear:
             del settings[f"{self.prefix}initial_{key}"]
         solver.setOperators(matrix)
+        retry_with_more_memory(solver)
         try:
             solver.solve(vector, solution)
             reason = solver.getConvergedReason()
@@ -2159,11 +2209,14 @@ class NewtonAlphaStepper:
         self.time.value = new_time
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
+        if self.mixed is not None:
+            self.mixed.hold(self.state)
         for bc in self.bcs:  # Newton starts from u_n with the new Dirichlet values
             bc.set(self.state.x.array)
         self.state.x.scatter_forward()
         self.time.value = new_time - a_f * dt  # loads at t_{n+1-alpha_f}
         self.load_time.value = self.time.value
+        self.end_time.value = new_time
         if self.unknown is not self.state:
             copy_field(self.unknown, self.state)
         try:
@@ -2173,12 +2226,16 @@ class NewtonAlphaStepper:
             raise SimulationError(f"at t = {new_time:g} s: {error}", error.location) from error
         if self.unknown is not self.state:
             copy_field(self.state, self.unknown)
+        if self.mixed is not None:
+            self.mixed.settle(self.state)
         u = self.state.x.array
         a = self.acceleration.x.array
         a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
         self.end_acceleration.x.array[:] = at_the_end(a, a0, a_m, a_f)
         v = self.velocity.x.array
         v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
+        if self.mixed is not None:
+            self.mixed.clear(self.acceleration, self.end_acceleration, self.velocity)
         self.increment.x.array[:] = u - u0
         self.mid_velocity.x.array[:] = (1 - a_f) * v + a_f * v0
         self.work += self._total(self.load_work)  # with the loads still at t_{n+1-alpha_f}
@@ -2237,6 +2294,7 @@ def integrate_second_order(
     nearly_null: NearNullspace | None = None,
     window: WindowMarch | None = None,
     viscous: Any = None,
+    level: FreeLevel | None = None,
 ) -> SecondOrderStepper:
     """Integrate a second-order physics over a transient step (ADR 0028).
 
@@ -2276,6 +2334,8 @@ def integrate_second_order(
     window : WindowMarch, optional
         The time windows of a co-simulation (ADR 0053), started: it bounds the steps,
         repeats those of a window that has not converged and writes the accepted ones.
+    level : FreeLevel, optional
+        Of a mixed form (ADR 0037): the constant of its auxiliary unknown, if it is free.
 
     Returns
     -------
@@ -2292,6 +2352,11 @@ def integrate_second_order(
     times = step.span.times
     last = len(times) - 1
     update = context.update if context.time_dependent_conditions else None
+    mixed = None
+    if forms.primary is not None:
+        mixed = MixedSteps(forms.space, forms.primary, first_step(step), level)
+        if level is not None:
+            update = level.follow(context.update)
     stepper: SecondOrderStepper
     if nonlinear is not None:
         stepper = NewtonAlphaStepper(
@@ -2313,6 +2378,7 @@ def integrate_second_order(
             nearly_null=nearly_null,
             viscous=viscous,
             follower=nonlinear.loads,
+            mixed=mixed,
         )
         stepper.newton.continuation = step.adaptive is None  # adaptive: shrink the step
     else:
@@ -2330,6 +2396,7 @@ def integrate_second_order(
             constraint,
             nearly_null=nearly_null,
             viscous=viscous,
+            mixed=mixed,
         )
     with stepper, window or nullcontext():
         stepper.start(times[0])
@@ -2409,6 +2476,11 @@ def _march_second_order(
     owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
     fixed = prescribed(stepper.bcs, owned)
     factor = abs(stepper.beta - 1 / 6)
+    mixed = stepper.mixed
+
+    def field(values: Any) -> Any:  # of the field alone, on this process
+        return values[:owned] if mixed is None else mixed.measured(values)
+
     times = span.times
     last = len(times) - 1
     now = times[0]
@@ -2441,8 +2513,8 @@ def _march_second_order(
                 [
                     np.max(np.abs(change), initial=0.0),
                     max(
-                        np.max(np.abs(stepper.state.x.array[:owned]), initial=0.0),
-                        np.max(np.abs(start[0][:owned]), initial=0.0),
+                        np.max(np.abs(field(stepper.state.x.array)), initial=0.0),
+                        np.max(np.abs(field(start[0])), initial=0.0),
                     ),
                 ]
             )

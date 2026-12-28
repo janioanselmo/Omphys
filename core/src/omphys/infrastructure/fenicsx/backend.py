@@ -82,6 +82,7 @@ from omphys.infrastructure.fenicsx.cosimulation import (
 )
 from omphys.infrastructure.fenicsx.coupled import solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
+from omphys.infrastructure.fenicsx.direct import direct_solves, retry_with_more_memory
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
 from omphys.infrastructure.fenicsx.fields import (
@@ -92,7 +93,7 @@ from omphys.infrastructure.fenicsx.fields import (
 )
 from omphys.infrastructure.fenicsx.free_level import free_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
-from omphys.infrastructure.fenicsx.mixed import FieldView
+from omphys.infrastructure.fenicsx.mixed import FieldView, carry
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     STATIONARY_ADVICE,
@@ -362,12 +363,16 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
-        with events.reporting(self._progress), options_restored():
+
+        def solve() -> SolveResult:
             if model.mesh.adaptive is not None:  # ADR 0062
                 return solve_adaptively(
                     self._solve_all, model, mesh, output_dir, model.mesh.adaptive
                 )
             return self._solve_all(model, mesh, output_dir)
+
+        with events.reporting(self._progress), options_restored():
+            return direct_solves(solve)
 
     def _solve_all(
         self,
@@ -1132,12 +1137,6 @@ class FenicsxSolverBackend:
         statistics = NewtonStatistics()
         variable = setup.interface.variable(forms.field_name)
         view = FieldView(forms.space, forms.primary, forms.field_name)  # ADR 0037
-        if view.mixed and isinstance(step, Transient) and _dynamic(setup):
-            msg = (
-                f"physics {label}: a mixed formulation is not solved with inertia yet "
-                "(ADR 0037); use a quasi-static transient step"
-            )
-            raise SimulationError(msg)
         if not (isinstance(step, Transient) and _dynamic(setup)):  # inertia holds any motion
             motions = _rigid_motions(formulation, context, setup)
             try:
@@ -1283,7 +1282,7 @@ class FenicsxSolverBackend:
                         uh = fem.Function(forms.space, name=forms.field_name)
                     else:
                         uh = unknown
-                    _set_start(uh, context, previous, 0.0)  # at rest unless given (ADR 0028)
+                    _set_start(uh, context, previous, 0.0, view)  # at rest unless given (ADR 0028)
                     energy_of = getattr(formulation, "stored_energy", None)
                     gradient_of = getattr(formulation, "discrete_gradient", None)
                     energy = None
@@ -1297,9 +1296,13 @@ class FenicsxSolverBackend:
                     velocity = fem.Function(forms.space, name="velocity")
                     previous_velocity = states.get(label + VELOCITY_KEY)
                     if previous is not None and previous_velocity is not None:
-                        velocity.interpolate(previous_velocity)
+                        carry(previous_velocity, velocity)
                     elif previous is None:  # the initial velocity, else at rest
-                        _apply_initial(velocity, context, forms.field_name, rate=True)
+                        set_rate(velocity, context, view)
+                    rates = {
+                        kind: FieldView(forms.space, forms.primary, kind)
+                        for kind in ("velocity", "acceleration")
+                    }
                     energies: list[dict[str, float]] = []
                     rayleigh = (0.0, 0.0) if setup.damping is None else setup.damping.coefficients
                     windows = None
@@ -1314,24 +1317,25 @@ class FenicsxSolverBackend:
 
                     with (
                         FieldOutput(
-                            output_dir, f"{stem}_velocity", forms.space, "velocity",
+                            output_dir, f"{stem}_velocity", rates["velocity"].space, "velocity",
                             model.output.formats,
                         ) as speed,
                         FieldOutput(
-                            output_dir, f"{stem}_acceleration", forms.space, "acceleration",
-                            model.output.formats,
+                            output_dir, f"{stem}_acceleration", rates["acceleration"].space,
+                            "acceleration", model.output.formats,
                         ) if model.output.acceleration else nullcontext() as rate,
                     ):  # fmt: skip
 
                         def write_dynamic(at: float, stepper: SecondOrderStepper) -> None:
                             used[:] = [stepper]
-                            output.write(stepper.state, at)
-                            speed.write(stepper.velocity, at)
+                            shown = view.of(stepper.state)
+                            output.write(shown, at)
+                            speed.write(rates["velocity"].of(stepper.velocity), at)
                             if rate is not None:
-                                rate.write(stepper.acceleration, at)
+                                rate.write(rates["acceleration"].of(stepper.acceleration), at)
                             if sampler is not None:
-                                sampler.write(stepper.state, at)
-                            series.write(at, stepper.state)
+                                sampler.write(shown, at)
+                            series.write(at, shown)
                             if history is not None:
                                 history.record(at)
                             energies.append(
@@ -1344,7 +1348,7 @@ class FenicsxSolverBackend:
                                 loads_at = float(solved.load_time.value)
                                 history.measure(at, solved.step_residual, loads_at, None)
                             if windows is None:
-                                monitor.observe(state)
+                                monitor.observe(view.of(state))
 
                         stepper = integrate_second_order(
                             context,
@@ -1369,6 +1373,7 @@ class FenicsxSolverBackend:
                             nearly_null=nearly_null,
                             window=windows,
                             viscous=viscous_form(formulation, context, setup, forms.space),
+                            level=level,
                         )
                     if windows is not None:
                         _report_windows(windows, context, model, label, notes, co_simulated)
@@ -2430,6 +2435,7 @@ def _solve_blocks(
         entity_maps=entity_maps,
         kind="mpi",
     )
+    retry_with_more_memory(problem.solver)
     solutions = problem.solve()
     reason = problem.solver.getConvergedReason()
     if reason < 0:
@@ -2577,6 +2583,7 @@ def _solve_linear(
         problem = constrained_linear_problem(forms, periodic, options, prefix)
     if nearly_null is not None:
         nearly_null.configure(problem)
+    retry_with_more_memory(problem.solver)
     solution = problem.solve()
     uh = solution[0] if isinstance(solution, tuple) else solution
     reason = problem.solver.getConvergedReason()
@@ -2698,7 +2705,7 @@ def _set_start(
     """
     name = state.name
     if previous is not None:
-        state.interpolate(previous)
+        carry(previous, state)
         return
     if view is not None and view.mixed:
         from dolfinx import fem
@@ -2756,6 +2763,19 @@ def _apply_initial(state: Any, context: FenicsxContext, field: str, rate: bool =
                 _fill_component(state, index, condition.value, context, what)
     state.x.scatter_forward()
     return True
+
+
+def set_rate(velocity: Any, context: FenicsxContext, view: FieldView) -> None:
+    """Fill ``velocity`` with the initial rate of the field, zero where none is given."""
+    from dolfinx import fem
+
+    if not view.mixed:
+        _apply_initial(velocity, context, view.name, rate=True)
+        return
+    rate = fem.Function(view.space, name=view.name)
+    if _apply_initial(rate, context, view.name, rate=True):
+        view.put(rate, velocity)
+        velocity.x.scatter_forward()
 
 
 def _fill_component(

@@ -1,0 +1,231 @@
+"""Damped modes of a ``pde`` with ``mass`` and ``damping`` (ADR 0051, note on damped modes).
+
+``e_a u_tt + d_a u_t - c u_xx + a u = 0``, ``u ~ exp(lambda t)``, on a bar of 1 m:
+
+- An oscillator: no condition and an ``absorption``; the slowest mode is uniform, on any mesh,
+  with ``e_a lambda^2 + d_a lambda + a = 0``.
+- The bar held at both ends, damped in proportion to its mass: ``lambda = -s +- i sqrt(w^2 -
+  s^2)``, ``s = d_a / (2 e_a)`` and ``w = n pi sqrt(c / e_a)``, with real roots for ``w < s``.
+- Damped, or with mass, on one half only: ``k1 coth(k1 / 2) + k2 coth(k2 / 2) = 0`` with
+  ``k^2 = (e_a lambda^2 + d_a lambda) / c`` on each half, solved here by Newton's method.
+"""
+
+from __future__ import annotations
+
+import cmath
+import csv
+import math
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from omphys.application.use_cases.run_model import EIGENVALUE_COLUMNS
+from omphys.interfaces.api import run
+
+pytestmark = pytest.mark.integration
+
+MODEL = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: 1d
+  regions: [left, right]
+  boundaries: [edge]
+  source:
+    shapes:
+      a: {{primitive: interval, size: [0.5 m]}}
+      b: {{primitive: interval, size: [0.5 m], origin: [0.5 m]}}
+    regions: {{left: a, right: b}}
+    boundaries: {{edge: [a.xmin, b.xmax]}}
+mesh: {{max_size: {h} m}}
+materials: {{}}
+physics:
+  eq:
+    type: pde
+    discretization: {{degree: {degree}}}
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/m^2
+      coefficients: {{{coefficients}}}
+{more}{conditions}studies:
+  modes: {{steps: [{{type: eigenfrequency, {step}}}]}}
+"""
+HELD = """\
+    boundary_conditions:
+      - {type: dirichlet, boundaries: edge, u: 0}
+"""
+
+
+@pytest.fixture
+def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Callable[..., Any]:
+    def _solve(name: str, coefficients: str, step: str = "modes: 4", **more: Any) -> Any:
+        options = {"h": 0.025, "degree": 2, "more": "", "conditions": HELD, **more}
+        text = MODEL.format(name=name, coefficients=coefficients, step=step, **options)
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        return report
+
+    return _solve
+
+
+def _roots(report: Any) -> list[complex]:
+    return [complex(m["eigenvalue_real"], m["eigenvalue_imaginary"])
+            for m in report.manifest["modes"]]  # fmt: skip
+
+
+def test_an_oscillator(solve: Callable[..., Any]) -> None:
+    report = solve(
+        "oscillator",
+        "mass: 2 s^2/m^2, damping: 0.8 s/m^2, diffusion: 1, absorption: 8 1/m^2",
+        "modes: 1",
+        conditions="",
+        h=0.25,
+    )
+    [mode] = report.manifest["modes"]
+    assert _roots(report) == pytest.approx([complex(-0.2, math.sqrt(3.96))], rel=1e-9)
+    assert mode["damping_ratio"] == pytest.approx(0.1, rel=1e-9)
+    assert mode["frequency"] == pytest.approx(1 / math.pi, rel=1e-9)
+    assert mode["damped_frequency"] == pytest.approx(math.sqrt(3.96) / (2 * math.pi), rel=1e-9)
+    assert mode["eigenvalue"] == pytest.approx(4, rel=1e-9)
+    assert (mode["flag"], mode["rigid"]) == ("", False)
+    [settings] = report.manifest["engine"]["eigensolver"]
+    assert settings["problem"] == "quadratic"
+
+
+def _uniform(damping: float, modes: int) -> list[complex]:
+    """Return the roots of smallest size with ``e_a = c = 1`` and a uniform damping."""
+    half = damping / 2
+    roots = []
+    for n in range(1, modes + 1):
+        inside = cmath.sqrt(half**2 - (n * math.pi) ** 2)
+        roots += [-half + inside] if inside.imag else [-half + inside, -half - inside]
+    return sorted(roots, key=abs)[:modes]
+
+
+@pytest.mark.parametrize("damping", [0.5, 8.0, 14.0])
+def test_a_bar_with_proportional_damping(solve: Callable[..., Any], damping: float) -> None:
+    report = solve(f"bar_{damping:g}", f"mass: 1 s^2/m^2, damping: {damping} s/m^2, diffusion: 1")
+    exact = _uniform(damping, 4)
+    print(_roots(report), exact)
+    assert _roots(report) == pytest.approx(exact, rel=1e-4)
+    for mode, root in zip(report.manifest["modes"], exact, strict=True):
+        assert mode["flag"] == ("" if root.imag else "overdamped")
+        assert (mode["frequency"] is None) == (not root.imag)
+        assert mode["damping_ratio"] == pytest.approx(-root.real / abs(root), rel=1e-4)
+
+
+@pytest.mark.parametrize(("degree", "rate"), [(1, 2.0), (2, 4.0)])
+def test_the_damped_roots_converge(solve: Callable[..., Any], degree: int, rate: float) -> None:
+    exact = _uniform(3.0, 2)
+    errors = []
+    for h in (0.125, 0.0625):
+        report = solve(
+            f"rate_{degree}_{h:g}".replace(".", "_"),
+            "mass: 1 s^2/m^2, damping: 3 s/m^2, diffusion: 1",
+            "modes: 2",
+            h=h,
+            degree=degree,
+        )
+        errors.append([abs(a - b) for a, b in zip(_roots(report), exact, strict=True)])
+    rates = [math.log2(a / b) for a, b in zip(*errors, strict=True)]
+    print(f"P{degree}: errors {errors}, rates {rates}")
+    assert rates == pytest.approx([rate, rate], abs=0.2)
+
+
+def _two_halves(root: complex, left: tuple[float, float], right: tuple[float, float]) -> complex:
+    """Return the root near ``root`` for ``(e_a, d_a)`` on each half, with ``c = 1``."""
+
+    def half(value: complex, mass: float, damping: float) -> complex:
+        k = cmath.sqrt(mass * value**2 + damping * value)
+        return 2 + 0j if k == 0 else k / cmath.tanh(k / 2)
+
+    for _ in range(20):
+        step = 1e-6 * abs(root)
+        above, below = (half(root + d, *left) + half(root + d, *right) for d in (step, -step))
+        here = half(root, *left) + half(root, *right)
+        root -= here / ((above - below) / (2 * step))
+    return root
+
+
+@pytest.mark.parametrize(
+    ("name", "mass", "right", "values"),
+    [
+        ("half_damped", "1 s^2/m^2", "damping: 4 s/m^2", ((1, 0), (1, 4))),
+        ("half_mass", "0 s^2/m^2", "mass: 1 s^2/m^2, damping: 1 s/m^2", ((0, 0), (1, 1))),
+    ],
+)
+def test_two_halves(
+    solve: Callable[..., Any], name: str, mass: str, right: str, values: Any
+) -> None:
+    report = solve(
+        name,
+        f"mass: {mass}, damping: 0 s/m^2, diffusion: 1",
+        more=f"      by_region:\n        - {{regions: [right], coefficients: {{{right}}}}}\n",
+    )
+    found = _roots(report)
+    exact = [_two_halves(root, *values) for root in found]
+    print(f"{name}: {found}, exact {exact}")
+    assert found == pytest.approx(exact, rel=1e-4)
+    assert len({round(abs(root), 3) for root in exact}) == 4
+    imaginary = Path(report.manifest["modes"][0]["imaginary_file"])
+    assert imaginary.name.endswith("_imaginary.xdmf") and imaginary.exists()
+
+
+def test_no_damping_gives_the_undamped_modes(solve: Callable[..., Any]) -> None:
+    plain = solve("plain", "mass: 1 s^2/m^2, diffusion: 1")
+    zero = solve("zero", "mass: 1 s^2/m^2, damping: 0 s/m^2, diffusion: 1")
+    for one, other in zip(plain.manifest["modes"], zero.manifest["modes"], strict=True):
+        assert other["frequency"] == pytest.approx(one["frequency"], rel=1e-9)
+        assert abs(other["damping_ratio"]) < 1e-9 and other["flag"] == ""
+
+
+def test_without_damping_nothing_changes(solve: Callable[..., Any]) -> None:
+    """The keys, the table and the files are those of before the damped modes."""
+    report = solve("as_before", "mass: 1 s^2/m^2, diffusion: 1")
+    for mode in report.manifest["modes"]:
+        assert list(mode) == [
+            "study", "step", "physics", "field", "kind", "mode", "eigenvalue", "eigenvalue_unit",
+            "frequency", "frequency_unit", "rigid", "residual", "flag", "file",
+        ]  # fmt: skip
+    [settings] = report.manifest["engine"]["eigensolver"]
+    assert settings["problem"] == "symmetric_definite"
+    folder = Path(report.manifest["modes"][0]["file"]).parent
+    assert not list(folder.glob("*_imaginary*"))
+    [table] = folder.glob("*_eigenvalues.csv")
+    with table.open(newline="", encoding="utf-8") as file:
+        assert tuple(next(csv.reader(file))) == EIGENVALUE_COLUMNS
+
+
+def test_an_unstable_equilibrium(solve: Callable[..., Any]) -> None:
+    report = solve(
+        "unstable", "mass: 1 s^2/m^2, damping: 1 s/m^2, diffusion: 1, absorption: -20 1/m^2"
+    )
+    exact = []
+    for n in (1, 2, 3, 4):
+        inside = cmath.sqrt(0.25 - (n * math.pi) ** 2 + 20)
+        exact += [-0.5 + inside] if inside.imag else [-0.5 + inside, -0.5 - inside]
+    exact = sorted(exact, key=abs)[:4]
+    assert _roots(report) == pytest.approx(exact, rel=1e-4)
+    flags = [mode["flag"] for mode in report.manifest["modes"]]
+    assert flags == ["unstable", "overdamped", "", ""]
+    assert report.manifest["modes"][0]["damping_ratio"] == pytest.approx(-1)
+    assert any("mode(s) 1 grow(s) in time" in n for n in report.manifest["engine"]["notes"])
+
+
+@pytest.mark.parametrize("damping", ["0", "1"])
+def test_a_field_that_nothing_holds_is_refused(
+    write_model: Callable[[str, str], Path], shared_dir: Path, damping: str
+) -> None:
+    name = f"free_{damping}"
+    text = MODEL.format(
+        name=name, h=0.1, degree=2, more="", conditions="", step="modes: 3",
+        coefficients=f"mass: 1 s^2/m^2, damping: {damping} s/m^2, diffusion: 1",
+    )  # fmt: skip
+    report = run(write_model(name, text), shared_dir / name)
+    assert not report.ok
+    message = str(report.problems[0])
+    assert "nothing holds the field" in message and "leave the damping out" in message

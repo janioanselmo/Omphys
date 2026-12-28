@@ -406,6 +406,9 @@ class RangeWarning:
 SENSITIVE = 1e-3
 """A mode whose estimated relative error passes this is flagged ``sensitive`` (ADR 0051)."""
 
+ROUNDING = 1e-9
+"""A damped mode grows if ``Re lambda`` passes this fraction of ``|lambda|``, and its error."""
+
 
 @dataclass(frozen=True, slots=True)
 class ModeSummary:
@@ -450,7 +453,19 @@ class ModeSummary:
         (a cos(w t) + b sin(w t))`` with ``w`` the positive one, ``a`` the first shape and
         ``b`` the second.
     error : float or None, optional
-        Estimated error of that eigenvalue, in its unit; ``None`` for the other problems.
+        Estimated error of that eigenvalue, in its unit, or of ``root``, in 1/s; ``None`` for
+        the other problems.
+    root : complex or None, optional
+        ``lambda``, in 1/s, of a damped mode ``u exp(lambda t)`` (ADR 0051), the one of a
+        conjugate pair with a positive imaginary part; ``eigenvalue`` is then
+        ``|lambda|^2``. ``None`` for the other modes.
+    proportional : bool, optional
+        The damping is Rayleigh's, so this is an undamped mode, with its ``eigenvalue``
+        ``omega^2``, its frequency and its shape, and ``root`` is what the damping makes of
+        it: of two real roots, the slower one (the other is ``eigenvalue / root``).
+    imaginary_file : Path or None, optional
+        Result file holding the imaginary parts of the shapes of damped modes, whose real
+        parts are in ``file``.
     """
 
     study: str
@@ -467,15 +482,21 @@ class ModeSummary:
     modal_mass_note: str = ""
     imaginary: float | None = None
     error: float | None = None
+    root: complex | None = None
+    proportional: bool = False
+    imaginary_file: Path | None = None
 
     @property
     def frequency(self) -> float | None:
-        """Natural frequency ``sqrt(lambda) / (2 pi)`` in Hz.
+        """Natural frequency ``sqrt(lambda) / (2 pi)`` in Hz; ``|lambda| / (2 pi)`` if damped.
 
-        ``None`` for a decay rate or a load factor, and for a negative
-        ``omega^2`` (a prestress beyond a buckling load, flagged ``unstable``).
+        ``None`` for a decay rate or a load factor, for a negative ``omega^2`` (a prestress
+        beyond a buckling load, flagged ``unstable``) and for a damped mode that does not
+        oscillate.
         """
         if self.kind != "eigenfrequency":
+            return None
+        if self.root is not None and not self.root.imag and not self.proportional:
             return None
         if self.zero:
             return 0.0
@@ -499,27 +520,56 @@ class ModeSummary:
         return None if self.imaginary is None else abs(self.imaginary) / (2 * math.pi)
 
     @property
+    def damped_frequency(self) -> float | None:
+        """Frequency ``Im lambda / (2 pi)`` in Hz of a damped mode, 0 if it does not oscillate.
+
+        ``None`` for the other modes.
+        """
+        return None if self.root is None else abs(self.root.imag) / (2 * math.pi)
+
+    @property
+    def damping_ratio(self) -> float | None:
+        """``-Re lambda / |lambda|`` of a damped mode; ``None`` for the others.
+
+        1 for one that decays without oscillating, negative for one that grows. With a
+        proportional damping, the modal ratio ``(a_M / omega + b_K omega) / 2``, which passes 1
+        for a mode that does not oscillate; ``None`` for a rigid one.
+        """
+        if self.root is None or self.root == 0:
+            return None
+        if self.proportional and self.eigenvalue > 0:
+            total = self.root + self.eigenvalue / self.root
+            return -total.real / (2 * math.sqrt(self.eigenvalue))
+        return -self.root.real / abs(self.root)
+
+    @property
     def load_factor(self) -> float | None:
         """Buckling load factor (times the reference loads); ``None`` for other kinds."""
         return self.eigenvalue if self.kind == "buckling" else None
 
     @property
     def flag(self) -> str:
-        """``rigid``, ``unstable``, ``reversed``, ``sensitive``, ``oscillating`` or empty.
+        """``rigid``, ``unstable``, ``reversed``, ``sensitive``, ``overdamped``... or empty.
 
         ``rigid``: a zero natural frequency; ``unstable``: a negative
         ``omega^2`` (a prestress beyond a buckling load); ``reversed``: a
         negative load factor, which buckles the body under the reversed
         reference loads (ADR 0051, sections 3 and 6). For the modes of a non-symmetric
         problem, ``sensitive``: the estimated error passes :data:`SENSITIVE` of the
-        eigenvalue; ``oscillating``: one of a complex pair.
+        eigenvalue; ``oscillating``: one of a complex pair. For damped modes, ``unstable``:
+        one that grows, ``Re lambda`` above its error; ``sensitive``, as above;
+        ``overdamped``: one that decays without oscillating.
         """
+        if self.root is not None and not self.proportional:
+            return self._damped_flag(self.root)
         if self.kind == "eigenfrequency" and self.zero:
             return "rigid"
         if self.kind == "eigenfrequency" and self.eigenvalue < 0:
             return "unstable"
         if self.kind == "buckling" and self.eigenvalue < 0:
             return "reversed"
+        if self.root is not None:
+            return "" if self.root.imag else "overdamped"
         if self.imaginary is not None and not self.zero:
             if self.error is None or self.error > SENSITIVE * abs(
                 complex(self.eigenvalue, self.imaginary)
@@ -528,6 +578,15 @@ class ModeSummary:
             if self.imaginary:
                 return "oscillating"
         return ""
+
+    def _damped_flag(self, root: complex) -> str:
+        size = abs(root)
+        error = math.inf if self.error is None else self.error
+        if root.real > max(ROUNDING * size, min(error, size / 2)):
+            return "unstable"
+        if error > SENSITIVE * size:
+            return "sensitive"
+        return "" if root.imag else "overdamped"
 
 
 @dataclass(frozen=True, slots=True)

@@ -54,6 +54,7 @@ from omphys_gui.model.geometry import OUTLINE_KEYS, shapes_for, source_kind
 from omphys_gui.model.outline import BLOCK_GROUPS, SECTION_KEYS
 from omphys_gui.model.outline_edit import OUTLINE, change_primitive, read_table
 from omphys_gui.model.schema import Schema, SchemaIndex, is_object
+from omphys_gui.model.titles import TITLE, TITLES, choice_text, field_title, in_words
 from omphys_gui.model.transforms import (
     AROUND,
     DIRECTIONS,
@@ -182,6 +183,8 @@ class FieldSpec:
         The value used when the field is left out (shown as a placeholder).
     choices : tuple, optional
         The values of a choice, or those a ``SUGGESTION`` offers besides any other text.
+    titles : Mapping, optional
+        What a person reads for some of the choices.
     unit : str, optional
         The SI unit of a quantity (pint notation), ``""`` for dimensionless.
     dimension : str, optional
@@ -199,6 +202,8 @@ class FieldSpec:
         Heading the field goes under (UI hint).
     advanced : bool, optional
         Whether the field is folded away (UI hint).
+    unread : bool, optional
+        Whether it is a material property that no physics of the model reads: folded away too.
     start : Any, optional
         For a ``GROUP`` that can be turned on and off, the value it starts with.
     on : bool, optional
@@ -223,6 +228,7 @@ class FieldSpec:
     required: bool = False
     default: Any = None
     choices: tuple[Any, ...] = ()
+    titles: Mapping[str, str] = field(default_factory=dict)
     unit: str = ""
     dimension: str = ""
     varies_in: tuple[str, ...] = ()
@@ -231,6 +237,7 @@ class FieldSpec:
     fields: tuple[FieldSpec, ...] = ()
     group: str = ""
     advanced: bool = False
+    unread: bool = False
     start: Any = None
     on: bool = True
     tables_only: bool = False
@@ -238,6 +245,15 @@ class FieldSpec:
     shown: Any = None
     holds: tuple[KeyPath, ...] = ()
     buttons: tuple[EntryButton, ...] = ()
+
+    def say(self, choice: Any) -> str:
+        """Return a choice in words."""
+        return choice_text(choice, self.titles)
+
+    @property
+    def in_file(self) -> str:
+        """What the model file calls the field, where the label says it otherwise."""
+        return self.key if self.path[-1:] == (self.key,) and self.key != self.title else ""
 
     @property
     def is_variant(self) -> bool:
@@ -323,7 +339,7 @@ def form_at(
     hidden = _hidden(path)
     title = str(schema.get("title") or (path[-1] if path else "Model"))
     if variants:
-        title = str(value.get("type") if isinstance(value, Mapping) else "") or title
+        title = index.type_title(data, path) or title
     specs = _fields(index, schema, value, path, hidden, _kinds_in(data))
     if path == ("geometry",) and _from_freecad(value):
         specs = tuple(
@@ -345,10 +361,10 @@ def form_at(
         specs = tuple(_data(index, spec, value, data) for spec in specs)
     if variants:
         specs = tuple(
-            _variant_field(spec, tuple(variants)) if spec.key == "type" else spec for spec in specs
+            _variant_field(spec, variants) if spec.key == "type" else spec for spec in specs
         )
         if not any(spec.key == "type" for spec in specs):
-            specs = (_variant_field(_type_field(path), tuple(variants)), *specs)
+            specs = (_variant_field(_type_field(path), variants), *specs)
     return FormSpec(path, title, _first_line(schema.get("description", "")), specs)
 
 
@@ -503,7 +519,7 @@ def _names_in_document(document: ModelDocument, path: KeyPath) -> bool:
 def _drop_unknown(document: ModelDocument, index: SchemaIndex, path: KeyPath) -> None:
     """Remove the keys that the schema of a map, or of the maps inside it, has no use for."""
     schema, value = index.at(document.data, path), document.value(path)
-    known = {k for k, rule in schema.get("properties", {}).items() if _needed(rule, frozenset())}
+    known = {k for k, rule in schema.get("properties", {}).items() if _usable(rule)}
     for key in list(map(str, value if isinstance(value, Mapping) else ())):
         if key not in known and schema.get("additionalProperties") is False:
             document.remove((*path, key))
@@ -753,17 +769,23 @@ def _fields(
         return key in required or takes.get(present.get("primitive")) == "required"
 
     specs = [
-        _field(index, str(key), rule, present.get(key), (*path, str(key)), need(key, rule), kinds)
+        replace(
+            _field(
+                index, str(key), rule, present.get(key), (*path, str(key)), need(key, rule), kinds
+            ),
+            unread=key not in present and not _read(rule, kinds),
+        )
         for key, rule in properties.items()
-        if key not in hidden
-        and (key in present or (_needed(rule, kinds) and _takes(rule, present)))
+        if key not in hidden and (key in present or (_usable(rule) and _takes(rule, present)))
     ]
     extra = schema.get("additionalProperties")
     for key in present:
         if key in properties or key in hidden:
             continue
         rule = extra if isinstance(extra, Mapping) else {}
-        specs.append(_field(index, str(key), rule, present[key], (*path, str(key)), False, kinds))
+        # Not a key the schema names, so one the user gave: it is shown as it is.
+        spec = _field(index, str(key), rule, present[key], (*path, str(key)), False, kinds)
+        specs.append(replace(spec, title=str(key)))
     return tuple(specs)
 
 
@@ -781,12 +803,12 @@ def _field(
     common: dict[str, Any] = {
         "key": key,
         "path": path,
-        "title": _title(key, schema),
+        "title": field_title(key, schema),
         "description": str(schema.get("description", "")),
         "required": required,
         "default": schema.get("default"),
         "group": str(schema.get("x-omphys-group", "")),
-        "advanced": bool(schema.get("x-omphys-advanced", False)),
+        "advanced": bool(schema.get("x-omphys-advanced", False)) and not required,
     }
     if path == SWEEP_PATH:
         return FieldSpec(kind=FieldKind.SWEEP, **common)
@@ -812,7 +834,9 @@ def _field(
         return FieldSpec(kind=FieldKind.LIST, **common)
     choices = _choices(index, schema)
     if choices:
-        return FieldSpec(kind=FieldKind.CHOICE, choices=choices, **common)
+        return FieldSpec(
+            kind=FieldKind.CHOICE, choices=choices, titles=schema.get(TITLES, {}), **common
+        )
     if types == {"array"} and _plain_items(index, schema):
         return FieldSpec(kind=FieldKind.LIST, **common)
     if types == {"string", "array"} and _string_items(index, schema):
@@ -908,7 +932,8 @@ def _data(index: SchemaIndex, spec: FieldSpec, interface: Any, model: Any) -> Fi
     groups = []
     for place, (name, entry) in enumerate((written or {}).items()):
         if spec.key == exchange_edit.READ:
-            fields = _read_fields(index, spec, str(name), entry, interface, flags)
+            told = declared.get(TITLES, {})
+            fields = _read_fields(index, spec, str(name), entry, interface, flags, told)
         else:
             offered = {exchange_edit.FIELD: solved, exchange_edit.FLUX: flows}
             fields = _write_fields(index, (*path, str(name)), place, entry, offered, forms)
@@ -955,6 +980,7 @@ def _read_fields(
     entry: Any,
     interface: Any,
     flags: Mapping[str, str],
+    titles: Mapping[str, str],
 ) -> tuple[FieldSpec, ...]:
     path = (*block.path, name)
     unit = FieldSpec(
@@ -980,7 +1006,7 @@ def _read_fields(
         spec = replace(spec, description=_DATA_HELP.get(spec.key, spec.description))
         fields.append(replace(unit, path=spec.path) if spec.key == "unit" else spec)
     for key, text in flags.items():
-        title = key.capitalize()
+        title = titles.get(key) or in_words(key)
         fields.append(FieldSpec(key, (*path, key), FieldKind.BOOLEAN, title, text, default=False))
     return tuple(fields)
 
@@ -1105,19 +1131,21 @@ def _kinds_in(data: Any) -> frozenset[str]:
     return frozenset(found)
 
 
-def _needed(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
-    """Whether a field has a use in the model.
+def _usable(rule: Mapping[str, Any]) -> bool:
+    """Whether a field may hold anything.
 
-    Not a block that must be empty (``bodies`` of a physics that reports nothing per body,
-    ``boundaries`` of a co-simulation through regions),
-    nor a material property that no physics of the model reads (all have, if no physics yet).
+    Not a block that must be empty: ``bodies`` of a physics that reports nothing per body,
+    ``options`` of one that offers none, ``boundaries`` of a co-simulation through regions.
     """
     if rule.get("maxProperties") == 0 or rule.get("maxItems") == 0:
         return False
+    return bool(rule.get("properties", True)) or rule.get("additionalProperties") is not False
+
+
+def _read(rule: Mapping[str, Any], kinds: frozenset[str]) -> bool:
+    """Whether a physics or a coupling of the model reads a material property."""
     needed_by = rule.get("x-omphys-needed-by")
-    if not isinstance(needed_by, Mapping) or not kinds:
-        return True
-    return bool(kinds & set(needed_by))
+    return not isinstance(needed_by, Mapping) or bool(kinds & set(needed_by))
 
 
 def _takes(rule: Mapping[str, Any], shape: Mapping[str, Any]) -> bool:
@@ -1175,7 +1203,7 @@ def _type_field(path: KeyPath) -> FieldSpec:
     return FieldSpec("type", (*path, "type"), FieldKind.CHOICE, "Type", required=True)
 
 
-def _variant_field(spec: FieldSpec, variants: tuple[str, ...]) -> FieldSpec:
+def _variant_field(spec: FieldSpec, variants: Mapping[str, Schema]) -> FieldSpec:
     return FieldSpec(
         key=spec.key,
         path=spec.path,
@@ -1183,15 +1211,9 @@ def _variant_field(spec: FieldSpec, variants: tuple[str, ...]) -> FieldSpec:
         title=spec.title,
         description=spec.description or "The kind of this item; changing it changes its fields.",
         required=True,
-        choices=variants,
+        choices=tuple(variants),
+        titles={k: str(rule[TITLE]) for k, rule in variants.items() if TITLE in rule},
     )
-
-
-def _title(key: str, schema: Schema) -> str:
-    title = schema.get("title")
-    if isinstance(title, str) and title and title != key and " " in title:
-        return title
-    return key.replace("_", " ").capitalize()
 
 
 def _first_line(text: Any) -> str:

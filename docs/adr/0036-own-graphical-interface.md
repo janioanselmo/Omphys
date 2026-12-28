@@ -595,8 +595,8 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   (`x-omphys-needed-by`); a new `type` for a list item removes the keys the new variant does
   not know, keeping the rest with their comments; a key added at the end of a block takes
   the blank line that ruamel had kept on the block's last value, so it stays inside the
-  block. UI hints are read as `x-omphys-group` and `x-omphys-advanced` on a property; no
-  module publishes them yet (a core change left for when a form needs it). The schema takes
+  block. UI hints are read as `x-omphys-group` and `x-omphys-advanced` on a property (the
+  core marks the advanced fields of its own blocks since 27/12/2026; no module publishes either yet). The schema takes
   about 4 s to build (importing the modules), so the GUI reads it in a thread and shows the
   node's YAML until it is ready. Measured: forms for the 47 conditions and sources of the 7
   installed physics, and for every node of the 25 examples.
@@ -826,3 +826,24 @@ installers. The Linux and macOS ones already carry the GUI (ADR 0030). Chosen he
   estimate above was 400 to 600 MB); the longest path inside has 136 characters.
 - **Not yet:** the signature (SignPath, ADR 0030, answer 6), so SmartScreen warns; an icon of its own. The runner
   has no OpenGL, so the 3D view of the installed GUI was not tried there.
+
+## Note (2026-12-27): titles and areas
+
+The interface showed the names of the model file (`solid_mechanics_plane_stress`). What a person
+reads is now a title:
+
+- **Made from the name** unless the module declares one: `_` is a space, the first letter a capital,
+  a component gets its axis apart ("Velocity, x"), a word with a digit or without vowels is an
+  abbreviation (BDF2) and one letter a symbol. The rule is in `omphys.domain.shared.titles`; the GUI
+  has the same one for modules of an older core, and a test keeps them equal.
+- **Declared** where that does not read well: `title` on whatever a module declares with a name, and
+  `choice_titles` on a `PhysicsOption`. One line of up to 40 characters. The core gives titles to its
+  own fields only in such cases.
+- **In the schema:** `x-omphys-title` on a key or a type, `x-omphys-titles` beside a list of values or
+  of types. JSON Schema's `title` was not used: Pydantic fills it by itself, and the conditions keep
+  their name in it.
+- **`area`** of a physics (`heat`, `solid`...), in `x-omphys-areas` beside the types, for the search of
+  what to add (Ctrl+K) and icons by field of science. It is an open list: nothing is checked against it.
+
+None of it changes what a model file may have. The names stay in the file, the commands, the results
+and the tooltips ("In the file: heat_transfer"); names the user gives are never changed.
