@@ -125,8 +125,11 @@ jobs:
         include:
           - part: heat
             folders: modules/heat/tests
-          - part: solid
+          - part: solid a to l
+            folders: modules/solid/tests/integration/test_solid_[a-l]*.py
+          - part: solid, rest
             folders: modules/solid/tests
+            without: modules/solid/tests/integration/test_solid_[a-l]*.py
           - part: multiphysics, electric
             folders: modules/multiphysics/tests modules/electric/tests
             without: modules/multiphysics/tests/integration/test_thermal_*.py modules/electric/tests/integration/test_electrostatics_*.py
