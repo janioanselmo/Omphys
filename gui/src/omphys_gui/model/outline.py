@@ -258,7 +258,7 @@ def _entry(section: _Section, name: str, value: Any, titles: Titles) -> OutlineN
         return OutlineNode(name, path, NodeKind.ENTRY, (), "" if value is None else str(value))
     entry = value if isinstance(value, Mapping) else {}
     groups = tuple(
-        _group(path, key, label, entry[key], titles)
+        _group(path, key, tr(label), entry[key], titles)
         for key, label in section.groups
         if isinstance(entry.get(key), Sequence) and not isinstance(entry.get(key), str)
     )

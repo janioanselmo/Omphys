@@ -84,9 +84,11 @@ from omphys.infrastructure.fenicsx.coupled import solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
 from omphys.infrastructure.fenicsx.direct import direct_solves, retry_with_more_memory
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
+from omphys.infrastructure.fenicsx.elements import ElementRecord
 from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
 from omphys.infrastructure.fenicsx.fields import (
     FIELD_KEY,
+    field_key,
     has_several_fields,
     refuse_several_fields,
     solve_fields,
@@ -413,6 +415,7 @@ class FenicsxSolverBackend:
         files: list[Path] = []
         notes: list[str] = []
         subdomains = _Subdomains(model, mesh, points, notes)
+        elements = ElementRecord()
         fields: list[FieldSummary] = []
         boundary: list[BoundaryQuantity] = []
         histories: list[ports.BoundarySeries] = []  # output.boundary_series
@@ -480,6 +483,7 @@ class FenicsxSolverBackend:
                             )
                         notes.extend(note for note in found.notes if note not in notes)
                         unknowns += found.dofs
+                        elements.add_forms(model.physics_setup(labels[0]), found.forms)
                         continue
                     crossing = subdomains.crosses(labels)
                     coupled = model.solved_coupled(labels)
@@ -533,6 +537,7 @@ class FenicsxSolverBackend:
                                 stem = f"{where}_{member.setup.label}"
                                 further = sum(f.dofs for f in member.further)
                                 subdomains.solved(member.setup, member.dofs + further)
+                                elements.add(member.setup, member.spaces, member.primary)
                                 derived = write_derived_fields(
                                     model,
                                     subdomains.mesh_of(str(member.setup.label)),
@@ -628,6 +633,7 @@ class FenicsxSolverBackend:
                                 stepping,
                             )
                             subdomains.solved(setup, sum(f.dofs for f in found_fields))
+                            elements.add(setup, _spaces_of_fields(setup, states))
                             if found_fields[0].constraint is not None:
                                 periodic.append(
                                     {
@@ -700,6 +706,7 @@ class FenicsxSolverBackend:
                             participant if exchanging else None,
                             co_simulated,
                             estimator,
+                            elements,
                         )
                         subdomains.solved(setup, dofs)
                         derived = write_derived_fields(
@@ -903,6 +910,8 @@ class FenicsxSolverBackend:
         if co_simulated:
             files.extend(co_simulated[0].pop("files", ()))  # written by the participant
             info["co_simulation"] = co_simulated[0]
+        if elements.entries:
+            info["elements"] = elements.entries
         if subdomains.entries:
             info["subdomains"] = subdomains.entries
         if newton.continued:
@@ -998,6 +1007,7 @@ class FenicsxSolverBackend:
         participant: TimeWindowParticipant | None = None,
         co_simulated: list[dict[str, Any]] | None = None,
         estimator: Estimator | None = None,
+        elements: ElementRecord | None = None,
     ) -> tuple[
         FieldOutput | BrokenFieldOutput,
         FieldSummary,
@@ -1033,7 +1043,7 @@ class FenicsxSolverBackend:
         ``constrained`` receives the record of the physics' periodic constraints
         (ADR 0052). ``participant`` is the other side of a co-simulated step (ADR 0053),
         whose record goes to ``co_simulated``. ``estimator`` is given the residual at
-        the solution (ADR 0062).
+        the solution (ADR 0062). ``elements`` receives the finite elements of the field.
         """
         import ufl
         from dolfinx import fem
@@ -1074,6 +1084,7 @@ class FenicsxSolverBackend:
                 accumulated,
                 notes,
                 matrices,
+                elements,
             )
         formulation = load_formulation(str(setup.interface.name))
         context = FenicsxContext(model, mesh, setup, step)
@@ -1094,6 +1105,8 @@ class FenicsxSolverBackend:
             lambda: {str(solved.name): stand_in(context.mesh, solved.rank is FieldRank.VECTOR)},
         )
         forms = formulation.stationary(context, setup)
+        if elements is not None:
+            elements.add_forms(setup, forms)
         context.refresh_conditions()  # the fields read are final: solved before
         if notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
@@ -1641,6 +1654,7 @@ class FenicsxSolverBackend:
         accumulated: DerivedOutput | None = None,
         notes: list[str] | None = None,
         matrices: list[MatrixReport] | None = None,
+        elements: ElementRecord | None = None,
     ) -> tuple[
         BrokenFieldOutput,
         FieldSummary,
@@ -1695,6 +1709,8 @@ class FenicsxSolverBackend:
         groups = broken.contexts
         forms = [formulation.stationary(group, setup) for group in groups]
         field_name = forms[0].field_name
+        if elements is not None:  # the same in every group
+            elements.add_forms(setup, forms[0])
         for part in forms:
             _refuse_time_in_bilinear_form(context, part)
         unknowns = [fem.Function(part.space, name=field_name) for part in forms]
@@ -2134,6 +2150,14 @@ class _Subdomains:
         view = self._view(setup)
         self.entries.append(view.report(setup, unknowns, self.unit))
         self.notes.append(view.summary(setup, self.unit))
+
+
+def _spaces_of_fields(setup: PhysicsSetup, states: Mapping[str, Any]) -> dict[str, Any]:
+    """Space of each field of a physics with several, from their solutions in ``states``."""
+    first, *others = (str(v.name) for v in setup.interface.variables)
+    label = str(setup.label)
+    solutions = {first: states[label], **{n: states[field_key(label, n)] for n in others}}
+    return {name: solution.function_space for name, solution in solutions.items()}
 
 
 def _step_started(study: object, number: int, steps: int, step: object, groups: Any) -> None:

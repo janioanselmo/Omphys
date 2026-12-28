@@ -206,7 +206,10 @@ physics:
 
 `omphys run` then prints `heat: Lagrange P2 elements`, and `manifest.json`
 records `"physics": {"heat": {"type": "heat_transfer", "discretization":
-{"degree": 2}}}`. For smooth fields a higher degree usually beats a finer
+{"degree": 2}}}`. The family of the elements is the choice of the physics, not of the model:
+the line names the ones that were solved, such as `flow: Lagrange P2 elements (velocity),
+Lagrange P1 elements (pressure)`, and `manifest.json` has them under `engine.elements`. A
+physics in plain P1 gets no line. For smooth fields a higher degree usually beats a finer
 mesh: in `examples/thermal/pipe_insulation` (5 mm mesh) the outer surface
 temperature is off by 0.017 K with P1 (172 unknowns), 1.4e-4 K with P2 (633)
 and 7e-6 K with P3 (1384). It pays less where the solution has kinks or

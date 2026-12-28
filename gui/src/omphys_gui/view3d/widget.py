@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model.geometry import Pick, Preview
 from omphys_gui.model.graphics import GraphicsCheck
+from omphys_gui.model.language import later
 from omphys_gui.qt.panels import CompactBox, paint_of
 from omphys_gui.view3d.canvas import Canvas
 
@@ -40,9 +41,9 @@ _DRAG_PX = 4
 """A press and release farther apart than this is a rotation, not a click."""
 
 _COLOR_CHOICES = (
-    ("Regions", "regions"),
-    ("Boundaries", "boundaries"),
-    ("Interfaces", "interfaces"),
+    (later("Regions"), "regions"),
+    (later("Boundaries"), "boundaries"),
+    (later("Interfaces"), "interfaces"),
 )
 
 

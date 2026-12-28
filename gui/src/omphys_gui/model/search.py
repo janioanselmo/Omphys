@@ -46,6 +46,17 @@ _KINDS = {
     CO_SIMULATION: later("Co-simulation"),
 }
 
+AREAS = (
+    later("Chemistry"),
+    later("Electromagnetics"),
+    later("Fluid"),
+    later("Heat"),
+    later("Mathematics"),
+    later("Solid"),
+)
+"""The areas of science of the modules made here, in words; one of another module is shown as it
+is written there."""
+
 _IN_TITLE, _INSIDE_TITLE, _IN_NAME, _IN_SYNONYM, _IN_AREA, _IN_KIND, _IN_TEXT = range(7)
 _APART = re.compile(r"[^a-z0-9]+")
 
@@ -91,7 +102,7 @@ class Entry:
     @property
     def about(self) -> str:
         """What it is, in one line, with the reason first if the model cannot take it."""
-        area = in_words(self.area) if self.block == "physics" else ""  # else its owner says it
+        area = tr(in_words(self.area)) if self.block == "physics" else ""  # else its owner says it
         place = ", ".join(filter(None, (self.kind, area)))
         reason = tr("Not available: {0}").format(self.refusal) if self.refusal else ""
         return " \N{EN DASH} ".join(filter(None, (reason, place, plain(self.description))))
@@ -106,7 +117,7 @@ class Entry:
             (_INSIDE_TITLE, title),
             (_IN_NAME, name.lower()),
             (_IN_SYNONYM, self._synonym(word)),
-            (_IN_AREA, self.area),
+            (_IN_AREA, f"{self.area} {_plain_letters(tr(in_words(self.area)))}"),
             (_IN_KIND, _plain_letters(self.kind)),
             (_IN_TEXT, _plain_letters(self.description)),
         ):

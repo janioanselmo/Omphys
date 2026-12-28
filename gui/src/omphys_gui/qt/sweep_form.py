@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from omphys_gui.model import sweep_edit
 from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, DocumentEdit, FieldSpec
+from omphys_gui.model.language import tr
 from omphys_gui.model.sweep_edit import Axis, AxisForm
 from omphys_gui.model.validation import Finding, worst
 from omphys_gui.qt.forms import FieldEditor
@@ -406,15 +407,18 @@ def _summary(axis: Axis) -> str:
     """One line for a parameter's values."""
     if axis.form is AxisForm.LIST:
         return ", ".join(axis.values)
-    how = f"step {axis.count}" if axis.form is AxisForm.STEP else f"{axis.count} values"
-    log = ", log" if axis.scale == "log" else ""
-    return f"{axis.start} to {axis.stop}, {how}{log}"
+    line = tr("{0} to {1}, {2} values")
+    if axis.form is AxisForm.STEP:
+        line = tr("{0} to {1}, step {2}")
+    return line.format(axis.start, axis.stop, axis.count) + (
+        ", log" if axis.scale == "log" else ""
+    )
 
 
 def _cell(text: str, findings: Sequence[Finding], *, mark: bool = True) -> QTableWidgetItem:
     severity = worst(findings)
     item = QTableWidgetItem(f"{SEVERITY_MARKS[severity]} {text}" if severity and mark else text)
-    item.setToolTip("\n".join(f"{f.severity}: {f.message}" for f in findings) or text)
+    item.setToolTip("\n".join(f.said for f in findings) or text)
     return item
 
 

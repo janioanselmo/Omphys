@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from omphys_gui.model.language import tr, use
 from omphys_gui.model.results import ResultField, ResultsError, RunResults, open_results
 from omphys_gui.model.video import (
     SWING_PICTURES,
@@ -82,7 +83,7 @@ class Drawing:
         self.results: RunResults = open_results(job.results)
         found = next((f for f in self.results.fields if f.stem == job.field), None)
         if found is None:
-            raise ResultsError(f"{job.results} holds no field {job.field}")
+            raise ResultsError(tr("{0} holds no field {1}").format(job.results, job.field))
         self.field: ResultField = found
         self.notes: list[str] = []
         self.count = 0
@@ -118,7 +119,7 @@ class Drawing:
         if job.warp is not None or field.modes:
             moved = self.results.displacement_for(field)
             if moved is None:
-                raise ResultsError(f"no displacement was written with {field.name}")
+                raise ResultsError(tr("no displacement was written with {0}").format(field.name))
         kind, axis, fraction = job.section
         placed = False
         for place in job.frames:
@@ -229,7 +230,9 @@ def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
             check=False,
         )
     except OSError as error:
-        raise VideoError(f"cannot start {job.ffmpeg}: {error.strerror or error}") from error
+        raise VideoError(
+            tr("cannot start {0}: {1}").format(job.ffmpeg, error.strerror or error)
+        ) from error
     command = ffmpeg_command(job, choose_encoder(listed.stdout), output)
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(
@@ -254,7 +257,8 @@ def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
         if code != 0:
             errors.seek(0)
             detail = errors.read().decode("utf-8", errors="replace").strip().splitlines()
-            raise VideoError(f"ffmpeg failed: {detail[-1] if detail else f'exit code {code}'}")
+            why = detail[-1] if detail else tr("exit code {0}").format(code)
+            raise VideoError(tr("ffmpeg failed: {0}").format(why))
 
 
 WRITERS = {"gif": write_gif, "png": write_png, "mp4": write_mp4}
@@ -262,18 +266,21 @@ WRITERS = {"gif": write_gif, "png": write_png, "mp4": write_mp4}
 
 def main(arguments: list[str] | None = None) -> int:
     """Draw the job named on the command line; return the exit code."""
-    job_file, output = map(Path, sys.argv[1:] if arguments is None else arguments)
+    given = sys.argv[1:] if arguments is None else arguments
+    job_file, output = map(Path, given[:2])
+    if given[2:]:
+        use(given[2])
     try:
         job = VideoJob.from_json(job_file.read_text(encoding="utf-8"))
         pictures = Drawing(job)
         WRITERS[job.format](job, pictures, output)
         if not pictures.count:
-            raise ResultsError("; ".join(pictures.notes) or "there is no step to show")
+            raise ResultsError("; ".join(pictures.notes) or tr("there is no step to show"))
     except (ResultsError, VideoError) as error:
         say(problem=str(error))
         return 1
     except MemoryError:
-        say(problem="not enough memory: choose a smaller size or fewer steps")
+        say(problem=tr("not enough memory: choose a smaller size or fewer steps"))
         return 1
     except Exception as error:  # noqa: BLE001 (the GUI shows it; there is no one else to catch it)
         say(problem=f"{type(error).__name__}: {error}")

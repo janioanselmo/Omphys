@@ -333,6 +333,10 @@ class BrokenMember(_Member):
         maps = [space.dofmap for space in self.spaces]
         return sum(m.index_map.size_global * m.index_map_bs for m in maps)
 
+    def field_spaces(self) -> dict[str, Any]:
+        """Space of the field in one group: the same element in all of them."""
+        return {self.field_name: self.spaces[0]}
+
     def output(self, directory: Path) -> BrokenFieldOutput:
         """Files of the broken field: one per group (XDMF) or on the whole mesh (VTK)."""
         return BrokenFieldOutput(
