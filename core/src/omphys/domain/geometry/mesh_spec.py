@@ -308,7 +308,8 @@ class MeshSpec:
         simplex cells. ``None``: one mesh, as built.
     optimize : bool, optional
         Improve the worst tetrahedra of the mesh once it is made, moving and
-        reconnecting the nodes inside the regions; their surfaces are kept.
+        reconnecting the nodes inside the regions; their surfaces are kept. With
+        ``adaptive``, every refined mesh too.
 
     Raises
     ------

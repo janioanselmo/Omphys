@@ -8,8 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: *Add → Search...* (Ctrl+K) finds what to add by title, name in the file, area of science, kind or description, for every physics and study of the model. What the model cannot take is listed with the reason (#606).
+- The complete JSON Schema has the description of each physics, and its form shows it (#606).
+- The direct solver scales the fields of a system to the same size when its factorisation outgrows the memory estimated for it, before it asks for more memory. Flows in wide domains with a low viscosity now solve on finer meshes. The solution, its residual and the tolerances are those of the system as given, and `engine.notes` says when it was done (#591).
+- Titles for what a person reads: a module may give a `title` to what it declares, `choice_titles` to an option and an `area` to a physics; without them they are made from the name. The complete schema has them in `x-omphys-title`, `x-omphys-titles` and `x-omphys-areas`, and the GUI shows them, with the type in grey beside the name the user gave. The names of the model file do not change (ADR 0036, #596 and #597, merged with #599).
+- The table of a parameter sweep has the region quantities (integrals and aggregates over regions, energy, force on a body, lesion volume): `region.<physics>.<quantity>.<region>`, and `total.<physics>.<quantity>` for one of the whole physics (#595).
+- `mesh.geometric_order: 2` together with `mesh.adaptive`: the mesh is refined with straight cells and each round is solved on cells that follow the curved sides. With elements of degree 2 the error was 2.4 to 3.7 times smaller with about as many unknowns; a note suggests the option where it helps (ADR 0062, #592).
+- `damped: true` in an `eigenfrequency` step uses the Rayleigh damping of the physics: each undamped mode also gets its damped frequency, damping ratio and complex eigenvalue. The default is `false`, the undamped modes as before; a note says that the damping is not used, and names the key (ADR 0051, #589).
+- `omphys-rf`, in development and in no release: the physics `electromagnetic_waves`, the electric field at one frequency in 3D (Nédélec elements, materials with losses, perfect electric and magnetic conductors, impressed currents). A run notes the cells per wavelength and says when the mesh is too coarse. Ports of a rectangular guide in its TE10 mode give the S-parameters and the power in other modes (ADR 0072, #583, #594, #598).
 - Damped modes: an `eigenfrequency` step of a `pde` with `mass` and `damping` gives the complex eigenvalues, damped frequencies and damping ratios, with the shapes as real and imaginary parts (ADR 0051, #584).
-- A direct factorisation that runs out of the memory MUMPS estimated is repeated with twice as much, at most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. It happened to a slow flow of low viscosity in a wide domain. If it is not enough, the error says what happened (#581).
+- A direct factorisation that runs out of the memory MUMPS estimated is repeated with twice as much, at most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. It happened to a slow flow of low viscosity in a wide domain. If it is not enough, the error says what happened (#581). Linear time steps and the first acceleration are repeated too (#590).
 - `formulation: mixed` takes `dynamics: dynamic`, for `linear_elastic` and `incompressible_neo_hookean`, up to `poissons_ratio: 0.5`, alone and in a segregated group with `thermal_expansion`: second order in time for the displacement and the pressure. `omphys validate` refuses `spectral_radius: 1` where the constraint changes in time, and stiffness-proportional damping. It warns, and so does the manifest, that with a support that moves or a coupling the pressure of the first steps, and with it the normal stresses and the reaction forces, may be wrong (ADR 0037, #579).
 - The Windows installer of the interface also puts a shortcut on the desktop; the uninstaller removes it (#576).
 - `mesh.adaptive` in a transient step (ADR 0071) takes `bioheat`, `species_transport`, `pde` (first order in time or quasi-static), `electric_currents`, `electrostatics` and the quasi-static linear solids, alone or together, also through `joule_heating` and `thermal_expansion`, one way and both ways. Each physics has its own error and has to reach the target. `formulation: electroquasistatic` and `perfusion_damage` are refused there (#577).
@@ -27,6 +35,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `mesh.optimize: true` with `mesh.adaptive` now improves every refined 3D mesh, not only the first one, between the same boundaries and interfaces. On eight cases with exact solutions the same true error took 23 to 75 % fewer unknowns, and the estimated error was closer to the true one. With first-order elements it often takes longer than it saves. `engine.adaptive.optimized_meshes` counts the meshes that changed (ADR 0062, #600).
+- GUI: menus, the model tree, forms and results show names in words ("Heat transfer"); the tooltip has the name used in the model file (#585, merged with #587).
+- GUI: what a model still lacks is "missing", apart from errors, and says what to do; the words of the check are in the tooltip (#586, merged with #587).
+- GUI: short forms. Settings most models leave alone are under "Advanced"; a material shows the properties the model reads and those it has, and "Show all" has the others (#587).
+- JSON Schema: `x-omphys-advanced` marks the fields a form may fold away; `equation` must be empty for a physics that the model does not configure, as `omphys validate` already required (#587).
 - The flows of a physics are offered by name where a co-simulation sends a `flux` in the GUI. A module declares them with `boundary_flows` in `PhysicsInterface` or `ConfigurablePhysics`, and a type of co-simulation declares what its data take with `read_flags` and `flux_forms` in `CoSimulationKeys`. All are optional, `omphys schema --modules` lists them, and what `omphys validate` accepts does not change (ADR 0053, #578).
 - `work_J` (`work` in a `pde`) counts the reactions of prescribed values that move and, in hyperelastic solids, the follower pressure, alone and in a coupled group. With `spectral_radius: 1` the energy balance closes in those cases too (#560).
 - A linear solve of a flow with periodic sides checks its residual as the other flows do, field by field and relative to the terms of the equations (#561).
@@ -36,6 +49,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
+- GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
 - A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - `bodies` and `options: {maxwell_force: conductors}` of `electrostatics` with `mesh.adaptive`: the run stopped with an error after the first refinement (1.1.0 to 1.3.0) (#566).
@@ -53,6 +68,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
+- GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
 - A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - In a coupled group with inertia (`dynamics: dynamic`, or a `pde` with `mass`), a step solved more than once for a state variable with `coupling: implicit` on a physics without a time derivative started again from the velocity, acceleration, work and dissipation of the previous solve, not from those of the start of the step. The motion was wrong, without a warning: up to 3.3 times the displacement and 4.8 times the kinetic energy in the measured case. Affects 1.0.1 to 1.3.0; `coupling: explicit` was right (#560).

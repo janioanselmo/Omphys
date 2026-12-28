@@ -382,10 +382,13 @@ def _add_physics(
     rules = [
         {
             "if": {"properties": {"type": {"const": str(p.name)}}, "required": ["type"]},
-            "then": _physics_rules(defs, p) if isinstance(p, PhysicsInterface) else _flows(p),
+            "then": _described(
+                _physics_rules(defs, p) if isinstance(p, PhysicsInterface) else _flows(p),
+                p.description,
+            ),
         }
         for p in sorted(physics, key=lambda p: str(p.name))
-        if isinstance(p, PhysicsInterface) or p.boundary_flows
+        if isinstance(p, PhysicsInterface) or p.boundary_flows or p.description
     ]
     if rules:
         doc["allOf"] = rules

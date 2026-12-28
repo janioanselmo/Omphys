@@ -24,11 +24,13 @@ in ``omphys_rf.infrastructure.fenicsx``; this module is pure Python.
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import Dependence
 from omphys.domain.geometry import Space
 from omphys.domain.physics import (
+    BoundaryCondition,
     BoundaryConditionKind,
     BoundaryConditionType,
     FieldRank,
@@ -71,6 +73,28 @@ BOUNDARY_CONDITIONS = (
         (),
         description="No tangential magnetic field, n x H = 0: a symmetry plane that the field "
         "is parallel to.",
+    ),
+    BoundaryConditionType(
+        Identifier("port"),
+        BoundaryConditionKind.ROBIN,
+        (
+            _spec(
+                "number",
+                "",
+                "Number of the port in the names of the S-parameters: a whole one from 1 to 9.",
+                minimum=Quantity.of(1, ""),
+                maximum=Quantity.of(9, ""),
+            ),
+            _spec(
+                "incident_power",
+                "W",
+                "Mean power of the TE10 mode coming in; without it the port only absorbs.",
+                required=False,
+                minimum=Quantity.of(0, "W"),
+                exclusive_minimum=True,
+            ),
+        ),
+        description="The whole section of a rectangular guide in its TE10 mode.",
     ),
 )
 
@@ -142,6 +166,75 @@ FREQUENCY = _spec(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class PortSetting:
+    """A port of the model: its boundary, its number and the power coming in, in W."""
+
+    name: Identifier
+    number: int
+    power: float | None
+
+
+def ports_of(setup: PhysicsSetup) -> list[PortSetting]:
+    """Return the ports of a physics, in model order (:func:`port_rules` checks them)."""
+
+    def value(condition: BoundaryCondition, name: str) -> float | None:
+        if name not in condition.parameters:
+            return None
+        given = condition.parameters.value(name)
+        return given.si_value if isinstance(given, Quantity) else None
+
+    return [
+        PortSetting(name, round(value(c, "number") or 0), value(c, "incident_power"))
+        for c in setup.boundary_conditions
+        if str(c.type) == "port"
+        for name in c.boundaries
+    ]
+
+
+def port_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse ports that are not told apart, and what would mix with their S-parameters."""
+    del space
+    numbers: dict[int, Identifier] = {}
+    excited: Identifier | None = None
+    others = {
+        name for c in setup.boundary_conditions if str(c.type) != "port" for name in c.boundaries
+    }
+    for index, condition in enumerate(setup.boundary_conditions):
+        if str(condition.type) != "port":
+            continue
+        where = ("boundary_conditions", index)
+        name = condition.boundaries[0]
+        if len(condition.boundaries) > 1:
+            yield Finding("a port is one boundary: give one condition per port", where)
+        if name in others:
+            yield Finding(f"{name} has a port and another condition", where)
+        number = condition.parameters.value("number")
+        if isinstance(number, Quantity):
+            if number.si_value != round(number.si_value):
+                yield Finding("the number of a port is a whole one", (*where, "number"))
+            elif (other := numbers.setdefault(round(number.si_value), name)) != name:
+                yield Finding(f"ports {other} and {name} have the same number", (*where, "number"))
+        if "incident_power" in condition.parameters:
+            if excited is not None:
+                yield Finding(
+                    f"ports {excited} and {name} both have an incident_power; the S-parameters "
+                    "are those of one: solve the model once per port",
+                    (*where, "incident_power"),
+                )
+            excited = name
+    if excited is not None and setup.sources:
+        yield Finding(
+            f"the port {excited} has an incident_power and there is a current_density: the "
+            "S-parameters would have the field of both; solve one at a time",
+            ("sources",),
+        )
+    if excited is None and not setup.sources:
+        yield Finding(
+            "nothing makes a field: give an incident_power to a port, or a current_density"
+        )
+
+
 def setup_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """Refuse a model that is not 3D and a source without any component."""
     if space is not Space.SOLID:
@@ -169,7 +262,7 @@ def open_boundary_refusal(faces: Iterable[str]) -> str:
     """Say which outer boundaries have no condition; the solver, with the mesh, says it too."""
     return (
         f"no boundary condition on {', '.join(faces)}: give "
-        "perfect_electric_conductor, perfect_magnetic_conductor or another condition to every "
+        "perfect_electric_conductor, perfect_magnetic_conductor or port to every "
         "outer boundary, or it would be a magnetic conductor without the model saying so"
     )
 
@@ -236,7 +329,7 @@ ELECTROMAGNETIC_WAVES = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     preferred_degree=2,
-    rules=(setup_rules,),
+    rules=(setup_rules, port_rules),
     step_rules=(step_rule,),
     model_rules=(open_boundary_rule, periodic_rule, property_rule),
     parameters=(FREQUENCY,),

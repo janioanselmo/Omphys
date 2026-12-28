@@ -78,6 +78,7 @@ from omphys_gui.model.outline import OutlineNode, find, outline
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, in_words
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
@@ -110,6 +111,7 @@ from omphys_gui.qt.panels import (
     with_file_name,
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.search import SearchDialog
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
 from omphys_gui.qt.uq import StudyPanel
@@ -256,6 +258,8 @@ class MainWindow(QMainWindow):
             self, lambda: self._document.data, lambda: self._selected, lambda: self._catalog
         )
         self.add_menus.add_requested.connect(self.add_node)
+        self.add_menus.search_requested.connect(self.search_to_add)
+        self.addAction(self.add_menus.search_action)  # its shortcut, with the menus closed
         self.model_panel = ModelPanel(self.tree, self.add_menus, self)
         self.model_panel.rename_requested.connect(self.rename_selected)
         self.model_panel.remove_requested.connect(self.remove_selected)
@@ -291,6 +295,8 @@ class MainWindow(QMainWindow):
         splitter.addWidget(self.tabs)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
+        if self._index is not None:
+            self.results_view.set_titles(self._index.type_title)
         self.view_tabs = QTabWidget(self)
         self.view_tabs.setAccessibleName(self.tr("Geometry, results, sweep and study"))
         self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
@@ -510,6 +516,7 @@ class MainWindow(QMainWindow):
         """Use a complete model schema: the forms appear."""
         self._index = SchemaIndex(schema)
         self._catalog = nodes.Catalog(self._index)
+        self.results_view.set_titles(self._index.type_title)
         self.log.write(self.tr("Forms ready."))
         self._nodes = self._outline()
         self._fill_tree()
@@ -1369,6 +1376,26 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self.settings, lambda: self._go_to_missing(chosen))
         return done
 
+    def search_to_add(self) -> bool:
+        """Find by typing what to add to the model, add it and show its form.
+
+        Returns
+        -------
+        bool
+            Whether something was added.
+        """
+        if self._catalog is None:
+            self.log.write(self.tr("The modules are still being read: try again soon."))
+            return False
+        self._flush_text()
+        entry = self.ask_what_to_add(everything(self._catalog, self._document.data))
+        if entry is None:
+            return False
+        selected = self._selected or ()
+        if entry.owner and selected[: len(entry.owner)] != entry.owner:
+            self.select_path(entry.owner)
+        return self.add_node(entry.block, entry.offer)
+
     def _go_to_missing(self, chosen: Sequence[str] = ()) -> None:
         """Give the keyboard to the first field that must be filled in, or was chosen."""
         form = self.form
@@ -1433,6 +1460,11 @@ class MainWindow(QMainWindow):
         return self._build(
             lambda: nodes.remove(self._document, path), self.tr("Removed {0}").format(label)
         )
+
+    def ask_what_to_add(self, entries: Sequence[Entry]) -> Entry | None:
+        """Ask what to add (a dialog; tests replace it)."""
+        dialog = SearchDialog(entries, self)
+        return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
     def ask_library_material(self) -> str | None:
         """Ask for a material of the library (a dialog; tests replace it)."""

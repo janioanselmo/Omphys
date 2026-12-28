@@ -846,7 +846,13 @@ Measured on the examples (Gmsh 4.15.2, straight cells; SICN is 1 for the best ce
   close to what they were, and gives the same mesh every time.
 - With `geometric_order: 2` the straight cells are improved first and then curved. Next to a
   curved side the worst cell may gain nothing: what limits it there is the bulge of the side.
-- With `adaptive`, the first mesh is optimised; the cells split from it are not.
+- With `adaptive`, every refined mesh is optimised too, between the same surfaces and before
+  `geometric_order: 2` curves it. A region keeps the cells it had if its worst cell would get
+  worse, and the whole mesh does if it would exceed `max_cells`;
+  `engine.adaptive.optimized_meshes` counts the refined meshes that changed. The same true error
+  took 23 to 75 % fewer unknowns, and the estimate got closer to it. Process 0 does this
+  alone and holds the whole mesh: with first-order elements it took longer than it saved in most
+  of the cases measured, with up to 40 000 unknowns ([ADR 0062](../adr/0062-adaptive-mesh-refinement.md)).
 - Refused, with a message: 1D and 2D models, which have no tetrahedra, and a ready-made mesh
   (`geometry.source.mesh`), which is used as it is.
 
@@ -3479,7 +3485,10 @@ more than one step solves it.
   (`thermal_contact`) and no `adaptive` steps either.
 - An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
   it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
-  property that depends on anything but the coordinates.
+  property that depends on anything but the coordinates; one with no `current_density` and no `port`
+  with an `incident_power`, or with more than one of these; ports with the same number. The run also
+  refuses a `port` that is not the section of a rectangular guide above its cut-off
+  ([ports](../theory/electromagnetic-waves.md#ports-and-s-parameters)).
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not solved in a monolithic group with physics that read

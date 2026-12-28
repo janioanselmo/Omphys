@@ -44,12 +44,72 @@ $\mathbf{E}_i$ are parallel; elsewhere the field turns along an ellipse and its 
 | --- | --- | --- |
 | `perfect_electric_conductor` | $\mathbf{n} \times \mathbf{E} = 0$ | metal without losses; symmetry plane that the field crosses at a right angle |
 | `perfect_magnetic_conductor` | $\mathbf{n} \times \mathbf{H} = 0$ | symmetry plane that the field is parallel to |
+| `port` | the TE10 mode comes in and goes out | the section of a rectangular guide; see [Ports](#ports-and-s-parameters) |
 
 The magnetic conductor is the natural condition of the weak form, so a boundary left without a
 condition would be one without the model saying so. **Every outer boundary needs a condition:**
 `omphys validate` refuses the model and names the boundaries without one. For a physics on part of
 the regions, the interfaces with the other regions are outer boundaries. The run also refuses outer
 faces that no boundary or interface of the model names.
+
+A model without a `current_density` and without a port with an `incident_power` is refused: nothing
+makes a field.
+
+## Ports and S-parameters
+
+```yaml
+boundary_conditions:
+  - {type: port, boundaries: inlet, number: 1, incident_power: 1 W}
+  - {type: port, boundaries: outlet, number: 2}
+```
+
+A port is the whole section of a rectangular guide with metal on its four sides. Its width $a$ (the longer
+side), its height $b$ and its normal are read from the mesh, and the material must be the same over the face and
+without losses. The mode is TE10:
+
+$$
+\mathbf{e} = \sqrt{\tfrac{2}{ab}} \, \sin \frac{\pi \xi}{a} \, \hat{\mathbf{v}}, \qquad
+\beta = \sqrt{k_0^2 \varepsilon' \mu_r - (\pi / a)^2}, \qquad
+P = \frac{\beta}{2 \omega \mu_0 \mu_r} |A|^2 .
+$$
+
+With the incident amplitude $A$, zero without `incident_power`, a port adds to the weak form
+
+$$
+\frac{j \beta}{\mu_r} \int \mathbf{E}_t \cdot \mathbf{v}_t \, ds
+= \frac{2 j \beta}{\mu_r} A \int \mathbf{e} \cdot \mathbf{v} \, ds .
+$$
+
+The run reports, under `region_quantities` of `manifest.json` (`region: null`), with $j$ the port with
+`incident_power`:
+
+| Name | Meaning |
+| --- | --- |
+| `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase` (rad) | wave going out of port $i$ over the wave coming in at port $j$ |
+| `port_<i>_other_modes` | power that port $i$ absorbs in modes other than TE10, over the incident one |
+
+- **One run gives one column of the matrix.** The whole one takes a run for each port, with the
+  `incident_power` on another port each time; in a sweep the names are `total.<physics>.s_21_modulus`, and so on.
+- The amplitudes have the power as their square, so the matrix of a reciprocal device is symmetric even
+  between unequal guides. The value of `incident_power` changes the fields, not the S-parameters.
+- **Reference planes:** the faces of the ports. A length $l$ of guide before the device turns $S_{11}$ by
+  $e^{-2 j \beta l}$. A wave that moves forward has a phase that falls ($e^{+j \omega t}$).
+- **Sign:** $\hat{\mathbf{v}}$, the direction of the field across the shorter side, points to the positive side of
+  its largest component; of equal ones the first in the order x, y, z counts. The run notes give it. So turning
+  a model may change the sign of $S_{ij}$ between ports that are not parallel, and nothing else.
+- **Below the cut-off** of TE10 the run is refused. Where a second mode propagates, a note says from which
+  frequency.
+- **Other modes.** The port is exact for TE10 only. Near a discontinuity, or with a second mode that propagates,
+  it reflects part of the others. With an iris in a WR-90 guide at 10 GHz, S11 and S21 were wrong by 0.6 to 0.8 of
+  the power in other modes: 5e-4 with the ports at 0.44 $a$ from the iris (part 8e-4), 4e-3 at 0.31 $a$ (7e-3)
+  and 0.05 at 0.15 $a$ (0.07). The run warns above 5e-3. **Leave half a width of straight guide before each
+  port.**
+- $\sum_i |S_{ij}|^2$, the losses and the power in other modes add up to 1 **by construction**, on any mesh: the
+  sum is not a check of the mesh. Compare with a finer one.
+
+Refused, with the reason: a face that is not flat or not one rectangle, a square section (two modes with the
+same cut-off), a section cut by a symmetry plane, losses or two materials at the face, two ports with
+`incident_power`, and a `current_density` together with one.
 
 ## Weak form
 
@@ -91,7 +151,7 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
   copper at 2.45 GHz: leave metals out of the regions and use `perfect_electric_conductor`.
 - At low frequency, when the model is much smaller than the wavelength, the matrix becomes
   ill-conditioned: use the physics of `omphys-electric`.
-- Not yet: ports and S-parameters, absorbing and impedance boundaries, matched layers, losses as a heat
+- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, absorbing and impedance boundaries, matched layers, losses as a heat
   source, cavity modes, periodic sides, anisotropic materials.
 
 ## Cells per wavelength
@@ -127,3 +187,7 @@ formulation or `omphys run`:
 | Manufactured solution in a cube, every property varying in space, one magnetic conductor; rates of $\mathbf{E}$ and of $\nabla \times \mathbf{E}$ in $L^2$ | degree 1: 1.05 and 1.09; degree 2: 2.17 and 2.23 |
 | Closed box with $J_x = J_0 \sin(\pi y / b) \sin(\pi z / d)$, off resonance, with and without losses: $E_x = -j \omega \mu_0 J_x / (k_m^2 - k_0^2 \varepsilon_c)$, $k_m^2 = (\pi/b)^2 + (\pi/d)^2$ | within 1.1 % of the amplitude at two probes, on 394 cells |
 | Plane wave between plates, from a current in air into a lossy magnetic block | within 0.5 % of the largest value at nine probes |
+| Straight guide WR-90 at 10 GHz, 30 mm, from each end | $S_{21}$ within 1e-3 of $e^{-j \beta L}$, $|S_{11}|$ 2e-4 |
+| Slab with $\varepsilon_r$ = 4 and 4 − 0.4j that fills the guide, against the transmission line; 3 mm cells | S11 and S21 within 1.2e-3 |
+| Iris (slot of 12 mm, wall of 2 mm) against mode matching with 60 modes in the slot | within 2.5e-2 with 3 mm cells, 9e-3 with 1 mm in the slot, 6.7e-3 with 0.7 mm: the field is singular at the edges |
+| Ports with different media, a guide turned by 45°, a bend turned by 90°, $S_{12} = S_{21}$ | as above; reciprocity to rounding |

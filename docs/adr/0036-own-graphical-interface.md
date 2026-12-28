@@ -842,8 +842,8 @@ reads is now a title:
 - **In the schema:** `x-omphys-title` on a key or a type, `x-omphys-titles` beside a list of values or
   of types. JSON Schema's `title` was not used: Pydantic fills it by itself, and the conditions keep
   their name in it.
-- **`area`** of a physics (`heat`, `solid`...), in `x-omphys-areas` beside the types, for a search and
-  icons by field of science. It is an open list: nothing is checked against it.
+- **`area`** of a physics (`heat`, `solid`...), in `x-omphys-areas` beside the types, for the search of
+  what to add (Ctrl+K) and icons by field of science. It is an open list: nothing is checked against it.
 
 None of it changes what a model file may have. The names stay in the file, the commands, the results
 and the tooltips ("In the file: heat_transfer"); names the user gives are never changed.

@@ -20,14 +20,15 @@ import json
 import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.document import KeyPath, ModelDocument
+from omphys_gui.model.outline import entry_label
 from omphys_gui.model.titles import in_words
 from omphys_gui.model.units import display_unit
 
@@ -37,6 +38,10 @@ SWEEP_FILE = "sweep.json"
 _STEP = re.compile(r"^(?P<study>.+)_step(?P<step>\d+)$")
 _RATES = {"velocity": "/s", "acceleration": "/s^2"}
 """Fields a dynamic step writes without a manifest entry: the solved field's unit, over time."""
+
+
+TypeTitles = Callable[[Any, KeyPath], str]
+"""Gives the title of the type of the entry at a key path of a model's data."""
 
 
 class ResultsError(ValueError):
@@ -157,9 +162,17 @@ class RunResults:
         """Return where a file the manifest names is now: in the results folder."""
         return self.folder / _stem(name)
 
-    def label(self, field: ResultField) -> str:
-        """Return a field's name for a list, with only what tells it from the others."""
-        text = f"{field.physics}: {in_words(field.name)}"
+    def label(self, field: ResultField, titles: TypeTitles | None = None) -> str:
+        """Return a field's name for a list, with only what tells it from the others.
+
+        A physics that has no name of its own is called by the title of its type, which
+        ``titles`` gives (:meth:`~omphys_gui.model.schema.SchemaIndex.type_title`); the name
+        that the user gave is kept.
+        """
+        known = _mapping(self.manifest.get("physics"))
+        entry = known.get(field.physics)
+        title = titles({"physics": known}, ("physics", field.physics)) if titles and entry else ""
+        text = f"{entry_label(field.physics, entry, title)}: {in_words(field.name)}"
         studies = {f.study for f in self.fields}
         steps = {f.step for f in self.fields if f.study == field.study}
         where = [field.study] if len(studies) > 1 else []
