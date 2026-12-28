@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Damped modes: an `eigenfrequency` step of a `pde` with `mass` and `damping` gives the complex eigenvalues, damped frequencies and damping ratios, with the shapes as real and imaginary parts (ADR 0051, #584).
+- A direct factorisation that runs out of the memory MUMPS estimated is repeated with twice as much, at most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. It happened to a slow flow of low viscosity in a wide domain. If it is not enough, the error says what happened (#581).
+- `formulation: mixed` takes `dynamics: dynamic`, for `linear_elastic` and `incompressible_neo_hookean`, up to `poissons_ratio: 0.5`, alone and in a segregated group with `thermal_expansion`: second order in time for the displacement and the pressure. `omphys validate` refuses `spectral_radius: 1` where the constraint changes in time, and stiffness-proportional damping. It warns, and so does the manifest, that with a support that moves or a coupling the pressure of the first steps, and with it the normal stresses and the reaction forces, may be wrong (ADR 0037, #579).
 - The Windows installer of the interface also puts a shortcut on the desktop; the uninstaller removes it (#576).
 - `mesh.adaptive` in a transient step (ADR 0071) takes `bioheat`, `species_transport`, `pde` (first order in time or quasi-static), `electric_currents`, `electrostatics` and the quasi-static linear solids, alone or together, also through `joule_heating` and `thermal_expansion`, one way and both ways. Each physics has its own error and has to reach the target. `formulation: electroquasistatic` and `perfusion_damage` are refused there (#577).
 - Omphys has its own icon, an O crossed by a wave: on the windows of the GUI and in the taskbar of Windows (which showed Python's icon), on the Start menu shortcut, the installer and the uninstaller, in the documentation, and on the solver of the FreeCAD add-on (#573).
@@ -24,6 +27,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The flows of a physics are offered by name where a co-simulation sends a `flux` in the GUI. A module declares them with `boundary_flows` in `PhysicsInterface` or `ConfigurablePhysics`, and a type of co-simulation declares what its data take with `read_flags` and `flux_forms` in `CoSimulationKeys`. All are optional, `omphys schema --modules` lists them, and what `omphys validate` accepts does not change (ADR 0053, #578).
 - `work_J` (`work` in a `pde`) counts the reactions of prescribed values that move and, in hyperelastic solids, the follower pressure, alone and in a coupled group. With `spectral_radius: 1` the energy balance closes in those cases too (#560).
 - A linear solve of a flow with periodic sides checks its residual as the other flows do, field by field and relative to the terms of the equations (#561).
 - A `.msh` file of the format 4.2, which Gmsh 5 writes by default and the Gmsh 4 of Omphys does not read, is refused by `omphys validate`, the run and `omphys cad` with the way to save it again (#559).
@@ -32,6 +36,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
+- A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - `bodies` and `options: {maxwell_force: conductors}` of `electrostatics` with `mesh.adaptive`: the run stopped with an error after the first refinement (1.1.0 to 1.3.0) (#566).
 - Floating conductor in a co-simulated transient step: the note of its potential at the first instant was the one for external data equal to zero. The solution was right (1.3.0) (#566).
 - GUI: clearing the last optional key of a block no longer drops the blank lines and comments after the block (#565).
@@ -47,6 +53,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
+- A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
 - In a coupled group with inertia (`dynamics: dynamic`, or a `pde` with `mass`), a step solved more than once for a state variable with `coupling: implicit` on a physics without a time derivative started again from the velocity, acceleration, work and dissipation of the previous solve, not from those of the start of the step. The motion was wrong, without a warning: up to 3.3 times the displacement and 4.8 times the kinetic energy in the measured case. Affects 1.0.1 to 1.3.0; `coupling: explicit` was right (#560).
 
 ## [1.3.0] - 2026-12-27

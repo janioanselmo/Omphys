@@ -30,6 +30,7 @@ members = [
     "omphys-heat",
     "omphys-multiphysics",
     "omphys-pde",
+    "omphys-rf",
     "omphys-runner",
     "omphys-solid",
     "omphys-species",
@@ -1934,6 +1935,17 @@ dependencies = [
 requires-dist = [{ name = "omphys", editable = "core" }]
 
 [[package]]
+name = "omphys-rf"
+version = "1.3.1"
+source = { editable = "modules/rf" }
+dependencies = [
+    { name = "omphys" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "omphys", editable = "core" }]
+
+[[package]]
 name = "omphys-runner"
 version = "1.3.1"
 source = { editable = "runner" }
@@ -1977,6 +1989,7 @@ dependencies = [
     { name = "omphys-heat" },
     { name = "omphys-multiphysics" },
     { name = "omphys-pde" },
+    { name = "omphys-rf" },
     { name = "omphys-runner" },
     { name = "omphys-solid" },
     { name = "omphys-species" },
@@ -2032,6 +2045,7 @@ requires-dist = [
     { name = "omphys-heat", editable = "modules/heat" },
     { name = "omphys-multiphysics", editable = "modules/multiphysics" },
     { name = "omphys-pde", editable = "modules/pde" },
+    { name = "omphys-rf", editable = "modules/rf" },
     { name = "omphys-runner", editable = "runner" },
     { name = "omphys-solid", editable = "modules/solid" },
     { name = "omphys-species", editable = "modules/species" },

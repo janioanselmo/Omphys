@@ -31,6 +31,7 @@ from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
+from omphys_gui.model.titles import choice_text
 
 MATERIALS: KeyPath = ("materials",)
 PHYSICS: KeyPath = ("physics",)
@@ -113,12 +114,20 @@ class Offer:
         configured by the model, or the one chosen of several): they are written empty.
     place : KeyPath, optional
         The map that gets it, for a key of a co-simulation that exists.
+    written : bool, optional
+        Whether ``name`` is a word of the model file, not only what this is called here.
     """
 
     name: str
     description: str = ""
     needs: tuple[str, ...] = ()
     place: KeyPath = ()
+    written: bool = True
+
+    @property
+    def title(self) -> str:
+        """What the menus call it."""
+        return choice_text(self.name)
 
 
 class Catalog:
@@ -227,7 +236,7 @@ class Catalog:
                 if not self._roles(each) or self._bindings(data, section, each)
             )
         sample = self._sample(schema)
-        plain = (Offer(_one_of(section), _line(schema)),)
+        plain = (Offer(_one_of(section), _line(schema), written=False),)
         if self._complete(data, section, sample):
             return plain
         chosen = tuple(
@@ -392,7 +401,7 @@ class Catalog:
         schema = self._index.at({}, (*INTERFACES, "n"))
         kind = str(_part(data, CO_SIMULATION).get("type"))
         needs = ("physics", *self.shared_needs(kind)[1])
-        offers = [Offer(_one_of(str(INTERFACES[-1])), _line(schema), needs)]
+        offers = [Offer(_one_of(str(INTERFACES[-1])), _line(schema), needs, written=False)]
         if not self._declares(kind):
             for problem in self._check(data, keep=False).problems:
                 offers.extend(
