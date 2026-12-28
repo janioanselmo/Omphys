@@ -127,8 +127,11 @@ def sheet_forms(context: FenicsxContext, sheets: list[Sheet], u: Any, v: Any) ->
     return total
 
 
-def wall_notes(context: FenicsxContext, setup: PhysicsSetup, medium: Medium) -> list[str]:
-    """Say the skin depth in each wall, and when the cells do not show that it is small."""
+def wall_notes(context: FenicsxContext, setup: PhysicsSetup, omega: float) -> list[str]:
+    """Say the skin depth in each wall at ``omega``, and when the cells do not show it is small.
+
+    ``omega`` is in 1/s.
+    """
     import numpy as np
     from dolfinx import mesh
     from mpi4py import MPI
@@ -136,14 +139,14 @@ def wall_notes(context: FenicsxContext, setup: PhysicsSetup, medium: Medium) -> 
     notes = []
     topology = context.mesh.topology
     for wall in walls_of(setup):
-        depth = skin_depth(medium.omega, wall.conductivity, wall.permeability)
+        depth = skin_depth(omega, wall.conductivity, wall.permeability)
         topology.create_connectivity(2, 3)
         facets = np.unique(context.boundary_facets([wall.name]))
         cells = mesh.compute_incident_entities(topology, facets, 2, 3)
         size = context.mesh.comm.allreduce(
             float(context.mesh.h(3, cells).min(initial=np.inf)), op=MPI.MIN
         )
-        resistance = surface_resistance(medium.omega, wall.conductivity, wall.permeability)
+        resistance = surface_resistance(omega, wall.conductivity, wall.permeability)
         note = (
             f"physics {setup.label}: wall {wall.name}: skin depth {depth:.3g} m, surface "
             f"resistance {resistance:.3g} ohm"

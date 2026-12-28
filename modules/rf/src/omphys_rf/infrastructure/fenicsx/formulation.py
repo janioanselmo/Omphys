@@ -78,7 +78,7 @@ class WavesFenicsxFormulation:
         free = [r for r in context.regions() if layers is None or r not in layers.regions]
         dx = context.dx(free)
         context.notes.append(resolution_note(context, setup, medium.k_squared))
-        context.notes.extend(wall_notes(context, setup, medium))
+        context.notes.extend(wall_notes(context, setup, medium.omega))
         ports = read_ports(context, setup, medium)
         sheets = read_sheets(context, setup, medium)
 
