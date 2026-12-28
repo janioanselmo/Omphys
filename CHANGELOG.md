@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `mesh.adaptive` takes events, global variables and several study steps, stationary and transient:
+  one mesh serves every state, each physics has an estimate and a target in each step, and the
+  manifest gives them under `steps` in each round (ADR 0071, #625).
 - `omphys-multiphysics`: `electromagnetic_heating` gives the heat of the metal walls
   (`surface_impedance`) to the surface, on an outer boundary or on an interface with a metal in
   which only the heat is solved, and reports `electromagnetic_wall_power` (W) per wall; a run note
@@ -39,6 +42,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `mesh.adaptive` in a transient step: the solution of a quasi-static physics at the start of the
+  span now counts in the estimate. In 1.4.0 a state that is on only at the start, such as the first
+  pair of switched electrodes, got no small cells near it. The estimated errors of quasi-static
+  physics change a little (#625).
 - GUI: a description of several lines in a form was drawn at the height of the previous one, which
   cut its letters (#624).
 
