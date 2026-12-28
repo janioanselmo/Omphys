@@ -112,6 +112,16 @@ def icon_colours(palette: QPalette, *, selected: bool = False) -> tuple[str, str
     return ("#e8eeee", "#3fc1b0") if dark(palette) else (ICON_INK, ICON_ACCENT)
 
 
+def paper_and_ink(palette: QPalette) -> tuple[str, str]:
+    """Return the colours of a drawing's background and of its texts and lines.
+
+    A light background is white whatever the theme makes of it, as in the pictures that are saved.
+    """
+    if not dark(palette):
+        return "white", "black"
+    return palette.color(QPalette.ColorRole.Base).name(), "white"
+
+
 class CompactBox(QComboBox):
     """A list that does not ask for the width of its longest entry; opened, it shows them whole.
 

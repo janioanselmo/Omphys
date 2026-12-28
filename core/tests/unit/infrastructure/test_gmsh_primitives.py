@@ -9,7 +9,12 @@ import pytest
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher, parse_source
+from omphys.infrastructure.gmsh.primitives import (
+    PRIMITIVES_KEY,
+    GmshPrimitiveMesher,
+    PrimitiveSource,
+    parse_source,
+)
 from omphys.interfaces.api import validate
 
 TEMPLATE = """\
@@ -236,3 +241,22 @@ def test_interval_without_layers_is_still_a_single_region(tmp_path: Path) -> Non
     source = _without(LAYERS, "layers", size=["1 m"])
     with pytest.raises(SimulationError, match="single region, but the model declares 3"):
         parse_source(_layered(tmp_path), source)
+
+
+def test_a_field_of_another_primitive_is_refused_at_its_place(tmp_path: Path) -> None:
+    """It was ignored without a word."""
+    with pytest.raises(SimulationError, match="radius does not apply") as error:
+        parse_source(_model(tmp_path), {**BOX, "radius": "1 cm"})
+    assert error.value.location == ("geometry", "source", "radius")
+
+
+def test_the_schema_says_which_primitives_take_each_field() -> None:
+    fields = PrimitiveSource.model_json_schema()["properties"]
+    assert fields["height"][PRIMITIVES_KEY] == {"cylinder": "required"}
+    assert fields["size"][PRIMITIVES_KEY] == {
+        "interval": "optional",  # or its layers
+        "rectangle": "required",
+        "box": "required",
+    }
+    assert set(fields["layers"][PRIMITIVES_KEY]) == {"interval", "disk", "sphere"}
+    assert PRIMITIVES_KEY not in fields["sides"]

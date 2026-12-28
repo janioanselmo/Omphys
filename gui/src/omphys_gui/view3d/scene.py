@@ -15,16 +15,20 @@ from collections.abc import Sequence
 from typing import Any
 
 from omphys_gui.model.geometry import NO_TAG, Preview
+from omphys_gui.view3d.results import outline
 
 COLOR_BY = ("regions", "boundaries", "interfaces")
 """What the cells can be coloured by."""
 
 UNNAMED_COLOR = "lightgray"
 HIGHLIGHT_COLOR = "magenta"
+EDGE_OPACITY = 0.3
+"""Of the lines of the mesh, so that the colour of a region shows also through a fine one."""
 UNUSED_COLOR = "orange"
 UNUSED_OPACITY = 0.35
 MESH_ACTOR = "omphys-preview"
 UNUSED_ACTOR = "omphys-unused-shapes"
+OUTLINE_ACTOR = "omphys-preview-outline"
 HIGHLIGHT_ACTOR = "omphys-highlight"
 
 _VTK_CELL = {1: 1, 2: 3, 3: 5}  # points of a cell -> VTK_VERTEX, VTK_LINE, VTK_TRIANGLE
@@ -70,10 +74,14 @@ class Scene:
     ----------
     plotter : pyvista.BasePlotter
         Where to draw: ``pyvista.Plotter(off_screen=True)`` or a ``QtInteractor``.
+    paper, ink : str, optional
+        The colours of the background and of the lines over it.
     """
 
-    def __init__(self, plotter: Any) -> None:
+    def __init__(self, plotter: Any, paper: str = "white", ink: str = "black") -> None:
         self.plotter = plotter
+        self.paper, self.ink = paper, ink
+        plotter.set_background(paper)
         self.preview: Preview | None = None
         self.mesh: Any = None
         self.color_by = "regions"
@@ -102,6 +110,16 @@ class Scene:
         self.plotter.reset_camera()
         self.highlight(())
 
+    def paint(self, paper: str, ink: str) -> None:
+        """Change the colours of the background and of the lines over it."""
+        if (paper, ink) == (self.paper, self.ink):
+            return
+        self.paper, self.ink = paper, ink
+        self.plotter.set_background(paper)
+        if self.preview is not None:
+            self._draw()
+            self.highlight(self.highlighted)
+
     def recolor(self, color_by: str) -> None:
         """Colour the cells by ``regions``, ``boundaries`` or ``interfaces``."""
         self.color_by = color_by
@@ -129,8 +147,11 @@ class Scene:
         self._actor = self._unused = None
         self.plotter.remove_actor(MESH_ACTOR, render=False)
         self.plotter.remove_actor(UNUSED_ACTOR, render=False)
+        self.plotter.remove_actor(OUTLINE_ACTOR, render=False)
         if self._cells:  # PyVista takes no empty mesh
             self._actor = self._draw_named(mesh, named, whole=not apart)
+            if self.preview.dimension == 3:
+                self._draw_outline(mesh)
         if self._unused_cells:
             self._unused = self.plotter.add_mesh(
                 mesh.extract_cells(list(self._unused_cells)),
@@ -155,13 +176,27 @@ class Scene:
             nan_color=UNNAMED_COLOR,
             show_scalar_bar=False,
             show_edges=self.preview.dimension == 3,
-            edge_color="dimgray",
-            line_width=4,
+            edge_color=self.ink,
+            edge_opacity=EDGE_OPACITY,
+            line_width=1 if self.preview.dimension == 3 else 4,
             point_size=10,
             render_points_as_spheres=True,
             name=MESH_ACTOR,
             reset_camera=False,
         )
+
+    def _draw_outline(self, mesh: Any) -> None:
+        """Draw the edges of the shapes, which the faint lines of the mesh leave to be seen."""
+        edges = outline(mesh.extract_cells(list(self._cells)))
+        if edges.n_points:
+            self.plotter.add_mesh(
+                edges,
+                color=self.ink,
+                line_width=2,
+                pickable=False,
+                name=OUTLINE_ACTOR,
+                reset_camera=False,
+            )
 
     def highlight(self, cells: Sequence[int]) -> None:
         """Outline some cells (a picked face, the cells of a name); none to clear."""
@@ -173,7 +208,7 @@ class Scene:
                 part,
                 color=HIGHLIGHT_COLOR,
                 style="wireframe" if self.preview and self.preview.dimension == 3 else "surface",
-                line_width=5,
+                line_width=2 if self.preview and self.preview.dimension == 3 else 5,
                 point_size=14,
                 pickable=False,
                 name=HIGHLIGHT_ACTOR,
