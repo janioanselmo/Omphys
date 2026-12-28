@@ -1,13 +1,21 @@
 {
+  "A value with its unit, e.g. '1 K'.": "Um valor com a sua unidade, por exemplo '1 K'.",
+  "Coefficient of linear thermal expansion alpha (secant).": "Coeficiente de dilatação térmica linear alpha (secante).",
   "Dielectric loss": "Perda dielétrica",
-  "Duty factor": "Fator de trabalho",
+  "Duty factor": "Ciclo de trabalho",
   "Electric": "Elétrica",
   "Electrical conductivity": "Condutividade elétrica",
+  "Electrical conductivity sigma; may be a tensor (ADR 0048).": "Condutividade elétrica sigma; pode ser um tensor.",
   "Electromagnetic heating": "Aquecimento eletromagnético",
+  "Fraction of the time the field is on (pulse width times repetition rate): the source is D sigma |grad V|^2, averaged over the cycle; 1 by default.": "Fração do tempo em que o campo está ligado (largura do pulso vezes a taxa de repetição): a fonte é D sigma |grad V|^2, a média no ciclo; 1 por padrão.",
   "Heat": "Calor",
+  "Joule (resistive) heating: the loss sigma |grad V|^2 of a current, times the duty factor D, as a heat source.": "Aquecimento Joule (resistivo): a perda sigma |grad V|^2 de uma corrente, vezes o ciclo de trabalho D, como fonte de calor.",
   "Joule heating": "Aquecimento Joule",
   "Reference temperature": "Temperatura de referência",
   "Solid": "Sólido",
+  "Temperature at which the body is free of thermal strain.": "Temperatura em que o corpo está livre de deformação térmica.",
+  "The coupling, by the name its module publishes.": "O acoplamento, pelo nome que o módulo dele publica.",
   "Thermal expansion": "Dilatação térmica",
-  "Thermal expansion coefficient": "Coeficiente de dilatação térmica"
+  "Thermal expansion coefficient": "Coeficiente de dilatação térmica",
+  "Thermal expansion: the solid strains by alpha (T - T_ref) in every direction, which gives the thermal stress.": "Dilatação térmica: o sólido se deforma alpha (T - T_ref) em todas as direções, o que dá a tensão térmica."
 }
