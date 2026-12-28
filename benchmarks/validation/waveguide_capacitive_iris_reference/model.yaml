@@ -1,0 +1,50 @@
+# Iris across the width of a WR-90 guide: a wall of 2 mm that leaves a slot of 4 mm at the floor,
+# full of a dielectric with losses, 4 - 1j (with `eps_real` 1 and `eps_loss` 0: air).
+# x along the guide, y along its width, z along its height. Ports 20 mm from the wall.
+schema_version: 1
+name: waveguide_capacitive_iris
+parameters:
+  frequency: 10 GHz
+  eps_real: 4
+  eps_loss: 1
+  near: 0.4 mm           # cells at the end of the wall, between the two edges of the slot
+  far: 3 mm
+geometry:
+  space: 3d
+  regions: [before, slot, after]
+  boundaries: [inlet, outlet, end, metal]
+  source:
+    shapes:
+      before: {primitive: box, size: [20 mm, 22.86 mm, 10.16 mm]}
+      slot: {primitive: box, size: [2 mm, 22.86 mm, 4 mm], origin: [20 mm, 0 mm, 0 mm]}
+      after: {primitive: box, size: [20 mm, 22.86 mm, 10.16 mm], origin: [22 mm, 0 mm, 0 mm]}
+    regions: {before: before, slot: slot, after: after}
+    boundaries:
+      inlet: before.xmin
+      outlet: after.xmax
+      end: slot.zmax
+      metal: [before.xmax, before.ymin, before.ymax, before.zmin, before.zmax, slot.ymin,
+              slot.ymax, slot.zmin, after.xmin, after.ymin, after.ymax, after.zmin, after.zmax]
+mesh:
+  max_size: $far
+  refinements:
+    edges: {boundaries: end, size: $near}
+materials:
+  air: {regions: [before, after], properties: {relative_permittivity: 1}}
+  filling:
+    regions: slot
+    properties: {relative_permittivity: $eps_real, dielectric_loss: $eps_loss}
+physics:
+  waves:
+    type: electromagnetic_waves
+    parameters: {frequency: $frequency}
+    boundary_conditions:
+      - {type: perfect_electric_conductor, boundaries: [end, metal]}
+      - {type: port, boundaries: inlet, number: 1, incident_power: 1 W}
+      - {type: port, boundaries: outlet, number: 2}
+studies:
+  main: {steps: [{type: stationary}]}
+sweep:
+  parameters:
+    frequency: [8.5 GHz, 10 GHz, 12 GHz]
+  results: ["total.waves.*"]
