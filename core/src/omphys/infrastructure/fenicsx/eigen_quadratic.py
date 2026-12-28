@@ -178,7 +178,8 @@ def solve_damped_modes(
             "are not solved then: the zero eigenvalue of that motion may be double, and "
             "rounding would turn it into a slow oscillation. Hold it (a dirichlet condition, "
             "or an elastic support: a boundary absorption or an absorption coefficient), or "
-            "leave the damping out for the undamped modes, which do take a free body (ADR 0051)"
+            "leave the damping out for the undamped modes, which do take a free body. A body "
+            "at its buckling load is refused for the same reason (ADR 0051)"
         )
         raise SimulationError(msg)
     request = EigenRequest(

@@ -487,7 +487,13 @@ nothing of the structure changes: no new step, key, port or hook).
 3. *One row per undamped mode,* overdamped or not, with the slower of two real rates. (By
    `|λ|`, as in `PEP`, the slow rates of the highest modes of the mesh, which tend to `1 / b_K`,
    would come among the lowest modes.) `frequency` and `eigenvalue` stay those without damping.
-4. *Refused:* `prestress: previous`, and `b_K` in the mixed form, which transient steps refuse too.
+4. *Refused:* `b_K` in the mixed form, which transient steps refuse too.
+5. *About a prestress* `C` is that of transient steps, `a_M M + b_K K_0` with the stiffness `K_0` of
+   the unloaded body (for a nonlinear model, its tangent at `u = 0`), while the step has
+   `K_0 + K_σ` or the tangent at `u_0`. With `a_M` alone the closed form holds. With `b_K` it does
+   not, and `PEP` solves the problem, with its refusals (`around`, periodic constraints, a free
+   body, and one at its buckling load) and without modal mass. Half the buckling load would
+   halve the damping `b_K` gives, were it taken from the loaded stiffness.
 
 ## Alternatives considered
 

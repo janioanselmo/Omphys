@@ -1319,8 +1319,13 @@ and the formulation's mass (ADR 0028), instead of marching:
   `eigenvalue_imaginary` (`λ`, 1/s), `damped_frequency` (Hz) and `damping_ratio`,
   `ζ = a_M/(2ω₀) + b_K ω₀/2`. With `ζ ≥ 1` the mode has the flag `overdamped` and `λ` is the
   slower of its two rates (the other is `eigenvalue / λ`). A rigid motion is reported with
-  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken yet: `prestress: previous`,
-  and `b_K` with `formulation: mixed`.
+  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken
+  yet: `b_K` with `formulation: mixed`.
+
+  With `prestress: previous`, `b_K` multiplies the stiffness of the *unloaded* body, as in
+  transient steps, so with it (`a_M` alone changes nothing of the above) the modes are those of
+  a quadratic problem: the outputs and the limits are then those of the next item, and the
+  modes have no modal mass.
 - *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
   `(λ² M + λ C + K) u = 0`, those of smallest `|λ|`, a conjugate pair counted as one
   (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
