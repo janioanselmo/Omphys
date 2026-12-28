@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication
 
 from omphys_gui import __version__
 from omphys_gui.model.run import EngineSettings
-from omphys_gui.qt.old_versions import outcome_text
+from omphys_gui.qt.old_versions import AVAILABLE, outcome_text
 from omphys_gui.qt.update_bar import UpdateBar
 from omphys_gui.update import install_programs
 from omphys_gui.update import install_record as records
@@ -89,7 +89,7 @@ def this_program() -> Program | None:
     folder = Path(sys.prefix)
     script = folder / install_programs.ENGINE_SCRIPT
     needed = (folder / old.UNINSTALLER, folder / INSTALLER_FILE, script)
-    if sys.platform != "win32" or not all(file.is_file() for file in needed):
+    if not AVAILABLE or not all(file.is_file() for file in needed):
         return None
     ours = old.record_folder().parent
     place = Place(
