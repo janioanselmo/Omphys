@@ -13,6 +13,7 @@ from functools import cache
 from typing import Any
 
 _NUMBER = re.compile(r"^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*?)\s*$")
+_POWER = re.compile(r"(?<=[\w)]) ?\*\* ?(?=-?[\d.])")
 
 COMMON_UNITS = (
     "K", "degC", "degF",
@@ -90,6 +91,21 @@ def join_quantity(number: str, unit: str) -> str | float | int:
 def display_unit(unit: str) -> str:
     """Write a pint unit the way model files do: ``m**2`` as ``m^2``."""
     return unit.replace("**", "^")
+
+
+def with_carets(message: str) -> str:
+    """Write the units inside a message of the core as the fields beside it do.
+
+    Omphys has no other power than ``^`` in what a user writes, so only units have ``**``.
+
+    Examples
+    --------
+    >>> with_carets("h must have the dimension of 'W/(m**2*K)', got 50 W/m^2")
+    "h must have the dimension of 'W/(m^2*K)', got 50 W/m^2"
+    >>> with_carets("use ^ for powers, not **")
+    'use ^ for powers, not **'
+    """
+    return _POWER.sub("^", message)
 
 
 def convert(number: str, source: str, target: str) -> str | None:

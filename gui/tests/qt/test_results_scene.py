@@ -18,8 +18,11 @@ import pytest
 from omphys_gui.model.graphics import check_graphics
 from omphys_gui.model.plots import probe_plot, probe_series, read_probes
 from omphys_gui.model.results import Frame, ResultField, ResultsError, open_results
+from omphys_gui.view3d.paint import DARK, LIGHT, Paint
 from omphys_gui.view3d.results import (
+    COLOUR_MAP,
     DISPLACEMENT,
+    EDGES_ACTOR,
     Display,
     ResultsScene,
     Section,
@@ -351,3 +354,50 @@ if __name__ == "__main__":
     picture, _ = _draw(_field("heated_plate", "temperature"), Display())
     Image.fromarray(picture).save(REFERENCE)
     print(REFERENCE)
+
+
+@needs_opengl
+@pytest.mark.parametrize("paint", [LIGHT, DARK], ids=["light", "dark"])
+@pytest.mark.parametrize("view", [(-1, 0, 0), (-1, -0.8, 0.6)], ids=["in front", "from the side"])
+def test_a_face_has_the_colour_of_its_value(view: tuple[float, ...], paint: Paint) -> None:
+    """The colour is the value: with a light the coldest face of a wall was almost black."""
+    import pyvista as pv
+
+    mesh = pv.ImageData(dimensions=(9, 9, 9), spacing=(0.1, 0.1, 0.1)).cast_to_unstructured_grid()
+    mesh.point_data["t"] = np.asarray(mesh.points)[:, 0]  # the least all over the face x = 0
+    field = _field("heated_plate", "temperature")
+    field = replace(field, name="t")
+    plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    ResultsScene(plotter, paint=paint).show(mesh, field, Display())
+    plotter.view_vector(view)
+    assert EDGES_ACTOR in plotter.actors
+    (bar,) = plotter.scalar_bars.values()
+    assert bar.GetLookupTable().GetTableRange() == pytest.approx((0.0, 0.8))  # not the edges'
+    image = np.asarray(plotter.screenshot(return_img=True))[..., :3].astype(int)
+    plotter.close()
+    least = np.array(pv.LookupTable(COLOUR_MAP).map_value(0.0, opacity=False))
+    least = (255 * least[:3]).round() if least.max() <= 1 else least[:3]
+    assert (np.abs(image - least).max(axis=-1) <= 3).mean() > 0.05  # the whole face
+
+
+@needs_opengl
+def test_the_edges_follow_a_deformed_body() -> None:
+    import pyvista as pv
+
+    field = _field("cantilever_modes", "displacement")
+    mesh = load_frame(field, field.frames[0])
+    attach_displacement(mesh, field)
+    plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    scene = ResultsScene(plotter)
+    scene.show(mesh, field, Display(warp=0.1))
+    edges = plotter.actors[EDGES_ACTOR].mapper.dataset
+
+    def far_from_the_body() -> float:
+        body = np.asarray(scene.drawn.points)
+        return max(np.linalg.norm(body - p, axis=1).min() for p in np.asarray(edges.points))
+
+    assert edges.n_points
+    for factor in (1.0, 0.0, -0.7):
+        scene.swing(factor)
+        assert far_from_the_body() < 1e-6  # m; the points are in single precision
+    plotter.close()

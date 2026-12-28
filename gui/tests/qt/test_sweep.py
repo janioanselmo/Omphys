@@ -12,6 +12,7 @@ from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.forms import SWEEP_PATH
 from omphys_gui.model.run import EngineSettings
+from omphys_gui.model.steps import Step
 from omphys_gui.model.sweep_edit import AxisForm
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.sweep_form import SweepEditor
@@ -175,6 +176,7 @@ def test_a_sweep_runs_and_its_points_open(
     assert window.document.text == before  # vtk is not added to a sweep
     assert panel.results is not None and len(panel.points) == 12
     assert window.view_tabs.currentWidget() is panel
+    assert window.step is Step.RESULTS
     assert panel.plot.plot is not None and len(panel.plot.plot.curves) == 3
     assert panel.against_box.currentData() == "L" and panel.curves_box.currentData() == "k"
     panel.curves_box.setCurrentIndex(panel.curves_box.count() - 1)
