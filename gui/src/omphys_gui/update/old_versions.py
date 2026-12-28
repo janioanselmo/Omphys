@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from enum import Enum
 from importlib.resources import files
 from pathlib import Path
+from threading import Event
 
 ENGINE = "Omphys"
 """Name of the engine's distribution up to 1.4.0; then ``Omphys-<version>``."""
@@ -63,6 +64,15 @@ _AT_THE_TOP = frozenset(
         UNINSTALLER,
     )
 )
+
+
+WSL = ("wsl.exe",)
+"""The program; the tests give another."""
+
+STOPPED = "stopped, because the program is closing"
+
+_WSL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Lxss"
+_INCOMPLETE = "-incomplete"
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,22 +163,38 @@ def is_older(version: str, than: str) -> bool:
 
 
 # ------------------------------------------------------------------ the engine
-def run_wsl(arguments: Sequence[str]) -> Answer:
-    """Run ``wsl.exe`` without a console window and return its answer."""
+def run_wsl(arguments: Sequence[str], stop: Event | None = None) -> Answer:
+    """Run ``wsl.exe`` without a console window and return its answer.
+
+    Once ``stop`` is set (the program is closing) it starts nothing, ends what it was running and
+    answers as a failure. An ``--unregister`` that began is left to end by itself: WSL does it.
+    """
+    stop = stop or Event()
+    if stop.is_set():
+        return Answer(-1, (STOPPED,))
     try:
-        done = subprocess.run(
-            ["wsl.exe", *arguments],
+        running = subprocess.Popen(
+            [*WSL, *arguments],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             env={**os.environ, "WSL_UTF8": "1"},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            check=False,
         )
     except OSError as error:
         return Answer(-1, (str(error),))
-    text = done.stdout.decode("utf-8", errors="replace").replace("\0", "")
-    return Answer(done.returncode, tuple(line.strip() for line in text.splitlines()))
+    while True:
+        try:
+            said, _ = running.communicate(timeout=0.2)
+            break
+        except subprocess.TimeoutExpired:
+            if stop.is_set():
+                if arguments[0] != "--unregister":
+                    running.kill()
+                    running.wait()
+                return Answer(-1, (STOPPED,))
+    text = said.decode("utf-8", errors="replace").replace("\0", "")
+    return Answer(running.returncode, tuple(line.strip() for line in text.splitlines()))
 
 
 def look_inside(
@@ -209,9 +235,39 @@ def look_inside(
 
 
 def distributions(wsl: Wsl) -> tuple[str, ...]:
-    """Return the names of the WSL distributions of this user."""
+    """Return the names of the WSL distributions of this user.
+
+    Raises
+    ------
+    OSError
+        If WSL cannot tell. It ends with an error also when there are none, and says why in the
+        language of Windows, so then the registry decides.
+    """
     answer = wsl(["--list", "--quiet"])
-    return tuple(line for line in answer.lines if line) if answer.code == 0 else ()
+    if answer.code == 0:
+        return tuple(line for line in answer.lines if line)
+    if _registered():
+        raise OSError(f"wsl --list: {' '.join(answer.lines)} ({answer.code})")
+    return ()
+
+
+def _registered() -> bool:
+    """Whether Windows has any WSL distribution of this user."""
+    if sys.platform == "win32":
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _WSL_KEY) as key:
+                for index in range(winreg.QueryInfoKey(key)[0]):
+                    with winreg.OpenKey(key, winreg.EnumKey(key, index)) as one:
+                        try:
+                            winreg.QueryValueEx(one, "DistributionName")
+                        except OSError:
+                            continue
+                        return True
+        except OSError:
+            pass  # no such key: WSL was never used
+    return False
 
 
 def record_folder() -> Path:
@@ -219,15 +275,19 @@ def record_folder() -> Path:
     return Path(os.environ.get("LOCALAPPDATA", "")) / "Omphys" / "engines"
 
 
-def engines(wsl: Wsl, records: Path) -> tuple[Engine, ...]:
+def engines(wsl: Wsl, records: Path, without: Iterable[str] = ()) -> tuple[Engine, ...]:
     """Return the engines that are ours and ready, in use or not.
 
     A distribution with a version in its name is ours if ``Install-Omphys.ps1`` recorded that it
     installed it. ``Omphys``, the name up to 1.4.0, has no record: it is ours if it holds the
-    files of our engine (this starts it). Any other is never touched.
+    files of our engine (this starts it). Any other is never touched. The names in ``without`` are
+    left out, and not started.
     """
     found = []
+    left_out = {name.lower() for name in without}
     for name in distributions(wsl):
+        if name.lower() in left_out:
+            continue
         if name.lower() == ENGINE.lower():
             said = look_inside(wsl, name, "about")
             version = "".join(said.get("version", [])[:1])
@@ -258,7 +318,8 @@ def old_engines(
     version : str
         The version in the engine file. A newer engine is not offered.
     also_used : iterable of str, optional
-        Other distributions that something is set to use.
+        Other distributions to leave out, without starting them: what something is set to use,
+        or the user chose to keep.
     """
     present = distributions(wsl)
     if current not in present:
@@ -269,9 +330,7 @@ def old_engines(
     ):
         return ()  # without starting any
     return tuple(
-        engine
-        for engine in engines(wsl, records)
-        if engine.distribution.lower() not in used and not is_older(version, engine.version)
+        engine for engine in engines(wsl, records, used) if not is_older(version, engine.version)
     )
 
 
@@ -312,49 +371,48 @@ def _busy(wsl: Wsl, engine: Engine, copies: Path | None = None) -> Removal | Non
 def _copy_from_engine(wsl: Wsl, engine: Engine, documents: Path, count: int) -> Path:
     if re.match(r"[A-Za-z]:[\\/]", str(documents)) is None:
         raise CopyError(f"{documents}: not on a drive that WSL can write to")
-    folder = new_folder(documents, engine.version)
+    draft = new_folder(documents, engine.version)
     try:
-        path = folder.as_posix()
+        path = draft.as_posix()
         said = look_inside(wsl, engine.distribution, "copy", f"/mnt/{path[0].lower()}{path[2:]}")
         # Counted from Windows too: if the drive is not mounted, the copies are inside WSL.
-        sizes = [file.stat().st_size for file in _walk(_long(folder))]
+        sizes = [file.stat().st_size for file in _walk(_long(draft))]
         here = {"files": [str(len(sizes))], "bytes": [str(sum(sizes))], "errors": ["0"]}
         whole = "done" in said and all(said.get(key) == value for key, value in here.items())
         if not whole or len(sizes) < count:
             raise CopyError("; ".join(said.get("error", [])[:3]) or f"{len(sizes)} of {count}")
+        return _finished(draft)
     except BaseException:
-        shutil.rmtree(_long(folder), ignore_errors=True)  # only what was copied just now
+        shutil.rmtree(_long(draft), ignore_errors=True)  # only what was copied just now
         raise
-    return folder
 
 
 # ------------------------------------------------------------------ the interface
 def interfaces() -> tuple[Interface, ...]:
     """Return the interfaces in the list of installed programs, for this user or for all."""
-    if sys.platform != "win32":
-        return ()
-    import winreg
+    found: list[Interface] = []
+    if sys.platform == "win32":
+        import winreg
 
-    found = []
-    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-        try:
-            programs = winreg.OpenKey(root, _UNINSTALL_KEY)
-        except OSError:
-            continue
-        with programs:
-            for index in range(winreg.QueryInfoKey(programs)[0]):
-                name = winreg.EnumKey(programs, index)
-                if not name.startswith(f"{INTERFACE} "):
-                    continue
-                with winreg.OpenKey(programs, name) as program:
-                    try:
-                        command = str(winreg.QueryValueEx(program, "UninstallString")[0])
-                        version = str(winreg.QueryValueEx(program, "DisplayVersion")[0])
-                    except OSError:
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                programs = winreg.OpenKey(root, _UNINSTALL_KEY)
+            except OSError:
+                continue
+            with programs:
+                for index in range(winreg.QueryInfoKey(programs)[0]):
+                    name = winreg.EnumKey(programs, index)
+                    if not name.startswith(f"{INTERFACE} "):
                         continue
-                uninstaller = Path(command.strip('"'))
-                if uninstaller.name.lower() == UNINSTALLER.lower() and uninstaller.is_file():
-                    found.append(Interface(version, uninstaller.parent))
+                    with winreg.OpenKey(programs, name) as program:
+                        try:
+                            command = str(winreg.QueryValueEx(program, "UninstallString")[0])
+                            version = str(winreg.QueryValueEx(program, "DisplayVersion")[0])
+                        except OSError:
+                            continue
+                    uninstaller = Path(command.strip('"'))
+                    if uninstaller.name.lower() == UNINSTALLER.lower() and uninstaller.is_file():
+                        found.append(Interface(version, uninstaller.parent))
     return tuple(found)
 
 
@@ -377,21 +435,22 @@ def interface_in_use(folder: Path) -> bool:
 
 
 def _is_running(program: Path) -> bool:
-    if sys.platform != "win32":
+    if sys.platform == "win32":
+        import ctypes
+
+        write, share_all, existing, sharing_violation = 0x40000000, 7, 3, 32
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.restype = ctypes.c_void_p
+        handle = kernel.CreateFileW(str(program), write, share_all, None, existing, 0, None)
+        if handle == ctypes.c_void_p(-1).value:
+            return ctypes.get_last_error() == sharing_violation
+        kernel.CloseHandle(ctypes.c_void_p(handle))
         return False
-    import ctypes
-
-    write, share_all, existing, sharing_violation = 0x40000000, 7, 3, 32
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateFileW.restype = ctypes.c_void_p
-    handle = kernel.CreateFileW(str(program), write, share_all, None, existing, 0, None)
-    if handle == ctypes.c_void_p(-1).value:
-        return ctypes.get_last_error() == sharing_violation
-    kernel.CloseHandle(ctypes.c_void_p(handle))
-    return False
+    else:
+        return False
 
 
-def interface_files(folder: Path) -> tuple[Path, ...]:
+def interface_files(folder: Path, stop: Event | None = None) -> tuple[Path, ...]:
     """Return the files in the program's folder that did not come with it, or were changed.
 
     What came with it is in the lists that conda and pip keep there. A file of a Python package
@@ -400,6 +459,7 @@ def interface_files(folder: Path) -> tuple[Path, ...]:
     known, packages = _installed(folder)
     found = []
     for file in _walk(_long(folder)):
+        _go_on(stop)
         inside = file.relative_to(_long(folder)).as_posix()
         key = inside.lower()
         if key in _AT_THE_TOP or key.startswith(_OF_THE_INSTALLER) or "/__pycache__/" in key:
@@ -439,6 +499,7 @@ def remove_interface(
     *,
     uninstall: Callable[[Path], None] | None = None,
     timeout: float = 600.0,
+    stop: Event | None = None,
 ) -> Removal:
     """Remove an interface with its own uninstaller, after copying the files of the user in it.
 
@@ -452,29 +513,34 @@ def remove_interface(
         Starts the uninstaller, without waiting for its end; the tests give a fake.
     timeout : float, optional
         Seconds to wait for the folder to go.
+    stop : Event, optional
+        Set when the program is closing: before the uninstaller starts, the interface stays and
+        what was copied is deleted; after it, the uninstaller ends by itself.
     """
     folder = interface.folder
     if interface_in_use(folder):
         return Removal(interface, Kept.IN_USE)
     copies = None
     try:
-        kept = interface_files(folder)
-    except (OSError, ValueError, IndexError) as error:
+        kept = interface_files(folder, stop)
+    except (CopyError, OSError, ValueError, IndexError) as error:
         return Removal(interface, Kept.CANNOT_LOOK, str(error))
     if kept:
         try:
-            copies = copy_files(kept, folder, documents, interface.version)
+            copies = copy_files(kept, folder, documents, interface.version, stop)
         except (CopyError, OSError) as error:
             return Removal(interface, Kept.COPY_FAILED, str(error))
         if interface_in_use(folder):
             return Removal(interface, Kept.IN_USE, copies=copies)
+    if stop is not None and stop.is_set():
+        return Removal(interface, Kept.NOT_REMOVED, STOPPED, copies)
     try:
         (uninstall or _start_uninstaller)(folder / UNINSTALLER)
     except OSError as error:
         return Removal(interface, Kept.NOT_REMOVED, str(error), copies)
     end = time.monotonic() + timeout
     while folder.exists():
-        if time.monotonic() > end:
+        if time.monotonic() > end or (stop is not None and stop.is_set()):
             return Removal(interface, Kept.NOT_REMOVED, str(folder), copies)
         time.sleep(0.5)
     return Removal(interface, copies=copies)
@@ -488,21 +554,46 @@ def _start_uninstaller(program: Path) -> None:
 
 # ------------------------------------------------------------------ copies
 def new_folder(documents: Path, version: str) -> Path:
-    r"""Make and return ``Omphys\from-<version>`` in Documents, with a number if it exists."""
+    r"""Make and return ``Omphys\from-<version>-incomplete``, with a number if it exists.
+
+    It gets its name without ``-incomplete`` when every copy is compared (``_finished``): a stop
+    in the middle, of the PC even, leaves no half copy that looks whole.
+    """
     parent = documents / "Omphys"
     parent.mkdir(parents=True, exist_ok=True)
     number = 1
     while True:
-        folder = parent / (f"from-{version}" if number == 1 else f"from-{version}-{number}")
-        try:
-            folder.mkdir()
-        except FileExistsError:
-            number += 1
+        name = f"from-{version}" if number == 1 else f"from-{version}-{number}"
+        number += 1
+        draft = parent / f"{name}{_INCOMPLETE}"
+        if (parent / name).exists():
             continue
-        return folder
+        try:
+            draft.mkdir()
+        except FileExistsError:
+            continue
+        return draft
 
 
-def copy_files(paths: Iterable[Path], base: Path, documents: Path, version: str) -> Path:
+def _finished(draft: Path) -> Path:
+    """Give the copies their name; an antivirus or WSL may still hold a file for a moment."""
+    folder = draft.with_name(draft.name.removesuffix(_INCOMPLETE))
+    for _ in range(20):
+        try:
+            return draft.rename(folder)
+        except PermissionError:
+            time.sleep(0.5)
+    return draft.rename(folder)
+
+
+def _go_on(stop: Event | None) -> None:
+    if stop is not None and stop.is_set():
+        raise CopyError(STOPPED)
+
+
+def copy_files(
+    paths: Iterable[Path], base: Path, documents: Path, version: str, stop: Event | None = None
+) -> Path:
     """Copy files to a new folder in Documents, as they are under ``base``, and compare them.
 
     Raises
@@ -510,18 +601,19 @@ def copy_files(paths: Iterable[Path], base: Path, documents: Path, version: str)
     CopyError or OSError
         If a copy is not equal to its original or cannot be made; the new folder is removed.
     """
-    folder = new_folder(documents, version)
+    draft = new_folder(documents, version)
     try:
         for path in paths:
-            copy = _long(folder / path.relative_to(base))
+            _go_on(stop)
+            copy = _long(draft / path.relative_to(base))
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(_long(path), copy)
             if not filecmp.cmp(_long(path), copy, shallow=False):
                 raise CopyError(str(path))
+        return _finished(draft)
     except BaseException:
-        shutil.rmtree(_long(folder), ignore_errors=True)
+        shutil.rmtree(_long(draft), ignore_errors=True)
         raise
-    return folder
 
 
 def _walk(folder: Path) -> Iterator[Path]:
@@ -536,6 +628,6 @@ def _walk(folder: Path) -> Iterator[Path]:
 def _long(path: Path) -> Path:
     r"""Return a path that may be longer than 260 characters (``\\?\``)."""
     text = str(path.absolute())
-    if sys.platform != "win32" or text.startswith("\\\\"):
+    if os.name != "nt" or text.startswith("\\\\"):
         return path
     return Path(f"\\\\?\\{text}")

@@ -8,8 +8,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
+from threading import Event, Timer
 
 import pytest
 
@@ -98,6 +100,31 @@ def test_with_one_engine_no_distribution_is_started(tmp_path: Path) -> None:
     assert wsl.calls == []
 
 
+def test_what_is_left_out_is_not_started(tmp_path: Path) -> None:
+    wsl = FakeWsl(Omphys="1.4.0", Omphys_1_5="x", Omphys_1_6="x")
+    _record(tmp_path, "Omphys-1-5", "1.5.0")
+    _record(tmp_path, "Omphys-1-6", "1.6.0")
+    found = old.old_engines(wsl, tmp_path, "Omphys-1-6", "1.6.0", ["Omphys"])
+    assert found == (Engine("Omphys-1-5", "1.5.0"),)
+    assert wsl.calls == []
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_not_being_able_to_list_is_not_having_none(
+    registered: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(old, "_registered", lambda: registered)
+
+    def fails(_: Sequence[str]) -> Answer:
+        return Answer(-1, ("some message",))
+
+    if registered:
+        with pytest.raises(OSError, match="some message"):
+            old.old_engines(fails, tmp_path, "Omphys", "1.4.0")
+    else:
+        assert old.distributions(fails) == ()
+
+
 def test_an_engine_without_files_of_the_user_goes(tmp_path: Path) -> None:
     wsl = FakeWsl(Omphys_1_5="x")
     _record(tmp_path / "records", "Omphys-1-5", "1.5.0")
@@ -148,6 +175,42 @@ def test_an_engine_in_use_stays(tmp_path: Path) -> None:
 def test_an_engine_that_does_not_answer_stays(tmp_path: Path) -> None:
     done = old.remove_engine(lambda _: Answer(-1, ("no",)), Engine("O", "1"), tmp_path, tmp_path)
     assert done.kept is Kept.CANNOT_LOOK
+
+
+# ------------------------------------------------------------------ closing in the middle
+def _program(folder: Path, text: str) -> tuple[str, ...]:
+    """A program that stands for ``wsl.exe``."""
+    (folder / "wsl.py").write_text(f"import pathlib, sys, time\n{text}", encoding="utf-8")
+    return (sys.executable, str(folder / "wsl.py"))
+
+
+def test_on_closing_what_runs_in_wsl_is_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(old, "WSL", _program(tmp_path, "time.sleep(600)"))
+    stop = Event()
+    Timer(1.0, stop.set).start()
+    start = time.monotonic()
+    assert old.run_wsl(["-d", "Omphys"], stop) == Answer(-1, (old.STOPPED,))
+    assert time.monotonic() - start < 30
+    monkeypatch.setattr(old, "WSL", ("no such program",))
+    assert old.run_wsl(["--unregister", "Omphys"], stop) == Answer(-1, (old.STOPPED,))
+
+
+def test_on_closing_an_unregister_that_began_ends_by_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done = tmp_path / "done"
+    text = f"time.sleep(3)\npathlib.Path({str(done)!r}).touch()"
+    monkeypatch.setattr(old, "WSL", _program(tmp_path, text))
+    stop = Event()
+    Timer(1.0, stop.set).start()
+    assert old.run_wsl(["--unregister", "Omphys"], stop).code == -1
+    assert not done.exists()  # it did not wait
+    end = time.monotonic() + 60
+    while not done.exists():
+        assert time.monotonic() < end
+        time.sleep(0.1)
 
 
 # ------------------------------------------------------------------ the interface
@@ -223,6 +286,42 @@ def test_a_program_stays_when_a_copy_fails(
     assert done.kept is Kept.COPY_FAILED
     assert (program.folder / "a.yaml").read_text(encoding="utf-8") == "model"
     assert list((tmp_path / "d/Omphys").iterdir()) == []
+
+
+def test_on_closing_a_half_copy_is_deleted_and_the_program_stays(
+    program: Interface, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("a.yaml", "b.yaml", "c.yaml"):
+        (program.folder / name).write_text(name, encoding="utf-8")
+    stop = Event()
+    seen: list[list[str]] = []
+
+    def compare(*_: object, **__: object) -> bool:
+        seen.append([p.name for p in (tmp_path / "d/Omphys").iterdir()])
+        stop.set()  # the window closes at the first file
+        return True
+
+    monkeypatch.setattr(old.filecmp, "cmp", compare)
+    done = old.remove_interface(program, tmp_path / "d", uninstall=_gone, stop=stop)
+    assert done.kept is Kept.COPY_FAILED
+    assert seen == [["from-1.4.0-incomplete"]]  # the name until all is compared
+    assert list((tmp_path / "d/Omphys").iterdir()) == []
+    assert (program.folder / "a.yaml").exists()
+
+
+def test_on_closing_the_uninstaller_is_not_waited_for(program: Interface, tmp_path: Path) -> None:
+    stop = Event()
+    done = old.remove_interface(program, tmp_path, uninstall=lambda _: stop.set(), stop=stop)
+    assert done.kept is Kept.NOT_REMOVED
+
+
+def test_a_half_copy_that_a_power_cut_left_is_not_used(program: Interface, tmp_path: Path) -> None:
+    half = tmp_path / "d/Omphys/from-1.4.0-incomplete"
+    half.mkdir(parents=True)
+    (program.folder / "a.yaml").write_text("model", encoding="utf-8")
+    done = old.remove_interface(program, tmp_path / "d", uninstall=_gone)
+    assert done.copies == tmp_path / "d/Omphys/from-1.4.0-2"
+    assert half.exists()
 
 
 def test_a_program_without_its_lists_stays(program: Interface, tmp_path: Path) -> None:

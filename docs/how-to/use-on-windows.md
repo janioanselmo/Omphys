@@ -72,6 +72,9 @@ The script does not touch the engine you have until the new one has solved a mod
 4. It looks for files of yours in the old one, copies them to `Documents\Omphys\from-<version>`, checks
    the copies, says where they are, and only then removes the old engine.
 
+While it copies, the folder is called `from-<version>-incomplete`. If one with that name stays after a power
+cut, the old engine still has the files, and the folder can be deleted.
+
 Both engines are on the disk for some minutes, so it needs room for a second one.
 
 - **An old engine stays** if something runs in it, if a copy fails, or if WSL does not answer. The script says
@@ -125,7 +128,8 @@ modules), without a network connection. It is a
   pinned to the taskbar, open the version installed last. The first time it opens, the interface offers to remove the
   older versions, of the interface and of the engine; later, *Help → Remove older versions...* does the same. It always
   asks, copies files of yours from inside them to `Documents\Omphys\from-<version>` first, and leaves
-  a version that is open.
+  a version that is open. If you close the interface while it removes a version, a copy that is not finished is deleted
+  and that version stays; an uninstaller that already began ends by itself.
 - **Go back:** if you uninstall the version installed last and an older one is still there, the shortcut opens that one
   (from the version after 1.4.0 on).
 - **Uninstall:** *Settings → Apps → Installed apps → Omphys GUI \<version\>*. It deletes the **whole folder**

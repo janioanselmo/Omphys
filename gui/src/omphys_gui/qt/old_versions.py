@@ -11,8 +11,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from threading import Event
 
-from PySide6.QtCore import QSettings, QStandardPaths, Qt
+from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -43,41 +44,63 @@ Part = Engine | Interface
 class Actions:
     """What the dialog does outside the window; the tests give others."""
 
-    find: Callable[[], tuple[Part, ...]]
+    find: Callable[..., tuple[Part, ...]]
+    """Look for older versions; ``without`` has the keys of those to leave alone."""
     remove: Callable[[Part], Removal]
 
 
 def actions(settings: EngineSettings) -> Actions:
-    """Return the real ones, for this user and with the engine that the window uses."""
+    """Return the real ones, for this user and with the engine that the window uses.
+
+    When the program closes they stop: a copy going on is deleted and its version stays; an
+    uninstaller that began ends by itself.
+    """
+    stop = Event()
+    program = QCoreApplication.instance()
+    if program is not None:
+        program.aboutToQuit.connect(stop.set)
     documents = Path(
         QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
     )
-    return Actions(partial(_find, settings), partial(_remove, documents))
+    return Actions(partial(_find, settings, stop), partial(_remove, documents, stop))
 
 
-def _find(settings: EngineSettings) -> tuple[Part, ...]:
+def _find(
+    settings: EngineSettings, stop: Event, without: frozenset[str] = frozenset()
+) -> tuple[Part, ...]:
     try:
         engine = engine_file.read()
     except engine_file.EngineFileError:
         engine = None
     current, version = (engine.wsl_distribution, engine.version) if engine else ("", "")
     set_by_hand = [] if settings.use_engine_file else [settings.wsl_distribution]
-    return (
-        *old.old_interfaces(old.interfaces(), __version__, Path(sys.prefix)),
-        *old.old_engines(old.run_wsl, old.record_folder(), current, version, set_by_hand),
+    interfaces = tuple(
+        part
+        for part in old.old_interfaces(old.interfaces(), __version__, Path(sys.prefix))
+        if _key(part) not in without
     )
+    wsl = partial(old.run_wsl, stop=stop)
+    leave = [*set_by_hand, *without]
+    try:
+        engines = old.old_engines(wsl, old.record_folder(), current, version, leave)
+    except OSError:  # WSL does not answer: the interfaces can go all the same
+        if not interfaces:
+            raise
+        engines = ()
+    return (*interfaces, *engines)
 
 
-def _remove(documents: Path, part: Part) -> Removal:
+def _remove(documents: Path, stop: Event, part: Part) -> Removal:
     if isinstance(part, Engine):
-        return old.remove_engine(old.run_wsl, part, documents, old.record_folder())
-    return old.remove_interface(part, documents)
+        wsl = partial(old.run_wsl, stop=stop)
+        return old.remove_engine(wsl, part, documents, old.record_folder())
+    return old.remove_interface(part, documents, stop=stop)
 
 
 def show(parent: QWidget, settings: EngineSettings) -> OldVersionsDialog:
     """Open the dialog, which then looks for older versions."""
     dialog = OldVersionsDialog(actions(settings), parent)
-    dialog.open()
+    dialog.show()
     dialog.look()
     return dialog
 
@@ -87,7 +110,9 @@ def offer_at_start(
 ) -> None:
     """Open the dialog if the installed program finds older versions not yet offered.
 
-    The search runs apart from the window, and says nothing if there are none.
+    The search runs apart from the window, says nothing if there are none, and does not start the
+    WSL distribution of an engine that the user chose to keep. The dialog does not hold the
+    window, which can be used, and closed, before it is answered.
     """
     if found_by is None:
         if not AVAILABLE or not (Path(sys.prefix) / old.UNINSTALLER).is_file():
@@ -97,14 +122,14 @@ def offer_at_start(
 
     def found(_number: int, parts: object) -> None:
         task.shutdown()
-        if not isinstance(parts, tuple) or not {_key(part) for part in parts} - _kept():
+        if not isinstance(parts, tuple) or not parts:
             return
         dialog = OldVersionsDialog(found_by, parent)
         dialog.list_parts(parts)
-        dialog.open()
+        dialog.show()
 
     task.finished.connect(found)
-    task.request(found_by.find)
+    task.request(partial(found_by.find, without=frozenset(_kept())))
 
 
 def _key(part: Part) -> str:
@@ -112,7 +137,7 @@ def _key(part: Part) -> str:
 
 
 def _kept() -> set[str]:
-    return set(str(QSettings().value(KEPT_KEY, "")).split("\n"))
+    return set(str(QSettings().value(KEPT_KEY, "")).split("\n")) - {""}
 
 
 class OldVersionsDialog(QDialog):
@@ -190,7 +215,7 @@ class OldVersionsDialog(QDialog):
             return
         if self._parts and not self._results:
             kept = _kept() | {_key(part) for part in self._parts}
-            QSettings().setValue(KEPT_KEY, "\n".join(sorted(kept - {""})))
+            QSettings().setValue(KEPT_KEY, "\n".join(sorted(kept)))
         self._task.shutdown()
         super().reject()
 

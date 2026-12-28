@@ -366,6 +366,10 @@ jobs:
           Get-Content "$env:APPDATA\Omphys\engine.json"
           wsl.exe -d Omphys --exec sh -c 'mkdir -p /root/casos /home/omphys/.cache && echo model > /root/casos/modelo.yaml && echo x > /home/omphys/.cache/x'
           if ($LASTEXITCODE -ne 0) { throw 'no file written' }
+          # What the script and the window trust when wsl --list fails.
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+          $names = Get-ChildItem $key | ForEach-Object { $_.GetValue('DistributionName') }
+          if ("$names" -ne 'Omphys') { throw "in the registry: $names" }
       - name: Update it, while something runs in it
         run: |
           $run = Start-Process wsl.exe -ArgumentList '-d Omphys --exec sleep 1500' -PassThru -WindowStyle Hidden
@@ -381,8 +385,6 @@ jobs:
           "$names"
           if ($names -notcontains 'Omphys') { throw 'the engine in use was removed' }
           Stop-Process $run -Force
-          wsl.exe -d Omphys --exec pkill sleep
-          exit 0
       - name: Remove the old one, with nothing running in it
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -RemoveOld -Force
@@ -401,4 +403,7 @@ jobs:
           if (Test-Path "$env:APPDATA\Omphys\engine.json") { throw 'the engine file is still there' }
           $env:WSL_UTF8 = '1'
           if ((wsl.exe --list --quiet) -like 'Omphys*') { throw 'an engine is still there' }
+          # With none, wsl --list ends with an error: it is not "cannot list".
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -Uninstall -Force
+          if ($LASTEXITCODE -ne 0) { throw "with no distribution: exit code $LASTEXITCODE" }
           exit 0

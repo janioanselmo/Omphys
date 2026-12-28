@@ -419,7 +419,7 @@ def _proposals() -> list[tuple[int, Proposal]]:
 
 
 def _old_versions(folder: Path) -> QDialog:
-    dialog = OldVersionsDialog(Actions(lambda: (), Removal))
+    dialog = OldVersionsDialog(Actions(tuple, Removal))
     dialog.list_parts((Interface("1.4.0", folder), Engine("Omphys", "1.4.0")))
     return dialog
 
