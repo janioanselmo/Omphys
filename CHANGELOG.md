@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- How-to guide for `omphys-rf` (in development): from the model of a waveguide to its S-parameters,
+  with phase and reference planes, metal losses, open ends (`absorbing` and `matched_layer`), heating
+  of a load, choice of the mesh and how to check the result (ADR 0072, part 10) (#636).
 - `omphys-rf`: `matched_layer`, regions around the others where a wave dies at any angle, for open
   space. With 12 mm and cells of 3 mm it sends back 8.1e-3 of the amplitude or less at angles from
   30 to 70 degrees, where the `absorbing` boundary sends back 0.07 to 0.48 (#634).
