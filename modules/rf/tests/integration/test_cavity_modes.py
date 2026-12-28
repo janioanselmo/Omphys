@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 
 from omphys.interfaces.api import run
-from omphys_rf.domain.constants import EPS_0, LIGHT_SPEED
+from omphys_rf.domain.constants import EPS_0, LIGHT_SPEED, MU_0, surface_resistance
 
 pytestmark = pytest.mark.integration
 
@@ -257,3 +257,129 @@ def test_modes_around_a_frequency(write_model: Write) -> None:
     assert report.ok, [str(p) for p in report.problems]
     nearest = sorted(sorted(exact, key=lambda f: abs(f**2 - wanted**2))[:3])
     assert [m["frequency"] for m in report.manifest["modes"]] == pytest.approx(nearest, rel=5e-3)
+
+
+COPPER = 5.8e7  # S/m
+
+
+def _solved(write: Write, name: str, text: str, **given: Any) -> tuple[list[dict[str, Any]], str]:
+    values = {"SIZE": 0.1, "EPSHIGH": 1, "EPS": 1, "MU": 1, "DEGREE": 2} | given
+    for key, value in values.items():
+        text = text.replace(key, str(value))
+    path = write(name, text)
+    report = run(path, path.parent / name)
+    assert report.ok, [str(p) for p in report.problems]
+    return report.manifest["modes"], " | ".join(report.manifest["engine"].get("notes", []))
+
+
+def _metal(walls: str) -> str:
+    return MODEL.replace(
+        "{type: perfect_SIDES_conductor, boundaries: sides}",
+        f"{{type: surface_impedance, boundaries: sides, {walls}}}",
+    ).replace(
+        "{type: perfect_ENDS_conductor, boundaries: ends}",
+        f"{{type: surface_impedance, boundaries: ends, {walls}}}",
+    )
+
+
+def _quality_of_a_box(
+    sizes: tuple[float, float, float], m: int, p: int, metal: float, *, ends: bool = True
+) -> float:
+    """The closed Q of the mode with the field along ``b`` and ``m, p`` half waves in ``a, d``.
+
+    ``E = sin(m pi x / a) sin(p pi z / d)``: the energy and the squares of H on the six walls,
+    or on the four without those in ``z``.
+    """
+    a, b, d = sizes
+    kx, kz = m * math.pi / a, p * math.pi / d
+    omega = LIGHT_SPEED * math.hypot(kx, kz)
+    upright = 2 * b * (kx**2 * d / 2 + ends * kz**2 * a / 2)  # x = 0, a and z = 0, d
+    flat = 2 * (kx**2 + kz**2) * a * d / 4  # y = 0, b
+    lost = surface_resistance(omega, metal) / (omega * MU_0) ** 2 * (upright + flat)
+    return omega * EPS_0 * a * b * d / 4 / lost
+
+
+def test_the_closed_quality_factor_of_a_copper_box() -> None:
+    """The textbook formula of TE101, D. M. Pozar, Microwave Engineering, section 6.3."""
+    a, b, d = A, B, D
+    k = math.pi * math.hypot(1 / a, 1 / d)
+    eta = math.sqrt(MU_0 / EPS_0)
+    resistance = surface_resistance(LIGHT_SPEED * k, COPPER)
+    textbook = (k * a * d) ** 3 * b * eta / (2 * math.pi**2 * resistance)
+    textbook /= 2 * a**3 * b + 2 * b * d**3 + a**3 * d + a * d**3
+    assert _quality_of_a_box((a, b, d), 1, 1, COPPER) == pytest.approx(textbook, rel=1e-4)
+
+
+def test_quality_factor_of_a_copper_box(write_model: Write) -> None:
+    """TE101 and the other modes with one index zero, which are alone at their frequency."""
+    exact: dict[float, float] = {}
+    for i, j in itertools.product(range(1, 4), repeat=2):
+        for sizes in ((A, B, D), (B, A, D), (A, D, B)):
+            frequency = LIGHT_SPEED / 2 * math.hypot(i / sizes[0], j / sizes[2])
+            exact[frequency] = _quality_of_a_box(sizes, i, j, COPPER)
+    text = _metal(f"electrical_conductivity: {COPPER} S/m").replace("modes: 10", "modes: 3")
+    largest = {}
+    for degree, size in ((1, 0.1), (1, 0.05), (2, 0.2), (2, 0.1)):
+        modes, notes = _solved(
+            write_model, f"copper{degree}_{size}", text, DEGREE=degree, SIZE=size
+        )
+        errors = []
+        for mode in modes:
+            near = min(exact, key=lambda f: abs(f - mode["frequency"]))
+            errors.append(mode["quality_factor"] / exact[near] - 1)
+            assert mode["wall_quality_factor"] == mode["quality_factor"]
+            assert "dielectric_quality_factor" not in mode
+        print(f"degree {degree}, size {size}: Q {modes[0]['quality_factor']:.0f}, errors {errors}")
+        assert "surface resistance" in notes
+        largest[degree, size] = max(abs(e) for e in errors)
+    assert largest[1, 0.05] < min(7e-3, largest[1, 0.1] / 2)
+    assert largest[2, 0.1] < min(1.5e-3, largest[2, 0.2] / 5)
+
+    ends = "{type: perfect_electric_conductor, boundaries: ends}"
+    some = MODEL.replace("{type: perfect_ENDS_conductor, boundaries: ends}", ends).replace(
+        "{type: perfect_SIDES_conductor, boundaries: sides}",
+        f"{{type: surface_impedance, boundaries: sides, electrical_conductivity: {COPPER} S/m}}",
+    )
+    modes, _ = _solved(write_model, "some", some.replace("modes: 10", "modes: 1"))
+    alone = _quality_of_a_box((A, B, D), 1, 1, COPPER, ends=False)
+    print(f"perfect ends: {modes[0]['quality_factor'] / alone - 1}")
+    assert modes[0]["quality_factor"] == pytest.approx(alone, rel=1.5e-3)
+
+
+def test_quality_factor_of_a_filled_box(write_model: Write) -> None:
+    """Whatever the mode: ``eps / eps''`` and ``omega eps / sigma``; the inverses add up."""
+    text = MODEL.replace("SIDES", "electric").replace("ENDS", "electric")
+    slab = "relative_permeability: MU"
+    lossy = text.replace(slab, f"{slab}, dielectric_loss: 4e-3, electrical_conductivity: 1e-5 S/m")
+    air = "{relative_permittivity: EPSHIGH"
+    lossy = lossy.replace(air, f"{air}, dielectric_loss: 4e-3, electrical_conductivity: 1e-5 S/m")
+    modes, notes = _solved(write_model, "filled", lossy, SIZE=0.2, EPS=2, EPSHIGH=2)
+    for mode in modes:
+        inverse = 2e-3 + 1e-5 / (2 * math.pi * mode["frequency"] * 2 * EPS_0)
+        assert mode["quality_factor"] == pytest.approx(1 / inverse, rel=1e-9)
+        assert mode["dielectric_quality_factor"] == mode["quality_factor"]
+        assert "wall_quality_factor" not in mode
+    assert "some modes share a frequency" in notes  # TE and TM with no index zero
+
+    both = _metal(f"electrical_conductivity: {COPPER} S/m").replace(
+        slab, f"{slab}, dielectric_loss: 1e-4"
+    )
+    modes, _ = _solved(write_model, "both", both.replace("modes: 10", "modes: 2"), SIZE=0.2)
+    for mode in modes:
+        parts = 1 / mode["wall_quality_factor"] + 1 / mode["dielectric_quality_factor"]
+        assert 1 / mode["quality_factor"] == pytest.approx(parts)
+
+    modes, _ = _solved(write_model, "none", text.replace("modes: 10", "modes: 2"), SIZE=0.2)
+    assert not [m for m in modes if "quality_factor" in m]
+
+
+def test_where_the_quality_factor_does_not_hold(write_model: Write) -> None:
+    text = _metal("electrical_conductivity: 100 S/m, thickness: 5 mm")
+    modes, notes = _solved(write_model, "poor", text.replace("modes: 10", "modes: 2"), SIZE=0.2)
+    assert modes[0]["quality_factor"] < 100
+    assert "wall sides is thinner than 3 skin depths" in notes
+    assert notes.count("the losses are not small") == 1
+    # 100 omega eps_0 is 1.33 S/m at the first mode and 1.74 S/m at the second one
+    text = _metal("electrical_conductivity: 1.5 S/m")
+    modes, notes = _solved(write_model, "earth", text.replace("modes: 10", "modes: 2"), SIZE=0.2)
+    assert f"wall ends is not a good conductor at {modes[1]['frequency']:.4g} Hz" in notes

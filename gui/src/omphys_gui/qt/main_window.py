@@ -79,6 +79,7 @@ from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.icons import node_icon
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.messages import in_language, translated
 from omphys_gui.model.missing import explained
 from omphys_gui.model.names import names_it
 from omphys_gui.model.nodes import Offer
@@ -538,6 +539,7 @@ class MainWindow(QMainWindow):
             findings = with_preview(findings, self._preview_problems, document.line_of)
             if self._index is not None:
                 findings = explained(findings, self._index, document.data, document.line_of)
+        findings = translated(findings)  # the last: the steps above read the English
         self._findings = findings
         rows = [
             ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
@@ -1924,9 +1926,9 @@ class MainWindow(QMainWindow):
         preview = outcome.preview
         if preview is None:
             texts = [
-                ".".join(str(k) for k in p.location) + ": " + p.message
+                ".".join(str(k) for k in p.location) + ": " + in_language(p.message)
                 if p.location
-                else p.message
+                else in_language(p.message)
                 for p in outcome.problems
             ]
             self.view.show_state(
@@ -1963,7 +1965,7 @@ class MainWindow(QMainWindow):
             )
         )
         for problem in outcome.problems:
-            self.log.write(self.tr("Preview: {0}").format(problem.message))
+            self.log.write(self.tr("Preview: {0}").format(in_language(problem.message)))
         self._highlight_form_names()
 
     def _pick_editors(self) -> list[NamesEditor]:
@@ -2472,7 +2474,7 @@ class MainWindow(QMainWindow):
             self.run_label.setText(self.tr("aborted"))
         else:
             for error in outcome.errors:
-                self.log.write(f"error: {with_carets(error.message)}")
+                self.log.write(f"{tr('error')}: {in_language(with_carets(error.message))}")
             if failed_points:
                 self.log.write(
                     self.tr("Sweep finished with {0} failed points.").format(failed_points)
@@ -2527,7 +2529,9 @@ class MainWindow(QMainWindow):
             if problem:
                 self.study_panel.show_problem(problem)
         elif outcome.errors:
-            self.study_panel.show_problem("\n".join(e.message for e in outcome.errors))
+            self.study_panel.show_problem(
+                "\n".join(in_language(e.message) for e in outcome.errors)
+            )
         elif self._runner.cancelled or outcome.process.cancelled:
             self.study_panel.show_problem(self.tr("Stopped. Run the study again to go on."))
         else:  # it ended without its events: a crash, no engine, or one without this command

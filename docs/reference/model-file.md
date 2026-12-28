@@ -1503,7 +1503,7 @@ for a zero natural frequency, `reversed` for a negative load factor, `oscillatin
 `sensitive` as above). Each mode
 in the manifest also has `flag`, and a buckling mode `load_factor`.
 
-A physics may report more of its modes (ADR 0051): `cavity_modes` gives `cells_per_wavelength`. In the manifest each is a key of
+A physics may report more of its modes (ADR 0051): `cavity_modes` gives `cells_per_wavelength` and, with losses, `quality_factor`, `wall_quality_factor` and `dielectric_quality_factor`. In the manifest each is a key of
 the mode, with `<name>_unit` if it has a unit, and `quantities` lists their names; in the table they are the last columns. A mode
 that does not have one has no key, and an empty cell.
 

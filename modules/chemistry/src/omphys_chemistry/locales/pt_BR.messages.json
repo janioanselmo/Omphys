@@ -1,0 +1,5 @@
+{
+  "The mechanism gives no temperature range for its thermodynamic data.": "O mecanismo não informa a faixa de temperatura dos seus dados termodinâmicos.",
+  "Reverse rates come from the equilibrium constant of ideal gases at the standard pressure of {0:value}.": "As taxas inversas vêm da constante de equilíbrio de gases ideais na pressão padrão de {0}.",
+  "The heat of reaction goes into the density and heat capacity of the material: right for species diluted in a carrier or a solid, not for a gas whose composition changes much.": "O calor de reação aquece a densidade e a capacidade térmica do material: certo para espécies diluídas num fluido ou num sólido, não para um gás cuja composição muda muito."
+}

@@ -16,6 +16,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from omphys_gui.model import messages
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.geometry import PreviewOutcome
 from omphys_gui.model.language import later, tr
@@ -178,6 +179,7 @@ def validate(
         *findings_of(report.warnings, Severity.WARNING),
         *findings_of(report.notes, Severity.NOTE),
     )
+    messages.prepare()  # here, out of the thread of the window
     sweep = report.sweep
     axes = {a.parameter: tuple(map(_exact, a.values)) for a in sweep.axes} if sweep else {}
     return ValidationResult(

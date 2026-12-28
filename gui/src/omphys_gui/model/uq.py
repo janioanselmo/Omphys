@@ -24,6 +24,7 @@ from ruamel.yaml.comments import CommentedMap
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import yaml_value
 from omphys_gui.model.language import later, tr
+from omphys_gui.model.messages import in_language, translated
 from omphys_gui.model.plots import Table
 from omphys_gui.model.results import ResultsError
 from omphys_gui.model.units import (
@@ -311,10 +312,11 @@ def check_study(text: str, model_text: str, folder: Path) -> StudyState:
         return StudyState((), check.runs, check.study.samples)
     own = [p for p in check.problems if p.origin == _STUDY]
     others = [p for p in check.problems if p.origin != _STUDY]
+    of_model = tr("the model: {0}")
     return StudyState(
         (
-            *findings_of(own, Severity.ERROR),
-            *(Finding(Severity.ERROR, tr("the model: {0}").format(p.message)) for p in others),
+            *translated(findings_of(own, Severity.ERROR)),
+            *(Finding(Severity.ERROR, of_model.format(in_language(p.message))) for p in others),
         )
     )
 
