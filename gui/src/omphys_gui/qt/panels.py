@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from PySide6.QtCore import (
@@ -49,6 +49,7 @@ from ruamel.yaml import YAML
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.outline import OutlineNode
 from omphys_gui.qt.focus import follow_reading_order
+from omphys_gui.view3d.paint import DARK, LIGHT, Paint
 
 SEVERITY_MARKS: Mapping[str, str] = {
     "error": "✖",
@@ -112,14 +113,14 @@ def icon_colours(palette: QPalette, *, selected: bool = False) -> tuple[str, str
     return ("#e8eeee", "#3fc1b0") if dark(palette) else (ICON_INK, ICON_ACCENT)
 
 
-def paper_and_ink(palette: QPalette) -> tuple[str, str]:
-    """Return the colours of a drawing's background and of its texts and lines.
+def paint_of(palette: QPalette) -> Paint:
+    """Return the colours of a 3D drawing beside the lists of a palette.
 
     A light background is white whatever the theme makes of it, as in the pictures that are saved.
     """
     if not dark(palette):
-        return "white", "black"
-    return palette.color(QPalette.ColorRole.Base).name(), "white"
+        return LIGHT
+    return replace(DARK, paper=palette.color(QPalette.ColorRole.Base).name())
 
 
 class CompactBox(QComboBox):

@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
+from omphys_gui.view3d.paint import LIGHT, Paint
 
 COLOUR_MAP = "viridis"
 FIELD_ACTOR = "omphys-field"
@@ -398,19 +399,18 @@ class ResultsScene:
         Where to draw: ``pyvista.Plotter(off_screen=True)`` or a ``QtInteractor``.
     text_scale : float, optional
         Factor on the size of the letters, for a picture whose size is known (a video's).
-    paper, ink : str, optional
-        The colours of the background and of the texts and arrows over it.
+    paint : Paint, optional
+        The colours; those of a light background when omitted, as for a video.
     """
 
     def __init__(
         self,
         plotter: Any,
         text_scale: float | None = None,
-        paper: str = "white",
-        ink: str = "black",
+        paint: Paint = LIGHT,
     ) -> None:
         self.plotter = plotter
-        self.paper, self.ink = paper, ink
+        self.paint = paint
         self._text_scale = text_scale or 1.0
         self._bar: Any = None
         self._size: tuple[float, float] | None = None
@@ -461,8 +461,8 @@ class ResultsScene:
 
         self.clear(render=False)
         flat = mesh.bounds[4] == mesh.bounds[5]
-        # On another paper than white the outline also tells the dark end of the colours from it.
-        apart = self.paper != "white"
+        # On a dark background the outline also tells the dark end of the colours from it.
+        apart = self.paint != LIGHT
         if apart or display.warp is not None or display.section.kind != "none":
             self.plotter.add_mesh(
                 self._outline(mesh),
@@ -490,7 +490,7 @@ class ResultsScene:
                 mapper=self.plotter.mapper,
                 n_labels=BAR_LABELS,
                 fmt="%.5g",
-                color=self.ink,
+                color=self.paint.ink,
                 title_font_size=round(16 * self._text_scale),
                 label_font_size=round(14 * self._text_scale),
                 position_x=0.15,
@@ -501,7 +501,7 @@ class ResultsScene:
             if display.arrows and field.vector:
                 largest = display.span.largest if display.span is not None else None
                 self._draw_arrows(shown, field, mesh.length, largest)
-        self.plotter.set_background(self.paper)
+        self.plotter.set_background(self.paint.paper)
         if not keep_camera:
             if flat:
                 self.plotter.view_xy()
@@ -572,7 +572,7 @@ class ResultsScene:
             position=(0.015, 0.94),
             viewport=True,
             font_size=max(round(10 * self._text_scale), 5),
-            color=self.ink,
+            color=self.paint.ink,
             name=CAPTION_ACTOR,
             render=False,
         )
@@ -631,7 +631,7 @@ class ResultsScene:
         arrows = points.glyph(orient="direction", scale="size", factor=0.08 * length)
         self.plotter.add_mesh(
             arrows,
-            color=self.ink,
+            color=self.paint.ink,
             name=ARROWS_ACTOR,
             reset_camera=False,
             show_scalar_bar=False,

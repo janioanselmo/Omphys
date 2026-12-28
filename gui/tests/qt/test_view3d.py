@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtGui import QColor, QPalette
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
@@ -26,7 +25,7 @@ from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
-from omphys_gui.qt.panels import paper_and_ink
+from omphys_gui.view3d.paint import DARK
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
 PREVIEW_TIMEOUT_MS = 180_000
@@ -711,29 +710,7 @@ def test_the_drawing_takes_the_colours_of_the_theme() -> None:
     scene.show(_fine_square(2))
     assert plotter.background_color == "white"
     assert plotter.actors[OUTLINE_ACTOR].prop.color == "black"
-    scene.paint("dimgray", "white")
-    assert plotter.background_color == "dimgray"
+    scene.repaint(DARK)
+    assert plotter.background_color == DARK.paper
     assert plotter.actors[OUTLINE_ACTOR].prop.color == "white"
     plotter.close()
-
-
-def _contrast(one: str, other: str) -> float:
-    """Return the contrast ratio of two colours, as WCAG defines it."""
-
-    def light(name: str) -> float:
-        parts = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb(name))
-        return sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), parts, strict=True))
-
-    def rgb(name: str) -> tuple[float, ...]:
-        return QColor(name).getRgbF()[:3]
-
-    low, high = sorted((light(one), light(other)))
-    return (high + 0.05) / (low + 0.05)
-
-
-@pytest.mark.parametrize("base", ["black", "#1e1e1e", "#2d2d2d", "#3a3a3a", "white", "#f3f3f3"])
-def test_the_texts_of_a_drawing_are_read_on_its_background(base: str) -> None:
-    palette = QPalette()
-    palette.setColor(QPalette.ColorRole.Base, QColor(base))
-    paper, ink = paper_and_ink(palette)
-    assert _contrast(paper, ink) >= 7

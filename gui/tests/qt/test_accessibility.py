@@ -65,7 +65,7 @@ from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.nodes import MaterialDialog
-from omphys_gui.qt.panels import SEVERITY_MARKS, letter_points, severity_colour
+from omphys_gui.qt.panels import SEVERITY_MARKS, letter_points, paint_of, severity_colour
 from omphys_gui.qt.plot import PlotPanel, soft_colour
 from omphys_gui.qt.run import EngineDialog
 from omphys_gui.qt.search import SearchDialog
@@ -520,6 +520,14 @@ def test_the_colours_of_text_are_read_on_their_background(theme: str) -> None:
     texts = [severity_colour(severity.value, palette) for severity in Severity]
     texts.append(QColor(soft_colour(palette)))
     assert all(contrast(text, base) >= 4.5 for text in texts if text is not None)
+
+
+@pytest.mark.parametrize("theme", PALETTES)
+def test_the_texts_and_the_names_of_a_drawing_are_seen_on_its_background(theme: str) -> None:
+    paint = paint_of(PALETTES[theme])
+    paper = QColor(paint.paper)
+    assert contrast(QColor(paint.ink), paper) >= 7
+    assert all(contrast(QColor(name), paper) >= 3 for name in paint.names)
 
 
 def test_only_two_places_choose_colours() -> None:
