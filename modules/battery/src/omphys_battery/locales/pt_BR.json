@@ -1,10 +1,24 @@
 {
+  "A parameter, $name.": "Um parâmetro, $name.",
+  "A value with its unit, e.g. '1 A'.": "Um valor com a sua unidade, por exemplo '1 A'.",
+  "A value with its unit, e.g. '1 K'.": "Um valor com a sua unidade, por exemplo '1 K'.",
   "At limit": "No limite",
   "Battery cell": "Célula de bateria",
   "Current": "Corrente",
   "DFN": "DFN",
   "Exchange": "Troca",
   "Initial state of charge": "Estado de carga inicial",
+  "Lithium-ion cells, each one heating regions and following their mean temperature.": "Células de íons de lítio, cada uma aquecendo regiões e seguindo a temperatura média delas.",
   "SPM": "SPM",
-  "SPMe": "SPMe"
+  "SPMe": "SPMe",
+  "The type, by the name its module publishes.": "O tipo, pelo nome que o módulo dele publica.",
+  "a constant or a table in time, positive on discharge": "Uma constante ou uma tabela no tempo, positiva na descarga.",
+  "how each time window is solved": "Como cada janela de tempo é resolvida.",
+  "implicit repeats each time window until the cells and the heat equation agree": "implicit repete cada janela de tempo até as células e a equação do calor concordarem.",
+  "largest difference of temperature between two solutions of a window": "A maior diferença de temperatura aceita entre duas soluções de uma janela.",
+  "one of SPM, SPMe, DFN": "Um destes: SPM, SPMe, DFN.",
+  "solutions of a window after which the run gives up": "Número de soluções de uma janela depois do qual a rodada desiste.",
+  "state of charge at the start, from 0 (empty) to 1 (full)": "Estado de carga no início, de 0 (vazia) a 1 (cheia).",
+  "the name of a parameter set": "O nome de um conjunto de parâmetros.",
+  "what a cell that reaches a voltage limit is: an error, or the end of the run": "O que acontece quando uma célula chega a um limite de tensão elétrica: um erro, ou o fim da rodada."
 }
