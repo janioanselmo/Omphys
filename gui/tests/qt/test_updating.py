@@ -131,7 +131,11 @@ def press(window: MainWindow, text: str) -> None:
 
 
 def told(window: MainWindow) -> str:
-    return "" if window.update_bar.isHidden() else window.update_bar.message.text()
+    return (
+        ""
+        if window.update_bar.isHidden()
+        else window.update_bar.message.text().replace("\u200b", "")
+    )
 
 
 def settle(qtbot: QtBot, window: MainWindow) -> None:
@@ -280,7 +284,7 @@ def test_while_the_new_window_opens_nothing_changes_here(
     settle(qtbot, window)
     assert usable(window) and asked.isEnabled() and not off.isEnabled()
     assert pc.windows[0].ended and pc.engine_in_use() == "Omphys"
-    assert "cancelled" in told(window) and "version of before" in told(window)
+    assert "cancelled" in told(window) and "as it was" in told(window)
 
 
 # ------------------------------------------------------------------ what goes wrong

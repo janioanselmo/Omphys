@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui import __version__
-from omphys_gui.model.language import tr as _tr
+from omphys_gui.model.language import tr
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.update import old_versions as old
@@ -277,23 +277,23 @@ class OldVersionsDialog(QDialog):
 def name_text(part: Part) -> str:
     """Return the name of a version for the user."""
     if isinstance(part, Engine):
-        text = _tr("Engine {0} (WSL distribution {1})")
+        text = tr("Engine {0} (WSL distribution {1})")
         return text.format(part.version, part.distribution)
-    return _tr("Interface {0} ({1})").format(part.version, part.folder)
+    return tr("Interface {0} ({1})").format(part.version, part.folder)
 
 
 def outcome_text(result: Removal) -> str:
     """Say what came of a removal, and where the files of the user are."""
     said = {
-        None: _tr("removed"),
-        Kept.IN_USE: _tr("kept, because it is in use: close it first"),
-        Kept.CANNOT_LOOK: _tr("kept, because it was not possible to look for your files"),
-        Kept.COPY_FAILED: _tr("kept, because your files could not be copied"),
-        Kept.NOT_REMOVED: _tr("kept, because Windows did not remove it"),
+        None: tr("removed"),
+        Kept.IN_USE: tr("kept, because it is in use: close it first"),
+        Kept.CANNOT_LOOK: tr("kept, because it was not possible to look for your files"),
+        Kept.COPY_FAILED: tr("kept, because your files could not be copied"),
+        Kept.NOT_REMOVED: tr("kept, because Windows did not remove it"),
     }[result.kept]
     text = f"{name_text(result.part)}: {said}"
     if result.kept is not None and result.detail:
         text += f" ({result.detail})"
     if result.copies is not None:
-        text += ". " + _tr("Your files were copied to {0}").format(result.copies)
+        text += ". " + tr("Your files were copied to {0}").format(result.copies)
     return text

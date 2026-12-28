@@ -185,7 +185,7 @@ class UpdateBar(QFrame):
         closed : callable, optional
             Called once, if the user closes the message.
         """
-        self._show(text)
+        self._show(_breakable(text))
         self._closed = closed
         for name, do in buttons:
             self._button(name, do)
@@ -240,7 +240,7 @@ class UpdateBar(QFrame):
         across.setContentsMargins(0, 0, 0, 0)
         words = QVBoxLayout()
         text = self._label()
-        text.setText(re.sub(r"([\\/])", "\\1\u200b", line.text))  # a path may go on below
+        text.setText(_breakable(line.text))
         words.addWidget(text)
         across.addLayout(words, 1)
         if line.command:
@@ -268,6 +268,11 @@ class UpdateBar(QFrame):
     def _skip(self, version: str) -> None:
         self.close_bar()
         self.skipped.emit(version)
+
+
+def _breakable(text: str) -> str:
+    """Let a path go on in the line below."""
+    return re.sub(r"([\\/])", "\\1\u200b", text)
 
 
 def _open(address: str) -> None:

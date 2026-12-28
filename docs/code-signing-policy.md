@@ -117,7 +117,8 @@ release, at most once a day, only if the user answered yes to its question or tu
 *Help → Check for updates*. The request carries the fixed name `Omphys`: no version, no identifier and nothing about
 the user or the models; GitHub sees the network address, as in any visit. *Help* turns it off again, and the environment
 variable `OMPHYS_NO_UPDATE_CHECK=1` turns it off for everyone on a computer
-([New versions](how-to/use-the-gui.md#new-versions)). `Install-Omphys.ps1` reads the release list from
+([New versions](how-to/use-the-gui.md#new-versions)). On Windows, the button *Update* then downloads the installers of that
+list from GitHub, with the same fixed name, and only when the user presses it. `Install-Omphys.ps1` reads the release list from
 the GitHub API and downloads the release files from GitHub (covered by the
 [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)),
 and `wsl --install` / `wsl --update`, when the script has to run them, contact Microsoft's
@@ -130,6 +131,9 @@ The installer says what it changes before changing it (`-WhatIf` prints it witho
 changing anything): a WSL distribution named `Omphys` and the file
 `%APPDATA%\Omphys\engine.json`. `Install-Omphys.ps1 -Uninstall` removes both
 ([Use Omphys on Windows](how-to/use-on-windows.md)).
+
+The button *Update* of the interface runs these two installers, after checking them against the signed list, and
+then removes the version it replaces ([what it does](how-to/use-the-gui.md#update-with-the-button)).
 
 The installer of the interface writes its own folder, a Start menu entry, a desktop shortcut and the entry in the list of
 installed programs of Windows; its uninstaller removes them.

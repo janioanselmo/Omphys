@@ -428,7 +428,7 @@ class Updating(QObject):
         if outcome.result is Result.NOTHING:
             said.append(self.tr("Nothing was changed."))
         elif outcome.result is Result.UNDONE:
-            said.append(self.tr("You still have the version of before."))
+            said.append(self.tr("This version goes on as it was."))
         else:
             said.append(self.tr("Omphys tries to put this right the next time it opens."))
         return "\n".join([" ".join(said), *self._kept(outcome)])
@@ -492,8 +492,8 @@ class Updating(QObject):
             ).format(end.version)
         elif outcome.result is Result.UNDONE:
             text = self.tr(
-                "The update to Omphys {0} did not get to its end and was undone. You still have "
-                "the version of before."
+                "The update to Omphys {0} did not get to its end and was undone. This version "
+                "goes on as it was."
             ).format(end.version)
         elif outcome.result in (Result.OPEN_NEW, Result.OPEN_OLD) and outcome.folder is not None:
             if outcome.result is Result.OPEN_NEW:
