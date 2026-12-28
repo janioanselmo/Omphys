@@ -454,6 +454,8 @@ def test_titles_are_those_declared_or_made_from_the_name(schema: dict[str, Any])
         "false": "Creeping",
     }
     assert out["$defs"]["BucklingDoc"]["x-omphys-title"] == "Linear buckling"
+    damped = out["$defs"]["EigenfrequencyDoc"]["properties"]["damped"]
+    assert damped["x-omphys-title"] == "With damping"
     kinds = schema["$defs"]["PhysicsDoc"]["properties"]["type"]
     assert (kinds["x-omphys-titles"], kinds["x-omphys-areas"]) == ({"glow": "Glow"}, {})
 

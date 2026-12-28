@@ -799,7 +799,9 @@ class EigenfrequencyDoc(_Strict):
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     solver: EigenSolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     prestress: Literal["none", "previous"] = "none"
-    damped: bool = Field(default=False, strict=True)
+    damped: bool = Field(
+        default=False, strict=True, json_schema_extra={"x-omphys-title": "With damping"}
+    )
 
 
 class EigenvalueDoc(_Strict):
