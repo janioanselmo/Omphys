@@ -133,3 +133,113 @@ def test_scaled_or_with_more_memory(
     found, expected = _numbers(scaled, 1.0e-5), _numbers(larger, 1.0e-5)
     print(f"{case}: largest difference {max(abs(found[k] - expected[k]) for k in found)}, {found}")
     assert found == pytest.approx(expected, rel=1e-8, abs=1e-8)
+
+
+GROUP = f"""\
+schema_version: 1
+name: carried
+geometry:
+  space: 2d
+  regions: [fluid]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [{SIZE} m, {SIZE} m]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+mesh: {{max_size: 5 m}}
+materials:
+  m:
+    regions: fluid
+    properties:
+      density: 1 kg/m^3
+      dynamic_viscosity: 1e-5 Pa*s
+      thermal_conductivity: 0.6 W/(m*K)
+      heat_capacity: 4000 J/(kg*K)
+physics:
+  flow:
+    type: laminar_flow
+    sources:
+      - type: body_force
+        force_density_y: {{expression: "1e-18[N/m^3]*(temperature/1[K] - 300)"}}
+    boundary_conditions:
+      - {{type: wall, boundaries: [left, right, bottom]}}
+      - {{type: wall, boundaries: top, wall_velocity_x: {SPEED!r} m/s}}
+  heat:
+    type: heat_transfer
+    discretization: {{degree: 2}}
+    initial: {{temperature: 300 K}}
+    sources:
+      - type: advection
+        velocity_x: {{expression: velocity_x}}
+        velocity_y: {{expression: velocity_y}}
+    boundary_conditions:
+      - {{type: temperature, boundaries: left, temperature: 310 K}}
+      - {{type: temperature, boundaries: right, temperature: 300 K}}
+studies:
+  main: {{steps: [{{type: stationary, coupling_strategy: monolithic}}]}}
+"""
+
+
+def test_a_monolithic_group(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Newton's matrix of velocity, pressure and temperature: scaled, or with more memory."""
+    fields, given = [], direct.block_scales
+
+    def recorded(matrix: Any, sizes: Any) -> list[float]:
+        fields.append(len(sizes))
+        return given(matrix, sizes)
+
+    monkeypatch.setattr(direct, "block_scales", recorded)
+    scaled, _ = solve("scaled", GROUP)
+    assert fields == [2, 3]  # the first guess of the flow alone, then the group
+    [note] = _notes(scaled)
+    assert "2 factorisation(s)" in note and "scaled to the same size" in note
+    monkeypatch.setattr(direct, "block_scales", lambda matrix, sizes: [1.0] * len(sizes))
+    larger, _ = solve("larger", GROUP)
+    assert "with a margin of up to" in _notes(larger)[0]
+    assert scaled.result is not None and larger.result is not None
+    for a, b in zip(scaled.result.fields, larger.result.fields, strict=True):
+        size = max(abs(b.minimum), abs(b.maximum))
+        print(
+            f"group, {a.name}: {(a.minimum - b.minimum) / size}, {(a.maximum - b.maximum) / size}"
+        )
+        assert (a.minimum, a.maximum) == pytest.approx((b.minimum, b.maximum), abs=1e-7 * size)
+
+
+CUBE = f"""\
+schema_version: 1
+name: cube
+geometry:
+  space: 3d
+  regions: [fluid]
+  boundaries: [sides, top]
+  source:
+    primitive: box
+    size: [{SIZE} m, {SIZE} m, {SIZE} m]
+    sides: {{sides: [xmin, xmax, ymin, ymax, zmin], top: zmax}}
+mesh: {{max_size: 34 m}}
+materials:
+  m: {{regions: fluid, properties: {{density: 1 kg/m^3, dynamic_viscosity: MU Pa*s}}}}
+physics:
+  flow:
+    type: laminar_flow
+    options: {{inertia: "false"}}
+    boundary_conditions:
+      - {{type: wall, boundaries: sides}}
+      - {{type: wall, boundaries: top, wall_velocity_x: {SPEED!r} m/s}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+def test_a_cube(solve: Solve) -> None:
+    """In 3D the low viscosity gives the flow of the high one, which needs nothing."""
+    found = []
+    for viscosity in (100.0, 1.0e-5):
+        report, _ = solve(f"cube_{viscosity:g}", CUBE.replace("MU", repr(viscosity)))
+        found.append(_numbers(report, viscosity))
+        notes = _notes(report)
+        assert len(notes) == (viscosity < 1)
+        assert all("repeated with the fields scaled to the same size" in n for n in notes)
+    largest = max(abs(v) for v in found[0].values())
+    print(f"cube: {max(abs(found[1][k] - found[0][k]) for k in found[0]) / largest}")
+    assert found[1] == pytest.approx(found[0], abs=1e-9 * largest)

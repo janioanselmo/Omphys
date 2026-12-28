@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 
 if TYPE_CHECKING:
     from omphys.domain.study import Transient
@@ -449,6 +450,7 @@ class _Saddle:
         for key in options:
             del settings[f"{prefix}{key}"]
         self.solver.setOperators(self.matrix)
+        retry_with_more_memory(self.solver)
 
     def solve(self, load: Any) -> Any:
         """Return the solution for a compiled linear form, ghosts included."""
