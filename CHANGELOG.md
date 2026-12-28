@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The `lu` blocks of a `fieldsplit`, the superposition and Maxwell force solves of electrostatics
+  and the first acceleration of a mixed solid with inertia also repeat a factorisation that ran out
+  of the memory MUMPS estimated (#616).
 - The descriptions of the model file and of the modules in Portuguese, except radio frequency and
   electromagnetic heating, which are still changing (#617, #618, #619).
 - The outline, the search, the forms, the results tables and the messages of the interface follow
