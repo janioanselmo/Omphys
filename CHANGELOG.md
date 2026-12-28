@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: damped frequency and damping ratio in the table of modes and its CSV file; in Portuguese, the last known messages of
+  the check and those about a decimal comma (#667).
 - Expressions of material properties, state variables, events and region integrals read the components of a vector field,
   such as `velocity_x` and `diff(velocity_x, y)`; the last three also those of their own physics (#664).
 - `pde` with `mass` and `damping`: damped modes about a stationary solution, with `prestress: previous`, for an equation
@@ -108,6 +110,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A material property given as an expression with no value outside the regions of its material, such as `1 / temperature`
+  where the temperature is solved in part of the regions only, stopped the run as if Newton's method did not converge. It is
+  now evaluated in the regions of its material only (ADR 0045, #669).
+- GUI: `0,5` typed alone in a list of values became 0 and 5. It stays as typed, and the field asks for `0.5` or `0, 5` (#667).
+- `omphys validate` refuses `prestress: previous` in a linear `pde` with `mass` and no damping, which the run refused only
+  after the stationary step (#670).
+- `pde` with `mass`, `damping` and a coefficient that varies in time takes `prestress: previous`, with the modes at the end of
+  the step before; the check refused what the run asked for (#670).
 - A monolithic group of an axisymmetric model whose data vary in space converges as a plane one: its Jacobian is
   integrated with the quadrature degree of the residual. It took up to 9 iterations where 2 do, or stopped with an error;
   the results were not wrong (#662).
