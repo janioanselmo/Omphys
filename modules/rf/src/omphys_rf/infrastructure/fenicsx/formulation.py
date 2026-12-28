@@ -39,6 +39,7 @@ from omphys_rf.domain.electromagnetic_waves import (
     ELECTROMAGNETIC_WAVES,
     open_boundary_refusal,
 )
+from omphys_rf.infrastructure.fenicsx.resolution import resolution_note
 
 LIGHT_SPEED = 299_792_458.0
 """Speed of light in vacuum, in m/s (exact)."""
@@ -75,10 +76,13 @@ class WavesFenicsxFormulation:
             fem.Constant(context.mesh, default_scalar_type(value))
             for value in ((omega / LIGHT_SPEED) ** 2, omega * MU_0)
         )
-        stiffness = 1 / context.material_field("relative_permeability", 1.0)
+        permeability = context.material_field("relative_permeability", 1.0)
+        stiffness = 1 / permeability
         storage = k0_squared * context.material_field("relative_permittivity")
         loss = self._loss(context, setup, k0_squared, omega_mu)
         dx = context.dx()
+        k_squared = (permeability * storage, permeability * (0.0 if loss is None else loss))
+        context.notes.append(resolution_note(context, setup, k_squared))
 
         def a(u: Any, v: Any) -> ComplexPair:
             mass = ufl.inner(u, v)

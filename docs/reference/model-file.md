@@ -3421,9 +3421,10 @@ solved for the same model, values and content of the files the model names (geom
 library materials, data of the couplings) are skipped (`--restart` solves them again);
 `--jobs N` runs N points at once, each a serial process. Result names:
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
-`boundary.<physics>.<quantity>.<boundary>`, `field.<physics>.<field>.min|max`,
+`boundary.<physics>.<quantity>.<boundary>`, `region.<physics>.<quantity>.<region>`,
+`total.<physics>.<quantity>` (a region quantity without a region), `field.<physics>.<field>.min|max`,
 `mode.<physics>.<n>.frequency|decay_rate|oscillation_frequency|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
-or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the probes and
+or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the region quantities likewise, of the probes and
 boundary quantities when more than one step gives any of them, and of a field when
 more than one step solves it.
 
