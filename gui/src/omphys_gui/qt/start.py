@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QFont, QResizeEvent
+from PySide6.QtGui import QColor, QFont, QPalette, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -15,13 +15,18 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStyle,
     QVBoxLayout,
     QWidget,
 )
 
+from omphys_gui.model.recent import name_in
 from omphys_gui.qt.icon import app_icon, icon
+from omphys_gui.qt.plot import soft_colour
 
 GAP = 8
+SIDE = 32
+"""The least margin at the sides; on a wide window the page is in the middle."""
 
 
 class Card(QPushButton):
@@ -62,6 +67,39 @@ class Card(QPushButton):
         self._picture.setPixmap(icon(self._drawing).pixmap(size, self.devicePixelRatio()))
 
 
+class RecentButton(QPushButton):
+    """A flat button with the name of a model and, softer, the folder of its file."""
+
+    def __init__(self, file: Path, parent: QWidget) -> None:
+        super().__init__(parent)
+        name, folder = name_in(file), "/".join(file.parent.parts[-2:])
+        self.setAccessibleName(name)
+        self.setAccessibleDescription(str(file))
+        self.setToolTip(str(file))
+        self.setFlat(True)
+        side = self.fontMetrics().height()
+        picture = QLabel(self)
+        picture.setPixmap(icon("model").pixmap(QSize(side, side), self.devicePixelRatio()))
+        self.where = where = QLabel(folder, self)
+        softer = QPalette(self.palette())
+        softer.setColor(QPalette.ColorRole.WindowText, QColor(soft_colour(softer)))
+        where.setPalette(softer)
+        where.setForegroundRole(QPalette.ColorRole.WindowText)  # not that of a button
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setSpacing(GAP)
+        for label in (picture, QLabel(name, self), where):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            layout.addWidget(label)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        """Return the size of what is written in it, which a push button does not measure."""
+        layout = self.layout()
+        return layout.sizeHint() if layout is not None else super().sizeHint()
+
+
 class StartPage(QScrollArea):
     """What the window shows when it opens without a model.
 
@@ -90,10 +128,14 @@ class StartPage(QScrollArea):
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        body = QWidget(self)
+        self.body = body = QWidget(self)
         self.setWidget(body)
-        self._layout = QVBoxLayout(body)
-        self._layout.setContentsMargins(32, 24, 32, 24)
+        middle = QHBoxLayout(body)
+        middle.setContentsMargins(SIDE, 24, SIDE, 24)
+        self._layout = QVBoxLayout()
+        middle.addStretch(1)
+        middle.addLayout(self._layout)
+        middle.addStretch(1)
         self._layout.setSpacing(GAP)
 
         logo = QLabel(body)
@@ -118,10 +160,10 @@ class StartPage(QScrollArea):
 
         self.cards: dict[str, Card] = {}
         starts = (
-            ("2d", "geometry", self.tr("2D"), self.tr("A section drawn from shapes")),
+            ("2d", "plane", self.tr("2D"), self.tr("A section drawn from shapes")),
             (
                 "2d_axisymmetric",
-                "geometry",
+                "axisymmetric",
                 self.tr("2D axisymmetric"),
                 self.tr("A body of revolution"),
             ),
@@ -156,7 +198,7 @@ class StartPage(QScrollArea):
         for key, card in self.cards.items():
             card.clicked.connect(lambda _checked=False, key=key: self._chosen(key))
         self.recent_title = self._title(self.tr("Recent"))
-        self.recent_buttons: list[QPushButton] = []
+        self.recent_buttons: list[RecentButton] = []
         self._recent = QVBoxLayout()
         self._recent.setSpacing(2)
         self._layout.addLayout(self._recent)
@@ -166,7 +208,7 @@ class StartPage(QScrollArea):
         self.show_recent(())
 
     def _title(self, text: str) -> QLabel:
-        label = QLabel(text, self.widget())
+        label = QLabel(text, self.body)
         label.setFont(_bold(label.font(), 1.0))
         self._layout.addSpacing(GAP)
         self._layout.addWidget(label)
@@ -178,7 +220,7 @@ class StartPage(QScrollArea):
         self._title(title)
         grid = QGridLayout()
         grid.setSpacing(GAP)
-        cards = [Card(*entry[1:], self.widget()) for entry in entries]
+        cards = [Card(*entry[1:], self.body) for entry in entries]
         self.cards.update({entry[0]: card for entry, card in zip(entries, cards, strict=True)})
         self._layout.addLayout(grid)
         return grid, cards
@@ -199,12 +241,7 @@ class StartPage(QScrollArea):
             button.deleteLater()
         self.recent_buttons = []
         for file in files:
-            shown = f"{file.parent.name}/{file.name}" if file.parent.name else file.name
-            button = QPushButton(icon("model"), shown.replace("&", "&&"), self.widget())
-            button.setAccessibleName(shown)
-            button.setToolTip(str(file))
-            button.setFlat(True)
-            button.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+            button = RecentButton(file, self.body)
             button.clicked.connect(lambda _checked=False, file=file: self._open_recent(file))
             self._recent.addWidget(button)
             self.recent_buttons.append(button)
@@ -218,10 +255,12 @@ class StartPage(QScrollArea):
         self.recent_requested.emit(file)
 
     def _arrange(self) -> None:
-        """Put four cards in a row, or two or one where four would be cut."""
+        """Put four cards in a row, or two or one where four would be cut, in the middle."""
         widest = max(card.sizeHint().width() for card in self.cards.values())
-        margins = self._layout.contentsMargins()
-        room = self.viewport().width() - margins.left() - margins.right()
+        # The room with a scroll bar, there or not: the bar comes and goes with the rows of cards,
+        # and the rows with the bar, without end.
+        bar = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+        room = self.width() - bar - 2 * SIDE
         columns = next((n for n in (4, 2) if n * widest + (n - 1) * GAP <= room), 1)
         if columns == self._columns:
             return
@@ -230,9 +269,9 @@ class StartPage(QScrollArea):
             for place, card in enumerate(cards):
                 grid.removeWidget(card)
                 grid.addWidget(card, place // columns, place % columns)
-            for column in range(5):
+            for column in range(4):
                 grid.setColumnMinimumWidth(column, widest if column < columns else 0)
-                grid.setColumnStretch(column, int(column == 4))
+                grid.setColumnStretch(column, int(column < columns))
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt's name)
         """Arrange the cards in the new width."""

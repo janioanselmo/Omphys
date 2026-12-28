@@ -24,6 +24,18 @@ def test_an_edit_makes_a_new_model_worth_saving() -> None:
     assert not ModelDocument("name: pasted\n").untouched
 
 
+def test_the_name_of_a_model_is_read_from_its_file(tmp_path: Path) -> None:
+    file = tmp_path / "model.yaml"
+    for text, name in (
+        ("# a plate\nname: 'hot plate'  # mine\n", "hot plate"),
+        ("geometry:\n  name: inside\n", "model.yaml"),
+        ("name:\nmesh: {}\n", "model.yaml"),
+    ):
+        file.write_text(text, encoding="utf-8")
+        assert recent.name_in(file) == name
+    assert recent.name_in(tmp_path / "gone.yaml") == "gone.yaml"
+
+
 def test_the_last_models(tmp_path: Path) -> None:
     files: tuple[Path, ...] = ()
     for n in (*range(recent.KEPT + 2), 4):

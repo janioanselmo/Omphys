@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QPoint, QSettings, Qt
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -14,6 +14,7 @@ from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.examples import EXAMPLES
 from omphys_gui.qt import main_window
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.qt.panels import contrast
 
 
 @pytest.fixture
@@ -62,6 +63,7 @@ def test_an_example_opens_as_a_new_model(window: MainWindow, name: str) -> None:
 
 
 def test_a_changed_model_waits_behind_the_page(window: MainWindow) -> None:
+    window.confirm_discard = lambda: True  # type: ignore[method-assign]  # when it closes
     window.leave_start()
     window.show_start()
     assert not window.start_page.back_button.isVisible()
@@ -81,14 +83,20 @@ def test_the_last_models_are_offered_if_they_are_still_there(
     files = [tmp_path / f"case{n}" / "model.yaml" for n in range(3)]
     for file in files:
         file.parent.mkdir()
-        file.write_text(f"name: {file.parent.name}\n", encoding="utf-8")
+        file.write_text(f"name: model{file.parent.name[-1]}\n", encoding="utf-8")
         assert window.open_file(file)
     files[1].unlink()
     window.show_start()
     buttons = window.start_page.recent_buttons
-    assert [b.text() for b in buttons] == ["case2/model.yaml", "case0/model.yaml"]
+    assert [b.accessibleName() for b in buttons] == ["model2", "model0"]
+    folders = [b.where for b in buttons]
+    assert [f.text() for f in folders] == [f"{tmp_path.name}/case{n}" for n in (2, 0)]
+    for label in folders:
+        softer = label.palette().color(label.foregroundRole())
+        assert softer != window.palette().color(label.foregroundRole())
+        assert contrast(softer, window.palette().color(window.backgroundRole())) >= 4.5
     buttons[1].click()
-    assert window.document.title == "case0" and not window.at_start
+    assert window.document.title == "model0" and not window.at_start
 
 
 def test_the_page_is_used_with_the_keyboard(window: MainWindow, qtbot: QtBot) -> None:
@@ -105,13 +113,18 @@ def test_the_page_is_used_with_the_keyboard(window: MainWindow, qtbot: QtBot) ->
     assert window.document.value(("geometry", "space")) == "2d_axisymmetric"
 
 
+def test_each_space_has_its_own_drawing(window: MainWindow) -> None:
+    cards = window.start_page.cards
+    assert len({cards[space]._drawing for space in ("2d", "2d_axisymmetric", "3d")}) == 3
+
+
 def test_each_card_says_its_name_and_what_it_is_about(window: MainWindow) -> None:
     for card in window.start_page.cards.values():
         assert card.accessibleName() and card.accessibleDescription()
 
 
 @pytest.mark.parametrize("times", [1.0, 1.5])
-@pytest.mark.parametrize("width", [700, 1280])
+@pytest.mark.parametrize("width", [700, 1280, 2000])
 def test_no_card_is_cut_or_out_of_the_page(
     window: MainWindow, qtbot: QtBot, times: float, width: int
 ) -> None:
@@ -126,6 +139,12 @@ def test_no_card_is_cut_or_out_of_the_page(
     for card in page.cards.values():
         assert card.width() >= card.sizeHint().width()
         assert card.height() >= card.sizeHint().height()
+    cards = list(page.cards.values())
+    left = cards[0].mapTo(page, QPoint(0, 0)).x()
+    right = max(card.mapTo(page, QPoint(card.width(), 0)).x() for card in cards)
+    room = page.viewport().width()
+    if page.horizontalScrollBar().maximum() == 0:
+        assert abs(left - (room - right)) <= 2, "the page is in the middle"
     if width >= 1280:
         assert page.horizontalScrollBar().maximum() == 0
 
