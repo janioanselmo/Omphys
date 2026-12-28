@@ -31,6 +31,20 @@ def test_coupled_group_lines() -> None:
                 "unit": "W",
                 "value": 2.5,
             },
+            {
+                "coupling": "microwave",
+                "name": "electromagnetic_wall_power",
+                "boundary": "shell",
+                "unit": "W",
+                "value": 0.5,
+            },
+            {
+                "coupling": "microwave",
+                "name": "electromagnetic_wall_power",
+                "boundary": None,
+                "unit": "W",
+                "value": 0.5,
+            },
         ],
     }
     lines = _coupling_lines([entry])
@@ -42,6 +56,8 @@ def test_coupled_group_lines() -> None:
     assert lines[1:] == [
         "joule.joule_power (region bar): 2.5 W",
         "joule.joule_power (total): 2.5 W",
+        "microwave.electromagnetic_wall_power (boundary shell): 0.5 W",
+        "microwave.electromagnetic_wall_power (total): 0.5 W",
     ]
 
 

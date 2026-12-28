@@ -49,7 +49,12 @@ from omphys.domain.physics import PhysicsSetup
 from omphys.domain.results import IntegralOperation, RegionIntegral
 from omphys.domain.shared import Identifier, Quantity
 from omphys.infrastructure.fenicsx.context import FenicsxContext
-from omphys.infrastructure.fenicsx.coupling import CoupledGroup, RegionIntegrand, load_coupling
+from omphys.infrastructure.fenicsx.coupling import (
+    BoundaryIntegrals,
+    CoupledGroup,
+    RegionIntegrand,
+    load_coupling,
+)
 
 RegionEntry = tuple[str, str | None, str, float, float | None]
 """A region quantity before it is labelled: name, region (``None``: total), unit, value, time."""
@@ -328,19 +333,23 @@ class RegionSeries:
         return entries
 
 
+_Item = RegionIntegrand | BoundaryIntegrals
+"""What a coupling reports, per region or per boundary."""
+
+
 @dataclass(slots=True)
 class _CouplingQuantity:
-    """One quantity of a coupling: its compiled integral per region and its values so far."""
+    """One quantity of a coupling: its compiled integral per place and its values so far."""
 
     coupling: str
-    item: RegionIntegrand
+    item: RegionIntegrand | BoundaryIntegrals
     context: FenicsxContext
     forms: list[tuple[str, Any]]
     values: list[list[float]] = field(default_factory=list)
-    """Per instant: the value of each region, in the order of ``forms``, then the total."""
+    """Per instant: the value of each place, in the order of ``forms``, then the total."""
 
     def evaluate(self) -> None:
-        """Integrate over each region, on every process."""
+        """Integrate over each region or boundary, on every process."""
         from dolfinx import fem
         from mpi4py import MPI
 
@@ -351,9 +360,9 @@ class _CouplingQuantity:
         ]
         self.values.append([*found, sum(found)])
 
-    def series(self) -> list[tuple[RegionIntegrand, list[str], list[list[float]]]]:
-        """Return the quantity, its regions and its values."""
-        return [(self.item, [region for region, _ in self.forms], self.values)]
+    def series(self) -> list[tuple[_Item, list[str], list[list[float]]]]:
+        """Return the quantity, its regions or boundaries and its values."""
+        return [(self.item, [place for place, _ in self.forms], self.values)]
 
 
 class _CouplingTable:
@@ -398,7 +407,7 @@ class _CouplingTable:
             found = [float(value) for value in total[:, i]]
             rows.append([*found, sum(found)])
 
-    def series(self) -> list[tuple[RegionIntegrand, list[str], list[list[float]]]]:
+    def series(self) -> list[tuple[_Item, list[str], list[list[float]]]]:
         """Return each quantity, the regions and its values."""
         return [
             (item, self._regions, values)
@@ -408,6 +417,8 @@ class _CouplingTable:
 
 class CouplingSeries:
     """The couplings' ``region_quantities`` over each of their regions, and the total.
+
+    Those of ``boundary_integrals`` are recorded with them, by boundary.
 
     A coupling whose FEniCSx terms define ``region_quantities`` (see
     :class:`~omphys.infrastructure.fenicsx.coupling.FenicsxCoupling`) gives
@@ -437,6 +448,14 @@ class CouplingSeries:
         self._quantities: list[_CouplingQuantity | _CouplingTable] = []
         for coupling, group in couplings:
             terms_of = load_coupling(str(coupling.interface.name))
+            on_boundaries = getattr(terms_of, "boundary_integrals", None)
+            if on_boundaries is not None:
+                context = group[coupling.written_slots[0].name].context
+                for found in on_boundaries(group, coupling):
+                    compiled = [(name, context.form(form)) for name, form in found.forms.items()]
+                    self._quantities.append(
+                        _CouplingQuantity(str(coupling.label), found, context, compiled)
+                    )
             report = getattr(terms_of, "region_quantities", None)
             if report is None:
                 continue
@@ -476,16 +495,17 @@ class CouplingSeries:
                 clock.value = before
 
     def _entries(self) -> list[tuple[dict[str, Any], list[float]]]:
-        """Labels of each quantity and region (``None``: the total), and its values in time."""
+        """Labels of each quantity and place (``None``: the total), and its values in time."""
         entries: list[tuple[dict[str, Any], list[float]]] = []
         for quantity in self._quantities:
-            for item, regions, values in quantity.series():
-                for column, region in enumerate([*regions, None]):
+            for item, places, values in quantity.series():
+                kind = "boundary" if isinstance(item, BoundaryIntegrals) else "region"
+                for column, place in enumerate([*places, None]):
                     labels = {
                         "coupling": quantity.coupling,
                         "name": item.name,
                         **({"description": item.description} if item.description else {}),
-                        "region": region,
+                        kind: place,
                         "unit": item.unit,
                     }
                     entries.append((labels, [row[column] for row in values]))

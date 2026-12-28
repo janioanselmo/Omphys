@@ -835,7 +835,8 @@ def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
             )
         lines.append(line)
         for q in e.get("quantities", ()):
-            where = "total" if q["region"] is None else f"region {q['region']}"
+            kind = "boundary" if "boundary" in q else "region"
+            where = "total" if q[kind] is None else f"{kind} {q[kind]}"
             lines.append(f"{q['coupling']}.{q['name']} ({where}): {q['value']:.6g} {q['unit']}")
     return lines
 

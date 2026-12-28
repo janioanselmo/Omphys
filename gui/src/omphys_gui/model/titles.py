@@ -26,6 +26,7 @@ AREAS = "x-omphys-areas"
 SYNONYMS = "x-omphys-synonyms"
 """Other words that find something in a search."""
 
+_DECISION = re.compile(r" \(ADR \d+[^()]*\)")
 _AXIS = re.compile(r"(.+)_([xyzr])")
 _VOWELS = frozenset("aeiouy")
 _SHORT_WORD = re.compile(r"[^aeiouy][aeiouy][^aeiouy]")
@@ -94,3 +95,8 @@ def _word(word: str) -> str:
     if len(word) > 1 and (any(c.isdigit() for c in word) or not _VOWELS & set(word)):
         return word.upper()
     return word
+
+
+def plain(text: str) -> str:
+    """Return a description without the marks and the decision numbers meant for developers."""
+    return _DECISION.sub("", text).replace("``", "")

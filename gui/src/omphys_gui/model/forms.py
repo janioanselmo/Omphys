@@ -366,7 +366,24 @@ def form_at(
         )
         if not any(spec.key == "type" for spec in specs):
             specs = (_variant_field(_type_field(path), variants), *specs)
+    if path[:1] == ("physics",) and len(path) == 2:
+        rare = {"options"} if _in_time(data) else {"options", "initial"}
+        specs = tuple(
+            replace(spec, advanced=True) if spec.key in rare and not spec.required else spec
+            for spec in specs
+        )
     return FormSpec(path, title, _first_line(schema.get("description", "")), specs)
+
+
+def _in_time(data: Any) -> bool:
+    """Whether a study of the model has a transient step, which starts from initial values."""
+    studies = data.get("studies") if isinstance(data, Mapping) else None
+    steps = [
+        step
+        for study in (studies.values() if isinstance(studies, Mapping) else ())
+        for step in (study.get("steps") if isinstance(study, Mapping) else None) or ()
+    ]
+    return any(isinstance(step, Mapping) and step.get("type") == "transient" for step in steps)
 
 
 def known_names(data: Any, picks: str) -> tuple[str, ...]:

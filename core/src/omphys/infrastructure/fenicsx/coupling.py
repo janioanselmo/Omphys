@@ -168,6 +168,32 @@ class RegionIntegrand:
     description: str = ""
 
 
+@dataclass(slots=True)
+class BoundaryIntegrals:
+    """A quantity a coupling reports for each of some boundaries: the values of UFL functionals.
+
+    The coupling gives whole functionals, with their measures, since the side an interface is
+    seen from is its own affair. The backend sums them over the processes and records them in the
+    manifest by ``boundary``, with the total.
+
+    Parameters
+    ----------
+    name : str
+        Quantity name, e.g. ``electromagnetic_wall_power``.
+    unit : str
+        SI unit, e.g. ``W``.
+    forms : dict of str to Any
+        UFL functional (a scalar integrand times a measure) by the name of the boundary.
+    description : str, optional
+        What it is, recorded beside the values when given.
+    """
+
+    name: str
+    unit: str
+    forms: dict[str, Any]
+    description: str = ""
+
+
 @dataclass(frozen=True, slots=True)
 class CouplingTable:
     """A table that a coupling's terms read, in the field of one of the bound physics.
@@ -200,9 +226,11 @@ class FenicsxCoupling(Protocol):
     A coupling may also define ``region_quantities(group, setup)``, returning
     a list of :class:`RegionIntegrand` evaluated after the solve (at every
     output instant of a transient step), e.g. the Joule power, for the energy
-    check ``P = V I``; and ``zero_field_energy(group, setup)``, returning a list of
-    :class:`CouplingEnergy`, asked only when a physics it writes into is solved
-    with inertia (the energy balance of ADR 0028).
+    check ``P = V I``; ``boundary_integrals(group, setup)``, returning a list of
+    :class:`BoundaryIntegrals`, evaluated at the same instants; and
+    ``zero_field_energy(group, setup)``, returning a list of :class:`CouplingEnergy`,
+    asked only when a physics it writes into is solved with inertia (the energy
+    balance of ADR 0028).
 
     ``tables(group, setup)``, also optional, returns a list of :class:`CouplingTable`: the tables
     the terms read in a field of the bound physics. The backend follows the field over the

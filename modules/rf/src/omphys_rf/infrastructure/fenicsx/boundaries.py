@@ -61,16 +61,18 @@ class Sheet:
     g_imag: Any
     metal: bool
 
-    def taken(self, context: FenicsxContext, medium: Medium, real: Any, imag: Any) -> Any:
-        """Return the mean power that crosses the boundary, in W/m^2."""
-        return self.g_imag / (2 * medium.omega_mu) * _tangential(context, real, imag)
+    def taken(self, medium: Medium, normal: Any, real: Any, imag: Any) -> Any:
+        """Return the mean power that crosses the boundary, in W/m^2.
+
+        ``normal`` is that of the mesh the power is integrated on.
+        """
+        return self.g_imag / (2 * medium.omega_mu) * _tangential(normal, real, imag)
 
 
-def _tangential(context: FenicsxContext, *parts: Any) -> Any:
+def _tangential(normal: Any, *parts: Any) -> Any:
     """Square of the tangential part of a complex field."""
     import ufl
 
-    normal = ufl.FacetNormal(context.mesh)
     crossed = [ufl.cross(normal, part) for part in parts]
     return sum(ufl.inner(c, c) for c in crossed)
 
@@ -191,7 +193,7 @@ def absorbing_notes(
     for sheet in sheets:
         if sheet.metal:
             continue
-        along = integral(_tangential(context, real, imag), sheet.name)
+        along = integral(_tangential(normal, real, imag), sheet.name)
         if along <= 0:
             continue
         ratio = integral(across, sheet.name) / along

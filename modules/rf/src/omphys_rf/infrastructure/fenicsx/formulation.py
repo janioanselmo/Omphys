@@ -173,20 +173,27 @@ class WavesFenicsxFormulation:
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[BoundaryIntegrand | BoundaryReaction]:
         """Return the power (W) that leaves by the absorbing boundaries and that the walls take."""
+        import ufl
+
         medium = Medium.of(context, setup)
+        normal = ufl.FacetNormal(context.mesh)
         taken: dict[bool, dict[str, Any]] = {False: {}, True: {}}
         for sheet in read_sheets(context, setup, medium):
-            taken[sheet.metal][str(sheet.name)] = sheet.taken(context, medium, *u)
+            taken[sheet.metal][str(sheet.name)] = sheet.taken(medium, normal, *u)
         names = {False: "outgoing_power", True: "wall_dissipated_power"}
         return [BoundaryIntegrand(names[metal], "W", by) for metal, by in taken.items() if by]
 
     def wall_loss(
-        self, context: FenicsxContext, setup: PhysicsSetup, real: Any, imag: Any
+        self, context: FenicsxContext, setup: PhysicsSetup, real: Any, imag: Any, normal: Any
     ) -> dict[str, Any]:
-        """Return the power the walls take, in W/m^2 as UFL, by the name of the boundary."""
+        """Return the power the walls take, in W/m^2 as UFL, by the name of the boundary.
+
+        ``normal`` is the normal of the mesh it is integrated on: that of the temperature, for
+        the coupling ``electromagnetic_heating``.
+        """
         medium = Medium.of(context, setup)
         return {
-            str(sheet.name): sheet.taken(context, medium, real, imag)
+            str(sheet.name): sheet.taken(medium, normal, real, imag)
             for sheet in read_sheets(context, setup, medium)
             if sheet.metal
         }

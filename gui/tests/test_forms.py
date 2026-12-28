@@ -98,17 +98,19 @@ def test_flow_form_shows_its_flag_once_and_its_default_degree(index: SchemaIndex
 
 
 def test_a_form_folds_what_most_models_leave_alone(index: SchemaIndex) -> None:
-    fields = {
-        s.key: s for s in form_at(index, model_with("heat_transfer"), ("physics", "p")).fields
-    }
-    assert [key for key, spec in fields.items() if not spec.advanced] == [
-        "type",
-        "regions",
-        "initial",
-    ]
-    assert {"field", "discretization", "dynamics", "damping"} == {
-        key for key, spec in fields.items() if spec.advanced
-    }
+    """Measured in the 73 physics of the examples and benchmarks: 4 have options, and 18 of the
+    24 in time give an initial value, 6 of the 49 steady ones.
+    """
+
+    def split(kind: str, step: str) -> tuple[list[str], set[str]]:
+        data = {**model_with(kind), "studies": {"s": {"steps": [{"type": step}]}}}
+        fields = form_at(index, data, ("physics", "p")).fields
+        return [s.key for s in fields if not s.advanced], {s.key for s in fields if s.advanced}
+
+    rare = {"field", "discretization", "dynamics", "damping"}
+    assert split("heat_transfer", "transient") == (["type", "regions", "initial"], rare)
+    assert split("heat_transfer", "stationary") == (["type", "regions"], {*rare, "initial"})
+    assert "options" in split("electric_currents", "transient")[1]
     assert "equation" in {
         s.key for s in form_at(index, model_with("pde"), ("physics", "p")).fields
     }
