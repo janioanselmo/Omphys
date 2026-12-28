@@ -513,6 +513,10 @@ first of these notes).
 4. *Sure of the last mode.* A search ranks the eigenvalues by its own measure, so more are
    asked for until none not found can be nearer than the last one given; if that takes more
    than 16 times the first number, a note says so.
+5. *What is a mode.* In a thin body that bends, the terms of `K u` cancel and the relative residual
+   of a mode may pass 1e-2; the second mode of a beam was left out, with
+   a note. A pair is now also a mode if an inverse iteration moves its vector by less than 1e-2.
+   Searches from zero and around a frequency then agree on that beam to 1e-7.
 
 ## Alternatives considered
 

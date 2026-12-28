@@ -87,15 +87,13 @@ INDEPENDENT = 1e-3
 SOLVED = 1e-2
 """A pair with a relative residual below this is a mode; that of a constrained row has about 1.
 
-The mode of a softly held body, much slower than the mesh allows, may pass it too, as the terms
-of ``K u`` cancel. One inverse iteration then takes the faster modes out of its vector."""
-
-CANCELLED = 10
-"""After that, the residual must be within this many tolerances of the terms ``K_ii u_i``."""
+That of a mode may be larger, as the terms of ``K u`` cancel in one much slower than the mesh
+allows (a body softly held, a thin one that bends). It is a mode too if an inverse iteration
+moves its vector by less than this fraction."""
 
 PROJECTED = 1e-4
-"""Largest relative residual of a mode around a frequency; a value of the projected problem that
-is not one of the whole problem has more."""
+"""The same limit around a frequency, where the values of the projected problem that are not of
+the whole one must be told too."""
 
 RIGID = 1e-3
 """A vector is rigid if the part of it that is not is smaller than this."""
@@ -384,9 +382,9 @@ class _Problem:
         self.matrices = (k, c, m)
         self.ratio = ratio
         self.tolerance = tolerance
-        self.inverse: Any = None
-        """The linear solver of ``K + sigma C + sigma^2 M``, or of a multiple of it, if any."""
-        self.shift = 0.0
+        self.inverse: Callable[[Any], Any] | None = None
+        """Applies the inverse of ``K + sigma C + sigma^2 M``, or of a multiple of it."""
+        self.shift: complex = 0.0
         """``sigma``, in 1/s."""
         self.comm = k.getComm().tompi4py()
         self.diagonal = abs(k.getDiagonal().array_r)
@@ -419,9 +417,9 @@ class _Problem:
 
     def times(self, matrix: Any, x: Any) -> Any:
         """Return the product of a real matrix and a complex vector (owned values)."""
-        return self._apply(matrix.mult, x)
+        return self.apply(matrix.mult, x)
 
-    def _apply(self, operator: Callable[[Any, Any], None], x: Any) -> Any:
+    def apply(self, operator: Callable[[Any, Any], None], x: Any) -> Any:
         given, product = self.matrices[0].createVecs()
         parts = []
         for part in (x.real, x.imag):
@@ -441,45 +439,55 @@ class _Problem:
     def iterated(self, value: complex, x: Any) -> Any:
         """Return ``x`` after an inverse iteration, which leaves the vector of ``value`` as it is.
 
-        The parts of faster modes shrink, and those of slower ones grow.
+        The parts of the modes farther from the shift shrink, and those of nearer ones grow.
         """
+        assert self.inverse is not None
         _, c, m = self.matrices
         shift = self.shift
         pushed = (shift**2 - value**2) * self.times(m, x) + (shift - value) * self.times(c, x)
-        return self._apply(self.inverse.solve, pushed)
+        return self.inverse(pushed)
 
-    def pair(self, value: complex, x: Any) -> DampedPair | None:
+    def pair(self, value: complex, x: Any, limit: float = SOLVED) -> DampedPair | None:
         """Return the pair with its residual and its error; ``None`` if it is no mode."""
         whole = self.norm(x)
         x = self.cleared(x)
         if self.norm(x) <= SAME * whole:  # the vector of a constrained row
             return None
-        x, terms, m_x, c_x = self._terms(value, x)
-        left, largest = self.norm(sum(terms)), max(self.norm(term) for term in terms)
-        if left > SOLVED * largest:
-            if self.inverse is None:
+        x = x / self.norm(x)
+        if self.residual(value, x) > limit:
+            for _ in range(CLEANINGS):
+                after = self.iterated(value, x)
+                size = self.norm(after)
+                if size == 0:
+                    return None
+                still = self.norm(after - x) <= limit
+                # it takes out the faster modes, but may bring in slower ones
+                after = after / size
+                if still:
+                    x = min(x, after, key=lambda y: self.residual(value, y))
+                    break
+                x = after
+            else:
                 return None
-            x = self.iterated(value, x)
-            if self.norm(x) == 0:
-                return None
-            x, terms, m_x, c_x = self._terms(value, x)
-            left, largest = self.norm(sum(terms)), max(self.norm(term) for term in terms)
-            if left > CANCELLED * self.tolerance * self.norm(self.diagonal * x):
-                return None
+        terms, m_x, c_x = self._terms(value, x)
         divisor = abs(self.dot(x, 2 * value * m_x + c_x))
         moved = max(
             abs(self.dot(x, sum(terms))),
-            self.tolerance * largest,
+            self.tolerance * max(self.norm(term) for term in terms),
             sys.float_info.epsilon * self.ratio * self.dot(x.conj(), m_x).real,
         )
         error = moved / divisor if divisor > 0 else math.inf
-        return DampedPair(value, x, left / largest, error)
+        return DampedPair(value, x, self.residual(value, x), error)
 
-    def _terms(self, value: complex, x: Any) -> tuple[Any, tuple[Any, Any, Any], Any, Any]:
-        """Return ``x`` scaled to 1, the three terms of the problem, ``M x`` and ``C x``."""
-        x = x / self.norm(x)
+    def residual(self, value: complex, x: Any) -> float:
+        """Return the norm of the residual over that of the largest of its three terms."""
+        terms, _, _ = self._terms(value, x)
+        return self.norm(sum(terms)) / (max(self.norm(term) for term in terms) or 1.0)
+
+    def _terms(self, value: complex, x: Any) -> tuple[tuple[Any, Any, Any], Any, Any]:
+        """Return the three terms of the problem, ``M x`` and ``C x``."""
         k_x, c_x, m_x = (self.times(matrix, x) for matrix in self.matrices)
-        return x, (k_x, value * c_x, value**2 * m_x), m_x, c_x
+        return (k_x, value * c_x, value**2 * m_x), m_x, c_x
 
 
 class _Rigid:
@@ -544,8 +552,6 @@ class _Rigid:
                 return False
             if self.problem.norm(_outside(x / size, self.modes(), self.problem)) <= RIGID:
                 return True
-            if self.problem.inverse is None:
-                return False
             x = self.problem.iterated(value, x / size)
         return False
 
@@ -590,7 +596,8 @@ class _Slowest:
     def __enter__(self) -> _Slowest:
         """Build the solver."""
         self._pep = self._configured.__enter__()
-        self._problem.inverse = self._pep.getST().getKSP()
+        solver = self._pep.getST().getKSP()
+        self._problem.inverse = lambda x: self._problem.apply(solver.solve, x)
         self._problem.shift = self._offset
         self._problem.tolerance = float(self._pep.getTolerances()[0])
         return self
@@ -707,12 +714,23 @@ class _Around:
         eps.setTolerances(self._request.tolerance, self._request.max_iterations)
         eps.setFromOptions()
         self._problem.tolerance = float(eps.getTolerances()[0])
+        self._problem.inverse = self._solve
+        self._problem.shift = 1j * w
         return self
+
+    def _solve(self, x: Any) -> Any:
+        """Solve the system of the shift for a complex vector."""
+        right, solution = self._work
+        right.array[: x.size] = x.real
+        right.array[x.size :] = x.imag
+        self._ksp.solve(right, solution)
+        return solution.array_r[: x.size] + 1j * solution.array_r[x.size :]
 
     def __exit__(self, *error: object) -> None:
         """Free the solvers and the options."""
         from petsc4py import PETSc
 
+        self._problem.inverse = None
         for thing in (self._eps, self._shell, self._ksp, self._matrix, *self._work, *self._parts):
             thing.destroy()
         database = PETSc.Options()
@@ -782,8 +800,8 @@ class _Around:
             if same and rigid.zero(value, x):
                 met |= same
                 continue
-            pair = self._problem.pair(value, x) if same else None
-            if pair is not None and pair.residual <= PROJECTED:
+            pair = self._problem.pair(value, x, PROJECTED) if same else None
+            if pair is not None:
                 met |= same
                 pairs.append(pair)
         for i, theta in enumerate(inverses):
