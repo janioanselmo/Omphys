@@ -52,8 +52,8 @@ def test_a_complete_model(tmp_path: Path) -> None:
         (
             MIDDLE,
             "",
-            "no boundary condition on middle: give perfect_electric_conductor or "
-            "perfect_magnetic_conductor to every outer boundary",
+            "no boundary condition on middle: give perfect_electric_conductor, "
+            "perfect_magnetic_conductor or surface_impedance to every outer boundary",
         ),
         ("{type: perfect_magnetic_conductor,", "{type: absorbing,", "absorbing"),
         ("{type: eigenfrequency, modes: 4}", "{type: stationary}", "by an eigenfrequency step"),
@@ -62,7 +62,7 @@ def test_a_complete_model(tmp_path: Path) -> None:
         (
             "    type: cavity_modes\n",
             "    type: cavity_modes\n    damping: {rayleigh: {mass: 1 1/s}}\n",
-            "without losses: leave damping out",
+            "damping is that of a solid",
         ),
         ("relative_permittivity: 1", "relative_permittivity: 0", "relative_permittivity"),
         (
@@ -78,9 +78,10 @@ def test_refusals(old: str, new: str, said: str, tmp_path: Path) -> None:
     assert said in found, found
 
 
-def test_losses_are_left_out_with_a_warning(tmp_path: Path) -> None:
+def test_losses_give_the_quality_factor(tmp_path: Path) -> None:
     given = "relative_permittivity: 1"
-    ok, found = _said(tmp_path, given, f"{given}, electrical_conductivity: 0.1 S/m")
-    assert ok
-    assert "the losses of the material of air are left out" in found
-    assert _said(tmp_path, given, f"{given}, dielectric_loss: 0") == (True, "")
+    lossy = f"{given}, electrical_conductivity: 0.1 S/m, dielectric_loss: 1e-3"
+    assert _said(tmp_path, given, lossy) == (True, "")
+    ends = "{type: perfect_electric_conductor, boundaries: metal}"
+    copper = "{type: surface_impedance, boundaries: metal, electrical_conductivity: 5.8e7 S/m}"
+    assert _said(tmp_path, ends, copper) == (True, "")

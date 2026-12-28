@@ -361,6 +361,43 @@ with the adapter as it is.
    as two conductors; an inner conductor joined to the outer one does not.
 5. **Periodic sides** and properties that vary with anything but the coordinates are refused, as for the waves.
 
+## Note (2026-12-28): quality factor of the cavity modes
+
+It replaces choice 2 above, and one part of choice 1: a wall may be a `surface_impedance`. The core now takes quantities per mode
+(ADR 0051, note of this date). The modes stay those of the cavity without losses, and the losses are found from them, to first order:
+
+$$
+Q = \frac{\omega W}{P}, \qquad W = \frac{1}{2} \int \varepsilon |\mathbf E|^2, \qquad
+P = \frac{1}{2} \int (\omega \varepsilon_0 \varepsilon'' + \sigma) |\mathbf E|^2 + \sum_{walls} \frac{R_s}{2} \int |\mathbf H_t|^2, \qquad
+\mathbf H = \frac{\nabla \times \mathbf E}{\omega \mu}, \quad R_s = \sqrt{\frac{\omega \mu_w}{2 \sigma_w}} .
+$$
+
+1. **A wall with losses** is a `surface_impedance`, as in the waves. In the search for the modes it is a perfect conductor.
+2. **Three names:** `quality_factor`; `wall_quality_factor` and `dielectric_quality_factor`, each with one kind of loss, present when that loss
+   is. Their inverses add up. Without losses, and at 0 Hz, there is none: it is left out, never infinite.
+3. **No more warning for a material with losses**, since they now count.
+4. **Validity:** small losses. The wall also stores energy, so the real frequency is lower by about $1 / (2 Q_{wall})$ of itself, which is not in the
+   result. The run leaves a note where $Q$ < 100, where that is 0.5 %. It also says when a wall is not a good conductor or has less than three skin
+   depths at the frequency of a mode: the validation cannot, as the frequency is not known before.
+5. **Modes at the same frequency:** any combination of them is a mode and each has its own $Q$; only the mean of $1 / Q$ over the set is that of the
+   cavity. The run leaves a note where two frequencies are within 1e-3 of each other, more than the split that a usable mesh makes.
+6. **Not here:** modes with large losses, for which $\omega$ is complex and the matrices depend on it.
+
+**What decides:** the closed $Q$ of TE101 in a copper box within 1 % on a mesh that the run does not call too coarse, in both degrees, and
+falling with the mesh; a filled box with $\varepsilon''$ and with $\sigma$, for which $Q = \varepsilon_r / \varepsilon''$ and $\omega \varepsilon / \sigma$ whatever the mode, to rounding.
+
+**Measured, and changed by it.** Box of 1 × 0.6 × 0.8 m, copper at 5.8e7 S/m, exact Q of TE101 59 020. With $\mathbf H_t$ from the curl of the mode
+on the wall, degree 2 was 3.3 % off with cells of 0.2 m, which the run does not call too coarse, and 0.99 % with 0.1 m: the curl there loses an
+order. It now comes from what the weak form of the mode leaves on the conductors, $\int_\Gamma \mathbf g \cdot \mathbf v = \int \mu^{-1} \nabla \times \mathbf E \cdot
+\nabla \times \mathbf v - \omega^2 \int \varepsilon \mathbf E \cdot \mathbf v$, with $|\mathbf g_t| = \omega |\mathbf H_t|$, at the cost of one small solve on the walls per mode:
+
+| Degree, `max_size` | TE101 | Largest of the first three modes |
+| --- | --- | --- |
+| 1, 0.1 m | 1.9e-2 | 1.9e-2 |
+| 1, 0.05 m | 4.7e-3 | 4.7e-3 |
+| 2, 0.2 m | 2.4e-3 | 7.4e-3 |
+| 2, 0.1 m | 2.4e-4 | 7.0e-4 |
+
 ## References
 
 - J.-C. Nédélec, "Mixed finite elements in R³", *Numerische Mathematik* 35, 315–341, 1980.
