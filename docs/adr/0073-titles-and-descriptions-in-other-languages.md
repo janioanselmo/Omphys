@@ -62,8 +62,9 @@ choices; he has not reviewed this design.
   of sentence: `"region {0} has no material": "a região {0} não tem material"`. A place says what
   may stand in it (`{1:names}`, `{2:value}`, `{1:said}` for a message inside another).
 - The interface recognises the whole sentence and copies what stands in the places. A sentence
-  that is not known, that is known only in part or that two translations would read in different
-  ways is shown in English, never half translated.
+  that is not known, or that is known only in part, is shown in English, never half translated. Of
+  two translations that read it in different ways, the one with more fixed words is used; with two
+  as good, the sentence stays in English.
 - The names of the results, which the schema does not have, are in the same files.
 - It is the last step before showing: what reads a message to know what it is about, and the
   comparison of repeated messages, use the English one, which stays in the tooltip.

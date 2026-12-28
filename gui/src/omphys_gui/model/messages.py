@@ -9,9 +9,9 @@ a translation of each kind of sentence::
 The names of the results are there too, in words: ``"electric potential"``.
 
 A message is recognised by the whole sentence and what stands in the places is copied as it is.
-One without a sentence here, or that two would read in different ways, stays in English; it is
-never half translated. A place says what may stand in it, so that a part still in English is not
-taken for a name:
+Of two sentences that read it in different ways, the one with more words of its own is right. One
+without a sentence here, or with two as good, stays in English; it is never half translated. A
+place says what may stand in it, so that a part still in English is not taken for a name:
 
 =============  ==================================================================
 ``{0}``        a name: one word, or anything between quotes
@@ -21,6 +21,10 @@ taken for a name:
 ``{0:value}``  a number with its unit, a list, a map or a text between quotes
 ``{0:said}``   a message by itself, which must be recognised too
 ``{0:hint}``   nothing, or ``; `` and a message
+``{0:all}``    several messages with ``; `` between them
+``{0:pairs}``  names in pairs, ``a -> b``, separated by commas
+``{0:unit}``   units, or a product of names, separated by commas
+``{0:path}``   the path of a file
 =============  ==================================================================
 """
 
@@ -42,14 +46,20 @@ if TYPE_CHECKING:
 
 _QUOTED = r"""'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*\""""
 _NAME = rf"""(?:{_QUOTED}|[^\s;:,()'"]*[^\s;:,()'".?])"""
+_NAMED = rf"{_NAME}(?: \({_NAME}\))?"
+_UNIT = r"[\w*/^().%-]+(?: [*/] [\w*/^().%-]+)*"
 _NUMBER = r"[+-]?(?:\d[\d.]*(?:e[+-]?\d+)?|\.\d+|inf|nan)"
 _KINDS = {
     "": _NAME,
-    "names": rf"\(none\)|{_NAME}(?:, {_NAME})*",
+    "names": rf"\(none\)|{_NAMED}(?:, {_NAMED})*",
     "any": rf"{_NAME}(?:, {_NAME})*(?: or {_NAME})?",
     "order": rf"{_NAME}(?:(?: \+ |, then |, ){_NAME})*",
     "value": rf"{_QUOTED}|{_NUMBER}(?: ?[^\s;,'\"]+)?|\[[^\n]*\]|\{{[^\n]*\}}|None|True|False",
     "said": r".+",
+    "all": r".+",
+    "pairs": rf"{_NAME} -> {_NAME}(?:, {_NAME} -> {_NAME})*",
+    "unit": rf"{_UNIT}(?:, {_UNIT})*",
+    "path": r"[^\n;\"<>|*?]+\.\w+",
     "hint": r"(?:; .+)?",
 }
 _JOINT = re.compile(rf"({_QUOTED})|(, then | or )")
@@ -66,16 +76,18 @@ class _Sentence:
 
     pattern: re.Pattern[str]
     clue: str
+    weight: int
     kinds: tuple[str, ...]
     translation: str
 
 
 def _sentence(english: str, translation: str) -> _Sentence:
-    pattern, clue = "", ""
+    pattern, clue, weight = "", "", 0
     kinds: list[str] = []
     for text, place, kind, _ in Formatter().parse(english):
         # The interface writes the powers of the units with ^ and the check with **.
         pattern += _POWER.sub(lambda _: r"(?:\*\*|\^)", re.escape(text))
+        weight += len(text)
         if "*" not in text and "^" not in text:
             clue = max(clue, text, key=len)
         if place is None:
@@ -85,7 +97,7 @@ def _sentence(english: str, translation: str) -> _Sentence:
             raise ValueError(msg)
         pattern += f"({_KINDS[kind or '']})"
         kinds.append(kind or "")
-    return _Sentence(re.compile(pattern), clue, tuple(kinds), translation)
+    return _Sentence(re.compile(pattern), clue, weight, tuple(kinds), translation)
 
 
 class Messages:
@@ -119,7 +131,7 @@ class Messages:
         """Return a message in the language, or ``None`` if not all of it is known."""
         if depth > _DEEPEST:
             return None
-        found = set()
+        found: dict[str, int] = {}
         for sentence in self._sentences:
             if sentence.clue not in message:
                 continue
@@ -131,8 +143,11 @@ class Messages:
                 for kind, text in zip(sentence.kinds, match.groups(), strict=True)
             ]
             if None not in parts:
-                found.add(sentence.translation.format(*parts))
-        return found.pop() if len(found) == 1 else None
+                text = sentence.translation.format(*parts)
+                found[text] = max(found.get(text, 0), sentence.weight)
+        most = max(found.values(), default=0)
+        best = [text for text, weight in found.items() if weight == most]
+        return best[0] if len(best) == 1 else None
 
     def _part(self, kind: str, text: str, depth: int) -> str | None:
         if kind == "hint":
@@ -142,11 +157,25 @@ class Messages:
             return None if said is None else f"; {said}"
         if kind == "said":
             return self.translate(text, depth + 1)
+        if kind == "all":
+            return self._all(text, depth)
         if kind in ("names", "any", "order"):
             if kind == "names" and text in ("none", "(none)"):
                 return self._words(_NONE)
             return _JOINT.sub(lambda m: m[1] or self._words(_JOINTS[m[2]]), text)
         return text
+
+    def _all(self, text: str, depth: int) -> str | None:
+        """Translate messages in a row; one may have a ``; `` of its own."""
+        pieces = text.split("; ")
+        done: dict[int, str] = {0: ""}
+        for end in range(1, len(pieces) + 1):
+            for start in sorted(done):
+                said = self.translate("; ".join(pieces[start:end]), depth + 1)
+                if said is not None:
+                    done[end] = f"{done[start]}; {said}" if start else said
+                    break
+        return done.get(len(pieces))
 
 
 def read(folders: Iterable[str], code: str) -> dict[str, str]:

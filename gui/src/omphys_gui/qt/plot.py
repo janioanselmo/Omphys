@@ -108,16 +108,21 @@ class TableModel(QAbstractTableModel):
             return ""
         if isinstance(value, float) and role == Qt.ItemDataRole.DisplayRole:
             return f"{value:.6g}"
-        return (
-            repr(value)
-            if isinstance(value, float)
-            else self.table.words.get(str(value), str(value))
-        )
+        if isinstance(value, float):
+            return repr(value)
+        text = str(value)
+        names = self.table.names.get(self.table.header[index.column()], {})
+        if names.get(text, text) != text:
+            return names[text] if role == Qt.ItemDataRole.DisplayRole else text
+        return self.table.words.get(text, text)
 
     def headerData(  # noqa: N802 (Qt's name)
         self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole
     ) -> Any:
-        """Return a column's name or a row's number."""
+        """Return a column's name or a row's number; the tooltip has the name of the file."""
+        header = self.table.header
+        if role == Qt.ItemDataRole.ToolTipRole and orientation == Qt.Orientation.Horizontal:
+            return header[section] if section < len(header) and "_" in header[section] else None
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if orientation == Qt.Orientation.Horizontal:
