@@ -331,8 +331,9 @@ the error of S11 was 3.8e-3, 1.8e-3 and 1.0e-3 with 0.4, 0.2 and 0.1 mm at the e
 
 ## When something else is needed
 
-- A device much smaller than the wavelength: the matrix becomes ill-conditioned. Use `electric_currents`
-  or `electrostatics`, of `omphys-electric`.
+- A device much smaller than the wavelength: use `electric_currents` or `electrostatics`, of
+  `omphys-electric`. Under a ten-thousandth of the wavelength (10 cm at 300 kHz, in air) the run warns: soon after,
+  [rounding errors](../theory/electromagnetic-waves.md#a-model-much-smaller-than-the-wavelength) spoil the field.
 - The resonances of a closed cavity: the physics `cavity_modes`, also of `omphys-rf`, finds their frequencies and
   fields, without losses; see [Cavity modes](../theory/electromagnetic-waves.md#cavity-modes). With a source at one
   frequency, a cavity without losses has no solution at its resonances, and large errors near them: give the

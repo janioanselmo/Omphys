@@ -398,6 +398,19 @@ order. It now comes from what the weak form of the mode leaves on the conductors
 | 2, 0.2 m | 2.4e-3 | 7.4e-3 |
 | 2, 0.1 m | 2.4e-4 | 7.0e-4 |
 
+## Note (2026-12-28): a model much smaller than the wavelength
+
+"Limits" says that the validation warns. **It is the run that does**, in a note: the validation does not know
+the size of a geometry before it is meshed (a CAD file, a formula), nor the longest wavelength in a
+material that varies in space.
+
+The limit is measured. With closed fields and the frequency falling, the error of the mesh stays the same and
+rounding errors grow as $(\lambda / L)^2$, $L$ being the diagonal of the model: over 19 cases, at most 4e-5 of the
+field at $L / \lambda$ = 1e-4, 5e-3 at 1e-5, 4e-2 at 3e-6 and 2 at 1e-6. Until this note the run returned such a
+field without a word. It warns under **1e-4**, with the longest wavelength among the regions, in its material, and points
+to `omphys-electric`. A model that is all conductor is right far below, and its own wavelength, $2 \pi$ skin depths, tells it apart.
+A waveguide does not get there: a port below its cut-off is refused, so the guide is at least half a wavelength wide.
+
 ## References
 
 - J.-C. Nédélec, "Mixed finite elements in R³", *Numerische Mathematik* 35, 315–341, 1980.

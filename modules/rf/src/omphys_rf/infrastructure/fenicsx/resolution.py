@@ -1,4 +1,4 @@
-r"""How well the mesh resolves the wave: cells per wavelength, in the run's notes (ADR 0072).
+r"""The wavelength against the cells and against the model, in the run's notes (ADR 0072).
 
 The wavelength is that of the material, :math:`\lambda = 2 \pi / \mathrm{Re}\, k`,
 :math:`k = k_0 \sqrt{\mu_r \varepsilon_c}`; in a good conductor it is :math:`2 \pi` skin depths,
@@ -24,10 +24,20 @@ weighted by volume. Degree 1: 5.9 % with 17.8 and 5.1 % with 21.7 (without losse
 wavelength); degree 2: 6.7 % with 2.9, 3.9 % with 3.3 and at most 4.5 % with 3.4.
 """
 
+SMALLEST_MODEL = 1e-4
+r"""Size of the model over the longest wavelength in it, under which the run warns.
+
+Only :math:`k^2 \mathbf{E}` holds the part of the field that is a gradient, against a curl of
+order one, so rounding errors grow as the square of the wavelength over the model. Measured on
+2026-12-28 in 19 cases of current, mesh, degree and materials: at most 4e-5 of the field at 1e-4,
+5e-3 at 1e-5, 4 % at 3e-6 and twice the field at 1e-6. They are much the same for a model of 1 mm
+and of 10 m, and what counts is the whole model, not the region with the longest wavelength.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class Resolution:
-    """The region with the fewest cells per wavelength; the wavelength in it is in m."""
+    """Cells per wavelength in a region, and the wavelength in it, in m."""
 
     cells: float
     region: str
@@ -35,7 +45,12 @@ class Resolution:
 
 
 def resolution(context: FenicsxContext, k_squared: Any) -> Resolution:
-    """Return the region with the fewest cells per wavelength. Collective.
+    """Return the region with the fewest cells per wavelength (:func:`resolutions`)."""
+    return min(resolutions(context, k_squared), key=lambda r: (r.cells, r.region))
+
+
+def resolutions(context: FenicsxContext, k_squared: Any) -> list[Resolution]:
+    """Return the cells per wavelength of every region. Collective.
 
     Parameters
     ----------
@@ -70,13 +85,50 @@ def resolution(context: FenicsxContext, k_squared: Any) -> Resolution:
             ),
             op=MPI.SUM,
         )
-        found.append((float(volume / waves), str(name), float(length / volume)))
-    return Resolution(*min(found))
+        found.append(Resolution(float(volume / waves), str(name), float(length / volume)))
+    return found
 
 
-def resolution_note(context: FenicsxContext, setup: PhysicsSetup, k_squared: Any) -> str:
-    """Return the note of a wave with ``k_squared`` (:func:`resolution`)."""
-    worst = resolution(context, k_squared)
+def resolution_notes(context: FenicsxContext, setup: PhysicsSetup, k_squared: Any) -> list[str]:
+    """Return the notes of a wave with ``k_squared``: the mesh, and a model too small for it."""
+    regions = resolutions(context, k_squared)
+    return [_mesh_note(context, setup, regions), *_size_notes(context, setup, regions)]
+
+
+def _size_notes(
+    context: FenicsxContext, setup: PhysicsSetup, regions: list[Resolution]
+) -> list[str]:
+    """Return a note if the model is under ``SMALLEST_MODEL`` of the longest wavelength."""
+    longest = max(regions, key=lambda r: r.wavelength)
+    size = _diagonal(context)
+    if size >= SMALLEST_MODEL * longest.wavelength:
+        return []
+    return [
+        f"physics {setup.label}: the model is too small for the wave: its diagonal, {size:.3g} m, "
+        f"is {size / longest.wavelength:.1e} of the wavelength in region {longest.region} "
+        f"({longest.wavelength:.3g} m in its material). Under {SMALLEST_MODEL:.0e} rounding "
+        "errors grow as the square of the wavelength: they reach some percent of the field near "
+        "3e-06 and its whole size near 1e-06. Use electrostatics or electric_currents, of "
+        "omphys-electric"
+    ]
+
+
+def _diagonal(context: FenicsxContext) -> float:
+    """Return the diagonal of the box around the mesh of the physics, in m. Collective."""
+    import numpy as np
+    from mpi4py import MPI
+
+    mesh = context.mesh
+    points = mesh.geometry.x
+    # a process without cells has no points
+    low = mesh.comm.allreduce(points.min(axis=0, initial=np.inf), op=MPI.MIN)
+    high = mesh.comm.allreduce(points.max(axis=0, initial=-np.inf), op=MPI.MAX)
+    return float(np.linalg.norm(high - low))
+
+
+def _mesh_note(context: FenicsxContext, setup: PhysicsSetup, regions: list[Resolution]) -> str:
+    """Return the note of the region with the fewest cells per wavelength."""
+    worst = min(regions, key=lambda r: (r.cells, r.region))
     cells_per_wave = worst.cells
     note = (
         f"physics {setup.label}: {cells_per_wave:.3g} cells per wavelength in region "
