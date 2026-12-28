@@ -29,7 +29,7 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | --- | --- |
 | Translator FEM → `model.yaml`: heat (ADR 0021 table), **solid mechanics, electric currents and their couplings** (`thermal_expansion`, `joule_heating`; 09/12/2026) | done, unit tests with fake FEM objects; output checked by `omphys validate` |
 | Solver object `Fem::SolverOmphys` and the four machine tasks | done; run headless in real FreeCADs (`tests/freecad_smoke.py`, 09/12/2026): **1.1.4** on Windows (engine in WSL2) and **26.3.0** from conda-forge on Linux; **with the GUI** (`tests/freecad_gui_smoke.py`, 10/12/2026: *Run solver* and the task panel) in 1.1.4 on Windows, after fixing a freeze at the Results step; **26.3 with its GUI by hand: to test (author)** |
-| Command builder (native, WSL2, Docker) | done, tested |
+| Command builder (native, WSL2, Docker) | done, tested; the **docker mode** runs for real in the `FreeCAD` workflow (Linux, 28/12/2026) with the published engine image: `freecad_smoke.py` cases in a real FreeCAD 26.3 from a folder with spaces and accents, and `runner/tests/test_docker.py` (closed form, owner of the files, 2 MPI processes, *Abort*); Docker Desktop on Windows and macOS: not tested |
 | Running the engine (`_runner/process.py`, a copy of `omphys-runner`, ADR 0036 §5, 11/12/2026): output streamed line by line, *Abort*, exit code, timeout | done, tested with fake and real processes; run end to end from Windows through WSL2 |
 | Gmsh mesh (`shape.brep` + `mesh.geo` → `mesh.msh`, one physical group per material and constraint, settings of the user's Gmsh mesh object) | done; meshed by the **engine's** Gmsh (WSL2, Docker or native) |
 | Results in FreeCAD: each `results/<stem>.pvd`, copied in mm to `results/freecad/`, into a `Fem::FemPostPipeline`; the manifest as a text document | done; loaded in FreeCAD 1.1.4 and 26.3.0 headless, and in 1.1.4 with its GUI (`freecad_gui_smoke.py`; the objects are made in the GUI thread); how it looks: to test (author) |
@@ -39,7 +39,7 @@ Owner's guide: [Use Omphys from FreeCAD](../../docs/how-to/use-omphys-in-freecad
 | *Omphys physics* `bioheat` and `pde`, *Omphys boundary condition*, solver `ExtraYaml`, the engine asked for the module physics at Check (ADR 0039, 11/12/2026) | done: properties generated from the modules (`physics_catalog.json`, `scripts/freecad_catalog.py`, a test keeps it current); unit tests (`test_omphys_objects.py`, the YAML validated by Omphys); analytic cases through the add-on (`test_analytic_cases.py`: Pennes slab to 2e-5 K, lesion volume of a uniformly heated bar exact, a PDE quadratic in both forms to 1e-6 K) and in a real FreeCAD 1.1.4 headless (`freecad_smoke.py` cases `bioheat`, `pde`); **with the GUI by hand: to test (author)**. Bioheat needs Omphys 1.0.0 or later as the engine |
 | Preferences page (runner mode, WSL distribution, Docker image) | later; read from FreeCAD parameters today |
 | Engine file (`engine.json`, written by the installers and `omphys engine-file write`; ADR 0030) and *Check Omphys engine* (`omphys --version`, `omphys modules`, version match) | done, unit tests; the GUI dialog: to test (author) |
-| CI job with a headless FreeCAD (`FreeCADCmd`) | done: workflow `FreeCAD` (`.github/workflows/freecad.yml`), conda-forge `freecad=26.3` cached, runs `tests/freecad_smoke.py`, then `tests/freecad_gui_smoke.py` in FreeCAD with its GUI under `xvfb`; weekly, by hand and on PRs touching the add-on; not a required check |
+| CI job with a headless FreeCAD (`FreeCADCmd`) | done: workflow `FreeCAD` (`.github/workflows/freecad.yml`), conda-forge `freecad=26.3` cached, runs `tests/freecad_smoke.py`, then `tests/freecad_gui_smoke.py` in FreeCAD with its GUI under `xvfb`; then the docker mode with the last release's image; weekly, by hand and on PRs touching the add-on; not a required check |
 
 ## Mapping
 
@@ -290,6 +290,14 @@ solver machine, as the task panel does) and checks the pipeline it loads:
 
 ```powershell
 & "C:\Program Files\FreeCAD 26.3\bin\freecadcmd.exe" integrations\freecad_workbench\tests\freecad_smoke.py
+```
+
+With the engine in Docker (Linux, image already pulled):
+
+```bash
+export OMPHYS_SMOKE_MODE=docker OMPHYS_SMOKE_DOCKER_IMAGE=ghcr.io/janioanselmo/omphys:latest
+freecadcmd integrations/freecad_workbench/tests/freecad_smoke.py heat solid bioheat
+OMPHYS_TEST_DOCKER=ghcr.io/janioanselmo/omphys:latest uv run pytest -m integration runner/tests/test_docker.py
 ```
 
 The GUI smoke test opens FreeCAD **with its GUI** and runs the heat case the two
