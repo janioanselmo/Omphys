@@ -3472,7 +3472,7 @@ library materials, data of the couplings) are skipped (`--restart` solves them a
 `probe.<probe>.<physics>.<field>` (`.x`... for vectors; `.min`, `.max` for lines),
 `boundary.<physics>.<quantity>.<boundary>`, `region.<physics>.<quantity>.<region>`,
 `total.<physics>.<quantity>` (a region quantity without a region), `field.<physics>.<field>.min|max`,
-`mode.<physics>.<n>.frequency|decay_rate|oscillation_frequency|load_factor|effective_mass_<d>` (`<d>` is `x`, `y`
+`mode.<physics>.<n>.frequency|decay_rate|oscillation_frequency|load_factor|effective_mass_<d>|<name>` (`<name>` is what the physics reports of a mode, `<d>` is `x`, `y`
 or `z`), `mesh.cells|vertices`. `@<study>.<step>` ends the names of the modes when more than one step gives modes, of the region quantities likewise, of the probes and
 boundary quantities when more than one step gives any of them, and of a field when
 more than one step solves it.
