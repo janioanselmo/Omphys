@@ -20,6 +20,9 @@ half of the rounds. The best rate is `p/d`, with `p` the degree and `d` the dime
 Efficiency is the estimated over the true error. The results of 2026-12-23, 2026-12-24 and 2026-12-27 are in
 [ADR 0062](../../../docs/adr/0062-adaptive-mesh-refinement.md).
 
+`run_optimize.py` compares runs with and without `mesh.optimize` in 3D: unknowns, true error and
+time to the same target.
+
 `transient_cases.py` and `run_transient.py` do the same for one mesh that serves a whole
 transient step, for each physics and for Joule heating and thermal expansion together: the
 estimate as the time step gets shorter, and the cost against uniform meshes.

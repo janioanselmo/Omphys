@@ -845,7 +845,13 @@ Measured on the examples (Gmsh 4.15.2, straight cells; SICN is 1 for the best ce
   close to what they were, and gives the same mesh every time.
 - With `geometric_order: 2` the straight cells are improved first and then curved. Next to a
   curved side the worst cell may gain nothing: what limits it there is the bulge of the side.
-- With `adaptive`, the first mesh is optimised; the cells split from it are not.
+- With `adaptive`, every refined mesh is optimised too, between the same surfaces and before
+  `geometric_order: 2` curves it. A region keeps the cells it had if its worst cell would get
+  worse, and the whole mesh does if it would exceed `max_cells`;
+  `engine.adaptive.optimized_meshes` counts the refined meshes that changed. The same true error
+  took 23 to 75 % fewer unknowns, and the estimate got closer to it. Process 0 does this
+  alone and holds the whole mesh: with first-order elements it took longer than it saved in most
+  of the cases measured, with up to 40 000 unknowns ([ADR 0062](../adr/0062-adaptive-mesh-refinement.md)).
 - Refused, with a message: 1D and 2D models, which have no tetrahedra, and a ready-made mesh
   (`geometry.source.mesh`), which is used as it is.
 
