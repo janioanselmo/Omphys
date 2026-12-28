@@ -1248,21 +1248,36 @@ class SimulationModel:
     def mixed_group_refusal(
         self,
         label: Identifier | str,
+        step: Step,
         groups: Iterable[Sequence[Identifier | str]],
         strategy: CouplingStrategy,
     ) -> str | None:
         """Say why a physics solved in a mixed space is not solved in its group (ADR 0037).
 
         ``None`` with the segregated strategy, for a physics alone in its group and for one
-        that is not :attr:`~omphys.domain.physics.PhysicsSetup.mixed`. The validation and the
-        solver both use it.
+        that is not :attr:`~omphys.domain.physics.PhysicsSetup.mixed`. A monolithic group is
+        taken with the direct solver, without inertia of the mixed physics and without a
+        physics of several fields. The validation and the solver both use it.
         """
-        together = any(len(g) > 1 and str(label) in map(str, g) for g in groups)
-        if strategy is not CouplingStrategy.MONOLITHIC or not together:
+        if strategy is not CouplingStrategy.MONOLITHIC:
             return None
-        return self.physics_setup(label).mixed_refusal(
-            "in a monolithic group", "use coupling_strategy: segregated (ADR 0018)"
-        )
+        partners = {str(m) for g in groups if str(label) in map(str, g) for m in g}
+        partners.discard(str(label))
+        if not partners:
+            return None
+        setup = self.physics_setup(label)
+        chosen = step.solver.linear_solver
+        fields = [m for m in sorted(partners) if self.physics_setup(m).several_fields]
+        segregated = "use coupling_strategy: segregated (ADR 0018)"
+        if chosen is not LinearSolver.DIRECT:
+            where = f"in a monolithic group with linear_solver: {chosen.value}"
+            return setup.mixed_refusal(where, "use linear_solver: direct")
+        if setup.inertial and isinstance(step, Transient):
+            return setup.mixed_refusal("in a monolithic group with inertia", segregated)
+        if fields:
+            where = f"in a monolithic group with a physics of several fields ({', '.join(fields)})"
+            return setup.mixed_refusal(where, segregated)
+        return None
 
     def broken_coupling_refusals(
         self,
@@ -1637,7 +1652,7 @@ class SimulationModel:
             for setup in map(self.physics_setup, labels):
                 found = self.coupled_fields_refusal(
                     setup.label, step, cluster, plan.strategy
-                ) or self.mixed_group_refusal(setup.label, cluster, plan.strategy)
+                ) or self.mixed_group_refusal(setup.label, step, cluster, plan.strategy)
                 if found:
                     refusals.append(found)
             refusals.extend(self.shared_step_refusals(step, labels))

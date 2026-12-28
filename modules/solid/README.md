@@ -72,7 +72,7 @@ joint that resists tension too, not a contact that opens. Linear elasticity, sta
 and transient ones without inertia, also with `thermal_expansion`.
 
 Not yet: dynamics with the mixed model or with a hyperelastic model in a coupled group,
-the mixed form in a monolithic group,
+the mixed form in a monolithic group with inertia or with a flow,
 anisotropic materials.
 
 ## Decisions (Jânio, 2026-12-09)

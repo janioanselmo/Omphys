@@ -218,24 +218,54 @@ def test_the_first_pressures_of_a_heated_mixed_solid_are_warned_of(
 
 
 def test_a_mixed_solid_in_a_monolithic_group(tmp_path: Path) -> None:
-    heat = HEAT.rstrip("\n") + (
-        "\n    sources: [{type: heat_source, regions: body, power_density: "
-        '{expression: "displacement_x*1[W/m^4]"}}]\n'
+    """Taken with heat; each case still refused has its message and its segregated solve."""
+    read = 'power_density: {expression: "'
+    source = f"\n    sources: [{{type: heat_source, regions: body, {read}displacement_x*1[W/m^4]"
+    heat = HEAT.rstrip("\n") + source + '"}}]\n'
+    flow = (
+        "  flow:\n    type: laminar_flow\n    regions: [body]\n"
+        "    boundary_conditions: [{type: wall, boundaries: left}]\n"
+        "    sources: [{type: body_force, regions: body, force_density_x: "
+        '{expression: "1[N/(m^3*K)]*(temperature - 300[K])"}}]\n'
     )
-    step = "{{type: stationary, coupling_strategy: {}}}"
-    text = heat + _solid(MIXED)
-    report = _validate(tmp_path, text, step.format("segregated"), extra=EXPANSION)
-    assert report.ok, report.problems
-    [problem] = _validate(tmp_path, text, step.format("monolithic"), extra=EXPANSION).problems
-    message = (
-        "physics solid: a mixed formulation (formulation: mixed) is not solved in a monolithic "
-        "group yet (ADR 0037); use coupling_strategy: segregated (ADR 0018)"
-    )
-    assert problem.message == f"study main, step 1: {message}"
-    groups = [("heat", "solid")]
-    assert (
-        report.model.mixed_group_refusal("solid", groups, CouplingStrategy.MONOLITHIC) == message
-    )
+    stirred = heat.replace(read, read + "1[J/m^4]*velocity_x + ") + flow
+    moving = _solid(MIXED).rstrip("\n") + "\n    dynamics: dynamic\n"
+    viscous = MODEL.replace("properties:\n", "properties:\n      dynamic_viscosity: 1 Pa*s\n")
+    span = "transient, span: {end: 1 s, step: 0.1 s}"
+
+    def report(text: str, kind: str, strategy: str = "monolithic") -> Any:
+        step = f"{{type: {kind}, coupling_strategy: {strategy}}}"
+        return _validate(tmp_path, text, step, extra=EXPANSION, model=viscous)
+
+    for text, kind in ((heat + _solid(MIXED), "stationary"), (heat + _solid(RUBBER), span)):
+        assert report(text, kind).ok, report(text, kind).problems
+
+    segregated = "use coupling_strategy: segregated (ADR 0018)"
+    solver = "stationary, solver: {{linear_solver: {}}}"
+    refused = [
+        (heat + _solid(MIXED), solver.format(name), f" with linear_solver: {name}", "")
+        for name in ("iterative", "fieldsplit")
+    ]
+    fields = " with a physics of several fields (flow)"
+    refused += [
+        (heat + moving, span, " with inertia", segregated),
+        (stirred + _solid(MIXED), "stationary", fields, segregated),
+    ]
+    for text, kind, where, advice in refused:
+        [problem] = report(text, kind).problems
+        message = (
+            "physics solid: a mixed formulation (formulation: mixed) is not solved in a "
+            f"monolithic group{where} yet (ADR 0037); {advice or 'use linear_solver: direct'}"
+        )
+        assert problem.message == f"study main, step 1: {message}"
+        if advice:  # what is advised is taken, and the solver asks the same rule
+            other = report(text, kind, "segregated")
+            assert other.ok, other.problems
+            [step] = other.model.studies[0].steps
+            groups = [tuple(str(p.label) for p in other.model.physics)]
+            rule = other.model.mixed_group_refusal
+            assert rule("solid", step, groups, CouplingStrategy.MONOLITHIC) == message
+            assert rule("solid", step, groups, CouplingStrategy.SEGREGATED) is None
 
 
 def test_a_mixed_solid_with_a_periodic_constraint(tmp_path: Path) -> None:

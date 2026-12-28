@@ -2163,12 +2163,12 @@ with a note; displacements that change its volume are refused (see the
 [theory page](../theory/solid-mechanics.md#nearly-incompressible-and-incompressible-solids-mixed-form)).
 Eigenvalue steps take it too
 (ADR 0051): the pressure has no inertia, and the mode files hold the displacement only.
-It takes `thermal_expansion`, also at `poissons_ratio: 0.5`, and is solved with other physics in segregated groups. With `dynamics: dynamic` it takes
+It takes `thermal_expansion`, also at `poissons_ratio: 0.5`, and is solved with other physics in segregated and monolithic groups. With `dynamics: dynamic` it takes
 `spectral_radius` below 1 (the default is 0.8), and 1 only for `linear_elastic` alone, with
 prescribed displacements that do not change in time; no stiffness-proportional damping
 ([theory](../theory/solid-mechanics.md#the-mixed-form-with-inertia)). With a support that moves or
 a coupling, a warning says that the pressure and the reaction forces of the first steps may be wrong. It is refused, for now,
-in a monolithic group with physics that read each other, with periodic constraints and with contact interfaces.
+in a monolithic group with inertia, with a flow or with a `linear_solver` other than `direct`, with periodic constraints and with contact interfaces.
 
 ## Physics parameters
 
@@ -3535,8 +3535,8 @@ more than one step solves it.
   ([ports](../theory/electromagnetic-waves.md#ports-and-s-parameters)).
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
-- A solid with `formulation: mixed` is not solved in a monolithic group with physics that read
-  each other, periodic or co-simulated; with `incompressible_neo_hookean` a `buckling` step takes no `normalization: stiffness`.
+- A solid with `formulation: mixed` is not solved in a monolithic group with inertia, with a flow
+  or with a `linear_solver` other than `direct`, nor periodic or co-simulated; with `incompressible_neo_hookean` a `buckling` step takes no `normalization: stiffness`.
 - A `buckling` step solves only physics that offer a geometric stiffness (the solids, and a
   `pde` whose equation or conditions read its field).
 - An `eigenfrequency` or `buckling` step of a `pde` takes no `convection` that
