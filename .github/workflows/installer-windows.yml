@@ -390,17 +390,17 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           $clock = [Diagnostics.Stopwatch]::StartNew()
-          python installer\windows\tests\smoke_update.py engine "engine\Omphys-$env:OLD.wsl" $env:OLD
+          # The same file, as the version after it.
+          python installer\windows\tests\smoke_update.py engine "engine\Omphys-$env:OLD.wsl" 1.4.1
           if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
-          "| Install and try an engine beside another | $([int]$clock.Elapsed.TotalSeconds) s |" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
-      # The engine of the step before is there and not in use: it is tried again and used.
+          "| Install and try an engine beside another, without using it | $([int]$clock.Elapsed.TotalSeconds) s |" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
       - name: Update it, while something runs in it
         run: |
           $run = Start-Process wsl.exe -ArgumentList '-d Omphys --exec sleep 1500' -PassThru -WindowStyle Hidden
           $clock = [Diagnostics.Stopwatch]::StartNew()
           powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -WslFile "engine\Omphys-$env:OLD.wsl" -Force
           $code = $LASTEXITCODE
-          "| Try it again and use it | $([int]$clock.Elapsed.TotalSeconds) s |" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          "| Install, try and use an engine beside another | $([int]$clock.Elapsed.TotalSeconds) s |" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           if ($code -ne 12) { throw "exit code $code, not 12 (the old one is in use)" }
           $engine = Get-Content -Raw "$env:APPDATA\Omphys\engine.json" | ConvertFrom-Json
           if ($engine.wsl_distribution -ne "Omphys-$env:OLD") { throw "in use: $($engine.wsl_distribution)" }
