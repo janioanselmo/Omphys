@@ -302,12 +302,14 @@ class _Scaled:
 
     def take(self, solver: Any) -> None:
         """Give the solver ``D A D`` for the ``A`` it has now, or whose values changed."""
+        from mpi4py import MPI
         from petsc4py import PETSc
 
         given = solver.getOperators()[0]
         if self._matrix is not None and given.handle == self._matrix.handle:
             given = self._given  # assembled again in place, or not
-            if given.stateGet() == self._state:
+            same = given.stateGet() == self._state
+            if given.comm.tompi4py().allreduce(int(same), op=MPI.MIN):  # one answer for all
                 return
         if self._given is not None and given.handle == self._given.handle:
             given.copy(self._matrix, structure=PETSc.Mat.Structure.SAME_NONZERO_PATTERN)
