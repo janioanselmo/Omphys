@@ -23,6 +23,8 @@ COLOR_BY = ("regions", "boundaries", "interfaces")
 
 UNNAMED_COLOR = "gray"
 HIGHLIGHT_COLOR = "magenta"
+AMBIENT = 0.55
+"""The light on a face turned away, so that its colour is still told; the rest shows the shape."""
 EDGE_OPACITY = 0.3
 """Of the lines of the mesh, so that the colour of a region shows also through a fine one."""
 UNUSED_COLOR = "orange"
@@ -174,6 +176,9 @@ class Scene:
             cmap=list(self.paint.names),
             clim=(-0.5, len(self.paint.names) - 0.5),  # the colour of a name is that of its place
             nan_color=UNNAMED_COLOR,
+            lighting=self.preview.dimension == 3,  # flat shapes have the colours as they are
+            ambient=AMBIENT,
+            diffuse=1 - AMBIENT,
             show_scalar_bar=False,
             show_edges=self.preview.dimension == 3,
             edge_color=self.paint.ink,

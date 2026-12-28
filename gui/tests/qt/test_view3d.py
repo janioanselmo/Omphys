@@ -25,7 +25,7 @@ from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
-from omphys_gui.view3d.paint import DARK
+from omphys_gui.view3d.paint import DARK, LIGHT
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
 PREVIEW_TIMEOUT_MS = 180_000
@@ -714,3 +714,39 @@ def test_the_drawing_takes_the_colours_of_the_theme() -> None:
     assert plotter.background_color == DARK.paper
     assert plotter.actors[OUTLINE_ACTOR].prop.color == "white"
     plotter.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_a_region_has_the_colour_of_its_place_in_the_list(dimension: int) -> None:
+    """Also seen from the side, where the light once left a dark red almost black."""
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import numpy as np
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import Scene
+
+    data = {
+        "dimension": dimension,
+        "points": [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]],
+        "cells": [[0, 1, 2], [0, 2, 3]],
+        "cell_dimension": [2, 2],
+        "entity": [1, 1],
+        "region": [2, 2],
+        "boundary": [0, 0],
+        "interface": [0, 0],
+        "region_tags": {"a": 1, "b": 2},
+    }
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    Scene(plotter).show(Preview.from_json(data))
+    if dimension == 3:
+        plotter.view_vector((1, 0, 0.3))
+    pixels = plotter.screenshot(None, return_img=True)[..., :3].reshape(-1, 3)
+    plotter.close()
+    named = np.array(pv.Color(LIGHT.names[1]).int_rgb[:3])
+    kinds, counts = np.unique(pixels[(pixels < 250).any(axis=1)], axis=0, return_counts=True)
+    seen = kinds[counts.argmax()]
+    if dimension == 2:
+        assert np.abs(seen - named).max() <= 2
+    else:
+        assert seen[0] > 0.5 * named[0] and seen[1:].max() < 0.3 * seen[0]
