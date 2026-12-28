@@ -550,6 +550,22 @@ formulation leaves in `context.notes` was dropped.
 5. *A mode at zero* is flagged `rigid`, which is right for a solid and wrong for an electrostatic field between two conductors. The field
    says it: `FieldVariable.zero_mode`, `rigid` by default, is the flag. The key `rigid` stays, and is true only for a rigid motion.
 
+**2026-12-28, notes of every physics.** It replaces the last sentence of point 4 above: `context.notes` goes to the run's notes whatever the
+formulation, also for damped modes. Only notes: frequencies, tables and files stay as they are.
+
+1. *What was dropped.* In `eigenvalue` steps, since 1.3.0: the cell Péclet number of a carried field, for `pde` a warning, and the
+   degree too high for its velocity. In every step, since 1.0.0: local axes that vary in space (ADR 0048).
+2. *Why it matters.* Bar of 1 m with both ends fixed, 20 cells, first rate against $v^2/4D + D \pi^2$: with P1 elements, and without
+   stabilisation, it is 25 % off at a cell Péclet number of 2 and 81 % at 4, and the run said nothing.
+3. *Text.* "The solution may oscillate" is for a solution. In these steps the note says that the decay rates may be far off and that
+   modes may oscillate that should not, above a cell Péclet number of 1, with stabilisation too (16 % off at 2).
+4. *Velocity of an earlier step.* It is known here before the forms are built, so the number is computed then.
+5. *The flag `sensitive` does not see this error,* and stays as it is. It estimates what rounding and the solver do to the eigenvalues of the
+   matrices, not how far the matrices are from the equation. With P1 and a cell Péclet number above 1 the two neighbours
+   of a node enter with opposite signs, so the eigenvalues are complex and well conditioned: their real parts are close to $3 D / h^2$ whatever the
+   velocity (1200 1/s above, exactly, for the real one) and the estimate is small. With P2 or stabilisation the matrices are closer to the
+   equation, whose modes grow as $e^{vx/2D}$, and the flag appears for that reason. No flag is no proof of a good mesh.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):
