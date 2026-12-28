@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Radiation between surfaces (`surface_to_surface`) on curved cells, `mesh.geometric_order: 2`, in 2D, axisymmetric and 3D
+  models: the view factors are those of the curved facets, a concave facet sees itself, and obstruction follows the curved
+  sides. Net radiation between concentric circles, cells of 0.2 m: 1.8e-5 off, against 5.1e-3 with straight cells
+  (ADR 0022, #685).
 - GUI: on Windows, the button *Update* downloads, installs and tries a new version beside the one in use, opens it with the
   same model and then removes the old one. If something fails, or the program closes in the middle, the next start finishes
   the update or undoes it (ADR 0074, part 5; #680).
