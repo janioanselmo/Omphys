@@ -13,16 +13,18 @@ from __future__ import annotations
 
 import argparse
 import ast
+import difflib
 import json
 import re
 from collections.abc import Iterator
 from importlib.metadata import entry_points
 from pathlib import Path
 
-GUI = Path(__file__).resolve().parents[1] / "gui" / "src" / "omphys_gui"
+ROOT = Path(__file__).resolve().parents[1]
+GUI = ROOT / "gui" / "src" / "omphys_gui"
 LANGUAGE = "pt_BR"
-MARKS = re.compile(r"\{[^{}]*\}|``[^`]+``|\$\w+")
-"""What a translation must keep: places to fill in, names of the model file, parameters."""
+MARKS = re.compile(r"\{[^{}]*\}|``[^`]+``|\$\w+|\w*_\w+")
+"""What a translation must keep: places to fill in, names of the model file, symbols."""
 
 
 def gui_texts() -> frozenset[str]:
@@ -120,11 +122,42 @@ def translated(name: str, language: str = LANGUAGE) -> dict[str, str]:
     from omphys.infrastructure.plugins.locales import read_texts
 
     if name == "gui":
-        file = GUI / "locales" / f"{language}.json"
-        texts: dict[str, str] = json.loads(file.read_text(encoding="utf-8"))
+        texts: dict[str, str] = json.loads(locale_file(name, language).read_text(encoding="utf-8"))
         return texts
     package = "omphys" if name == "core" else f"omphys_{name}"
     return read_texts(f"{package}:locales", language)
+
+
+def locale_file(name: str, language: str = LANGUAGE) -> Path:
+    """Return the file with the translations of ``gui``, ``core`` or a module."""
+    if name == "gui":
+        return GUI / "locales" / f"{language}.json"
+    folder, package = (
+        ("core", "omphys") if name == "core" else (f"modules/{name}", f"omphys_{name}")
+    )
+    return ROOT / folder / "src" / package / "locales" / f"{language}.json"
+
+
+def orphans(name: str, texts: frozenset[str]) -> list[str]:
+    """Return what to do about each translation whose English text is gone, with its line."""
+    file = locale_file(name)
+    lines = file.read_text(encoding="utf-8").splitlines() if file.is_file() else []
+    there = translated(name)
+    left = sorted(texts - there.keys())
+    found = []
+    for old in sorted(there.keys() - texts):
+        key = f"{json.dumps(old, ensure_ascii=False)}:"
+        line = next((n for n, text in enumerate(lines, 1) if text.lstrip().startswith(key)), 0)
+        close = difflib.get_close_matches(old, left, n=1, cutoff=0.6)
+        new = json.dumps(close[0], ensure_ascii=False) if close else ""
+        todo = (
+            f"the English text now is {new}: put it here and correct the translation, or delete "
+            "the line"
+            if new
+            else "the English text is gone: delete the line"
+        )
+        found.append(f"{file.relative_to(ROOT).as_posix()}:{line}: {todo}\n    was {key[:-1]}")
+    return found
 
 
 def broken(english: str, translation: str) -> str:
@@ -158,8 +191,8 @@ def main() -> None:
         return
     for name, texts in said.items():
         there = translated(name)
-        orphans = len(there.keys() - texts)
-        note = f", {orphans} orphans" if orphans else ""
+        gone = len(there.keys() - texts)
+        note = f", {gone} orphans" if gone else ""
         print(f"{name:14}{len(texts & there.keys()):5} of {len(texts)}{note}")
     print(f"{'out of tr()':14}{sum(map(len, outside_tr().values())):5} texts of the interface")
 
