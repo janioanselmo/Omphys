@@ -8,7 +8,7 @@ from omphys_rf import MANIFEST
 def test_manifest_describes_a_physics_module() -> None:
     assert MANIFEST.name == "rf"
     assert MANIFEST.kind is ModuleKind.PHYSICS
-    assert MANIFEST.physics == ("electromagnetic_waves",)
+    assert MANIFEST.physics == ("electromagnetic_waves", "cavity_modes")
     assert not MANIFEST.depends_on
 
 

@@ -449,13 +449,12 @@ def step_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
         )
 
 
-def open_boundary_refusal(faces: Iterable[str]) -> str:
+def open_boundary_refusal(faces: Iterable[str], setup: PhysicsSetup) -> str:
     """Say which outer boundaries have no condition; the solver, with the mesh, says it too."""
+    *others, last = [str(t.name) for t in setup.interface.boundary_condition_types]
     return (
-        f"no boundary condition on {', '.join(faces)}: give "
-        "perfect_electric_conductor, perfect_magnetic_conductor, surface_impedance, "
-        "absorbing or port to every outer boundary, or it would be a magnetic conductor without "
-        "the model saying so"
+        f"no boundary condition on {', '.join(faces)}: give {', '.join(others)} or {last} "
+        "to every outer boundary, or it would be a magnetic conductor without the model saying so"
     )
 
 
@@ -476,7 +475,7 @@ def open_boundary_rule(
     given |= {b for c in model.constraints_of(setup.label) for b in c.boundaries}
     if bare := [str(name) for name in faces if name not in given]:
         yield Finding(
-            open_boundary_refusal(bare),
+            open_boundary_refusal(bare, setup),
             ("physics", str(setup.label), "boundary_conditions"),
         )
 

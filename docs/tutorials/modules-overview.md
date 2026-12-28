@@ -16,7 +16,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary, transient (quasi-static or dynamic), eigenfrequency |
 | `omphys-species` | physics | `species_transport` | `concentration` (mol/m³) | stationary, transient |
 | `omphys-flow` | physics | `laminar_flow` | `velocity` (m/s, vector), `pressure` (Pa) | stationary, transient |
-| `omphys-rf` | physics | `electromagnetic_waves` (in development, in no release yet) | `electric_field_real`, `electric_field_imag` (V/m, vectors) | stationary |
+| `omphys-rf` | physics | `electromagnetic_waves`, `cavity_modes` (in development, in no release yet) | `electric_field_real`, `electric_field_imag` (V/m, vectors); `electric_field` | stationary; `eigenfrequency` for `cavity_modes` |
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion`, `electromagnetic_heating` (needs `omphys-rf`) | none of its own | as the physics it couples |
@@ -155,6 +155,10 @@ fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec e
 | Open space | `matched_layer` under `sources` (`regions`, `reflection`): regions around the others where the wave dies |
 | Derived fields | `electric_field_norm` (V/m), `dissipated_power_density` (W/m³) |
 | Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes`; `dissipated_power` (W) per region; `outgoing_power` (W) per absorbing boundary and per matched layer; `wall_dissipated_power` (W) per boundary |
+
+`cavity_modes` finds the natural frequencies and the fields (`electric_field`) of a closed cavity without losses, in an
+`eigenfrequency` step. Material properties: `relative_permittivity`, `relative_permeability`; boundary conditions:
+`perfect_electric_conductor`, `perfect_magnetic_conductor`.
 
 Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md). Step by step:
 [Model a waveguide](../how-to/model-a-waveguide.md).
