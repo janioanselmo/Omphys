@@ -497,7 +497,7 @@ class _LinearSteps:
             entity_maps=context.entity_maps or None,
             kind="mpi",
         )
-        retry_with_more_memory(self.problem.solver)
+        retry_with_more_memory(self.problem.solver, forms.spaces)
         self._reduced = None
         if forms.constraint is not None:  # periodic sides (ADR 0052)
             self._reduced = ReducedMatrix(self.problem.A, self.problem.a, forms.constraint)
