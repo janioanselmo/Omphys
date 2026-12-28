@@ -126,6 +126,8 @@ match one of its patterns (`*` any text, `?` one character):
 | `probe.<probe>.<physics>.<field>` | a point probe (`.x`, `.y`, `.z` for a vector field) |
 | `probe.<probe>.<physics>.<field>.min` / `.max` | a line probe |
 | `boundary.<physics>.<quantity>.<boundary>` | a boundary quantity (flows, forces, currents) |
+| `region.<physics>.<quantity>.<region>` | a region quantity (integrals, aggregates) of one region or body |
+| `total.<physics>.<quantity>` | a region quantity of the whole physics (`region: null` in the manifest) |
 | `field.<physics>.<field>.min` / `.max` | the range of a field |
 | `mode.<physics>.<n>.frequency` / `.decay_rate` / `.oscillation_frequency` / `.load_factor` | eigenvalue and buckling steps |
 | `mode.<physics>.<n>.effective_mass_<d>` | the effective mass of a natural mode of a displacement along `x`, `y` or `z` |
@@ -139,6 +141,7 @@ step's number, from 1) ends the names, so that no step replaces another:
   prestress are, for instance, `mode.solid.1.frequency@modes.1` and
   `mode.solid.1.frequency@modes.3`;
 - the probes and boundary quantities, when more than one step gives any of them;
+- the region quantities, likewise;
 - a field's range, when more than one step solves that field.
 
 A pattern must match the whole name: `mode.*.frequency@*` takes every step's
