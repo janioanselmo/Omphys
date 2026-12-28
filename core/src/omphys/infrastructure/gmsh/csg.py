@@ -608,6 +608,12 @@ _FIELDS: dict[str, tuple[set[str], set[str]]] = {
 }
 
 
+def fields_of(kind: str) -> tuple[frozenset[str], frozenset[str]]:
+    """Return the fields that a kind of shape requires and those it may have."""
+    required, optional = _FIELDS[kind]
+    return frozenset(required), frozenset(optional)
+
+
 def a_kind(kind: str) -> str:
     """Return a kind of shape with its article: ``a box``, ``an annulus``."""
     return f"{'an' if kind[0] in 'aeiou' else 'a'} {kind}"

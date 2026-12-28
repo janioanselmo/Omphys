@@ -1,11 +1,12 @@
 # Electromagnetic waves
 
 Module `omphys-rf` (ADR 0072), in three dimensions: `electromagnetic_waves`, the electric field of a
-source at one frequency, and `cavity_modes`, the [fields that a closed cavity holds](#cavity-modes) without any source. The module is in development: it is in the
-repository and in no release yet. This page follows the code:
+source at one frequency, and `cavity_modes`, the [fields that a closed cavity holds](#cavity-modes) without any source.
+The module is in development: it is in the repository and in no release yet. To write a model, see
+[Model a waveguide and its S-parameters](../how-to/model-a-waveguide.md). This page follows the code:
 
-- declarative interface: `modules/rf/src/omphys_rf/domain/electromagnetic_waves.py`;
-- weak form (FEniCSx): `modules/rf/src/omphys_rf/infrastructure/fenicsx/formulation.py`;
+- declarative interfaces: `modules/rf/src/omphys_rf/domain/electromagnetic_waves.py` and `cavity_modes.py`;
+- weak forms (FEniCSx): `modules/rf/src/omphys_rf/infrastructure/fenicsx/formulation.py` and `cavity.py`;
 - real and imaginary parts as two real fields:
   `core/src/omphys/infrastructure/fenicsx/complex_forms.py` and `symmetric.py`.
 

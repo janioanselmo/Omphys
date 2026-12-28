@@ -8,18 +8,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-rf`: `matched_layer`, regions around the others where a wave dies at any angle, for open
+  space. With 12 mm and cells of 3 mm it sends back 8.1e-3 of the amplitude or less at angles from
+  30 to 70 degrees, where the `absorbing` boundary sends back 0.07 to 0.48 (#634).
+- GUI: a start page, with a new model in 2D, 2D axisymmetric or 3D, four examples that run and the
+  last models; *File > Start page* brings it back (#629).
+- `mesh.adaptive` takes events, global variables and several study steps, stationary and transient:
+  one mesh serves every state, each physics has an estimate and a target in each step, and the
+  manifest gives them under `steps` in each round (ADR 0071, #625).
+- `omphys-multiphysics`: `electromagnetic_heating` gives the heat of the metal walls
+  (`surface_impedance`) to the surface, on an outer boundary or on an interface with a metal in
+  which only the heat is solved, and reports `electromagnetic_wall_power` (W) per wall; a run note
+  says what is left out (ADR 0072, #627).
 - GUI: the model is built in six steps (geometry, materials, physics, mesh, study and results), in a
   bar that says how far each one is; the tree shows the sections of the current step, with buttons
   for what goes in it, and *View > Whole model tree* brings the whole tree back (#624).
-- Validation: ports and S-parameters of `omphys-rf` against NGSolve and mode matching, an iris in a
-  WR-90 guide from 8.5 to 12 GHz; within 1.9e-3 in modulus and phase with 0.2 mm cells at the edges
-  of the slot, and converging (#626).
+- Validation: ports and S-parameters of `omphys-rf` against mode matching and NGSolve, on two irises
+  in a WR-90 guide from 8.5 to 12 GHz, one with a lossy filling; within 1.9e-3 with 0.2 mm cells at
+  the edges, and 3e-5 with the filling and 1.5 mm elsewhere (#626, #632).
 - `omphys-rf` (not on PyPI yet): the boundary conditions `absorbing` (first order, with a note on
   the estimated angle and the power sent back) and `surface_impedance` (a metal wall with losses),
   with `outgoing_power` and `wall_dissipated_power` (W) per boundary; a boundary with two conditions
   is refused (ADR 0072, #615).
-- `omphys-multiphysics`: `electromagnetic_heating` notes the power taken by the walls, which it does
-  not give to the temperature (#615).
 - The `lu` blocks of a `fieldsplit`, the superposition and Maxwell force solves of electrostatics
   and the first acceleration of a mixed solid with inertia also repeat a factorisation that ran out
   of the memory MUMPS estimated (#616).
@@ -32,11 +42,37 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Monolithic groups of flow and heat in very wide domains no longer stall on poor linear solutions: a
+  factorisation that delays many pivots (4 % of the rows or more) is tried with the fields scaled to
+  the same size, and stays so if that leaves far fewer. A cavity of 1 km takes 4 linear solves instead
+  of 30; ordinary flows keep the same bits. A matrix that is singular only with those scales is now
+  factorised as given (#633).
+- Windows installer of the interface: each version has its own folder in the Start menu,
+  `Omphys <version>`, instead of the shared folder `Omphys`, so no version's shortcut depends on
+  another's. On one PC the shared folder was gone after 1.3.1 was uninstalled beside 1.4.0; this was
+  not reproduced on a clean Windows and its cause is not known. The installer is now tested beside
+  1.3.1, 1.4.0 and a later version (#631).
+- GUI: the 3D view takes the background of the theme, and the regions have colours that are seen in
+  both themes and told apart with colour blindness (#635).
+- The validation warns of a field that an interval, a rectangle or a box ignores, such as `radius`
+  (#635).
+- GUI: a physics folds its options, and its initial values when no step is transient; what is filled
+  in stays open (#624).
+- GUI: the view is in the middle and the forms on its right. The menus are *File*, *Edit*, *View*,
+  *Run* and *Help*; *Add* and *Geometry* are under *Edit*. *Problems* and *Log* start hidden, and the
+  foot of the window counts the errors and what is missing. The guide has a table with the new place
+  of each command (#629).
 - Clearer English descriptions of the geometry sources, the solid, Joule heating, thermal expansion
   and the ambient temperature of an enclosure (#617, #618, #619).
 
 ### Fixed
 
+- GUI: a fine mesh no longer hides the colour of its region, and the form of a primitive shows only
+  the fields it takes (#635).
+- `mesh.adaptive` in a transient step: the solution of a quasi-static physics at the start of the
+  span now counts in the estimate. In 1.4.0 a state that is on only at the start, such as the first
+  pair of switched electrodes, got no small cells near it. The estimated errors of quasi-static
+  physics change a little (#625).
 - GUI: a description of several lines in a form was drawn at the height of the previous one, which
   cut its letters (#624).
 

@@ -160,7 +160,8 @@ fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec e
 `eigenfrequency` step. Material properties: `relative_permittivity`, `relative_permeability`; boundary conditions:
 `perfect_electric_conductor`, `perfect_magnetic_conductor`.
 
-Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md).
+Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md). Step by step:
+[Model a waveguide](../how-to/model-a-waveguide.md).
 
 ## Your own equation (`omphys-pde`)
 

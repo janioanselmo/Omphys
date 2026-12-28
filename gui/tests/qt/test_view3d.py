@@ -25,6 +25,7 @@ from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.view3d.paint import DARK, LIGHT
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
 PREVIEW_TIMEOUT_MS = 180_000
@@ -648,3 +649,104 @@ def test_hidden_cells_are_not_drawn_nor_picked() -> None:
     scene.hide(())
     assert scene.pick_at(*place) == 4
     plotter.close()
+
+
+def _fine_square(cells: int) -> Preview:
+    """Return the face of a body, of two triangles for each of ``cells`` by ``cells`` squares."""
+    side = cells + 1
+    corners = [j * side + i for j in range(cells) for i in range(cells)]
+    triangles = [
+        triangle
+        for c in corners
+        for triangle in ([c, c + 1, c + side + 1], [c, c + side + 1, c + side])
+    ]
+    data = {
+        "dimension": 3,
+        "points": [[i, j, 0] for j in range(side) for i in range(side)],
+        "cells": triangles,
+        "cell_dimension": [2] * len(triangles),
+        "entity": [1] * len(triangles),
+        "region": [1] * len(triangles),
+        "boundary": [0] * len(triangles),
+        "interface": [0] * len(triangles),
+        "region_tags": {"body": 1},
+    }
+    return Preview.from_json(data)
+
+
+def test_a_fine_mesh_lets_the_colour_of_the_region_show() -> None:
+    """With its thick solid lines a bar with a fine mesh was grey."""
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import MESH_ACTOR, Scene
+
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    scene = Scene(plotter)
+    scene.show(_fine_square(40))
+    plotter.view_xy()
+
+    def blue() -> int:  # the pixels in the colour of the region
+        pixels = plotter.screenshot(None, return_img=True)[..., :3].astype(int)
+        return int((pixels[..., 2] - pixels[..., 0] > 50).sum())
+
+    with_lines = blue()
+    plotter.actors[MESH_ACTOR].prop.show_edges = False
+    without = blue()
+    plotter.close()
+    assert with_lines > 0.9 * without > 0
+
+
+def test_the_drawing_takes_the_colours_of_the_theme() -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import OUTLINE_ACTOR, Scene
+
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    scene = Scene(plotter)
+    scene.show(_fine_square(2))
+    assert plotter.background_color == "white"
+    assert plotter.actors[OUTLINE_ACTOR].prop.color == "black"
+    scene.repaint(DARK)
+    assert plotter.background_color == DARK.paper
+    assert plotter.actors[OUTLINE_ACTOR].prop.color == "white"
+    plotter.close()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_a_region_has_the_colour_of_its_place_in_the_list(dimension: int) -> None:
+    """Also seen from the side, where the light once left a dark red almost black."""
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import numpy as np
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import Scene
+
+    data = {
+        "dimension": dimension,
+        "points": [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]],
+        "cells": [[0, 1, 2], [0, 2, 3]],
+        "cell_dimension": [2, 2],
+        "entity": [1, 1],
+        "region": [2, 2],
+        "boundary": [0, 0],
+        "interface": [0, 0],
+        "region_tags": {"a": 1, "b": 2},
+    }
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    Scene(plotter).show(Preview.from_json(data))
+    if dimension == 3:
+        plotter.view_vector((1, 0, 0.3))
+    pixels = plotter.screenshot(None, return_img=True)[..., :3].reshape(-1, 3)
+    plotter.close()
+    named = np.array(pv.Color(LIGHT.names[1]).int_rgb[:3])
+    kinds, counts = np.unique(pixels[(pixels < 250).any(axis=1)], axis=0, return_counts=True)
+    seen = kinds[counts.argmax()]
+    if dimension == 2:
+        assert np.abs(seen - named).max() <= 2
+    else:
+        assert seen[0] > 0.5 * named[0] and seen[1:].max() < 0.3 * seen[0]

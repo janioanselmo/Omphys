@@ -27,7 +27,7 @@ Status: `cavity_modes`, field `electric_field` (V/m): natural frequencies and fi
 losses, 3D, `eigenfrequency` steps. Material: `relative_permittivity`, `relative_permeability`. Conditions:
 `perfect_electric_conductor`, `perfect_magnetic_conductor`.
 
-Next (ADR 0072): how-to pages.
+How to write a model: `docs/how-to/model-a-waveguide.md`. Next: the quality factor of cavity modes.
 
 ## Layout (ADR 0008)
 

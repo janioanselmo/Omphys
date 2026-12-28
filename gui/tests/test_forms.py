@@ -304,3 +304,18 @@ def test_the_keys_of_a_co_simulation_are_fields_of_its_form(
     assert set(document.value(cell)) == {"physics", "read"}
     assert {"participant", "configuration"} <= set(fields(block))
     assert "mesh" in fields(cell) and "regions" not in fields(cell)
+
+
+def test_a_primitive_shows_only_the_fields_it_takes(index: SchemaIndex) -> None:
+    def shown(primitive: str, **more: str) -> dict[str, bool]:
+        source = {"primitive": primitive, **more}
+        form = form_at(index, {"geometry": {"space": "3d", "source": source}}, ("geometry",))
+        source_field = next(f for f in form.fields if f.key == "source")
+        return {f.key: f.required for f in source_field.fields}
+
+    assert shown("box") == {"primitive": True, "size": True, "origin": False, "sides": False}
+    assert set(shown("cylinder")) == {
+        "primitive", "radius", "height", "origin", "axis", "inner_radius", "sides"
+    }  # fmt: skip
+    assert shown("sphere")["layers"] is False
+    assert "radius" in shown("box", radius="1 cm")  # written, though it does not serve

@@ -794,6 +794,7 @@ class _Converter:
             )
 
         self.warnings.extend(_unused_shapes(doc.source))
+        self.warnings.extend(_ignored_lengths(doc.source))
         self.problems.extend(_mesh_source_problems(doc))
         base = self.attempt(("geometry",), outer)
         selected = self.selected_interfaces(doc)
@@ -2161,6 +2162,28 @@ def _unused_shapes(source: Mapping[str, Any] | None) -> list[Problem]:
         Problem(f"{name} {rest}", ("geometry", "source", "shapes", str(name)))
         for name in shapes
         if name not in used
+    ]
+
+
+STRAIGHT_PRIMITIVES = {"interval": "an interval", "rectangle": "a rectangle", "box": "a box"}
+ROUND_FIELDS = ("center", "radius", "inner_radius", "outer_radius", "height", "axis")
+"""Fields that only the round primitives read."""
+
+
+def _ignored_lengths(source: Mapping[str, Any] | None) -> list[Problem]:
+    """Warn of each field of a round primitive given to one with straight sides.
+
+    The run ignores it. It is no error, since files with one were always accepted (ADR 0056);
+    a round primitive refuses the fields it does not take, in the geometry adapters.
+    """
+    given = source or {}
+    kind = STRAIGHT_PRIMITIVES.get(str(given.get("primitive")))
+    if kind is None:
+        return []
+    return [
+        Problem(f"{name} does not apply to {kind} and is ignored", ("geometry", "source", name))
+        for name in ROUND_FIELDS
+        if given.get(name) is not None
     ]
 
 

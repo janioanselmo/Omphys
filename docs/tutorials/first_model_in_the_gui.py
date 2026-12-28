@@ -296,6 +296,7 @@ def steps(window: MainWindow, path: Path) -> None:
     print(f"cooled face: {field['min']:.4f} K, by hand {cooled:.4f} K")
     assert abs(field["min"] - cooled) < 1e-3
     wait(lambda: results.canvas.plotter is not None and not results.busy, "the picture")
+    window.log_dock.hide()  # it came with the run, and names folders of this machine
     save(window, "gui-results")
     # 6. The line
     results.pages.setCurrentWidget(results.line_page)

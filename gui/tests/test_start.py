@@ -37,10 +37,10 @@ def test_the_name_of_a_model_is_read_from_its_file(tmp_path: Path) -> None:
 
 
 def test_the_last_models(tmp_path: Path) -> None:
-    files: tuple[Path, ...] = ()
+    files: tuple[recent.Recent, ...] = ()
     for n in (*range(recent.KEPT + 2), 4):
         files = recent.with_file(files, tmp_path / f"{n}.yaml")
     assert len(files) == recent.KEPT
-    assert [file.stem for file in files[:3]] == ["4", "7", "6"]
+    assert [(file.stem, name) for file, name in files[:2]] == [("4", "4.yaml"), ("7", "7.yaml")]
     assert recent.from_text(recent.to_text(files)) == files
     assert recent.from_text("") == recent.from_text("{}") == recent.from_text("[1]") == ()
