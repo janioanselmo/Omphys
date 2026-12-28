@@ -7,7 +7,9 @@ Each check holds under ``mpirun -n 2``.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -94,8 +96,10 @@ def _recorded(solve: Any) -> SolveResult:
 def test_a_factorisation_that_works_is_not_touched() -> None:
     """The same bits, the same pivots and no note."""
     found, counts = [], []
-    for retry in (False, True):
-        solver = _solver(_matrix(), retry)
+    for spaces in (None, (), _halves(_matrix())):  # as given, one field, two very uneven ones
+        solver = _solver(_uneven(_matrix(), 2.0**-20)[0], retry=False)
+        if spaces is not None:
+            direct.retry_with_more_memory(solver, spaces)
 
         def solve(solver: Any = solver) -> None:
             reason, values = _solve(solver)
@@ -106,8 +110,9 @@ def test_a_factorisation_that_works_is_not_touched() -> None:
         factor = solver.getPC().getFactorMatrix()
         counts.append([factor.getMumpsInfog(i) for i in (3, 9, 12, 13, 14, 28)])
         assert factor.getMumpsIcntl(14) == 20
-    assert np.array_equal(*found)
-    assert counts[0] == counts[1]
+    for values, count in zip(found, counts, strict=True):
+        assert np.array_equal(values, found[0])
+        assert count == counts[0]
 
 
 def test_the_retry(small_estimate: Any) -> None:
@@ -171,6 +176,76 @@ def test_a_matrix_assembled_again_in_place(small_estimate: Any) -> None:
         assert values == pytest.approx(expected, rel=1e-12)
 
     assert "1 factorisation(s)" in _recorded(solve).info["notes"][1]
+
+
+def _halves(matrix: Any) -> list[Any]:
+    """Two fields, as spaces: the first half of the rows of each process and the others."""
+    low, high = matrix.getOwnershipRange()
+    sizes = [(high - low) // 2, high - low - (high - low) // 2]
+    return [
+        SimpleNamespace(
+            dofmap=SimpleNamespace(index_map=SimpleNamespace(size_local=n), index_map_bs=1)
+        )
+        for n in sizes
+    ]
+
+
+def _uneven(matrix: Any, scale: float) -> tuple[Any, Any]:
+    """Return ``S A S`` and the diagonal of ``S``: 1 in the first field, ``scale`` in the other."""
+    diagonal = matrix.createVecLeft()
+    rows = _halves(matrix)[0].dofmap.index_map.size_local
+    diagonal.setArray(np.where(np.arange(diagonal.getLocalSize()) < rows, 1.0, scale))
+    matrix.diagonalScale(diagonal, diagonal)
+    return matrix, diagonal
+
+
+def test_the_scales_of_the_blocks() -> None:
+    """Those that undo the difference, up to the rounding to powers of two; the same everywhere."""
+    from mpi4py import MPI
+
+    for scale in (2.0**-20, 1.0, 1.0e9):
+        matrix, _ = _uneven(_matrix(), scale)
+        sizes = [s.dofmap.index_map.size_local for s in _halves(matrix)]
+        first, second = direct.block_scales(matrix, sizes)
+        assert MPI.COMM_WORLD.allgather((first, second)).count((first, second)) == (
+            MPI.COMM_WORLD.size
+        )
+        assert math.frexp(first)[0] == math.frexp(second)[0] == 0.5
+        assert 0.4 < first / (second * scale) < 2.5
+
+
+def test_the_scaled_system(small_estimate: Any) -> None:
+    """The caller gets the solution of its own system, and its right-hand side as it was.
+
+    The estimate is too small for the scaled matrix too, so both answers are used. The second
+    matrix is the first one with new values, the third solve has the same matrix.
+    """
+    scale = 2.0**-20
+    solver = _solver(_uneven(_matrix(), scale)[0], retry=False)
+    matrix = solver.getOperators()[0]
+    direct.retry_with_more_memory(solver, _halves(matrix))
+    x, b = matrix.createVecs()
+
+    def solve() -> None:
+        expected: Any = None
+        for shift in (0.0, 0.5, None):
+            if shift is not None:
+                small_estimate.delValue(OPTION)
+                _, expected = _solve(_solver(_matrix(shift), retry=False))
+                small_estimate.setValue(OPTION, SMALL)
+                other, diagonal = _uneven(_matrix(shift), scale)
+                other.copy(matrix)
+            b.setArray((np.arange(*matrix.getOwnershipRange()) % 7 + 1.0) * diagonal.getArray())
+            given = b.getArray().copy()
+            solver.solve(b, x)
+            assert solver.getConvergedReason() > 0
+            assert solver.getOperators()[0].handle != matrix.handle  # the scaled one
+            assert np.array_equal(b.getArray(), given)
+            assert x.getArray() * diagonal.getArray() == pytest.approx(expected, rel=1e-10)
+
+    _, scaled, repeated = _recorded(solve).info["notes"]
+    assert "1 factorisation(s)" in scaled and "fields scaled" in scaled
+    assert "1 factorisation(s)" in repeated and "margin" in repeated
 
 
 def test_the_limit(small_estimate: Any, monkeypatch: pytest.MonkeyPatch) -> None:

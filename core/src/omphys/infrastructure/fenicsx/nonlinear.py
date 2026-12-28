@@ -585,7 +585,7 @@ def _problem(
 ) -> Any:
     """Build the SNES problem: dolfinx's, or a constrained one (ADR 0052)."""
     problem = _built(residual, u, bcs, options, prefix, entity_maps, constraint)
-    retry_with_more_memory(problem.solver.getKSP())
+    retry_with_more_memory(problem.solver.getKSP(), [p.function_space for p in parts(u)])
     return problem
 
 
