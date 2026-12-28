@@ -460,7 +460,8 @@ The tests are in `modules/species/tests/integration/`; all of them also run with
   gradient on ten cells keeps its matter to $10^{-9}$ over 50 steps; the steady flow through full
   sites is $D c_0 / L$ to $10^{-12}$; with fast exchange a cosine decays at
   $D \pi^2 / (1 + k n / p)$ to $3.3 \times 10^{-6}$; carried by a solved flow in
-  `modules/flow/tests/integration/test_flow_solutal.py`. Comparison with an open reference code:
+  `modules/flow/tests/integration/test_flow_solutal.py`, and solved with a flow that it drives in
+  `test_flow_species_group.py`. Comparison with an open reference code:
   `benchmarks/validation/hydrogen_permeation_reference`.
 - **Variable diffusivity** (`test_species_variable_diffusivity.py`):
   - Kirchhoff transform in 1D, $D = D_0 (1 + b c)$ between $c_0 = 2$ and

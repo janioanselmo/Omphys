@@ -432,3 +432,21 @@ except in 2 of the 216 on the first, where it was wrong and nothing said so.
 - *Check.* A linear solve of a physics with several fields checks its residual, field by field,
   against the size of the terms of the equations, and stops above 10⁻⁸. Newton's method needs no
   such check: its own test is on the residual of the equations, whatever the linear solver returned.
+
+Addendum (2026-12-28, proposed with the ticket `SPECIES_COUPLINGS`): **implicitly coupled state
+variables in a transient group with a flow**, refused by the second stage above. That refusal also
+shut out the source `immobile_exchange` (ADR 0061), whose variable is always implicit, so a species
+that sites hold could not drive the flow that carries it. With `backward_euler`, at a fixed or an
+adaptive step and in both strategies, a variable with `coupling: implicit` on a physics with one
+field and a time derivative is now eliminated at every point as in ADR 0042 (decision of
+23/12/2026). Every equation of the group that reads it, the flow's included, reads its value at the
+end of the step as a function of the fields being solved.
+
+Still refused, each with a way out: variables that keep a `maximum`; `bdf2` with any state variable;
+an implicit variable of a quasi-static physics of the group, which is iterated around the whole
+step; and an implicit rate that reads a field of the flow beyond the first (the pressure), which is
+no evolving unknown and may be known up to a constant only.
+
+Verified in `modules/flow/tests/integration/test_flow_species_group.py`. One refusal is new for every
+group, with or without a flow: a rate that reads a field solved on other regions passed the
+validation, and the run then stopped with an error of the finite element library.

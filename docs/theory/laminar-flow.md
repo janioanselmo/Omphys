@@ -356,8 +356,13 @@ tests the derivative too, with the velocity of the new instant in every term of 
 
 At the start the velocity is made consistent as above; the pressure at $t = 0$ is found with the
 other fields at their initial values, together with the quasi-static physics of the group (an
-electric potential). Not with an inertial solid, implicitly coupled state variables or, with
+electric potential). Not with an inertial solid, state variables that keep a maximum or, with
 `bdf2`, any state variable, a contact interface or adaptive steps: `omphys validate` refuses them.
+
+State variables with `coupling: implicit` on the heat or on a species (`immobile_exchange` among
+them) are eliminated at every point (ADR 0042): each equation, the momentum equation included,
+reads the value at the end of the step as a function of the fields being solved. The rate may read
+the velocity, not the pressure.
 
 ## Verification
 
@@ -530,6 +535,17 @@ channels and the pipe is conserved to $10^{-8}$ or better.
 - a species that sites hold (`immobile_exchange`) carried by a solved flow: the same uptake as with
   the velocity written, in a developed flow; what enters is what the medium gains, to $10^{-9}$, in an
   entrance flow; and in the end every site is at its equilibrium.
+
+**With implicitly coupled state variables** (`test_flow_species_group.py`), in both strategies:
+
+- between two walls, a species that sites hold, a heat physics with a variable whose rate reads the
+  temperature and the velocity, and a flow driven by the species, the sites and that variable. The
+  sines across the gap are stepped by a matrix of five rows: velocity, concentration, sites,
+  temperature and variable within $2.4 \cdot 10^{-4}$ of it on eight cells, with periodic ends too;
+- a closed box where the flow turns, with sites that fill and a rate quadratic in its variable: the
+  species and the heat that it holds stay within $10^{-12}$, also over 54 adaptive steps
+  with 15 more rejected;
+- in a stationary step, the fields without the sites, which hold their equilibrium.
 
 **In a transient step** (`test_flow_coupled_transient.py`):
 
