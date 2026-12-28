@@ -45,6 +45,8 @@ $\mathbf{E}_i$ are parallel; elsewhere the field turns along an ellipse and its 
 | `perfect_electric_conductor` | $\mathbf{n} \times \mathbf{E} = 0$ | metal without losses; symmetry plane that the field crosses at a right angle |
 | `perfect_magnetic_conductor` | $\mathbf{n} \times \mathbf{H} = 0$ | symmetry plane that the field is parallel to |
 | `port` | the TE10 mode comes in and goes out | the section of a rectangular guide; see [Ports](#ports-and-s-parameters) |
+| `absorbing` | $\mathbf{n} \times \mu_r^{-1} \nabla \times \mathbf{E} = j k \mu_r^{-1} \mathbf{E}_t$ | an open end that the wave reaches at a right angle; see [below](#absorbing-boundaries) |
+| `surface_impedance` | $\mathbf{n} \times \mu_r^{-1} \nabla \times \mathbf{E} = j \omega \mu_0 Z_s^{-1} \mathbf{E}_t$ | a metal wall with its losses; see [below](#walls-of-a-real-metal) |
 
 The magnetic conductor is the natural condition of the weak form, so a boundary left without a
 condition would be one without the model saying so. **Every outer boundary needs a condition:**
@@ -55,6 +57,81 @@ faces that no boundary or interface of the model names.
 A model without a `current_density` and without a port with an `incident_power` is refused: nothing
 makes a field.
 
+## Absorbing boundaries
+
+```yaml
+- {type: absorbing, boundaries: open}
+```
+
+The boundary has the impedance of the medium behind it, $\sqrt{\mu / \varepsilon}$, with its losses if it has any. It is
+of first order: **only a wave at a right angle leaves whole.** Of a plane wave at the angle $\theta$ from the
+normal it sends back, in either polarisation,
+
+$$
+|R| = \frac{1 - \cos \theta}{1 + \cos \theta}
+$$
+
+| $\theta$ | 0° | 20° | 35° | 45° | 60° | 75° |
+| --- | --- | --- | --- | --- | --- | --- |
+| amplitude sent back, $|R|$ | 0 | 0.03 | 0.10 | 0.17 | 0.33 | 0.59 |
+| power sent back, $|R|^2$ | 0 | 0.1 % | 1.0 % | 2.9 % | 11 % | 35 % |
+
+The run estimates the angle and notes it when more than 1 % of the power comes back:
+
+$$
+\sin^2 \theta \approx
+\frac{\int |\mathbf{E}_n|^2 + |k^{-1} (\nabla \times \mathbf{E})_n|^2 \, ds}{\int |\mathbf{E}_t|^2 \, ds} .
+$$
+
+It counts the wave that the boundary itself reflects. Call $e$ and $h = \eta H$ the parts of the total field along the
+boundary; the condition is $h = e$.
+
+- Electric field across the plane of incidence: $\mathbf{E}$ is all tangential, $e = E_i (1 + R)$, and the normal part of
+  $\eta \mathbf{H}$ is $\sin \theta \, E_i (1 + R) = \sin \theta \, e$.
+- Magnetic field across it: $h = H_i (1 + R)$ and the normal part of $\mathbf{E}$ is $\sin \theta \, H_i (1 + R) = \sin \theta \, h =
+  \sin \theta \, e$. The tangential field is $e = \cos \theta \, H_i (1 - R)$, so **without** the reflected wave the ratio
+  would be $\tan^2 \theta$.
+
+This is exact for one plane wave without losses. With several waves it is a mean, and close to a source, to an
+edge or in a guide below its cut-off it is not an angle at all; where the ratio exceeds 1 the note says so and gives none.
+
+`boundary_quantities` of `manifest.json` has `outgoing_power` (W) for each absorbing boundary, the mean flux
+of $\tfrac12 \mathrm{Re} (\mathbf{E} \times \mathbf{H}^*)$.
+
+## Walls of a real metal
+
+```yaml
+- {type: surface_impedance, boundaries: walls, electrical_conductivity: 5.8e7 S/m}
+```
+
+The metal is outside the regions. The wave enters it by the skin depth $\delta$, and sees
+
+$$
+\delta = \sqrt{\frac{2}{\omega \mu \sigma}}, \qquad
+Z_s = (1 + j) R_s, \qquad R_s = \sqrt{\frac{\omega \mu}{2 \sigma}} = \frac{1}{\sigma \delta} .
+$$
+
+Copper at 10 GHz has $\delta$ = 0.66 µm and $R_s$ = 0.026 Ω. The parameters are `electrical_conductivity`,
+`relative_permeability` (1 by default) and `thickness`, which is optional and only checked.
+`boundary_quantities` has `wall_dissipated_power` (W), $\int |\mathbf{E}_t|^2 / (4 R_s) \, ds$, for each wall.
+
+The impedance is that of a flat, thick wall of a good conductor, so:
+
+- a conductivity below $100 \, \omega \varepsilon_0$ is refused;
+- a `thickness` below $3 \delta$ is refused; at $3 \delta$ the impedance of a wall with nothing behind is within 0.5 % of $Z_s$;
+- **the radius of curvature** must be many skin depths. The run does not measure it. It notes $\delta$, and warns
+  when $\delta$ is more than 1/20 of the smallest cell at the wall, because a mesh does not follow a radius much smaller than
+  its cells. Roughness is not modelled: a rough wall loses more.
+
+**Around a port** these walls are accepted, but the mode of the port is that of a guide without losses. The port
+then reflects up to $\alpha / (\sqrt 2 \beta)$ of the amplitude, with the attenuation $\alpha$ of the guide; the run says so
+above 2e-3. In 30 mm of WR-90 at 10 GHz with a port at each end:
+
+| Walls | Bound for each port | $|S_{11}|$ (0 is exact) | Error of $|S_{21}|$ |
+| --- | --- | --- | --- |
+| copper, 5.8e7 S/m | 6e-5 | 9e-5, that of the mesh | 1e-5 |
+| a poor metal, 1e4 S/m | 4e-3 | 1.5e-3 | 2e-4 |
+
 ## Ports and S-parameters
 
 ```yaml
@@ -63,7 +140,7 @@ boundary_conditions:
   - {type: port, boundaries: outlet, number: 2}
 ```
 
-A port is the whole section of a rectangular guide with metal on its four sides. Its width $a$ (the longer
+A port is the whole section of a rectangular guide with metal on its four sides (`perfect_electric_conductor` or `surface_impedance`). Its width $a$ (the longer
 side), its height $b$ and its normal are read from the mesh, and the material must be the same over the face and
 without losses. The mode is TE10:
 
@@ -104,7 +181,8 @@ The run reports, under `region_quantities` of `manifest.json` (`region: null`), 
   the power in other modes: 5e-4 with the ports at 0.44 $a$ from the iris (part 8e-4), 4e-3 at 0.31 $a$ (7e-3)
   and 0.05 at 0.15 $a$ (0.07). The run warns above 5e-3. **Leave half a width of straight guide before each
   port.**
-- $\sum_i |S_{ij}|^2$, the losses and the power in other modes add up to 1 **by construction**, on any mesh: the
+- $\sum_i |S_{ij}|^2$, the losses in the regions and in the walls, the power that leaves by absorbing boundaries (all over
+  the incident power) and the power in other modes add up to 1 **by construction**, on any mesh: the
   sum is not a check of the mesh. Compare with a finer one.
 
 Refused, with the reason: a face that is not flat or not one rectangle, a square section (two modes with the
@@ -150,12 +228,13 @@ studies:
 - **Between the ports** the integral of $Q$ is what does not leave: the incident power times
   $1 - \sum_i |S_{ij}|^2$ less the power in other modes. It is so **by construction** on any mesh (to rounding in
   the tests), so it does not check the mesh.
-- Only volumes heat. The losses of a metal wall, which is a perfect conductor here, are not computed.
+- **Only the regions heat.** The power that a `surface_impedance` takes is computed and not given to the temperature; a run
+  note says how much it is, in W.
 
 ## Weak form
 
 Find $\mathbf{E}$, with $\mathbf{n} \times \mathbf{E} = 0$ on the electric conductors, such that for
-every $\mathbf{v}$ of the same space
+every $\mathbf{v}$ of the same space, without the terms of ports, absorbing boundaries and walls,
 
 $$
 \int_\Omega \mu_r^{-1} \nabla \times \mathbf{E} \cdot \nabla \times \mathbf{v} \, dx
@@ -189,11 +268,11 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
 - The mesh must resolve the wavelength **in the material**, $\lambda = 2 \pi / \mathrm{Re}\, k$,
   $k = k_0 \sqrt{\mu_r \varepsilon_c}$; see [below](#cells-per-wavelength).
 - In a good conductor the field decays in the skin depth $\sqrt{2 / (\omega \mu \sigma)}$, 1.3 µm for
-  copper at 2.45 GHz: leave metals out of the regions and use `perfect_electric_conductor`.
+  copper at 2.45 GHz: leave metals out of the regions and use `surface_impedance`, or `perfect_electric_conductor`.
 - At low frequency, when the model is much smaller than the wavelength, the matrix becomes
   ill-conditioned: use the physics of `omphys-electric`.
-- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, absorbing and impedance
-  boundaries, matched layers, properties that depend on the temperature, cavity modes, periodic sides,
+- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, matched layers, the heat
+  of the walls, properties that depend on the temperature, cavity modes, periodic sides,
   anisotropic materials.
 
 ## Cells per wavelength
@@ -237,4 +316,9 @@ formulation or `omphys run`:
 | Uniform field in a box, half of it with losses, `duty_factor` 0.25; the temperature jumps at a contact | powers and temperatures to 1e-7 |
 | The same field in an earlier step, then a transient temperature with a `duty_factor` in $t$ | to 1e-7 of the sum of backward Euler |
 | Load (4 − 1j, 10 mm) against a short circuit in a WR-90 guide, 1 W; the heat also in the air and in a wall behind the short, where there is no wave: a product of closed functions; 2.5 mm cells | power absorbed 0.6794 W, exact 0.6806 W; temperature within 0.2 % of its largest value at ten points |
+| WR-90 guide with an `absorbing` end, TE10 at 69.5°, 55.0°, 41.0° and 30.3° from the normal; 3 mm cells | $S_{11}$ within 1.1e-4 of $-(1 - \cos \theta) / (1 + \cos \theta) \, e^{-2 j \beta L}$; the note gives the angle to 1° |
+| Square guide with an `absorbing` end, TM11 (the other polarisation) | at 45°, 0.1719 of the amplitude comes back, exact 0.1712; the note gives 46° with 3 mm cells and 48° with 5 mm |
+| Plane wave at a right angle into an `absorbing` boundary of a medium with losses (3 − 1j) | `outgoing_power` within 2e-4 of the exact value; the flux from $\nabla \times \mathbf{E}$ within 7e-3 |
+| WR-90 guide of copper and of a metal of 1e4 S/m, 30 mm, against $\alpha = R_s (2 b \pi^2 + a^3 k^2) / (a^3 b \beta k \eta)$ | power lost in the walls within 4e-4 and 8e-3 |
+| Powers with walls, an absorbing end, losses in the regions and a port | add up to 1 within 1e-5, by construction |
 | Ports with different media, a guide turned by 45°, a bend turned by 90°, $S_{12} = S_{21}$ | as above; reciprocity to rounding |

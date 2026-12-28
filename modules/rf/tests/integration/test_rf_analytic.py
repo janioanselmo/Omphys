@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 
 from omphys.interfaces.api import run
-from omphys_rf.infrastructure.fenicsx.medium import LIGHT_SPEED, MU_0
+from omphys_rf.domain.constants import LIGHT_SPEED, MU_0
 
 pytestmark = pytest.mark.integration
 

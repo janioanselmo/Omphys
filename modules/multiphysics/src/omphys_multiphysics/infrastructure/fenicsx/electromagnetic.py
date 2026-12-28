@@ -20,6 +20,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
+from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.backend import load_formulation
 from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTerm, RegionIntegrand
 from omphys_multiphysics.domain.electromagnetic_heating import (
@@ -70,7 +71,31 @@ class ElectromagneticHeatingFenicsx:
             )
             if note not in heat.context.notes:
                 heat.context.notes.append(note)
+        for note in self.wall_notes(group, setup):
+            if note not in heat.context.notes:
+                heat.context.notes.append(note)
         return [CouplingTerm("heat", term * heat.context.dx(model.coupling_regions(setup)))]
+
+    @staticmethod
+    def wall_notes(group: CoupledGroup, setup: CouplingSetup) -> list[str]:
+        """Say the power that the walls of the wave take, which the coupling does not give."""
+        from dolfinx import fem
+        from mpi4py import MPI
+
+        context = group["electric"].context
+        loss_of = getattr(load_formulation(str(context.setup.interface.name)), "wall_loss", None)
+        if loss_of is None:
+            return []
+        notes = []
+        fields = (group.fields[str(field)] for field in FIELDS)
+        for name, density in loss_of(context, context.setup, *fields).items():
+            form = context.form(density * context.ds([Identifier(name)]))
+            power = context.mesh.comm.allreduce(float(fem.assemble_scalar(form)), op=MPI.SUM)
+            notes.append(
+                f"coupling {setup.label}: the wall {name} takes {power:.4g} W from the wave, "
+                "which is not given to the temperature: only the losses inside the regions are"
+            )
+        return notes
 
     def region_quantities(
         self, group: CoupledGroup, setup: CouplingSetup
