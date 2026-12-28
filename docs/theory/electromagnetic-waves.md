@@ -387,6 +387,9 @@ $$
 `wall_quality_factor` and `dielectric_quality_factor` have one kind of loss each, and their inverses add up. A sweep reads them as
 `mode.box.1.quality_factor`.
 
+- **What counts:** the walls with a `surface_impedance` and the `dielectric_loss` and conductivity of the materials. Nothing else does: a `perfect_electric_conductor`
+  has no losses.
+- **When there is no number:** a mode at 0 Hz, and a cavity without any of these losses, whose $Q$ would be infinite. The key is then missing, and so is the one of the kind of loss that is not there.
 - **Small losses only.** A wall also lowers the frequency, by about $1 / (2 Q)$ of itself, which is not in the result. Below $Q$ = 100 (0.5 %) a note
   says so. Notes also give the skin depth in each wall, and say when a wall is not a good conductor or is thinner than three skin depths.
 - **Modes at one frequency** (TE and TM of a box, a cube, a cylinder): any combination of them is a mode, each with its own $Q$. Only the mean of $1 / Q$ over all of them is
