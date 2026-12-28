@@ -9,4 +9,5 @@ MANIFEST = ModuleManifest(
     core_compatibility=">=1.3.1,<2",
     summary="Transport of a diluted species: diffusion, advection and first-order reaction",
     physics=("species_transport",),
+    locales="omphys_species:locales",
 )

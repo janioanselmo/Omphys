@@ -355,7 +355,12 @@ With `damped: true`, the Rayleigh damping $\mathbf{C} = a_M \mathbf{M} + b_K \ma
 $\omega$ gives $\lambda^2 + (a_M + b_K \omega^2) \lambda + \omega^2 = 0$ for the motion
 $\boldsymbol{\phi}\, e^{\lambda t}$, with the ratio $\zeta = a_M / (2 \omega) + b_K \omega / 2$ and the
 damped frequency $\omega \sqrt{1 - \zeta^2} / (2 \pi)$. Verified against the quadratic solver on
-the same matrices, in 2D and 3D (`test_solid_rayleigh_modes.py`).
+the same matrices, in 2D and 3D (`test_solid_rayleigh_modes.py`). About a prestress,
+$\mathbf{C} = a_M \mathbf{M} + b_K \mathbf{K}_0$ keeps the stiffness $\mathbf{K}_0$ of the unloaded body, as
+in transient steps, and with $b_K \ne 0$ the quadratic problem is solved. Verified on a beam with
+an axial load $P$, whose sine modes give
+$\lambda^2 + (a_M + b_K \omega_0^2) \lambda + \omega_0^2 (1 - P / P_{cr}) = 0$, below and above the
+buckling load (`test_solid_prestress.py`).
 
 ### Participation factors and effective modal mass
 

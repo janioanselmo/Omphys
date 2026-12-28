@@ -1,0 +1,63 @@
+# The flow of the home page: the vortex street behind a cylinder in an open stream at Re 150.
+# render.py turns it into the video. A picture, not a validation case: for the measured
+# comparison of the same phenomenon see benchmarks/validation/cylinder_vortex_shedding.
+# The first step starts the shedding (the stream enters slightly askew for a moment); the
+# second writes a little more than one period, so the video repeats without a visible seam.
+schema_version: 1
+name: vortex_street
+description: Vortex street behind a cylinder in an open stream, Reynolds number 150.
+
+parameters:
+  D: 0.1 m                          # diameter of the cylinder
+  U: 1 m/s                          # speed of the stream
+  rho: 1 kg/m^3
+  mu: $(rho*U*D/150)                # Reynolds number 150
+
+geometry:
+  space: 2d
+  regions: [fluid]
+  boundaries: [inlet, outlet, sides, cylinder]
+  source:
+    shapes:
+      stream: {primitive: rectangle, size: [2.3 m, 1.1 m], origin: [-0.5 m, -0.55 m]}
+      body: {primitive: disk, radius: $(D/2)}
+    regions:
+      fluid: {difference: [stream, body]}
+    boundaries:
+      inlet: [stream.xmin]
+      outlet: [stream.xmax]
+      sides: [stream.ymin, stream.ymax]
+      cylinder: [body.outer]
+
+mesh:
+  max_size: 0.06 m
+  geometric_order: 2
+  refinements:
+    near: {boundaries: cylinder, size: 0.006 m, transition: 0.15 m}
+    wake: {box: [[0 m, -0.13 m], [1.55 m, 0.13 m]], size: 0.018 m, transition: 0.3 m}
+
+materials:
+  fluid:
+    regions: fluid
+    properties: {density: $rho, dynamic_viscosity: $mu}
+
+physics:
+  flow:
+    type: laminar_flow
+    boundary_conditions:
+      - type: inlet_velocity
+        boundaries: inlet
+        velocity_x: $U
+        velocity_y: {expression: "0.4*U*exp(-((t - 0.5[s])/0.25[s])^2)"}
+      - {type: outlet, boundaries: outlet}
+      - {type: slip, boundaries: sides}
+      - {type: wall, boundaries: cylinder}
+    initial: {velocity_x: $U}
+
+studies:
+  shedding:
+    steps:
+      - {type: transient, scheme: bdf2, span: {end: 9 s, step: 0.015 s}, output_every: 100}
+      - {type: transient, scheme: bdf2, span: {start: 9 s, end: 9.65 s, step: 0.005 s}}
+
+output: {boundary_series: true}

@@ -1,0 +1,79 @@
+{#- Frame of the official pages. A page extends it and fills `title`, `description`, `main`. -#}
+{% import "site/parts.html" as parts %}
+<!doctype html>
+<html lang="{{ 'en' if lang == 'en' else 'pt-BR' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}Omphys{% endblock %}</title>
+<meta name="description" content="{% block description %}{% endblock %}">
+<link rel="canonical" href="{{ pageurl }}">
+<link rel="alternate" hreflang="en" href="{{ address }}{{ (here if lang == 'en' else other) }}.html">
+<link rel="alternate" hreflang="pt" href="{{ address }}{{ (other if lang == 'en' else here) }}.html">
+<meta property="og:title" content="{{ self.title() }}">
+<meta property="og:description" content="{{ self.description() }}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{{ pageurl }}">
+<meta property="og:image" content="{{ address }}_static/site/media/social.jpg">
+<link rel="icon" href="{{ favicon_url }}">
+<link rel="stylesheet" href="{{ pathto('_static/site/site.css', 1) }}">
+<script>
+{# The same key as the documentation (Furo), so that the choice holds in both. #}
+try { document.documentElement.dataset.theme = localStorage.getItem("theme") || "auto"; } catch (e) {}
+document.documentElement.classList.add("js");
+</script>
+<script src="{{ pathto('_static/site/site.js', 1) }}" defer></script>
+</head>
+<body class="page-{% block page %}plain{% endblock %}">
+<a class="skip" href="#main">{{ t("Skip to content", "Ir para o conteúdo") }}</a>
+<header class="top">
+  <div class="top-row">
+    <a class="brand" href="{{ pathto(home + 'index') }}"{% if here == home + 'index' %} aria-current="page"{% endif %}>
+      {{ parts.mark() }}<span>Omphys</span></a>
+    <button class="menu" type="button" aria-expanded="false" aria-controls="tabs">{{ t("Menu", "Menu") }}</button>
+    <nav id="tabs" class="tabs" aria-label="{{ t('Main', 'Principal') }}">
+      {%- for name, label in tabs %}
+      <a href="{{ pathto(name) }}"{% if name == here %} aria-current="page"{% endif %}>{{ label }}</a>
+      {%- endfor %}
+    </nav>
+    <div class="tools">
+      <a class="language" href="{{ pathto(other) }}" hreflang="{{ 'pt-BR' if lang == 'en' else 'en' }}" lang="{{ 'pt-BR' if lang == 'en' else 'en' }}">{{ "Português" if lang == "en" else "English" }}</a>
+      <button class="theme" type="button" data-light="{{ t('Light theme', 'Tema claro') }}" data-dark="{{ t('Dark theme', 'Tema escuro') }}" aria-label="{{ t('Change theme', 'Mudar o tema') }}">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+{% block main %}{% endblock %}
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div class="foot-name">
+      <p class="foot-brand">Omphys</p>
+      <p>{{ t("Open-source software under the BSD-3-Clause licence.", "Software de código aberto, sob a licença BSD-3-Clause.") }}</p>
+    </div>
+    <div>
+      <h2>{{ t("Company", "Empresa") }}</h2>
+      <p>ENSA Tecnologia<br>Palhoça, SC, {{ t("Brazil", "Brasil") }}<br>
+      <a href="https://www.ensa.com.br">www.ensa.com.br</a><br>
+      <a href="tel:+554830171000">+55 48 3017-1000</a></p>
+    </div>
+    <div>
+      <h2>{{ t("Project", "Projeto") }}</h2>
+      <ul>
+        <li><a href="https://github.com/janioanselmo/Omphys">{{ t("Source code", "Código-fonte") }}</a></li>
+        <li><a href="https://github.com/janioanselmo/Omphys/issues">{{ t("Questions and defects", "Dúvidas e defeitos") }}</a></li>
+        <li><a href="https://github.com/janioanselmo/Omphys/releases/latest">{{ t("Latest release", "Versão mais recente") }}</a></li>
+        <li><a href="https://doi.org/10.5281/zenodo.25076339">{{ t("Cite (DOI)", "Citar (DOI)") }}</a></li>
+      </ul>
+    </div>
+    <div>
+      <h2>{{ t("This site", "Este site") }}</h2>
+      <p>{{ t("No cookies, no trackers, nothing loaded from other servers on these pages.", "Sem cookies, sem rastreadores e sem nada carregado de outros servidores nestas páginas.") }}</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

@@ -9,4 +9,5 @@ MANIFEST = ModuleManifest(
     core_compatibility=">=1.3.1,<2",
     summary="Time-harmonic electromagnetic waves",
     physics=("electromagnetic_waves",),
+    locales="omphys_rf:locales",
 )

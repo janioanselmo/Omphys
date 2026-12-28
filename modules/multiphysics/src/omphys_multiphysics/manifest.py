@@ -11,4 +11,5 @@ MANIFEST = ModuleManifest(
     couplings=("electromagnetic_heating", "joule_heating", "thermal_expansion"),
     # omphys-rf, whose wave electromagnetic_heating reads, is not released: not a dependency.
     depends_on=("electric", "heat", "solid"),
+    locales="omphys_multiphysics:locales",
 )

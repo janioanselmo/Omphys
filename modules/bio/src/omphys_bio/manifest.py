@@ -13,4 +13,5 @@ MANIFEST = ModuleManifest(
     ),
     physics=("bioheat",),
     depends_on=("heat",),
+    locales="omphys_bio:locales",
 )

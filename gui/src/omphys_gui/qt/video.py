@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -34,6 +33,7 @@ from omphys_gui.model.video import (
     export_video,
     find_ffmpeg,
 )
+from omphys_gui.qt.numbers import WholeBox
 from omphys_gui.qt.panels import CompactBox
 from omphys_runner.process import Cancellation
 
@@ -145,8 +145,8 @@ class VideoDialog(QDialog):
         self.path_edit.textChanged.connect(self._check)
         self._check()
 
-    def _number(self, low: int, high: int, value: int) -> QSpinBox:
-        box = QSpinBox(self)
+    def _number(self, low: int, high: int, value: int) -> WholeBox:
+        box = WholeBox(self)
         box.setRange(low, high)
         box.setValue(value)
         return box

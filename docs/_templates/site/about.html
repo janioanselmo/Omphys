@@ -1,0 +1,70 @@
+{% extends "site/base.html" %}
+{% block page %}about{% endblock %}
+{% block title %}{{ t("About & contact: Omphys", "Sobre e contato: Omphys") }}{% endblock %}
+{% block description %}{{ t("Who makes Omphys, how to reach us, how to cite it and how to contribute.", "Quem faz o Omphys, como falar conosco, como citar e como contribuir.") }}{% endblock %}
+{% block main %}
+<section class="head">
+  <div class="head-text">
+    <h1>{{ t("About and contact", "Sobre e contato") }}</h1>
+    <p class="lead">{{ t("Omphys is a multiphysics simulator for any field of science and engineering, open so that its results can be read, repeated and checked.", "O Omphys é um simulador multifísico para qualquer área da ciência e da engenharia, aberto para que os resultados possam ser lidos, repetidos e conferidos.") }}</p>
+  </div>
+</section>
+
+<section class="contact" aria-labelledby="contact-title">
+  <h2 id="contact-title">{{ t("Contact", "Contato") }}</h2>
+  <div class="contact-grid">
+    <div>
+      <h3>ENSA Tecnologia</h3>
+      <p>Palhoça, SC, {{ t("Brazil", "Brasil") }}</p>
+      <p class="phone"><a href="tel:+554830171000">{{ t("+55 48 3017-1000", "(48) 3017-1000") }}</a></p>
+      <p>{% if lang == "pt" %}Do exterior: +55 48 3017-1000<br>{% endif %}<a href="https://www.ensa.com.br">www.ensa.com.br</a></p>
+    </div>
+    <div>
+      <h3>{{ t("Technical questions and defects", "Dúvidas técnicas e defeitos") }}</h3>
+      <p>{{ t("Open an issue on GitHub, so that the answer serves everyone. For a defect, attach the model file and the text of the error.", "Abra uma issue no GitHub, para que a resposta sirva a todos. Para um defeito, anexe o arquivo do modelo e o texto do erro.") }}</p>
+      <p><a href="https://github.com/janioanselmo/Omphys/issues">github.com/janioanselmo/Omphys/issues</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="authors split" aria-labelledby="authors-title">
+  <h2 id="authors-title">{{ t("Authors", "Autores") }}</h2>
+  <div>
+  <ul>
+    <li><a href="https://orcid.org/0009-0000-3784-0204">Jânio Anselmo</a></li>
+    <li>Afrânio de Castro Antônio Júnior</li>
+    <li>Thiago Anselmo</li>
+    <li>Guilherme Brasil Pintarelli</li>
+    <li>Daniela Ota Hisayasu Suzuki</li>
+  </ul>
+  </div>
+</section>
+
+<section class="cite split" aria-labelledby="cite-title">
+  <h2 id="cite-title">{{ t("Cite", "Citar") }}</h2>
+  <div>
+  <p class="intro">{{ t("If Omphys helped your research, cite it. This DOI stands for all versions; each version also has its own, on its page at Zenodo.", "Se o Omphys ajudou na sua pesquisa, cite-o. Este DOI vale para todas as versões; cada versão tem também o seu, na página dela no Zenodo.") }}</p>
+  <pre tabindex="0"><code>Anselmo, J., Antônio Júnior, A. de C., Anselmo, T.,
+Pintarelli, G. B., Suzuki, D. O. H.
+Omphys: open, modular multiphysics simulation for STEM.
+<a href="https://doi.org/10.5281/zenodo.25076339">https://doi.org/10.5281/zenodo.25076339</a></code></pre>
+  <p class="aside"><a href="https://github.com/janioanselmo/Omphys/blob/main/CITATION.cff">CITATION.cff</a></p>
+  </div>
+</section>
+
+<section class="contribute split" aria-labelledby="contribute-title">
+  <h2 id="contribute-title">{{ t("Contribute", "Contribuir") }}</h2>
+  <div>
+  <p class="intro">{{ t("New physics arrive as separate packages. One is accepted with a manufactured solution, an exact solution, a theory page and examples. A material needs a unit, a validity range and a reference for each value.", "Físicas novas chegam como pacotes separados. Uma é aceita com uma solução fabricada, uma solução exata, uma página de teoria e exemplos. Um material precisa de unidade, faixa de validade e referência para cada valor.") }}</p>
+  <p class="aside"><a href="https://github.com/janioanselmo/Omphys/blob/main/CONTRIBUTING.md">{{ t("Contributing guide", "Guia de contribuição") }}</a>, <a href="{{ pathto('how-to/create-a-module') }}">{{ t("create a module", "criar um módulo") }}</a>, <a href="{{ pathto('explanation/architecture') }}">{{ t("architecture", "arquitetura") }}</a></p>
+  </div>
+</section>
+
+<section class="licence split end" aria-labelledby="licence-title">
+  <h2 id="licence-title">{{ t("Licence", "Licença") }}</h2>
+  <div>
+  <p class="intro">{{ t("The code of Omphys is under the <a href='https://github.com/janioanselmo/Omphys/blob/main/LICENSE'>BSD-3-Clause licence</a>: use it, change it and redistribute it, also commercially, keeping the notice. The programs it uses have their own licences; Gmsh, inside the installers and the Docker image, is under the GPL.", "O código do Omphys está sob a <a href='https://github.com/janioanselmo/Omphys/blob/main/LICENSE'>licença BSD-3-Clause</a>: use, altere e redistribua, também comercialmente, mantendo o aviso. Os programas que ele usa têm as suas próprias licenças; o Gmsh, dentro dos instaladores e da imagem Docker, está sob a GPL.") }} <a href="{{ pathto('adr/0007-license') }}">{{ t("Details", "Detalhes") }}</a></p>
+  <p class="aside">{{ t("Typeface of these pages: Red Hat, SIL Open Font License.", "Fonte destas páginas: Red Hat, SIL Open Font License.") }} <a href="{{ pathto('_static/fonts/OFL.txt', 1) }}">{{ t("Text of the licence", "Texto da licença") }}</a></p>
+  </div>
+</section>
+{% endblock %}

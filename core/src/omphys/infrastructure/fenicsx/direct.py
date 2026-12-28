@@ -40,6 +40,7 @@ __all__ = [
     "direct_solves",
     "out_of_memory",
     "retry_with_more_memory",
+    "set_up_eigensolver",
 ]
 
 RETRIES = 3
@@ -199,6 +200,32 @@ def retry_with_more_memory(solver: Any, spaces: Sequence[Any] = ()) -> None:
     solver.setPreSolve(retry)
     if len(sizes) > 1:
         solver.setPostSolve(retry.after)
+
+
+def set_up_eigensolver(solver: Any) -> None:
+    """Set up a SLEPc ``EPS`` or ``PEP``, repeating a factorisation that ran out of work space.
+
+    SLEPc factorises in its set-up, before any solve could call what
+    :func:`retry_with_more_memory` leaves, and raises the first error. After the retries it is
+    set up again, with the factor that worked; if none did, the error is raised.
+    """
+    from petsc4py import PETSc
+
+    try:
+        solver.setUp()
+    except (PETSc.Error, SystemError):  # SystemError: raised in a callback
+        inner = solver.getST().getKSP()
+        pc = inner.getPC()
+        if pc.getType() not in ("lu", "cholesky") or pc.getFactorSolverType() != "mumps":
+            raise
+        if not pc.getFactorMatrix() or _state(pc)[0] not in _TOO_SMALL:
+            raise
+        inner.setErrorIfNotConverged(False)
+        _Retry()(inner, None, None)
+        inner.setErrorIfNotConverged(True)
+        if _state(pc)[0]:
+            raise
+        solver.setUp()
 
 
 class _Retry:

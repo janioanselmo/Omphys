@@ -1239,8 +1239,8 @@ the factorisation is then repeated with each field scaled to the same size, whic
 cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
 or if that is not enough, it is repeated with twice the memory, at most three times.
 `engine.notes` says which; the pivoting and the tolerances do not change. This is
-so in stationary and time steps, linear or not; eigenvalue steps, the blocks of `fieldsplit` and
-the electrostatic superposition stop with an error instead.
+so in stationary and time steps, linear or not; in eigenvalue steps only the memory is raised.
+The blocks of `fieldsplit` and the electrostatic superposition stop with an error instead.
 
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
@@ -1325,12 +1325,18 @@ and the formulation's mass (ADR 0028), instead of marching:
   `eigenvalue_imaginary` (`λ`, 1/s), `damped_frequency` (Hz) and `damping_ratio`,
   `ζ = a_M/(2ω₀) + b_K ω₀/2`. With `ζ ≥ 1` the mode has the flag `overdamped` and `λ` is the
   slower of its two rates (the other is `eigenvalue / λ`). A rigid motion is reported with
-  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken yet: `prestress: previous`,
-  and `b_K` with `formulation: mixed`.
+  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken
+  yet: `b_K` with `formulation: mixed`.
+
+  With `prestress: previous`, `b_K` multiplies the stiffness of the *unloaded* body, as in
+  transient steps, so with it (`a_M` alone changes nothing of the above) the modes are those of
+  a quadratic problem: the outputs and the limits are then those of the next item, and the
+  modes have no modal mass.
 - *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
-  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|`, a conjugate pair counted as one
+  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|` or, with `around: f`, those closest to
+  `i 2π f`, a conjugate pair counted as one
   (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
-  is not taken (`around`, `prestress: previous`, periodic constraints, a field that nothing holds).
+  is not taken (`prestress: previous`, periodic constraints).
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,

@@ -258,7 +258,9 @@ metre of depth on plane 2D models, [f]·m in 1D).
 - With `damping` next to `mass`, an `eigenfrequency` step gives the **damped modes**,
   `(λ² M + λ C + K) u = 0` for the free motion `u e^(λt)`, with
   `λ = −ζω₀ ± iω₀√(1 − ζ²)` (ADR 0051):
-  - A conjugate pair is one mode. `modes: 6` gives the six of smallest `|λ|`. A mode that
+  - A conjugate pair is one mode. `modes: 6` gives the six of smallest `|λ|`, and with
+    `around: f` the six closest to `i 2π f`, which costs one factorisation of a real matrix of
+    twice the size. A mode that
     does not oscillate has two real `λ`, which are two modes in this count, and the faster
     one may be beyond the last given. Strong damping gives slow real `λ`, which come before
     the oscillating modes: ask for more modes then.
@@ -272,11 +274,13 @@ metre of depth on plane 2D models, [f]·m in 1D).
   - The shapes are `a + i b`: `a` in the usual file and `b` in `<file>_imaginary`, at the
     same mode number. The field is `e^(Re λ t) (a cos ωt − b sin ωt)`, `ω = Im λ`. `max` makes
     the largest `|a + i b|` 1, `mass` makes `aᵀ M a + bᵀ M b = 1`.
-  - Not taken yet: `around` other than 0, `prestress: previous`, periodic constraints, and a
-    field that nothing holds (no `dirichlet` condition, `absorption` or boundary absorption):
-    its zero eigenvalue may be double, which rounding would turn into a slow oscillation.
-    Without `damping` the step takes all of these. The options of the eigensolver start with
-    `pep_`, not `eps_`.
+  - A field that nothing holds (no `dirichlet` condition, `absorption` or boundary absorption)
+    has a mode with `λ = 0`, flagged `rigid`, and, if the damping acts on it, another real one:
+    the decay of its speed (`−d_a/e_a` for uniform coefficients). A decay below 5e-7 of the
+    fastest frequency of the mesh cannot be told from rounding, and is refused.
+  - Not taken yet: `prestress: previous` and periodic constraints, which the step takes without
+    `damping`. The options of the eigensolver start with `pep_`, or with `eps_` if `around` is
+    not 0.
 - Both need a symmetric operator: `convection` and `conservative_convection` are refused
   in them, unless they cancel. Terms that read the field need a stationary step before and
   `prestress: previous` (small oscillations about that solution); the flux of the general

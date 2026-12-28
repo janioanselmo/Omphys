@@ -96,6 +96,8 @@ from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.icon import app_icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
+from omphys_gui.qt.language import add_language_menu
+from omphys_gui.qt.language import install as install_language
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
@@ -1012,6 +1014,8 @@ class MainWindow(QMainWindow):
         view_menu = self.menuBar().addMenu(self.tr("&View"))
         for dock in (self.tree_dock, self.problems_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
+        view_menu.addSeparator()
+        add_language_menu(view_menu, self)
 
         run_menu = self.menuBar().addMenu(self.tr("&Run"))
         self.run_action = QAction(self.tr("&Run model"), self)
@@ -2397,4 +2401,5 @@ def application() -> QApplication:
     app.setApplicationName("Omphys")
     app.setOrganizationName("Omphys")
     app.setWindowIcon(app_icon())
+    install_language(app)
     return app

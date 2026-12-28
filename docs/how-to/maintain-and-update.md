@@ -94,3 +94,20 @@ release are in [Make a release](make-a-release.md).
 
 Review the runner image (`ubuntu-24.04` in the workflows), the Python minimum against
 SPEC 0, and ADR 0016 itself.
+
+## The official pages
+
+The home page and the pages Features, Gallery, Validation, Download and About are built with the
+documentation, by the same `sphinx-build`, in English and in Portuguese (`pt/`).
+
+- **Text:** `docs/_templates/site/`, one template per page. The two languages of a sentence are side
+  by side, `{{ t("English", "Português") }}`: change both. A number that depends on the language goes
+  through `{{ n("0.31") }}`. Every number comes from a page or a README of the repository, linked next
+  to it; when that changes, change the page too.
+- **Tabs and links:** `docs/_ext/official_site.py`. A link to a page or a file that does not exist
+  fails the build.
+- **Look:** `docs/_static/site/site.css` and `site.js`. The fonts are in `docs/_static/fonts`
+  (Red Hat, SIL Open Font License, reduced to the Latin and Greek letters in use).
+- **Pictures and video:** `docs/showcase/run.sh` solves the models and `docs/showcase/render.py` draws
+  them; the texts of the gallery are in `docs/showcase/data/gallery.json`.
+- **Never** a cookie, a tracker or a file from another server on these pages: the footer says so.
