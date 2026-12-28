@@ -987,6 +987,38 @@ flows within 0.07 W/m (0.01 %), both inside the reference's own mesh spread (0.0
 
 Still to do for PR 7: the tutorial and the transient part of the reference case.
 
+### Note (2026-12-28): curved facets (`mesh.geometric_order: 2`)
+
+Second-order cells were refused, because the view factors were those of flat facets. They are now
+taken in 2D, axisymmetric and 3D models (`radiation/curved.py`, `radiation/quadratic.py`). Straight
+cells keep their algorithm, their numbers and their cache entries.
+
+- *Facets.* `SurfaceMesh.midpoints` holds the middle nodes. They come from the map of the cell, not
+  from a numbering of its nodes. A second-order mesh whose facets are all flat uses the flat path.
+- *Unobstructed exchange.* Quadrature over one curved facet, with its normal and measure at each
+  point; the other through its contour (exact in 2D; in 3D chords of the curved edges, extrapolated).
+  Neighbours on a smooth surface, and a facet with itself, are integrated over both.
+- *Visibility.* Rays against the arcs (2D) or 16 flat triangles per facet (3D). Their ends come
+  from one Hammersley sequence over the pair.
+- *Revolution* into 32 sectors of curved triangles, against 64 flat ones.
+- *Alternative not taken:* cutting each curved facet into flat ones for the existing code. It stays
+  second order, and 4 pieces per facet cost 16 times the pairs.
+
+**Found on the way, not changed:** the rays of *flat* facets take one coordinate of the two ends from
+the same sequence, shifted by a constant, so more rays do not converge to the exact fraction. On two
+concentric circles of 16 facets, F22 (0.5) is off by 4.5e-2 with 16 rays and with 256; with curved
+facets, by 8.8e-3 and 1.5e-3. In a closed enclosure the correction takes most of it away. A change
+there moves published numbers and every cache entry, so it is a decision of its own.
+
+**Still refused:** `mesh.adaptive`, periodic constraints on the temperature and coupled groups, as
+with straight cells.
+
+**Verification** (`test_radiation_curved.py`; `test_heat_curved_radiation.py`, also on two
+processes): closed forms of two cylinders, half circle, half sphere, coaxial cylinders, concentric
+circles and spheres; summation and reciprocity before the correction; the net radiation of concentric
+shells in 2D, axisymmetric and 3D models; a heated rod in a cooled shell. Numbers in the
+[theory page](../theory/heat-transfer.md).
+
 ## References
 
 - CSC – IT Center for Science, *Elmer Models Manual*, version 26.1 (January

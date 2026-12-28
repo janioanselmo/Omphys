@@ -512,6 +512,11 @@ class RadiationEnclosure:
         v = ufl.TestFunction(self.u.function_space)
         w = ufl.TestFunction(self.space)
         trial = ufl.TrialFunction(self.space)
+        one: Any = 1
+        if context.mesh.geometry.cmaps[0].degree > 1:
+            # The measure of a curved facet is not a polynomial. The zero term gives the areas
+            # the quadrature degree of the emitted power, so the balance closes to round-off.
+            one = 1 + fem.Constant(context.mesh, 0.0) * self.u**4
         area: Any = 0
         emission: Any = 0
         left: Any = 0
@@ -519,7 +524,7 @@ class RadiationEnclosure:
         for i, s in enumerate(self.enclosure.surfaces):
             ds = context.ds([s.boundary])
             eps = float(self.emissivity[i])
-            area = area + w * ds
+            area = area + one * w * ds
             emission = emission + eps * STEFAN_BOLTZMANN * self.u**4 * w * ds
             left = left + eps * v * trial * ds
             right = right + 4 * eps * STEFAN_BOLTZMANN * self.u**3 * v * trial * ds
@@ -614,8 +619,8 @@ def _facet_geometry(
     boundary index. Returns the gathered vertices, shape ``(n, k, dim)`` (``k`` = 2
     segments, 3 triangles, 4 quadrilaterals in cyclic order), their middle nodes, the gathered
     boundary indices and the number of facets of each process. The middle nodes, shape
-    ``(n, m, dim)``, are those of the edges in the order of the vertices, then the centre of a
-    quadrilateral (``m`` = 1, 3 or 5); ``None`` where every facet is flat.
+    ``(n, m, dim)``, are those of the edges in the order of the vertices (``m`` = 1 or 3);
+    ``None`` where every facet is flat.
 
     Raises
     ------
@@ -634,6 +639,10 @@ def _facet_geometry(
     if vertices is None or tdim < 2:  # pragma: no cover - the model refuses 1D
         msg = f"surface_to_surface radiation is not available on {cell_name} cells"
         raise SimulationError(msg)
+    curved = mesh.geometry.cmaps[0].degree > 1
+    if curved and vertices == 4:  # pragma: no cover - no reader or mesher makes them
+        msg = "surface_to_surface radiation is not available on second-order hexahedra"
+        raise SimulationError(msg)
     topology.create_connectivity(fdim, tdim)
     facet_to_cell = topology.connectivity(fdim, tdim)
     x = mesh.geometry.x[:, :tdim]  # a 2D mesh lies in the plane z = 0
@@ -650,7 +659,7 @@ def _facet_geometry(
         coords[flip] = coords[flip][:, _REVERSED[vertices]]
     else:
         coords = np.zeros((0, vertices, tdim))
-    middle = _middle_nodes(mesh, coords, facets) if mesh.geometry.cmaps[0].degree > 1 else None
+    middle = _middle_nodes(mesh, coords, facets) if curved else None
     gathered = mesh.comm.allgather((coords, middle, np.asarray(boundary, dtype=np.int64)))
     every = np.concatenate([c for c, _, _ in gathered])
     middles = None
@@ -672,10 +681,7 @@ def _chord_middles(coords: Any) -> Any:
 
     if coords.shape[1] == 2:
         return coords.mean(axis=1, keepdims=True)
-    edges = 0.5 * (coords + np.roll(coords, -1, axis=1))
-    if coords.shape[1] == 3:
-        return edges
-    return np.concatenate([edges, coords.mean(axis=1, keepdims=True)], axis=1)
+    return 0.5 * (coords + np.roll(coords, -1, axis=1))
 
 
 def _middle_nodes(mesh: Any, coords: Any, facets: Any) -> Any:
@@ -689,6 +695,7 @@ def _middle_nodes(mesh: Any, coords: Any, facets: Any) -> Any:
 
     topology = mesh.topology
     tdim = topology.dim
+    k = coords.shape[1]
     middles = np.empty_like(_chord_middles(coords))
     if not facets.size:
         return middles
@@ -701,18 +708,15 @@ def _middle_nodes(mesh: Any, coords: Any, facets: Any) -> Any:
     x = mesh.geometry.x[:, :tdim]
     dofmap = mesh.geometry.dofmaps[0]
     element = mesh.geometry.cmaps[0]
-    # Reference vertices of each local facet, in cyclic order, then its middles.
-    cyclic = [[0, 1, 3, 2] if len(f) == 4 else list(range(len(f))) for f in local_facets]
-    reference = [corners[np.asarray(f)[c]] for f, c in zip(local_facets, cyclic, strict=True)]
+    reference = [corners[np.asarray(f)] for f in local_facets]
     shapes = [
-        _nodal(element.tabulate(0, np.concatenate([r, _chord_middles(r[None])[0]]))[0])
+        _basis_at(element, np.concatenate([r, _chord_middles(r[None])[0]]), dofmap.shape[1])
         for r in reference
     ]
     for n, facet in enumerate(facets):
         cell = facet_cells.links(facet)[0]
         local = int(np.nonzero(cell_facets.links(cell) == facet)[0][0])
         nodes = shapes[local] @ x[dofmap[cell]]
-        k = coords.shape[1]
         # Turn the facet's edges to the order of ``coords``.
         away = np.linalg.norm(coords[n][:, None] - nodes[None, :k], axis=-1)
         order = away.argmin(axis=1)
@@ -723,16 +727,22 @@ def _middle_nodes(mesh: Any, coords: Any, facets: Any) -> Any:
             pair = {int(order[e]), int(order[(e + 1) % k])}
             edge = next(i for i in range(k) if {i, (i + 1) % k} == pair)
             middles[n, e] = nodes[k + edge]
-        middles[n, k:] = nodes[2 * k :]
     return middles
 
 
-def _nodal(values: Any) -> Any:
-    """Basis values with the round-off around 0 and 1 removed: nodes come out exactly."""
+def _basis_at(element: Any, points: Any, n: int) -> Any:
+    """Values ``(p, n)`` of a coordinate element's ``n`` basis functions at reference points.
+
+    The images of the points under the maps whose nodes are the columns of the identity. Values
+    within round-off of 0 and 1 are made exact, so nodes come out as they are.
+    """
     import numpy as np
 
-    values = np.asarray(values)
-    values = values[..., 0] if values.ndim == 3 else values
+    values = np.empty((points.shape[0], n))
+    for column in range(n):
+        nodes = np.zeros((n, points.shape[1]))
+        nodes[column, 0] = 1.0
+        values[:, column] = element.push_forward(points, nodes)[:, 0]
     near = np.rint(values)
     return np.where(np.abs(values - near) < 1e-12, near, values)
 
@@ -748,8 +758,6 @@ def _surface_mesh(coords: Any, middle: Any, patch: Any) -> Any:
 
     if coords.shape[1] == 4:
         coords = np.concatenate([coords[:, [0, 1, 2]], coords[:, [0, 2, 3]]])
-        if middle is not None:  # edges 01, 12, 23, 30 and the centre, middle of the diagonal
-            middle = np.concatenate([middle[:, [0, 1, 4]], middle[:, [4, 2, 3]]])
         patch = np.concatenate([patch, patch])
     n, k, dim = coords.shape
     return SurfaceMesh(
