@@ -139,10 +139,15 @@ def optimize_cells(gmsh: Any) -> None:
     SimulationError
         If this Gmsh was built without Netgen.
     """
+    require_netgen(gmsh)
+    gmsh.model.mesh.optimize("Netgen")
+
+
+def require_netgen(gmsh: Any) -> None:
+    """Raise :class:`SimulationError` if this Gmsh was built without the Netgen optimiser."""
     if "Netgen" not in gmsh.option.getString("General.BuildOptions").split():
         msg = "this Gmsh was built without the Netgen optimiser: leave mesh.optimize out"
         raise SimulationError(msg, ("mesh", "optimize"))
-    gmsh.model.mesh.optimize("Netgen")
 
 
 def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
@@ -291,10 +296,10 @@ def model_tags(model: SimulationModel) -> tuple[dict[str, int], dict[str, int], 
 
 
 _meshed = False
-"""Whether this process has already made a dolfinx mesh (see :func:`_free_earlier_meshes`)."""
+"""Whether this process has already made a dolfinx mesh (see :func:`free_earlier_meshes`)."""
 
 
-def _free_earlier_meshes() -> None:
+def free_earlier_meshes() -> None:
     """Collect Python's cyclic garbage before a new mesh, at a point every process reaches.
 
     dolfinx and UFL objects of an earlier run in the same Python process (a sweep,
@@ -384,7 +389,7 @@ def to_dolfinx(
     faces need it, and without it they lose those facets silently. The
     partitioner is :func:`cell_partitioner`.
     """
-    _free_earlier_meshes()
+    free_earlier_meshes()
     from dolfinx.io import gmsh as gmshio
 
     partitioner = cell_partitioner() if comm.size > 1 else None
