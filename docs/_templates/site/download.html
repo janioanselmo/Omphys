@@ -1,0 +1,69 @@
+{% extends "site/base.html" %}
+{% block page %}download{% endblock %}
+{% block title %}{{ t("Download: Omphys", "Download: Omphys") }}{% endblock %}
+{% block description %}{{ t("Install Omphys on Windows, Linux, macOS, with Docker or from PyPI.", "Instale o Omphys no Windows, no Linux, no macOS, com Docker ou pelo PyPI.") }}{% endblock %}
+{%- set latest = "https://github.com/janioanselmo/Omphys/releases/latest" %}
+{% block main %}
+<section class="head">
+  <div class="head-text">
+    <h1>Download</h1>
+    <p class="lead">{{ t("Free, for any use. Every file is in the latest release, with its SHA-256.", "Gratuito, para qualquer uso. Todos os arquivos estão na versão mais recente, com o seu SHA-256.") }}</p>
+    <p class="actions"><a class="button" href="{{ latest }}">{{ t("Latest release", "Versão mais recente") }}</a>
+    <a class="button quiet" href="https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md">{{ t("What changed", "O que mudou") }}</a></p>
+  </div>
+</section>
+
+<section class="systems" aria-labelledby="systems-title">
+  <h2 class="sr" id="systems-title">{{ t("By system", "Por sistema") }}</h2>
+  <article class="system" id="windows">
+    <h3>Windows</h3>
+    <div>
+      <p>{{ t("Windows 11, or Windows 10 from build 19041, 64 bits. The solver runs inside WSL2, and one script installs it. Run it from the download folder:", "Windows 11, ou Windows 10 a partir da compilação 19041, 64 bits. O resolvedor roda dentro do WSL2, e um script o instala. Rode-o na pasta de downloads:") }}</p>
+      <pre tabindex="0"><code>powershell -ExecutionPolicy Bypass -File .\Install-Omphys.ps1</code></pre>
+      <p>{{ t("The desktop interface, in preview, has its own installer: <code>Omphys-GUI-…-Windows-x86_64.exe</code>, 362 MB. It builds and checks models alone, and needs the engine above to solve them.", "A interface gráfica, em prévia, tem o seu próprio instalador: <code>Omphys-GUI-…-Windows-x86_64.exe</code>, 362 MB. Sozinha ela monta e confere modelos, e precisa do resolvedor acima para resolvê-los.") }}</p>
+      <p><a href="{{ pathto('how-to/use-on-windows') }}">{{ t("Windows guide", "Guia do Windows") }}</a></p>
+    </div>
+  </article>
+  <article class="system" id="linux">
+    <h3>Linux</h3>
+    <div>
+      <p>{{ t("One file with everything, the interface too, for 64-bit x86. No administrator rights and no network while it installs; about 3.3 GB of disk.", "Um arquivo com tudo, inclusive a interface, para x86 de 64 bits. Sem direitos de administrador e sem rede durante a instalação; cerca de 3,3 GB de disco.") }}</p>
+      <pre tabindex="0"><code>bash Omphys-&lt;{{ t("version", "versão") }}&gt;-Linux-x86_64.sh</code></pre>
+      <p><a href="{{ pathto('how-to/install-on-linux') }}">{{ t("Linux guide", "Guia do Linux") }}</a></p>
+    </div>
+  </article>
+  <article class="system" id="macos">
+    <h3>macOS</h3>
+    <div>
+      <p>{{ t("The same installer for Apple silicon, macOS 14 or later. It is tried on a build server, not yet on a Mac of the project: a report of how it goes on yours helps.", "O mesmo instalador para Apple silicon, macOS 14 ou mais novo. É testado num servidor de compilação, e ainda não num Mac do projeto: um relato de como foi no seu ajuda.") }}</p>
+      <pre tabindex="0"><code>xcode-select --install
+bash Omphys-&lt;{{ t("version", "versão") }}&gt;-MacOSX-arm64.sh</code></pre>
+      <p><a href="{{ pathto('how-to/install-on-linux') }}#macos">{{ t("macOS guide", "Guia do macOS") }}</a></p>
+    </div>
+  </article>
+  <article class="system" id="docker">
+    <h3>Docker</h3>
+    <div>
+      <p>{{ t("The solver and the command line, without the interface. In the folder of your model:", "O resolvedor e a linha de comando, sem a interface. Na pasta do seu modelo:") }}</p>
+      <pre tabindex="0"><code>docker run --rm -it -v "$PWD":/work \
+  ghcr.io/janioanselmo/omphys omphys run model.yaml</code></pre>
+    </div>
+  </article>
+  <article class="system" id="pypi">
+    <h3>PyPI</h3>
+    <div>
+      <p>{{ t("For Python 3.12 or later. This checks models anywhere; to solve them it also needs FEniCSx, from conda-forge.", "Para Python 3.12 ou mais novo. Isto confere modelos em qualquer lugar; para resolvê-los precisa também do FEniCSx, do conda-forge.") }}</p>
+      <pre tabindex="0"><code>pip install omphys-heat</code></pre>
+      <p><a href="{{ pathto('tutorials/getting-started') }}">{{ t("Getting started", "Primeiros passos") }}</a></p>
+    </div>
+  </article>
+</section>
+
+<section class="unsigned end" aria-labelledby="unsigned-title">
+  <h2 id="unsigned-title">{{ t("The installers are not signed yet", "Os instaladores ainda não são assinados") }}</h2>
+  <p class="intro">{{ t("So Windows may show a warning when you open one. Compare the SHA-256 of the file with the one in the release notes; if they differ, delete the file and tell us.", "Por isso o Windows pode mostrar um aviso ao abrir. Compare o SHA-256 do arquivo com o das notas da versão; se forem diferentes, apague o arquivo e nos avise.") }}</p>
+  <pre tabindex="0"><code>Get-FileHash .\Install-Omphys.ps1 -Algorithm SHA256   # Windows
+sha256sum -c --ignore-missing Omphys-&lt;{{ t("version", "versão") }}&gt;-SHA256SUMS.txt   # Linux</code></pre>
+  <p class="aside"><a href="{{ pathto('code-signing-policy') }}">{{ t("Code signing policy", "Política de assinatura de código") }}</a>, <a href="https://github.com/janioanselmo/Omphys/issues">{{ t("report a problem", "relatar um problema") }}</a></p>
+</section>
+{% endblock %}

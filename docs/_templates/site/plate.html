@@ -1,0 +1,10 @@
+{#- One picture of the gallery: `plate` is an entry of docs/showcase/data/gallery.json. -#}
+{%- set i = 0 if lang == "en" else 1 %}
+<figure class="plate plate-{{ plate.name }}">
+  {{ parts.result(pathto, plate.name, plate.width, plate.height, plate.alt[i], t("Show the mesh", "Mostrar a malha") ~ ": " ~ plate.title[i]) }}
+  <figcaption>
+    <h3>{{ plate.title[i] }}</h3>
+    <p>{{ plate.text[i] }} <a href="https://github.com/janioanselmo/Omphys/tree/main/{{ plate.model }}">{{ t("Model", "Modelo") }}</a></p>
+    {{ parts.bar(plate.map, n(plate.low), n(plate.high), plate.quantity[i]) }}
+  </figcaption>
+</figure>
