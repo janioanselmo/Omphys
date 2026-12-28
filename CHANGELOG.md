@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `damped: true` in an `eigenfrequency` step uses the Rayleigh damping of the physics: each undamped mode also gets its damped frequency, damping ratio and complex eigenvalue. The default is `false`, the undamped modes as before; a note says that the damping is not used, and names the key (ADR 0051, #589).
 - `omphys-rf`, in development and in no release: the physics `electromagnetic_waves`, the electric field at one frequency in 3D (Nédélec elements, materials with losses, perfect electric and magnetic conductors, impressed currents) (ADR 0072, #583).
 - Damped modes: an `eigenfrequency` step of a `pde` with `mass` and `damping` gives the complex eigenvalues, damped frequencies and damping ratios, with the shapes as real and imaginary parts (ADR 0051, #584).
 - A direct factorisation that runs out of the memory MUMPS estimated is repeated with twice as much, at most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. It happened to a slow flow of low viscosity in a wide domain. If it is not enough, the error says what happened (#581). Linear time steps and the first acceleration are repeated too (#590).
