@@ -17,14 +17,17 @@ from typing import Any
 
 import pytest
 import yaml
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+# Only the author's command needs it: the FEM environments do not have it, `uv sync` installs it.
+pytest.importorskip("cryptography")
+
 import sign_release  # noqa: E402
 import update_list  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 from update_list import ListError  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data" / "update-list"
