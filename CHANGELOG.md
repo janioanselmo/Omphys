@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `cavity_modes`: the quality factor of each mode, from small losses in the materials and in the walls
+  (`surface_impedance`), in total and for each kind (ADR 0072, #647).
 - Example `examples/flow/thermosolutal_cavity`, how-to and verification of the buoyancy of a dissolved species, alone
   and with that of heat (#646).
 - A solid with `formulation: mixed` is solved in a monolithic group with physics that read it and that it reads, up to
