@@ -656,6 +656,22 @@ class TwoStepSolver(LengthSolver):
         return SolveResult((), (), {}, modes=(natural, buckling)[: 1 if self.length > 1.5 else 2])
 
 
+def test_region_quantities_are_results_too() -> None:
+    def entry(step: int, region: str | None, value: float) -> dict[str, Any]:
+        where = {"study": "main", "step": step, "physics": "it", "region": region}
+        return {**where, "name": "energy", "unit": "J", "value": value}
+
+    one = [entry(1, "air", 1.0), entry(1, None, 3.0)]
+    assert scalar_results({"region_quantities": one}) == {
+        "region.it.energy.air": (1.0, "J"),
+        "total.it.energy": (3.0, "J"),
+    }
+    assert scalar_results({"region_quantities": [entry(1, None, 1.0), entry(2, None, 2.0)]}) == {
+        "total.it.energy@main.1": (1.0, "J"),
+        "total.it.energy@main.2": (2.0, "J"),
+    }
+
+
 def test_a_pattern_without_the_step_names_the_results_it_leaves_out(tmp_path: Path) -> None:
     path = tmp_path / "bar.yaml"
     path.write_text(

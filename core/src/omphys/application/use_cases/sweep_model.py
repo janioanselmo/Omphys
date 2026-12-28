@@ -410,6 +410,8 @@ class _Steps:
 
     outputs: bool
     """Probes and boundary quantities, taken together."""
+    regions: bool
+    """Region quantities, taken together."""
     modes: bool
     """Modes, taken together."""
     fields: frozenset[tuple[str, str]]
@@ -419,17 +421,20 @@ class _Steps:
     def of(cls, manifests: Iterable[Mapping[str, Any]]) -> _Steps:
         """Look at every manifest, so that all the points of a sweep use the same names."""
         outputs: set[Any] = set()
+        regions: set[Any] = set()
         modes: set[Any] = set()
         fields: dict[tuple[str, str], set[Any]] = {}
         for manifest in manifests:
             for key in ("probes", "boundary_quantities"):
                 outputs.update(_step(e) for e in manifest.get(key, ()))
+            regions.update(_step(e) for e in manifest.get("region_quantities", ()))
             modes.update(_step(e) for e in manifest.get("modes", ()))
             for e in manifest.get("fields", ()):
                 if e.get("study"):  # manifests of older versions do not have it
                     fields.setdefault((e["physics"], e["name"]), set()).add(_step(e))
         return cls(
             len(outputs) > 1,
+            len(regions) > 1,
             len(modes) > 1,
             frozenset(name for name, steps in fields.items() if len(steps) > 1),
         )
@@ -455,6 +460,8 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
     - ``probe.<probe>.<physics>.<field>`` for a point probe (``.<component>``
       for a vector field), with ``.min`` and ``.max`` for a line;
     - ``boundary.<physics>.<quantity>.<boundary>`` for a boundary quantity;
+    - ``region.<physics>.<quantity>.<region>`` for a region quantity, and
+      ``total.<physics>.<quantity>`` for one of the whole physics (no region);
     - ``field.<physics>.<field>.min`` and ``.max`` for the range of a field;
     - ``mode.<physics>.<n>.frequency`` (Hz), ``.decay_rate`` (1/s; with
       ``.oscillation_frequency``, Hz, for a field carried by a flow) or
@@ -468,8 +475,8 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
     solved now and one kept from an earlier sweep give the same table.
 
     ``@<study>.<step>`` ends the names of the probes and boundary quantities when
-    more than one step gives any of them, of the modes when more than one step
-    gives modes, and of a field when more than one step solves it.
+    more than one step gives any of them, of the region quantities and of the modes
+    likewise, and of a field when more than one step solves it.
     """
     return _scalars(manifest, _Steps.of([manifest]))
 
@@ -497,6 +504,10 @@ def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
     for e in manifest.get("boundary_quantities", ()):
         name = f"boundary.{e['physics']}.{e['name']}.{e['boundary']}"
         put(_named(name, e, steps.outputs), e.get("value"), str(e.get("unit", "")))
+    for e in manifest.get("region_quantities", ()):
+        name = f"{e['physics']}.{e['name']}"
+        name = f"total.{name}" if e.get("region") is None else f"region.{name}.{e['region']}"
+        put(_named(name, e, steps.regions), e.get("value"), str(e.get("unit", "")))
     for e in manifest.get("fields", ()):
         several = bool(e.get("study")) and (e["physics"], e["name"]) in steps.fields
         for key in ("min", "max"):
