@@ -46,6 +46,10 @@ conditions; not `radiation` (that would count the radiation twice).
 | `{size: 50 mm}` | Large meshes: facets grouped into nearly flat patches of about that size. |
 | `boundaries` | Lumped (textbook) enclosures, each surface isothermal. |
 
+Between round surfaces, add `mesh.geometric_order: 2` and `discretization.degree: 2`. The areas
+and the view factors are then those of the curved facets, so fewer cells are needed. The
+view factors of the same number of facets take longer (about three times on two concentric spheres).
+
 The view factors are cached in `results/<name>/cache/`; a second run with the same
 radiating geometry and settings reads them.
 

@@ -17,6 +17,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from omphys_heat.infrastructure.radiation.quadratic import curved_sizes
+
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 BoolArray = NDArray[np.bool_]
@@ -43,6 +45,9 @@ class SurfaceMesh:
         Vertex indices of each facet, oriented as the module docstring says.
     patches : ndarray of int, shape (n_facets,)
         Patch index of each facet; the indices are ``0 .. n_patches - 1``, all used.
+    midpoints : ndarray, shape (n_facets, 1 or 3, dim), optional
+        Curved facets: the middle node of each segment, or of the edges ``v0 v1``, ``v1 v2``
+        and ``v2 v0`` of each triangle, m. ``None`` (the default): flat facets.
 
     Raises
     ------
@@ -54,6 +59,7 @@ class SurfaceMesh:
     vertices: FloatArray
     facets: IntArray
     patches: IntArray
+    midpoints: FloatArray | None = None
 
     def __post_init__(self) -> None:
         """Check the arrays and freeze them."""
@@ -77,8 +83,15 @@ class SurfaceMesh:
         object.__setattr__(self, "vertices", _frozen(vertices))
         object.__setattr__(self, "facets", _frozen(facets))
         object.__setattr__(self, "patches", _frozen(patches))
+        if self.midpoints is not None:
+            midpoints = np.asarray(self.midpoints, dtype=np.float64)
+            if midpoints.shape != (facets.shape[0], 2 * dim - 3, dim):
+                raise ValueError("midpoints must give one node per edge of each facet")
+            if not np.all(np.isfinite(midpoints)):
+                raise ValueError("middle node coordinates must be finite")
+            object.__setattr__(self, "midpoints", _frozen(midpoints))
         scale = max(float(np.ptp(vertices[facets], axis=(0, 1)).max()), 1e-300)
-        if np.any(self.facet_areas <= 1e-14 * scale ** (dim - 1)):
+        if np.any(facet_sizes(self.facet_coordinates) <= 1e-14 * scale ** (dim - 1)):
             raise ValueError("a facet has zero size (repeated or collinear vertices)")
 
     @classmethod
@@ -134,12 +147,17 @@ class SurfaceMesh:
 
     @property
     def facet_areas(self) -> FloatArray:
-        """Area of each triangle (m²) or length of each segment (m)."""
-        return facet_sizes(self.facet_coordinates)
+        """Area of each triangle (m²) or length of each segment (m), curved if the facet is."""
+        if self.midpoints is None:
+            return facet_sizes(self.facet_coordinates)
+        return curved_sizes(np.concatenate([self.facet_coordinates, self.midpoints], axis=1))
 
     @property
     def facet_normals(self) -> FloatArray:
-        """Unit normal of each facet, towards the radiating side, shape ``(n_facets, dim)``."""
+        """Unit normal of each facet, towards the radiating side, shape ``(n_facets, dim)``.
+
+        On a curved facet, the normal of the plane of its vertices.
+        """
         return facet_normals(self.facet_coordinates)
 
     @property
@@ -194,7 +212,8 @@ def revolve(mesh: SurfaceMesh, sectors: int) -> RevolvedSurface:
 
     Each segment becomes ``sectors`` quadrilaterals between the azimuths
     ``2π k / sectors``, each split into two triangles (one where an end lies on the axis).
-    The 3D normal is the 2D normal turned with the azimuth.
+    The 3D normal is the 2D normal turned with the azimuth. Curved segments (with
+    ``midpoints``) give curved triangles, which follow the circle of revolution too.
 
     Parameters
     ----------
@@ -234,7 +253,28 @@ def revolve(mesh: SurfaceMesh, sectors: int) -> RevolvedSurface:
             [r[:, end] * cos[k], r[:, end] * sin[k], coords[:, end, 1]], axis=-1
         ).astype(np.float64)
 
+    middles = None if mesh.midpoints is None else mesh.midpoints[:, 0]
+
+    def middle(k: int, half_of: int) -> FloatArray:
+        """Middle nodes of the first (0) or second (1) triangles of sector ``k``."""
+        assert middles is not None
+        half = 0.5 * (phi[k] + phi[k + 1])
+
+        def turned(point: FloatArray, angle: float) -> FloatArray:
+            radius = np.maximum(point[:, 0], 0.0)
+            return np.stack([radius * np.cos(angle), radius * np.sin(angle), point[:, 1]], axis=-1)
+
+        start, end = turned(coords[:, 0], half), turned(coords[:, 1], half)
+        here, there = turned(middles, phi[k]), turned(middles, phi[k + 1])
+        centre = turned(middles, half)
+        if half_of == 0:  # a0 b0 b1; with a on the axis, a0 b1 is the meridian of the next sector
+            last = np.where((r[:, 0] <= 1e-12 * scale)[:, None], there, centre)
+            return np.stack([here, end, last], axis=1)
+        first = np.where((r[:, 1] <= 1e-12 * scale)[:, None], here, centre)
+        return np.stack([first, there, start], axis=1)  # a0 b1 a1
+
     tris: list[FloatArray] = []
+    mids: list[FloatArray] = []
     patch: list[IntArray] = []
     sector: list[IntArray] = []
     for k in range(sectors):
@@ -243,13 +283,19 @@ def revolve(mesh: SurfaceMesh, sectors: int) -> RevolvedSurface:
         expected = np.stack(
             [normal2[:, 0] * np.cos(mid), normal2[:, 0] * np.sin(mid), normal2[:, 1]], axis=-1
         )
-        for tri in (np.stack([a0, b0, b1], axis=1), np.stack([a0, b1, a1], axis=1)):
+        for which, tri in enumerate(
+            (np.stack([a0, b0, b1], axis=1), np.stack([a0, b1, a1], axis=1))
+        ):
             keep = facet_sizes(tri) > 1e-14 * scale**2
             tri = tri[keep]
             normal3 = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
             flip = np.einsum("nd,nd->n", normal3, expected[keep]) < 0.0
             tri[flip] = tri[flip][:, [0, 2, 1]]
             tris.append(tri)
+            if middles is not None:
+                nodes = middle(k, which)[keep]
+                nodes[flip] = nodes[flip][:, [2, 1, 0]]
+                mids.append(nodes)
             patch.append(mesh.patches[keep])
             sector.append(np.full(int(keep.sum()), k, dtype=np.int64))
     all_tris = np.concatenate(tris)
@@ -258,5 +304,6 @@ def revolve(mesh: SurfaceMesh, sectors: int) -> RevolvedSurface:
         all_tris.reshape(-1, 3),
         np.arange(3 * n, dtype=np.int64).reshape(n, 3),
         np.concatenate(patch),
+        np.concatenate(mids) if mids else None,
     )
     return RevolvedSurface(revolved, np.concatenate(sector), sectors)

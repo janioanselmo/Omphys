@@ -625,6 +625,25 @@ the outside is an error, not something to rescale silently. The factors are
 cached next to the results and reused when the geometry and the settings are the
 same.
 
+**Curved facets.** On second-order cells (`mesh.geometric_order: 2`) the facets are quadratic arcs
+or triangles, and the exchange area $S_{ij} = \int_i F(x \to j)\,dA(x)$ is integrated over the
+curved facet $i$ with its own normal and measure at every point. $F(x \to j)$ depends only on the
+contour of what $x$ sees of $j$. In 2D it is half the difference of two sines, with the points of
+tangency and the horizon found exactly. In 3D it is Lambert's formula along the curved edges;
+a facet seen across its limb is cut into 16 flat triangles, of which those facing $x$ count. A
+concave facet sees itself. The rays are tested against the arcs in 2D and against 16 flat triangles
+per facet in 3D. Axisymmetric boundaries are revolved into 32 sectors that follow the circle.
+Relative errors, nothing in between:
+
+| View factor | Facets | Flat | Curved |
+| --- | --- | --- | --- |
+| Two equal cylinders, gap of 0.05 radius | 8, 16, 32 each | 3.7e-2, 8.4e-3, 2.4e-3 | 4.8e-4, 3.4e-5, 6.2e-7 |
+| Half sphere to itself | 4, 16, 64, 256 | 1.5e-1, 8.6e-2, 2.4e-2, 6.3e-3 | 7.6e-2, 8.9e-3, 7.1e-4, 4.1e-5 |
+| Coaxial cylinders, by revolution | 4 each | 2.4e-4 (64 sectors) | 1.0e-5 (32 sectors) |
+
+What an obstacle hides is still estimated with `rays` rays per pair, and with
+`patches: facets` the irradiation is still constant on each facet.
+
 **Newton's method.** The irradiation enters the residual through one constant
 per patch (`NonlocalTerm`, a hook of the formulation contract). With
 `irradiation: exact` (the default, ADR 0022 option C) the backend updates the

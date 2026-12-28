@@ -907,8 +907,9 @@ given: allow about 2 more than on straight cells. A geometry without curves gain
   then keep a P2 field without loss, and only higher degrees need the `.bp` folder.
 - The preview is drawn with straight cells in both cases.
 - [Periodic conditions](#periodic-conditions) take them when the two sides have the same nodes.
-- Refused, with a message: STL files (their surface is flat triangles) and
-  `surface_to_surface` radiation.
+- `surface_to_surface` radiation takes the view factors of the curved facets, and a concave one
+  sees itself too (see the [theory page](../theory/heat-transfer.md)).
+- Refused, with a message: STL files (their surface is flat triangles).
 
 ## Periodic conditions
 

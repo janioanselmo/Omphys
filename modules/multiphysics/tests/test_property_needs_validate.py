@@ -434,8 +434,7 @@ def test_what_surface_to_surface_radiation_does_not_take() -> None:
     assert not problems(late, STATIONARY)
     assert not problems(facing, TRANSIENT)
     curved = {"max_size": "0.5 m", "geometric_order": 2}
-    refused(problems(facing, mesh=curved), "mesh.geometric_order", "needs straight cells")
-    assert not problems({"heat": HEAT}, mesh=curved)
+    assert not problems(facing, mesh=curved)
     adaptive = {"max_size": "0.5 m", "adaptive": {"target_energy_error": 0.1}}
     refused(problems(facing, mesh=adaptive), "mesh.adaptive", "does not support")
     assert not problems({"heat": HEAT}, mesh=adaptive)

@@ -9,8 +9,8 @@ the field; curved ones recover the orders of P2: 3 in L2 and 2 in H1.
 Also here, each on curved cells: a physics on part of the regions (its
 sub-mesh), contact between two regions with a jump (one sub-mesh per group), probes
 between a chord and its arc and next to a curved interface, the XDMF, VTX and VTK
-files, SUPG's cell size and the refusal of surface-to-surface
-radiation (``omphys verify`` is with the ``pde`` module's tests).
+files and SUPG's cell size (``omphys verify`` is with the ``pde`` module's tests; radiation
+between surfaces is in ``test_heat_curved_radiation.py``).
 
 Each check also holds under ``mpirun -n 2``.
 """
@@ -351,15 +351,3 @@ def test_supg_has_a_cell_size_on_curved_cells(
     [row] = _rows(shared_dir / "wind" / "main_heat_probes.csv")
     assert float(row["temperature [K]"]) == pytest.approx(301.0, abs=0.02)
     assert report.result.fields[0].minimum > 299.9
-
-
-def test_surface_to_surface_radiation_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path
-) -> None:
-    text = _ball(2, 0.2, 2).replace(
-        "    sources:",
-        "      - {type: surface_to_surface, boundaries: skin, emissivity: 0.8}\n    sources:",
-    )
-    report = run(write_model("oven", text), shared_dir / "oven")
-    assert not report.ok
-    assert "straight cells (mesh.geometric_order: 1)" in " ".join(map(str, report.problems))
