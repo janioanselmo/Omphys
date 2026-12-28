@@ -36,7 +36,7 @@ from typing import Any
 
 import pytest
 
-from omphys.interfaces.api import run, sweep, validate
+from omphys.interfaces.api import run, sweep
 
 pytestmark = pytest.mark.integration
 
@@ -227,23 +227,25 @@ def test_rayleigh_damping_about_a_prestress(
     assert entry["flag"] == ("unstable" if ratio > 1 else "")
 
 
-def test_around_is_refused_where_the_problem_is_quadratic(
+def test_damped_modes_of_a_loaded_beam_around_a_frequency(
     write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
-    step = DAMPED.replace("modes: 2", "modes: 2, around: 100 Hz")
-    text = _beam("damped_around", 1.0, step)
-    for part, refused in (("stiffness: 1e-6 s", True), ("mass: 1 1/s", False)):
-        found = validate(
-            write_model(
-                "damped_around",
-                text.replace(
-                    "    boundary_conditions:",
-                    f"    damping: {{rayleigh: {{{part}}}}}\n    boundary_conditions:",
-                ),
-            )
-        )
-        said = any("around is not available with damped: true" in str(p) for p in found.problems)
-        assert said is refused and found.ok is not refused
+    """The same modes as those found from the slowest one up."""
+    damping = "    damping: {rayleigh: {stiffness: 1e-4 s}}\n    boundary_conditions:"
+    found = []
+    for name, step in (("up", "modes: 4"), ("near", "modes: 2, around: 150 Hz")):
+        text = _beam(f"damped_{name}", _traction(0.5), DAMPED.replace("modes: 2", step))
+        text = text.replace("    boundary_conditions:", damping)
+        report = run(write_model(f"damped_{name}", text), shared_dir / f"damped_{name}")
+        assert report.ok, [str(p) for p in report.problems]
+        found.append(
+            [complex(m["eigenvalue_real"], m["eigenvalue_imaginary"])
+             for m in report.manifest["modes"]]
+        )  # fmt: skip
+    target = 2j * math.pi * 150
+    nearest = sorted(sorted(found[0], key=lambda r: abs(r - target))[:2], key=abs)
+    print(f"up {found[0]}, near {found[1]}")
+    assert found[1] == pytest.approx(nearest, rel=1e-6)
 
 
 def test_the_buckling_load_through_prestress_gives_zero_frequency(

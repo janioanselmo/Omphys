@@ -2014,7 +2014,7 @@ class SimulationModel:
                         )
                     if isinstance(step, Eigenfrequency) and step.damped:
                         problems.extend(
-                            (message, path) for message in _damped_physics(where, step, in_step)
+                            (message, path) for message in _damped_physics(where, in_step)
                         )
                     kind = "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
                     problems.extend(
@@ -3956,12 +3956,8 @@ def _prestress_physics(
     ]
 
 
-def _damped_physics(where: str, step: Eigenfrequency, in_step: list[PhysicsSetup]) -> list[str]:
-    """Physics whose Rayleigh damping a step with ``damped: true`` cannot use (ADR 0051).
-
-    About a prestress, the stiffness-proportional part keeps the stiffness of the unloaded
-    body, as in transient steps: the problem is then quadratic, with its limits.
-    """
+def _damped_physics(where: str, in_step: list[PhysicsSetup]) -> list[str]:
+    """Physics whose Rayleigh damping a step with ``damped: true`` cannot use (ADR 0051)."""
     problems = []
     for setup in in_step:
         if setup.damping is None:
@@ -3975,16 +3971,6 @@ def _damped_physics(where: str, step: Eigenfrequency, in_step: list[PhysicsSetup
                 f"{where}: physics {setup.label}: damped: true does not take a "
                 "stiffness-proportional damping in formulation mixed, as transient steps do "
                 "not; give the mass-proportional one only (ADR 0051)"
-            )
-        elif (
-            step.prestress is Prestress.PREVIOUS
-            and step.around.si_value
-            and setup.damping.stiffness.si_value
-        ):
-            problems.append(
-                f"{where}: physics {setup.label}: around is not available with damped: true, "
-                "prestress: previous and a stiffness-proportional damping, whose modes are those "
-                "of smallest |lambda|; leave it out (ADR 0051)"
             )
     return problems
 

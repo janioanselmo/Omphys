@@ -801,8 +801,6 @@ def solve_modes(
 
 def _undamped_only(step: Eigenfrequency, own: bool, periodic: bool, mixed: bool) -> str:
     """Say what of a step damped modes do not take; empty if nothing. The validation too."""
-    if step.around.si_value:
-        return "around a frequency"
     if own and step.prestress is Prestress.PREVIOUS:
         return "with prestress: previous"
     if periodic:

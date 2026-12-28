@@ -491,9 +491,28 @@ nothing of the structure changes: no new step, key, port or hook).
 5. *About a prestress* `C` is that of transient steps, `a_M M + b_K K_0` with the stiffness `K_0` of
    the unloaded body (for a nonlinear model, its tangent at `u = 0`), while the step has
    `K_0 + K_σ` or the tangent at `u_0`. With `a_M` alone the closed form holds. With `b_K` it does
-   not, and `PEP` solves the problem, with its refusals (`around`, periodic constraints, a free
-   body, and one at its buckling load) and without modal mass. Half the buckling load would
+   not, and `PEP` solves the problem, without periodic constraints nor modal mass. Half the buckling load would
    halve the damping `b_K` gives, were it taken from the loaded stiffness.
+
+**2026-12-27, damped modes around a frequency and of free bodies** (replaces points 3 and 5 of the
+first of these notes).
+
+1. *Around `w`.* With `A` the first-order operator, `w² (A² + w²)⁻¹ = w Im (A − i w)⁻¹` is real and
+   largest at the `λ` closest to `±i w`. `EPS` (Krylov–Schur) finds its eigenvectors with solves of
+   `K − w² M + i w C`, factorised once as a real matrix of twice the size, and the `λ` are those of
+   the problem projected on them. A PETSc with complex numbers would be a second
+   installation; `PEP` with a real shift near `w` converges to the wrong side of the plane.
+2. *Free bodies.* The rigid motions are found first, by the undamped problem, and given as modes
+   with `λ = 0`. `PEP` then works from a small shift (1e-5 of the fastest frequency of the mesh),
+   and what it finds near zero with a rigid vector is one of these zeros, double or not, and is left
+   out. The decay `−a` of a rigid speed is a mode of its own. One slower than 5e-7 of the
+   fastest frequency of the mesh is refused, as the double zero comes out at about 1e-8 of it.
+3. *Constrained rows* are cleared from the vectors before the residual is taken. Their 1 in `K`
+   hid the modes of a field with small coefficients (`K` of 1e-6), which were refused or
+   left out with a note; for the same reason the scaling of `PEP` is given, not left to SLEPc.
+4. *Sure of the last mode.* A search ranks the eigenvalues by its own measure, so more are
+   asked for until none not found can be nearer than the last one given; if that takes more
+   than 16 times the first number, a note says so.
 
 ## Alternatives considered
 

@@ -1327,9 +1327,10 @@ and the formulation's mass (ADR 0028), instead of marching:
   a quadratic problem: the outputs and the limits are then those of the next item, and the
   modes have no modal mass.
 - *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
-  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|`, a conjugate pair counted as one
+  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|` or, with `around: f`, those closest to
+  `i 2π f`, a conjugate pair counted as one
   (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
-  is not taken (`around`, `prestress: previous`, periodic constraints, a field that nothing holds).
+  is not taken (`prestress: previous`, periodic constraints).
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,
