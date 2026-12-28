@@ -92,6 +92,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- In `eigenvalue`, `eigenfrequency` and `buckling` steps the notes of every physics reach the run. In `eigenvalue` steps
+  one says that the mesh is too coarse for the velocity that carries the field, where the decay rates may be far off
+  (25 % at a cell Péclet number of 2 and 81 % at 4 in a 1D case with elements of degree 1); 1.3.0 to 1.4.0 dropped it.
+  `species_transport` has the note too (#650).
 - `omphys run` and the run report name all the elements of a flow and of a mixed solid, those of the
   pressure too, and the right family for `omphys-rf` (#642).
 - A coupled group with a flow whose sources cancel at every point (equal and opposite buoyancies of
