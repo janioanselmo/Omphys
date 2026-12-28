@@ -133,3 +133,131 @@ def test_scaled_or_with_more_memory(
     found, expected = _numbers(scaled, 1.0e-5), _numbers(larger, 1.0e-5)
     print(f"{case}: largest difference {max(abs(found[k] - expected[k]) for k in found)}, {found}")
     assert found == pytest.approx(expected, rel=1e-8, abs=1e-8)
+
+
+GROUP = f"""\
+schema_version: 1
+name: carried
+geometry:
+  space: 2d
+  regions: [fluid]
+  boundaries: [left, right, bottom, top]
+  source:
+    primitive: rectangle
+    size: [{SIZE} m, {SIZE} m]
+    sides: {{left: xmin, right: xmax, bottom: ymin, top: ymax}}
+mesh: {{max_size: 5 m}}
+materials:
+  m:
+    regions: fluid
+    properties:
+      density: DENSITY kg/m^3
+      dynamic_viscosity: VISCOSITY Pa*s
+      thermal_conductivity: 0.6 W/(m*K)
+      heat_capacity: CAPACITY J/(kg*K)
+physics:
+  flow:
+    type: laminar_flow
+    sources:
+      - type: body_force
+        force_density_y: {{expression: "LIFT[N/m^3]*(temperature/1[K] - 300)"}}
+    boundary_conditions:
+      - {{type: wall, boundaries: [left, right, bottom]}}
+      - {{type: wall, boundaries: top, wall_velocity_x: {SPEED!r} m/s}}
+  heat:
+    type: heat_transfer
+    discretization: {{degree: 2}}
+    initial: {{temperature: 300 K}}
+    sources:
+      - type: advection
+        velocity_x: {{expression: velocity_x}}
+        velocity_y: {{expression: velocity_y}}
+    boundary_conditions:
+      - {{type: temperature, boundaries: left, temperature: 310 K}}
+      - {{type: temperature, boundaries: right, temperature: 300 K}}
+studies:
+  main: {{steps: [{{type: stationary, coupling_strategy: monolithic}}]}}
+"""
+
+
+def _group(times: float) -> str:
+    """The same Reynolds, Peclet and Grashof numbers, with a pressure ``times`` as large."""
+    values = {
+        "DENSITY": times,
+        "VISCOSITY": 1e-5 * times,
+        "CAPACITY": 4000 / times,
+        "LIFT": 1e-18 * times,
+    }
+    text = GROUP
+    for name, value in values.items():
+        text = text.replace(name, repr(value))
+    return text
+
+
+def test_a_monolithic_group(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Newton's matrix of velocity, pressure and temperature is scaled.
+
+    The same flow with a viscosity of 100 Pa s, which needs nothing, is the reference.
+    """
+    fields, given = [], direct.block_scales
+
+    def recorded(matrix: Any, sizes: Any) -> list[float]:
+        fields.append(len(sizes))
+        return given(matrix, sizes)
+
+    monkeypatch.setattr(direct, "block_scales", recorded)
+    times = 1e7
+    plain, _ = solve("plain", _group(times))
+    assert not _notes(plain)
+    scaled, _ = solve("scaled", _group(1.0))
+    assert fields == [2, 3]  # the first guess of the flow alone, then the group
+    [note] = _notes(scaled)
+    assert "2 factorisation(s)" in note and "scaled to the same size" in note
+    assert scaled.result is not None and plain.result is not None
+    for a, b in zip(scaled.result.fields, plain.result.fields, strict=True):
+        unit = times if a.name == "pressure" else 1.0
+        expected = (b.minimum / unit, b.maximum / unit)
+        size = max(abs(value) for value in expected)
+        differences = [(a.minimum - expected[0]) / size, (a.maximum - expected[1]) / size]
+        print(f"group, {a.name}: {differences}")
+        assert differences == pytest.approx([0.0, 0.0], abs=1e-7)
+
+
+CUBE = f"""\
+schema_version: 1
+name: cube
+geometry:
+  space: 3d
+  regions: [fluid]
+  boundaries: [sides, top]
+  source:
+    primitive: box
+    size: [{SIZE} m, {SIZE} m, {SIZE} m]
+    sides: {{sides: [xmin, xmax, ymin, ymax, zmin], top: zmax}}
+mesh: {{max_size: 34 m}}
+materials:
+  m: {{regions: fluid, properties: {{density: 1 kg/m^3, dynamic_viscosity: MU Pa*s}}}}
+physics:
+  flow:
+    type: laminar_flow
+    options: {{inertia: "false"}}
+    boundary_conditions:
+      - {{type: wall, boundaries: sides}}
+      - {{type: wall, boundaries: top, wall_velocity_x: {SPEED!r} m/s}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+"""
+
+
+def test_a_cube(solve: Solve) -> None:
+    """In 3D the low viscosity gives the flow of the high one, which needs nothing."""
+    found = []
+    for viscosity in (100.0, 1.0e-5):
+        report, _ = solve(f"cube_{viscosity:g}", CUBE.replace("MU", repr(viscosity)))
+        found.append(_numbers(report, viscosity))
+        notes = _notes(report)
+        assert len(notes) == (viscosity < 1)
+        assert all("repeated with the fields scaled to the same size" in n for n in notes)
+    largest = max(abs(v) for v in found[0].values())
+    print(f"cube: {max(abs(found[1][k] - found[0][k]) for k in found[0]) / largest}")
+    assert found[1] == pytest.approx(found[0], abs=1e-9 * largest)
