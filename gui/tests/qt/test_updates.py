@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from PySide6.QtCore import QSettings, QUrl
 from PySide6.QtGui import QAction, QGuiApplication
-from PySide6.QtWidgets import QLabel, QMainWindow, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QMainWindow, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 from pytestqt.qtbot import QtBot
 
 # The FEM environments do not have it.
@@ -41,7 +41,7 @@ class Window(QMainWindow):
         middle = QWidget(self)
         layout = QVBoxLayout(middle)
         layout.addWidget(self.bar)
-        layout.addWidget(QPushButton("work", middle), 1)
+        layout.addWidget(QPlainTextEdit("work", middle), 1)
         self.setCentralWidget(middle)
         self.updates = make(self.bar)
         self.help = self.menuBar().addMenu("Help")
