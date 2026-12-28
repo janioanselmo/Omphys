@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.icons import BLOCK_ICONS, area_icon
 from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.nodes import (
     CO_SIMULATION,
@@ -42,6 +43,7 @@ from omphys_gui.model.nodes import (
     owner,
 )
 from omphys_gui.qt.focus import follow_reading_order
+from omphys_gui.qt.icon import icon
 from omphys_gui.qt.panels import with_file_name
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -86,6 +88,7 @@ class AddMenus(QObject):
         self._selected = selected
         self._catalog = catalog
         self.search_action = QAction(self.tr("Searc&h..."), self)
+        self.search_action.setIcon(icon("search"))
         self.search_action.setShortcut(QKeySequence("Ctrl+K"))
         self.search_action.setToolTip(self.tr("Find what to add by its name, area or use"))
         self.search_action.triggered.connect(lambda _checked=False: self.search_requested.emit())
@@ -96,7 +99,7 @@ class AddMenus(QObject):
         if self._catalog() is not None:
             menu.addAction(self.search_action)
             menu.addSeparator()
-        material = self._menu(menu, self.tr("&Material"))
+        material = self._menu(menu, self.tr("&Material"), "materials")
         for key, text in (
             ("library", self.tr("From the &library...")),
             ("materials", self.tr("With its &own properties")),
@@ -152,7 +155,7 @@ class AddMenus(QObject):
             (CO_SIMULATION, self.tr("Co-simu&lation")),
         ):
             self._offers(menu, text, block, partial(catalog.parts, data, block))
-        parameter = QAction(self.tr("P&arameter..."), menu)
+        parameter = QAction(icon(BLOCK_ICONS[PARAMETERS]), self.tr("P&arameter..."), menu)
         parameter.triggered.connect(partial(self._chosen, PARAMETERS, None))
         menu.addAction(parameter)
 
@@ -161,8 +164,9 @@ class AddMenus(QObject):
             return f"{text} ({without})"
         return self.tr("{0} of {1}").format(text, name.replace("&", "&&"))
 
-    def _menu(self, menu: QMenu, text: str) -> QMenu:
+    def _menu(self, menu: QMenu, text: str, block: str) -> QMenu:
         inner = QMenu(text, menu)
+        inner.setIcon(icon(BLOCK_ICONS[block]))
         inner.setAccessibleName(text.replace("&", ""))
         inner.setToolTipsVisible(True)
         menu.addMenu(inner)
@@ -177,7 +181,7 @@ class AddMenus(QObject):
         *,
         on: bool = True,
     ) -> None:
-        inner = self._menu(menu, text)
+        inner = self._menu(menu, text, block)
         inner.setEnabled(on)
         if on:
             inner.aboutToShow.connect(lambda: self._show(inner, block, offers()))
@@ -185,10 +189,14 @@ class AddMenus(QObject):
     def _show(self, menu: QMenu, block: str, offers: Sequence[Offer]) -> None:
         if menu.actions():
             return
+        catalog = self._catalog()
+        areas = catalog.areas() if block == PHYSICS[0] and catalog is not None else {}
         for offer in offers:
             inside = len(offer.place) > 1  # one of several maps that may lack the key
             text = self.tr("{0} of {1}").format(offer.title, offer.place[-1]) if inside else ""
             action = QAction(text or offer.title, menu)
+            if areas:  # the rest would repeat the icon of the menu
+                action.setIcon(icon(area_icon(areas.get(offer.name, ""))))
             help_text = with_file_name(offer.description, offer.name if offer.written else "")
             action.setToolTip(help_text or offer.title)
             action.setStatusTip(offer.description)
@@ -232,6 +240,8 @@ class ModelPanel(QWidget):
         self._menus = menus
         self.add_button = QToolButton(self)
         self.add_button.setText(self.tr("Add"))
+        self.add_button.setIcon(icon("add"))
+        self.add_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.add_button.setToolTip(
             self.tr(
                 "Add a material, a physics, a boundary condition, a source, a study, a step, "

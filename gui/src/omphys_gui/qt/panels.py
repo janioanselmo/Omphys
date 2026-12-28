@@ -11,11 +11,23 @@ from PySide6.QtCore import (
     QCoreApplication,
     QModelIndex,
     QPersistentModelIndex,
+    QPoint,
+    QRect,
     QSize,
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPalette
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QGuiApplication,
+    QIcon,
+    QImage,
+    QPainter,
+    QPalette,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -83,6 +95,21 @@ def severity_colour(severity: str, palette: QPalette) -> QColor | None:
     if severity not in colours:
         return None
     return QColor(colours[severity][dark(palette)])
+
+
+ICON_INK, ICON_ACCENT = "#1d2a2a", "#008075"
+"""The two colours the drawings of ``icons/actions`` are written in, for a light background."""
+
+
+def icon_colours(palette: QPalette, *, selected: bool = False) -> tuple[str, str]:
+    """Return the colours of the lines and of the accent of an icon, to be seen on the palette.
+
+    On a row painted with the highlight both are the colour of its text.
+    """
+    if selected:
+        text = palette.color(QPalette.ColorRole.HighlightedText).name()
+        return text, text
+    return ("#e8eeee", "#3fc1b0") if dark(palette) else (ICON_INK, ICON_ACCENT)
 
 
 class CompactBox(QComboBox):
@@ -375,7 +402,88 @@ BESIDE_ROLE = Qt.ItemDataRole.UserRole + 20
 """What a tree shows in grey after the text of a node."""
 
 
-class BesideDelegate(QStyledItemDelegate):
+def contrast(one: QColor, other: QColor) -> float:
+    """Return the contrast of two colours as WCAG 2 defines it, from 1 to 21."""
+    lights = []
+    for colour in (one, other):
+        parts = [colour.redF(), colour.greenF(), colour.blueF()]
+        linear = [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+        lights.append(0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2])
+    return (max(lights) + 0.05) / (min(lights) + 0.05)
+
+
+SEEN = 3.0
+"""The least contrast of a drawing with its background (WCAG 2, 1.4.11)."""
+
+
+class RowDelegate(QStyledItemDelegate):
+    """Draw the icon of a selected row in a colour that is seen on what the style paints there.
+
+    Some styles paint a selected row with the highlight of the palette, others with a light grey
+    of their own, and the same style may do both; so the row is painted apart and looked at.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._rows: dict[tuple[object, ...], QColor | None] = {}
+
+    def initStyleOption(  # noqa: D102, N802
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
+    ) -> None:
+        super().initStyleOption(option, index)
+        if not option.state & QStyle.StateFlag.State_Selected or option.icon.isNull():
+            return
+        ratio = option.widget.devicePixelRatioF() if option.widget is not None else 1.0
+        drawn = option.icon.pixmap(option.decorationSize, ratio, QIcon.Mode.Normal)
+        colour = self.colour_on(option)
+        if colour is not None:
+            painter = QPainter(drawn)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            painter.fillRect(drawn.rect(), colour)
+            painter.end()
+        option.icon = QIcon()
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):
+            option.icon.addPixmap(drawn, mode)
+
+    def colour_on(self, option: QStyleOptionViewItem) -> QColor | None:
+        """Return the colour seen on a selected row, ``None`` for those of any other row."""
+        style = option.widget.style() if option.widget is not None else QApplication.style()
+        palette = option.palette
+        key = (
+            *(style.name(), palette.cacheKey(), palette.currentColorGroup()),
+            *(option.state, option.features, option.viewItemPosition),
+        )
+        if key not in self._rows:
+            ground = self._painted(option, style)
+            chosen: QColor | None = palette.color(QPalette.ColorRole.HighlightedText)
+            if chosen is not None and contrast(chosen, ground) < SEEN:
+                chosen = None
+                if min(contrast(QColor(c), ground) for c in icon_colours(palette)) < SEEN:
+                    chosen = max(
+                        (QColor("black"), QColor("white")), key=lambda c: contrast(c, ground)
+                    )
+            self._rows[key] = chosen
+        return self._rows[key]
+
+    @staticmethod
+    def _painted(option: QStyleOptionViewItem, style: QStyle) -> QColor:
+        """Return the colour that a row has under its icon."""
+        row = QStyleOptionViewItem(option)
+        row.rect = QRect(QPoint(0, 0), option.rect.size())
+        empty = QPixmap(option.decorationSize)
+        empty.fill(Qt.GlobalColor.transparent)
+        row.icon = QIcon(empty)
+        image = QImage(row.rect.size(), QImage.Format.Format_RGB32)
+        image.fill(option.palette.color(QPalette.ColorRole.Base))
+        painter = QPainter(image)
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, row, painter, option.widget)
+        painter.end()
+        part = QStyle.SubElement.SE_ItemViewItemDecoration
+        place = style.subElementRect(part, row, option.widget)
+        return image.pixelColor(place.center()) if image.rect().contains(place) else QColor()
+
+
+class BesideDelegate(RowDelegate):
     """Draw a node of a tree with a second text in grey after its own, where there is room."""
 
     GAP = 8
@@ -391,13 +499,20 @@ class BesideDelegate(QStyledItemDelegate):
         if not beside:
             return
         margin = option.widget.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 1
-        start = margin + self._width(option, index.data()) + self.GAP
+        icon = (
+            0
+            if index.data(Qt.ItemDataRole.DecorationRole) is None
+            else (option.decorationSize.width() + 2 * margin)
+        )
+        start = margin + icon + self._width(option, index.data()) + self.GAP
         place = option.rect.adjusted(start, 0, -margin, 0)
         if place.width() <= 0:
             return
-        chosen = bool(option.state & QStyle.StateFlag.State_Selected)
-        role = QPalette.ColorRole.HighlightedText if chosen else QPalette.ColorRole.Text
-        colour = option.palette.color(role)
+        shown = QStyleOptionViewItem(option)
+        self.initStyleOption(shown, index)
+        chosen = shown.state & QStyle.StateFlag.State_Selected
+        colour = self.colour_on(shown) if chosen else None
+        colour = QColor(colour or shown.palette.color(QPalette.ColorRole.Text))
         colour.setAlphaF(0.65)
         text = option.fontMetrics.elidedText(beside, Qt.TextElideMode.ElideRight, place.width())
         painter.save()
