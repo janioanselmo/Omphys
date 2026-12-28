@@ -164,11 +164,31 @@ estimate, as for one plane wave), where a first-order boundary sends back 2 % of
 face the wave, or move it away
 ```
 
+A **matched layer** absorbs the wave whatever its angle. It is a region of its own, drawn beyond the end,
+with the material of the region beside it. Here `layer` is a box of 12 mm after `after`, `walls` also has its four
+sides, and `outlet` is its far face:
+
+```yaml
+physics:
+  waves:
+    type: electromagnetic_waves
+    boundary_conditions:
+      - {type: perfect_electric_conductor, boundaries: [walls, outlet]}   # outlet: behind the layer
+      - {type: port, boundaries: inlet, number: 1, incident_power: 20 W}
+    sources:
+      - {type: matched_layer, regions: layer}
+```
+
+The modulus of S11 is then 0.538 again, as with the port, and `outgoing_power` of `layer` is the power that leaves.
+At 41° a layer of 12 mm sends back 1.1e-3 of the amplitude, against 0.14 with `absorbing`. The thickness, the mesh
+that it needs and what it refuses are in [Matched layers](../theory/electromagnetic-waves.md#matched-layers).
+
 | The wave leaves by | Use |
 | --- | --- |
-| the section of a rectangular guide, TE10 | `port`; moving an absorbing end away does not help, since the angle stays the same |
-| a boundary that it meets close to a right angle | `absorbing`: at 20° it sends back 3 % of the amplitude, at 35° 10 % |
-| a boundary around a source, in open space | `absorbing`, far enough for the wave to arrive close to a right angle; move it and compare |
+| the section of a rectangular guide, TE10 | `port`, the only one that gives S21 |
+| a boundary that it meets close to a right angle | `absorbing`, which needs no more cells: at 20° it sends back 3 % of the amplitude, at 35° 10 % |
+| a boundary that it meets at an angle | `matched_layer`; moving an `absorbing` end of a guide away does not help, since the angle stays the same |
+| a boundary around a source, in open space | `matched_layer` on every open side, with its edges and corners |
 
 ## Heat the load
 
