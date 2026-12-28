@@ -129,12 +129,15 @@ def test_cancelling_an_mpi_run_stops_every_process(tmp_path: Path) -> None:
     model = _model(tmp_path, "ramped_wall", f"{marker}.yaml")
     run = EngineRun(config, progress_arguments("run", model), str(tmp_path), processes=2)
     seen: list[ProgressEvent] = []
+    cancelled = False
     for item in run.start():
         if isinstance(item, ProgressEvent):
             seen.append(item)
-            if isinstance(item, Validated | MeshEnd):
+            # Events already written still arrive after the cancel: look at the processes once.
+            if not cancelled and isinstance(item, Validated | MeshEnd):
                 assert len(_alive(marker)) >= 2  # mpirun and its ranks
                 run.cancel()
+                cancelled = True
     outcome = run.wait(120)
     assert outcome.process.cancelled
     assert not outcome.crashed and not outcome.ok
