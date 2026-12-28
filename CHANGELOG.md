@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: the model is built in six steps (geometry, materials, physics, mesh, study and results), in a
+  bar that says how far each one is; the tree shows the sections of the current step, with buttons
+  for what goes in it, and *View > Whole model tree* brings the whole tree back (#624).
 - Validation: ports and S-parameters of `omphys-rf` against NGSolve and mode matching, an iris in a
   WR-90 guide from 8.5 to 12 GHz; within 1.9e-3 in modulus and phase with 0.2 mm cells at the edges
   of the slot, and converging (#626).
@@ -31,6 +34,11 @@ All notable changes to this project are documented here. The format follows
 
 - Clearer English descriptions of the geometry sources, the solid, Joule heating, thermal expansion
   and the ambient temperature of an enclosure (#617, #618, #619).
+
+### Fixed
+
+- GUI: a description of several lines in a form was drawn at the height of the previous one, which
+  cut its letters (#624).
 
 ## [1.4.0] - 2026-12-28
 
