@@ -199,11 +199,12 @@ def test_refuses_periodic_constraints() -> None:
     assert "periodic constraints" in _refused(data)
 
 
-@pytest.mark.parametrize("order", [2])
-def test_refuses_curved_cells(order: int) -> None:
+def test_takes_curved_cells() -> None:
+    """The mesh that is refined stays straight; the one solved on follows the sides."""
     data = adaptive()
-    data["mesh"]["geometric_order"] = order
-    assert "first-order cells only" in messages(run(data))
+    data["mesh"]["geometric_order"] = 2
+    report = run(data)
+    assert report.ok, messages(report)
 
 
 def test_refuses_a_physics_whose_estimate_was_not_verified(

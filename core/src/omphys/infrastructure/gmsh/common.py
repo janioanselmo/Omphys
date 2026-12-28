@@ -92,6 +92,8 @@ class GmshPlan:
 def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, Any]:
     """Build the plan and mesh it fully, with curved cells for ``mesh.geometric_order: 2``.
 
+    With ``mesh.adaptive`` the cells are straight here, and
+    :func:`~omphys.infrastructure.fenicsx.curved_sides.curve_cells` curves them.
     ``mesh.optimize`` acts on the straight cells, before their order is raised.
     The preview does not come here: it tessellates the geometry with straight
     cells whatever the order.
@@ -114,6 +116,8 @@ def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, A
         report = {**report, "curved_sides": curved}  # ADR 0062
     if plan.ready_made or model.mesh.geometric_order == 1:
         return report
+    if model.mesh.adaptive is not None:  # refined straight, and curved for each solution
+        return {**report, "geometric_order": 2} if curved_sides(gmsh, plan.dimension) else report
     region_tags, _, _ = model_tags(model)
     repaired = raise_order(gmsh, plan.dimension, region_tags.values(), GEOMETRIC_ORDER)
     return {**report, "geometric_order": 2, "repaired_cells": repaired}
