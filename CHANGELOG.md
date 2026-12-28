@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- GUI: the model is built in six steps (geometry, materials, physics, mesh, study and results), in a
+  bar that says how far each one is; the tree shows the sections of the current step, with buttons
+  for what goes in it, and *View > Whole model tree* brings the whole tree back (#624).
+- Validation: ports and S-parameters of `omphys-rf` against NGSolve and mode matching, an iris in a
+  WR-90 guide from 8.5 to 12 GHz; within 1.9e-3 in modulus and phase with 0.2 mm cells at the edges
+  of the slot, and converging (#626).
+- `omphys-rf` (not on PyPI yet): the boundary conditions `absorbing` (first order, with a note on
+  the estimated angle and the power sent back) and `surface_impedance` (a metal wall with losses),
+  with `outgoing_power` and `wall_dissipated_power` (W) per boundary; a boundary with two conditions
+  is refused (ADR 0072, #615).
+- `omphys-multiphysics`: `electromagnetic_heating` notes the power taken by the walls, which it does
+  not give to the temperature (#615).
+- The `lu` blocks of a `fieldsplit`, the superposition and Maxwell force solves of electrostatics
+  and the first acceleration of a mixed solid with inertia also repeat a factorisation that ran out
+  of the memory MUMPS estimated (#616).
+- The descriptions of the model file and of the modules in Portuguese, except radio frequency and
+  electromagnetic heating, which are still changing (#617, #618, #619).
+- The outline, the search, the forms, the results tables and the messages of the interface follow
+  its language; a file written from a table keeps the English names of the columns (#622).
+- GUI: icons in the menus, the model tree, the search and the bar, which now has new, open, save, undo, redo, add, check, run and stop; the area of science that a module declares chooses the icon of its physics; *Run > Check model* (F7) (#609).
+- `mesh.adaptive` in a transient step takes `perfusion_damage: exponential` and `stasis` of `bioheat`. The error it leaves in the accumulated damage is not in the estimate, and `omphys validate` says so (ADR 0071, #613).
+
+### Changed
+
+- Clearer English descriptions of the geometry sources, the solid, Joule heating, thermal expansion
+  and the ambient temperature of an enclosure (#617, #618, #619).
+
+### Fixed
+
+- GUI: a description of several lines in a form was drawn at the height of the previous one, which
+  cut its letters (#624).
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
