@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A species that sites hold (`immobile_exchange`), and any state variable with `coupling: implicit` on heat or on a
+  species, can be solved in a transient step with the flow that it drives, with `backward_euler`, a fixed or an adaptive
+  step and either `coupling_strategy` (#655).
 - GUI: the table of modes shows what the physics reports of each one, such as the quality factor of a cavity, and says
   *not available* where a mode does not have it. In Portuguese the names of the quantities and the marks of the modes
   are told in words, and so are the messages of `pde`, of the co-simulation and of the battery cells; the exported CSV
@@ -96,6 +99,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A state variable whose rate or maximum reads a field solved on other regions is refused by `omphys validate`, with the
+  place in the file. Such a transient run used to stop with an error of the finite element library (#655).
 - GUI: the list of steps of the results no longer cuts a mode with its frequency (#653).
 - In `eigenvalue`, `eigenfrequency` and `buckling` steps the notes of every physics reach the run. In `eigenvalue` steps
   one says that the mesh is too coarse for the velocity that carries the field, where the decay rates may be far off
