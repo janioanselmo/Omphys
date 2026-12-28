@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QToolButton,
     QTreeView,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -132,12 +133,15 @@ from omphys_gui.qt.start import StartPage
 from omphys_gui.qt.steps import StepBar
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
+from omphys_gui.qt.update_bar import UpdateBar
+from omphys_gui.qt.updates import Updates
 from omphys_gui.qt.uq import StudyPanel
 from omphys_gui.qt.workers import LatestTask, PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
 from omphys_gui.view3d.widget import GeometryView
 from omphys_runner import (
     OutputLine,
+    RunnerConfig,
     RunOutcome,
     RunProgress,
     engine_file,
@@ -363,7 +367,15 @@ class MainWindow(QMainWindow):
         self._pages = QStackedWidget(self)
         self._pages.addWidget(scroll)
         self._pages.addWidget(self.start_page)
-        self.setCentralWidget(self._pages)
+        self.update_bar = UpdateBar(self)
+        self.updates = Updates(self.update_bar, self._engine_in_use)
+        middle = QWidget(self)
+        over = QVBoxLayout(middle)
+        over.setContentsMargins(0, 0, 0, 0)
+        over.setSpacing(0)
+        over.addWidget(self.update_bar)
+        over.addWidget(self._pages, 1)
+        self.setCentralWidget(middle)
 
         self.problems = ProblemsPanel(self)
         self.problems.activated_problem.connect(self.go_to_problem)
@@ -1293,6 +1305,7 @@ class MainWindow(QMainWindow):
         self._leave_start_with(edit_menu, geometry_menu, view_menu, run_menu)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
+        self.updates.add_to_menu(help_menu)
         if old_versions.AVAILABLE:
             remove_old = QAction(self.tr("&Remove older versions..."), self)
             remove_old.triggered.connect(lambda: old_versions.show(self, self.engine_settings))
@@ -2420,6 +2433,14 @@ class MainWindow(QMainWindow):
         if self.running:
             self.log.write(self.tr("Aborting the run..."))
             self._runner.cancel()
+
+    def _engine_in_use(self) -> RunnerConfig:
+        """Return how the engine is reached: what the engine file says, or the settings."""
+        try:
+            engine = engine_file.read()
+        except engine_file.EngineFileError:
+            engine = None
+        return runner_config(self.engine_settings, engine)
 
     def edit_engine_settings(self) -> None:
         """Show the engine settings (and check the engine)."""

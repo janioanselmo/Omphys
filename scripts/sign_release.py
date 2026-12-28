@@ -474,7 +474,8 @@ def main(argv: list[str] | None = None) -> int:
                 "--corrects-results",
                 choices=("yes", "no"),
                 required=True,
-                help="whether this version corrects wrong results of an earlier one",
+                help="whether a version before this one gave wrong results that this one does "
+                "not; yes also when one between them corrected it, for users skip versions",
             )
     args = parser.parse_args(argv)
     try:

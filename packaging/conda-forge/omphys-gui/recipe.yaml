@@ -34,6 +34,7 @@ requirements:
   # PyPI's PySide6-Essentials is conda-forge's pyside6, and PyPI's gmsh is python-gmsh.
   run:
     - python >=${{ python_min }}
+    - cryptography >=46
     - matplotlib >=3.9
     - python-gmsh >=4.13,<5
     - omphys >=1.4,<2

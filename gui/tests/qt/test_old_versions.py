@@ -97,6 +97,27 @@ def test_at_the_start_it_is_offered_once(qtbot: QtBot) -> None:
     assert dialogs() == []
 
 
+@pytest.mark.parametrize("found", [(), FOUND, OSError("no registry")])
+def test_what_else_there_is_to_say_waits_for_the_offer(qtbot: QtBot, found: object) -> None:
+    said: list[str] = []
+
+    def find(**_: object) -> tuple[Interface | Engine, ...]:
+        if isinstance(found, OSError):
+            raise found
+        return found  # type: ignore[return-value]
+
+    window = QWidget()
+    qtbot.addWidget(window)
+    window.show()
+    offer_at_start(window, EngineSettings(), Actions(find, Removal), lambda: said.append("now"))
+    if found == FOUND:
+        qtbot.waitUntil(lambda: bool(window.findChildren(OldVersionsDialog)))
+        qtbot.wait(100)
+        assert not said
+        window.findChildren(OldVersionsDialog)[0].close_button.click()
+    qtbot.waitUntil(lambda: said == ["now"])
+
+
 def test_the_offer_does_not_hold_the_window(qtbot: QtBot) -> None:
     """Windows disables a window under a modal dialog: nothing would close the program."""
     window = QWidget()
@@ -230,4 +251,6 @@ def test_a_program_that_no_installer_made_offers_nothing(
     monkeypatch.setattr(old_versions, "actions", lambda _: pytest.fail("it looked"))
     window = QWidget()
     qtbot.addWidget(window)
-    offer_at_start(window, EngineSettings())
+    said: list[str] = []
+    offer_at_start(window, EngineSettings(), then=lambda: said.append("now"))
+    assert said == ["now"]

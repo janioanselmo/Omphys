@@ -2028,6 +2028,7 @@ name = "omphys-gui"
 version = "1.4.0"
 source = { editable = "gui" }
 dependencies = [
+    { name = "cryptography" },
     { name = "gmsh" },
     { name = "matplotlib" },
     { name = "omphys" },
@@ -2041,6 +2042,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=46" },
     { name = "gmsh", specifier = ">=4.13,<5" },
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "omphys", editable = "core" },
