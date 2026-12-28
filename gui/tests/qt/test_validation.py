@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from pytestqt.qtbot import QtBot
 
+from omphys_gui.model.forms import REMOVE
 from omphys_gui.model.validation import Severity
 from omphys_gui.qt.forms import QuantityEditor
 from omphys_gui.qt.main_window import MainWindow
@@ -68,6 +69,25 @@ def test_a_problem_of_the_node_goes_to_the_banner(window: MainWindow, qtbot: QtB
     assert window.form is not None
     paths = [finding.path for finding in window.findings]
     assert any(path[: len(CONDITION)] == CONDITION for path in paths), paths
+
+
+def test_what_is_missing_is_no_error_and_keeps_the_model_from_running(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    told: list[str] = []
+    window.report_error = told.append  # type: ignore[method-assign]
+    window.select_path(CONDITION)
+    window._form_edited(FIELD, REMOVE)
+    qtbot.waitUntil(lambda: bool(window.findings), timeout=10_000)
+    assert [item.severity for item in window.findings] == [Severity.MISSING]
+    row = window.problems.rows[0]
+    assert (row.severity, row.message) == ("missing", 'Fill in "Heat transfer coefficient"')
+    assert "missing parameters" in row.detail
+    assert window.form is not None
+    label = window.form.label(FIELD)
+    assert label is not None and label.text().startswith("○")
+    assert "1 missing" in window.statusBar().currentMessage()
+    assert not window.run_model() and "not complete" in told[0]
 
 
 def test_stale_results_are_dropped(window: MainWindow, qtbot: QtBot) -> None:

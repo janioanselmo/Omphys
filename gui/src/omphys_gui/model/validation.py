@@ -25,11 +25,13 @@ class Severity(StrEnum):
     """How bad a finding is; the order is the order of importance."""
 
     ERROR = "error"
+    MISSING = "missing"
+    """Something is not there yet (:mod:`~omphys_gui.model.missing`)."""
     WARNING = "warning"
     NOTE = "note"
 
 
-_RANK = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.NOTE: 2}
+_RANK = {severity: rank for rank, severity in enumerate(Severity)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +41,7 @@ class Finding:
     Parameters
     ----------
     severity : Severity
-        Error (the model cannot run), warning (legal but suspicious) or note.
+        Error or missing (the model cannot run), warning (legal but suspicious) or note.
     message : str
         What was found.
     path : KeyPath, optional
@@ -48,6 +50,8 @@ class Finding:
         1-based line of the text.
     column : int or None, optional
         1-based column (YAML syntax and expressions).
+    detail : str, optional
+        What the check said, where ``message`` says it otherwise.
     """
 
     severity: Severity
@@ -55,6 +59,12 @@ class Finding:
     path: KeyPath = ()
     line: int | None = None
     column: int | None = None
+    detail: str = ""
+
+    @property
+    def help(self) -> str:
+        """Everything that is known of it, for a tooltip."""
+        return "\n".join(filter(None, (f"{self.severity}: {self.message}", self.detail)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,9 +96,9 @@ class ValidationResult:
 
     @property
     def ok(self) -> bool:
-        """Whether the model has no error (warnings and notes allowed)."""
+        """Whether the model has no error and lacks nothing (warnings and notes allowed)."""
         return not self.failure and not any(
-            item.severity is Severity.ERROR for item in self.findings
+            item.severity in (Severity.ERROR, Severity.MISSING) for item in self.findings
         )
 
     @property
@@ -104,7 +114,7 @@ class ValidationResult:
         for item in self.findings:
             counts[item.severity] += 1
         parts = [
-            f"{count} {severity.value}{'' if count == 1 else 's'}"
+            f"{count} {severity.value}{'' if count == 1 or severity is Severity.MISSING else 's'}"
             for severity, count in counts.items()
             if count
         ]
@@ -216,7 +226,12 @@ def with_preview(
         known.add(problem.message)
         path = tuple(problem.location) or ("geometry",)  # nowhere else: the preview is of it
         more.append(Finding(severity, problem.message, path, line_of(path)))
-    return tuple(sorted((*findings, *more), key=lambda item: _RANK[item.severity]))
+    return by_rank((*findings, *more))
+
+
+def by_rank(findings: Iterable[Finding]) -> tuple[Finding, ...]:
+    """Put the worst findings first, each kind in the order found."""
+    return tuple(sorted(findings, key=lambda item: _RANK[item.severity]))
 
 
 def _exact(value: Any) -> str:

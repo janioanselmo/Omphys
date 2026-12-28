@@ -7,6 +7,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -69,6 +70,7 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.missing import explained
 from omphys_gui.model.names import names_it
 from omphys_gui.model.nodes import Offer
 from omphys_gui.model.outline import OutlineNode, find, outline
@@ -76,6 +78,7 @@ from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, re
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.sweep import FAILED
+from omphys_gui.model.titles import choice_text, in_words
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     Finding,
@@ -101,6 +104,7 @@ from omphys_gui.qt.panels import (
     SettingsPanel,
     monospace,
     severity_colour,
+    with_file_name,
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.sweep import SweepPanel
@@ -130,6 +134,9 @@ LABEL_ROLE = Qt.ItemDataRole.UserRole + 2
 
 DETAIL_ROLE = Qt.ItemDataRole.UserRole + 3
 """Item data role holding the node's detail text."""
+
+HELP_ROLE = Qt.ItemDataRole.UserRole + 4
+"""Item data role holding the node's tooltip without its problems."""
 
 VALIDATION_DEBOUNCE_MS = 300
 """Wait after the last edit before the model is checked (ADR 0036 §4)."""
@@ -437,7 +444,7 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
         self._show_sweep_size()
-        self.statusBar().showMessage(result.summary())
+        self.statusBar().showMessage(replace(result, findings=self._findings).summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
@@ -447,10 +454,15 @@ class MainWindow(QMainWindow):
             findings = tuple(
                 exchange_edit.located(item, document.value, document.line_of) for item in findings
             )
-            findings = with_preview(findings, self._preview_problems, self._document.line_of)
+            findings = with_preview(findings, self._preview_problems, document.line_of)
+            if self._index is not None:
+                findings = explained(findings, self._index, document.data, document.line_of)
         self._findings = findings
         self.problems.show_problems(
-            [ProblemRow(i.severity.value, i.message, i.path, i.line, i.column) for i in findings]
+            [
+                ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
+                for i in findings
+            ]
         )
         self._marks = node_marks(findings, self._nodes)
         self._apply_marks()
@@ -474,15 +486,16 @@ class MainWindow(QMainWindow):
             path = path_of(item.data(PATH_ROLE))
             label = str(item.data(LABEL_ROLE))
             detail = str(item.data(DETAIL_ROLE) or "")
+            help_text = str(item.data(HELP_ROLE))
             severity = self._marks.get(path) if path is not None else None
             if severity is None:
                 item.setText(label)
-                item.setToolTip(detail or label)
+                item.setToolTip(help_text)
                 item.setAccessibleText(f"{label} {detail}".strip())
                 item.setData(None, Qt.ItemDataRole.ForegroundRole)
                 continue
             item.setText(f"{SEVERITY_MARKS[severity]} {label}")
-            item.setToolTip(f"{detail or label}\n{severity.value} here or below")
+            item.setToolTip(f"{help_text}\n{severity.value} here or below")
             item.setAccessibleText(f"{label} {detail}, {severity.value}".strip())
             colour = severity_colour(severity, self.tree.palette())
             item.setData(
@@ -494,6 +507,7 @@ class MainWindow(QMainWindow):
         self._index = SchemaIndex(schema)
         self._catalog = nodes.Catalog(self._index)
         self.log.write(self.tr("Forms ready."))
+        self._show_findings(self._checked)  # said again, now that the schema tells what is missing
         self._show_selected(force=True)
 
     # ------------------------------------------------------------------ files
@@ -956,12 +970,12 @@ class MainWindow(QMainWindow):
         geometry_menu.addAction(import_action)
         primitive_menu = geometry_menu.addMenu(self.tr("&Primitive"))
         for name, (spaces, _) in PRIMITIVES.items():
-            action = QAction(f"{name} ({', '.join(spaces)})", self)
+            action = QAction(_shape_text(name, spaces), self)
             action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
             primitive_menu.addAction(action)
         shape_menu = geometry_menu.addMenu(self.tr("&Add shape"))
         for name, (spaces, _) in SHAPE_KINDS.items():
-            action = QAction(f"{name} ({', '.join(spaces)})", self)
+            action = QAction(_shape_text(name, spaces), self)
             action.triggered.connect(lambda _checked=False, name=name: self.add_shape(name))
             shape_menu.addAction(action)
         self.interfaces_action = QAction(self.tr("&Name interfaces..."), self)
@@ -1334,9 +1348,9 @@ class MainWindow(QMainWindow):
                 return nodes.add_part(document, catalog, block, offer, physics)
             return nodes.add_item(document, catalog, physics, block, offer)
 
-        name = offer.name if offer is not None else library or parameter
+        name = offer.title if offer is not None else library or parameter
         name = name or self.tr("own properties")
-        done = self._build(add, self.tr("Added to {0}: {1}").format(block, name))
+        done = self._build(add, self.tr("Added to {0}: {1}").format(in_words(block), name))
         if done:
             self.tabs.setCurrentWidget(self.settings)
             chosen = offer.needs if offer is not None else ()
@@ -1349,14 +1363,13 @@ class MainWindow(QMainWindow):
         if form is None:
             return
         for spec in form.spec.walk():
-            widget = form.widget_of(spec.path)
             wanted = spec.path[len(form.spec.path) :][:1]
             top = form.spec.find((*form.spec.path, *wanted))
             needed = spec.required and (top is None or top.required or spec.path[-2] in chosen)
             needed = needed or (wanted == spec.path[-1:] and spec.key in chosen)
-            if not needed or widget is None:
+            if not needed or self._document.value(spec.path):
                 continue
-            if not self._document.value(spec.path):
+            if (widget := form.widget_of(spec.path)) is not None:
                 self.settings.keep_in_sight(widget)
                 return
 
@@ -1909,7 +1922,12 @@ class MainWindow(QMainWindow):
             self._validated(self._generation, result)
         if not result.ok:
             self.problems_dock.raise_()
-            self.report_error(self.tr("The model has errors: fix them before running it."))
+            wrong = any(item.severity is Severity.ERROR for item in self._findings)
+            self.report_error(
+                self.tr("The model has errors: fix them before running it.")
+                if wrong or result.failure
+                else self.tr("The model is not complete: Problems lists what is still missing.")
+            )
             return None
         return result
 
@@ -2267,6 +2285,11 @@ def _in_geometry(path: KeyPath) -> bool:
     return path[:-1] in (builder.SHAPES, builder.REGIONS, builder.BOUNDARIES)
 
 
+def _shape_text(name: str, spaces: Sequence[str]) -> str:
+    """Return a shape for a menu, with the spaces it fits."""
+    return f"{choice_text(name)} ({', '.join(map(choice_text, spaces))})"
+
+
 def _units(text: str) -> int:
     """Return the length of a text as Qt counts it (some characters take two places)."""
     return len(text.encode("utf-16-le")) // 2
@@ -2278,7 +2301,9 @@ def _item(node: OutlineNode) -> QStandardItem:
     item.setData(json.dumps(list(node.path)), PATH_ROLE)
     item.setData(node.label, LABEL_ROLE)
     item.setData(node.detail, DETAIL_ROLE)
-    item.setToolTip(node.detail or node.label)
+    help_text = with_file_name(node.detail or node.label, node.in_file)
+    item.setData(help_text, HELP_ROLE)
+    item.setToolTip(help_text)
     item.setAccessibleText(f"{node.label} {node.detail}".strip())
     for child in node.children:
         item.appendRow(_item(child))

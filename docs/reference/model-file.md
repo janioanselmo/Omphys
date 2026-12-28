@@ -7,7 +7,7 @@ Schema for editor autocompletion with `omphys schema -o omphys.schema.json`.
 physics, the couplings' roles, the keys of each type of co-simulation, the material properties
 each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
-(`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`,
+(`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`, `x-omphys-advanced`,
 `x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`,
 `x-omphys-boundary-flows`, `x-omphys-read-flags`, `x-omphys-flux-forms`, bounds) carry what JSON
 Schema cannot; they are
@@ -1224,9 +1224,8 @@ Each step may set `solver:`; omitted keys keep their defaults.
 of the equations differ by many orders of magnitude, as in a wide domain with a fluid of low
 viscosity, the factors outgrow it. The factorisation is then repeated with twice the memory, at
 most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. This is
-so in stationary steps, in every solve of Newton's method and in a flow; the linear time steps of
-another physics, eigenvalue steps, the blocks of `fieldsplit` and the electrostatic superposition
-stop with an error instead.
+so in stationary and time steps, linear or not; eigenvalue steps, the blocks of `fieldsplit` and
+the electrostatic superposition stop with an error instead.
 
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
