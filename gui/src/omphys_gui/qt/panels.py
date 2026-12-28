@@ -217,6 +217,7 @@ class SettingsPanel(QWidget):
         layout.addWidget(self.detail)
         layout.addWidget(self.fragment, 1)
         layout.addWidget(self.scroll_area, 1)
+        layout.addStretch()  # keeps the text at the top where neither is shown
         self.setAccessibleName(self.tr("Settings"))
 
     def add_builder(self, builder: QWidget) -> None:
@@ -246,10 +247,12 @@ class SettingsPanel(QWidget):
             old.deleteLater()  # not now: one of its editors may be emitting
         self.form = form
         if node is None:
-            self.title.setText(self.tr("No selection"))
-            self.detail.setText("")
+            self.title.setText(self.tr("Nothing selected"))
+            self.detail.setText(
+                self.tr("Choose an item of the model on the left, or add one with its buttons.")
+            )
             self.fragment.setPlainText("")
-            self.fragment.setVisible(True)
+            self.fragment.setVisible(False)
             self.scroll_area.setVisible(False)
             return
         self.title.setText(node.label)

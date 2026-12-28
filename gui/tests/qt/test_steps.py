@@ -213,3 +213,13 @@ def test_no_button_of_a_step_is_cut_where_there_is_room(window: MainWindow) -> N
         QApplication.processEvents()
         for button in (*panel.step_buttons.values(), panel.rename_button, panel.remove_button):
             assert button.width() >= button.sizeHint().width(), button.text()
+
+
+def test_a_step_without_items_says_what_to_do(window: MainWindow) -> None:
+    window._document.remove(("probes",))
+    window._document_changed()
+    window.go_to_step(Step.RESULTS)
+    settings = window.settings
+    assert window.selected_path is None and settings.fragment.isHidden()
+    assert "add one" in settings.detail.text()
+    assert settings.title.y() < 40, "at the top, not in the middle"
