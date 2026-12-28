@@ -132,6 +132,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- On Windows, programs started by name are found again after Gmsh was used: Gmsh cut the `PATH` of the process (#683).
+- An older version that cannot be removed no longer keeps an update open for ever: after three starts Omphys says so once and
+  leaves it to *Help → Remove older versions...* (#683).
 - Docker mode (FreeCAD add-on and GUI): a working folder with a colon in its name now works on Linux and macOS (#682).
 - `omphys-runner`: `EngineRun.command` is the command that runs; in docker mode it named another container (#682).
 - An icon pinned to the taskbar goes back to the version that stays also when the one removed has no uninstaller (#677).
