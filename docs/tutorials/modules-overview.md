@@ -155,7 +155,8 @@ fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec e
 | Derived fields | `electric_field_norm` (V/m), `dissipated_power_density` (W/m³) |
 | Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes`; `dissipated_power` (W) per region; `outgoing_power` and `wall_dissipated_power` (W) per boundary |
 
-Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md).
+Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md). Step by step:
+[Model a waveguide](../how-to/model-a-waveguide.md).
 
 ## Your own equation (`omphys-pde`)
 
