@@ -59,7 +59,11 @@ def _total(manifest: dict[str, Any], name: str) -> float:
     found = manifest.get("region_quantities", []) + [
         q for e in manifest["engine"].get("coupling", []) for q in e.get("quantities", [])
     ]
-    (value,) = [q["value"] for q in found if q["name"] == name and q["region"] is None]
+    (value,) = [
+        q["value"]
+        for q in found
+        if q["name"] == name and q.get("region", q.get("boundary")) is None
+    ]
     return float(value)
 
 
@@ -317,10 +321,16 @@ def test_the_part_of_a_wall_without_heat(write_model: Write) -> None:
         for q in manifest["boundary_quantities"]
         if q["name"] == "wall_dissipated_power" and q["boundary"] == "plates"
     ]
-    out = sum(q["value"] for q in manifest["boundary_quantities"] if q["name"] == "heat_flow")
+    flows = {
+        q["boundary"]: q["value"]
+        for q in manifest["boundary_quantities"]
+        if q["name"] == "heat_flow"
+    }
+    out = flows["back"] + flows["face"]
     print(f"walls take {lost} W, {walls} W to the heat of {given} W; {out} W leave")
     assert 0 < walls < lost
     assert abs(out) == pytest.approx(given, rel=1e-7)
+    assert abs(flows["plates"]) == pytest.approx(walls, rel=1e-7)  # it enters there
 
 
 def test_a_constant_layer_around_a_material_that_changes(write_model: Write) -> None:
