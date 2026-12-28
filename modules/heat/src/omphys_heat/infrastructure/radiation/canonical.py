@@ -52,6 +52,8 @@ class CanonicalSurface:
         Largest extent of the surface's bounding box, m.
     digest_bytes : bytes
         Geometry part of the cache key.
+    midpoints : ndarray, shape (n_facets, 1 or 3, dim), or None
+        Middle nodes of curved facets, in the order of ``coords``, m.
     """
 
     coords: FloatArray
@@ -60,6 +62,7 @@ class CanonicalSurface:
     patch_order: IntArray
     scale: float
     digest_bytes: bytes
+    midpoints: FloatArray | None = None
 
 
 def canonicalize(mesh: SurfaceMesh) -> CanonicalSurface:
@@ -80,6 +83,7 @@ def canonicalize(mesh: SurfaceMesh) -> CanonicalSurface:
     scale = float((coords.reshape(-1, dim).max(axis=0) - low).max())
     quantum = max(scale, 1e-300) * _QUANTUM
     quant = np.rint((coords - low) / quantum).astype(np.int64)
+    mids = mesh.midpoints
     if k == 3:
         flat = quant.reshape(-1, dim)
         order = np.lexsort(flat.T[::-1])
@@ -89,6 +93,8 @@ def canonicalize(mesh: SurfaceMesh) -> CanonicalSurface:
         rot = (first[:, None] + np.arange(k)[None, :]) % k
         coords = np.take_along_axis(coords, rot[..., None], axis=1)
         quant = np.take_along_axis(quant, rot[..., None], axis=1)
+        if mids is not None:
+            mids = np.take_along_axis(mids, rot[..., None], axis=1)
     keys = quant.reshape(n, -1)
     by_key = np.lexsort(keys.T[::-1])
     facet_rank = np.empty(n, dtype=np.int64)
@@ -105,6 +111,9 @@ def canonicalize(mesh: SurfaceMesh) -> CanonicalSurface:
     digest.update(np.ascontiguousarray(quant[facet_order]).astype("<i8").tobytes())
     digest.update(np.bincount(facet_patch).astype("<i8").tobytes())
     digest.update(np.asarray([quantum, *low], dtype="<f8").tobytes())
+    if mids is not None:
+        mids = np.ascontiguousarray(mids[facet_order])
+        digest.update(np.rint((mids - low) / quantum).astype("<i8").tobytes())
     return CanonicalSurface(
         coords=np.ascontiguousarray(coords[facet_order]),
         facet_patch=facet_patch,
@@ -112,6 +121,7 @@ def canonicalize(mesh: SurfaceMesh) -> CanonicalSurface:
         patch_order=patch_order,
         scale=scale,
         digest_bytes=digest.digest(),
+        midpoints=mids,
     )
 
 

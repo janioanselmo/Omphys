@@ -32,6 +32,7 @@ from omphys_heat.infrastructure.radiation.radiosity import (
 from omphys_heat.infrastructure.radiation.surfaces import RevolvedSurface, SurfaceMesh, revolve
 from omphys_heat.infrastructure.radiation.view_factors import (
     AXISYMMETRIC_SECTORS,
+    CURVED_SECTORS,
     METHODS,
     Communicator,
     ViewFactors,
@@ -43,6 +44,7 @@ from omphys_heat.infrastructure.radiation.view_factors import (
 
 __all__ = [
     "AXISYMMETRIC_SECTORS",
+    "CURVED_SECTORS",
     "METHODS",
     "Communicator",
     "CorrectedViewFactors",
