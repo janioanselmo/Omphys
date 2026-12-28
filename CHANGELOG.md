@@ -43,7 +43,7 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - GUI: after a run that ends well, the window passes to the *Results* step, unless the model was
-  edited meanwhile or a field is half typed (#639).
+  edited meanwhile or the cursor was put in a field of the form (#639).
 - Monolithic groups of flow and heat in very wide domains no longer stall on poor linear solutions: a
   factorisation that delays many pivots (4 % of the rows or more) is tried with the fields scaled to
   the same size, and stays so if that leaves far fewer. A cavity of 1 km takes 4 linear solves instead
