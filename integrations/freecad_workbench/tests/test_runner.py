@@ -76,6 +76,19 @@ def test_docker_mounts_the_working_folder() -> None:
     assert cwd == r"C:\Users\me\run"
 
 
+@pytest.mark.parametrize(
+    ("folder", "source"),
+    [("/w/run 12:30", "/w/run 12:30"), ('/w/a:b, "c"', '/w/a:b, ""c""')],
+)
+def test_docker_mounts_a_folder_with_a_colon(folder: str, source: str) -> None:
+    command, cwd = engine_command(
+        RunnerConfig(mode="docker"), "omphys", ["modules"], folder, platform="linux", user_ids=_ids
+    )
+    assert "-v" not in command
+    assert command[command.index("--mount") + 1] == f'type=bind,"source={source}",target=/work'
+    assert cwd == folder
+
+
 def _ids() -> tuple[int, int]:
     return (1001, 1002)
 

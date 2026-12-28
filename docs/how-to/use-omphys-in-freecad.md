@@ -34,7 +34,8 @@ program, natively, in WSL2 or in Docker.
   copes with a uid the image does not know (its home and caches go to
   `/tmp/omphys-home`). On Windows nothing is passed: Docker Desktop maps the
   folder's permissions itself. The `DockerUser` parameter changes this
-  (section 3).
+  (section 3). The `FreeCAD` CI workflow runs this mode on Linux with the
+  published image; Docker Desktop (Windows, macOS) has not been tested.
 
 ## 2. Install the add-on
 

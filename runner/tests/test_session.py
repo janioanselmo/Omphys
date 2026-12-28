@@ -305,6 +305,14 @@ def test_an_engine_run_is_iterated_in_order_and_waited() -> None:
     assert not run.running
 
 
+def test_an_engine_run_tells_the_command_it_runs() -> None:
+    # Each build of a docker command names another container.
+    docker = RunnerConfig(mode="docker", docker_user="none")
+    fake = _Fake([], _recorded("ramped_wall.jsonl"))
+    run = EngineRun(docker, ["run"], "/w", popen=_popen(fake))
+    assert run.wait(5).command == tuple(run.command)
+
+
 def test_an_engine_run_cancelled_while_iterating() -> None:
     run = EngineRun(
         NATIVE, ["run"], "/w", popen=_popen(_Hanging(_recorded("ramped_wall.jsonl")[:5]))
