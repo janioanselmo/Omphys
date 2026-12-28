@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -34,7 +35,9 @@ state_variables:
 """
 
 
-def _model(switched: bool, tissue: str = LINEAR, state: str = "") -> str:
+def _model(
+    switched: bool, tissue: str = LINEAR, state: str = "", mesh: str = "", degree: int = 2
+) -> str:
     shapes, regions, leads, conditions = [], [], [], []
     for name, (x, y, volts, instant) in NEEDLES.items():
         for part, radius in (("shell", 0.5), ("ring", 0.35), ("core", 0.2)):
@@ -88,7 +91,8 @@ def _model(switched: bool, tissue: str = LINEAR, state: str = "") -> str:
             "    boundaries:",
             named,
             "mesh:",
-            "  max_size: 1.5 mm",
+            mesh
+            or "  max_size: 1.5 mm\n"
             f"  refinements: {{near: {{boundaries: [{cores}], size: 0.12 mm, transition: 3 mm}}}}",
             "materials:",
             f"  soft: {{regions: tissue, properties: {{electrical_conductivity: {tissue}}}}}",
@@ -97,7 +101,7 @@ def _model(switched: bool, tissue: str = LINEAR, state: str = "") -> str:
             "physics:",
             "  electric:",
             "    type: electric_currents",
-            "    discretization: {degree: 2}",
+            f"    discretization: {{degree: {degree}}}",
             "    boundary_conditions:",
             *conditions,
             state,
@@ -174,3 +178,36 @@ def test_the_highest_field_adds_up_over_two_pairs(
     assert found[2.0, "b1"] == pytest.approx(-second, rel=1e-6)
     assert max(abs(found[1.0, "b1"]), abs(found[2.0, "a1"])) < 1e-6 * first
     assert second > 1.01 * first
+
+
+def test_an_adaptive_mesh_serves_every_state(
+    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One mesh for the step (ADR 0071): as fine at the pair of the start as at the other."""
+    import numpy as np
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx import adaptive
+
+    meshes = []
+    refine = adaptive.refine_mesh
+
+    def kept(mesh: Any, marked: Any) -> Any:
+        meshes.append(refine(mesh, marked))
+        return meshes[-1]
+
+    monkeypatch.setattr(adaptive, "refine_mesh", kept)
+    mesh = "  max_size: 1.5 mm\n  adaptive: {target_energy_error: 0.12}"
+    path = write_model("adaptive", _model(True, mesh=mesh, degree=1))
+    report = run(path, shared_dir / "adaptive")
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.manifest["engine"]["adaptive"]["target_reached"]
+    final = meshes[-1].handle.mesh
+    owned = final.topology.index_map(2).size_local
+    centres = final.geometry.x[final.geometry.dofmaps[0][:owned]].mean(axis=1)
+    near = {}
+    for name, (x, y, _, _) in NEEDLES.items():
+        found = int((np.hypot(centres[:, 0] - x / 1e3, centres[:, 1] - y / 1e3) < 1e-3).sum())
+        near[name] = MPI.COMM_WORLD.allreduce(found)
+    first, second = near["a1"] + near["a2"], near["b1"] + near["b2"]
+    assert first == pytest.approx(second, rel=0.2)

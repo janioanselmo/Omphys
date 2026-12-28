@@ -2566,8 +2566,8 @@ class SimulationModel:
     def _check_adaptive(self) -> list[Located]:
         """Check that the mesh can be refined for this model (ADR 0062).
 
-        One stationary step, or a transient one (ADR 0071), in 2D or 3D, with no periodic
-        condition, state variable, event or co-simulation; each physics as
+        Stationary steps, and transient ones (ADR 0071), in 2D or 3D, with no periodic
+        condition, state variable or co-simulation; each physics as
         :meth:`_not_adaptive` and, in time, :meth:`_not_adaptive_in_time` say.
         """
         if self.mesh.adaptive is None or not self.physics:
@@ -2577,21 +2577,26 @@ class SimulationModel:
             reason
             for present, reason in (
                 (self.geometry.space.dimension < 2, "a 1d model"),
-                (len(steps) > 1, "more than one study step"),
                 (
                     not all(isinstance(step, Stationary | Transient) for step in steps),
                     "an eigenvalue or buckling step",
                 ),
-                (bool(self.events), "events"),
                 (bool(self.constraints), "periodic constraints"),
-                (bool(self.state_variables or self.global_variables), "state variables"),
+                (bool(self.state_variables), "state variables"),
                 (self.co_simulation is not None, "co-simulation"),
             )
             if present
         ]
         refused += [reason for setup in self.physics for reason in self._not_adaptive(setup)]
-        if any(isinstance(step, Transient) for step in steps):
-            refused += [r for setup in self.physics for r in self._not_adaptive_in_time(setup)]
+        refused += [
+            reason
+            for setup in self.physics
+            if any(
+                isinstance(step, Transient) and (not step.physics or setup.label in step.physics)
+                for step in steps
+            )
+            for reason in self._not_adaptive_in_time(setup)
+        ]
         refused += [
             f"the coupling type {c.interface.name}, whose error estimate was not verified,"
             for c in self.couplings

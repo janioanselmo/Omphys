@@ -14,6 +14,8 @@ In the unit square, with a heat capacity of 1 J/(m^3*K):
   oscillates.
 - ``still``: a source of radius ``S`` that stays where it is and pulses.
 - ``moving``: the same source, on half a turn around the middle of the plate.
+- ``switched``: two sources; at ``SWITCH`` an event turns the first off and the second on, and
+  the exact solution, linear in time on each side of it, only holds if the event does it.
 
 :func:`solve_field` and :func:`solve_solid` run the cases of ``adaptive_cases.py`` and
 ``elastic_cases.py`` with the field times ``1/2 + t``, for the other physics.
@@ -24,6 +26,7 @@ Used by ``run_transient.py`` and by the integration tests.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,6 +52,59 @@ TRAVELLING = f"exp(-{GONE}/2)"
 ALONG = f"pi*0.25/{S}^2*(-({DX})*sin({TURN}) + ({DY})*cos({TURN}))"
 CORNER_SHAPE = CORNER.replace("/1[m]", "")
 
+SWITCH = 0.9  # s
+FIRST, SECOND = (f"exp(-((x - {c})^2 + (y - {c})^2)/(2*{S}^2))" for c in (0.25, 0.75))
+SPREAD = {c: f"(0.01*(2 - ((x - {c})^2 + (y - {c})^2)/{S}^2)/{S}^2)" for c in (0.25, 0.75)}
+"""What conduction takes from each spot, over its height."""
+
+SWITCHED = f"""\
+global_variables:
+  second: {{unit: "1", initial: 0}}
+probes:
+  here: {{point: [0.25 m, 0.25 m]}}
+events:
+  change: {{physics: heat, at: {{times: [{SWITCH} s]}}, set: second, value: "1", probe: here}}
+"""
+"""The rest of the model file of ``switched``."""
+
+THERMOSTAT = """\
+schema_version: 1
+name: thermostat
+geometry:
+  space: 2d
+  regions: [plate]
+  boundaries: [outer]
+  source: {primitive: rectangle, size: [1 m, 1 m], sides: {outer: [xmin, xmax, ymin, ymax]}}
+mesh: {max_size: SIZE m, adaptive: {SETTINGS}}
+materials:
+  m: {regions: plate, properties: {thermal_conductivity: 0.01 W/(m*K), density: 1 kg/m^3,
+      heat_capacity: 1 J/(kg*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    initial: {temperature: 300 K}
+    boundary_conditions:
+      - {type: temperature, boundaries: outer, temperature: 300 K}
+    sources:
+      - type: heat_source
+        power_density:
+          expression: "10[W/m^3]*heating*exp(-((x - 0.5[m])^2 + (y - 0.5[m])^2)/0.0032[m^2])"
+global_variables:
+  heating: {unit: "1", initial: 1}
+probes:
+  middle: {point: [0.5 m, 0.5 m]}
+events:
+  look:
+    physics: heat
+    at: {start: 0.05 s, period: 0.05 s}
+    set: heating
+    value: "if(temperature < 301[K], 1, 0)"
+    probe: middle
+studies: {main: {steps: [{type: transient, span: {end: 1 s, step: 0.05 s}}]}}
+output: {formats: []}
+"""
+"""A source that an event turns off above 301 K, so that the mesh may change when."""
+
 CONDUCTIVITY = {
     **dict.fromkeys(("radiating", "axisymmetric", "ring"), 1.0),
     "linear": 1.0,
@@ -58,6 +114,7 @@ CONDUCTIVITY = {
     "layer": math.pi * DEPTH**2,
     "still": 0.01,
     "moving": 0.01,
+    "switched": 0.01,
 }
 EXACT = {
     "linear": f"{GROWTH}*{SMOOTH}",
@@ -70,6 +127,8 @@ EXACT = {
     "layer": f"exp(-x/{DEPTH})*cos(2*pi*t - x/{DEPTH})",
     "still": f"{PULSE}*{BUMP}",
     "moving": TRAVELLING,
+    "switched": f"if(t < {SWITCH}, t, {SWITCH})*{FIRST}"
+    f" + if(t > {SWITCH}, 9*(t - {SWITCH}), 0)*{SECOND}",
 }
 """The exact field, in K above 300 K, with lengths in m and times in s."""
 
@@ -85,6 +144,8 @@ SOURCE = {
     "corner": CORNER_SHAPE,
     "still": f"{BUMP}*(pi*cos(2*pi*t) + 0.01*{PULSE}*(2 - {AWAY})/{S}^2)",
     "moving": f"{TRAVELLING}*({ALONG} + 0.01*(2 - {GONE})/{S}^2)",
+    "switched": f"{FIRST}*(1 - second + ((1 - second)*t + second*{SWITCH})*{SPREAD[0.25]})"
+    f" + 9*{SECOND}*second*(1 + (t - {SWITCH})*{SPREAD[0.75]})",
 }
 
 PLATE = """\
@@ -120,8 +181,6 @@ GIVEN = {
 
 def in_units(expression: str) -> str:
     """Give the coordinates and the time of an expression their units taken away."""
-    import re
-
     unit = {**dict.fromkeys("xyrz", "m"), "t": "s"}
     return re.sub(r"\b([xyrzt])\b", lambda m: f"({m[1]}/1[{unit[m[1]]}])", expression)
 
@@ -182,7 +241,26 @@ def model_text(
         f"studies: {{main: {{steps: [{{type: transient, {step}}}]}}}}",
         "output: {formats: []}",
     ]
+    if case == "switched":
+        lines.append(SWITCHED.rstrip())
     return "\n".join(lines) + "\n" + more
+
+
+def two_steps(case: str, first: str, second: str, size: float, settings: str) -> str:
+    """Write ``linear`` or ``switched`` as two steps of a study, without the event.
+
+    ``first`` and ``second`` are the ``span`` of each. ``switched`` needs backward Euler, which
+    reads the source at the end of its steps, and the end of the first at ``SWITCH``.
+    """
+    text = model_text(case, "SPAN", size=size, settings=settings)
+    [step] = [line for line in text.splitlines() if line.startswith("studies:")]
+    one = step[step.index("[") + 1 : step.rindex("]")]
+    both = ", ".join(one.replace("SPAN", f"span: {{{span}}}") for span in (first, second))
+    text = text.replace(one, both)
+    if case == "switched":
+        text = text.replace(SWITCHED.rstrip(), "")
+        text = re.sub(r"\bsecond\b", f"if(t > {SWITCH + 1e-6}[s], 1, 0)", text)
+    return text
 
 
 @dataclass
@@ -261,8 +339,6 @@ def solve_solid(
     plane_stress: bool = False,
 ) -> tuple[TransientRounds, dict[str, Any]]:
     """Run a case of ``elastic_cases.py`` whose load grows as 1/2 + t (not ``column``)."""
-    import re
-
     name, text, density = elastic_model(case, degree, size, settings, plane_stress=plane_stress)
     text = re.sub(r'expression: "(.*?)"', rf'expression: "{GROWING}*(\1)"', text)
     text = text.replace("type: stationary", f"type: transient, {step}")
@@ -328,20 +404,23 @@ def measure_in_time(
         from mpi4py import MPI
 
         mesh = self.estimator.context.mesh
-        if at > self.last:
+        always = self.content is None  # a quasi-static physics: from the start, trapezoidal rule
+        if at > self.last or always:
             if id(self) not in true:
                 time = fem.Constant(mesh, at)
-                true[id(self)] = [time, form_of(self.estimator, time), 0.0, 0]
+                true[id(self)] = [time, form_of(self.estimator, time), 0.0, 0, 0.0]
             entry = true[id(self)]
             entry[0].value = at
             squared = mesh.comm.allreduce(fem.assemble_scalar(entry[1]), op=MPI.SUM)
-            entry[2] += (at - self.last) * squared
-            entry[3] += 1
+            weighed = (entry[4] + squared) / 2 if always else squared
+            entry[2] += (at - self.last) * weighed
+            entry[3] += at > self.last
+            entry[4] = squared
         add(self, at, residual, dt)
 
     def finished(self: Any) -> Any:
         found = result(self)
-        _, _, squared, steps = true.pop(id(self))
+        _, _, squared, steps, _ = true.pop(id(self))
         own = rounds.setdefault(found.label, TransientRounds())
         own.errors.append(math.sqrt(squared))
         own.steps.append(steps)
