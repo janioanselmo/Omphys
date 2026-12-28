@@ -62,7 +62,7 @@ def _run(write_model: Write, name: str, text: str) -> tuple[dict[str, float], li
     assert report.ok, [str(p) for p in report.problems]
     manifest: dict[str, Any] = report.manifest
     found = {q["name"]: q["value"] for q in manifest.get("region_quantities", [])}
-    for q in manifest["boundary_quantities"]:
+    for q in manifest.get("boundary_quantities", []):
         found[f"{q['name']}.{q['boundary']}"] = q["value"]
     return found, manifest["engine"]["notes"]
 
@@ -101,8 +101,11 @@ def test_the_reflection_of_an_absorbing_end(
         assert f"arrives at about {angle:.0f} degrees" in said[0]
 
 
-def test_a_wave_with_the_magnetic_field_across_the_plane(write_model: Write) -> None:
+@pytest.mark.parametrize("layer", [False, True])
+def test_a_wave_with_the_magnetic_field_across_the_plane(layer: bool, write_model: Write) -> None:
     """TM11 of a square guide, from a current along the axis: the other polarisation.
+
+    With an absorbing end, and with a matched layer of 12 mm in its place.
 
     The axial field between the current and the end is A e^(-j beta x) + B e^(+j beta x).
     """
@@ -149,6 +152,22 @@ probes:
     import numpy as np
     from mpi4py import MPI
 
+    if layer:
+        for old, new in (
+            ("regions: [source, guide]\n  bound", "regions: [source, guide, end]\n  bound"),
+            (
+                "    regions: {source: s",
+                f"      e: {{primitive: box, size: [12 mm, {side} m, {side} m], "
+                f"origin: [{length} m, 0 m, 0 m]}}\n    regions: {{end: e, source: s",
+            ),
+            ("g.zmin, g.zmax]", "g.zmin, g.zmax, e.ymin, e.ymax, e.zmin, e.zmax]"),
+            ("outlet: g.xmax", "outlet: e.xmax"),
+            ("air: {regions: [source, guide]", "air: {regions: [source, guide, end]"),
+            ("type: absorbing", "type: perfect_electric_conductor"),
+            ("    sources:\n", "    sources:\n      - {type: matched_layer, regions: end}\n"),
+        ):
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
     _, notes = _run(write_model, "tm", text)
     path = write_model("tm", text).parent / "tm"
     fitted = None
@@ -167,6 +186,9 @@ probes:
     exact = (1 - cosine) / (1 + cosine)
     angle = math.degrees(math.acos(cosine))
     print(f"TM at {angle:.1f} degrees: {ratio}, exact {exact} (of the magnetic field)")
+    if layer:
+        assert abs(ratio) < 5e-3
+        return
     assert abs(ratio) == pytest.approx(exact, abs=5e-3)
     # the normal field converges from above: 48 degrees with cells of 5 mm, 46 with 3 mm
     (said,) = [n for n in notes if "absorbing boundary outlet" in n]

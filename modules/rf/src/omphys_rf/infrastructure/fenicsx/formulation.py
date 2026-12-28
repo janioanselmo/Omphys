@@ -40,6 +40,7 @@ from omphys_rf.domain.electromagnetic_waves import (
     CURRENT_IMAG,
     CURRENT_REAL,
     ELECTROMAGNETIC_WAVES,
+    currents_of,
     open_boundary_refusal,
     ports_of,
 )
@@ -49,6 +50,7 @@ from omphys_rf.infrastructure.fenicsx.boundaries import (
     sheet_forms,
     wall_notes,
 )
+from omphys_rf.infrastructure.fenicsx.layers import inside_layers, on_a_layer, read_layers
 from omphys_rf.infrastructure.fenicsx.medium import Medium
 from omphys_rf.infrastructure.fenicsx.ports import port_forms, port_quantities, read_ports
 from omphys_rf.infrastructure.fenicsx.resolution import resolution_note
@@ -72,7 +74,9 @@ class WavesFenicsxFormulation:
         self._check(context, setup)
         medium = Medium.of(context, setup)
         stiffness, storage, loss = 1 / medium.permeability, medium.storage, medium.loss
-        dx = context.dx()
+        layers = read_layers(context, setup, medium)
+        free = [r for r in context.regions() if layers is None or r not in layers.regions]
+        dx = context.dx(free)
         context.notes.append(resolution_note(context, setup, medium.k_squared))
         context.notes.extend(wall_notes(context, setup, medium))
         ports = read_ports(context, setup, medium)
@@ -85,11 +89,13 @@ class WavesFenicsxFormulation:
                 None if loss is None else loss * mass * dx,
             )
             around = port_forms(context, ports, u, v)[0] + sheet_forms(context, sheets, u, v)
+            if layers is not None:
+                volume += layers.integrand(medium, u, v) * layers.measure(context)
             return volume + around
 
         def load(v: Any) -> ComplexPair:
             total = port_forms(context, ports, None, v)[1]
-            for source in setup.sources:
+            for _, source in currents_of(setup):
                 current = ComplexPair(
                     *(self._vector(context, source, p) for p in (CURRENT_REAL, CURRENT_IMAG))
                 )
@@ -142,17 +148,30 @@ class WavesFenicsxFormulation:
         """Return the heat of the field, in W/m^3 as UFL; ``None`` if no material has losses.
 
         ``(omega eps_0 eps'' + sigma) |E|^2 / 2``: the mean over a period, which the coupling
-        ``electromagnetic_heating`` puts into a temperature.
+        ``electromagnetic_heating`` puts into a temperature. Zero in matched layers, where the
+        field is not that of the medium.
         """
-        return Medium.of(context, setup).loss_density(real, imag)
+        density = Medium.of(context, setup).loss_density(real, imag)
+        inside = None if density is None else inside_layers(context, setup)
+        return density if inside is None else (1 - inside) * density
 
     def region_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[RegionIntegrand]:
-        """Return ``dissipated_power`` (W), the integral of :meth:`loss_density` per region."""
+        """Return ``dissipated_power`` (W), the integral of :meth:`loss_density` per region.
+
+        With matched layers, also ``outgoing_power`` (W), what each of them takes from the wave.
+        """
         del u
-        density = self.loss_density(context, setup, context.solved[REAL], context.solved[IMAG])
-        return [] if density is None else [RegionIntegrand("dissipated_power", "W", density)]
+        parts = (context.solved[REAL], context.solved[IMAG])
+        density = self.loss_density(context, setup, *parts)
+        found = [] if density is None else [RegionIntegrand("dissipated_power", "W", density)]
+        medium = Medium.of(context, setup)
+        if (layers := read_layers(context, setup, medium)) is not None:
+            found.append(
+                RegionIntegrand("outgoing_power", "W", layers.absorbed(context, medium, *parts))
+            )
+        return found
 
     def scalar_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -164,6 +183,7 @@ class WavesFenicsxFormulation:
         parts = (context.solved[REAL], context.solved[IMAG])
         medium = Medium.of(context, setup)
         sheets = read_sheets(context, setup, medium)
+        sheets = [sheet for sheet in sheets if not on_a_layer(context, setup, sheet.name)]
         context.notes.extend(absorbing_notes(context, setup, medium, sheets, *parts))
         if not ports_of(setup):
             return []

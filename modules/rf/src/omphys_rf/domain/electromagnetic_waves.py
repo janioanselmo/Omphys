@@ -17,9 +17,10 @@ impressed current density :math:`\mathbf{J}` (A/m²).
 Conditions: ``perfect_electric_conductor`` (:math:`\mathbf{n} \times \mathbf{E} = 0`);
 ``perfect_magnetic_conductor`` (:math:`\mathbf{n} \times \mathbf{H} = 0`), which is what the
 weak form gives a boundary left alone; ``port``; ``absorbing``, first order; and
-``surface_impedance``, a good conductor with losses. A boundary without a condition is refused
-(:func:`open_boundary_rule`): it would be a magnetic conductor in silence. The weak form lives
-in ``omphys_rf.infrastructure.fenicsx``; this module is pure Python.
+``surface_impedance``, a good conductor with losses. The source type ``matched_layer`` is no
+source: it says which regions are layers that absorb the wave at any angle. A boundary without a
+condition is refused (:func:`open_boundary_rule`): it would be a magnetic conductor in silence.
+The weak form lives in ``omphys_rf.infrastructure.fenicsx``; this module is pure Python.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from omphys.domain.physics import (
     ParameterSpec,
     PhysicsInterface,
     PhysicsSetup,
+    Source,
     SourceType,
 )
 from omphys.domain.property_needs import space_only
@@ -56,6 +58,8 @@ GOOD_CONDUCTOR = 100.0
 """Least conductivity of a wall over ``omega eps_0``."""
 THICK = 3.0
 """Least thickness of a wall in skin depths: its impedance is then within 0.5 % of the limit."""
+REFLECTION = 1e-6
+"""Default reflection of a matched layer at a right angle, in amplitude."""
 SPACE = frozenset({Dependence.SPACE})
 CURRENT_REAL = "current_density_real"
 CURRENT_IMAG = "current_density_imag"
@@ -165,6 +169,25 @@ SOURCES = (
         title="Impressed current density",
         synonyms=("antenna", "excitation"),
     ),
+    SourceType(
+        Identifier("matched_layer"),
+        (
+            _spec(
+                "reflection",
+                "",
+                "Amplitude that the layer sends back at a right angle, on a fine mesh; "
+                f"{REFLECTION:g} by default.",
+                required=False,
+                minimum=Quantity.of(0, ""),
+                exclusive_minimum=True,
+                maximum=Quantity.of(0.1, ""),
+            ),
+        ),
+        description="Regions around the others where the wave dies, whatever its angle: an open "
+        "space. The fields in them are not physical.",
+        title="Matched layer",
+        synonyms=("pml", "perfectly matched layer", "open boundary", "radiation"),
+    ),
 )
 
 
@@ -240,6 +263,25 @@ def ports_of(setup: PhysicsSetup) -> list[PortSetting]:
         if str(c.type) == "port"
         for name in c.boundaries
     ]
+
+
+def currents_of(setup: PhysicsSetup) -> list[tuple[int, Source]]:
+    """Return the impressed currents, each with its place among the sources."""
+    return [(i, s) for i, s in enumerate(setup.sources) if str(s.type) == "current_density"]
+
+
+def layers_of(setup: PhysicsSetup) -> dict[Identifier, float]:
+    """Return the regions that are matched layers, each with its reflection."""
+    found = {}
+    for source in setup.sources:
+        if str(source.type) != "matched_layer":
+            continue
+        given = (
+            source.parameters.value("reflection") if "reflection" in source.parameters else None
+        )
+        value = given.si_value if isinstance(given, Quantity) else REFLECTION
+        found.update(dict.fromkeys(source.regions, value))
+    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,13 +391,13 @@ def port_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
                     (*where, "incident_power"),
                 )
             excited = name
-    if excited is not None and setup.sources:
+    if excited is not None and currents_of(setup):
         yield Finding(
             f"the port {excited} has an incident_power and there is a current_density: the "
             "S-parameters would have the field of both; solve one at a time",
             ("sources",),
         )
-    if excited is None and not setup.sources:
+    if excited is None and not currents_of(setup):
         yield Finding(
             "nothing makes a field: give an incident_power to a port, or a current_density"
         )
@@ -365,7 +407,7 @@ def setup_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """Refuse a model that is not 3D and a source without any component."""
     if space is not Space.SOLID:
         yield Finding(f"electromagnetic waves need a 3d model, not {space.value} (ADR 0072)")
-    for index, source in enumerate(setup.sources):
+    for index, source in currents_of(setup):
         if not source.parameters.names:
             yield Finding(
                 "current_density gives no component; give some of "
@@ -373,6 +415,29 @@ def setup_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
                 f"{CURRENT_IMAG}_x, ...",
                 ("sources", index),
             )
+
+
+def layer_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse a region that is a matched layer twice, or that has a current."""
+    del space
+    seen: set[Identifier] = set()
+    layers = layers_of(setup)
+    for index, source in enumerate(setup.sources):
+        current = str(source.type) == "current_density"
+        if not source.regions and (layers or not current):
+            yield Finding(f"{source.type} needs its regions, or it is on all", ("sources", index))
+        for region in source.regions:
+            if current:
+                if region in layers:
+                    yield Finding(
+                        f"region {region} has a current_density and is a matched layer, whose "
+                        "fields are not physical: put the current in another region",
+                        ("sources", index),
+                    )
+            elif region in seen:
+                yield Finding(f"region {region} is a matched layer twice", ("sources", index))
+            else:
+                seen.add(region)
 
 
 def step_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
@@ -460,7 +525,7 @@ ELECTROMAGNETIC_WAVES = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     preferred_degree=2,
-    rules=(setup_rules, one_condition_rule, port_rules, wall_rules),
+    rules=(setup_rules, one_condition_rule, port_rules, wall_rules, layer_rules),
     step_rules=(step_rule,),
     model_rules=(open_boundary_rule, periodic_rule, property_rule),
     parameters=(FREQUENCY,),
