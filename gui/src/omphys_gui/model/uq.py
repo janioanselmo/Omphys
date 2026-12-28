@@ -394,6 +394,7 @@ class StudyResults:
         unit = f" [{display_unit(result.unit)}]" if self.method == MORRIS and result.unit else ""
         pairs = any(i.other for i in result.indices)
         header = ("index", "parameter", *(("with",) if pairs else ()))
+        shown = (tr("index"), tr("parameter"), *((tr("with"),) if pairs else ()))
         return Table(
             result.name,
             (*header, f"value{unit}", f"half_width{unit}"),
@@ -401,6 +402,7 @@ class StudyResults:
                 (i.name, i.parameter, *((i.other,) if pairs else ()), i.value, i.half_width)
                 for i in result.indices
             ),
+            labels=(*shown, tr("value") + unit, tr("half width") + unit),
         )
 
 

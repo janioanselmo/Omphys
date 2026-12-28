@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -83,3 +84,53 @@ def test_the_texts_of_constants_follow_the_language() -> None:
     assert table.header[0] == "study"  # what a file written from it has
     catalog = Catalog(SchemaIndex({"properties": {}}))
     assert "Material da biblioteca" in [entry.title for entry in everything(catalog, {})]
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_table_of_a_sweep_shows_its_words_and_keeps_the_file() -> None:
+    from omphys_gui.model.sweep import FAILED, SweepPoint, points_table
+
+    table = points_table(
+        [SweepPoint(1, "p/point_001", FAILED, {"k": 2.0}, {}, ("why",))], [("k", "m")]
+    )
+    assert table.labels == ("ponto", "pasta", "estado", "k [m]", "mensagem")
+    assert table.header == ("point", "folder", "status", "k [m]", "message")
+    assert table.words[table.rows[0][2]] == "falhou"
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_groups_of_an_entry_and_the_reasons_follow_the_language() -> None:
+    from omphys.interfaces.api import model_schema
+    from omphys_gui.model.outline import outline
+
+    model = {"studies": {"steady": {"steps": [{"type": "stationary"}]}}}
+    studies = next(node for node in outline(model) if node.path == ("studies",))
+    assert studies.children[0].children[0].label == "Passos"
+    schema: Any = model_schema(modules=True, language="pt_BR")
+    refused = {entry.refusal for entry in everything(Catalog(SchemaIndex(schema)), {})}
+    assert "precisa de Transferência de calor no modelo" in refused
+
+
+def test_the_processes_of_the_preview_and_the_video_get_the_language(tmp_path: Path) -> None:
+    from omphys_gui.model.geometry import preview_command
+    from omphys_gui.model.video import job_command
+
+    assert preview_command(tmp_path, tmp_path)[-1] == "en"
+    language.use("pt_BR")
+    try:
+        assert preview_command(tmp_path, tmp_path)[-1] == "pt_BR"
+        assert job_command(tmp_path, tmp_path)[-1] == "pt_BR"
+    finally:
+        language.use(language.ENGLISH)
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_count_and_the_words_of_the_problems_follow_the_language() -> None:
+    from omphys_gui.model.validation import Finding, Severity, ValidationResult
+
+    error = Finding(Severity.ERROR, "x")
+    assert error.help == "erro: x"
+    missing = Finding(Severity.MISSING, "y")
+    found = ValidationResult((error, missing, missing))
+    assert found.summary() == "1 erro, faltam 2 (0.00 s)"
+    assert ValidationResult().summary() == "válido (0.00 s)"

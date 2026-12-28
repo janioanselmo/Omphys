@@ -330,7 +330,7 @@ class OutlineEditor(FieldEditor):
             severity = worst(found)
             sign = f"{SEVERITY_MARKS[severity]} " if severity else ""
             item = QTableWidgetItem(f"{sign}{row + 1}")
-            item.setToolTip("\n".join(f"{f.severity}: {f.message}" for f in found))
+            item.setToolTip("\n".join(f.said for f in found))
             self.table.setVerticalHeaderItem(row, item)
 
     def _enable(self) -> None:

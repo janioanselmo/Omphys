@@ -12,7 +12,7 @@ from __future__ import annotations
 import csv
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -41,12 +41,16 @@ class Table:
     labels : tuple of str, optional
         The columns' names as they are shown, in the language of the interface. A file written
         from the table has those of ``header``, the same in every language.
+    words : mapping, optional
+        Cells that are shown with another text, in the language of the interface; a file has the
+        cell as it is.
     """
 
     title: str
     header: tuple[str, ...]
     rows: tuple[tuple[Any, ...], ...]
     labels: tuple[str, ...] = ()
+    words: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,7 +406,7 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
     place = (("study", later("study")), ("step", later("step")), ("physics", later("physics")))
     value = (("value", later("value")), ("unit", later("unit")), ("time", later("time [s]")))
     regions = [
-        {**e, "region": "(all)" if e.get("region") is None else e["region"]}
+        {**e, "region": EVERY_REGION if e.get("region") is None else e["region"]}
         for e in _entries(manifest, "region_quantities")
     ]
     tables = (
@@ -447,7 +451,8 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
 
 MODES_TITLE = later("Modes")
 MASSES_TITLE = later("Effective modal mass")
-NOT_AVAILABLE = "not available"
+EVERY_REGION = later("(all)")
+NOT_AVAILABLE = later("not available")
 """Cell of a mass the run could not give: never empty nor zero, as it is neither."""
 
 _DIRECTIONS = ("x", "y", "z")
@@ -538,4 +543,5 @@ def _table(
         for e in entries
     )
     header = tuple(name for _, name in columns)
-    return Table(title, header, rows, labels=tuple(map(tr, header)))
+    words = {word: tr(word) for word in (EVERY_REGION, NOT_AVAILABLE)}
+    return Table(title, header, rows, labels=tuple(map(tr, header)), words=words)

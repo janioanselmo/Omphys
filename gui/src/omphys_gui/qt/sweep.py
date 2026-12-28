@@ -24,6 +24,7 @@ from omphys_gui.model.sweep import (
     SweepResults,
     SweepRun,
     open_sweep,
+    status_words,
     sweep_plot,
 )
 from omphys_gui.qt.focus import follow_reading_order
@@ -284,7 +285,9 @@ class SweepPanel(QWidget):
         folder = results.folder_of(point) if results is not None else self._place(point.folder)
         if not (folder / MANIFEST_FILE).is_file():
             self.table.note.setText(
-                self.tr("Point {0} has no results yet ({1}).").format(point.index, point.status)
+                self.tr("Point {0} has no results yet ({1}).").format(
+                    point.index, status_words().get(point.status, point.status)
+                )
             )
             return
         self.point_requested.emit(folder)

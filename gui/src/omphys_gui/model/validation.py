@@ -18,7 +18,7 @@ from typing import Any
 
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.geometry import PreviewOutcome
-from omphys_gui.model.language import tr
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.outline import OutlineNode, find
 from omphys_gui.model.units import with_carets
 
@@ -32,6 +32,21 @@ class Severity(StrEnum):
     WARNING = "warning"
     NOTE = "note"
 
+
+SEVERITY_WORDS: Mapping[str, str] = {
+    "error": later("error"),
+    "missing": later("missing"),
+    "warning": later("warning"),
+    "note": later("note"),
+}
+"""The word of each severity, to show with ``tr()``."""
+
+_COUNTS = {
+    Severity.ERROR: later("{0} errors"),
+    Severity.MISSING: later("{0} missing"),
+    Severity.WARNING: later("{0} warnings"),
+    Severity.NOTE: later("{0} notes"),
+}
 
 _RANK = {severity: rank for rank, severity in enumerate(Severity)}
 
@@ -64,9 +79,14 @@ class Finding:
     detail: str = ""
 
     @property
+    def said(self) -> str:
+        """The message after the word of its severity."""
+        return f"{tr(SEVERITY_WORDS[self.severity])}: {self.message}"
+
+    @property
     def help(self) -> str:
         """Everything that is known of it, for a tooltip."""
-        return "\n".join(filter(None, (f"{self.severity}: {self.message}", self.detail)))
+        return "\n".join(filter(None, (self.said, self.detail)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,11 +136,13 @@ class ValidationResult:
         for item in self.findings:
             counts[item.severity] += 1
         parts = [
-            f"{count} {severity.value}{'' if count == 1 or severity is Severity.MISSING else 's'}"
+            f"1 {tr(SEVERITY_WORDS[severity])}"
+            if count == 1
+            else tr(_COUNTS[severity]).format(count)
             for severity, count in counts.items()
             if count
         ]
-        return f"{', '.join(parts) or 'valid'} ({self.seconds:.2f} s)"
+        return f"{', '.join(parts) or tr('valid')} ({self.seconds:.2f} s)"
 
 
 def validate(
