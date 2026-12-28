@@ -22,7 +22,12 @@ temperature that fits.
 **With inertia** (ADR 0028) the constraint is taken at the end of each step and the start is
 found with it (:class:`~omphys.infrastructure.fenicsx.mixed.MixedSteps`).
 
-Alone in its group or in a segregated one:
+**In a monolithic group** the mixed function is one block of the system. At each iteration of
+the group's Newton's method the member's own equations, with the others as they are, tell the
+residual of each kind of row (:meth:`MixedMember.row_error`) and the change, as in the loop;
+that costs their assembly, not a factorisation. What the level of the auxiliary unknown
+balances follows the fields of the others at every evaluation (:attr:`MixedMember.follows`).
+What such a group does not take:
 :meth:`~omphys.domain.model.SimulationModel.mixed_group_refusal`.
 dolfinx and ufl are imported inside the methods.
 """
@@ -30,7 +35,7 @@ dolfinx and ufl are imported inside the methods.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -190,6 +195,33 @@ class MixedMember(_Member):
                 self.iterate.x.array
             )
             self.u.x.scatter_forward()
+
+    def row_error(self, norm: float) -> float:
+        """Return the largest residual of the two kinds of rows, relative to their terms."""
+        del norm  # forces and volumes together
+        return self.residual_norm()
+
+    def line_search_scale(self, start: float) -> float:
+        """Return 1: with full steps nothing compares these rows with the others."""
+        del start
+        return 1.0
+
+    @property
+    def follows(self) -> Callable[[], None] | None:  # type: ignore[override]
+        """Balance of the auxiliary unknown's rows with the present fields of the others."""
+        if self.level is None:
+            return None
+        level = self.level
+
+        def balance() -> None:
+            self.excess = level.spread()
+
+        return balance
+
+    def settle(self) -> None:
+        """Set the level of the auxiliary unknown."""
+        if self.level is not None:
+            self.level.settle(self.u)
 
     def accept(self) -> None:
         """Refuse the last solve if its prescribed values admit no solution.

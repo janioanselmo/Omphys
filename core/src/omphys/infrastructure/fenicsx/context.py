@@ -207,12 +207,14 @@ class LowRankJacobian:
     Parameters
     ----------
     left : tuple
-        Compiled dolfinx linear forms (``fem.Form``) on the field's test function.
+        Compiled dolfinx linear forms (``fem.Form``) on the field's test function; or, for a
+        block system, arrays of the values of the vectors that this process owns, zero at the
+        prescribed ones.
     coupling : numpy.ndarray
         Shape ``(len(left), len(right))``; the same on every MPI process.
     right : tuple
         Compiled dolfinx linear forms on the field's test function, evaluated at
-        the current field.
+        the current field; or arrays, as in ``left``.
     """
 
     left: tuple[Any, ...]

@@ -501,7 +501,9 @@ class FenicsxSolverBackend:
                         for refusal in model.shared_step_refusals(step, labels):
                             raise SimulationError(refusal)
                         for label in labels:
-                            if refusal := model.mixed_group_refusal(label, cluster, plan.strategy):
+                            if refusal := model.mixed_group_refusal(
+                                label, step, cluster, plan.strategy
+                            ):
                                 raise SimulationError(refusal)
                             if not model.physics_setup(label).mixed:  # only its formulation says
                                 _refuse_mixed(model, [label], "coupled to other physics")

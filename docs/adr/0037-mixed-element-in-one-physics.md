@@ -183,10 +183,18 @@ segregated group (`MixedSteps`, in `mixed.py`).
 - *Steps.* Full ones, for every member of such a group, then the pseudo-transient continuation: a
   line search would weigh forces against volumes.
 - *Enclosed body.* The source that balances the pressure rows follows the other fields at every
-  evaluation of the residual; its derivative (dense) is left out of the Jacobian. What does not
-  fit is refused with the final fields.
+  evaluation of the residual. Its derivative, of rank one per body, is added to the operator as
+  that of a non-local term (ADR 0022, option C). *Rejected:* leaving it out, as first planned: 13
+  iterations where 2 do, and no convergence with a stronger coupling. What does not fit is refused
+  with the final fields.
 - *Still refused in such a group:* a linear solver other than `direct` (the pressure block is
   indefinite, or zero at ν = 0.5), inertia, a physics of several fields.
+- *Measured* (`test_solid_mixed_monolithic.py`), a source of heat that reads the displacement:
+  manufactured solution in plane strain with ν 0.3, 0.4999 and 0.5, L2 rates 3.0 (temperature),
+  3.0 (displacement) and 2.0 to 2.1 (pressure); the fields of the converged segregated loop within
+  3e-11 (relative L2) in 13 cases, rubber, 3D, axisymmetric, radiation and time steps among them.
+  A linear bar at ν = 0.5 takes 2 iterations, the loop 13; with 30 times that coupling, still 2,
+  and the loop diverges.
 
 ## References
 

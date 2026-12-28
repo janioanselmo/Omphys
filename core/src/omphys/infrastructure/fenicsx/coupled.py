@@ -114,8 +114,9 @@ given), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
 from the accepted state and without the continuation; a run that cannot
-improve ends them). A group with a physics of several fields has other scales and one test
-for all its rows (:mod:`~omphys.infrastructure.fenicsx.fields_block`).
+improve ends them). A group with a physics of several fields, or with one solved
+in a mixed space, has other scales and one test for all its rows
+(:mod:`~omphys.infrastructure.fenicsx.fields_block`).
 At the first instant of a transient step the quasi-static members are solved
 together the same way, the others held at their initial values. Newton's
 iterations are reported as the group's iterations.
@@ -138,8 +139,9 @@ against 3.4; with 18 steps, too long to follow the start, 5.5 against 5.0.
 A field solved in a mixed space
 -------------------------------
 A solid solved for its displacement and its pressure (ADR 0037) is a member too
-(:class:`~omphys.infrastructure.fenicsx.mixed_member.MixedMember`): alone in its group,
-whatever the strategy, or in a segregated one.
+(:class:`~omphys.infrastructure.fenicsx.mixed_member.MixedMember`). In a monolithic group its
+function is one block, with its two kinds of rows judged apart
+(:class:`~omphys.infrastructure.fenicsx.fields_block.FieldsBlock`).
 
 Periodic conditions
 -------------------
@@ -532,6 +534,13 @@ class _Member:
 
     def settle(self) -> None:
         """Set the level of a field known up to a constant; nothing for one field."""
+
+    follows: Callable[[], None] | None = None
+    """Called before every residual evaluation: what the rows hold that follows the others."""
+
+    def row_error(self, norm: float) -> float:
+        """Residual of the rows, for :meth:`judged`; ``norm`` is theirs in the group's system."""
+        return norm
 
     def at_rest(self) -> bool:
         """Whether the rows are at round-off, so that a change of the field is noise."""
@@ -1821,7 +1830,7 @@ def solve_cluster(
             if monolithic:
                 key = tuple(m.label for m in active)
                 if key not in blocks:
-                    if any(isinstance(m, FieldsMember) for m in active):
+                    if any(isinstance(m, FieldsMember | MixedMember) for m in active):
                         blocks[key] = FieldsBlock(active, options, elimination)
                     else:
                         blocks[key] = _Block(active, options, step.solver, elimination)

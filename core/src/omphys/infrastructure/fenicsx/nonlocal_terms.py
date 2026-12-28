@@ -189,6 +189,10 @@ class _LowRankOperator:
         from petsc4py import PETSc
 
         def vector(form: Any) -> Any:
+            if isinstance(form, np.ndarray):  # its values
+                b = self.local.createVecRight()
+                b.setArray(form)
+                return b
             b = assemble_vector(form)
             b.ghostUpdate(addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE)
             set_bc(b, bcs, alpha=0.0)  # no coupling through rows or columns of fixed values
@@ -269,7 +273,7 @@ def install_jacobian(
     Parameters
     ----------
     problem : dolfinx.fem.petsc.NonlinearProblem
-        A single-field problem (not a block one).
+        A problem of a single field, or a block one with derivatives given as arrays.
     jacobians : sequence of callable
         The terms' ``jacobian``, called after the local Jacobian is assembled
         at the iterate (which the problem's function then holds).

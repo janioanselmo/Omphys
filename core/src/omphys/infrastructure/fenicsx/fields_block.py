@@ -35,6 +35,14 @@ own, padded with zeros. That needs a pressure that no other physics of
 the group reads: the validation refuses one that does
 (:meth:`~omphys.domain.model.SimulationModel.coupled_fields_refusal`).
 
+**A field solved in a mixed space** (:class:`~.mixed_member.MixedMember`, ADR 0037) is one
+block with two kinds of rows, forces and volumes. No constant makes them comparable from the
+start (both are zero in a body at the reference temperature), so a group with one takes full
+Newton steps, as that physics does on its own, and its rows are judged by kind. The balance of a
+body whose pressure is known up to a constant is taken again at every evaluation, because it
+reads the other fields; its derivative, of rank one per body, is added to the Jacobian as that of
+a non-local term (:mod:`~.nonlocal_terms`).
+
 The first solve of a stationary step starts from the linear part of the flow (Stokes flow) with
 the other fields as they start; those of a transient step from the last instants. Direct linear
 solver only. dolfinx is imported inside the functions.
@@ -43,14 +51,16 @@ solver only. dolfinx is imported inside the functions.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.infrastructure.fenicsx.blocks import block_norms
+from omphys.infrastructure.fenicsx.blocks import bcs_by_block, block_norms
+from omphys.infrastructure.fenicsx.context import LowRankJacobian
 from omphys.infrastructure.fenicsx.coupled import (
     CouplingStatistics,
+    _accept,
     _Block,
     _data_scales,
     _Member,
@@ -62,6 +72,7 @@ from omphys.infrastructure.fenicsx.fields import (
     attach_constant,
     relative_step,
 )
+from omphys.infrastructure.fenicsx.mixed_member import MixedMember
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.regular import pin_newton
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
@@ -98,6 +109,8 @@ class FieldsBlock(_Block):
             bcs += member.forms.bcs
         self.spaces = [u.function_space for u in unknowns]
         self.test = _GroupTest(self.members, unknowns, self.weights)
+        if any(m.setup.mixed for m in self.members):
+            options = {**options, "snes_linesearch_type": "basic"}
         stems = "_".join(m.stem for m in self.members)
         self.newton = NewtonSolver(
             rows,
@@ -107,10 +120,29 @@ class FieldsBlock(_Block):
             f"omphys_{stems}_monolithic_",
             self.members[0].context.entity_maps,
             preconditioner=self.test,
+            update=self._follow(),
+            jacobians=[
+                _Slopes(self.members, i, unknowns, weight, bcs)
+                for i, (m, weight) in enumerate(zip(self.members, self.weights, strict=True))
+                if isinstance(m, MixedMember) and m.level is not None
+            ],
             pointwise=_pointwise(elimination),
         )
         if all(m.quasi_static for m in self.members):
             self.newton.advice = STATIONARY_ADVICE
+
+    def _follow(self) -> Callable[[Any], None] | None:
+        """Return the updates of the members before every evaluation, if they have any."""
+        updates = [m.follows for m in self.members if m.follows is not None]
+        if not updates:
+            return None
+
+        def follow(iterate: Any) -> None:
+            del iterate  # the members' own functions
+            for update in updates:
+                update()
+
+        return follow
 
     def solve(self, rtol: float, atol: float, statistics: CouplingStatistics) -> None:
         """Solve the group from its current fields, every physics converged on its own scale.
@@ -128,10 +160,12 @@ class FieldsBlock(_Block):
             self._run()
             self._check_line_search_stop()
         except SimulationError as error:
+            _accept(self.members)  # values that admit no solution are the reason, if they are
             msg = f"physics {self.labels} (monolithic): {error}"
             raise SimulationError(msg, error.location) from error
         for member in self.members:
             member.settle()
+        _accept(self.members)
         iterations = self.newton.statistics.iterations - before
         statistics.iterations += iterations
         statistics.largest = max(statistics.largest, iterations)
@@ -176,6 +210,58 @@ class FieldsBlock(_Block):
             f"{self.newton.advice}"
         )
         raise SimulationError(msg)
+
+
+class _Slopes:
+    """Derivative of the source that balances the auxiliary rows of a mixed member.
+
+    It reads the fields of the others (:meth:`~.free_level.FreeLevel.slopes`). The members and
+    the unknowns are held, not the problem (no reference cycle).
+    """
+
+    def __init__(
+        self,
+        members: Sequence[_Member],
+        chosen: int,
+        unknowns: Sequence[Any],
+        weight: Any,
+        bcs: Sequence[Any],
+    ) -> None:
+        self.member = members[chosen]
+        self.place = sum(len(m.levels) for m in members[:chosen])  # its block
+        self.unknowns = list(unknowns)
+        self.weight = weight
+        spaces = [u.function_space for u in unknowns]
+        self.fixed = [[bc.dof_indices() for bc in own] for own in bcs_by_block(spaces, list(bcs))]
+
+    def _free(self, block: int, values: Any) -> Any:
+        """Return the owned values of a block with zeros at its prescribed ones."""
+        for rows, owned in self.fixed[block]:
+            values[rows[:owned]] = 0.0
+        return values
+
+    def __call__(self) -> LowRankJacobian:
+        """Return the derivative at the present fields."""
+        import numpy as np
+
+        assert isinstance(self.member, MixedMember) and self.member.level is not None
+        level = self.member.level
+        sources = level.sources()
+        left, right = [], []
+        for block, unknown in enumerate(self.unknowns):
+            if block == self.place:
+                left.append([self._free(block, rows) for rows in sources])
+                right.append([np.zeros(rows.size) for rows in sources])
+                continue
+            slopes = level.slopes(unknown)
+            left.append([np.zeros(values.size) for values in slopes])
+            right.append([self._free(block, values) for values in slopes])
+        joined = [
+            tuple(np.concatenate(parts) for parts in zip(*side, strict=True))
+            for side in (left, right)
+        ]
+        scale = -float(self.weight.value)
+        return LowRankJacobian(joined[0], scale * np.eye(len(sources)), joined[1])
 
 
 class _GroupTest:
@@ -265,7 +351,9 @@ class _GroupTest:
         for function in self.unknowns:  # SNES's vector may hold old values of the ghosts
             function.x.scatter_forward()
         own = [
-            math.sqrt(sum(rows[first + i] ** 2 for i in member.evolving)) / abs(float(w.value))
+            member.row_error(
+                math.sqrt(sum(rows[first + i] ** 2 for i in member.evolving)) / abs(float(w.value))
+            )
             for first, member, w in zip(self.firsts, self.members, self.weights, strict=True)
         ]
         self.changes = {m.label: m.change() for m in self.members} if iteration else {}
