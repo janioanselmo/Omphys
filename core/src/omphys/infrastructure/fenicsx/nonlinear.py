@@ -399,7 +399,7 @@ class NewtonSolver:
         non-local terms (ADR 0022, see
         :mod:`~omphys.infrastructure.fenicsx.nonlocal_terms`).
     jacobians : sequence of callable, optional
-        The ``jacobian`` of those non-local terms (single-field residuals only):
+        The ``jacobian`` of those non-local terms (of block residuals, with arrays):
         Newton's method then uses the exact Jacobian, also in the continuation,
         with the options of
         :func:`~omphys.infrastructure.fenicsx.nonlocal_terms.exact_jacobian_options`
@@ -448,9 +448,6 @@ class NewtonSolver:
         self.residual = residual
         self.bcs = list(bcs)
         self.jacobians = list(jacobians)
-        if self.jacobians and isinstance(residual, list | tuple):
-            msg = "the exact Jacobian of non-local terms is not available for block residuals"
-            raise SimulationError(msg)
         self.options = exact_jacobian_options(options) if self.jacobians else dict(options)
         self.prefix = prefix
         self.blocked = isinstance(residual, list | tuple)

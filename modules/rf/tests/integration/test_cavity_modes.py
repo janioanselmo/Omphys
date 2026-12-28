@@ -383,3 +383,96 @@ def test_where_the_quality_factor_does_not_hold(write_model: Write) -> None:
     text = _metal("electrical_conductivity: 1.5 S/m")
     modes, notes = _solved(write_model, "earth", text.replace("modes: 10", "modes: 2"), SIZE=0.2)
     assert f"wall ends is not a good conductor at {modes[1]['frequency']:.4g} Hz" in notes
+
+
+def _quality_with_a_slab(eps: float, mu: float, metal: float) -> tuple[float, float]:
+    """Frequency and Q of the first TE mode in ``a`` with ``eps`` and ``mu`` in the lower half.
+
+    ``E_y = sin(pi x / a) f(z)``, with ``f`` and ``f' / mu`` continuous; the integrals of the
+    energy and of H on the six walls are along ``z`` only.
+    """
+    across = math.pi / A
+    z = np.linspace(0, D / 2, 20001)
+
+    def part(square: float) -> tuple[np.ndarray, np.ndarray]:
+        """The function that is zero at the wall and its slope, from the wall inwards."""
+        beta = cmath.sqrt(square - across**2)
+        return (np.sin(beta * z) / beta).real, np.cos(beta * z).real
+
+    def jump(square: float) -> float:
+        """What is left of ``f' / mu`` at the interface: other modes of the box have a jump."""
+        (f1, slope1), (f2, slope2) = part(eps * mu * square), part(square)
+        return abs(float(mu * f1[-1] * slope2[-1] + slope1[-1] * f2[-1]))
+
+    k_squared = min(_half_filled(eps, 4, mu), key=jump)
+    assert jump(k_squared) < 1e-3
+    omega = LIGHT_SPEED * math.sqrt(k_squared)
+    low, high = part(eps * mu * k_squared), part(k_squared)
+    scale = low[0][-1] / high[0][-1]
+    energy = on_sides = on_flat = on_ends = 0.0
+    for (f, slope), e, m, s in ((low, eps, mu, 1.0), (high, 1.0, 1.0, scale)):
+        square, steep = (np.trapezoid((s * g) ** 2, z) for g in (f, slope))
+        energy += e * square * A * B / 2
+        on_sides += 2 * B * across**2 * square / m**2
+        on_flat += A * (steep + across**2 * square) / m**2
+        on_ends += A * B / 2 * (s * slope[0] / m) ** 2
+    lost = surface_resistance(omega, metal) / (omega * MU_0) ** 2 * (on_sides + on_flat + on_ends)
+    return omega / (2 * math.pi), omega * EPS_0 * energy / lost
+
+
+def test_quality_factor_with_a_magnetic_material_at_the_walls(write_model: Write) -> None:
+    """H at the wall is that of the material there: ``mu_r`` 3 below, 1 above.
+
+    The current jumps along the line where the two materials meet on the wall, and the elements
+    keep it continuous there: the error is small but falls only with ``h`` (0.27 % at 0.14 m,
+    0.15 % at 0.05 m; without the jump of ``mu_r``, 0.06 % and 0.002 %).
+    """
+    alone = _quality_of_a_box((A, B, D), 1, 1, COPPER)
+    assert _quality_with_a_slab(1, 1, COPPER)[1] == pytest.approx(alone, rel=1e-6)
+    frequency, quality = _quality_with_a_slab(2, 3, COPPER)
+    text = _metal(f"electrical_conductivity: {COPPER} S/m").replace("modes: 10", "modes: 2")
+    [_, mode], _ = _solved(write_model, "slab", text, EPS=2, MU=3)
+    assert mode["frequency"] == pytest.approx(frequency, rel=1e-4)
+    error = mode["quality_factor"] / quality - 1
+    print(f"eps 2 and mu 3 at the walls: Q {quality:.0f}, error {error:.2e}")
+    assert abs(error) < 4e-3
+
+
+CYLINDER = f"""\
+schema_version: 1
+name: can
+geometry:
+  space: 3d
+  regions: [air]
+  boundaries: [metal]
+  source: {{primitive: cylinder, radius: 1 m, height: 1 m, sides: {{metal: [outer, bottom, top]}}}}
+mesh: {{max_size: SIZE m, geometric_order: ORDER}}
+materials: {{air: {{regions: air, properties: {{relative_permittivity: 1}}}}}}
+physics:
+  can:
+    type: cavity_modes
+    discretization: {{degree: 2}}
+    boundary_conditions:
+      - type: surface_impedance
+        boundaries: metal
+        electrical_conductivity: {COPPER} S/m
+studies:
+  main: {{steps: [{{type: eigenfrequency, modes: 1}}]}}
+"""
+
+
+@pytest.mark.parametrize("order", [1, 2])
+def test_quality_factor_of_a_copper_cylinder(order: int, write_model: Write) -> None:
+    """TM010, ``E_z = J_0(k r)``: ``Q = k eta a / (2 R_s (1 + a / d))``, a curved wall."""
+    k = 2.404825557695773  # over a radius of 1 m
+    resistance = surface_resistance(LIGHT_SPEED * k, COPPER)
+    exact = k * math.sqrt(MU_0 / EPS_0) / (4 * resistance)
+    errors = []
+    for size in (0.5, 0.25):
+        text = CYLINDER.replace("SIZE", str(size)).replace("ORDER", str(order))
+        [mode], _ = _solved(write_model, f"can_{order}_{size}", text)
+        off = 2 * math.pi * mode["frequency"] / (LIGHT_SPEED * k) - 1
+        errors.append((mode["quality_factor"] / exact - 1, off))
+    print(f"cylinder, order {order}: Q {exact:.0f}, errors of Q and frequency {errors}")
+    assert abs(errors[1][0]) < abs(errors[0][0]) / 2
+    assert abs(errors[1][0]) < (1.5e-2 if order == 1 else 2e-3)

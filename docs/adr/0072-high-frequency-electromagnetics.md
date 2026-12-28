@@ -398,6 +398,14 @@ order. It now comes from what the weak form of the mode leaves on the conductors
 | 2, 0.2 m | 2.4e-3 | 7.4e-3 |
 | 2, 0.1 m | 2.4e-4 | 7.0e-4 |
 
+Measured afterwards, both against closed solutions:
+
+- **A curved wall:** copper cylinder of 1 m by 1 m, TM010, degree 2, cells of 0.25 m: 7.5e-3 off with straight cells and 3.2e-4 with
+  `geometric_order: 2`.
+- **A magnetic material at the wall:** the box with $\varepsilon_r$ = 2 and $\mu_r$ = 3 in one half is 2.7e-3 off with cells of 0.14 m and 1.5e-3
+  with 0.05 m. The current jumps on the line where the two materials meet on the wall and the elements keep it continuous there, so the
+  error falls only with $h$. With $\mu_r$ = 1 in both halves it is 5.6e-4 and 2.0e-5.
+
 ## References
 
 - J.-C. Nédélec, "Mixed finite elements in R³", *Numerische Mathematik* 35, 315–341, 1980.
