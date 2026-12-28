@@ -29,6 +29,7 @@ multiphysics lessons build on the heat, electric and solid ones.
 | 13 | multiphysics | [Thermal stress in a heated bar](thermal-stress.md) | Heat and solid coupled by `thermal_expansion`; σ = −EαΔT between two walls, free expansion αΔTL. |
 | 14 | user PDE | [Your own equation: a boundary layer](your-own-equation.md) | Write an equation in the model file, compare with its closed form, check it with `omphys verify`. |
 | 15 | bio | [Radiofrequency ablation of liver](rf-ablation.md) | A needle electrode from a STEP file, σ(T) as a table, Joule heating into Pennes bioheat, Arrhenius damage and the lesion volume. |
+| 16 | waves | [A window in a waveguide](waveguide-window.md) | Ports, the mesh from the wavelength, S11 and S21 over a band against the transmission line. |
 
 After the tutorials, the [how-to guides](../how-to/index.md) solve specific
 tasks (probes, CAD and STL geometry, thermal stress, coupling strategies,
@@ -55,6 +56,7 @@ joule-heating-wire
 thermal-stress
 your-own-equation
 rf-ablation
+waveguide-window
 ```
 
 Planned:
