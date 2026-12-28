@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A physics can report quantities of its own for each real mode of an eigenvalue step, in the manifest, the table,
+  `omphys run` and sweeps; `cavity_modes` gives the cells per wavelength of each mode, and a note when the mesh is
+  too coarse (ADR 0051, #645).
 - `manifest.json` has `engine.elements`: the family and the degree of the finite elements each physics
   was solved with, read from its spaces (#642).
 - GUI: the whole window in Portuguese; the messages of the check are still in English (#644).
