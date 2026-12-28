@@ -150,5 +150,19 @@ number of processes; verification (rule 6).
    arbitrary C(T) (a quadrature of the antiderivative, or the apparent-capacity form);
    elastic moduli of a field need the solid's residual. Wanted now, or when a case
    asks?
-3. **Region-restricted evaluation** (alternative 5), if an expression that overflows
-   outside its region appears in a real model.
+3. ~~**Region-restricted evaluation** (alternative 5), if an expression that overflows
+   outside its region appears in a real model.~~ Done, see the note of 2026-12-28.
+
+## Note (2026-12-28): each region's expression on its own cells
+
+It replaces the indicator of decision 4 by the conditional that the alternatives had left for later. With
+the physics on part of the regions (ADR 0025) a field is zero where it is not solved, so an ordinary
+law such as `1 / temperature`, in a material of the regions where the temperature *is* solved, was `0 * inf` in the others,
+and the solve stopped as if Newton's method did not converge. An expression of the coordinates alone had the same
+trouble: `sqrt(1.5[m] - x)` in a material that ends before 1.5 m.
+
+- The value is now that of the expression in the cells of the region and zero in the others, by a conditional on the cell. UFL
+  differentiates a conditional branch by branch, so the Jacobian does not read the other branch either.
+- Nothing is replaced *inside* the region: a value that is not a number there still stops the solve.
+- Tables keep the indicator: they are finite for any value of their variable.
+- The estimated quadrature degree is the same.
