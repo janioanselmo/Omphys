@@ -154,6 +154,25 @@ def test_the_retry_of_a_symmetric_factor(small_estimate: Any) -> None:
     assert "1 factorisation(s)" in note
 
 
+def test_a_matrix_assembled_again_in_place(small_estimate: Any) -> None:
+    """The margin that served the first matrix is too small for the second: repeated again."""
+    small_estimate.delValue(OPTION)
+    _, expected = _solve(_solver(_matrix(0.5), retry=False))
+    solver = _solver(_matrix())
+    matrix = solver.getOperators()[0]
+    assert _solve(solver)[0] > 0
+    factor = solver.getPC().getFactorMatrix()
+    factor.setMumpsIcntl(14, SMALL)  # of the next factorisation, in the same factor
+    _matrix(0.5).copy(matrix)
+
+    def solve() -> None:
+        reason, values = _solve(solver)
+        assert reason > 0
+        assert values == pytest.approx(expected, rel=1e-12)
+
+    assert "1 factorisation(s)" in _recorded(solve).info["notes"][1]
+
+
 def test_the_limit(small_estimate: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The error says what happened, and the solver may be used again."""
     monkeypatch.setattr(direct, "RETRIES", 0)

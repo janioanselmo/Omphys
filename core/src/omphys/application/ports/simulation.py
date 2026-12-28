@@ -459,6 +459,10 @@ class ModeSummary:
         ``lambda``, in 1/s, of a damped mode ``u exp(lambda t)`` (ADR 0051), the one of a
         conjugate pair with a positive imaginary part; ``eigenvalue`` is then
         ``|lambda|^2``. ``None`` for the other modes.
+    proportional : bool, optional
+        The damping is Rayleigh's, so this is an undamped mode, with its ``eigenvalue``
+        ``omega^2``, its frequency and its shape, and ``root`` is what the damping makes of
+        it: of two real roots, the slower one (the other is ``eigenvalue / root``).
     imaginary_file : Path or None, optional
         Result file holding the imaginary parts of the shapes of damped modes, whose real
         parts are in ``file``.
@@ -479,6 +483,7 @@ class ModeSummary:
     imaginary: float | None = None
     error: float | None = None
     root: complex | None = None
+    proportional: bool = False
     imaginary_file: Path | None = None
 
     @property
@@ -489,7 +494,9 @@ class ModeSummary:
         beyond a buckling load, flagged ``unstable``) and for a damped mode that does not
         oscillate.
         """
-        if self.kind != "eigenfrequency" or (self.root is not None and not self.root.imag):
+        if self.kind != "eigenfrequency":
+            return None
+        if self.root is not None and not self.root.imag and not self.proportional:
             return None
         if self.zero:
             return 0.0
@@ -524,10 +531,15 @@ class ModeSummary:
     def damping_ratio(self) -> float | None:
         """``-Re lambda / |lambda|`` of a damped mode; ``None`` for the others.
 
-        1 for one that decays without oscillating, negative for one that grows.
+        1 for one that decays without oscillating, negative for one that grows. With a
+        proportional damping, the modal ratio ``(a_M / omega + b_K omega) / 2``, which passes 1
+        for a mode that does not oscillate; ``None`` for a rigid one.
         """
         if self.root is None or self.root == 0:
             return None
+        if self.proportional and self.eigenvalue > 0:
+            total = self.root + self.eigenvalue / self.root
+            return -total.real / (2 * math.sqrt(self.eigenvalue))
         return -self.root.real / abs(self.root)
 
     @property
@@ -548,7 +560,7 @@ class ModeSummary:
         one that grows, ``Re lambda`` above its error; ``sensitive``, as above;
         ``overdamped``: one that decays without oscillating.
         """
-        if self.root is not None:
+        if self.root is not None and not self.proportional:
             return self._damped_flag(self.root)
         if self.kind == "eigenfrequency" and self.zero:
             return "rigid"
@@ -556,6 +568,8 @@ class ModeSummary:
             return "unstable"
         if self.kind == "buckling" and self.eigenvalue < 0:
             return "reversed"
+        if self.root is not None:
+            return "" if self.root.imag else "overdamped"
         if self.imaginary is not None and not self.zero:
             if self.error is None or self.error > SENSITIVE * abs(
                 complex(self.eigenvalue, self.imaginary)

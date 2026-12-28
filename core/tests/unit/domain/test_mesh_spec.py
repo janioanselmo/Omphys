@@ -208,13 +208,7 @@ def test_adaptive_ranges(values: dict[str, Any], message: str) -> None:
         AdaptiveRefinement(**{"target_energy_error": 0.05, **values})
 
 
-@pytest.mark.parametrize(
-    ("other", "message"),
-    [
-        ({"geometric_order": 2}, "geometric_order: 1"),
-        ({"cell_shape": CellShape.HYPERCUBE}, "simp"),
-    ],
-)
-def test_adaptive_refines_straight_simplices_only(other: dict[str, Any], message: str) -> None:
-    with pytest.raises(InvariantViolationError, match=message):
-        MeshSpec(adaptive=AdaptiveRefinement(0.05), **other)
+def test_adaptive_refines_simplices_only() -> None:
+    with pytest.raises(InvariantViolationError, match="simplex"):
+        MeshSpec(adaptive=AdaptiveRefinement(0.05), cell_shape=CellShape.HYPERCUBE)
+    assert MeshSpec(adaptive=AdaptiveRefinement(0.05), geometric_order=2).geometric_order == 2

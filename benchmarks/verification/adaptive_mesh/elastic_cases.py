@@ -9,7 +9,8 @@
 - ``smooth``: products of sines and cosines, with rollers on two sides, shear tractions on the
   others and a body force; ``smooth-3d`` is the same extruded.
 - ``column``: two materials between rollers, with a body force; the stress is linear.
-- ``tube``: a thick tube (Lamé), axisymmetric, with pressure on its two walls.
+- ``tube``: a thick tube (Lamé), axisymmetric, with pressure on its two walls; ``ring`` is the same
+  in plane strain, between circles.
 
 Used by ``run_study.py`` and by the integration tests of the solid module.
 """
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from adaptive_cases import CORNER_ANGLE, L_SHAPE, PART_REGIONS, PARTS, Rounds, measure, to_ufl
+from curved_cases import SOURCES as CURVED
 
 TYPES = ("solid_mechanics", "solid_mechanics_plane_stress")
 """The physics these cases are for."""
@@ -51,6 +53,12 @@ CUBE = """\
 TUBE = SQUARE.replace("2d", "2d_axisymmetric").replace(
     "    sides", "    origin: [1 m, 0 m]\n    sides"
 )
+RING = f"""\
+  space: 2d
+  regions: [body]
+  boundaries: [hot, cold]
+  source: {CURVED["ring"][2]}
+"""
 COLUMN = """\
   space: 2d
   regions: [first, second]
@@ -184,6 +192,21 @@ def _tube(lam: float, mu: float) -> Case:
     )
 
 
+def _ring(lam: float, mu: float) -> Case:
+    """``u_r = r/5 + 1/r`` between circles: displaced at 0.2 m, under a pressure at 1 m."""
+    exact = tuple(f"{c}/1[m]*(0.2 + 1[m^2]/(x^2 + y^2))" for c in "xy")
+    given = {f"displacement_{c}": f"1[m]*{e}" for c, e in zip("xy", exact, strict=True)}
+    pressure = f"1[Pa]*({-(2 * (lam + mu) * 0.2 - 2 * mu)!r})"
+    return Case(
+        RING,
+        exact,
+        [
+            _condition("prescribed_displacement", "hot", **given),
+            _condition("pressure", "cold", pressure=pressure),
+        ],
+    )
+
+
 def case_of(name: str, lam: float, mu: float) -> Case:
     """Build a case of the module's list for the Lamé parameters of its law."""
     build: dict[str, Callable[[], Case]] = {
@@ -194,6 +217,7 @@ def case_of(name: str, lam: float, mu: float) -> Case:
         "smooth-3d": lambda: _smooth(lam, mu, 0.5, solid=True),
         "column": lambda: _column(lam, mu),
         "tube": lambda: _tube(lam, mu),
+        "ring": lambda: _ring(lam, mu),
     }
     return build[name]()
 
