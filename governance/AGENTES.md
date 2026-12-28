@@ -54,7 +54,7 @@ escopo**; o resto está aqui: "Siga `governance/AGENTES.md`".
 uv run ruff check . --fix && uv run ruff format .
 uv run mypy
 uv run lint-imports
-uv run pytest -q
+uv run pytest -q -m "not integration"
 # e os testes de integração tocados, em série e com mpirun -n 2 (no WSL)
 ```
 

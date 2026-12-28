@@ -540,7 +540,7 @@ CLOSE_CHECKS = (
     ("formato", ["uv", "run", "ruff", "format", "--check", "."]),
     ("mypy", ["uv", "run", "mypy"]),
     ("lint-imports", ["uv", "run", "lint-imports"]),
-    ("pytest", ["uv", "run", "pytest", "-q"]),
+    ("pytest", ["uv", "run", "pytest", "-q", "-m", "not integration"]),
 )
 
 

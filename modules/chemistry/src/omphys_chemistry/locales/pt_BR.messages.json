@@ -3,5 +3,7 @@
   "Reverse rates come from the equilibrium constant of ideal gases at the standard pressure of {0:value}.": "As taxas inversas vêm da constante de equilíbrio de gases ideais na pressão padrão de {0}.",
   "The heat of reaction goes into the density and heat capacity of the material: right for species diluted in a carrier or a solid, not for a gas whose composition changes much.": "O calor de reação aquece a densidade e a capacidade térmica do material: certo para espécies diluídas num fluido ou num sólido, não para um gás cuja composição muda muito.",
   "reaction heat": "calor de reação",
-  "reaction rate {0}": "taxa da reação {0}"
+  "reaction rate {0}": "taxa da reação {0}",
+  "the rates depend on the temperature: bind a physics that solves it to the role heat (which gets the heat of reaction) or temperature (which does not), or give temperature: 350 K": "as taxas dependem da temperatura: ligue a física que a resolve ao papel heat (que recebe o calor de reação) ou temperature (que não o recebe), ou dê temperature: 350 K",
+  "{0:file} has species bound to no physics: {1:names}; give the physics that solves the concentration of each one, species: {{{2}: physics label, ...}}": "{0} tem espécies sem física: {1}; diga a física que resolve a concentração de cada uma, species: {{{2}: nome da física, ...}}"
 }

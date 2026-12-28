@@ -15,7 +15,9 @@ import argparse
 import ast
 import bisect
 import difflib
+import errno
 import json
+import os
 import re
 from collections.abc import Iterable, Iterator
 from functools import cache
@@ -191,8 +193,8 @@ def unsaid(name: str) -> list[str]:
     """Return the sentences of the check that the program does not say any more, with the line.
 
     Each piece between two places of a sentence must stand in the code of the package, of the
-    core, or of the libraries whose errors the check passes on: in one text, or in some that join
-    end to end, since the program puts many of its sentences together.
+    core, or of the libraries and the system whose errors the check passes on: in one text, or in
+    some that join end to end, since the program puts many of its sentences together.
     """
     sources = [ROOT / "core" / "src", message_file(name).parents[1]]
     sources += [Path(str(find_spec(library).origin)).parent for library in ("yaml", "pint")]
@@ -201,6 +203,7 @@ def unsaid(name: str) -> list[str]:
         re.compile(re.sub(r"\\\{\w+\\\}", ".*", re.escape(error["message_template_python"])))
         for error in list_all_errors()
     ]
+    library += [re.compile(re.escape(os.strerror(number))) for number in errno.errorcode]
     lines = message_file(name).read_text(encoding="utf-8").splitlines()
     found = []
     for english in messages(name):

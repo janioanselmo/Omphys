@@ -182,6 +182,22 @@ def test_what_a_physics_reports_of_each_mode(tmp_path: Path) -> None:
     assert lines[1].endswith("not available,not available,")
 
 
+def test_damped_modes() -> None:
+    mode = {"study": "s", "step": 1, "physics": "string", "frequency": 5.0}
+    modes = [
+        {**mode, "mode": 1, "damped_frequency": 4.0, "damping_ratio": 0.6},
+        {**mode, "mode": 2, "damped_frequency": 0.0, "damping_ratio": 1.0, "flag": "overdamped"},
+        {**mode, "mode": 3},
+    ]
+    (table,) = quantity_tables({"modes": modes})
+    assert table.header[4:7] == ("frequency [Hz]", "damped frequency [Hz]", "damping ratio")
+    assert [row[4:7] for row in table.rows] == [
+        (5.0, 4.0, 0.6),
+        (5.0, 0.0, 1.0),
+        (5.0, None, None),
+    ]
+
+
 def test_interfaces_regions_and_nothing() -> None:
     place = {"study": "s", "step": 1, "physics": "heat"}
     tables = quantity_tables(
