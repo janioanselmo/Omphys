@@ -135,7 +135,7 @@ def _as_list(value: Any) -> Any:
 
 
 class PrimitiveSource(BaseModel):
-    """Shape of ``geometry.source`` for a Gmsh primitive."""
+    """One simple shape, such as a box or a cylinder, as the geometry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

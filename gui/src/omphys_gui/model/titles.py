@@ -13,6 +13,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from omphys_gui.model.language import tr
+
 TITLE = "x-omphys-title"
 """What a person reads for a key or a type."""
 TITLES = "x-omphys-titles"
@@ -71,7 +73,7 @@ def choice_text(value: Any, titles: Mapping[str, str] | None = None) -> str:
     if titles and (given := titles.get(text.lower() if isinstance(value, bool) else text)):
         return given
     if text.lower() in ("true", "false"):
-        return "Yes" if text.lower() == "true" else "No"
+        return tr("Yes") if text.lower() == "true" else tr("No")
     short = len(text) <= 3 and text.isalpha() and not _SHORT_WORD.fullmatch(text)
     return text if short else in_words(text)
 

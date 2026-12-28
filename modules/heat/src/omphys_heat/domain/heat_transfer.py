@@ -266,8 +266,8 @@ HEAT_TRANSFER = PhysicsInterface(
                 _spec(
                     "ambient_temperature",
                     "K",
-                    "Black ambient seen through what the enclosure does not cover; "
-                    "omitted: a closed surface.",
+                    "Temperature of the black ambient seen through the openings of the "
+                    "enclosure; without it, the enclosure is closed.",
                     required=False,
                     minimum=_non_negative("K"),
                 ),

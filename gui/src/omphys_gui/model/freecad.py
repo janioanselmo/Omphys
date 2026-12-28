@@ -21,6 +21,7 @@ from ruamel.yaml.comments import CommentedMap
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, source_kind, unused_name
+from omphys_gui.model.language import later, tr
 
 if TYPE_CHECKING:
     from omphys.interfaces.api import DocumentReport
@@ -35,11 +36,17 @@ PICKS: Mapping[str, str] = {"regions": SOLIDS, "boundaries": FACES, "interfaces"
 """By map of the source, which labels its entries take."""
 
 HELP: Mapping[str, str] = {
-    "regions": "Labels of solids, bodies or groups of the document; the region's name by default.",
-    "boundaries": "Labels of SubShapeBinders of the document; the boundary's name by default. "
-    "A plane or a box, {plane: {x: 40 mm}}, is written in the YAML tab.",
-    "interfaces": "Labels of SubShapeBinders of the document; left empty, it takes every face "
-    "between its two regions.",
+    "regions": later(
+        "Labels of solids, bodies or groups of the document; the region's name by default."
+    ),
+    "boundaries": later(
+        "Labels of SubShapeBinders of the document; the boundary's name by default. "
+        "A plane or a box, {plane: {x: 40 mm}}, is written in the YAML tab."
+    ),
+    "interfaces": later(
+        "Labels of SubShapeBinders of the document; left empty, it takes every face "
+        "between its two regions."
+    ),
 }
 
 _ILLEGAL = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -134,9 +141,9 @@ def choices(document: ModelDocument, report: DocumentReport) -> tuple[list[Choic
     for item in report.solids:
         if item.label in gone:
             continue
-        what = "group: " + ", ".join(item.solids) if item.group else "solid"
+        what = tr("group: {0}").format(", ".join(item.solids)) if item.group else tr("solid")
         if item.operand:
-            what = "solid, part of another one"
+            what = tr("solid, part of another one")
         marked = not (item.problem or item.group or item.operand)
         name = model_name(item.label, names)
         names.add(name)
@@ -145,7 +152,7 @@ def choices(document: ModelDocument, report: DocumentReport) -> tuple[list[Choic
     for binder in report.faces:
         if binder.label in gone:
             continue
-        what = f"{binder.count} face{'' if binder.count == 1 else 's'}"
+        what = tr("1 face") if binder.count == 1 else tr("{0} faces").format(binder.count)
         name = model_name(binder.label, names)
         names.add(name)
         problem = binder.problem
@@ -178,12 +185,12 @@ def choose(
         wanted.setdefault((block, name), []).append(label)
     for block, name in wanted:
         if not name:
-            raise DocumentError("a region or a boundary needs a name")
+            raise DocumentError(tr("a region or a boundary needs a name"))
         others = [b for b in PICKS if (b == "regions") != (block == "regions")]
         if any(name in declared(document, b) or (b, name) in wanted for b in others):
-            raise DocumentError(f"{name!r} cannot name both a region and faces")
+            raise DocumentError(tr("{0!r} cannot name both a region and faces").format(name))
         if _labels(document.value((*SOURCE, block, name))) is None:
-            raise DocumentError(f"{name!r} is selected by a plane or a box already")
+            raise DocumentError(tr("{0!r} is selected by a plane or a box already").format(name))
     for (block, name), labels in wanted.items():
         _declare(document, block, name)
         before = _labels(document.value((*SOURCE, block, name))) or ()

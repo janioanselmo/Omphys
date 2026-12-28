@@ -23,6 +23,7 @@ from ruamel.yaml.comments import CommentedMap
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import yaml_value
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.plots import Table
 from omphys_gui.model.results import ResultsError
 from omphys_gui.model.units import (
@@ -109,7 +110,7 @@ def create_study(model: ModelDocument) -> ModelDocument:
         If the study cannot be written.
     """
     if model.path is None:
-        raise DocumentError("save the model first: the study is a file beside it")
+        raise DocumentError(tr("save the model first: the study is a file beside it"))
     folder = model.path.parent
     names = (f"uq{number}.yaml" for number in ("", *range(2, 1000)))
     path = folder / next(n for n in names if not (folder / n).exists())
@@ -133,15 +134,19 @@ def open_study(path: str | Path, model: Path | None) -> ModelDocument:
     try:
         document = ModelDocument.open(path)
     except UnicodeDecodeError as error:
-        raise DocumentError(f"{path} is not UTF-8 text: {error}") from error
+        raise DocumentError(tr("{0} is not UTF-8 text: {1}").format(path, error)) from error
     if document.syntax_problem is not None:
         problem = document.syntax_problem
-        raise DocumentError(f"{path}, line {problem.line}: {problem.message}")
+        raise DocumentError(tr("{0}, line {1}: {2}").format(path, problem.line, problem.message))
     if document.value(("uq_version",)) is None:
-        raise DocumentError(f"{path} is not a sensitivity study: it has no uq_version")
+        raise DocumentError(
+            tr("{0} is not a sensitivity study: it has no uq_version").format(path)
+        )
     named = document.base_folder / str(document.value(("model",), ""))
     if model is None or os.path.realpath(named) != os.path.realpath(model):
-        raise DocumentError(f"{Path(path).name} is a study of {named}: open that model first")
+        raise DocumentError(
+            tr("{0} is a study of {1}: open that model first").format(Path(path).name, named)
+        )
     return document
 
 
@@ -300,7 +305,7 @@ def check_study(text: str, model_text: str, folder: Path) -> StudyState:
 
         check = check_study_text(text, folder, origin=_STUDY, model_text=model_text)
     except Exception as error:  # noqa: BLE001 (shown, not raised: as the model's validation)
-        message = f"the check failed: {type(error).__name__}: {error}"
+        message = tr("the check failed: {0}: {1}").format(type(error).__name__, error)
         return StudyState((Finding(Severity.ERROR, message),))
     if check.study is not None:
         return StudyState((), check.runs, check.study.samples)
@@ -309,7 +314,7 @@ def check_study(text: str, model_text: str, folder: Path) -> StudyState:
     return StudyState(
         (
             *findings_of(own, Severity.ERROR),
-            *(Finding(Severity.ERROR, f"the model: {p.message}") for p in others),
+            *(Finding(Severity.ERROR, tr("the model: {0}").format(p.message)) for p in others),
         )
     )
 
@@ -400,8 +405,11 @@ class StudyResults:
 
 
 BARS: Mapping[str, tuple[tuple[str, str], ...]] = {
-    SOBOL: (("S1", "S1, alone"), ("ST", "ST, with its interactions")),
-    MORRIS: (("mu_star", "mu*, mean size of the effect"), ("sigma", "sigma, its spread")),
+    SOBOL: (("S1", later("S1, alone")), ("ST", later("ST, with its interactions"))),
+    MORRIS: (
+        ("mu_star", later("mu*, mean size of the effect")),
+        ("sigma", later("sigma, its spread")),
+    ),
 }
 """The indices drawn, with what each one is."""
 
@@ -443,11 +451,16 @@ def bars_of(study: StudyResults, result: ResultIndices) -> Bars:
             tuple(math.nan if i is None or i.half_width is None else i.half_width for i in found),
         )
 
-    axis = "share of the variance"
+    axis = tr("share of the variance")
     if study.method == MORRIS:
-        axis = f"effect ({display_unit(result.unit)})" if result.unit else "effect"
+        axis = (
+            tr("effect ({0})").format(display_unit(result.unit)) if result.unit else tr("effect")
+        )
     return Bars(
-        result.name, axis, tuple(names), tuple((label, *numbers(index)) for index, label in drawn)
+        result.name,
+        axis,
+        tuple(names),
+        tuple((tr(label), *numbers(index)) for index, label in drawn),
     )
 
 
@@ -465,13 +478,15 @@ def open_indices(path: str | Path) -> StudyResults:
     try:
         data = json.loads(file.read_text(encoding="utf-8"))
     except OSError as error:
-        raise ResultsError(f"no study summary at {file}: {error.strerror or error}") from error
+        raise ResultsError(
+            tr("no study summary at {0}: {1}").format(file, error.strerror or error)
+        ) from error
     except ValueError as error:
-        raise ResultsError(f"{file} is not valid JSON: {error}") from error
+        raise ResultsError(tr("{0} is not valid JSON: {1}").format(file, error)) from error
     try:
         study = data["study"]
         if study["method"] not in BARS:
-            raise ValueError(f"unknown method {study['method']!r}")
+            raise ValueError(tr("unknown method {0!r}").format(study["method"]))
         return StudyResults(
             folder=file.parent,
             study=Path(str(study["file"]).replace("\\", "/")).name,
@@ -483,7 +498,9 @@ def open_indices(path: str | Path) -> StudyResults:
             notes=(*map(str, data["problems"]), *map(str, data["warnings"])),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as error:
-        raise ResultsError(f"{file} does not hold a study summary: {error!r}") from error
+        raise ResultsError(
+            tr("{0} does not hold a study summary: {1!r}").format(file, error)
+        ) from error
 
 
 def _indices(name: str, item: Mapping[str, Any]) -> ResultIndices:

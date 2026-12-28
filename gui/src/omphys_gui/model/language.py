@@ -70,6 +70,15 @@ def current() -> str:
     return next(iter(_now))
 
 
+def later(text: str) -> str:
+    """Mark a text to translate when it is shown, with ``tr(...)`` of what holds it.
+
+    For the constants of a module, made before the language is known. The text comes back as it
+    is; the tests find it by this name.
+    """
+    return text
+
+
 def translation(text: str) -> str | None:
     """Return a text in the language in use, or ``None`` if it is not translated."""
     return next(iter(_now.values())).get(text)
