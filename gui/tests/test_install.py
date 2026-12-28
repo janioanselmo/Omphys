@@ -470,9 +470,10 @@ def _move(world: World, before: Path) -> None:
         *world.place.updates.glob("update-1.json"),
     ):
         text = path.read_text(encoding="utf-8")
-        for one, other in ((str(before), str(world.root)),):
-            text = text.replace(one, other)
-            text = text.replace(json.dumps(one)[1:-1], json.dumps(other)[1:-1])
+        one, other = str(before), str(world.root)
+        if path.suffix == ".json":
+            one, other = json.dumps(one)[1:-1], json.dumps(other)[1:-1]
+        text = text.replace(one, other)
         path.write_text(text, encoding="utf-8")
 
 
