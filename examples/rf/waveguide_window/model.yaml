@@ -1,0 +1,63 @@
+schema_version: 1
+name: waveguide_window
+description: PTFE plug of 12 mm across a WR-90 waveguide, TE10 from 8 to 12 GHz.
+
+parameters:
+  f: 10 GHz                  # frequency of a single run
+  h: 2.5 mm                  # mesh size
+  before: 12 mm              # air between port 1 and the plug
+  d: 12 mm                   # thickness of the plug
+  after: 12 mm               # air between the plug and port 2
+  a: 22.86 mm                # width of the guide (WR-90)
+  b: 10.16 mm                # its height
+
+geometry:
+  space: 3d
+  regions: [air_in, plug, air_out]
+  boundaries: [port_in, port_out, metal]
+  source:
+    shapes:                  # x along the guide, y across its width, z its height
+      first: {primitive: box, size: [$before, $a, $b]}
+      middle: {primitive: box, size: [$d, $a, $b], origin: [$before, 0 mm, 0 mm]}
+      last: {primitive: box, size: [$after, $a, $b], origin: [$(before + d), 0 mm, 0 mm]}
+    regions: {air_in: first, plug: middle, air_out: last}
+    boundaries:
+      port_in: first.xmin
+      port_out: last.xmax
+      metal: [first.ymin, first.ymax, first.zmin, first.zmax,
+              middle.ymin, middle.ymax, middle.zmin, middle.zmax,
+              last.ymin, last.ymax, last.zmin, last.zmax]
+
+mesh:
+  max_size: $h
+
+materials:
+  air:
+    regions: [air_in, air_out]
+    properties: {relative_permittivity: 1}
+  ptfe:
+    regions: plug
+    properties: {relative_permittivity: 2.1}   # round value; its small losses are left out
+
+physics:
+  waves:
+    type: electromagnetic_waves
+    parameters: {frequency: $f}
+    boundary_conditions:
+      - {type: perfect_electric_conductor, boundaries: metal}
+      - {type: port, boundaries: port_in, number: 1, incident_power: 1 W}
+      - {type: port, boundaries: port_out, number: 2}
+
+studies:
+  response:
+    steps:
+      - type: stationary
+
+probes:
+  axis:                      # along the middle of the guide
+    line: {from: [0 mm, $(a/2), $(b/2)], to: [$(before + d + after), $(a/2), $(b/2)], points: 73}
+
+sweep:
+  parameters:
+    f: [8 GHz, 9 GHz, 9.5 GHz, 9.75 GHz, 10 GHz, 11 GHz, 12 GHz]
+  results: ["total.waves.s_*", "total.waves.port_*"]

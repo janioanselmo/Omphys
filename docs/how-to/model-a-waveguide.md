@@ -10,7 +10,8 @@ module, this one too. `omphys modules` must list `rf`.
 This guide goes from a model of a rectangular waveguide to its S-parameters, then adds the losses of
 the metal, an open end and the heating of a load, and shows how to check the result. The equations,
 the limits and the meaning of every result are in
-[Electromagnetic waves](../theory/electromagnetic-waves.md).
+[Electromagnetic waves](../theory/electromagnetic-waves.md). If this is your first waveguide, start with the
+tutorial [A window in a waveguide](../tutorials/waveguide-window.md).
 
 ## Write the model
 
