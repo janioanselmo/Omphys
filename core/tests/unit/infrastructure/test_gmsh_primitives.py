@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from omphys.application.dto.convert import ROUND_FIELDS, STRAIGHT_PRIMITIVES
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.primitives import (
@@ -243,11 +244,17 @@ def test_interval_without_layers_is_still_a_single_region(tmp_path: Path) -> Non
         parse_source(_layered(tmp_path), source)
 
 
-def test_a_field_of_another_primitive_is_refused_at_its_place(tmp_path: Path) -> None:
-    """It was ignored without a word."""
-    with pytest.raises(SimulationError, match="radius does not apply") as error:
-        parse_source(_model(tmp_path), {**BOX, "radius": "1 cm"})
-    assert error.value.location == ("geometry", "source", "radius")
+def test_a_field_of_a_round_primitive_does_not_stop_a_box(tmp_path: Path) -> None:
+    """The validation warns of it; files with one were always accepted (ADR 0056)."""
+    assert parse_source(_model(tmp_path), {**BOX, "radius": "1 cm"}).size == BOX["size"]
+
+
+def test_the_warned_fields_are_those_that_the_schema_does_not_give() -> None:
+    fields = PrimitiveSource.model_json_schema()["properties"]
+    for kind in STRAIGHT_PRIMITIVES:
+        ignored = {n for n, rule in fields.items() if kind not in rule.get(PRIMITIVES_KEY, [kind])}
+        # The layers of a rectangle or a box are refused: they would take the place of its size.
+        assert ignored - {"layers"} == set(ROUND_FIELDS)
 
 
 def test_the_schema_says_which_primitives_take_each_field() -> None:

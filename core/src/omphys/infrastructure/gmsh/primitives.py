@@ -93,7 +93,6 @@ from omphys.infrastructure.gmsh.csg import (
     Shape,
     ShapeSource,
     build_shape,
-    check_fields,
     csg_plan,
     fields_of,
 )
@@ -277,7 +276,6 @@ def parse_source(model: SimulationModel, source: Mapping[str, Any] | None) -> Pr
     if spec.primitive in ROUND:
         round_geometry(model, spec, source)
         return spec
-    check_fields(spec, spec.primitive, SOURCE, ignore=frozenset({"size", "layers", "sides"}))
     if spec.size is not None:
         sizes = _lengths(spec.size, "size", _DIMENSION[spec.primitive])
         if any(length <= 0 for length in sizes):
