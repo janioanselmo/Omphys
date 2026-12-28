@@ -203,6 +203,8 @@ jobs:
             folders: modules/flow/tests
           - part: pde, species
             folders: modules/pde/tests modules/species/tests
+          - part: rf
+            folders: modules/rf/tests
           - part: rest
             folders: ""
     env:
@@ -210,7 +212,7 @@ jobs:
       # Files of these folders that another part runs.
       WITHOUT: ${{ matrix.without }}
       # The folders of the parts above: what `rest` leaves out.
-      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests
+      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests modules/rf/tests
       # Modules of the repository that the image does not hold, because no release has them yet
       # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
       # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
@@ -230,7 +232,16 @@ jobs:
       - name: Integration tests inside the image (1 process)
         # A test over 5 min prints where it is, as in ci.yml.
         run: |
-          chosen=($FOLDERS)
+          chosen=()
+          for dir in $FOLDERS; do
+            if [[ " $NOT_IN_IMAGE " == *" ${dir%%/tests*} "* ]]; then
+              echo "::notice::$dir is not in the image (not released): its tests do not run here"
+            else
+              chosen+=("$dir")
+            fi
+          done
+          # Without this, pytest would get no folder and run every test of the repository.
+          if [ -n "$FOLDERS" ] && [ "${#chosen[@]}" -eq 0 ]; then exit 0; fi
           for file in $WITHOUT; do chosen+=("--ignore=$file"); done
           if [ -z "$FOLDERS" ]; then
             for dir in $ELSEWHERE; do
@@ -260,14 +271,14 @@ jobs:
               read -ra chosen <<< "$FOLDERS"
               if [ -z "$FOLDERS" ]; then
                 for dir in core/tests modules/*/tests integrations/freecad_workbench/tests; do
-                  if [[ " $NOT_IN_IMAGE " == *" ${dir%/tests} "* ]]; then
-                    echo "$dir: not in the image (see NOT_IN_IMAGE)"
-                  elif [[ " $ELSEWHERE " != *" $dir "* ]]; then
-                    chosen+=("$dir")
-                  fi
+                  [[ " $ELSEWHERE " == *" $dir "* ]] || chosen+=("$dir")
                 done
               fi
               for dir in "${chosen[@]}"; do
+                if [[ " $NOT_IN_IMAGE " == *" ${dir%%/tests*} "* ]]; then
+                  echo "$dir: not in the image (see NOT_IN_IMAGE)"
+                  continue
+                fi
                 echo "::group::mpirun -n 2 pytest $dir"
                 timeout --kill-after=30 1200 mpirun -n 2 python -m pytest -m integration -q \
                   -p no:cacheprovider -o faulthandler_timeout=300 $dir "${ignored[@]}"
