@@ -20,13 +20,19 @@ the assembled operator, whatever the conditions that enclose them. Then
   below :data:`EXCESS_TOLERANCE`, is spread over the body as a uniform source; more is an
   error.
 
+A coefficient may read a field solved with this one, so the decision (:class:`FreeConstants`)
+is made with values that field may have (its start, not zero), and compared with the solution
+afterwards: a constant prescribed where the level is determined, or left where it is not, gives
+a wrong field and no other sign of it.
+
 dolfinx is imported inside the functions.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -169,7 +175,8 @@ def constant_measures(
     of their largest entries in the primary rows of the body. Where ``z`` is a null vector
     the terms of each row cancel to round-off; otherwise the ratio is of order one. It is
     infinite if the auxiliary block itself acts on ``z`` (compressibility), or if nothing
-    links it to the primary field. Collective.
+    links it to the primary field, and not a number where the rows are not and the others do
+    not tell. Collective.
 
     Parameters
     ----------
@@ -183,16 +190,22 @@ def constant_measures(
 
     def largest(values: Any, rows: Any) -> Any:
         found = np.zeros(count)
-        np.maximum.at(found, bodies_[rows], np.abs(values[rows]))
-        return _reduced(found, comm, MPI.MAX)
+        with np.errstate(invalid="ignore"):  # a row that is not a number leaves its body so
+            np.maximum.at(found, bodies_[rows], np.abs(values[rows]))
+        broken = _reduced(np.isnan(found).astype(np.float64), comm, MPI.MAX) > 0
+        return np.where(broken, math.nan, _reduced(np.nan_to_num(found), comm, MPI.MAX))
 
     own, cancelled, scale = (
         largest(ones, ~primary),
         largest(ones, primary),
         largest(signs, primary),
     )
-    linked = (own == 0) & (scale > 0)
-    return np.where(linked, cancelled / np.where(linked, scale, 1.0), math.inf)
+    known = np.isfinite(own) & np.isfinite(cancelled) & np.isfinite(scale)
+    linked = (own == 0) & (scale > 0) & known
+    ratio = np.where(linked, cancelled / np.where(linked, scale, 1.0), math.inf)
+    # where the primary rows alone tell that z is no null vector, the rest does not matter
+    held = np.isfinite(cancelled) & (cancelled >= NULL_TOLERANCE * scale) & (scale > 0)
+    return np.where(known | held, ratio, math.nan)
 
 
 def _first_unknowns(chosen: Any, auxiliary: Any, bodies_: Any, comm: Any) -> Any:
@@ -238,10 +251,23 @@ def fix_free_constant(matrix: Any, view: FieldView) -> int:
     round-off. Setting one auxiliary unknown of the body to zero (its row and column, 1 on
     the diagonal, as a prescribed value) chooses the constant and leaves the primary field
     and the eigenvalues as they are; the matrix stays symmetric.
+
+    Raises
+    ------
+    SimulationError
+        If the matrix of an enclosed body is not finite.
     """
     import numpy as np
 
-    chosen = free_constants(matrix, view) < NULL_TOLERANCE
+    measures = free_constants(matrix, view)
+    if np.isnan(measures).any():
+        msg = (
+            "the matrix is not finite, so whether the auxiliary field of the mixed form is known "
+            "only up to a constant cannot be told; check the material properties at the values "
+            "of the fields that they read"
+        )
+        raise SimulationError(msg)
+    chosen = measures < NULL_TOLERANCE
     if not chosen.any():
         return 0
     primary = view.owned(matrix.getLocalSize()[0])
@@ -253,12 +279,151 @@ def fix_free_constant(matrix: Any, view: FieldView) -> int:
     return int(chosen.sum())
 
 
+class FreeConstants:
+    """Tells which bodies have an undetermined constant, from the present values of the fields.
+
+    The operator is compiled once and applied to a constant (:func:`constant_measures`) at each
+    :meth:`measure`, about a zero solution of the problem's own unknown. Collective.
+    """
+
+    def __init__(
+        self,
+        context: FenicsxContext,
+        forms: LinearForms,
+        terms: NonlinearTerms | None,
+        unknown: Any,
+    ) -> None:
+        """Compile the action of the operator (see :func:`free_level`)."""
+        import numpy as np
+        import ufl
+        from dolfinx import fem, la
+
+        assert forms.level is not None and forms.primary is not None
+        self.context, self.report = context, forms.level
+        space = forms.space
+        dofmap = space.dofmap
+        self._owned = dofmap.index_map.size_local * dofmap.index_map_bs
+        self._first = dofmap.index_map.local_range[0] * dofmap.index_map_bs
+        every = self._owned + dofmap.index_map.num_ghosts * dofmap.index_map_bs
+        self.primary = np.zeros(every, dtype=bool)
+        self.primary[np.asarray(space.sub(forms.primary).collapse()[1]).reshape(-1)] = True
+        self._direction = fem.Function(space)
+        operator = ufl.action(forms.a, self._direction)
+        if terms is not None:
+            tangent = ufl.derivative(terms.form, unknown, self._direction)
+            tangent = ufl.algorithms.expand_derivatives(tangent)
+            # about zero: what is solved is not known yet, and its gradients would not cancel
+            operator += ufl.replace(tangent, {unknown: fem.Function(unknown.function_space)})
+        self._reads = [c for c in operator.coefficients() if c is not self._direction]
+        self._form = context.form(operator)
+        fixed = la.vector(dofmap.index_map, dofmap.index_map_bs)
+        fixed.array[:] = 0.0
+        for bc in forms.bcs:
+            fixed.array[bc.dof_indices()[0]] = 1.0
+        fixed.scatter_reverse(la.InsertMode.add)
+        self._prescribed = fixed.array[: self._owned] > 0
+        self.labels, self.count = bodies(space)
+        self._cells = self.labels[dofmap.list[:, 0] * dofmap.index_map_bs]
+        self.free = np.zeros(self.count, dtype=bool)
+        """The bodies whose constant is undetermined, as decided before the solution."""
+        self._seen: list[Any] | None = None
+
+    def reads(self, functions: Sequence[Any]) -> bool:
+        """Whether the operator reads any of these functions."""
+        return any(read is function for read in self._reads for function in functions)
+
+    def _product(self, values: Any) -> Any:
+        import numpy as np
+
+        self._direction.x.array[: self._owned] = np.where(self.primary[: self._owned], 0.0, values)
+        self._direction.x.scatter_forward()
+        rows = _rows(self._form, self._owned)
+        rows[self._prescribed] = 0.0
+        return rows
+
+    def measure(self) -> Any:
+        """Return :func:`constant_measures` at the present values of what the operator reads."""
+        return constant_measures(
+            self._product(1.0),
+            self._product(mixed_signs(self._first, self._owned)),
+            self.primary[: self._owned],
+            self.labels[: self._owned],
+            self.count,
+            self.context.mesh.comm,
+        )
+
+    def decide(self, starts: Sequence[AbstractContextManager[None]] = ()) -> Any:
+        """Set and return :attr:`free`: what is so with every one of the ``starts``.
+
+        Inside each the fields read have values they may have; none for the present ones.
+
+        Raises
+        ------
+        SimulationError
+            If the operator of a body is not a number with any of them.
+        """
+        import numpy as np
+
+        found = []
+        for start in starts or (nullcontext(),):
+            with start:
+                found.append(self.measure())
+        measures = np.array(found)
+        unclear = np.isnan(measures).all(axis=0)
+        if unclear.any():
+            raise SimulationError(self.report.unclear(self.regions(unclear)))
+        self.free = np.where(np.isnan(measures), 0.0, measures).max(axis=0) < NULL_TOLERANCE
+        return self.free
+
+    def confirm(self) -> None:
+        """Compare the decision with the solution, where a coefficient may have changed.
+
+        Raises
+        ------
+        SimulationError
+            If a body has a free constant and was taken not to, or the opposite, or its
+            operator is not a number.
+        """
+        import numpy as np
+        from mpi4py import MPI
+
+        now = [np.asarray(read.x.array if hasattr(read, "x") else ()) for read in self._reads]
+        seen = self._seen
+        same = seen is not None and all(map(np.array_equal, now, seen))
+        if self.context.mesh.comm.allreduce(same, op=MPI.LAND):
+            return
+        measures = self.measure()
+        unclear = np.isnan(measures)
+        if unclear.any():
+            raise SimulationError(self.report.unclear(self.regions(unclear)))
+        free = measures < NULL_TOLERANCE
+        for state in (True, False):
+            wrong = (free != self.free) & (free == state)
+            if wrong.any():
+                raise SimulationError(self.report.changed(state, self.regions(wrong)))
+        self._seen = [values.copy() for values in now]
+
+    def regions(self, chosen: Any) -> tuple[str, ...]:
+        """Return the regions of some bodies; empty if that is every region. Collective."""
+        named = regions_of(self.context, chosen[self._cells])
+        return () if len(named) == len(self.context.regions()) else named
+
+
+def free_constants_of(
+    context: FenicsxContext, forms: LinearForms, terms: NonlinearTerms | None, unknown: Any
+) -> FreeConstants | None:
+    """Return the :class:`FreeConstants` of a mixed problem that reports its level, or ``None``."""
+    if forms.primary is None or forms.level is None:
+        return None
+    return FreeConstants(context, forms, terms, unknown)
+
+
 def free_level(
     context: FenicsxContext,
     forms: LinearForms,
     terms: NonlinearTerms | None,
     unknown: Any,
-    coupled: NonlinearTerms | None = None,
+    constants: FreeConstants | None,
 ) -> FreeLevel | None:
     """Return the :class:`FreeLevel` of a mixed problem, ``None`` where nothing is undetermined.
 
@@ -266,59 +431,25 @@ def free_level(
     ----------
     context, forms, terms, unknown
         The problem ``a(u, v) - L(v) + N(u; v) = 0`` as the backend solves it, with
-        ``N`` built on ``unknown``. When there is a constant to fix, a Dirichlet condition
-        is added to ``forms.bcs`` and a source to ``forms.L``, and the note of
-        ``forms.level`` to the context's notes.
-    coupled
-        ``terms`` with what other physics write, for the values to balance. They do not tell
-        which constants are free: their fields are not known yet, and may be out of range.
+        ``N`` built on ``unknown``, and with what other physics write. When there is a constant
+        to fix, a Dirichlet condition is added to ``forms.bcs`` and a source to ``forms.L``, and
+        the note of ``forms.level`` to the context's notes.
+    constants
+        What was decided (:meth:`FreeConstants.decide`), of the problem without what the others
+        write; ``None`` if the formulation does not ask.
     """
-    if forms.primary is None or forms.level is None:
+    if constants is None or not constants.free.any():
         return None
-    import numpy as np
-    import ufl
-    from dolfinx import fem, la
-
-    space = forms.space
-    dofmap = space.dofmap
-    owned = dofmap.index_map.size_local * dofmap.index_map_bs
-    primary = np.zeros(owned + dofmap.index_map.num_ghosts * dofmap.index_map_bs, dtype=bool)
-    primary[np.asarray(space.sub(forms.primary).collapse()[1]).reshape(-1)] = True
-    direction = fem.Function(space)
-    operator = ufl.action(forms.a, direction)
-    if terms is not None:
-        operator += ufl.derivative(terms.form, unknown, direction)
-    compiled = context.form(operator)
-    fixed = la.vector(dofmap.index_map, dofmap.index_map_bs)
-    fixed.array[:] = 0.0
-    for bc in forms.bcs:
-        fixed.array[bc.dof_indices()[0]] = 1.0
-    fixed.scatter_reverse(la.InsertMode.add)
-    prescribed = fixed.array[:owned] > 0
-
-    def product(values: Any) -> Any:
-        direction.x.array[:owned] = np.where(primary[:owned], 0.0, values)
-        direction.x.scatter_forward()
-        rows = _rows(compiled, owned)
-        rows[prescribed] = 0.0
-        return rows
-
-    labels, count = bodies(space)
-    comm = context.mesh.comm
-    first = dofmap.index_map.local_range[0] * dofmap.index_map_bs
-    measures = constant_measures(
-        product(1.0),
-        product(mixed_signs(first, owned)),
-        primary[:owned],
-        labels[:owned],
-        count,
-        comm,
-    )
-    free = measures < NULL_TOLERANCE
-    if not free.any():
-        return None
+    assert forms.level is not None
     level = FreeLevel(
-        context, forms, coupled or terms, unknown, forms.level, ~primary, labels, free
+        context,
+        forms,
+        terms,
+        unknown,
+        forms.level,
+        ~constants.primary,
+        constants.labels,
+        constants.free,
     )
     context.notes.append(f"physics {context.setup.label}: {forms.level.note(level.regions())}")
     return level

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,12 @@ from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.context import NonlinearTerms
 from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Inertia, _Member
-from omphys.infrastructure.fenicsx.free_level import FreeLevel, free_level
+from omphys.infrastructure.fenicsx.free_level import (
+    FreeConstants,
+    FreeLevel,
+    free_constants_of,
+    free_level,
+)
 from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, first_step
 from omphys.infrastructure.fenicsx.output import FieldOutput
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
@@ -68,6 +74,11 @@ class MixedMember(_Member):
 
     view: FieldView
     level: FreeLevel | None = None
+    constants: FreeConstants | None = None
+    others: Sequence[Any] = ()
+    """The functions of the other members, which its coefficients may read."""
+    starts: Sequence[Callable[[], AbstractContextManager[None]]] = ()
+    """Contexts in which these have values that they may have, to decide the level with."""
     _read: tuple[float, float] = (0.0, 0.0)
     """Size of the terms in the fields of others, by kind of row, at the last :meth:`row_error`."""
     excess: str | None = None
@@ -173,7 +184,15 @@ class MixedMember(_Member):
             form = sum(self.couplings, 0 if terms is None else terms.form)
             form = form if elimination is None else elimination.replace(form)
             terms = NonlinearTerms(form, *((0.0,) if terms is None else (terms.guess, terms.size)))
-        self.level = free_level(self.context, self.forms, self.terms, self.u, terms)
+        # without what the couplings write, which does not tell which constants are free
+        self.constants = free_constants_of(self.context, self.forms, self.terms, self.u)
+        if self.constants is not None:
+            starts = self.starts if self.constants.reads(self.others) else ()
+            try:
+                self.constants.decide([start() for start in starts])
+            except SimulationError as error:
+                raise SimulationError(f"physics {self.label}: {error}") from error
+        self.level = free_level(self.context, self.forms, terms, self.u, self.constants)
         full = {**options, "snes_linesearch_type": "basic"}
         super().compile(old, rate, old_time, theta, full, elimination, bdf2)
         assert self.newton is not None
@@ -253,13 +272,18 @@ class MixedMember(_Member):
             self.level.settle(self.u)
 
     def accept(self) -> None:
-        """Refuse the last solve if its prescribed values admit no solution.
+        """Refuse the last solve if its prescribed values admit no solution, or its level is wrong.
+
+        The level was decided before the fields of the others were known
+        (:meth:`~.free_level.FreeConstants.confirm`).
 
         Raises
         ------
         SimulationError
             With the words of the formulation (:class:`~.context.LevelReport`).
         """
+        if self.constants is not None:
+            self.constants.confirm()
         if self.excess is not None:
             raise SimulationError(self.excess)
 

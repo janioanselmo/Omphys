@@ -93,7 +93,7 @@ from omphys.infrastructure.fenicsx.fields import (
     refuse_several_fields,
     solve_fields,
 )
-from omphys.infrastructure.fenicsx.free_level import free_level
+from omphys.infrastructure.fenicsx.free_level import free_constants_of, free_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView, carry
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
@@ -1140,7 +1140,13 @@ class FenicsxSolverBackend:
         if periodic is not None and notes is not None:  # incoherent corner values (ADR 0052)
             notes.extend(note for note in periodic.notes if note not in notes)
         _refuse_time_in_bilinear_form(context, forms)
-        level = free_level(context, forms, terms, unknown)  # of a mixed form's auxiliary field
+        constants = free_constants_of(context, forms, terms, unknown)  # a mixed form's auxiliary
+        if constants is not None:
+            try:
+                constants.decide()  # the fields read are final
+            except SimulationError as error:
+                raise SimulationError(f"physics {label}: {error}") from error
+        level = free_level(context, forms, terms, unknown, constants)
         if level is not None and notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
         options = petsc_options(step.solver)
