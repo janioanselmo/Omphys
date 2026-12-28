@@ -344,7 +344,7 @@ def solve_quadratic(k: Any, c: Any, m: Any, ratio: float, request: EigenRequest)
             kind = _Around if request.target else _Slowest
             with kind(problem, request, wanted, offset) as search:
                 for number in range(SEARCHES):
-                    found = search.run(random, wrong, rigid)
+                    found = _orthogonal(search.run(random, wrong, rigid), problem)
                     if number == 0:
                         converged = search.converged
                         known = sorted([*known, *found], key=far)
@@ -864,11 +864,36 @@ def _unknown(
         near = [q for q in [*known, *new] if abs(q.value - pair.value) <= CLOSE * _size(pair)]
         if problem.norm(_outside(pair.vector, near, problem)) < INDEPENDENT:
             continue
-        copies = [q for q in near if abs(q.value - pair.value) <= SAME * _size(pair)]
-        kept = problem.pair(pair.value, _outside(pair.vector, copies, problem))
+        kept = _apart(pair, near, problem)
         if kept is not None:
             new.append(kept)
     return new
+
+
+def _orthogonal(found: list[DampedPair], problem: _Problem) -> list[DampedPair]:
+    """Return the pairs of one search, the copies of each repeated eigenvalue made orthogonal.
+
+    Two whose vectors hardly differ are left as they are: near critical damping two eigenvalues
+    and their vectors meet, and nothing outside the first is a mode.
+    """
+    kept: list[DampedPair] = []
+    for pair in found:
+        kept.append(_apart(pair, kept, problem) or pair)
+    return kept
+
+
+def _apart(pair: DampedPair, others: list[DampedPair], problem: _Problem) -> DampedPair | None:
+    """Return a pair with the part of its vector outside its copies among ``others``.
+
+    ``None`` if that part is too small or, checked again, no mode.
+    """
+    copies = [q for q in others if abs(q.value - pair.value) <= SAME * _size(pair)]
+    if not copies:
+        return pair
+    rest = _outside(pair.vector, copies, problem)
+    if problem.norm(rest) < INDEPENDENT:
+        return None
+    return problem.pair(pair.value, rest)
 
 
 def _outside(x: Any, pairs: list[DampedPair], problem: _Problem) -> Any:

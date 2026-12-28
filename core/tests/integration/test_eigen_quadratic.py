@@ -124,17 +124,26 @@ def test_the_modes_are_those_of_a_dense_solve(name: str) -> None:
     assert solved.complete and not solved.left_out
 
 
+def _check_copies(solved: Any, exact: Any, copies: int) -> None:
+    """Two eigenvalues, every copy of each, with orthogonal vectors that solve the problem."""
+    found = [pair.value for pair in solved.pairs]
+    assert found == pytest.approx(np.repeat(exact, copies), rel=1e-8)
+    assert max(pair.residual for pair in solved.pairs) < 1e-7
+    for start in (0, copies):
+        group = np.array([p.vector for p in solved.pairs[start : start + copies]])
+        assert abs(group.conj() @ group.T - np.eye(copies)).max() < 1e-10
+
+
+@pytest.mark.parametrize("seed", [1, 7, 20])
 @pytest.mark.parametrize("copies", [2, 3])
-def test_every_copy_of_a_repeated_mode_is_found(copies: int) -> None:
+def test_every_copy_of_a_repeated_mode_is_found(
+    copies: int, seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("omphys.infrastructure.fenicsx.eigen_quadratic.SEED", seed)
     k, m = _bar(15)
     for damping in (30 * m + 1e-6 * k, 2.5e4 * m):  # oscillating, and with real eigenvalues
-        one = _dense(k, damping, m, 3)
         solved = _solve(*(np.kron(np.eye(copies), x) for x in (k, damping, m)), 2 * copies)
-        found = [pair.value for pair in solved.pairs]
-        assert found == pytest.approx(np.repeat(one, copies)[: 2 * copies], rel=1e-8)
-        for start in (0, copies):
-            group = np.array([p.vector for p in solved.pairs[start : start + copies]])
-            assert np.linalg.svd(group, compute_uv=False).min() > 0.01  # independent
+        _check_copies(solved, _dense(k, damping, m, 3)[:2], copies)
 
 
 def test_a_field_with_small_coefficients() -> None:
@@ -201,7 +210,7 @@ def test_copies_around_a_frequency_are_found() -> None:
     around = 2.4 * math.pi * math.sqrt(YOUNG / DENSITY)
     one = _nearest(k, c, m, around, 2)
     solved = _solve(*(np.kron(np.eye(3), x) for x in (k, c, m)), 6, around=around)
-    assert [p.value for p in solved.pairs] == pytest.approx(np.repeat(one, 3), rel=1e-8)
+    _check_copies(solved, one, 3)
 
 
 def test_the_factorisation_around_a_frequency_is_repeated() -> None:

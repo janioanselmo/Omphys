@@ -517,6 +517,10 @@ first of these notes).
    of a mode may pass 1e-2; the second mode of a beam was left out, with
    a note. A pair is now also a mode if an inverse iteration moves its vector by less than 1e-2.
    Searches from zero and around a frequency then agree on that beam to 1e-7.
+6. *Copies.* The vectors of a repeated `λ` are made orthogonal, those of the first search too: a
+   search may give two that hardly differ (a smallest singular value of 0.009 among three copies,
+   the worst of 20 random starts). Each is checked again as a mode afterwards. Undamped copies
+   come out orthogonal in the mass product already.
 
 ## Alternatives considered
 
