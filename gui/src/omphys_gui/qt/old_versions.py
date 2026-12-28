@@ -7,7 +7,7 @@ question, always asked, and the answer.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -150,6 +150,12 @@ def _kept() -> set[str]:
     return set(str(QSettings().value(KEPT_KEY, "")).split("\n")) - {""}
 
 
+def keep(parts: Iterable[Part]) -> None:
+    """Do not offer these versions by themselves again; the menu *Help* still does."""
+    kept = _kept() | {_key(part) for part in parts}
+    QSettings().setValue(KEPT_KEY, "\n".join(sorted(kept)))
+
+
 class OldVersionsDialog(QDialog):
     """The older versions found, each with a box to tick; removes the ticked ones."""
 
@@ -224,8 +230,7 @@ class OldVersionsDialog(QDialog):
         if self._working and self._parts:
             return
         if self._parts and not self._results:
-            kept = _kept() | {_key(part) for part in self._parts}
-            QSettings().setValue(KEPT_KEY, "\n".join(sorted(kept)))
+            keep(self._parts)
         self._task.shutdown()
         super().reject()
 

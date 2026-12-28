@@ -7,6 +7,7 @@ and asks before the new version opens.
 
 from __future__ import annotations
 
+import ssl
 import sys
 import tempfile
 import threading
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import QApplication
 
 from omphys_gui import __version__
 from omphys_gui.model.run import EngineSettings
-from omphys_gui.qt.old_versions import AVAILABLE, outcome_text
+from omphys_gui.qt.old_versions import AVAILABLE, keep, outcome_text
 from omphys_gui.qt.update_bar import UpdateBar
 from omphys_gui.update import install_programs
 from omphys_gui.update import install_record as records
@@ -192,6 +193,7 @@ class Updating(QObject):
         self._thread: threading.Thread | None = None
         self._closing, self._cancel = Event(), Event()
         self._offer: Offer | None = None
+        self._tls: ssl.SSLContext | None = None
         self._version = ""
         self._agreed = False
         self._asked = ""
@@ -213,14 +215,23 @@ class Updating(QObject):
             return None
         return self._program.offered(release, self._window.engine_settings)
 
-    def begin(self, offer: Offer) -> None:
-        """Update to a version; the window goes on in use meanwhile."""
+    def begin(self, offer: Offer, tls: ssl.SSLContext | None = None) -> None:
+        """Update to a version; the window goes on in use meanwhile.
+
+        Parameters
+        ----------
+        offer : Offer
+            What :meth:`offered` returned.
+        tls : ssl.SSLContext, optional
+            Whom to trust as the server of the files: as for the list they are in
+            (:class:`~omphys_gui.update.notice.Source`), the system's authorities by default.
+        """
         if self.working or self._program is None:
             return
-        self._offer, self._version = offer, offer.version
+        self._offer, self._tls, self._version = offer, tls, offer.version
         self._agreed = False
         self._bar.work(self.tr("Getting ready to update..."), self.cancel)
-        self._work(partial(self._install, self._program, offer))
+        self._work(partial(self._install, self._program, offer, tls))
 
     def start(self, then: Callable[[], None]) -> None:
         """Say that this version works, and finish or undo what an update left.
@@ -263,7 +274,7 @@ class Updating(QObject):
         self._thread = threading.Thread(target=run, name="omphys-updating", daemon=True)
         self._thread.start()
 
-    def _install(self, program: Program, offer: Offer) -> _End:
+    def _install(self, program: Program, offer: Offer, tls: ssl.SSLContext | None) -> _End:
         outcome = install(
             offer,
             program.running,
@@ -272,6 +283,7 @@ class Updating(QObject):
             busy=self._busy,
             cancel=self._cancel,
             progress=self._report,
+            tls=tls,
         )
         return _End(outcome, offer.version, program.running.version)
 
@@ -419,7 +431,7 @@ class Updating(QObject):
             Problem.OTHER_RECORD,
             Problem.UNFINISHED,
         ):
-            buttons = [(self.tr("Try again"), lambda: self.begin(offer))]
+            buttons = [(self.tr("Try again"), partial(self.begin, offer, self._tls))]
         self._bar.say(self._failure(outcome), buttons=buttons)
 
     def _failure(self, outcome: Outcome) -> str:
@@ -485,6 +497,12 @@ class Updating(QObject):
         text, buttons = "", []
         if outcome.result is Result.DONE:
             text = self.tr("Omphys was updated to {0}.").format(end.version)
+        elif outcome.result is Result.OLD_KEPT:
+            text = self.tr(
+                "Omphys was updated to {0}, but the older version could not be removed. To remove "
+                "it later, use Remove older versions, in the menu Help."
+            ).format(end.version)
+            keep(removal.part for removal in outcome.removals if removal.kept is not None)
         elif outcome.result is Result.OLD_ENGINE_KEPT:
             text = self.tr(
                 "Omphys was updated to {0}, but its engine does not work here: the engine of "

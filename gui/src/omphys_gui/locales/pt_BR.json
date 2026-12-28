@@ -1081,6 +1081,7 @@
   "Save and open": "Salvar e abrir",
   "The download failed. Check the connection to the internet and try again.": "Não foi possível baixar. Verifique a conexão com a internet e tente de novo.",
   "The downloaded file is not the published one, and was not used. If it happens again, report it.": "O arquivo baixado não é igual ao publicado e não foi usado. Se acontecer de novo, avise-nos.",
+  "Omphys was updated to {0}, but the older version could not be removed. To remove it later, use Remove older versions, in the menu Help.": "O Omphys foi atualizado para {0}, mas não foi possível remover a versão anterior. Para removê-la depois, use Remover versões anteriores, no menu Ajuda.",
   "The new engine could not be installed.": "Não foi possível instalar o motor novo.",
   "The new engine did not solve a test model.": "O motor novo não resolveu um modelo de teste.",
   "The new interface could not be installed.": "Não foi possível instalar a interface nova.",

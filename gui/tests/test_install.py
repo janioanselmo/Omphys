@@ -351,6 +351,24 @@ def test_a_new_version_that_cannot_be_removed_is_left_after_some_starts(
     assert world.start(OLD) == Outcome(Result.NOTHING)
 
 
+def test_an_old_version_that_can_never_go_is_left_after_some_starts(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.install()
+    monkeypatch.setattr(old, "interface_in_use", lambda _: True)
+    world.closing.set()  # the program closes before it could: not one of the starts
+    assert world.start(NEW).result is Result.LATER
+    world.closing.clear()
+    outcomes = [world.start(NEW) for _ in range(3)]
+    results = [outcome.result for outcome in outcomes]
+    assert results == [Result.LATER, Result.LATER, Result.OLD_KEPT]
+    assert [each.part.version for each in outcomes[-1].removals if each.kept] == [OLD]
+    assert world.folder(OLD).is_dir() and world.engine_in_use() == NEW_ENGINE
+    world.check("left")
+    assert world.start(NEW) == Outcome(Result.NOTHING)
+    assert world.place.updates.exists() and not list(world.place.updates.glob("update-*"))
+
+
 # ---------------------------------------------------------------- the record
 @pytest.mark.parametrize("name", ["update-2.json", "update-1.json"])
 def test_the_record_of_another_format_stops_everything(world: World, name: str) -> None:

@@ -234,7 +234,7 @@ class Updates(QObject):
     def _button(self, offer: Offer | None) -> Callable[[], None] | None:
         if self._updating is None or offer is None:
             return None
-        return partial(self._updating.begin, offer)
+        return partial(self._updating.begin, offer, self._source.tls)
 
     def _what_the_button_does(self, offer: Offer) -> HowTo:
         files = [offer.interface] + ([offer.engine] if offer.engine is not None else [])

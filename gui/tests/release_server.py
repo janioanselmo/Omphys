@@ -10,6 +10,7 @@ import base64
 import datetime
 import ipaddress
 import json
+import shutil
 import ssl
 import threading
 import time
@@ -72,16 +73,21 @@ def signed(data: bytes, key: Ed25519PrivateKey = KEY) -> bytes:
 class Server:
     """What it serves and what it was asked."""
 
-    def __init__(self, address: str, tls: ssl.SSLContext) -> None:
+    def __init__(self, address: str, certificate: str) -> None:
+        self.certificate = certificate
+        """What a client must trust, in PEM."""
+        tls = trusting(certificate)
         self.source = Source(
             "omphys", address + LIST, (KEY.public_key().public_bytes_raw(),), "Omphys", tls
         )
-        self.answers: dict[str, bytes | int | str] = {}
-        """By path: a content, an error or the address to go to instead."""
+        self.answers: dict[str, bytes | int | str | Path] = {}
+        """By path: a content or its file, an error or the address to go to instead."""
         self.requests: list[tuple[str, dict[str, str]]] = []
         self.wait = 0.0
         self.drip = 0.0
         """Seconds between one byte and the next."""
+        self.stop_after: int | None = None
+        """Bytes of a file after which no more comes, as when a network is lost."""
         self.serve(list_of())
 
     def serve(self, data: bytes, signature: bytes | None = None) -> None:
@@ -91,7 +97,7 @@ class Server:
 
 @contextmanager
 def release_server(folder: Path) -> Iterator[Server]:
-    certificate, tls = _certificate(folder)
+    secret, certificate = _certificate(folder)
     server: Server
 
     class Handler(BaseHTTPRequestHandler):
@@ -105,6 +111,11 @@ def release_server(folder: Path) -> Iterator[Server]:
                 self.send_response(302)
                 self.send_header("Location", answer)
                 self.end_headers()
+            elif isinstance(answer, Path):
+                self.send_response(200)
+                self.send_header("Content-Length", str(answer.stat().st_size))
+                self.end_headers()
+                self._send_file(answer)
             else:
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(answer)))
@@ -122,14 +133,26 @@ def release_server(folder: Path) -> Iterator[Server]:
             except OSError:  # the reader gave up
                 return
 
+        def _send_file(self, path: Path) -> None:
+            try:
+                with path.open("rb") as file:
+                    if server.stop_after is None:
+                        shutil.copyfileobj(file, self.wfile, 1 << 20)
+                        return
+                    self.wfile.write(file.read(server.stop_after))
+                    self.wfile.flush()
+                    self.connection.recv(1)  # until the reader gives up
+            except OSError:
+                return
+
         def log_message(self, *_: object) -> None:
             """Write nothing."""
 
     listening = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     listening.daemon_threads = True
     listening.block_on_close = False
-    listening.socket = certificate.wrap_socket(listening.socket, server_side=True)
-    server = Server(f"https://127.0.0.1:{listening.server_address[1]}", tls)
+    listening.socket = secret.wrap_socket(listening.socket, server_side=True)
+    server = Server(f"https://127.0.0.1:{listening.server_address[1]}", certificate)
     threading.Thread(target=listening.serve_forever, daemon=True).start()
     try:
         yield server
@@ -138,8 +161,15 @@ def release_server(folder: Path) -> Iterator[Server]:
         listening.server_close()
 
 
-def _certificate(folder: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
-    """Return the two ends: that of the server, and that of a client that trusts it."""
+def trusting(certificate: str) -> ssl.SSLContext:
+    """Return the end of a client that trusts only this server."""
+    client = ssl.create_default_context(cadata=certificate)
+    client.verify_flags &= ~ssl.VERIFY_X509_STRICT  # it wants extensions this one has not
+    return client
+
+
+def _certificate(folder: Path) -> tuple[ssl.SSLContext, str]:
+    """Return the end of the server and what a client must trust."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "tests of Omphys")])
     now = datetime.datetime.now(datetime.UTC)
@@ -166,6 +196,4 @@ def _certificate(folder: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server.minimum_version = ssl.TLSVersion.TLSv1_2
     server.load_cert_chain(folder / "server.pem")
-    client = ssl.create_default_context(cadata=pem.decode())
-    client.verify_flags &= ~ssl.VERIFY_X509_STRICT  # it wants extensions this one has not
-    return server, client
+    return server, pem.decode()
