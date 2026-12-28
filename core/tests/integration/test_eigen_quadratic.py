@@ -282,6 +282,81 @@ def test_a_search_that_fails_in_lapack_starts_again(failures: int) -> None:
     random.destroy()
 
 
+class _FailsOnce:
+    """A SLEPc solver that reports a LAPACK error (76) after some of its solves."""
+
+    def __init__(self, solver: Any, failing: int) -> None:
+        self.solver, self.failing, self.solves = solver, failing, 0
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.solver, name)
+
+    def solve(self) -> None:
+        from petsc4py import PETSc
+
+        self.solver.solve()
+        self.solves += 1
+        if self.solves == self.failing:
+            raise PETSc.Error(76)
+
+
+@pytest.mark.parametrize("around", [0.0, 1.5])
+def test_the_modes_after_a_failure_in_lapack(
+    around: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same solver starts again from another vector: three equal bars, no copy lost."""
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx import eigen_quadratic
+
+    search, failed = eigen_quadratic._search, []
+
+    def failing(solver: Any, start: Any, random: Any) -> None:
+        failed.append(_FailsOnce(solver, 1))
+        search(failed[-1], start, random)
+
+    k, m = _bar()
+    target = around * math.pi / 2 * math.sqrt(YOUNG / DENSITY)
+    copies = [np.kron(np.eye(3), x) for x in (k, 60 * m, m)]
+    exact = [pair.value for pair in _solve(*copies, 3, around=target).pairs]
+    monkeypatch.setattr(eigen_quadratic, "_search", failing)
+    solved = _solve(*copies, 3, around=target)
+    assert failed and all(solver.solves == 2 for solver in failed)
+    assert solved.complete
+    assert [pair.value for pair in solved.pairs] == pytest.approx(exact, rel=1e-10)
+    vectors = np.array([pair.vector for pair in solved.pairs])
+    products = MPI.COMM_WORLD.allreduce(vectors.conj() @ vectors.T)
+    assert abs(products - np.eye(3)).max() < 1e-10
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_a_failure_without_symmetry_stops_the_run(
+    failing: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There is no second start there, and no mode is given: the search of copies counts too."""
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+    from omphys.infrastructure.fenicsx import eigen_nonsymmetric
+
+    configured = eigen_nonsymmetric.configured
+
+    @contextmanager
+    def fails(*given: Any) -> Iterator[Any]:
+        with configured(*given) as eps:
+            yield _FailsOnce(eps, failing)
+
+    k, m = _bar()
+    a, b = _petsc(k), _petsc(m)
+    monkeypatch.setattr(eigen_nonsymmetric, "configured", fails)
+    try:
+        with pytest.raises(SimulationError, match=r"eigensolver failed \(PETSc error 76\)"):
+            eigen_nonsymmetric.solve_nonsymmetric(a, b, EigenRequest(2, -1.0))
+    finally:
+        a.destroy()
+        b.destroy()
+
+
 FREE = {
     "none": lambda k, m: 0 * m,
     "of the mass": lambda k, m: 100 * m,

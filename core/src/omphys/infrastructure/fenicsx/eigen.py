@@ -589,7 +589,12 @@ def solve_modes(
             _require_symmetric(matrix, label, kind)
     view = FieldView(forms.space, forms.primary, forms.field_name)
     if view.mixed:  # K and M (or K_sigma) may share a null vector: no shift would help
-        undetermined = fix_free_constant(b if buckling else a, view)
+        try:
+            undetermined = fix_free_constant(b if buckling else a, view)
+        except SimulationError as error:
+            a.destroy()
+            b.destroy()
+            raise SimulationError(f"physics {label}: {error}") from error
         if undetermined and indefinite:
             a.destroy()
             b.destroy()

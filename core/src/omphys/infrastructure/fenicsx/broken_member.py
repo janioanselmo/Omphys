@@ -20,7 +20,7 @@ dolfinx and ufl are imported inside the methods.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -263,6 +263,11 @@ class BrokenMember(_Member):
         for solution, (own, parents) in zip(self.solutions, self.cells, strict=True):
             self.u.interpolate(solution, cells0=own, cells1=parents)
         self.u.x.scatter_forward()
+
+    @property
+    def prescribed(self) -> list[tuple[Any, Sequence[Any]]]:
+        """Each group's function, with its Dirichlet conditions."""
+        return list(zip(self.solutions, self.bcs, strict=True))
 
     def start(self, previous: Any, previous_velocity: Any = None) -> None:
         """Fill the field with the start of the step (see :meth:`_Member.start`)."""
