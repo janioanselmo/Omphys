@@ -1,9 +1,9 @@
 # ADR 0074: The interface tells of a new version and, when asked, installs it and then removes the old one
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-28: *"sim para as cinco perguntas"*)
 - **Date:** 2026-12-28
 - **Ticket:** `AUTO_UPDATE`
-- **Relates to:** ADR 0016 (releases), ADR 0030 (installers; would amend its answer 2), ADR 0036
+- **Relates to:** ADR 0016 (releases), ADR 0030 (installers; amends its answer 2), ADR 0036
   (interface), ADR 0050 (third-party tools), the [code signing policy](../code-signing-policy.md)
 
 ## Context
@@ -226,6 +226,8 @@ Omphys cannot use it, but it is the same idea: a list (`latest.yml`) beside the 
 Part 2 is already useful alone. Part 3 answers *"always remove the old version"* before there is a button.
 
 ## Questions for the author
+
+Answered by Jânio on 2026-12-28: yes to the five, as suggested.
 
 1. **Key:** do you accept to keep a signing key on your PC, with an offline copy, and to run one command at
    each release? *Suggestion:* yes. Without it the button would trust only the GitHub account; the
