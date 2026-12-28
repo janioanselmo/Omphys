@@ -1,36 +1,48 @@
 <#
 .SYNOPSIS
-    Install (or update, or remove) the Omphys engine on Windows: a WSL distribution named
-    "Omphys", plus the engine file through which the FreeCAD add-on finds it.
+    Install (or update, or remove) the Omphys engine on Windows: a WSL distribution with the
+    version in its name ("Omphys-1.5.0"), plus the engine file through which the desktop
+    interface and the FreeCAD add-on find it.
 
 .DESCRIPTION
-    ADR 0030, Decision 2. In order, the script:
+    ADR 0030, Decision 2, in the order of ADR 0074: the engine in use is not touched until the
+    new one has solved a model. In order, the script:
 
       1. checks Windows (64-bit x86, build 19041 or later) and WSL (`wsl --version` 2.4.4 or
          later). If WSL is missing it runs `wsl --install --no-distribution` once, as
          administrator (Windows asks); Windows may then need a restart, after which you run
          this script again. An older WSL is updated with `wsl --update`;
-      2. finds the release (the latest GitHub release of janioanselmo/Omphys, or -Version),
-         downloads Omphys-<version>.wsl and its SHA-256 list and checks the SHA-256
-         (or uses a local file given with -WslFile);
-      3. if a distribution "Omphys" exists, asks before replacing it (-Force skips the
-         question): files kept INSIDE it are lost, keep models and results on the Windows side;
-      4. runs `wsl --install --from-file <file> --name Omphys`, then `omphys --version`
-         inside it as a smoke test;
-      5. writes %APPDATA%\Omphys\engine.json (`omphys engine-file write --mode wsl`);
-      6. prints the next step: the FreeCAD add-on from the Addon Manager.
+      2. finds the release (the latest GitHub release of janioanselmo/Omphys, or -Version);
+      3. asks once, if older Omphys engines are installed, whether to go on: they are removed at
+         the end (-Force skips the question, -KeepOld keeps them);
+      4. downloads Omphys-<version>.wsl and its SHA-256 list and checks the SHA-256 (or uses a
+         local file given with -WslFile);
+      5. installs it beside the old one, as Omphys-<version> (Omphys-<version>-2 if that name is
+         taken), and tries it: `omphys --version` and a small model. If anything fails up to
+         here, the new one is removed, and the old one and the engine file are as they were;
+      6. replaces %APPDATA%\Omphys\engine.json, in one operation: the new engine is in use;
+      7. removes the older ones. The files you keep inside them (home folders first, without
+         caches) are copied before to Documents\Omphys\from-<version> and compared. An engine
+         stays if it is in use or if a copy fails, and the script says so (exit code 12).
 
-    Running it again updates Omphys. Administrator rights are needed only to install WSL.
-    No part of it runs FEM jobs.
+    Only distributions that are ours are ever removed: "Omphys", the name up to 1.4.0, if it
+    holds an Omphys engine, and those that this script recorded as it installed them, in
+    %LOCALAPPDATA%\Omphys\engines. What an interrupted run leaves is removed by the next one.
+
+    Running it again updates Omphys. For the version already in use it asks whether to install it
+    again. Administrator rights are needed only to install WSL.
 
     Exit codes: 0 done (or dry run); 1 unexpected error; 2 unsupported Windows; 3 WSL missing
     or too old and not installed/updated; 4 WSL installed, restart Windows and run again;
     5 release or download failed; 6 SHA-256 mismatch or no checksum; 7 cancelled; 8 the WSL
-    import failed; 9 the smoke test failed; 10 the engine file could not be written;
-    11 -Uninstall failed.
+    import failed; 9 the new engine failed its trial; 10 the engine file could not be written;
+    11 -Uninstall left an engine that it should have removed; 12 the new engine is in use (or,
+    with -RemoveOld, the current one stays so), but an older one could not be removed.
+    After 5 to 10 the engine that was in use still is, with its engine file.
 
 .PARAMETER Version
-    The Omphys version to install (0.1.0 or v0.1.0). Default: the latest GitHub release.
+    The Omphys version to install (0.1.0 or v0.1.0). Default: the latest GitHub release. With
+    -WslFile, the version it holds, if its name does not say; with -Uninstall, the one to remove.
 
 .PARAMETER WslFile
     A local Omphys-<version>.wsl instead of a download (e.g. from the engine-assets
@@ -44,13 +56,21 @@
     Do not check the SHA-256 of -WslFile (testing only; never for a download).
 
 .PARAMETER Force
-    Replace (or, with -Uninstall, remove) an existing "Omphys" distribution without asking.
+    Answer yes to every question: install again, and remove the older engines.
+
+.PARAMETER KeepOld
+    Install the new engine and use it, and keep the older ones.
+
+.PARAMETER RemoveOld
+    Install nothing: remove the Omphys engines that are not the one in use (after asking).
 
 .PARAMETER Uninstall
-    Remove the "Omphys" distribution (after asking) and the engine file that points to it.
+    Remove every Omphys engine, or the one of -Version (after asking), copying your files as
+    above, and the engine file that points to it.
 
 .PARAMETER InstallLocation
-    Folder for the distribution's virtual disk (`wsl --install --location`). Default: WSL's.
+    Folder for the virtual disks (`wsl --install --location`); each engine gets a folder with its
+    name in it. Default: WSL's.
 
 .PARAMETER KeepDownload
     Keep the downloaded .wsl in %LOCALAPPDATA%\Omphys\downloads after installing.
@@ -78,6 +98,8 @@ param(
     [string]$Sha256 = '',
     [switch]$SkipHashCheck,
     [switch]$Force,
+    [switch]$KeepOld,
+    [switch]$RemoveOld,
     [switch]$Uninstall,
     [string]$InstallLocation = '',
     [switch]$KeepDownload
@@ -89,7 +111,7 @@ $ErrorActionPreference = 'Stop'
 # ---- Constants -------------------------------------------------------------------------------
 
 $script:Repository = 'janioanselmo/Omphys'
-$script:DistributionName = 'Omphys'
+$script:OldName = 'Omphys'                        # of the distribution, up to 1.4.0
 $script:MinimumWslVersion = [version]'2.4.4'   # first with `wsl --install --from-file`
 $script:MinimumWindowsBuild = 19041              # Windows 10 2004; Windows 11 is 22000+
 $script:AddonHelp = 'https://janioanselmo.github.io/Omphys/how-to/use-omphys-in-freecad.html'
@@ -107,7 +129,144 @@ $script:Exit = @{
     SmokeFailed    = 9
     EngineFile     = 10
     UninstallError = 11
+    OldKept        = 12
 }
+
+# What runs inside a distribution: the same text as gui/src/omphys_gui/update/engine_files.sh,
+# where it is explained and changed; a test compares the two.
+$script:LookInside = @'
+# Omphys: a look inside the WSL distribution of an engine, as root, before it is removed.
+# Install-Omphys.ps1 has a copy of this text (it is one file, downloaded alone); a test compares
+# the two. POSIX sh, on standard input, after the values of:
+#   action  about: is it our engine, and which version;
+#           trial: solve a small model;
+#           busy: what is running in it, besides this;
+#           files: the files that did not come with it;
+#           copy: the same files, copied to $target and compared;
+#   target  the folder of the copies, which must exist (made from the Windows side);
+#   root    empty; the tests give the folder that stands for /.
+# It answers with key=value lines, the last one done=1.
+#
+# The files of the user: all of the home folders and of any folder at the root that is not of the
+# system, and what is newer than the engine in /opt and /usr/local. Left out: caches, the files a
+# new home folder has, /tmp, /var, /etc, and other disks, which removing the engine does not touch.
+set -u
+LC_ALL=C
+mark=$root/usr/share/omphys/licences.md
+export LC_ALL action target root mark
+
+each='
+for file do
+    name=${file##*/}
+    case $name in
+        .bashrc | .profile | .bash_logout)
+            cmp -s "$file" "$root/etc/skel/$name" && continue
+            case $file in "$root"/root/*) [ "$file" -nt "$mark" ] || continue ;; esac ;;
+    esac
+    size=$(stat -c %s "$file") || { echo "E $file"; continue; }
+    if [ "$action" = copy ]; then
+        copy=$target/${file#"$root"/}
+        mkdir -p "${copy%/*}" || { echo "E $file"; continue; }
+        # Two names that differ only in the case are one name on Windows.
+        first=$copy
+        n=2
+        while [ -e "$copy" ]; do copy=$first~$n; n=$((n + 1)); done
+        cp --preserve=timestamps "$file" "$copy" && cmp -s "$file" "$copy" ||
+            { echo "E $file"; continue; }
+    fi
+    echo "F $size $file"
+done'
+
+look() { # look <place> [<condition>...]: the files of the user in a place
+    place=$1
+    shift
+    find "$place" -xdev \( -name .cache -o -name __pycache__ -o -name .fltk \
+        -o -path '*/.config/fltk.org' -o -path '*/.config/matplotlib' \
+        -o -path "$root/opt/omphys/var/cache" \) -prune \
+        -o -type f "$@" -exec sh -c "$each" sh {} + || echo "E $place"
+}
+
+all_files() {
+    disk=$(stat -c %d "$root/") || echo "E /"
+    for place in "$root"/* "$root"/.[!.]* "$root"/opt/*; do
+        [ -e "$place" ] && [ ! -L "$place" ] || continue
+        case ${place#"$root"/} in
+            bin | boot | dev | etc | init | lib | lib32 | lib64 | libx32 | lost+found) continue ;;
+            opt | opt/omphys | proc | run | sbin | sys | tmp | usr | var | .dockerenv) continue ;;
+        esac
+        [ "$(stat -c %d "$place")" = "$disk" ] || continue
+        look "$place"
+    done
+    look "$root/opt/omphys" -newer "$mark"
+    look "$root/usr/local" -newer "$mark"
+}
+
+case $action in
+    about)
+        if grep -q '^defaultName *= *Omphys *$' "$root/etc/wsl-distribution.conf" &&
+            [ -x "$root/opt/omphys/bin/omphys" ]; then
+            echo ours=1
+        fi
+        echo "version=$(cat "$root/usr/share/omphys/version")"
+        ;;
+    trial)
+        folder=$(mktemp -d) && cd "$folder" || exit 1
+        cat > model.yaml <<'END'
+schema_version: 1
+name: trial
+geometry:
+  space: 3d
+  regions: [wall]
+  boundaries: [hot, cold]
+  source: {primitive: box, size: [1 cm, 1 cm, 1 cm], sides: {hot: xmin, cold: xmax}}
+mesh: {max_size: 5 mm}
+materials:
+  steel:
+    regions: wall
+    properties:
+      thermal_conductivity: {value: 15 W/(m*K), reference: made_up}
+    references: {made_up: {citation: A round number for a trial of the program}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: hot, temperature: 100 degC}
+      - {type: temperature, boundaries: cold, temperature: 20 degC}
+studies:
+  steady: {steps: [{type: stationary}]}
+END
+        if timeout 900 omphys run model.yaml -o results && [ -s results/manifest.json ]; then
+            echo solved=1
+        fi
+        cd / && rm -rf "$folder"
+        ;;
+    busy)
+        for process in "$root"/proc/[0-9]*; do
+            program=$(readlink "$process/exe" 2>/dev/null) || continue
+            [ "$program" != /init ] || continue # of WSL itself
+            parent=$(sed -n 's/^PPid:[[:space:]]*//p' "$process/status" 2>/dev/null)
+            case ${process##*/} in "$$" | "$PPID") continue ;; esac
+            case $parent in "$$" | "$PPID") continue ;; esac
+            echo "busy=$(tr '\0' ' ' 2>/dev/null < "$process/cmdline" | cut -c 1-100)"
+        done
+        ;;
+    files | copy)
+        if [ "$action" = copy ] && [ ! -d "$target" ]; then
+            echo "error=no folder $target"
+            exit 1
+        fi
+        all_files | awk '
+            /^E / { errors++; if (errors <= 10) print "error=" substr($0, 3) }
+            /^F / {
+                files++; bytes += $2
+                if (files <= 10) { sub(/^F [0-9]+ /, ""); print "file=" $0 }
+            }
+            END { printf "files=%d\nbytes=%.0f\nerrors=%d\n", files, bytes, errors }'
+        ;;
+    *) exit 1 ;;
+esac
+echo done=1
+'@
 
 # ---- Messages --------------------------------------------------------------------------------
 
@@ -192,6 +351,29 @@ function Get-DistributionNames {
         if ($clean -ne '') { $names += $clean }
     }
     return , $names
+}
+
+function Get-DistributionName {
+    <# The name for a new engine: Omphys-<version>, or Omphys-<version>-2... if it is taken. #>
+    param([string]$EngineVersion, [string[]]$Taken)
+    $name = "Omphys-$EngineVersion"
+    if ($name -notmatch '^[A-Za-z0-9._-]+$') { throw "WSL takes no distribution named '$name'" }
+    $free = $name
+    for ($i = 2; $Taken -contains $free; $i++) { $free = "$name-$i" }
+    return $free
+}
+
+function ConvertFrom-Answer {
+    <# The key=value lines of the script that runs inside a distribution: key -> list of values. #>
+    param([string[]]$Lines)
+    $answer = @{}
+    foreach ($line in $Lines) {
+        if ([string]$line -match '^([a-z]+)=(.*?)\s*$') {
+            if (-not $answer.ContainsKey($Matches[1])) { $answer[$Matches[1]] = @() }
+            $answer[$Matches[1]] += $Matches[2]
+        }
+    }
+    return $answer
 }
 
 function Select-ReleaseAssets {
@@ -324,6 +506,10 @@ function Get-EngineFilePath {
     return Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Omphys\engine.json'
 }
 
+function Get-RecordFolder { return Join-Path $env:LOCALAPPDATA 'Omphys\engines' }
+
+function Get-DocumentsFolder { return [Environment]::GetFolderPath('MyDocuments') }
+
 function Test-DryRun { return [bool]$WhatIfPreference }
 
 # ---- Steps -----------------------------------------------------------------------------------
@@ -395,8 +581,8 @@ function Assert-Wsl {
 
 function Resolve-WslSource {
     <#
-    Where the .wsl comes from: -WslFile (checked here) or a release (downloaded here).
-    Returns @{ Code; Path; Version; Downloaded }.
+    Where the .wsl comes from: -WslFile (checked here) or a release (found here, downloaded by
+    Save-WslSource). Returns @{ Code; Path; Version; Assets }; Assets only for a release.
     #>
     param([string]$RequestedVersion, [string]$LocalFile, [string]$ExpectedHash, [bool]$NoHashCheck,
         [string]$DownloadFolder)
@@ -408,7 +594,12 @@ function Resolve-WslSource {
         $full = (Resolve-Path -LiteralPath $LocalFile).ProviderPath
         $name = Split-Path -Leaf $full
         $localVersion = ''
-        if ($name -match '^Omphys-(.+)\.wsl$') { $localVersion = $Matches[1] }
+        if ($RequestedVersion) { $localVersion = $RequestedVersion.Trim() -replace '^[vV]', '' }
+        elseif ($name -match '^Omphys-(.+)\.wsl$') { $localVersion = $Matches[1] }
+        if ($localVersion -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$') {
+            Write-Fail "cannot tell the version of $name from its name; give it with -Version."
+            return @{ Code = $script:Exit.Error }
+        }
         $expected = ''
         if ($ExpectedHash) { $expected = $ExpectedHash.Trim().ToLowerInvariant() }
         else {
@@ -424,14 +615,14 @@ function Resolve-WslSource {
         if (-not $expected) {
             if ($NoHashCheck) {
                 Write-Warn "not checking the SHA-256 of $name (-SkipHashCheck)."
-                return @{ Code = $script:Exit.Ok; Path = $full; Version = $localVersion; Downloaded = $false }
+                return @{ Code = $script:Exit.Ok; Path = $full; Version = $localVersion; Assets = $null }
             }
             Write-Fail ("no SHA-256 for ${name}: put Omphys-<version>-SHA256SUMS.txt next to it, " +
                 'give -Sha256 <hex>, or (testing only) -SkipHashCheck.')
             return @{ Code = $script:Exit.Checksum }
         }
         if (-not (Test-Checksum -Path $full -Expected $expected)) { return @{ Code = $script:Exit.Checksum } }
-        return @{ Code = $script:Exit.Ok; Path = $full; Version = $localVersion; Downloaded = $false }
+        return @{ Code = $script:Exit.Ok; Path = $full; Version = $localVersion; Assets = $null }
     }
 
     $tag = ''
@@ -453,31 +644,41 @@ function Resolve-WslSource {
     if ($assets.WslSize) { $sizeText = ' ({0:N0} MB)' -f ($assets.WslSize / 1MB) }
     Write-Info "Release $($release.tag_name): $($assets.WslName)$sizeText"
     $target = Join-Path $DownloadFolder $assets.WslName
+    return @{ Code = $script:Exit.Ok; Path = $target; Version = $assets.Version; Assets = $assets }
+}
+
+function Save-WslSource {
+    <# Download the .wsl of a release and check it; returns an exit code. #>
+    param($Source)
+    if ($null -eq $Source.Assets) { return $script:Exit.Ok }
+    $assets = $Source.Assets
+    $target = $Source.Path
     if (Test-DryRun) {
         Write-Info "What if: download $($assets.WslUrl) to $target and check its SHA-256"
-        return @{ Code = $script:Exit.Ok; Path = $target; Version = $assets.Version; Downloaded = $true }
+        return $script:Exit.Ok
     }
     try {
-        if (-not (Test-Path -LiteralPath $DownloadFolder)) { $null = New-Item -ItemType Directory -Path $DownloadFolder }
-        $sumsPath = Join-Path $DownloadFolder $assets.ChecksumName
+        $folder = Split-Path -Parent $target
+        if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder }
+        $sumsPath = Join-Path $folder $assets.ChecksumName
         Save-RemoteFile -Uri $assets.ChecksumUrl -Path $sumsPath
         $expected = Get-ExpectedHash (Get-Content -LiteralPath $sumsPath -Raw) $assets.WslName
         if (-not $expected) {
             Write-Fail "$($assets.ChecksumName) has no SHA-256 for $($assets.WslName)."
-            return @{ Code = $script:Exit.Checksum }
+            return $script:Exit.Checksum
         }
         Write-Step "Downloading $($assets.WslName)"
         Save-RemoteFile -Uri $assets.WslUrl -Path $target
     }
     catch {
         Write-Fail "download failed: $($_.Exception.Message)"
-        return @{ Code = $script:Exit.Download }
+        return $script:Exit.Download
     }
     if (-not (Test-Checksum -Path $target -Expected $expected)) {
         Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
-        return @{ Code = $script:Exit.Checksum }
+        return $script:Exit.Checksum
     }
-    return @{ Code = $script:Exit.Ok; Path = $target; Version = $assets.Version; Downloaded = $true }
+    return $script:Exit.Ok
 }
 
 function Test-Checksum {
@@ -493,107 +694,420 @@ function Test-Checksum {
     return $true
 }
 
-function Test-DistributionExists {
+# ---- Engines that are installed --------------------------------------------------------------
+
+function Get-Distributions {
     $result = Invoke-Wsl -Arguments @('--list', '--quiet')
-    if ($result.ExitCode -ne 0) { return $false }   # "no installed distributions" is an error code
-    $names = Get-DistributionNames $result.Output
-    return @($names | Where-Object { $_ -ieq $script:DistributionName }).Count -gt 0
+    if ($result.ExitCode -ne 0) { return , @() }   # "no installed distributions" is an error code
+    return , (Get-DistributionNames $result.Output)
 }
 
-function Confirm-Replace {
-    <# Returns $true to go on (absent, -Force or yes), $false if the user said no. #>
-    param([bool]$Exists, [bool]$Yes, [string]$Verb)
-    if (-not $Exists) { return $true }
-    Write-Warn ("a WSL distribution named '$script:DistributionName' exists. $Verb it deletes " +
-        'everything stored INSIDE it (its Linux home folder included); files on Windows drives ' +
-        '(C:\, D:\, ... seen as /mnt/c, /mnt/d) are not touched.')
+function Invoke-Inside {
+    <#
+    Run the script of $script:LookInside in a distribution; returns its answer (key -> values).
+    The answer has 'done' only if the script got to its end. In base64, no program on the way
+    (PowerShell 5.1, wsl.exe) meets a quote, an accent or a line end.
+    #>
+    param([string]$Name, [string]$Action, [string]$Target = '', [switch]$AsUser)
+    $utf8 = New-Object Text.UTF8Encoding $false
+    $folder = [Convert]::ToBase64String($utf8.GetBytes($Target))
+    $text = "root=`naction=$Action`ntarget=`$(echo $folder | base64 -d)`n$script:LookInside`n" -replace "`r", ''
+    $code = [Convert]::ToBase64String($utf8.GetBytes($text))
+    $arguments = @('-d', $Name)
+    if (-not $AsUser) { $arguments += @('-u', 'root') }
+    $arguments += @('--exec', '/bin/sh', '-c', "echo $code | base64 -d | /bin/sh -s")
+    return ConvertFrom-Answer (Invoke-Wsl -Arguments $arguments).Output
+}
+
+function Write-EngineRecord {
+    <# Record that this script made a distribution: 'installing', or 'ready' once it was tried. #>
+    param([string]$Name, [string]$EngineVersion, [string]$State)
+    $folder = Get-RecordFolder
+    if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder }
+    $text = ConvertTo-Json ([ordered]@{ distribution = $Name; version = $EngineVersion; state = $State })
+    Write-WholeFile -Path (Join-Path $folder "$Name.json") -Text $text
+}
+
+function Write-WholeFile {
+    <# Write or replace a file in one operation: a reader sees the old text or the new one. #>
+    param([string]$Path, [string]$Text)
+    $new = "$Path.new"
+    [IO.File]::WriteAllText($new, $Text, (New-Object Text.UTF8Encoding $false))
+    for ($try = 1; ; $try++) {
+        try {
+            if ([IO.File]::Exists($Path)) { [IO.File]::Replace($new, $Path, [NullString]::Value) }
+            else { [IO.File]::Move($new, $Path) }
+            return
+        }
+        catch {
+            # Another program is reading it, for a moment.
+            if ($try -ge 5) { Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue; throw }
+            Start-Sleep -Milliseconds 300
+        }
+    }
+}
+
+function Read-JsonFile {
+    <# The object in a JSON file, or $null if there is none or it cannot be read. #>
+    param([string]$Path)
+    try { return [IO.File]::ReadAllText($Path) | ConvertFrom-Json } catch { return $null }
+}
+
+function Get-Value {
+    param($Record, [string]$Key)
+    if ($null -ne $Record -and $Record.PSObject.Properties.Name -contains $Key) { return [string]$Record.$Key }
+    return ''
+}
+
+function Remove-EngineRecord {
+    param([string]$Name)
+    Remove-Item -LiteralPath (Join-Path (Get-RecordFolder) "$Name.json") -Force -ErrorAction SilentlyContinue
+}
+
+function Get-CurrentDistribution {
+    <# The distribution the engine file points to, or ''. #>
+    $record = Read-JsonFile (Get-EngineFilePath)
+    if ((Get-Value $record 'mode') -ne 'wsl') { return '' }
+    return Get-Value $record 'wsl_distribution'
+}
+
+function Get-Engines {
+    <#
+    The distributions named Omphys or Omphys-*: Name, Version and State, which is 'ready',
+    'installing' (an interrupted run left it) or 'foreign': this script did not make it, and does
+    not touch it. A distribution with a version in its name is ours if it has our record. The
+    "Omphys" of the versions up to 1.4.0 has none: it is ours if it holds our engine.
+    #>
+    param([string[]]$Distributions)
+    $current = Get-CurrentDistribution
+    $engines = @()
+    foreach ($name in @($Distributions | Where-Object { $_ -match '^Omphys($|-)' })) {
+        $record = Read-JsonFile (Join-Path (Get-RecordFolder) "$name.json")
+        $state = Get-Value $record 'state'
+        $found = Get-Value $record 'version'
+        if ($state -notin @('ready', 'installing') -or -not $found) {
+            $state = 'foreign'
+            $found = ''
+            if ($name -ieq $script:OldName) {
+                if (Test-DryRun) { $state = 'ready'; $found = 'unknown' }   # looking would start it
+                else {
+                    $answer = Invoke-Inside -Name $name -Action 'about'
+                    if ($answer['ours'] -and $answer['version'] -and "$($answer['version'][0])") {
+                        $state = 'ready'
+                        $found = [string]$answer['version'][0] -replace '[^0-9A-Za-z._-]', '_'
+                    }
+                }
+            }
+        }
+        if ($state -eq 'foreign') {
+            Write-Info "Leaving the distribution '$name' alone: this script did not install it, or cannot tell."
+        }
+        if ($state -eq 'installing' -and $name -eq $current) { $state = 'ready' }   # someone uses it
+        $engines += [pscustomobject]@{ Name = $name; Version = $found; State = $state }
+    }
+    return , $engines
+}
+
+function Get-EngineText {
+    param($Engine)
+    if ($Engine.Name -ieq $script:OldName) { return "$($Engine.Name) (version $($Engine.Version))" }
+    return $Engine.Name
+}
+
+# ---- Removing an engine ----------------------------------------------------------------------
+
+function Save-UserFiles {
+    <#
+    Copy the files the user keeps inside a distribution to Documents\Omphys\from-<version> and
+    compare them. Returns $true if there is nothing left to lose.
+    #>
+    param($Engine)
+    $found = Invoke-Inside -Name $Engine.Name -Action 'files'
+    if (-not $found['done'] -or $found['errors'][0] -ne '0') {
+        Write-Warn "could not look for your files inside '$($Engine.Name)'."
+        foreach ($line in @($found['error'] | Select-Object -First 5)) { Write-Info "  $line" }
+        return $false
+    }
+    $count = [long]$found['files'][0]
+    if ($count -eq 0) { return $true }
+    Write-Info ("'$($Engine.Name)' has $count file(s) of yours ({0:N1} MB); copying them." -f ([double]$found['bytes'][0] / 1MB))
+    $documents = Get-DocumentsFolder
+    $parent = ''
+    if ($documents) { $parent = Join-Path $documents 'Omphys' }
+    if (-not $parent -or $null -eq (ConvertTo-WslPath $parent)) {
+        Write-Warn "your Documents folder ('$documents') is not on a drive that WSL can write to."
+        return $false
+    }
+    $folder = Join-Path $parent "from-$($Engine.Version)"
+    for ($i = 2; Test-Path -LiteralPath $folder; $i++) { $folder = Join-Path $parent "from-$($Engine.Version)-$i" }
+    $made = $false
+    $good = $false
+    try {
+        $null = New-Item -ItemType Directory -Path $folder -Force
+        $made = $true
+        $copied = Invoke-Inside -Name $Engine.Name -Action 'copy' -Target (ConvertTo-WslPath $folder)
+        # Counted from Windows too: if the drive is not mounted, the copies are inside WSL.
+        $here = Measure-Folder $folder
+        $good = $copied['done'] -and $copied['errors'][0] -eq '0' -and [long]$copied['files'][0] -ge $count -and
+            [long]$copied['files'][0] -eq $here.Files -and [long]$copied['bytes'][0] -eq $here.Bytes
+        if (-not $good) {
+            Write-Warn "the copy in $folder is not complete."
+            foreach ($line in @($copied['error'] | Select-Object -First 5)) { Write-Info "  $line" }
+        }
+    }
+    catch { Write-Warn "could not copy your files to ${folder}: $($_.Exception.Message)" }
+    if (-not $good) {
+        # Only what was copied just now, and is still in the distribution.
+        if ($made) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        return $false
+    }
+    Write-Info "Your files are in $folder, copied and compared."
+    return $true
+}
+
+function Measure-Folder {
+    <# Files and bytes in a folder; \\?\ is for paths longer than 260 characters. #>
+    param([string]$Path)
+    $files = 0
+    $bytes = [long]0
+    foreach ($file in [IO.Directory]::EnumerateFiles("\\?\$Path", '*', [IO.SearchOption]::AllDirectories)) {
+        $files++
+        $bytes += (New-Object IO.FileInfo $file).Length
+    }
+    return [pscustomobject]@{ Files = $files; Bytes = $bytes }
+}
+
+function Test-EngineIdle {
+    param($Engine)
+    $answer = Invoke-Inside -Name $Engine.Name -Action 'busy'
+    if (-not $answer['done']) {
+        Write-Warn "could not tell whether '$($Engine.Name)' is in use."
+        return $false
+    }
+    if ($answer['busy']) {
+        Write-Warn "'$($Engine.Name)' is in use:"
+        foreach ($line in @($answer['busy'] | Select-Object -First 5)) { Write-Info "  $line" }
+        return $false
+    }
+    return $true
+}
+
+function Remove-Engine {
+    <#
+    Remove one of our engines, after copying the user's files; $true if it is gone. It stays if
+    something runs in it, if a copy fails or if its files cannot be read.
+    #>
+    param($Engine)
+    $name = $Engine.Name
+    if (Test-DryRun) {
+        Write-Info "What if: copy your files, if any, from '$name' to Documents\Omphys; wsl --unregister $name"
+        return $true
+    }
+    Write-Info "Removing $(Get-EngineText $Engine)"
+    try {
+        if ((Test-EngineIdle $Engine) -and (Save-UserFiles $Engine) -and (Test-EngineIdle $Engine)) {
+            $result = Invoke-Wsl -Arguments @('--unregister', $name)
+            if ($result.ExitCode -eq 0) { Remove-EngineRecord $name; return $true }
+            Write-Warn "wsl --unregister $name failed (exit code $($result.ExitCode))."
+        }
+    }
+    catch { Write-Warn $_.Exception.Message }
+    Write-Warn "'$name' was kept, with everything in it."
+    return $false
+}
+
+function Remove-Unfinished {
+    <# Remove an engine that was never in use, left by a failed or interrupted run; $true if gone. #>
+    param([string]$Name)
+    if (Test-DryRun) { Write-Info "What if: wsl --unregister $Name (left by an interrupted run)"; return $true }
+    if ((Get-Distributions) -contains $Name) {
+        $result = Invoke-Wsl -Arguments @('--unregister', $Name)
+        if ($result.ExitCode -ne 0) {
+            Write-Warn "could not remove the incomplete '$Name'; the next run of this script tries again."
+            return $false
+        }
+    }
+    Remove-EngineRecord $Name
+    Write-Info "Removed the incomplete '$Name'."
+    return $true
+}
+
+function Remove-OldEngines {
+    <# Remove engines one by one; $true if all are gone. #>
+    param($Engines)
+    $all = $true
+    foreach ($engine in $Engines) { if (-not (Remove-Engine $engine)) { $all = $false } }
+    if (-not $all) {
+        Write-Info 'Close what is running in it, or move your files out of it; then: Install-Omphys.ps1 -RemoveOld'
+    }
+    return $all
+}
+
+function Confirm-Removal {
+    <# Returns $true to go on (nothing to remove, -Force or yes), $false if the user said no. #>
+    param($Engines, [bool]$Yes, [string]$When)
+    if (@($Engines).Count -eq 0) { return $true }
+    Write-Warn "these Omphys engines will be removed${When}:"
+    foreach ($engine in $Engines) { Write-Info "  $(Get-EngineText $engine)" }
+    Write-Info 'Files you keep inside them are copied to Documents\Omphys first. Files on Windows'
+    Write-Info 'drives (C:\, D:\, ... seen as /mnt/c, /mnt/d) are not touched.'
     if ($Yes) { Write-Info '-Force: going on without asking.'; return $true }
-    if (Test-DryRun) { Write-Info "What if: ask, then $($Verb.ToLowerInvariant()) it"; return $true }
-    return Read-YesNo "$Verb the '$script:DistributionName' distribution?"
+    if (Test-DryRun) { Write-Info 'What if: ask'; return $true }
+    return Read-YesNo 'Go on?'
 }
 
-function Write-EngineFile {
-    param([string]$EnginePath)
-    $linuxPath = ConvertTo-WslPath $EnginePath
-    if ($null -eq $linuxPath) {
-        $converted = Invoke-Wsl -Arguments @('-d', $script:DistributionName, '--exec', 'wslpath', '-u', $EnginePath)
-        if ($converted.ExitCode -eq 0 -and $converted.Output.Count -gt 0) { $linuxPath = $converted.Output[0].Trim() }
-    }
-    if (-not $linuxPath) {
-        Write-Fail "cannot see $EnginePath from WSL (not on a drive letter)."
-        return $script:Exit.EngineFile
-    }
-    $arguments = @('-d', $script:DistributionName, '--exec', 'omphys', 'engine-file', 'write',
-        '--mode', 'wsl', '--wsl-distribution', $script:DistributionName,
-        '--omphys', 'omphys', '--gmsh', 'gmsh', '--output', $linuxPath)
+# ---- The engine file -------------------------------------------------------------------------
+
+function Set-EngineFile {
+    <#
+    Point the engine file to a distribution; returns an exit code. The engine writes it in a
+    folder of ours; it is read back, and only then takes the place of the present one.
+    #>
+    param([string]$Name)
+    $enginePath = Get-EngineFilePath
+    $draft = Join-Path (Split-Path -Parent (Get-RecordFolder)) 'engine-new.json'
+    $arguments = @('-d', $Name, '--exec', 'omphys', 'engine-file', 'write', '--mode', 'wsl',
+        '--wsl-distribution', $Name, '--omphys', 'omphys', '--gmsh', 'gmsh', '--output', (ConvertTo-WslPath $draft))
     if (Test-DryRun) {
         Write-Info "What if: wsl $($arguments -join ' ')"
+        Write-Info "What if: replace $enginePath"
         return $script:Exit.Ok
     }
-    $folder = Split-Path -Parent $EnginePath
-    if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder }
-    $result = Invoke-Wsl -Arguments $arguments -Show
-    if ($result.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $EnginePath)) {
-        Write-Fail ("the engine file was not written (exit code $($result.ExitCode)). The engine is " +
-            'installed; in FreeCAD, set the WSL distribution "Omphys" in the add-on preferences.')
+    try {
+        $folder = Split-Path -Parent $draft
+        if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder }
+        Remove-Item -LiteralPath $draft -Force -ErrorAction SilentlyContinue
+        $result = Invoke-Wsl -Arguments $arguments
+        $record = Read-JsonFile $draft
+        if ($result.ExitCode -ne 0 -or (Get-Value $record 'wsl_distribution') -ne $Name -or (Get-Value $record 'mode') -ne 'wsl') {
+            throw "the engine did not write it (exit code $($result.ExitCode)): $($result.Output -join ' ')"
+        }
+        $folder = Split-Path -Parent $enginePath
+        if (-not (Test-Path -LiteralPath $folder)) { $null = New-Item -ItemType Directory -Path $folder }
+        Write-WholeFile -Path $enginePath -Text ([IO.File]::ReadAllText($draft))
+    }
+    catch {
+        Write-Fail "the engine file $enginePath was not written: $($_.Exception.Message)"
         return $script:Exit.EngineFile
     }
-    Write-Info "Engine file: $EnginePath"
+    finally { Remove-Item -LiteralPath $draft -Force -ErrorAction SilentlyContinue }
+    Write-Info "Engine file: $enginePath"
     return $script:Exit.Ok
 }
 
 function Remove-EngineFile {
-    <# Remove the engine file only if it points to the Omphys distribution. #>
-    param([string]$EnginePath)
-    if (-not (Test-Path -LiteralPath $EnginePath)) { return }
-    $points = $false
-    try {
-        $record = Get-Content -LiteralPath $EnginePath -Raw | ConvertFrom-Json
-        $distribution = $null
-        if ($record.PSObject.Properties.Name -contains 'wsl_distribution') { $distribution = $record.wsl_distribution }
-        $points = ($record.mode -eq 'wsl') -and ($distribution -eq $script:DistributionName)
-    }
-    catch { $points = $false }
-    if (-not $points) {
-        Write-Info "Kept $EnginePath (it does not point to the '$script:DistributionName' distribution)."
+    <# Remove the engine file if it points to an Omphys distribution that is not there. #>
+    param([string[]]$Distributions)
+    $enginePath = Get-EngineFilePath
+    if (-not (Test-Path -LiteralPath $enginePath)) { return }
+    $current = Get-CurrentDistribution
+    if ($current -notmatch '^Omphys($|-)' -or $Distributions -contains $current) {
+        Write-Info "Kept $enginePath (it does not point to an engine that was removed)."
         return
     }
-    if (Test-DryRun) { Write-Info "What if: remove $EnginePath"; return }
-    Remove-Item -LiteralPath $EnginePath -Force
-    Write-Info "Removed $EnginePath"
+    if (Test-DryRun) { Write-Info "What if: remove $enginePath"; return }
+    Remove-Item -LiteralPath $enginePath -Force
+    Write-Info "Removed $enginePath"
 }
 
+# ---- The four things the script does ---------------------------------------------------------
+
 function Invoke-Uninstall {
-    param([bool]$Yes)
-    Write-Step "Removing the '$script:DistributionName' WSL distribution"
-    $enginePath = Get-EngineFilePath
-    if (-not (Test-WslCommand) -or -not (Test-DistributionExists)) {
-        Write-Info "No '$script:DistributionName' distribution is installed."
-        Remove-EngineFile $enginePath
+    param([bool]$Yes, [string]$Only = '')
+    Write-Step 'Removing Omphys engines (WSL distributions)'
+    $names = @()
+    if (Test-WslCommand) { $names = Get-Distributions }
+    $engines = @((Get-Engines $names) | Where-Object { $_.State -ne 'foreign' })
+    if ($Only) { $engines = @($engines | Where-Object { $_.Version -eq ($Only.Trim() -replace '^[vV]', '') }) }
+    if ($engines.Count -eq 0) {
+        Write-Info 'No such engine is installed.'
+        Remove-EngineFile $names
         return $script:Exit.Ok
     }
-    if (-not (Confirm-Replace -Exists $true -Yes $Yes -Verb 'Removing')) {
+    if (-not (Confirm-Removal -Engines $engines -Yes $Yes -When '')) {
         Write-Info 'Cancelled; nothing was removed.'
         return $script:Exit.Cancelled
     }
+    $kept = @()
+    foreach ($engine in $engines) {
+        if ($engine.State -eq 'installing') { $removed = Remove-Unfinished $engine.Name }
+        else { $removed = Remove-Engine $engine }
+        if (-not $removed) { $kept += $engine.Name }
+    }
+    $gone = @($engines | ForEach-Object { $_.Name } | Where-Object { $kept -notcontains $_ })
+    Remove-EngineFile @($names | Where-Object { $gone -notcontains $_ })
+    if ($kept.Count -gt 0) {
+        Write-Fail "not removed: $($kept -join ', ')"
+        return $script:Exit.UninstallError
+    }
+    if (Test-DryRun) { Write-Step 'Dry run finished: nothing was changed.'; return $script:Exit.Ok }
+    Write-Step 'Removed. The FreeCAD add-on, if installed, is removed from the Addon Manager.'
+    return $script:Exit.Ok
+}
+
+function Invoke-RemoveOld {
+    param([bool]$Yes)
+    Write-Step 'Looking for older Omphys engines'
+    $names = @()
+    if (Test-WslCommand) { $names = Get-Distributions }
+    $current = Get-CurrentDistribution
+    if ($names -notcontains $current) {
+        Write-Fail 'the engine file points to no installed WSL distribution, so no engine is known to be the one in use; nothing was removed.'
+        return $script:Exit.Error
+    }
+    $old = @((Get-Engines $names) | Where-Object { $_.State -eq 'ready' -and $_.Name -ne $current })
+    if ($old.Count -eq 0) { Write-Info "None; '$current' is in use."; return $script:Exit.Ok }
+    if (-not (Confirm-Removal -Engines $old -Yes $Yes -When " ('$current' stays)")) {
+        Write-Info 'Cancelled; nothing was removed.'
+        return $script:Exit.Cancelled
+    }
+    if (Remove-OldEngines $old) { return $script:Exit.Ok }
+    return $script:Exit.OldKept
+}
+
+function Test-NewEngine {
+    <# `omphys --version` and a small model, in the new engine. #>
+    param([string]$Name)
     if (Test-DryRun) {
-        Write-Info "What if: wsl --unregister $script:DistributionName"
+        Write-Info "What if: wsl -d $Name --exec omphys --version; and solve a small model in it"
+        return $true
     }
-    else {
-        $result = Invoke-Wsl -Arguments @('--unregister', $script:DistributionName) -Show
-        if ($result.ExitCode -ne 0) {
-            Write-Fail "wsl --unregister $script:DistributionName failed (exit code $($result.ExitCode))."
-            return $script:Exit.UninstallError
-        }
+    Write-Step "Trying '$Name': omphys --version and a small model (a minute or two)"
+    $smoke = Invoke-Wsl -Arguments @('-d', $Name, '--exec', 'omphys', '--version') -Show
+    if ($smoke.ExitCode -ne 0) {
+        Write-Fail "'omphys --version' failed inside '$Name' (exit code $($smoke.ExitCode))."
+        return $false
     }
-    Remove-EngineFile $enginePath
-    Write-Step 'Omphys removed. The FreeCAD add-on, if installed, is removed from the Addon Manager.'
+    $answer = Invoke-Inside -Name $Name -Action 'trial' -AsUser
+    if (-not $answer['solved']) {
+        Write-Fail "'$Name' did not solve the small model."
+        return $false
+    }
+    Write-Info 'It solved the model: ok'
+    return $true
+}
+
+function Install-Engine {
+    <# Import the .wsl under a new name; returns an exit code. #>
+    param([string]$Name, [string]$EngineVersion, [string]$Path, [string]$Location)
+    Write-Step "Installing the WSL distribution '$Name'"
+    $install = @('--install', '--from-file', $Path, '--name', $Name, '--no-launch')
+    if ($Location) { $install += @('--location', [IO.Path]::Combine($Location, $Name)) }
+    if (Test-DryRun) { Write-Info "What if: wsl $($install -join ' ')"; return $script:Exit.Ok }
+    Write-EngineRecord -Name $Name -EngineVersion $EngineVersion -State 'installing'
+    $result = Invoke-Wsl -Arguments $install -Show
+    if ($result.ExitCode -ne 0) {
+        Write-Fail ("wsl --install --from-file failed (exit code $($result.ExitCode)). If WSL was " +
+            'installed just now, restart Windows and run this script again; check also that ' +
+            'virtualization is enabled in the firmware (BIOS/UEFI) and that the disk has room.')
+        return $script:Exit.ImportFailed
+    }
     return $script:Exit.Ok
 }
 
 function Invoke-Install {
     param([string]$RequestedVersion, [string]$LocalFile, [string]$ExpectedHash, [bool]$NoHashCheck,
-        [bool]$Yes, [string]$Location, [bool]$Keep)
+        [bool]$Yes, [string]$Location, [bool]$Keep, [bool]$KeepOldOnes = $false)
     if (Test-DryRun) { Write-Step 'Dry run (-WhatIf): nothing will be changed.' }
 
     Write-Step 'Checking Windows and WSL'
@@ -601,57 +1115,85 @@ function Invoke-Install {
     $code = Assert-Wsl
     if ($code -ne $script:Exit.Ok) { return $code }
 
-    Write-Step 'Getting the Omphys distribution'
+    Write-Step 'Finding the Omphys distribution'
     $downloadFolder = Join-Path $env:LOCALAPPDATA 'Omphys\downloads'
     $source = Resolve-WslSource -RequestedVersion $RequestedVersion -LocalFile $LocalFile `
         -ExpectedHash $ExpectedHash -NoHashCheck $NoHashCheck -DownloadFolder $downloadFolder
     if ($source.Code -ne $script:Exit.Ok) { return $source.Code }
 
-    $exists = $false
-    if (-not ((Test-DryRun) -and $null -eq (Get-InstalledWslVersion))) { $exists = Test-DistributionExists }
-    if (-not (Confirm-Replace -Exists $exists -Yes $Yes -Verb 'Replacing')) {
-        Write-Info 'Cancelled; the installed distribution was not changed.'
+    $names = @()
+    if (-not ((Test-DryRun) -and $null -eq (Get-InstalledWslVersion))) { $names = Get-Distributions }
+    $current = Get-CurrentDistribution
+    $engines = Get-Engines $names
+    foreach ($engine in @($engines | Where-Object { $_.State -eq 'installing' })) {
+        $null = Remove-Unfinished $engine.Name
+    }
+    if (-not (Test-DryRun)) { $names = Get-Distributions }
+    $ready = @($engines | Where-Object { $_.State -eq 'ready' })
+
+    # The same version: in use, or installed and tried by a run that stopped before using it.
+    $same = @($ready | Where-Object { $_.Version -eq $source.Version -and $_.Name -eq $current })
+    if ($same.Count -gt 0 -and -not $Yes) {
+        Write-Warn "Omphys $($source.Version) is installed and in use ('$current')."
+        if (Test-DryRun) { Write-Info 'What if: ask whether to install it again' }
+        elseif (-not (Read-YesNo 'Install it again, and then remove the present one?')) {
+            Write-Info 'Cancelled; nothing was changed. To remove older engines only: -RemoveOld'
+            return $script:Exit.Cancelled
+        }
+    }
+    $waiting = $null
+    if ($same.Count -eq 0) {
+        $waiting = $ready | Where-Object { $_.Version -eq $source.Version } | Select-Object -First 1
+    }
+    $waitingName = ''
+    if ($null -ne $waiting) { $waitingName = $waiting.Name }
+
+    $toAsk = @($ready | Where-Object { $_.Name -ne $waitingName -and $same -notcontains $_ })
+    if (-not $KeepOldOnes -and -not (Confirm-Removal -Engines $toAsk -Yes $Yes -When ', once the new one works')) {
+        Write-Info 'Cancelled; nothing was changed. To install the new one and keep these: -KeepOld'
         return $script:Exit.Cancelled
     }
 
-    Write-Step "Installing the WSL distribution '$script:DistributionName'"
-    $install = @('--install', '--from-file', $source.Path, '--name', $script:DistributionName, '--no-launch')
-    if ($Location) { $install += @('--location', $Location) }
-    if (Test-DryRun) {
-        if ($exists) { Write-Info "What if: wsl --unregister $script:DistributionName" }
-        Write-Info "What if: wsl $($install -join ' ')"
-        Write-Info "What if: wsl -d $script:DistributionName --exec omphys --version"
-    }
-    else {
-        if ($exists) {
-            $removed = Invoke-Wsl -Arguments @('--unregister', $script:DistributionName) -Show
-            if ($removed.ExitCode -ne 0) {
-                Write-Fail "could not remove the old '$script:DistributionName' (exit code $($removed.ExitCode))."
-                return $script:Exit.ImportFailed
+    $new = ''
+    $imported = $false
+    $inUse = $false
+    try {
+        if ($null -ne $waiting) {
+            Write-Info "'$waitingName' is installed already, and not in use."
+            if (Test-NewEngine $waitingName) { $new = $waitingName }
+        }
+        if (-not $new) {
+            $code = Save-WslSource $source
+            if ($code -ne $script:Exit.Ok) { return $code }
+            $new = Get-DistributionName -EngineVersion $source.Version -Taken $names
+            $imported = -not (Test-DryRun)
+            $code = Install-Engine -Name $new -EngineVersion $source.Version -Path $source.Path -Location $Location
+            if ($code -ne $script:Exit.Ok) { return $code }
+            if (-not (Test-NewEngine $new)) {
+                Write-Info "Please report it at https://github.com/$script:Repository/issues."
+                return $script:Exit.SmokeFailed
             }
+            if ($imported) { Write-EngineRecord -Name $new -EngineVersion $source.Version -State 'ready' }
         }
-        $result = Invoke-Wsl -Arguments $install -Show
-        if ($result.ExitCode -ne 0) {
-            Write-Fail ("wsl --install --from-file failed (exit code $($result.ExitCode)). If WSL was " +
-                'installed just now, restart Windows and run this script again; check also that ' +
-                'virtualization is enabled in the firmware (BIOS/UEFI).')
-            return $script:Exit.ImportFailed
-        }
-        Write-Step 'Smoke test: omphys --version inside the distribution'
-        $smoke = Invoke-Wsl -Arguments @('-d', $script:DistributionName, '--exec', 'omphys', '--version') -Show
-        if ($smoke.ExitCode -ne 0) {
-            Write-Fail ("'omphys --version' failed inside '$script:DistributionName' (exit code " +
-                "$($smoke.ExitCode)). Please report it at https://github.com/$script:Repository/issues.")
-            return $script:Exit.SmokeFailed
-        }
+        Write-Step "Using '$new' from now on"
+        $code = Set-EngineFile $new
+        if ($code -ne $script:Exit.Ok) { return $code }
+        $inUse = $true
+    }
+    finally {
+        # Also after Ctrl+C. The engine that was in use, and its engine file, are as they were.
+        if ($imported -and -not $inUse -and (Get-CurrentDistribution) -ne $new) { $null = Remove-Unfinished $new }
     }
 
-    Write-Step 'Writing the engine file for the FreeCAD add-on'
-    $code = Write-EngineFile (Get-EngineFilePath)
-    if ($code -ne $script:Exit.Ok) { return $code }
-
-    if ($source.Downloaded -and -not $Keep -and -not (Test-DryRun)) {
+    if ($null -ne $source.Assets -and -not $Keep -and -not (Test-DryRun)) {
         Remove-Item -LiteralPath $source.Path -Force -ErrorAction SilentlyContinue
+    }
+
+    $allGone = $true
+    $old = @($ready | Where-Object { $_.Name -ne $new })
+    if (-not $KeepOldOnes -and $old.Count -gt 0) {
+        Write-Step 'Removing the older engines'
+        $allGone = Remove-OldEngines $old
     }
 
     Write-Host ''
@@ -659,29 +1201,41 @@ function Invoke-Install {
         Write-Step 'Dry run finished: nothing was changed. Run again without -WhatIf to install.'
         return $script:Exit.Ok
     }
-    Write-Step 'Omphys is installed.'
+    Write-Step "Omphys $($source.Version) is installed, in the WSL distribution '$new'."
     Write-Info 'Next steps:'
-    Write-Info '  1. In FreeCAD (26.3 or later): Tools > Addon manager, find "Omphys", install, restart'
-    Write-Info '     FreeCAD. The add-on finds this engine by itself (engine file above); in the FEM'
-    Write-Info "     workbench, Solve > Check Omphys engine confirms it. Guide: $script:AddonHelp"
-    Write-Info "  2. A Linux shell in the engine, if you want one: wsl -d $script:DistributionName"
+    Write-Info '  1. The desktop interface finds this engine by itself (engine file above).'
+    Write-Info '  2. In FreeCAD (26.3 or later): Tools > Addon manager, find "Omphys", install, restart'
+    Write-Info '     FreeCAD. The add-on finds this engine by itself too; in the FEM workbench,'
+    Write-Info "     Solve > Check Omphys engine confirms it. Guide: $script:AddonHelp"
+    Write-Info "  3. A Linux shell in the engine, if you want one: wsl -d $new"
     Write-Info '     (the first time it asks for a Linux user name; Enter keeps "omphys").'
-    Write-Info '  3. Keep models and results on Windows drives (C:\, D:\...): updating Omphys (running'
-    Write-Info '     this script again) replaces the distribution and everything inside it.'
+    Write-Info '  4. Keep models and results on Windows drives (C:\, D:\...): an update (running this'
+    Write-Info '     script again) replaces the distribution; what you leave in it goes to Documents\Omphys.'
     Write-Info '  Remove: Install-Omphys.ps1 -Uninstall'
+    if (-not $allGone) { return $script:Exit.OldKept }
     return $script:Exit.Ok
 }
 
 function Invoke-Main {
+    # One at a time: a second run would take the engine of the first for an interrupted one.
+    $mutex = New-Object Threading.Mutex $false, 'Local\Omphys.Install'
+    $mine = $false
     try {
-        if ($Uninstall) { return Invoke-Uninstall -Yes ([bool]$Force) }
+        try { $mine = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
+        if (-not $mine) { throw 'Install-Omphys.ps1 is already running in another window.' }
+        if ($Uninstall) { return Invoke-Uninstall -Yes ([bool]$Force) -Only $Version }
+        if ($RemoveOld) { return Invoke-RemoveOld -Yes ([bool]$Force) }
         return Invoke-Install -RequestedVersion $Version -LocalFile $WslFile -ExpectedHash $Sha256 `
             -NoHashCheck ([bool]$SkipHashCheck) -Yes ([bool]$Force) -Location $InstallLocation `
-            -Keep ([bool]$KeepDownload)
+            -Keep ([bool]$KeepDownload) -KeepOldOnes ([bool]$KeepOld)
     }
     catch {
         Write-Fail $_.Exception.Message
         return $script:Exit.Error
+    }
+    finally {
+        if ($mine) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
     }
 }
 

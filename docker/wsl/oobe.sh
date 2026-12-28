@@ -8,7 +8,7 @@ version=$(cat /usr/share/omphys/version 2>/dev/null || echo dev)
 
 echo "Omphys ${version}: the FEM engine (FEniCSx, PETSc, Gmsh) for Windows, through WSL."
 echo "Keep your models and results on the Windows side (/mnt/c/..., /mnt/d/...):"
-echo "installing a new version replaces this distribution and everything inside it."
+echo "a new version replaces this distribution. Its installer first copies files it finds here."
 echo
 
 name=$default_user
@@ -31,5 +31,5 @@ fi
 
 echo
 echo "Ready. Try: omphys modules"
-echo "Administrator tasks: wsl -d Omphys -u root (this distribution has no sudo)."
+echo "Administrator tasks: wsl -d ${WSL_DISTRO_NAME:-Omphys} -u root (this distribution has no sudo)."
 echo "Licences of the bundled software: /usr/share/omphys/licences.md"
