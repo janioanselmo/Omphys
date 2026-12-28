@@ -46,6 +46,7 @@ from omphys_gui.update.install_files import (
 )
 from omphys_gui.update.install_record import Phase, Record, RecordError, same_folder
 from omphys_gui.update.old_versions import Answer, Engine, Interface, Kept, Removal
+from omphys_gui.update.versions import is_older
 
 OPEN_TIMEOUT = 300.0
 """Seconds for the new interface to say that it works: its first start is the slowest."""
@@ -482,7 +483,7 @@ class _Work:
             return None
         ours = old.engines(self.outside.wsl, self.place.engines)
         found = next((engine for engine in ours if engine.distribution == current), None)
-        if found is None or found.version == version or old.is_older(version, found.version):
+        if found is None or found.version == version or is_older(version, found.version):
             return None
         return found
 

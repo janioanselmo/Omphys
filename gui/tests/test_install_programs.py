@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import datetime
 import os
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from omphys_gui.update import install_programs as programs
+from omphys_gui.update import notice
 from omphys_gui.update.install import FAILED_TRIAL, Place, Ran
 from omphys_gui.update.install_files import File
 from omphys_gui.update.install_programs import Windows
@@ -27,6 +29,22 @@ def pc(tmp_path: Path) -> Windows:
     names = ("updates", "engines", "engine.json", "Documentos", "disk")
     place = Place(*(folder / name for name in names))
     return Windows(place, ROOT / "installer/windows/Install-Omphys.ps1")
+
+
+def test_the_offer_of_a_signed_list_is_the_two_files_for_windows(tmp_path: Path) -> None:
+    files = tuple(
+        notice.File(part, system, f"{part}-{system}", "https://x", 1, "0" * 64, 2)
+        for system in ("linux-x86_64", "windows-x86_64")
+        for part in ("engine", "interface")
+    )
+    release = notice.Release("1.5.0", datetime.date(2027, 1, 15), False, "https://x", files)
+    offer = programs.offer(release, tmp_path)
+    assert offer is not None and offer.engine is not None
+    assert offer.interface.name == "interface-windows-x86_64"
+    assert offer.engine.name == "engine-windows-x86_64"
+    assert offer.folder == tmp_path / "omphys-gui-1.5.0"
+    only_linux = notice.Release("1.5.0", release.date, False, "https://x", files[:2])
+    assert programs.offer(only_linux, tmp_path) is None
 
 
 def test_the_installer_gets_its_folder_last_and_without_quotes() -> None:

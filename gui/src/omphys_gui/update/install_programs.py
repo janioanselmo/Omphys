@@ -14,8 +14,9 @@ from pathlib import Path
 from threading import Event
 
 from omphys_gui.update import old_versions as old
-from omphys_gui.update.install import Opened, Place, Ran
+from omphys_gui.update.install import Offer, Opened, Place, Ran
 from omphys_gui.update.install_files import File
+from omphys_gui.update.notice import Release
 from omphys_gui.update.old_versions import Answer, Interface
 
 ENGINE_SCRIPT = Path("share", "omphys", "Install-Omphys.ps1")
@@ -140,6 +141,27 @@ class Windows:
                 if time.monotonic() > end:
                     return Ran(-1, f"it did not end in {timeout:.0f} s")
         return Ran(code, last_words(log))
+
+
+def offer(release: Release, programs: Path) -> Offer | None:
+    """Return what a signed list offers for Windows, or ``None`` if it has no interface for it.
+
+    Parameters
+    ----------
+    release : Release
+        What :func:`omphys_gui.update.notice.latest` gave, with its signature checked.
+    programs : Path
+        The folder of the installed interfaces: that of the running one is in it.
+    """
+    files = {
+        part: File(found.name, found.url, found.size, found.sha256, found.installed_size)
+        for part in ("interface", "engine")
+        if (found := release.file("windows-x86_64", part)) is not None
+    }
+    if "interface" not in files:
+        return None
+    folder = programs / f"omphys-gui-{release.version}"
+    return Offer(release.version, files["interface"], files.get("engine"), folder)
 
 
 def engine_command(
