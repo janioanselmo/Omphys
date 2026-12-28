@@ -85,15 +85,37 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
   [sweep](../how-to/run-a-parameter-sweep.md) of `frequency`.
 - **Without losses the problem has no solution at the resonances** of a closed cavity, and near one the
   field is very large and very sensitive to the mesh. Give the materials their losses.
-- The mesh must resolve the wavelength **in the material**, $\lambda = c / (f \sqrt{\varepsilon' \mu_r})$.
-  In a rectangular guide, five degree-2 cells per wavelength gave an error of 1.5e-3 in the reflection,
-  and seven and a half gave 3e-4 (ADR 0072, prototype). Nothing warns of a mesh too coarse yet.
+- The mesh must resolve the wavelength **in the material**, $\lambda = 2 \pi / \mathrm{Re}\, k$,
+  $k = k_0 \sqrt{\mu_r \varepsilon_c}$; see [below](#cells-per-wavelength).
 - In a good conductor the field decays in the skin depth $\sqrt{2 / (\omega \mu \sigma)}$, 1.3 µm for
   copper at 2.45 GHz: leave metals out of the regions and use `perfect_electric_conductor`.
 - At low frequency, when the model is much smaller than the wavelength, the matrix becomes
   ill-conditioned: use the physics of `omphys-electric`.
 - Not yet: ports and S-parameters, absorbing and impedance boundaries, matched layers, losses as a heat
   source, cavity modes, periodic sides, anisotropic materials.
+
+## Cells per wavelength
+
+The run notes (printed, and `engine.notes` in `manifest.json`) give the cells per wavelength of the region
+where they are fewest, and say when the mesh is too coarse. The length of a cell is its longest edge,
+averaged over the region by volume; in Gmsh meshes it was up to 1.65 times `mesh.max_size`.
+
+The limits, **3.3 cells for degree 2 and 22 for degree 1**, are those that gave a plane wave to 5 % ($L^2$
+error of the field) in unstructured tetrahedra, over one to three wavelengths:
+
+| Degree | Cells per wavelength | Error of the field | Phase error per wavelength |
+| --- | --- | --- | --- |
+| 2 | 2.1 | 11.7 % | 0.41° |
+| 2 | 2.9 | 6.7 % | 0.26° |
+| 2 | 3.3 | 3.9 % | 0.03° |
+| 2 | 5.0 | 1.6 % | 0.01° |
+| 1 | 6.2 | 19.8 % | 1.90° |
+| 1 | 12.5 | 8.6 % | 0.37° |
+| 1 | 21.7 | 5.1 % | 0.12° |
+
+With a loss tangent of 1, 3.5 cells of degree 2 gave 3.8 %; in a good conductor, where $\lambda$ is $2 \pi$
+skin depths, 3.4 gave 4.5 %. The limit is about the wave only: a sharp edge or a field near a resonance
+asks for more, so compare with a finer mesh.
 
 ## Verification
 

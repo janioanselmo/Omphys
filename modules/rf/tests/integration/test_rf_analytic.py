@@ -171,7 +171,7 @@ def test_a_cavity_driven_off_resonance(loss: float, write_model: Write) -> None:
 
 def test_a_wave_between_plates(write_model: Write) -> None:
     """What the air's material leaves out takes its default, in that region only."""
-    folder, _ = _run(write_model, "plates", PLATES)
+    folder, manifest = _run(write_model, "plates", PLATES)
     omega = 2 * math.pi * 1e9
     d, end, mu = 0.04, 0.1, 1.5
     k1 = omega / LIGHT_SPEED
@@ -194,6 +194,22 @@ def test_a_wave_between_plates(write_model: Write) -> None:
     ]
     print(f"plates: errors {errors}")
     assert max(errors) < 1e-2
+
+    [note] = manifest["engine"]["notes"]
+    wavelength = f"{2 * math.pi / k2.real:.3g} m in its material"
+    assert "cells per wavelength in region block" in note and wavelength in note
+    assert "too coarse" not in note
+
+
+def test_a_mesh_too_coarse_for_the_wave_is_noted(write_model: Write) -> None:
+    text = PLATES.replace("1 GHz", "8 GHz")
+    _, manifest = _run(write_model, "coarse", text)
+    [note] = manifest["engine"]["notes"]
+    print(note)
+    # the longest edge of a cell is between 1 and 2 times the size asked for, 1 cm
+    wavelength = LIGHT_SPEED / 8e9 / math.sqrt(1.5 * 4)
+    assert wavelength / 0.02 < float(note.split()[2]) < wavelength / 0.01
+    assert "the mesh is too coarse for the wave; with fewer than 3.3" in note
 
 
 def test_a_face_that_no_boundary_names_is_refused(write_model: Write) -> None:
