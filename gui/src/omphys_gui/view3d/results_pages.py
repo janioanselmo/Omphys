@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -35,6 +34,7 @@ from omphys_gui.model.plots import (
     read_probes,
 )
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, TypeTitles
+from omphys_gui.qt.numbers import WholeBox
 from omphys_gui.qt.panels import CompactBox, with_file_name
 from omphys_gui.qt.plot import PlotPanel, TablePanel, prepare_matplotlib
 from omphys_gui.qt.workers import LatestTask
@@ -85,7 +85,7 @@ class LinePage(QWidget):
         self.line_box = _wide_box(self)
         self.start_edit = QLineEdit(self)
         self.end_edit = QLineEdit(self)
-        self.points_box = QSpinBox(self)
+        self.points_box = WholeBox(self)
         self.points_box.setRange(2, 10001)
         self.points_box.setValue(LINE_POINTS)
         self.points_box.setKeyboardTracking(False)

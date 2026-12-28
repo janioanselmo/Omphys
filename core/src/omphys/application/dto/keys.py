@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from omphys.application.dto.schema import ModelDoc
 from omphys.domain.shared import did_you_mean
+from omphys.domain.shared.quantity import decimal_comma
 from omphys.domain.shared.suggest import close_names
 
 SMALL_BLOCK = 10
@@ -215,9 +216,12 @@ def error_message(item: Mapping[str, Any], root: type[BaseModel] = ModelDoc) -> 
     Returns
     -------
     str
-        Pydantic's message, completed when the error is an unknown key.
+        Pydantic's message, completed when the error is an unknown key; for a number written
+        with a comma, what to write.
     """
     message = str(item["msg"])
+    if item.get("type") in ("float_parsing", "int_parsing"):
+        return decimal_comma(str(item.get("input"))) or message
     if item.get("type") != "extra_forbidden":
         return message
     location = tuple(p for p in item.get("loc", ()) if isinstance(p, str | int))
