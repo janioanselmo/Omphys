@@ -215,8 +215,14 @@ class GeometryView(QWidget):
         """Say something under the view (busy, failed, what was picked)."""
         self.status.setText(text)
 
+    def show_state(self, text: str) -> None:
+        """Say why there is no preview yet: under the view and, until the first one, in it."""
+        self.show_message(text)
+        self.canvas.say(text)
+
     def show_preview(self, preview: Preview) -> None:
         """Show a new preview: draw it, and list its names."""
+        self.canvas.say()
         self.preview = preview
         self._keep_unnamed(())
         self._fill_names()
