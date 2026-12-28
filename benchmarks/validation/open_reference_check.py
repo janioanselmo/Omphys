@@ -11,9 +11,9 @@ builds itself, solve one quick configuration again and check it
 - ``--tool skfem`` (default): ``heat_plate_reference`` and ``heat_contact_reference``,
   scikit-fem's coarse P2 grid (relative 1e-7) and Omphys's P2 run on its 4 mm mesh.
 - ``--tool ngsolve``: ``capacitor_fringing_reference`` and ``plate_hole_reference`` (plane
-  stress and plane strain), an order 8 run of NGSolve, and ``waveguide_iris_reference``, an
-  order 3 run (relative 1e-7); and Omphys's finest mesh, with one tolerance per kind of
-  quantity (``NGSOLVE_CASES``).
+  stress and plane strain), an order 8 run of NGSolve, and ``waveguide_iris_reference`` and
+  ``waveguide_capacitive_iris_reference``, an order 3 run (relative 1e-7); and Omphys's
+  finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``).
 
 Usage (from the repository root)::
 
@@ -68,6 +68,17 @@ NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
         "p3_l2_h8",
         "near0.2_far3",
         {"s11_modulus": 6e-3, "s11_phase": 5e-3, "s21_modulus": 7e-3, "s21_phase": 2e-2},
+    ),
+    "waveguide_capacitive_iris_reference": (
+        "p3_l2_h8",
+        "near0.2_far1.5",
+        {
+            "s11_modulus_air": 7e-3,
+            "s11_phase_air": 9e-3,
+            "s21_modulus_air": 5e-3,
+            "s21_phase_air": 5e-3,
+            **{f"s{ij}_{what}_lossy": 2e-4 for ij in (11, 21) for what in ("modulus", "phase")},
+        },
     ),
 }
 
