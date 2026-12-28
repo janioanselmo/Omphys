@@ -145,6 +145,8 @@ def shared_dir(tmp_path: Path) -> Path:
 def test_the_elements_that_were_solved(body: str, said: list[str], shared_dir: Path) -> None:
     from mpi4py import MPI
 
+    if "type: cavity_modes" in body:
+        pytest.importorskip("omphys_rf")  # no release has it, nor the engine image
     path = shared_dir / "model.yaml"
     if MPI.COMM_WORLD.rank == 0:
         path.write_text(
