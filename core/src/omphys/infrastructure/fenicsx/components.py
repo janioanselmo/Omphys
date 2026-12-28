@@ -42,6 +42,38 @@ def with_components(fields: Mapping[str, Any], coordinates: Iterable[str]) -> di
     return found
 
 
+def components_over(
+    base: Mapping[str, Any], solved: Mapping[str, Any], coordinates: Iterable[str]
+) -> dict[str, Any]:
+    """Return some fields and the components of the vector ones, to be put over ``base``.
+
+    A name that is something else in ``base`` keeps it (a field, a state variable or a global
+    variable called like a component). A component there gives way: it is that of another
+    function of the same field, such as the last iterate.
+
+    Parameters
+    ----------
+    base : mapping of str to Any
+        What an expression reads already, by name.
+    solved : mapping of str to Any
+        The functions (or stand-ins) of some fields, by field name.
+    coordinates : iterable of str
+        Coordinate names of the model's space, in order.
+    """
+    return {
+        name: value
+        for name, value in with_components(solved, coordinates).items()
+        if name in solved or name not in base or _is_component(base[name])
+    }
+
+
+def _is_component(value: Any) -> bool:
+    """Whether a value is an entry of a vector function, as :func:`with_components` gives."""
+    from ufl.indexed import Indexed
+
+    return isinstance(value, Indexed)
+
+
 def velocity_read(
     context: FenicsxContext, setup: PhysicsSetup, values: Mapping[str, object]
 ) -> tuple[FieldVariable, tuple[str, ...]] | None:

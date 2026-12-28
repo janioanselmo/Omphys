@@ -111,6 +111,7 @@ from omphys.domain.physics import PhysicsSetup, StateCoupling, StateScheme, Stat
 from omphys.domain.physics.state import unknown_until_solved
 from omphys.domain.shared import Identifier, Quantity, si_symbol
 from omphys.domain.study import Transient
+from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
 from omphys.infrastructure.fenicsx.nodal_measure import nodal_measure
@@ -367,7 +368,8 @@ class UserStateVariable:
         mesh = context.mesh
         self.driver = fem.Function(u.function_space, name=f"omphys_{self.name}_driver")
         own = str(context.setup.interface.variables[0].name)
-        known = {**dict(fields), own: self.driver}
+        solved = components_over(fields, {own: self.driver}, context.coordinates)
+        known = {**dict(fields), **solved}
         space = self.function.function_space
         points = space.element.interpolation_points
         # A value folded to a constant has no mesh: adding 0*x (a constant 0, which UFL

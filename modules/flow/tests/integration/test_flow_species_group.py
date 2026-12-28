@@ -158,18 +158,24 @@ def _tied(text: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("strategy", "periodic"),
-    [("segregated", False), ("monolithic", False), ("segregated", True)],
+    ("strategy", "periodic", "speed_read"),
+    [
+        ("segregated", False, "norm(velocity)"),
+        ("monolithic", False, "norm(velocity)"),
+        ("segregated", True, "norm(velocity)"),
+        ("segregated", False, "velocity_y"),  # by component (ADR 0063)
+        ("monolithic", False, "velocity_y"),
+    ],
 )
 def test_every_equation_reads_the_end_of_the_step(
-    strategy: str, periodic: bool, solve: Solve
+    strategy: str, periodic: bool, speed_read: str, solve: Solve
 ) -> None:
     """The flow, the species and the heat, each with the variables of the others."""
     import ufl
     from dolfinx import fem
     from mpi4py import MPI
 
-    text = COLUMN.replace("STRATEGY", SETTINGS[strategy])
+    text = COLUMN.replace("STRATEGY", SETTINGS[strategy]).replace("norm(velocity)", speed_read)
     report, solved = solve("column", _tied(text) if periodic else text)
     _group(report, strategy, "flow", "heat", "species")
     speed, mobile, held, warm, dose = _stepped(10, 0.1)
@@ -188,7 +194,8 @@ def test_every_equation_reads_the_end_of_the_step(
     }
     exact = {"c": mobile, "held": held, "warm": warm, "dose": dose}
     print(
-        f"column, {strategy}, periodic {periodic}: velocity error {error}, {got} against {exact}"
+        f"column, {strategy}, periodic {periodic}, {speed_read}: velocity error {error}, "
+        f"{got} against {exact}"
     )
     assert error < 1e-3
     for name, value in exact.items():
