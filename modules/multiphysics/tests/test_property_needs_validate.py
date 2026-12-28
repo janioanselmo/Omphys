@@ -648,7 +648,7 @@ def test_a_region_integral_is_of_a_number(value: str, runs: bool, operation: str
         assert not found
     else:
         field = "output.region_integrals.q.expression"
-        refused(found, field, "a vector, a number is needed; take norm(displacement)")
+        refused(found, field, "read a component (displacement_x, displacement_y) or")
     assert not problems({"solid": SOLID}, {"type": "eigenfrequency", "modes": 1}, output=output)
 
 
@@ -680,22 +680,54 @@ def test_a_vector_in_a_source_a_property_a_rate_and_an_event() -> None:
     assert not problems({"solid": SOLID}, TRANSIENT, **dose("1[1/(m*s)]*norm(displacement)"))
 
 
-def test_an_event_that_reads_a_component_is_told_what_to_write() -> None:
-    def peak(value: str) -> dict[str, str]:
+def test_components_of_the_own_field_where_a_value_is_evaluated_with_the_solution() -> None:
+    """An event, a rate and a region integral take them; a coordinate must be of the model."""
+
+    def found(value: str) -> dict[str, str]:
         event = {"physics": "solid", "at": {"times": ["1 s"]}, "set": "peak", "value": value}
         event |= {"region": "lower", "aggregate": "max"}
-        variable = {"peak": {"unit": "m", "initial": "0 m"}}
+        dose = {**DOSE["state_variables"]["dose"], "rate": f"({value})/1[m*s]"}
         return problems(
-            {"solid": SOLID}, TRANSIENT, global_variables=variable, events={"sample": event}
+            {"solid": SOLID},
+            TRANSIENT,
+            global_variables={"peak": {"unit": "m", "initial": "0 m"}},
+            events={"sample": event},
+            state_variables={"dose": dose},
+            output={"region_integrals": {"moved": {"expression": value}}},
         )
 
-    found = peak("displacement_x")
-    message = found["events.sample.value"]
-    assert "displacement_x is a component of displacement" in message
-    assert message.endswith("as in norm(displacement)")
-    assert "no other physics" not in message
-    refused(peak("displacement"), "events.sample.value", "displacement is a vector, a number")
-    assert not peak("norm(displacement)")
+    fields = ("events.sample.value", "state_variables.dose.rate")
+    fields += ("output.region_integrals.moved.expression",)
+    for value in ("displacement_x", "1[m]*diff(displacement_y, x)", "norm(displacement)"):
+        assert not found(value)
+    for value in ("displacement_z", "displacement_r"):
+        for field in fields:
+            refused(found(value), field, "displacement_x, displacement_y")
+    for field in fields:
+        refused(found("displacement"), field, "read a component (displacement_x, displacement_y)")
+
+
+@pytest.mark.parametrize("name", ["displacement_y", "displacement_r"])
+def test_a_property_reads_the_components_of_other_physics_only(name: str) -> None:
+    both = {"solid": SOLID, "heat": HEAT}
+    slope = f"diff({name}, x)" if name == "displacement_y" else f"{name}/1[m]"
+    follows = [of(f"1[W/(m*K)]*(1 + {name}/1[m])"), of(f"1[W/(m*K)]*(1 + norm({slope}))")]
+    field = "materials.m.properties.thermal_conductivity"
+    for value in follows:
+        found = problems(both, material={"thermal_conductivity": value})
+        if name == "displacement_y":
+            assert not found
+        else:
+            refused(found, field, "unknown variable 'displacement_r'")
+
+    field = "materials.m.properties.youngs_modulus"
+    stated = "youngs_modulus reads displacement_y, a component of displacement, which the physics"
+    points = {"table": {"displacement_y": ["0 m", "1 m"], "value": ["1 GPa", "2 GPa"]}}
+    if name == "displacement_y":
+        for given in (of("1[GPa]*(1 + displacement_y/1[m])"), points):
+            found = problems(both, material={"youngs_modulus": given})
+            refused(found, field, stated)
+            refused(found, field, "may read the coordinates and the fields of other physics")
 
 
 # ------------------------------------------------------------------------- eigenvalues

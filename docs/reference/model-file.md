@@ -1679,8 +1679,10 @@ output:
 ```
 
 - `expression` reads coordinates, `t`, the field of every physics and its
-  gradient (`grad`, `diff`, `norm`); it must be a scalar. A vector field is read whole,
-  not by component: `norm(displacement)`, not `displacement` or `displacement_x`.
+  gradient (`grad`, `diff`, `norm`); it must be a scalar. Of a vector field take a component
+  or the size, `displacement_x` or `norm(displacement)`, not `displacement`: the mean of
+  `velocity_x` over a channel times its section is the flow rate, and `diff(velocity_x, y)` the
+  shear rate of a flow along x.
 - `operation: integral` (default) gives ∫f dx in the unit of f times m³ (3D and
   axisymmetric, weighted by 2πr), m² (plane 2D, per metre of depth) or m (1D);
   `mean` gives ∫f dx / ∫dx in the unit of f; `max` and `min` give the largest and
@@ -3208,10 +3210,14 @@ unit, the others are measured relative to their size). A warning, not an error: 
 by `monolithic`, which ignores them.
 
 A vector field of another physics is read by component, `<field>_<coordinate>`:
-`velocity_x`, `displacement_r`. A field with that very name comes first. The whole vector
-where a number is needed is refused. Conditions, sources and parameters that may read a
-field may read components; material properties, state variables, events and region integrals
-may not yet. When a stationary step has a flow and physics that read it, the flow is solved
+`velocity_x`, `displacement_r`. A field, a state variable or a global variable with that very name
+comes first. The whole vector where a number is needed is refused. Conditions, sources, parameters
+and material properties read the components of the fields of *other* physics; state variables,
+events and region integrals also those of the physics they are evaluated with. In material
+properties, state variables, events and region integrals `diff(velocity_x, y)` is a derivative of a
+component. It is taken inside each cell and jumps from one to the next: with elements of degree 1
+it is one number per cell, so what a probe or a point of a state variable reads depends on the cell
+it falls in. A mean over a region, or a finer mesh, is a better measure. When a stationary step has a flow and physics that read it, the flow is solved
 first, or together with them if it reads their fields too (a coupled group); a
 transient step does the same at every instant. Give every component of an
 `advection`: one left out is zero, and `omphys validate` warns about it. With a flow of

@@ -64,6 +64,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import Transient
+from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
 from omphys.infrastructure.fenicsx.user_state import (
@@ -119,7 +120,8 @@ class _PointSystem:
         values = {v.name: g for v, g in zip(self.variables, guesses, strict=True)}
         self.rates: list[Any] = []
         for context, variables in carriers:
-            seen = {**context.fields, **fields, **context.global_fields}
+            solved = components_over(context.fields, fields, context.coordinates)
+            seen = {**context.fields, **solved, **context.global_fields}
             for neighbour in neighbours:  # those the forms read by a predictor
                 for other in user_states(neighbour):
                     if not other.eliminated:
@@ -347,7 +349,8 @@ class StateElimination:
         import ufl
 
         key, expression = variable.spec.definition
-        seen = {**context.fields, **self.stand_ins, **context.global_fields}
+        solved = components_over(context.fields, self.stand_ins, context.coordinates)
+        seen = {**context.fields, **solved, **context.global_fields}
         try:
             value = to_ufl(expression, UflScope(context.coordinates, time, seen))
         except SimulationError as error:

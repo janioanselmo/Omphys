@@ -766,11 +766,11 @@ class SimulationModel:
         return tuple(found)
 
     def integral_scope(self) -> Scope:
-        """Scope of a region integral (ADR 0041): every field, with its gradient."""
-        fields = {str(n): v.dimension for n, v in self._field_units().items()}
-        derivatives = tuple(fields)
-        fields.update(self._global_units())
-        return Scope.of(fields, self.geometry.space.coordinates, derivatives=derivatives)
+        """Scope of a region integral (ADR 0041): every field, with its gradient.
+
+        And the components of the vector fields (ADR 0063), as in the scopes below.
+        """
+        return self._reading_scope(state_gradients=True)
 
     def property_scope(self) -> Scope:
         """Scope of a material property given as an expression (ADR 0045).
@@ -778,10 +778,39 @@ class SimulationModel:
         Every field (solved fields with their gradients, the state variables
         without), the global variables, the coordinates and ``t``.
         """
-        fields = {str(n): v.dimension for n, v in self._field_units().items()}
-        solved = [str(n) for n in self._field_units() if not self._is_state(n)]
+        return self._reading_scope()
+
+    def _reading_scope(self, *, state_gradients: bool = False) -> Scope:
+        """Every field, state variable, global variable and component, by name.
+
+        The solved fields and the components of the vector ones have derivatives. A component
+        called like something else of the model gives way to it (ADR 0063).
+        """
+        units = self._field_units()
+        fields = {str(n): v.dimension for n, v in units.items()}
+        derivatives = [str(n) for n in units if state_gradients or not self._is_state(n)]
         fields.update(self._global_units())
-        return Scope.of(fields, self.geometry.space.coordinates, derivatives=solved)
+        for setup in self.physics:
+            for component in self._components_of(setup):
+                name = str(component.name)
+                if name not in fields:
+                    fields[name] = component.dimension
+                    derivatives.append(name)
+        return Scope.of(fields, self.geometry.space.coordinates, derivatives=derivatives)
+
+    def _own_component(self, setup: PhysicsSetup, name: Identifier | str) -> FieldVariable | None:
+        """Vector field of a physics that a name is a component of, if it is nothing else."""
+        if Identifier(str(name)) in self._field_units() or str(name) in self._global_units():
+            return None
+        return next(
+            (
+                variable
+                for variable in setup.interface.variables
+                for c in vector_components([variable], self.geometry.space.coordinates)
+                if str(c.name) == str(name)
+            ),
+            None,
+        )
 
     def _global_units(self) -> dict[str, Dimension]:
         """Return the global variables (ADR 0043) by name, with their dimensions."""
@@ -877,10 +906,7 @@ class SimulationModel:
         The fields its carrier sees (its own and the other physics') with their
         gradients, every state variable, the coordinates and ``t``.
         """
-        fields = {str(n): v.dimension for n, v in self._field_units().items()}
-        solved = [str(n) for n, v in self._field_units().items() if not self._is_state(n)]
-        fields.update(self._global_units())
-        return Scope.of(fields, self.geometry.space.coordinates, derivatives=solved)
+        return self._reading_scope()
 
     def _is_state(self, name: Identifier | str) -> bool:
         return any(str(s.name) == str(name) for s in self.state_variables)
@@ -1693,7 +1719,10 @@ class SimulationModel:
         seen: set[tuple[str, Identifier, Identifier]] = set()
         names = tuple(properties)
         globals_ = self._global_units()
-        known = self._field_units()  # an expression's unknown names are reported by its check
+        # an expression's unknown names are reported by its check
+        known = set(self._field_units()).union(
+            c.name for setup in self.physics for c in self._components_of(setup)
+        )
         for region in regions:
             material = self.material_of(region)
             if material is None:
@@ -1887,7 +1916,28 @@ class SimulationModel:
                             self.geometry.space,
                         )
                     )
+                    problems.extend(
+                        (message, _property_path(label, spec.name))
+                        for message in self._own_components_read(setup, material, spec)
+                    )
         return problems
+
+    def _own_components_read(
+        self, setup: PhysicsSetup, material: Material, spec: ParameterSpec
+    ) -> Iterator[str]:
+        """Refuse a property that reads its physics' own vector field by component (ADR 0063).
+
+        Whether it belongs in Newton's residual is asked by the name of the field.
+        """
+        if not material.has_property(spec.name):
+            return
+        for name in material.get_property(spec.name).model.variables:
+            if variable := self._own_component(setup, name):
+                yield (
+                    f"physics {setup.label}: material {material.id}: {spec.name} reads {name}, a "
+                    f"component of {variable.name}, which the physics solves itself; it may read "
+                    "the coordinates and the fields of other physics, by component too (ADR 0063)"
+                )
 
     def _check_zero_needs_storage(self) -> list[Located]:
         """Refuse a zero that only a storage term everywhere makes harmless (e.g. no diffusion).
@@ -2261,8 +2311,7 @@ class SimulationModel:
             try:
                 found = check(definition, self.state_scope(spec))
             except DomainError as error:
-                hint = self._component_hint(definition)
-                problems.append((f"{where}: {key}: {error}{hint}", (*path, key)))
+                problems.append((f"{where}: {key}: {error}", (*path, key)))
             else:
                 keeps = spec.maximum is not None
                 if found.dimension != (spec.dimension if keeps else spec.rate_dimension):
@@ -2355,19 +2404,10 @@ class SimulationModel:
                     f"{setup.label} (regions: {_listing(self.regions_of(setup))})"
                 )
                 problems.append((msg, (*path, "region")))
-            scope = Scope.of(
-                {
-                    **{str(n): v.dimension for n, v in self._field_units().items()},
-                    **self._global_units(),
-                },
-                self.geometry.space.coordinates,
-                derivatives=[str(n) for n in self._field_units() if not self._is_state(n)],
-            )
             try:
-                checked = check(event.value, scope)
+                checked = check(event.value, self._reading_scope())
             except DomainError as error:
-                hint = self._component_hint(event.value)
-                problems.append((f"{where}: value: {error}{hint}", (*path, "value")))
+                problems.append((f"{where}: value: {error}", (*path, "value")))
                 continue
             if target is not None and checked.dimension != target.dimension:
                 msg = (
@@ -2404,13 +2444,10 @@ class SimulationModel:
             where = f"physics {need.physics}: {need.via}"
             if (
                 not solvers
-                and need.via.startswith(("event ", "state variable "))
-                and any(
-                    need.field == c.name
-                    for c in self._components_of(self.physics_setup(need.physics))
-                )
+                and need.via.startswith(("event ", "state variable ", "material "))
+                and self._own_component(self.physics_setup(need.physics), need.field)
             ):
-                continue  # a component of its own field: said where the value is checked
+                continue  # a component of its own field: a material is refused with its property
             if not solvers and need.via.startswith("material "):
                 problems.append(
                     (
@@ -2728,7 +2765,6 @@ class SimulationModel:
                 check(integral.expression, scope)
             except DomainError as error:
                 msg = f"region integral {integral.name}: {error}"
-                msg += self._component_hint(integral.expression)
                 problems.append((msg, (*path, "expression")))
                 continue
             try:
@@ -3289,24 +3325,6 @@ class SimulationModel:
                     problems.setdefault(finding.path, f"physics {setup.label}: {finding.message}")
         return [(message, path) for path, message in problems.items()]
 
-    def _component_hint(self, value: Expression) -> str:
-        """Say what to write where a value reads a component and only whole fields are read."""
-        known = {*map(str, self._field_units()), *self._global_units()}
-        read = [
-            (str(component.name), str(variable.name))
-            for setup in self.physics
-            for variable in setup.interface.variables
-            for component in vector_components([variable], self.geometry.space.coordinates)
-            if str(component.name) in value.fields and str(component.name) not in known
-        ]
-        if not read:
-            return ""
-        name, field_ = read[0]
-        return (
-            f"; {name} is a component of {field_}, and only a condition or a source of another "
-            f"physics reads one: here {field_} is read whole, as in norm({field_})"
-        )
-
     def _check_vector_reads(self) -> list[Located]:
         """Refuse a vector where a number is needed, in the values the steps evaluate.
 
@@ -3324,17 +3342,15 @@ class SimulationModel:
             return []
         problems: dict[ProblemPath, str] = {}
 
-        def refuse(
-            where: str, value: Expression, path: ProblemPath, own: set[Identifier] | None = None
-        ) -> None:
-            """``own``: the fields of a reader that sees the components of the others."""
+        def refuse(where: str, value: Expression, path: ProblemPath, own: set[Identifier]) -> None:
+            """``own``: the fields the reader does not see by component."""
             use = None if value.reading.tests else vector_use(value, vectors)
             if use is None:
                 return
             read = next(name for name in value.fields if name in vectors)
             names = ", ".join(f"{read}_{c}" for c in self.geometry.space.coordinates)
             instead = f"take norm({read})"
-            if own is not None and Identifier(read) not in own:
+            if Identifier(read) not in own:
                 instead = f"read a component ({names}) or {instead}"
             text = f"the value {value} {use}, a number is needed; {instead}"
             problems.setdefault(path, f"{where}: {text}")
@@ -3361,9 +3377,14 @@ class SimulationModel:
                         where = f"physics {setup.label}: material {material.id}: {name}"
                         path = self.property_path(region, name)
                         if isinstance(part, ExpressionModel):
-                            refuse(where, part.expression, path)
+                            refuse(where, part.expression, path, own)
                         elif isinstance(part, TabulatedModel) and str(part.variable) in vectors:
+                            names = ", ".join(
+                                f"{part.variable}_{c}" for c in self.geometry.space.coordinates
+                            )
                             msg = f"{where} is tabulated in {part.variable}, a vector"
+                            if part.variable not in own:
+                                msg += f"; use a component ({names})"
                             problems.setdefault(path, msg)
         marched = {
             setup.label
@@ -3374,16 +3395,16 @@ class SimulationModel:
             if spec.physics in marched:
                 key, definition = spec.definition
                 path = spec.origin or ("state_variables", str(spec.name), key)
-                refuse(f"state variable {spec.name}: {key}", definition, path)
+                refuse(f"state variable {spec.name}: {key}", definition, path, set())
         for event in self.events:
             if event.physics in marched:
                 path = ("events", str(event.name), "value")
-                refuse(f"event {event.name}: value", event.value, path)
+                refuse(f"event {event.name}: value", event.value, path, set())
         for integral in self.output.region_integrals:
             steps = self._steps_of(self.integral_physics(integral).label)
             if any(not isinstance(step, EigenStep) for step in steps):
                 path = ("output", "region_integrals", str(integral.name), "expression")
-                refuse(f"region integral {integral.name}", integral.expression, path)
+                refuse(f"region integral {integral.name}", integral.expression, path, set())
         return [(message, path) for path, message in problems.items()]
 
     def _check_steady_states(self) -> list[Located]:
