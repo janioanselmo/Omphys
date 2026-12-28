@@ -123,7 +123,7 @@ class _Retry:
         if self._failed:  # PETSc would keep the factor that failed, whatever the matrix is now
             _drop_factor(solver)
         if self._margin is None:
-            solver.setUp()  # what the solve does next, and then finds done
+            _factorise(solver)  # what the solve does next, and then finds done
         else:
             _set_up(solver, self._margin)
         error, first = _state(pc)
@@ -158,6 +158,16 @@ def _drop_factor(solver: Any) -> None:
     solver.setOperators(*operators)
 
 
+def _factorise(solver: Any) -> None:
+    """Make the factor of the present matrix, if it is not there.
+
+    The set-up of the solver leaves a matrix that was assembled again in place to the
+    preconditioner, which would see it only in the middle of the solve.
+    """
+    solver.setUp()
+    solver.getPC().setUp()
+
+
 def _set_up(solver: Any, margin: int) -> None:
     """Set a solver up; a factor made here gets ``margin`` % more space than estimated.
 
@@ -175,7 +185,7 @@ def _set_up(solver: Any, margin: int) -> None:
     try:
         pc.setFactorSetUpSolverType()
         pc.getFactorMatrix().setMumpsIcntl(14, margin)
-        solver.setUp()
+        _factorise(solver)
     finally:
         if given is not None:
             database.setValue(name, given)

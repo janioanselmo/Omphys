@@ -2012,6 +2012,10 @@ class SimulationModel:
                             (message, path)
                             for message in _prestress_physics(where, in_step, solved)
                         )
+                    if isinstance(step, Eigenfrequency) and step.damped:
+                        problems.extend(
+                            (message, path) for message in _damped_physics(where, in_step)
+                        )
                     kind = "eigenfrequency" if isinstance(step, Eigenfrequency) else "eigenvalue"
                     problems.extend(
                         self._check_transient_properties(where, in_step, reported, f"{kind} steps")
@@ -3950,6 +3954,25 @@ def _prestress_physics(
         for setup in in_step
         if setup.label not in solved
     ]
+
+
+def _damped_physics(where: str, in_step: list[PhysicsSetup]) -> list[str]:
+    """Physics whose Rayleigh damping a step with ``damped: true`` cannot use (ADR 0051)."""
+    problems = []
+    for setup in in_step:
+        if setup.damping is None:
+            problems.append(
+                f"{where}: damped: true uses the Rayleigh damping of the physics, and "
+                f"{setup.label} has none; give it damping: {{rayleigh: ...}}, or leave damped out "
+                "(a damping coefficient of the equation itself is always used)"
+            )
+        elif setup.mixed and setup.damping.stiffness.si_value:
+            problems.append(
+                f"{where}: physics {setup.label}: damped: true does not take a "
+                "stiffness-proportional damping in formulation mixed, as transient steps do "
+                "not; give the mass-proportional one only (ADR 0051)"
+            )
+    return problems
 
 
 def _eigen_physics(

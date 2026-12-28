@@ -83,6 +83,7 @@ from omphys.infrastructure.fenicsx.context import (
     NonlinearTerms,
     NonlocalTerm,
 )
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.free_level import FreeLevel, LevelledSteps
 from omphys.infrastructure.fenicsx.mixed import MixedSteps, first_step
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace
@@ -298,6 +299,7 @@ class ThetaStepper:
         for key in self.options:
             del options[f"{self.prefix}{key}"]
         solver.setOperators(matrix)
+        retry_with_more_memory(solver)
         self.operators.append(_Operator(dt, theta, matrix, solver))
         return solver
 
@@ -1743,6 +1745,7 @@ class GeneralizedAlphaStepper:
         for key in self.options:
             del options[f"{self.prefix}{key}"]
         solver.setOperators(matrix)
+        retry_with_more_memory(solver)
         return solver
 
     def _solve(self, solver: Any, at: float) -> None:
@@ -2164,6 +2167,7 @@ class NewtonAlphaStepper:
         for key in linear:
             del settings[f"{self.prefix}initial_{key}"]
         solver.setOperators(matrix)
+        retry_with_more_memory(solver)
         try:
             solver.solve(vector, solution)
             reason = solver.getConvergedReason()

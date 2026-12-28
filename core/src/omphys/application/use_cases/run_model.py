@@ -290,7 +290,8 @@ def _mode_entry(mode: ModeSummary) -> dict[str, Any]:
         if mode.root is not None:
             entry["eigenvalue_real"] = mode.root.real
             entry["eigenvalue_imaginary"] = mode.root.imag
-            entry["eigenvalue_error"] = mode.error
+            if not mode.proportional:
+                entry["eigenvalue_error"] = mode.error
             entry["damped_frequency"] = mode.damped_frequency
             entry["damped_frequency_unit"] = "Hz"
             entry["damping_ratio"] = mode.damping_ratio

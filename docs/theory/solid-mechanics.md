@@ -350,6 +350,13 @@ axisymmetric modes exist, and plane 2D models have in-plane modes only. Equal
 frequencies (symmetric sections) have modes that are any basis of their
 eigenspace.
 
+With `damped: true`, the Rayleigh damping $\mathbf{C} = a_M \mathbf{M} + b_K \mathbf{K}$ is used
+(ADR 0051). It keeps the undamped modes, so no quadratic problem has to be solved: each
+$\omega$ gives $\lambda^2 + (a_M + b_K \omega^2) \lambda + \omega^2 = 0$ for the motion
+$\boldsymbol{\phi}\, e^{\lambda t}$, with the ratio $\zeta = a_M / (2 \omega) + b_K \omega / 2$ and the
+damped frequency $\omega \sqrt{1 - \zeta^2} / (2 \pi)$. Verified against the quadratic solver on
+the same matrices, in 2D and 3D (`test_solid_rayleigh_modes.py`).
+
 ### Participation factors and effective modal mass
 
 For a uniform motion of the supports along the coordinate direction $d$, with

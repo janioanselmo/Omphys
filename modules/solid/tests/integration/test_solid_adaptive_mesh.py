@@ -20,7 +20,8 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[4] / "benchmarks" / "verification" / "adaptive_mesh")
 )
 
-from elastic_cases import solve_elastic
+from adaptive_cases import measure
+from elastic_cases import elastic_model, solve_elastic
 from transient_cases import solve_solid
 
 pytestmark = pytest.mark.integration
@@ -210,3 +211,13 @@ def test_a_load_that_grows_with_the_time(
     assert rounds.steps == [2, 2]
     assert all(0.85 < value < 1.2 for value in rounds.efficiency)
     assert manifest["engine"]["adaptive"]["norm"] == "energy, integrated over time"
+
+
+def test_curved_cells_under_pressure(write_model: Write, shared_dir: Path) -> None:
+    """A tube in P2 on cells that follow its walls."""
+    settings = SMALL.format(1200) + ", marking: 0.5"
+    name, text, density = elastic_model("ring", 2, 0.5, settings)
+    text = text.replace("mesh: {", "mesh: {geometric_order: 2, ")
+    rounds, _ = measure(write_model, shared_dir / "out", name, text, density)
+    assert rounds.rate > 0.9
+    assert all(0.9 < value < 1.1 for value in rounds.efficiency)

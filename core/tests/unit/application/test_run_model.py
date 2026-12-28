@@ -511,6 +511,39 @@ def test_damped_modes() -> None:
     ]
 
 
+def test_modes_with_rayleigh_damping() -> None:
+    import math
+
+    from omphys.application.use_cases.run_model import _mode_entry
+    from omphys.infrastructure.fenicsx.eigen import rayleigh_root
+    from omphys.interfaces.cli.main import _mode_lines
+
+    def mode(number: int, square: float, mass: float, stiffness: float = 0.0) -> ModeSummary:
+        root = rayleigh_root(square, mass, stiffness)
+        return ModeSummary(
+            "s", 1, "solid", "displacement", "eigenfrequency", number, square, 1e-12,
+            zero=square == 0, root=root, proportional=True,
+        )  # fmt: skip
+
+    rigid, under, over = mode(1, 0.0, 6.0), mode(2, 25.0, 6.0), mode(3, 25.0, 1.0, 1.0)
+    assert (rigid.root, rigid.flag, rigid.frequency, rigid.damping_ratio) == (0, "rigid", 0, None)
+    assert under.root == pytest.approx(complex(-3, 4))
+    assert (under.damping_ratio, under.flag) == (pytest.approx(0.6), "")
+    assert over.root is not None and over.root**2 + 26 * over.root + 25 == pytest.approx(0)
+    assert over.root.real == pytest.approx(-1)  # the slower; the other is -25
+    assert (over.damping_ratio, over.flag) == (pytest.approx(2.6), "overdamped")
+    assert under.frequency == over.frequency == pytest.approx(5 / (2 * math.pi))
+    grows = mode(4, -4.0, 3.0)  # a stiffness that is not positive
+    assert grows.root == pytest.approx(1) and grows.flag == "unstable"
+    assert rayleigh_root(0.0, 0.0, 0.0) == 0 and rayleigh_root(9.0, 0.0, 0.0) == 3j
+    entry = _mode_entry(under)
+    assert "eigenvalue_error" not in entry and "imaginary_file" not in entry
+    assert _mode_lines([rigid, under, over]) == [
+        "solid: damped modes (study s, step 1): 0 (rigid), 0.63662 Hz (damping ratio 0.6), "
+        "no oscillation (-1 1/s, overdamped)"
+    ]
+
+
 def test_modes_of_a_field_carried_by_a_flow() -> None:
     import math
 
