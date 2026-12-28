@@ -252,10 +252,10 @@ function New-FakeRelease([string]$Tag = 'v0.2.0', [bool]$WithSums = $true) {
 }
 
 function Install-Default {
-    param([string]$LocalFile = '', [bool]$Yes = $false, [string]$Hash = '', [bool]$NoHash = $false, [string]$RequestedVersion = '', [bool]$KeepOldOnes = $false, [string]$Location = '')
+    param([string]$LocalFile = '', [bool]$Yes = $false, [string]$Hash = '', [bool]$NoHash = $false, [string]$RequestedVersion = '', [bool]$KeepOldOnes = $false, [string]$Location = '', [string]$OtherEngineFile = '')
     $env:LOCALAPPDATA = $script:Temp
     return Invoke-Install -RequestedVersion $RequestedVersion -LocalFile $LocalFile -ExpectedHash $Hash `
-        -NoHashCheck $NoHash -Yes $Yes -Location $Location -Keep $false -KeepOldOnes $KeepOldOnes
+        -NoHashCheck $NoHash -Yes $Yes -Location $Location -Keep $false -KeepOldOnes $KeepOldOnes -OtherEngineFile $OtherEngineFile
 }
 
 $savedLocalAppData = $env:LOCALAPPDATA
@@ -482,6 +482,35 @@ try {
         Assert-Equal 'Omphys,Omphys-0.2.0,Ubuntu-24.04' (Get-FakeNames)
         Assert-Equal 0 $script:Questions.Count 'not asked'
         Assert-EngineWorks 'at the end'
+    }
+    Test-Case '-EngineFile: the new one is installed and tried, and the one in use stays so' {
+        Set-OldPc @{ $inHome = 'model' }
+        $before = [IO.File]::ReadAllText($script:EngineTarget)
+        $other = Join-Path $script:Temp 'Omphys\updates\engine-new.json'
+        Assert-Equal 0 (Install-Default -OtherEngineFile $other) 'exit code'
+        Assert-Equal $before ([IO.File]::ReadAllText($script:EngineTarget)) 'engine file in use'
+        Assert-Equal 'Omphys,Omphys-0.2.0,Ubuntu-24.04' (Get-FakeNames)
+        Assert-Equal 'Omphys-0.2.0' (Get-Value (Read-JsonFile $other) 'wsl_distribution') 'the other file'
+        Assert-Equal 'ready' (Get-Value (Read-JsonFile (Join-Path (Get-RecordFolder) 'Omphys-0.2.0.json')) 'state') 'record'
+        Assert-True ($script:WslCalls -contains '-d Omphys-0.2.0 <trial>') 'a model solved'
+        Assert-True (-not ($script:WslCalls -like '-d Omphys <files>')) 'the old one was not looked into'
+        Assert-Equal 0 $script:Questions.Count 'not asked'
+        # Asked again, as after a power cut: the same engine, tried again.
+        Assert-Equal 0 (Install-Default -OtherEngineFile $other) 'again'
+        Assert-Equal 'Omphys,Omphys-0.2.0,Ubuntu-24.04' (Get-FakeNames)
+    }
+    Test-Case '-EngineFile when the new one fails: it goes, and no file is written' {
+        foreach ($why in 'trial', 'file') {
+            Reset-Fakes; Set-OldPc
+            if ($why -eq 'trial') { $script:FakeNewSolves = $false; $code = 9 }
+            else { $script:FakeFailing['*engine-file write*'] = 1; $code = 10 }
+            $before = [IO.File]::ReadAllText($script:EngineTarget)
+            $other = Join-Path $script:Temp 'Omphys\updates\engine-new.json'
+            Assert-Equal $code (Install-Default -OtherEngineFile $other) "exit code: $why"
+            Assert-True (-not (Test-Path -LiteralPath $other)) "no file: $why"
+            Assert-Equal $before ([IO.File]::ReadAllText($script:EngineTarget)) "engine file in use: $why"
+            Assert-Equal 'Omphys,Ubuntu-24.04' (Get-FakeNames)
+        }
     }
     Test-Case 'any step of the new one fails: codes 8, 9, 10, the new one goes, the old one and its file stay' {
         $steps = @(

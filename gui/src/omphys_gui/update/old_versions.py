@@ -354,14 +354,14 @@ def _copy_from_engine(wsl: Wsl, engine: Engine, documents: Path, count: int) -> 
         path = draft.as_posix()
         said = look_inside(wsl, engine.distribution, "copy", f"/mnt/{path[0].lower()}{path[2:]}")
         # Counted from Windows too: if the drive is not mounted, the copies are inside WSL.
-        sizes = [file.stat().st_size for file in _walk(_long(draft))]
+        sizes = [file.stat().st_size for file in _walk(long_path(draft))]
         here = {"files": [str(len(sizes))], "bytes": [str(sum(sizes))], "errors": ["0"]}
         whole = "done" in said and all(said.get(key) == value for key, value in here.items())
         if not whole or len(sizes) < count:
             raise CopyError("; ".join(said.get("error", [])[:3]) or f"{len(sizes)} of {count}")
         return _finished(draft)
     except BaseException:
-        shutil.rmtree(_long(draft), ignore_errors=True)  # only what was copied just now
+        shutil.rmtree(long_path(draft), ignore_errors=True)  # only what was copied just now
         raise
 
 
@@ -409,10 +409,11 @@ def old_interfaces(
 def interface_in_use(folder: Path) -> bool:
     """Whether a program of the folder is running: Windows lets nobody write to its file."""
     programs = (folder / "pythonw.exe", folder / "python.exe", folder / "Scripts" / "omphys.exe")
-    return any(program.exists() and _is_running(program) for program in programs)
+    return any(program.exists() and is_running(program) for program in programs)
 
 
-def _is_running(program: Path) -> bool:
+def is_running(program: Path) -> bool:
+    """Whether a program is running: Windows then lets nobody write to its file."""
     if sys.platform == "win32":
         import ctypes
 
@@ -436,9 +437,9 @@ def interface_files(folder: Path, stop: Event | None = None) -> tuple[Path, ...]
     """
     known, packages = _installed(folder)
     found = []
-    for file in _walk(_long(folder)):
+    for file in _walk(long_path(folder)):
         _go_on(stop)
-        inside = file.relative_to(_long(folder)).as_posix()
+        inside = file.relative_to(long_path(folder)).as_posix()
         key = inside.lower()
         if key in _AT_THE_TOP or key.startswith(_OF_THE_INSTALLER) or "/__pycache__/" in key:
             continue
@@ -513,7 +514,7 @@ def remove_interface(
     if stop is not None and stop.is_set():
         return Removal(interface, Kept.NOT_REMOVED, STOPPED, copies)
     try:
-        (uninstall or _start_uninstaller)(folder / UNINSTALLER)
+        (uninstall or start_uninstaller)(folder / UNINSTALLER)
     except OSError as error:
         return Removal(interface, Kept.NOT_REMOVED, str(error), copies)
     end = time.monotonic() + timeout
@@ -524,7 +525,8 @@ def remove_interface(
     return Removal(interface, copies=copies)
 
 
-def _start_uninstaller(program: Path) -> None:
+def start_uninstaller(program: Path) -> None:
+    """Start an uninstaller without questions; it goes on by itself."""
     # As Explorer does: Windows asks for an administrator if the program is for all users.
     if sys.platform == "win32":
         os.startfile(program, arguments="/S", cwd=tempfile.gettempdir())
@@ -583,14 +585,14 @@ def copy_files(
     try:
         for path in paths:
             _go_on(stop)
-            copy = _long(draft / path.relative_to(base))
+            copy = long_path(draft / path.relative_to(base))
             copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(_long(path), copy)
-            if not filecmp.cmp(_long(path), copy, shallow=False):
+            shutil.copy2(long_path(path), copy)
+            if not filecmp.cmp(long_path(path), copy, shallow=False):
                 raise CopyError(str(path))
         return _finished(draft)
     except BaseException:
-        shutil.rmtree(_long(draft), ignore_errors=True)
+        shutil.rmtree(long_path(draft), ignore_errors=True)
         raise
 
 
@@ -603,7 +605,7 @@ def _walk(folder: Path) -> Iterator[Path]:
             yield Path(place, name)
 
 
-def _long(path: Path) -> Path:
+def long_path(path: Path) -> Path:
     r"""Return a path that may be longer than 260 characters (``\\?\``)."""
     text = str(path.absolute())
     if os.name != "nt" or text.startswith("\\\\"):

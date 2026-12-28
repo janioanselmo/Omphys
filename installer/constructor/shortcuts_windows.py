@@ -160,19 +160,21 @@ def shares(folder: Path) -> bool:
 
 
 # ------------------------------------------------------------------ the two moments
-def update_pins(link: Path, prefix: Path) -> None:
+def update_pins(link: Path, prefix: Path, leaving: Path | None = None) -> None:
     """Make the pinned icons of the GUI start this version.
 
-    Those are the ones of an installed version, or of one that is gone. A pinned icon is a copy
-    of a shortcut: the new shortcut takes its place, under the name it has.
+    Those are the ones of an installed version, or of one that is gone or ``leaving``, which may
+    have no uninstaller. A pinned icon is a copy of a shortcut: the new shortcut takes its
+    place, under the name it has.
     """
     for pin in pins():
         target, arguments = read_link(pin)
         program = Path(target)
         if program.name.lower() != "pythonw.exe" or "-m omphys_gui" not in arguments:
             continue
-        installed = (program.parent / UNINSTALLER).exists() or not program.parent.exists()
-        if installed and program.parent != prefix:
+        ours = (program.parent / UNINSTALLER).exists() or not program.parent.exists()
+        ours = ours or (leaving is not None and points_into(pin, leaving))
+        if ours and program.parent != prefix:
             shutil.copyfile(link, pin)
             updated_item, unicode_path = 0x2000, 5
             shell = ctypes.windll.shell32
@@ -180,11 +182,11 @@ def update_pins(link: Path, prefix: Path) -> None:
             print(f"Omphys: {pin.name}, pinned to the taskbar, now opens this version")
 
 
-def installed(prefix: Path) -> None:
+def installed(prefix: Path, leaving: Path | None = None) -> None:
     """After the installation: the pinned icons follow the shortcut that was just made."""
     for link in shortcuts():
         if points_into(link, prefix):
-            update_pins(link, prefix)
+            update_pins(link, prefix, leaving)
             return
 
 
@@ -197,7 +199,7 @@ def uninstalling(prefix: Path) -> None:
                 check=False,
             )
             if made.returncode == 0:
-                installed(other)
+                installed(other, prefix)
                 break
     for link in shortcuts():
         if points_into(link, prefix):

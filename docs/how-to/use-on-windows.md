@@ -42,6 +42,7 @@ find the engine. Up to 1.4.0 the distribution was called `Omphys`, without a ver
 - **Options:** `-Version 1.0.0` (default: the latest release), `-Force` (yes to every
   question), `-WhatIf` (dry run: check and resolve, change nothing),
   `-KeepOld` (do not remove the older engines), `-RemoveOld` (only remove them, install nothing),
+  `-EngineFile <file>` (install and try the engine but do not use it yet: its engine file goes there),
   `-InstallLocation D:\WSL` (where the virtual disks go, each in a folder with the name of its engine),
   `-KeepDownload`, `-WslFile <file>` with `-Sha256 <hex>` (a `.wsl` already on
   disk, e.g. the `engine-assets` artifact of the *Engine image* workflow; the
