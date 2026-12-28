@@ -566,6 +566,22 @@ formulation, also for damped modes. Only notes: frequencies, tables and files st
    and do not depend on the velocity at all, and the estimate is small. With P2 or stabilisation the matrices are closer to the
    equation, whose modes grow as $e^{vx/2D}$, and the flag appears for that reason. No flag is no proof of a good mesh.
 
+**2026-12-28, damped modes against a free decay.** Tests only; nothing of the solver changes.
+
+1. *Decay of a transient step.* The terms $e^{\lambda t}$ in the probes of a transient step, found by the matrix pencil method, against the $\lambda$ of
+   the first two modes of the same mesh. A step of the trapezoidal rule (`spectral_radius: 1`) multiplies a term by
+   $(2 + \lambda \Delta t) / (2 - \lambda \Delta t)$, so its error can be taken out:
+
+   | Model | As sampled | Without the error of the step |
+   | --- | --- | --- |
+   | String held at both ends, one half damped | 1.2e-3 | 3e-14 |
+   | The same, free, modes around 0.7 Hz | 1.4e-3 | 5e-9 |
+   | Cantilever in plane stress, Rayleigh damping of both kinds | 8.3e-3 | 1.6e-8 |
+
+2. *A failure of LAPACK* (point 9 above). A search that fails after its solve starts again on the same solver and gives the same modes, none
+   of three copies lost, from zero and around a frequency. The non-symmetric problem has no second start: it stops with the error
+   of PETSc and gives no mode. No failure came up there in 180 problems of two to six equal bodies, on one and on two processes.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

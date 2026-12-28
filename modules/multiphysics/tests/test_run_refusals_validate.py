@@ -284,6 +284,22 @@ def test_a_mixed_solid_with_a_periodic_constraint(tmp_path: Path) -> None:
     assert report.ok, report.problems
 
 
+def test_a_mixed_solid_with_a_stiffness_proportional_damping(tmp_path: Path) -> None:
+    step = "eigenfrequency, modes: 2, damped: true"
+    both, mass = (
+        _solid(MIXED).rstrip("\n") + f"\n    damping: {{rayleigh: {{mass: 1 1/s{more}}}}}\n"
+        for more in (", stiffness: 1e-5 s", "")
+    )
+    [problem] = _validate(tmp_path, both, f"{{type: {step}}}").problems
+    assert problem.message == (
+        "study main, step 1: physics solid: damped: true does not take a stiffness-proportional "
+        "damping in formulation mixed, as transient steps do not; give the mass-proportional "
+        "one only (ADR 0051)"
+    )
+    report = _validate(tmp_path, mass, f"{{type: {step}}}")
+    assert report.ok, report.problems
+
+
 def test_a_mixed_solid_in_a_co_simulation(tmp_path: Path) -> None:
     [problem] = _validate(tmp_path, _solid(MIXED), SPAN, extra=_shared(solid="right")).problems
     refusal = _refused_by_the_run(tmp_path, "in a co-simulation")
