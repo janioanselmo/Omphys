@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyle,
     QTabWidget,
+    QToolBar,
     QToolButton,
     QTreeView,
     QVBoxLayout,
@@ -135,6 +136,7 @@ from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
 from omphys_gui.qt.update_bar import UpdateBar
 from omphys_gui.qt.updates import Updates
+from omphys_gui.qt.updating import Updating, this_program
 from omphys_gui.qt.uq import StudyPanel
 from omphys_gui.qt.workers import LatestTask, PreviewWorker, SchemaLoader, ValidationWorker
 from omphys_gui.view3d.results_widget import ResultsView
@@ -279,6 +281,9 @@ class MainWindow(QMainWindow):
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
         self._holding = False
+        self._held: list[QWidget | QAction] = []
+        self._leaving = False
+        self._to_do_when_it_works: list[Callable[[], None]] = []
         self._hidden_at_start: list[QWidget] = []
 
         self.tree_model = QStandardItemModel(self)
@@ -368,7 +373,8 @@ class MainWindow(QMainWindow):
         self._pages.addWidget(scroll)
         self._pages.addWidget(self.start_page)
         self.update_bar = UpdateBar(self)
-        self.updates = Updates(self.update_bar, self._engine_in_use)
+        self.updating = Updating(self, self.update_bar, this_program())
+        self.updates = Updates(self.update_bar, self._engine_in_use, updating=self.updating)
         middle = QWidget(self)
         over = QVBoxLayout(middle)
         over.setContentsMargins(0, 0, 0, 0)
@@ -431,9 +437,7 @@ class MainWindow(QMainWindow):
         if self._index is None and load_schema:
             self._loader = SchemaLoader(self)
             self._loader.loaded.connect(self.set_schema)
-            self._loader.failed.connect(
-                lambda message: self.log.write(self.tr("No forms: {0}").format(message))
-            )
+            self._loader.failed.connect(self._no_schema)
             self.log.write(self.tr("Reading the installed modules..."))
             self._loader.start()
 
@@ -610,6 +614,59 @@ class MainWindow(QMainWindow):
         self._fill_tree()
         self._show_findings(self._checked)  # said again, now that the schema tells what is missing
         self._show_selected(force=True)
+        self._works()
+
+    def _no_schema(self, message: str) -> None:
+        self.log.write(self.tr("No forms: {0}").format(message))
+        self._to_do_when_it_works.clear()
+
+    def when_it_works(self, do: Callable[[], None]) -> None:
+        """Call something once the window can be used, forms included; never if they fail."""
+        self._to_do_when_it_works.append(do)
+        if self._index is not None or self._loader is None:
+            QTimer.singleShot(0, self, self._works)
+
+    def _works(self) -> None:
+        waiting, self._to_do_when_it_works = self._to_do_when_it_works, []
+        for do in waiting:
+            do()
+
+    # ------------------------------------------------------------------ giving place to another
+    @property
+    def model_path(self) -> Path | None:
+        """The file of the model shown."""
+        return self._document.path
+
+    @property
+    def unsaved(self) -> bool:
+        """Whether something would be lost, or asked about, if the window closed now."""
+        study = self.study_panel.study
+        return (
+            self._text_timer.isActive()  # typed, and not yet in the model
+            or (self._document.modified and not self._document.untouched)
+            or (study is not None and study.modified)
+        )
+
+    def hold(self, *, on: bool) -> None:
+        """Let nothing be changed, while a new version opens with the same model."""
+        if not on:
+            for part in self._held:
+                part.setEnabled(True)
+            self._held = []
+        elif not self._held:
+            parts: list[QWidget | QAction] = [self.menuBar(), self.statusBar(), self._pages]
+            parts += self.findChildren(QToolBar)
+            parts += self.findChildren(QDockWidget)
+            parts += self.findChildren(QAction)  # their shortcuts
+            self._held = [part for part in parts if part.isEnabled()]
+            for part in self._held:
+                part.setEnabled(False)
+
+    def leave(self) -> bool:
+        """Close, after :meth:`hold`: what there was to save was asked before."""
+        self._leaving = True
+        self._leaving = not self.close()
+        return not self._leaving
 
     # ------------------------------------------------------------------ files
     def new_model(self, space: str = "3d") -> None:
@@ -1310,6 +1367,7 @@ class MainWindow(QMainWindow):
             remove_old = QAction(self.tr("&Remove older versions..."), self)
             remove_old.triggered.connect(lambda: old_versions.show(self, self.engine_settings))
             help_menu.addAction(remove_old)
+            help_menu.aboutToShow.connect(lambda: remove_old.setEnabled(not self.updating.working))
         about = QAction(icon("help"), self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
         help_menu.addAction(about)
@@ -2662,7 +2720,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self._runner.cancel()
-        if self.confirm_discard():
+        if self._leaving or self.confirm_discard():
             self._validation_timer.stop()
             self._preview_timer.stop()
             if self._validator is not None:

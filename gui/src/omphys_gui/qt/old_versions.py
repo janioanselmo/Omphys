@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui import __version__
+from omphys_gui.model.language import tr as _tr
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.update import old_versions as old
@@ -194,7 +195,7 @@ class OldVersionsDialog(QDialog):
         self._parts = parts
         self.list.clear()
         for part in parts:
-            item = QListWidgetItem(self._name(part), self.list)
+            item = QListWidgetItem(name_text(part), self.list)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked)
         self._rest(
@@ -232,12 +233,12 @@ class OldVersionsDialog(QDialog):
         if self._waiting:
             part = self._waiting.pop(0)
             self._work(
-                self.tr("Removing {0}. This may take some minutes...").format(self._name(part))
+                self.tr("Removing {0}. This may take some minutes...").format(name_text(part))
             )
             self._task.request(partial(self._does.remove, part))
         elif self._results:
             self.list.clear()
-            self.list.addItems([self._outcome(result) for result in self._results])
+            self.list.addItems([outcome_text(result) for result in self._results])
             self.list.setWordWrap(True)
             self._rest(
                 self.tr("Some versions were kept. You can try again from the Help menu.")
@@ -272,24 +273,27 @@ class OldVersionsDialog(QDialog):
         self.remove_button.setEnabled(False)
         self.close_button.setEnabled(True)
 
-    def _name(self, part: Part) -> str:
-        if isinstance(part, Engine):
-            return self.tr("Engine {0} (WSL distribution {1})").format(
-                part.version, part.distribution
-            )
-        return self.tr("Interface {0} ({1})").format(part.version, part.folder)
 
-    def _outcome(self, result: Removal) -> str:
-        said = {
-            None: self.tr("removed"),
-            Kept.IN_USE: self.tr("kept, because it is in use: close it first"),
-            Kept.CANNOT_LOOK: self.tr("kept, because it was not possible to look for your files"),
-            Kept.COPY_FAILED: self.tr("kept, because your files could not be copied"),
-            Kept.NOT_REMOVED: self.tr("kept, because Windows did not remove it"),
-        }[result.kept]
-        text = f"{self._name(result.part)}: {said}"
-        if result.kept is not None and result.detail:
-            text += f" ({result.detail})"
-        if result.copies is not None:
-            text += ". " + self.tr("Your files were copied to {0}").format(result.copies)
-        return text
+def name_text(part: Part) -> str:
+    """Return the name of a version for the user."""
+    if isinstance(part, Engine):
+        text = _tr("Engine {0} (WSL distribution {1})")
+        return text.format(part.version, part.distribution)
+    return _tr("Interface {0} ({1})").format(part.version, part.folder)
+
+
+def outcome_text(result: Removal) -> str:
+    """Say what came of a removal, and where the files of the user are."""
+    said = {
+        None: _tr("removed"),
+        Kept.IN_USE: _tr("kept, because it is in use: close it first"),
+        Kept.CANNOT_LOOK: _tr("kept, because it was not possible to look for your files"),
+        Kept.COPY_FAILED: _tr("kept, because your files could not be copied"),
+        Kept.NOT_REMOVED: _tr("kept, because Windows did not remove it"),
+    }[result.kept]
+    text = f"{name_text(result.part)}: {said}"
+    if result.kept is not None and result.detail:
+        text += f" ({result.detail})"
+    if result.copies is not None:
+        text += ". " + _tr("Your files were copied to {0}").format(result.copies)
+    return text
