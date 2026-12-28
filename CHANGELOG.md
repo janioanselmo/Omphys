@@ -6,8 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-28
+
 ### Added
 
+- Interface in other languages: *View > Language*, with the titles of the core and the modules in Portuguese; the rest is in progress. A module brings its own translations (`ModuleManifest.locales`), and `model_schema(modules=True, language=...)` returns them (ADR 0073, #612).
 - The documentation address opens an official page, in English and Portuguese, with features, gallery, validation, download and contact; the index of the documentation is now `documentation.html` and the other addresses are the same (#582).
 - Damped modes take `around` and bodies that nothing holds, whose rigid motions come at zero, for a `pde` with `mass` and `damping` and for a prestressed solid: `damped: true` takes `prestress: previous`, with the stiffness-proportional damping of the unloaded body, as in transient steps (ADR 0051, #604).
 - `omphys-multiphysics`: coupling `electromagnetic_heating`, the losses of a time-harmonic wave as a source of heat, with an optional `duty_factor`. It needs the physics of `omphys-rf`, which is in development and in no release, and reports `electromagnetic_power` per region. `omphys-rf` gives `dissipated_power_density` and `dissipated_power` (ADR 0072, #607).
@@ -55,6 +58,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Interface: a number typed with a decimal comma, or with a point where the system uses a comma, is no longer written as another number (`1,5` became 15; `0.5` became 5 with the system in Portuguese; 1.1.0 to 1.3.1). The text stays, the field is marked and the message says to use a point, also in `omphys validate` (#610).
 - GUI: the list of probes calls a physics by its title unless the user named it (#608).
 - GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
 - GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
@@ -1760,7 +1764,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/janioanselmo/Omphys/compare/v1.1.0...v1.2.0
