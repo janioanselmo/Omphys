@@ -798,7 +798,7 @@ with most of it are split, and the step is solved again from its start.
   `electrostatics` and the quasi-static linear solids, alone or together, also coupled by
   `joule_heating` and `thermal_expansion`; with both schemes and with fixed or adaptive time
   steps. Each physics has its own error and has to reach the target.
-- Refused: inertia (`dynamics: dynamic`, `mass`), events, more than one study step,
+- Refused: inertia (`dynamics: dynamic`, `mass`), more than one study step,
   `formulation: electroquasistatic`, `perfusion_damage`, and `immobile_exchange`.
 - `target_energy_error` is the error **of the mesh**, integrated over the time and relative to
   the solution integrated in the same way. **The error of the time steps is not estimated**:
@@ -808,6 +808,11 @@ with most of it are split, and the step is solved again from its start.
 - It pays when what needs small cells stays in one place: a layer under a wall, a source that
   does not move, a corner. When it moves, every cell on its way stays small during the whole step
   and there is little or no gain over a uniform mesh.
+- When something is switched during the step, by an [event](#global-variables-and-events) or by an
+  expression of time, the mesh serves every state. Each one weighs by its energy and by how long
+  it lasts: what is on for a short time takes small cells only with a small target. An event that
+  reads the solution, as a thermostat does, may switch at another instant on each mesh; the mesh
+  only gets finer, so the rounds end all the same.
 - The estimate is made after every time step, on every mesh, and takes most of the time of a
   round. Against a uniform mesh with the same error, small 2D models ran 2 to 2.5 times faster
   with elements of `degree: 1`, and no faster with `degree: 2`.

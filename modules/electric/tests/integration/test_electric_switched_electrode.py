@@ -204,7 +204,7 @@ def test_an_adaptive_mesh_serves_every_state(
     assert report.manifest["engine"]["adaptive"]["target_reached"]
     final = meshes[-1].handle.mesh
     owned = final.topology.index_map(2).size_local
-    centres = final.geometry.x[final.geometry.dofmap[:owned]].mean(axis=1)
+    centres = final.geometry.x[final.geometry.dofmaps[0][:owned]].mean(axis=1)
     near = {}
     for name, (x, y, _, _) in NEEDLES.items():
         found = int((np.hypot(centres[:, 0] - x / 1e3, centres[:, 1] - y / 1e3) < 1e-3).sum())

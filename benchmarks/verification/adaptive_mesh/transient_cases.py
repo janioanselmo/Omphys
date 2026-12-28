@@ -87,16 +87,16 @@ physics:
     sources:
       - type: heat_source
         power_density:
-          expression: "10[W/m^3]*on*exp(-((x - 0.5[m])^2 + (y - 0.5[m])^2)/0.0032[m^2])"
+          expression: "10[W/m^3]*heating*exp(-((x - 0.5[m])^2 + (y - 0.5[m])^2)/0.0032[m^2])"
 global_variables:
-  on: {unit: "1", initial: 1}
+  heating: {unit: "1", initial: 1}
 probes:
   middle: {point: [0.5 m, 0.5 m]}
 events:
   look:
     physics: heat
     at: {start: 0.05 s, period: 0.05 s}
-    set: on
+    set: heating
     value: "if(temperature < 301[K], 1, 0)"
     probe: middle
 studies: {main: {steps: [{type: transient, span: {end: 1 s, step: 0.05 s}}]}}
