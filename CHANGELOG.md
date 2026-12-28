@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: the table of modes shows what the physics reports of each one, such as the quality factor of a cavity, and says
+  *not available* where a mode does not have it. In Portuguese the names of the quantities and the marks of the modes
+  are told in words, and so are the messages of `pde`, of the co-simulation and of the battery cells; the exported CSV
+  keeps the names of the file (#653).
 - Tutorial *A window in a waveguide* and the example `examples/rf/waveguide_window`: S11 and S21 of a PTFE plug from
   8 to 12 GHz, against the transmission line (#649).
 - GUI in Portuguese: the problems of the model and the names of the fields in the results. What is not translated yet
@@ -92,6 +96,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: the list of steps of the results no longer cuts a mode with its frequency (#653).
 - In `eigenvalue`, `eigenfrequency` and `buckling` steps the notes of every physics reach the run. In `eigenvalue` steps
   one says that the mesh is too coarse for the velocity that carries the field, where the decay rates may be far off
   (25 % at a cell Péclet number of 2 and 81 % at 4 in a 1D case with elements of degree 1); 1.3.0 to 1.4.0 dropped it.
