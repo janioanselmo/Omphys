@@ -1263,6 +1263,7 @@ class FenicsxSolverBackend:
                         entity_maps=context.entity_maps,
                         preconditioner=nearly_null,
                         constraint=constraint,
+                        match_quadrature=context.axisymmetric,
                     )
                     newton.advice = STATIONARY_ADVICE
                     outer = None
@@ -1905,6 +1906,7 @@ class FenicsxSolverBackend:
                         context.entity_maps,
                         system.measures,
                         context.mesh,
+                        match_quadrature=context.axisymmetric,
                     )
                     newton.advice = STATIONARY_ADVICE
                     newton.solve()
