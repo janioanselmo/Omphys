@@ -259,6 +259,9 @@ class SettingsPanel(QWidget):
             follow_reading_order(self)
             self.scroll_area.setVisible(True)
             self.fragment.setVisible(False)
+            layout = self.layout()
+            if layout is not None:
+                layout.activate()  # now: a text of more lines is never painted in the old height
             return
         if node.path == ():
             value = _scalars(value)

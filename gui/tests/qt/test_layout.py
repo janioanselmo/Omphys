@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import QRect
+from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.qt.main_window import MainWindow
@@ -64,3 +65,34 @@ def test_a_long_list_and_a_long_note_do_not_widen_their_pane(qtbot: QtBot) -> No
     one = note.minimumHeight()
     note.setText("a text that needs several lines in a pane as narrow as this one is")
     assert note.minimumHeight() >= 3 * one
+
+
+def test_a_description_of_more_lines_is_whole_at_once_and_without_marks(
+    qtbot: QtBot, complete_schema: dict[str, Any], examples: Path
+) -> None:
+    """The height followed the text only after the first picture, which cut the letters."""
+    window = MainWindow(schema=complete_schema, live_validation=False, render_3d=False)
+    qtbot.addWidget(window)
+    window.confirm_discard = lambda: True  # type: ignore[method-assign]
+    window.auto_preview = False
+    window.show()
+    assert window.open_file(examples / "electric" / "busbar" / "model.yaml")
+    detail = window.settings.detail
+    for path in (("name",), ("mesh",), ("studies",), ("probes",), ("mesh",)):
+        window.select_path(path)
+        assert detail.height() >= detail.heightForWidth(detail.width()), path
+        assert "`" not in detail.text() and "ADR" not in detail.text()
+    assert "refinements" in detail.text()
+    assert detail.heightForWidth(detail.width()) > 1.5 * detail.fontMetrics().height()
+
+
+def test_no_form_shows_the_marks_of_the_descriptions(
+    qtbot: QtBot, complete_schema: dict[str, Any]
+) -> None:
+    window = MainWindow(schema=complete_schema, live_validation=False, render_3d=False)
+    qtbot.addWidget(window)
+    window.select_path(("mesh",))
+    form = window.form
+    assert form is not None
+    for widget in form.findChildren(QWidget):
+        assert "``" not in widget.toolTip() + widget.accessibleDescription()
