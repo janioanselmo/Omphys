@@ -971,7 +971,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         quasi_static=not timed,
         rules=(_expressions_rule, _well_posed_rule, _flux_rule, _general_rule),
         step_rules=(_second_order_rule, _buckling_rule, symmetry_rule),
-        model_rules=(inertia_rule, damped_modes_rule),
+        model_rules=(inertia_rule, prestress_rule, damped_modes_rule),
         residual_unit=form.source_unit,
         holds_level=_absorbs(form),
         buckling=True,  # of an equation that reads its field: _buckling_rule
@@ -1157,6 +1157,44 @@ def _second_order_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
         yield Finding(message, path)
 
 
+def prestress_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse ``prestress: previous`` where the solver has no tangent to take (ADR 0051).
+
+    It has one when a term is solved by Newton's method: a coefficient or a condition reads the
+    field, or a term of the stiffness reads time or a state or global variable.
+    """
+    form = _form(setup)
+    if not (
+        isinstance(step, Eigenfrequency)
+        and step.prestress is Prestress.PREVIOUS
+        and form.inertial
+        and not _reads_own_field(setup)
+    ):
+        return
+    moving = {str(s.name) for s in model.state_variables}
+    moving |= {str(g.name) for g in model.global_variables}
+    stiffness = [
+        value
+        for _, name, value in form.values()
+        if name != "weak" and form.destination(name, value) in ("a", "N")
+    ]
+    stiffness += [
+        bc.parameters.value("absorption")
+        for bc in setup.boundary_conditions
+        if str(bc.type) == "flux" and "absorption" in bc.parameters
+    ]
+    for value in stiffness:
+        if destination(value, str(form.field), bilinear=True) == "N":
+            return
+        if isinstance(value, Expression) and moving.intersection(map(str, value.fields)):
+            return
+    yield Finding(
+        f"no coefficient or condition reads {form.field}, so the previous solution does not "
+        "change its modes: leave out prestress: previous (ADR 0051)",
+        ("physics", str(setup.label), "equation"),
+    )
+
+
 def damped_modes_rule(
     model: SimulationModel, setup: PhysicsSetup, step: Step
 ) -> Iterator[Finding]:
@@ -1169,12 +1207,6 @@ def damped_modes_rule(
         return
     base: ValuePath = ("physics", str(setup.label), "equation")
     without = "; without damping (d_a) the step gives the undamped modes and takes it (ADR 0051)"
-    if step.prestress is Prestress.PREVIOUS and not _reads_own_field(setup):
-        yield Finding(
-            f"no coefficient or condition reads {form.field}, so the previous solution does not "
-            "change its modes: leave out prestress: previous (ADR 0051)",
-            base,
-        )
     if model.constraints_of(str(setup.label)):
         yield Finding(f"damped modes do not take periodic constraints yet{without}", base)
     if setup.damping is not None:

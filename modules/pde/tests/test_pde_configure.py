@@ -441,6 +441,37 @@ def test_damped_modes_take_no_constraint_nor_rayleigh(tmp_path: Path) -> None:
     assert any("do not take periodic constraints" in m for m in messages(validate(path)))
 
 
+@pytest.mark.parametrize("damping", ["", "        damping: 1\n"])
+@pytest.mark.parametrize(
+    ("absorption", "taken"),
+    [
+        ("2e-4 1/s", False),
+        ('{expression: "2e-4[1/s]*(1 + x/1[m])"}', False),
+        ('{expression: "2e-4[1/s]*concentration/1[mol/m^3]"}', True),
+        ('{expression: "2e-4[1/s]*(1 + t/1[h])"}', True),  # solved by Newton's method too
+        ('{expression: "2e-4[1/s]*level"}', True),
+    ],
+)
+def test_a_state_that_does_not_change_the_modes_is_not_taken(
+    tmp_path: Path, absorption: str, taken: bool, damping: str
+) -> None:
+    model = GOOD.replace(FLUX_T, "0 mol/(m^2*s)").replace(
+        '{expression: "1e-4[1/s] + 2e-5[1/s]*(concentration/1[mol/m^3])"}', absorption
+    )
+    model = model.replace("        damping: 1\n", f"        mass: 1 s\n{damping}")
+    check(tmp_path, model, "stationary}, {type: eigenfrequency, prestress: previous")
+    path = tmp_path / "m.yaml"
+    level = "global_variables: {level: {unit: '1', initial: 1}}\n" if "level" in absorption else ""
+    path.write_text(path.read_text(encoding="utf-8") + level, encoding="utf-8")
+    report = validate(path)
+    if taken:
+        assert report.ok, messages(report)
+        return
+    [problem] = report.problems
+    assert "leave out prestress: previous (ADR 0051)" in problem.message
+    assert problem.location == ("physics", "drug", "equation")
+
+
 def test_the_record_gives_each_term_as_written_with_its_unit_and_form(tmp_path: Path) -> None:
     report = check(tmp_path, GOOD)
     assert report.ok, messages(report)

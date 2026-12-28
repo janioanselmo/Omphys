@@ -292,7 +292,9 @@ metre of depth on plane 2D models, [f]·m in 1D).
 - Both need a symmetric operator: `convection` and `conservative_convection` are refused
   in them, unless they cancel. Terms that read the field need a stationary step before and
   `prestress: previous` (small oscillations about that solution); the flux of the general
-  form always reads it.
+  form always reads it. So does a stiffness that varies in time, or with a state or global variable: its
+  modes are those at the end of that step. In any other equation the solution changes nothing, and
+  `omphys validate` refuses `prestress: previous`.
 - Transient steps with `mass` solve `e_a u_tt + d_a u_t − ∇·(…) + … = f` by generalized-α, as
   the solids (ADR 0028; "Time schemes" in the model file reference): `spectral_radius` 1 keeps
   the energy, below it damps what the steps do not resolve; fixed or adaptive steps. The rate

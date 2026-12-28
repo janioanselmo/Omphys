@@ -460,6 +460,27 @@ def test_damped_modes_about_an_unstable_state(solve: Callable[..., Any]) -> None
     assert [m["flag"] for m in report.manifest["modes"]] == ["unstable", "overdamped"]
 
 
+@pytest.mark.parametrize("damping", [0.0, 0.8])
+def test_modes_at_the_instant_of_the_state(solve: Callable[..., Any], damping: float) -> None:
+    """A stiffness that varies in time is taken at the end of the step before: ``a = 16``."""
+    absorption = '{expression: "8[1/m^2]*(1 + t/1[s])"}'
+    damped = f"damping: {damping} s/m^2, " if damping else ""
+    report = solve(
+        f"instant{len(damped)}",
+        f"mass: 1 s^2/m^2, {damped}diffusion: 1, absorption: {absorption}",
+        "modes: 2, prestress: previous",
+        before="{type: transient, span: {end: 1 s, step: 0.5 s}}, ",
+        h=0.05,
+    )
+    modes = report.manifest["modes"]
+    exact = [(n * math.pi) ** 2 + 16 for n in (1, 2)]
+    print(f"at 1 s, damping {damping}: {modes}, exact omega^2 {exact}")
+    assert [m["eigenvalue"] for m in modes] == pytest.approx(exact, rel=2e-5)
+    if damping:
+        roots = [-damping / 2 + 1j * math.sqrt(w2 - damping**2 / 4) for w2 in exact]
+        assert _roots(report) == pytest.approx(roots, rel=1e-5)
+
+
 def _by_differences(cells: int, modes: int) -> Any:
     """``-u0'' + u0^3 = 40`` with 0 at the ends, then ``l^2 + d l + (-D^2 + 3 u0^2) = 0``.
 

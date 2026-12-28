@@ -1000,6 +1000,10 @@
   "{0}: {1}": "{0}: {1}",
   "{0}: {1} of the document": "{0}: {1} do documento",
   "{0}: {1} of {2} samples ({3} runs)": "{0}: {1} de {2} amostras ({3} rodadas)",
+  "{0!r} can be read in two ways: use a point for decimals (1.5), and a comma and a space between values (1, 5)": "{0!r} pode ser lido de dois jeitos: use ponto nos decimais (1.5), e vírgula com espaço entre os valores (1, 5)",
+  "Values: a comma and a space between them, a point for decimals: 1.5, 2": "Valores: vírgula com espaço entre eles e ponto nos decimais: 1.5, 2",
+  "damped frequency [Hz]": "frequência amortecida [Hz]",
+  "damping ratio": "razão de amortecimento",
   ", then ": ", depois ",
   " or ": " ou ",
   "there are none": "não há"
