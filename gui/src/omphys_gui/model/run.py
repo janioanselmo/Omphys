@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
+from omphys_gui.model.language import tr
 from omphys_runner import RunnerConfig, config_from_engine_file, run_command
 from omphys_runner.engine import MODES, default_mode
 from omphys_runner.engine_file import EngineFile
@@ -68,10 +69,10 @@ class EngineSettings:
             msg = f"engine mode {self.mode!r} is not one of {MODES}"
             raise ValueError(msg)
         if self.processes < 1:
-            msg = f"processes must be 1 or more, got {self.processes}"
+            msg = tr("processes must be 1 or more, got {0}").format(self.processes)
             raise ValueError(msg)
         if self.jobs < 0:
-            msg = f"jobs must be 0 (automatic) or more, got {self.jobs}"
+            msg = tr("jobs must be 0 (automatic) or more, got {0}").format(self.jobs)
             raise ValueError(msg)
 
     def to_dict(self) -> dict[str, Any]:
@@ -208,14 +209,22 @@ def check_engine(
     try:
         result = run(command, cwd=cwd, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as error:
-        return EngineCheck(False, "", f"cannot start the engine: {error}", tuple(command))
+        return EngineCheck(
+            False, "", tr("cannot start the engine: {0}").format(error), tuple(command)
+        )
     output = f"{result.stdout or ''}\n{result.stderr or ''}".strip()
     if result.returncode != 0:
-        last = output.splitlines()[-1] if output else f"exit code {result.returncode}"
-        return EngineCheck(False, "", f"the engine failed: {last}", tuple(command))
+        last = output.splitlines()[-1] if output else tr("exit code {0}").format(result.returncode)
+        return EngineCheck(False, "", tr("the engine failed: {0}").format(last), tuple(command))
     match = _VERSION.search(result.stdout or output)
     version = match.group(1) if match else ""
-    message = f"engine Omphys {version or '(version not read)'}"
+    message = (
+        tr("engine Omphys {0}").format(version)
+        if version
+        else tr("engine Omphys (version not read)")
+    )
     if version and version != gui_version:
-        message += f"; the GUI has {gui_version}: install the same version in both"
+        message += "; " + tr("the GUI has {0}: install the same version in both").format(
+            gui_version
+        )
     return EngineCheck(True, version, message, tuple(command))

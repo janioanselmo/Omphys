@@ -68,3 +68,18 @@ def entries() -> Any:
 )
 def test_the_search_finds_both_languages(entries: Any, typed: str, title: str) -> None:
     assert title in [entry.title for entry in search(entries, typed)]
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_texts_of_constants_follow_the_language() -> None:
+    from omphys_gui.model.outline import outline
+    from omphys_gui.model.plots import quantity_tables
+
+    labels = [node.label for node in outline({"probes": {}})]
+    assert {"Modelo", "Malha", "Sondas"} <= set(labels)
+    rows = [{"study": "s", "step": 1, "physics": "heat", "name": "heat_flow", "value": 1.0}]
+    (table,) = quantity_tables({"boundary_quantities": rows})
+    assert (table.title, table.labels[0]) == ("Grandezas no contorno", "estudo")
+    assert table.header[0] == "study"  # what a file written from it has
+    catalog = Catalog(SchemaIndex({"properties": {}}))
+    assert "Material da biblioteca" in [entry.title for entry in everything(catalog, {})]

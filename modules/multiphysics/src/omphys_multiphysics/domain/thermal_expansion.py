@@ -101,7 +101,8 @@ THERMAL_EXPANSION = CouplingInterface(
             description="Temperature at which the body is free of thermal strain.",
         ),
     ),
-    description="Thermal expansion: strain alpha (T - T_ref) I in the solid (thermal stress)",
+    description="Thermal expansion: the solid strains by alpha (T - T_ref) in every direction, "
+    "which gives the thermal stress.",
     synonyms=("thermal stress", "thermoelastic"),
 )
 """Published in the ``omphys.couplings`` entry-point group."""

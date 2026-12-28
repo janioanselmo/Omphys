@@ -13,12 +13,13 @@ from typing import Any
 
 from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.geometry import flow
+from omphys_gui.model.language import later
 
 SWITCHED = ("rotate", "mirror", "repeat")
 """The transformations with fields of their own, turned on and off (``move`` is one line)."""
 
-LINE = "along a line"
-AROUND = "around an axis"
+LINE = later("along a line")
+AROUND = later("around an axis")
 WAYS = (LINE, AROUND)
 """How the copies of one ``repeat`` are placed."""
 

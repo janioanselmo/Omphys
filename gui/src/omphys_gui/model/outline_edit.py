@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from omphys_gui.model import builder
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import OUTLINED, flow, stacked
+from omphys_gui.model.language import tr
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.units import convert, join_quantity, split_quantity
 
@@ -179,13 +180,13 @@ def set_cell(
     text = text.strip()
     if column in ("x", "y"):
         if not text:
-            raise DocumentError("a corner needs both coordinates")
+            raise DocumentError(tr("a corner needs both coordinates"))
         place = COLUMNS.index(column)
         for where in _places_of(table, row):
             document.set_value((*path, *where, place), _value(text))
         return
     if row >= table.count:
-        raise DocumentError("no segment leaves the last point of an open outline")
+        raise DocumentError(tr("no segment leaves the last point of an open outline"))
     if not table.segments:
         if not text:
             return
@@ -211,11 +212,13 @@ def add_corner(
         If no segment leaves the row, or its values cannot be read.
     """
     if row >= table.count:
-        raise DocumentError("no segment leaves the last point of an open outline")
+        raise DocumentError(tr("no segment leaves the last point of an open outline"))
     line = drawing(as_shape(str(document.value((*path, "primitive"))), table), parameters)
     points = line.segments[row].points
     if not points:
-        raise DocumentError(f"the segment of row {row + 1} cannot be read: correct it first")
+        raise DocumentError(
+            tr("the segment of row {0} cannot be read: correct it first").format(row + 1)
+        )
     units = _units(table, row)
     arc = len(points) > 2
     half = len(points) // 2
@@ -252,7 +255,7 @@ def remove_corner(document: ModelDocument, path: KeyPath, table: CornerTable, ro
     """
     least = 2 if table.segments else 3
     if len(table.corners) <= least:
-        raise DocumentError(f"the outline needs {least} corners or more")
+        raise DocumentError(tr("the outline needs {0} corners or more").format(least))
     count = table.count
     gone = min(row, count - 1)  # the segment that goes
     into = gone - 1 if gone else (count - 1 if table.closed else 1)

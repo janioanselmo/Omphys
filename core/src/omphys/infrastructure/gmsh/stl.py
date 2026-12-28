@@ -110,7 +110,7 @@ def _as_list(value: Any) -> Any:
 
 
 class StlSource(BaseModel):
-    """Shape of ``geometry.source`` for STL files."""
+    """Closed surfaces in STL files as the geometry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

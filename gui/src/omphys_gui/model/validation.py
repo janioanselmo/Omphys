@@ -18,6 +18,7 @@ from typing import Any
 
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.geometry import PreviewOutcome
+from omphys_gui.model.language import tr
 from omphys_gui.model.outline import OutlineNode, find
 
 
@@ -109,7 +110,7 @@ class ValidationResult:
     def summary(self) -> str:
         """One line for the status bar, e.g. ``2 errors, 1 warning (0.12 s)``."""
         if self.failure:
-            return f"validation failed: {self.failure}"
+            return tr("validation failed: {0}").format(self.failure)
         counts = {severity: 0 for severity in Severity}
         for item in self.findings:
             counts[item.severity] += 1
