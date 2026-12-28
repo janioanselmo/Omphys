@@ -13,6 +13,10 @@ Preprint: published on Zenodo on 2026-12-13,
 2027 (6-month public history rule; decision of the author, 11/12/2026); arXiv only if an
 endorser is found (decision of 12/12/2026).
 
+The published preprint describes 1.0.0. `paper.md` is now the draft of its next version, for
+1.4.0: before publishing it, 1.4.0 must be on PyPI and Zenodo, `Omphys2026` in `paper.bib`
+needs the version DOI, and the authors must confirm the AI usage disclosure and the text.
+
 Rules for editing:
 
 - Every number in the paper comes from the repository and the paragraph names the file
@@ -58,4 +62,5 @@ python -c "import re;t=open('paper/paper.md',encoding='utf-8').read().split('---
 
 (Body without the YAML header and the HTML comments; 1557 words on 2026-12-09, 1729 on
 2026-12-11 with the tables and acknowledgements; 1749 on 2026-12-12 with ADRs
-0042–0049 and `discretization.quadrature_degree`, after trimming to stay under 1750.)
+0042–0049 and `discretization.quadrature_degree`, after trimming to stay under 1750. 1746 words on 2026-12-28,
+updated to release 1.4.0.)
