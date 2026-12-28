@@ -7,6 +7,8 @@
 # current-density and load-ramp cases (each a check of its own result). FreeCAD from conda-forge is
 # large (about 4.4 GB, 7 to 8 min to install), so this job runs weekly, by hand and on PRs
 # that touch the add-on or the FreeCAD documents, and it is not a required check.
+# Last, the same add-on reaches the engine in its docker mode, with the published image: cases of
+# freecad_smoke.py, then runner/tests/test_docker.py (owner of the files, MPI, cancelling).
 # It also runs the tests of the cells of a document (ADR 0067 §2), which call this FreeCADCmd.
 name: FreeCAD
 
@@ -34,6 +36,7 @@ permissions:
 env:
   FREECAD_VERSION: "26.3"
   UCX_TLS: self,sm,tcp # see ci.yml (MPICH and the runners' RDMA card)
+  ENGINE_IMAGE: ghcr.io/janioanselmo/omphys:latest # the last release: what a user pulls
 
 jobs:
   smoke:
@@ -103,3 +106,25 @@ jobs:
             integrations/freecad_workbench/tests/freecad_gui_smoke.py || true
           cat "$OMPHYS_GUI_SMOKE_RESULT"
           head -n 1 "$OMPHYS_GUI_SMOKE_RESULT" | grep -qx PASS
+      - name: Engine image (the last release)
+        run: |
+          docker pull -q "$ENGINE_IMAGE"
+          docker run --rm "$ENGINE_IMAGE" omphys --version
+          id
+      - name: Smoke test in docker mode (FreeCADCmd, folder with spaces and accents)
+        env:
+          OMPHYS_SMOKE_MODE: docker
+          OMPHYS_SMOKE_DOCKER_IMAGE: ${{ env.ENGINE_IMAGE }}
+          OMPHYS_SMOKE_FOLDER: ${{ runner.temp }}/Simulação em Docker
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p "$OMPHYS_SMOKE_FOLDER"
+          "$HOME/micromamba/envs/freecad/bin/freecadcmd" \
+            integrations/freecad_workbench/tests/freecad_smoke.py heat solid bioheat 2>&1 \
+            | tee smoke_docker.log
+          grep -q "SMOKE OK" smoke_docker.log
+          grep -q "Omphys runs in docker mode" smoke_docker.log
+      - name: Runner in docker mode (owner of the files, MPI, cancelling)
+        env:
+          OMPHYS_TEST_DOCKER: ${{ env.ENGINE_IMAGE }}
+        run: python -m pytest -m integration -q -rP --durations=0 runner/tests/test_docker.py
