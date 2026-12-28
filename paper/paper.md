@@ -32,40 +32,47 @@ affiliations:
     ror: 041akq887
   - name: MAPEX Solutions, Palhoça, SC, Brazil
     index: 2
-date: 13 December 2026
+date: 28 December 2026
 bibliography: paper.bib
 ---
 
 <!--
-Revision of 2026-12-12 (proposal for the author's review; release 1.0.0 of 13/12/2026,
-which includes ADRs 0042-0049 and `discretization.quadrature_degree`). Every number
-is copied from the repository and the file it comes from is named next to it; update both
-together. Before the JOSS submission, update the date and add any external use.
+Revision of 2026-12-28 for release 1.4.0 (draft for the authors' review; the published
+preprint describes 1.0.0). Every number is copied from the repository and the file it comes
+from is named next to it; update both together. Not in the text: `omphys-rf` (high frequency,
+ADR 0072), which is in development and in no release. Before publishing: 1.4.0 on PyPI and
+Zenodo, its version DOI in paper.bib (Omphys2026), and the date above.
 -->
 
 # Summary
 
 Omphys is an open-source, equation-based multiphysics simulator. The user describes a
 problem in a YAML model file (geometry, mesh, materials, physics, couplings and studies,
-every quantity with its unit) and Omphys meshes it with Gmsh [@Geuzaine2009], assembles
-the weak forms in FEniCSx [@Baratta2023; @Alnaes2014; @Scroggs2022Basix], solves them
-with PETSc [@Balay2023] (SLEPc [@Hernandez2005] for eigenvalues), serially or with MPI,
-and writes the fields together with a manifest of the run: input hashes, software
-versions, mesh and field summaries.
+every quantity with its unit) or builds that file in a desktop interface. Omphys meshes it
+with Gmsh [@Geuzaine2009], assembles the weak forms in FEniCSx
+[@Baratta2023; @Alnaes2014; @Scroggs2022Basix], solves them with PETSc [@Balay2023]
+(SLEPc [@Hernandez2005] for eigenvalues), serially or with MPI, and writes the fields with
+a manifest of the run: input hashes, software versions, mesh and field summaries.
 
 A physics-agnostic core (`omphys`) is extended by physics installed as separate packages:
 heat transfer (conduction, convection, surface-to-surface radiation, contact resistance),
-electric currents (optionally with the displacement current), electrostatics (charge
-conditions, floating conductors, energy), solid mechanics (linear, hyperelastic and nearly
-incompressible; static, modal and dynamic; thermal expansion), transport of reacting
-species, bioheat transfer (Pennes equation [@Pennes1948], Arrhenius thermal damage
-[@Pearce2013]), a PDE written in the model file in coefficient or general (flux, source,
-storage) form, alone or as coupled systems, and couplings (Joule heating, thermal
-expansion), solved monolithically or segregated. Material properties are constants,
-tables, expressions of space, time and the fields, or anisotropic tensors; ordinary
-differential equations at every point, and global variables set by events at given
-instants, are written in the model file too. Release 1.0.0 is on PyPI as nine packages
-and archived on Zenodo [@Omphys2026].
+electric currents (optionally with the displacement current), electrostatics, solid
+mechanics (linear and hyperelastic, up to incompressible; static, modal, dynamic and
+buckling), transport of reacting species, bioheat transfer (Pennes equation [@Pennes1948],
+Arrhenius thermal damage [@Pearce2013]) with electroporation laws, and a PDE written in the
+model file in coefficient or general (flux, source, storage) form. Couplings such as Joule
+heating and thermal expansion are solved monolithically or segregated. Material properties
+are constants, tables, expressions of space, time and the fields, or anisotropic tensors;
+ordinary differential equations at every point, and global variables set by events, are
+written in the model file too.
+
+<!-- 14 packages: PACKAGES in scripts/release.py. Previews: "Development Status :: 3 - Alpha"
+in modules/{flow,battery,chemistry,cosim}/pyproject.toml. -->
+
+Four further packages are previews: laminar flow, alone or coupled both ways with heat and
+species; lithium-ion cells solved by PyBaMM [@Sulzer2021]; reaction mechanisms read with
+Cantera [@Cantera]; and co-simulation through preCICE [@Chourdakis2022]. Release 1.4.0 is
+on PyPI as 14 packages and archived on Zenodo [@Omphys2026].
 
 # Statement of need
 
@@ -75,14 +82,14 @@ are closed and licensed per seat, so their results are hard to reproduce or audi
 the licence. Open finite element libraries expect each user to write weak forms and manage solvers, which many engineers, biomedical researchers and students who need simulation as a tool cannot do.
 
 Omphys is an open, equation-based layer on a modern finite element engine. It differs from those libraries in five points: (i) a declarative, versionable model file in which equations of
-the user's own (a PDE, or an ODE at every point) can be written alongside the built-in
-physics; (ii) units parsed and dimensions checked before anything is solved (`omphys
+the user's own can be written alongside the built-in
+physics; (ii) units parsed with pint [@pint] and dimensions checked before anything is solved (`omphys
 validate` needs no FEM engine); (iii) verification built in: every physics is merged with
 manufactured-solution and closed-form tests, the command `omphys verify` runs the same
-convergence check on a user's equation, and benchmarks compare Omphys with an independent reference solution; (iv) a
-manifest from which every run can be reproduced; and (v) a command line, a Python API,
-parameter sweeps and MPI, with a FreeCAD [@FreeCAD] FEM add-on as one entry point among
-others. The intended users are researchers who depend on a commercial licence for routine
+convergence check on a user's equation, and benchmarks compare Omphys with independent solutions; (iv) a
+manifest from which every run can be reproduced; and (v) a command line, a Python API, a
+desktop interface, parameter sweeps and MPI, with a FreeCAD [@FreeCAD] FEM add-on as one
+entry point among others. The intended users are researchers who depend on a commercial licence for routine
 coupled problems (the authors' case couples electric fields and heating), teachers who
 need reproducible cases, and developers who want to publish a physics on a common,
 verified base.
@@ -95,44 +102,54 @@ SfePy [@Cimrman2019] describe problems in a high-level language or in Python. Al
 the level of the weak form; Omphys adds a layer above FEniCSx, so that its users meet a
 weak form only when they want to.
 
+<!-- No turbulence model: docs/theory/laminar-flow.md (Limits). preCICE not run with a fluid
+solver: ADR 0053, "Fluid solver: not run". -->
+
 MOOSE [@Giudicelli2024] is the closest in spirit: a mature, massively parallel framework
 with physics in modules and an input-file interface, in which new physics is compiled C++.
 Omphys is pure Python, adds physics as packages discovered through entry points, and is
 far younger and smaller. Elmer [@Elmer], CalculiX [@Dhondt2004] and OpenFOAM
 [@Weller1998] offer broad coupled physics, thermomechanics and finite volume CFD; Omphys
-aims at none of their breadth and has no flow solver, leaving turbulent flow to coupling
-tools such as preCICE [@Chourdakis2022]. Its contribution is the combination of the five points above; its coverage is far smaller than that of the commercial suites.
+aims at none of their breadth. Its flow is laminar only, and coupling it to an external
+flow solver through preCICE has not been tried yet. Its contribution is the combination of the five points above.
 
 # Software design
 
+<!-- 72 ADRs: files docs/adr/0001 to 0073, without 0057. -->
+
 The core follows domain-driven design [@Evans2003] with a hexagonal (ports and adapters)
 architecture [@Cockburn2005] in four layers: `domain` (pure Python, without FEM engine,
-mesher or I/O), `application` (use cases and ports written as `typing.Protocol`),
-`infrastructure` (the Gmsh, FEniCSx, FreeCAD and file adapters, importing heavy
-dependencies lazily) and `interfaces` (command line and Python API, the only place where
+mesher or I/O), `application` (use cases and ports), `infrastructure` (the Gmsh, FEniCSx,
+FreeCAD and file adapters) and `interfaces` (command line and Python API, the only place where
 adapters meet use cases). Import-linter checks these rules in CI, and each structural
-decision is an Architecture Decision Record in `docs/adr/` (53 to date).
+decision is an Architecture Decision Record in `docs/adr/` (72 to date).
 
 The core knows no concrete physics. A module declares a manifest and registers, through
-entry points, its physics (a domain object with variables, parameters and boundary
-conditions) and the FEniCSx formulation of each, kept in the module's infrastructure layer.
+entry points, its physics and the FEniCSx formulation of each.
 The same contract gives mass and stiffness forms to the transient, adaptive time-stepping,
-generalized-$\alpha$ and eigenvalue studies, so a new physics gains every study without
-changing the core; quantities accumulated in time, such as thermal damage or a user's
-ODE, are state variables advanced after each accepted step (exponential, explicit or
-implicit scheme), and events set global variables at instants on which the stepper lands.
+generalized-$\alpha$ and eigenvalue studies, so a new physics gains these studies without
+changing the core. Quantities accumulated in time, such as thermal damage or a user's
+ODE, are state variables, and events set global variables at instants on which the stepper lands.
 
-The model file is validated against a versioned schema (Pydantic), also exported as JSON
-Schema for editors, and converted into domain objects that check cross-references before
-meshing. Quantities are parsed with pint [@pint] and converted to SI at the domain
-boundary, so `25 mm` and `20 degC` are written as they are. Geometry comes from Gmsh
-primitives combined by union, difference and intersection (boundary names kept), CAD files
-(STEP, IGES, BREP), STL or ready meshes, and `omphys mesh --preview` shows the named
-regions and boundaries with Gmsh alone. A physics may fix its quadrature degree
-(`discretization.quadrature_degree`), to bound the cost of nested non-polynomial
-coefficients. `omphys report` writes a run's report from its manifest, and `omphys bench`
-runs the benchmarks each module declares. A one-step Windows installer sets up the FEM
-engine in WSL2.
+<!-- Adaptive mesh: ADR 0062 (table "corner", P2: 1.03 against 0.34; "an estimate, not a
+guaranteed bound") and ADR 0071 (transient). -->
+
+The mesh can be refined adaptively from a hierarchical error estimate, in stationary steps
+and, with one mesh for the whole step, in transient ones. On an L-shaped plate with
+quadratic elements the energy-norm error falls with the unknowns at a rate of 1.03 (best
+possible: 1), against 0.34 with uniform meshes. The estimate is not a bound.
+
+The model file is validated against a versioned schema (Pydantic) and converted into domain
+objects that check cross-references before meshing; the desktop interface (in beta)
+generates its forms from the same schema. Geometry comes from Gmsh primitives combined by
+booleans, CAD files (STEP, IGES, BREP), STL, FreeCAD documents or meshes of other programs.
+Installers set up the FEM engine on Linux, macOS (Apple silicon) and, through WSL2, Windows.
+
+<!-- docs/explanation/performance.md (Omphys 1.2.0, "Above 50 000 unknowns"). -->
+
+The layer costs little: in 58 cases above 50 000 unknowns on a four-core notebook, Omphys 1.2.0
+took a median of 8 % more wall time than a plain FEniCSx script with the same mesh, forms
+and solver.
 
 # Verification
 
@@ -145,62 +162,75 @@ space and $\pm 0.15$ in time, serially and with two MPI processes. Measured $L^2
 
 | Physics (source in `docs/theory/`)                       | P1   | P2   | P3   |
 |----------------------------------------------------------|------|------|------|
-| Heat, convection and radiation (`heat-transfer.md`)      | 2.09 | 3.10 |      |
 | Heat, data from the model file (`heat-transfer.md`)      | 2.14 | 3.16 | 4.14 |
-| Electric currents, plane 2D (`electric-currents.md`)     | 2.00 | 3.02 | 3.99 |
-| Electrostatics, $\varepsilon_r(x)$, 2D (`electrostatics.md`) | 2.00 | 3.02 | 3.99 |
+| Electric currents, 2D (`electric-currents.md`); same for electrostatics | 2.00 | 3.02 | 3.99 |
 | Solid mechanics, 3D (`solid-mechanics.md`)               | 1.93 | 2.92 |      |
 | Species transport with SUPG, 3D (`species-transport.md`) | 1.94 | 2.94 |      |
 | Bioheat, perfusion tabulated in $T$ (`bioheat.md`)       | 2.11 | 3.09 |      |
+| Flow velocity, 2D (`laminar-flow.md`)                    |      | 3.00 | 4.00 |
 | Joule heating, coupled (`multiphysics.md`)               | 1.99 | 3.11 |      |
 | Thermal stress, coupled (`multiphysics.md`)              | 1.96 | 3.09 |      |
 
+<!-- Heat in time: heat-transfer.md. Flow in time (bdf2, Taylor-Green): laminar-flow.md. User
+ODEs: ADR 0042 (order 1 with `coupling: implicit` and backward Euler). -->
+
 In time, heat transfer converges at 1.01 (backward Euler) and 2.00 (Crank–Nicolson), the
-coupled Joule problem and the electroquasistatic potential (`electric-currents.md`) at
-0.98 and 2.08. A conductivity written as an expression of position, potential and field
-strength converges at 2.07 (P1) and 3.10 (P2), and a fixed quadrature degree keeps the P2
-rate; rotated tensors (heat, electric, species) reach $L^2$ rates of at least
-$p + 0.75$; user ODEs converge at order 2 in time; a sawtooth reset by events is exact to
-$10^{-12}$ (`CHANGELOG.md`). Closed forms include a cooling slab, cantilever deflection and natural
-frequencies, and the Arrhenius damage (`bioheat.md`). For a user-written PDE, `omphys
+coupled Joule problem at 0.98 and 2.08, and the flow at 2.14 (BDF2); user ODEs converge at
+order 2, or 1 when coupled implicitly under backward Euler. For a user-written PDE, `omphys
 verify` measured $L^2$/$H^1$ rates of 2.15/1.08 (P1) and 3.26/2.13 (P2), and a weak form
 with one deliberately altered term gave an $L^2$ rate of $-0.19$ and failed (`pde.md`).
 
-Beyond code verification, six cases are compared internally with an independent reference
-solution computed with a commercial finite element code; the repository publishes the
-relative differences (`benchmarks/validation/`). In the first
-(`heat_plate_reference/README.md`), a steel plate with a heated copper insert, Omphys's
-stationary temperature along a 101-point line (quadratic elements, 2 mm mesh) differs from
-the reference's finest mesh by at most 0.0033 K, while the reference's own difference
-between its two finest meshes is 0.0092 K; boundary heat
-flows agree within that spread and balance the 20 W source to $10^{-10}$ W; transient
-point temperatures agree within 0.0017 K.
+<!-- laminar-flow.md, table against de Vahl Davis: 1.118/1.118, 2.246/2.243, 4.527/4.519,
+8.825/8.800; the largest difference is 0.28 %. -->
+
+Beyond code verification, natural convection in a square cavity gives mean Nusselt numbers
+within 0.3 % of the benchmark of de Vahl Davis [-@deVahlDavis1983] for Rayleigh numbers from
+$10^3$ to $10^6$.
+
+<!-- benchmarks/validation/README.md (open references; FESTIM is left out of the text because
+it is built on FEniCS too); heat_plate_reference (cut line: 4.5e-3 K, yardstick's own 7.3e-3 K),
+capacitor_fringing_reference (1.4e-5) and plate_hole_reference (1.8e-5). -->
+
+Five cases are also solved with independent open codes, with public scripts and values. For a steel plate with a heated copper insert, the
+temperature along a line differs from the finest scikit-fem [@Gustafsson2020] solution by at
+most 0.0045 K, below the 0.0073 K by which that code's two finest meshes differ. Against
+NGSolve [@Schoberl1997], the capacitances of a disc capacitor agree within
+$1.4 \times 10^{-5}$ and the reaction of a plate with a hole within $1.8 \times 10^{-5}$
+(relative). Six cases are compared internally with an independent reference solution computed
+with a commercial finite element code; only the relative differences are published
+(`benchmarks/validation/`). On the same plate they stay within 0.0033 K along the line.
 
 # Research impact statement
 
 <!-- Before the JOSS submission: add any external use (courses, theses, papers,
 presentations, requests from other groups). JOSS asks for
 evidence that is "compelling and specific, not aspirational". The PEF flow-chamber
-benchmark stays out of the text until its data are public (Jânio, 11/12/2026). -->
+benchmark stays out of the text until its data are public (Jânio, 11/12/2026).
+Electroporation: docs/theory/electroporation.md, "Comparison with measured currents". -->
 
-Omphys 1.0.0 (13 December 2026) is published on PyPI as nine packages and archived on
-Zenodo [@Omphys2026], with documentation, a theory manual and continuous integration. Its
+Omphys has been public since December 2026. Its
 first research use is the authors' work at the Institute of Biomedical Engineering
 (IEB-UFSC) on pulsed electric field treatment, where electric currents and Joule heating
 are coupled: a first cross-comparison with the authors' reference model of two electrodes in
 saline in a Petri dish is described in the repository
 (`benchmarks/validation/petri_electrodes_reference/`), so that results now obtained with a
-commercial licence can be reproduced and audited with open code. The theory manual, the analytical and
-manufactured-solution tests and `omphys verify` are reproducible material that a reviewer or
-thesis committee can rerun without a commercial licence.
+commercial licence can be reproduced and audited with open code. A public example computes
+the electroporation of banana tissue between needles against published measurements
+[@Andrade2023]: the current is within the 95 % confidence interval at 200 V, but about 20 %
+below the mean at 350 and 500 V, a difference still unexplained.
 
 # AI usage disclosure
 
-<!-- Model version from the co-author trailers of the commits. JOSS requires: tools and versions, where
-they were used, nature and scope of the assistance, and confirmation that humans reviewed
-and validated the output and made the core design decisions. -->
+<!-- Models and share from the co-author trailers: `git log --no-merges` at d59000f4 has 989
+commits, 977 with a Claude trailer (526 Opus 5.5, 450 Opus 5.6, 1 Fable 5.2). Standing
+approval to merge with green CI: CLAUDE.md, "Pré-aprovação"; the text of the 1.0.0 preprint
+said that the first author "approved every change". TO CONFIRM BY THE AUTHORS before
+publishing: the sentence on what the first author did, and that all five reviewed and edited
+THIS version. JOSS requires: tools and versions, where they were used, nature and scope of
+the assistance, and confirmation that humans reviewed and validated the output and made the
+core design decisions. -->
 
-Generative AI was used in the development. Anthropic's Claude (Claude Opus 5.5, through the Claude Code agent) generated most of the source code, tests and documentation and the first draft of this paper, under the direction of the first author; almost all non-merge commits carry a Claude co-author trailer. The first author set the requirements and scope, made the architecture and modelling decisions (recorded in the ADRs), defined the acceptance criteria and the verification and benchmark cases, ran the reference comparisons and approved every change; the authors reviewed and edited this paper and take responsibility for its content. Every change reaches the main branch only through continuous integration (linting, strict typing, architecture rules, unit and FEM integration tests, including the convergence rates above), and every number in this paper is copied from measured results in the repository.
+Generative AI was used in the development. Anthropic's Claude (Claude Opus 5.5 and 5.6, through the Claude Code agent) generated most of the source code, tests and documentation and the first draft of this paper, under the direction of the first author; almost all non-merge commits carry a Claude co-author trailer. The first author set the requirements and scope, made the architecture and modelling decisions (recorded in the ADRs), defined the acceptance criteria, directed the verification and the reference comparisons, and gave standing approval to merge changes that pass continuous integration; the authors reviewed and edited this paper and take responsibility for its content. Every change reaches the main branch only through continuous integration (linting, strict typing, architecture rules, unit and FEM integration tests, including the convergence rates above), and every number in this paper is copied from measured results in the repository.
 
 # Acknowledgements
 
@@ -210,6 +240,6 @@ Aperfeiçoamento de Pessoal de Nível Superior (CAPES), Finance Code 001, and by
 de Amparo à Pesquisa e Inovação do Estado de Santa Catarina (FAPESC) under Grants
 TO 2024TR002224 and TO 2024TR002638. The authors acknowledge the Institute of Biomedical
 Engineering (IEB-UFSC) for institutional support. The project builds on the work of the
-FEniCS, Gmsh, PETSc, SLEPc, pint and FreeCAD communities.
+FEniCS, Gmsh, PETSc, SLEPc, pint, FreeCAD, preCICE, PyBaMM and Cantera communities.
 
 # References
