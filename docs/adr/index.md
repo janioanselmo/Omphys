@@ -79,5 +79,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0071-one-adaptive-mesh-for-a-transient-step
 0072-high-frequency-electromagnetics
 0073-titles-and-descriptions-in-other-languages
+0074-updates-of-the-installed-program
 template
 ```
