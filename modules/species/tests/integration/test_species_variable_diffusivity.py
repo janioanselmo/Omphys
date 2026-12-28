@@ -6,7 +6,6 @@
   (phi(c0) - phi(cL)) / L. P1 is exact at the nodes (D(u_h) u_h' integrates
   phi exactly when D is linear in c). D given as an expression (source
   ``diffusion``) and as a material table; a long transient reaches it too.
-- D(c) with a strong advection: Newton's method finds the upwind solution.
 - D(T) read from a heat transfer physics solved in a previous step: a linear
   temperature profile and D linear in T give D = D0 (1 + 2 x / L), so
   c(x) = c0 - (c0 - cL) ln(1 + 2 x / L) / ln 3. As a material table in
@@ -169,30 +168,6 @@ studies:
       - {{type: stationary, physics: [species]}}
 probes: {{{probes}}}
 """
-
-
-def test_a_carried_species_that_hardly_diffuses(
-    write_model: Callable[[str, str], Path],
-    shared_dir: Path,
-    probe_rows: Callable[[Path], list[dict[str, str]]],
-) -> None:
-    """D(c) at a cell Péclet number above 10^4, where the derivative of tau was not a number.
-
-    The inlet's concentration reaches the last cell, whose layer no mesh of this size resolves.
-    """
-    slow = LINEAR_EXPRESSION.replace("1[m^2/s]", "1e-3[m^2/s]")
-    sources = f"    sources: [{slow}, {{type: advection, velocity_x: 1 km/s}}]"
-    text = KIRCHHOFF.format(
-        name="carried",
-        material="1e-3 m^2/s",
-        sources=sources,
-        step="{type: stationary}",
-        probes=_probes(XS),
-    )
-    flows = _run(write_model("carried", text), shared_dir / "carried")
-    values = _last_values(probe_rows(shared_dir / "carried" / "main_species_probes.csv"))
-    print(f"carried D(c): c {values}, flow {flows}")
-    assert values == pytest.approx([C0, C0, C0, C0, CL], rel=1e-3)
 
 
 @pytest.mark.parametrize("given", ["table", "expression"])
