@@ -46,7 +46,7 @@ import math
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +92,10 @@ That of a mode may be larger, as the terms of ``K u`` cancel in one much slower 
 allows (a body softly held, a thin one that bends). It is a mode too if an inverse iteration
 moves its vector by less than this fraction."""
 
+ROUNDING = 4
+"""Rounding of ``u^T K u`` over ``eps max(K_ii / M_ii) u^T M u``: ``|K|`` is up to twice its
+diagonal, and so are the errors of the products and of the sum."""
+
 PROJECTED = 1e-4
 """The same limit around a frequency, where the values of the projected problem that are not of
 the whole one must be told too."""
@@ -122,6 +126,12 @@ WIDER = 4
 
 SEARCHES = 20
 """Searches for missed copies, at most."""
+
+STARTS = 3
+"""Random vectors a search starts from, at most, when LAPACK fails."""
+
+LIBRARY = 76
+"""PETSc's error for a failure in another library (``PETSC_ERR_LIB``)."""
 
 SEED = 20
 """Seed of the random start vectors: the same modes on every run."""
@@ -470,15 +480,32 @@ class _Problem:
                 x = after
             else:
                 return None
+        return self._refined(value, x)
+
+    def _refined(self, value: complex, x: Any) -> DampedPair:
+        """Return the pair with ``lambda`` one step closer to the Rayleigh quotient of ``x``.
+
+        ``x^T (lambda^2 M + lambda C + K) x = 0``: the error left is of second order in that of
+        the vector, and the size of the step stays in the error reported. The vector is first
+        turned to be as real as it can, or the rounding of ``K x`` would enter the decay.
+        """
+        size = self.dot(x, self.times(self.matrices[2], x))
+        if x.imag.any() and size:
+            x = x * cmath.exp(-0.5j * cmath.phase(size))
         terms, m_x, c_x = self._terms(value, x)
-        divisor = abs(self.dot(x, 2 * value * m_x + c_x))
+        slope, left = self.dot(x, 2 * value * m_x + c_x), self.dot(x, sum(terms))
+        if not slope:
+            return DampedPair(value, x, self.residual(value, x), math.inf)
         moved = max(
-            abs(self.dot(x, sum(terms))),
+            abs(left),
             self.tolerance * max(self.norm(term) for term in terms),
-            sys.float_info.epsilon * self.ratio * self.dot(x.conj(), m_x).real,
+            ROUNDING * sys.float_info.epsilon * self.ratio * self.dot(x.conj(), m_x).real,
         )
-        error = moved / divisor if divisor > 0 else math.inf
-        return DampedPair(value, x, self.residual(value, x), error)
+        closer = value - left / slope
+        # not near critical damping, where the step is no small one
+        if abs(closer - value) <= CLOSE * abs(value) and (closer.imag > 0) == (value.imag > 0):
+            value = closer
+        return DampedPair(value, x, self.residual(value, x), moved / abs(slope))
 
     def residual(self, value: complex, x: Any) -> float:
         """Return the norm of the residual over that of the largest of its three terms."""
@@ -620,9 +647,7 @@ class _Slowest:
         """
         k = self._problem.matrices[0]
         real, imaginary = k.createVecRight(), k.createVecRight()
-        real.setRandom(random)
-        self._pep.setInitialSpace(real)
-        self._pep.solve()
+        _search(self._pep, real, random)
         self.converged = int(self._pep.getConverged())
         pairs: list[DampedPair] = []
         before = 0j
@@ -776,9 +801,7 @@ class _Around:
         ``wrong``.
         """
         real, imaginary = self._shell.createVecs()
-        real.setRandom(random)
-        self._eps.setInitialSpace(real)
-        self._eps.solve()
+        _search(self._eps, real, random)
         self.converged = int(self._eps.getConverged())
         size = self._parts[0].getLocalSize()
         inverses: list[complex] = []
@@ -806,12 +829,43 @@ class _Around:
             pair = self._problem.pair(value, x, PROJECTED) if same else None
             if pair is not None:
                 met |= same
-                pairs.append(pair)
+                pairs.append(self._bounded(pair))
         for i, theta in enumerate(inverses):
             if i not in met and theta:
                 root = w * cmath.sqrt(1 / theta - 1)
                 wrong.append(complex(-abs(root.real), abs(root.imag)))
         return pairs
+
+    def _bounded(self, pair: DampedPair) -> DampedPair:
+        """Return the pair with an error that holds among eigenvalues close to each other too.
+
+        The vector may then mix theirs, and ``lambda`` be a mean, with nothing left to first
+        order. An inverse iteration moves the part of a mode ``lambda_2`` in it by about
+        ``(lambda - lambda_2) / (i w - lambda_2)`` of its size.
+        """
+        moved = self._problem.norm(self._problem.iterated(pair.value, pair.vector) - pair.vector)
+        far = abs(pair.value - 1j * self._speed)
+        return replace(pair, error=max(pair.error, moved * far))
+
+
+def _search(solver: Any, start: Any, random: Any) -> None:
+    """Solve from a random vector, and from another if LAPACK fails. Collective.
+
+    It may refuse to put in order a small matrix with eigenvalues almost equal, as those of
+    several copies of a mode are.
+    """
+    from petsc4py import PETSc
+
+    for left in reversed(range(STARTS)):
+        start.setRandom(random)
+        solver.setInitialSpace(start)
+        try:
+            solver.solve()
+        except (PETSc.Error, SystemError) as error:  # SystemError: raised in a callback
+            if not left or petsc_code(error) != LIBRARY:
+                raise
+        else:
+            return
 
 
 def _projected(span: list[Any], problem: _Problem, scale: float) -> list[tuple[complex, Any]]:
@@ -823,6 +877,7 @@ def _projected(span: list[Any], problem: _Problem, scale: float) -> list[tuple[c
 
     basis: list[Any] = []
     for vector in span:
+        vector = problem.cleared(vector)
         size = problem.norm(vector)
         if size == 0:
             continue
@@ -844,11 +899,14 @@ def _projected(span: list[Any], problem: _Problem, scale: float) -> list[tuple[c
     right = np.block(
         [[np.eye(count), np.zeros((count, count))], [np.zeros((count, count)), scale**2 * m]]
     )
-    values, vectors = np.linalg.eig(np.linalg.solve(right, left))
+    # inverted about the real number ``scale``, a growth no body has: the projected mass may be
+    # singular (a part without mass), and the real eigenvalues stay real
+    values, vectors = np.linalg.eig(np.linalg.solve(left - right, right))
     together = np.array(basis)
     return [
-        (complex(value) * scale, vector[:count] @ together)
+        ((1 + 1 / complex(value)) * scale, vector[:count] @ together)
         for value, vector in zip(values, vectors.T, strict=True)
+        if abs(value) > sys.float_info.epsilon * abs(values).max()
     ]
 
 

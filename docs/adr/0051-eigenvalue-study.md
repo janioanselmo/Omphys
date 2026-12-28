@@ -521,6 +521,15 @@ first of these notes).
    search may give two that hardly differ (a smallest singular value of 0.009 among three copies,
    the worst of 20 random starts). Each is checked again as a mode afterwards. Undamped copies
    come out orthogonal in the mass product already.
+7. *Digits and error.* `λ` gets one step to the Rayleigh quotient `uᵀ(λ²M + λC + K)u = 0`, with `u`
+   turned to be as real as it can. In a free bar with `λ = −1 ± 15900 i` the decay went from 7e-6
+   off to 7e-11, and the error reported, which had just covered the first, keeps the size of the
+   step. Around a frequency, `λ` may be a mean of eigenvalues close to each other, with nothing
+   left to first order: the error is then taken from an inverse iteration.
+8. *A part without mass* made the projected problem of a search around a frequency singular; it is
+   inverted about a real number now.
+9. *LAPACK* may refuse to put in order eigenvalues almost equal, as those of equal bodies (once in
+   20 random starts, three bars, two processes): the search then starts from another vector.
 
 ## Alternatives considered
 

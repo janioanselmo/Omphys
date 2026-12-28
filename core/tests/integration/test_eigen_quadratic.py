@@ -39,8 +39,8 @@ def _petsc(matrix: Any) -> Any:
     from petsc4py import PETSc
 
     size = len(matrix)
-    out = PETSc.Mat().createAIJ([size, size], nnz=size, comm=MPI.COMM_SELF)
-    for i in range(size):
+    out = PETSc.Mat().createAIJ([size, size], nnz=size, comm=MPI.COMM_WORLD)
+    for i in range(*out.getOwnershipRange()):
         out.setValue(i, i, matrix[i, i])
         for j in np.flatnonzero(matrix[i]):
             out.setValue(i, int(j), matrix[i, j])
@@ -126,12 +126,15 @@ def test_the_modes_are_those_of_a_dense_solve(name: str) -> None:
 
 def _check_copies(solved: Any, exact: Any, copies: int) -> None:
     """Two eigenvalues, every copy of each, with orthogonal vectors that solve the problem."""
+    from mpi4py import MPI
+
     found = [pair.value for pair in solved.pairs]
     assert found == pytest.approx(np.repeat(exact, copies), rel=1e-8)
     assert max(pair.residual for pair in solved.pairs) < 1e-7
     for start in (0, copies):
         group = np.array([p.vector for p in solved.pairs[start : start + copies]])
-        assert abs(group.conj() @ group.T - np.eye(copies)).max() < 1e-10
+        products = MPI.COMM_WORLD.allreduce(group.conj() @ group.T)
+        assert abs(products - np.eye(copies)).max() < 1e-10
 
 
 @pytest.mark.parametrize("seed", [1, 7, 20])
@@ -196,12 +199,23 @@ def test_the_modes_around_a_frequency(name: str, place: float) -> None:
         everything = _dense(k, c, m, 2 * len(k))
         for pair in solved.pairs:
             off = abs(everything - pair.value).min()
-            assert off <= max(10 * pair.error, 1e-7 * abs(pair.value))
+            assert off <= max(pair.error, 1e-7 * abs(pair.value))
         return
     off = abs(found - exact) / abs(exact)
     print(f"{name} around {place}: {found[:2]}, off by {off.max():.1e}")
     assert off.max() < 1e-7
     assert solved.complete and not solved.left_out
+
+
+def test_a_part_without_mass_around_a_frequency() -> None:
+    k, m = _bar()
+    half = len(k) // 2
+    m[:half], m[:, :half] = 0, 0
+    c = 100 * m
+    around = 5.0 * math.pi * math.sqrt(YOUNG / DENSITY)
+    exact = _nearest(k, c, m, around, 3)
+    solved = _solve(k, c, m, 3, around=around)
+    assert [pair.value for pair in solved.pairs] == pytest.approx(exact, rel=1e-7)
 
 
 def test_copies_around_a_frequency_are_found() -> None:
@@ -235,6 +249,37 @@ def test_the_factorisation_around_a_frequency_is_repeated() -> None:
         PETSc.Options().delValue(option)
     assert "needed more memory than estimated" in note
     assert found == pytest.approx(exact, rel=1e-8)
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_a_search_that_fails_in_lapack_starts_again(failures: int) -> None:
+    """Seen once in 20 seeds with three equal bars on two processes."""
+    from petsc4py import PETSc
+
+    from omphys.infrastructure.fenicsx.eigen_quadratic import _search
+
+    class Solver:
+        solves = 0
+
+        def setInitialSpace(self, start: Any) -> None:  # noqa: N802 - the name in SLEPc
+            self.start = start
+
+        def solve(self) -> None:
+            self.solves += 1
+            if self.solves <= failures:
+                raise PETSc.Error(76)
+
+    solver, start = Solver(), PETSc.Vec().createMPI(4)
+    random = PETSc.Random().create()
+    if failures < 3:
+        _search(solver, start, random)
+        assert solver.solves == failures + 1
+    else:
+        with pytest.raises(PETSc.Error):
+            _search(solver, start, random)
+    del solver.start
+    start.destroy()
+    random.destroy()
 
 
 FREE = {
@@ -280,13 +325,23 @@ def test_a_free_body_with_hardly_any_damping_is_refused() -> None:
         _solve(k, 1e-3 * m, m, 3)
 
 
-def test_a_free_body_slowly_damped_has_its_decay() -> None:
+@pytest.mark.parametrize("seed", [1, 7, 20])
+def test_a_free_body_slowly_damped_has_its_decay(
+    seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``-2`` and ``-1 +- i w`` with ``w`` = 15900: the decay is 1e-7 of the fastest frequency."""
+    monkeypatch.setattr("omphys.infrastructure.fenicsx.eigen_quadratic.SEED", seed)
     k, m = _bar(held=False)
     solved = _solve(k, 2 * m, m, 3)
-    found = [pair.value for pair in solved.pairs]
-    assert found[0] == 0 and found[1] == pytest.approx(-2, abs=solved.pairs[1].error)
-    assert solved.pairs[1].error < 1e-3
-    assert found[2].real == pytest.approx(-1, rel=1e-6)
+    rigid, decay, first = solved.pairs
+    squares = np.sort(np.linalg.eigvals(np.linalg.solve(m, k)).real)
+    exact = complex(-1, math.sqrt(squares[1] - 1))
+    assert rigid.value == 0
+    assert abs(decay.value + 2) <= decay.error < 1e-3
+    # what is reported covers the error, and stays near the rounding of K, about 1e-10 of it
+    assert abs(first.value - exact) <= first.error < 1e-9 * abs(exact)
+    # the rounding of K moves the frequency only: the decay has more digits
+    assert first.value.real == pytest.approx(-1, abs=1e-8)
 
 
 @pytest.mark.parametrize("softness", [1e-4, 1e-6, 1e-8, 1e-9])
