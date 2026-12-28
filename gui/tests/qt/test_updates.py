@@ -461,6 +461,23 @@ def test_no_question_and_no_request_and_the_menu_says_why(
     assert not settings().contains(updates.OPENED_KEY)
 
 
+def test_while_the_package_has_no_key_it_is_silent(
+    opened: Open, settings: Callable[[], QSettings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The state of the keys until the author makes them, as the program itself starts."""
+    monkeypatch.setattr(notice, "latest", lambda *_: pytest.fail("it looked for a version"))
+    keys = notice.read_keys('{"main": null, "reserve": null}')
+    monkeypatch.setattr(notice, "read_keys", lambda _: keys)
+    for on in ("", "true"):
+        if on:
+            settings().setValue(updates.CHECK_KEY, on)
+        for _ in range(3):
+            window = opened(source=None)
+            assert not window.told
+    window.menu_actions[0].trigger()
+    assert "it has no key" in window.told and window.buttons == ["Close"]
+
+
 def test_this_version_reads_the_keys_of_the_package() -> None:
     source = updates.omphys_source()
     assert source.address.startswith("https://github.com/janioanselmo/Omphys/releases/latest/")

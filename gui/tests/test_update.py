@@ -47,8 +47,6 @@ def server(tmp_path: Path) -> Iterator[Any]:
 
 # ------------------------------------------------------------------ the format and the keys
 def _cases() -> dict[str, Any]:
-    if not CASES.is_file():
-        return {"cases": [], "public_keys": {}}
     found: dict[str, Any] = json.loads(CASES.read_text(encoding="utf-8"))
     return found
 
@@ -67,7 +65,6 @@ def test_the_common_cases_of_every_reader(case: dict[str, str]) -> None:
             notice.read(data, signature, source)
 
 
-@pytest.mark.skipif(not KEYS.is_file(), reason="scripts/update_keys.json comes with #668")
 def test_the_keys_of_the_package_are_those_of_the_release_command() -> None:
     inside = Path(notice.__file__).with_name("keys.json").read_text(encoding="utf-8")
     assert json.loads(inside) == json.loads(KEYS.read_text(encoding="utf-8"))
