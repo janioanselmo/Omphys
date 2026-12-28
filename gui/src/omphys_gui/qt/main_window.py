@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QScrollArea,
     QSplitter,
+    QStackedWidget,
     QStyle,
     QTabWidget,
     QToolButton,
@@ -43,8 +44,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model import builder, exchange_edit, freecad, nodes
+from omphys_gui.model import builder, exchange_edit, freecad, nodes, recent
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
+from omphys_gui.model.examples import open_example
 from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
 from omphys_gui.model.freecad import Choice
 from omphys_gui.model.geometry import (
@@ -96,6 +98,7 @@ from omphys_gui.model.validation import (
 from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
+from omphys_gui.qt.footer import ProblemsFooter
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
@@ -118,6 +121,7 @@ from omphys_gui.qt.panels import (
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.search import SearchDialog
+from omphys_gui.qt.start import StartPage
 from omphys_gui.qt.steps import StepBar
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
@@ -255,6 +259,7 @@ class MainWindow(QMainWindow):
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
         self._holding = False
+        self._hidden_at_start: list[QWidget] = []
 
         self.tree_model = QStandardItemModel(self)
         self.tree = QTreeView(self)
@@ -303,7 +308,6 @@ class MainWindow(QMainWindow):
         self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
-        splitter.addWidget(self.tabs)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
         if self._index is not None:
@@ -325,14 +329,25 @@ class MainWindow(QMainWindow):
         self._show_sweep_tab(on=False)
         self._show_study_tab(on=False)
         splitter.addWidget(self.view_tabs)
-        splitter.setStretchFactor(0, 2)
-        splitter.setStretchFactor(1, 3)
+        splitter.addWidget(self.tabs)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
         scroll = QScrollArea(self)  # only where the screen is too low for the controls
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         scroll.setWidget(splitter)
-        self.setCentralWidget(scroll)
+        self.start_page = StartPage(self)
+        self.start_page.new_requested.connect(self.new_model)
+        self.start_page.open_requested.connect(lambda: self.open_file())
+        self.start_page.example_requested.connect(self.open_example)
+        self.start_page.recent_requested.connect(self.open_file)
+        self.start_page.back_requested.connect(self.leave_start)
+        self._work = scroll
+        self._pages = QStackedWidget(self)
+        self._pages.addWidget(scroll)
+        self._pages.addWidget(self.start_page)
+        self.setCentralWidget(self._pages)
 
         self.problems = ProblemsPanel(self)
         self.problems.activated_problem.connect(self.go_to_problem)
@@ -347,7 +362,8 @@ class MainWindow(QMainWindow):
             self.tr("Log"), self.log, Qt.DockWidgetArea.BottomDockWidgetArea
         )
         self.tabifyDockWidget(self.problems_dock, self.log_dock)
-        self.problems_dock.raise_()
+        for dock in (self.problems_dock, self.log_dock):
+            dock.hide()  # until it is needed: the foot of the window counts the problems
 
         self._text_timer = QTimer(self)
         self._text_timer.setSingleShot(True)
@@ -369,6 +385,10 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(False)
         self.run_label = QLabel(self)
         self.run_label.setAccessibleName(self.tr("Run status"))
+        self.footer = ProblemsFooter(self)
+        self.footer.list_requested.connect(lambda: self._bring(self.problems_dock))
+        self.footer.problem_requested.connect(self.go_to_problem)
+        self.statusBar().addPermanentWidget(self.footer)
         self.statusBar().addPermanentWidget(self.run_label)
         self.statusBar().addPermanentWidget(self.progress_bar)
 
@@ -398,9 +418,8 @@ class MainWindow(QMainWindow):
         room = width - self.view_tabs.minimumSizeHint().width() - FORMS_WIDTH * 5 // 4
         tree = max(width // 6, min(self.model_panel.wanted_width(), room))
         self.resizeDocks([self.tree_dock], [tree], Qt.Orientation.Horizontal)
-        self.resizeDocks([self.problems_dock], [height // 5], Qt.Orientation.Vertical)
         forms = (width - tree) * 2 // 5
-        splitter.setSizes([forms, width - tree - forms])
+        splitter.setSizes([width - tree - forms, forms])
 
     # ------------------------------------------------------------------ state
     @property
@@ -455,14 +474,27 @@ class MainWindow(QMainWindow):
             self._generation, self._document.text, self._document.base_folder, origin
         )
         self._show_states()
-        self.statusBar().showMessage(self.tr("Checking the model..."))
+        self._say_check(self.tr("Checking the model..."))
+
+    def _say_check(self, text: str) -> None:
+        """Say how the check goes; not on the start page, where no model is seen."""
+        if not self.at_start:
+            self.statusBar().showMessage(text)
 
     def check_model(self) -> None:
         """Check the model now and show the problems, in front of the log."""
         self._flush_text()
-        self.problems_dock.show()
-        self.problems_dock.raise_()
+        self._bring(self.problems_dock)
         self.validate_now()
+
+    def _bring(self, dock: QDockWidget) -> None:
+        """Show a list of the foot of the window, in front of the other."""
+        self.leave_start()
+        closed = self.problems_dock.isHidden() and self.log_dock.isHidden()
+        dock.show()
+        dock.raise_()
+        if closed:
+            self.resizeDocks([dock], [self.height() // 5], Qt.Orientation.Vertical)
 
     def _schedule_validation(self) -> None:
         self.study_panel.check()  # its parameters are the model's
@@ -479,7 +511,7 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
         self._show_sweep_size()
-        self.statusBar().showMessage(replace(result, findings=self._findings).summary())
+        self._say_check(replace(result, findings=self._findings).summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
@@ -493,12 +525,12 @@ class MainWindow(QMainWindow):
             if self._index is not None:
                 findings = explained(findings, self._index, document.data, document.line_of)
         self._findings = findings
-        self.problems.show_problems(
-            [
-                ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
-                for i in findings
-            ]
-        )
+        rows = [
+            ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
+            for i in findings
+        ]
+        self.problems.show_problems(rows)
+        self.footer.show_problems(rows)
         self._marks = node_marks(findings, self._nodes)
         self._apply_marks()
         self._show_states()
@@ -550,10 +582,62 @@ class MainWindow(QMainWindow):
         self._show_selected(force=True)
 
     # ------------------------------------------------------------------ files
-    def new_model(self) -> None:
+    def new_model(self, space: str = "3d") -> None:
         """Start a new model (after asking to save the current one if it changed)."""
         if self.confirm_discard():
-            self.set_document(ModelDocument())
+            self.set_document(ModelDocument.new(space))
+
+    def open_example(self, name: str) -> bool:
+        """Open an example as a new model, which is saved where the user says."""
+        if not self.confirm_discard():
+            return False
+        try:
+            document = open_example(name)
+        except (OSError, UnicodeDecodeError) as error:
+            self.report_error(self.tr("Cannot open the example {0}: {1}").format(name, error))
+            return False
+        self.set_document(document)
+        self.log.write(self.tr("Opened the example {0}").format(name))
+        return True
+
+    # ------------------------------------------------------------------ start page
+    @property
+    def at_start(self) -> bool:
+        """Whether the start page is shown, in place of the model."""
+        return self._pages.currentWidget() is self.start_page
+
+    def show_start(self) -> None:
+        """Show the start page; the model being edited waits behind it."""
+        if self.at_start:
+            return
+        self._flush_text()
+        page = self.start_page
+        page.show_recent([file for file in _recent_files() if file.is_file()])
+        page.back_button.setVisible(not self._document.untouched)
+        page.draw_again()
+        self._hidden_at_start = [
+            part
+            for part in (self.tree_dock, self.problems_dock, self.log_dock, self.step_bar)
+            if not part.isHidden()
+        ]
+        for part in self._hidden_at_start:
+            part.hide()
+        self.footer.hide()
+        self.statusBar().clearMessage()
+        self._pages.setCurrentWidget(page)
+        self.setWindowTitle("Omphys")
+        next(iter(page.cards.values())).setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def leave_start(self) -> None:
+        """Show the model in place of the start page."""
+        if not self.at_start:
+            return
+        self._pages.setCurrentWidget(self._work)
+        for part in self._hidden_at_start:
+            part.show()
+        self.footer.show()
+        self._update_title()
+        self.tree.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def open_file(self, path: str | Path | None = None) -> bool:
         """Open a model file, asking for it when ``path`` is ``None``."""
@@ -570,6 +654,7 @@ class MainWindow(QMainWindow):
             return False
         self.set_document(document)
         self.log.write(self.tr("Opened {0}").format(document.path))
+        _remember(Path(path))
         return True
 
     def save(self) -> bool:
@@ -594,6 +679,7 @@ class MainWindow(QMainWindow):
             self.report_error(self.tr("Cannot save {0}: {1}").format(path, error))
             return False
         self.log.write(self.tr("Saved {0}").format(written))
+        _remember(written)
         self._update_title()
         return True
 
@@ -612,6 +698,7 @@ class MainWindow(QMainWindow):
         self._preview_key = None
         self.builder.hide_shapes(())
         self._show_document()
+        self.leave_start()
 
     # ------------------------------------------------------------------ dialogs
     def ask_open_path(self) -> Path | None:
@@ -632,7 +719,7 @@ class MainWindow(QMainWindow):
     def confirm_discard(self) -> bool:
         """Whether the model and its study may be replaced: saved, or the user says so."""
         self._flush_text()
-        if self._document.modified and self._document.text != ModelDocument().text:
+        if self._document.modified and not self._document.untouched:
             answer = self.ask_to_save(self._document.title)
             if answer == QMessageBox.StandardButton.Cancel:
                 return False
@@ -775,6 +862,9 @@ class MainWindow(QMainWindow):
         if row.path:
             self.select_path(row.path)
             self.tabs.setCurrentWidget(self.settings)
+            field = self.form.widget_of(row.path) if self.form is not None else None
+            if field is not None:
+                self.settings.keep_in_sight(field)
         if row.line is not None:
             block = self.yaml_editor.document().findBlockByLineNumber(row.line - 1)
             cursor = self.yaml_editor.textCursor()
@@ -1057,6 +1147,12 @@ class MainWindow(QMainWindow):
             action.setShortcut(shortcut)
             action.triggered.connect(lambda _checked=False, slot=slot: slot())
             file_menu.addAction(action)
+        self.start_action = QAction(self.tr("S&tart page"), self)
+        self.start_action.setToolTip(
+            self.tr("A new model by its space, the examples and the last models")
+        )
+        self.start_action.triggered.connect(lambda _checked=False: self.show_start())
+        file_menu.addAction(self.start_action)
         file_menu.addSeparator()
         quit_action = QAction(self.tr("&Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
@@ -1080,12 +1176,19 @@ class MainWindow(QMainWindow):
             available.connect(action.setEnabled)
             edit_menu.addAction(action)
 
-        self.model_menu = QMenu(self.tr("&Model"), self)
-        self.model_menu.aboutToShow.connect(lambda: self.model_panel.fill_menu(self.model_menu))
-        self.menuBar().addMenu(self.model_menu)
-
+        edit_menu.addSeparator()
+        self.model_menu = QMenu(self.tr("&Add"), self)
+        self.model_menu.setIcon(icon("add"))
+        self.model_menu.aboutToShow.connect(self._fill_add_menu)
+        edit_menu.addMenu(self.model_menu)
         geometry_menu = self.geometry_menu
-        self.menuBar().addMenu(geometry_menu)
+        geometry_menu.setIcon(icon("geometry"))
+        edit_menu.addMenu(geometry_menu)
+        edit_menu.addSeparator()
+        panel = self.model_panel
+        edit_menu.addActions(
+            [panel.up_action, panel.down_action, panel.rename_action, panel.remove_action]
+        )
         import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
         import_action.setShortcut(QKeySequence("Ctrl+I"))
         import_action.triggered.connect(lambda _checked=False: self.import_geometry())
@@ -1169,10 +1272,24 @@ class MainWindow(QMainWindow):
         run_menu.addAction(engine_action)
         self._make_bar(in_bar)
 
+        self._leave_start_with(edit_menu, geometry_menu, view_menu, run_menu)
+
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         about = QAction(icon("help"), self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
         help_menu.addAction(about)
+
+    def _leave_start_with(self, *menus: QMenu) -> None:
+        """Show the model when a command that is about it is given on the start page."""
+        for action in (action for menu in menus for action in menu.actions()):
+            if action.menu() is None:
+                action.triggered.connect(lambda _checked=False: self.leave_start())
+        self.add_menus.search_requested.connect(self.leave_start)
+        self.add_menus.add_requested.connect(lambda *_: self.leave_start())
+
+    def _fill_add_menu(self) -> None:
+        self.model_menu.clear()
+        self.add_menus.fill(self.model_menu)
 
     def _make_bar(self, files: Sequence[QAction]) -> None:
         """Make the bar of what is done most: well-known icons alone, the others with a word."""
@@ -1240,7 +1357,7 @@ class MainWindow(QMainWindow):
             self.view.show_state(
                 self.tr(
                     "The model has no geometry source: import a file, choose a primitive or "
-                    "add a shape (Geometry menu)."
+                    "add a shape (Add geometry)."
                 )
             )
             return
@@ -1336,7 +1453,9 @@ class MainWindow(QMainWindow):
             self.report_error(
                 self.tr("The FreeCAD document is still being read, or cannot be: see the log.")
                 if self._report_key is not None
-                else self.tr("The geometry is not a FreeCAD document (Geometry > Import...).")
+                else self.tr(
+                    "The geometry is not a FreeCAD document (Edit > Geometry > Import...)."
+                )
             )
             return False
         solids, faces = freecad.choices(self._document, report)
@@ -2112,7 +2231,7 @@ class MainWindow(QMainWindow):
             result = validate(self._document.text, self._document.base_folder)
             self._validated(self._generation, result)
         if not result.ok:
-            self.problems_dock.raise_()
+            self._bring(self.problems_dock)
             wrong = any(item.severity is Severity.ERROR for item in self._findings)
             self.report_error(
                 self.tr("The model has errors: fix them before running it.")
@@ -2159,7 +2278,7 @@ class MainWindow(QMainWindow):
             panel.begin(lambda name: Path(host_path(config, name, str(folder))), jobs)
         self.study_panel.set_busy(True)
         self.log.write("$ " + " ".join(command))
-        self.log_dock.raise_()
+        self._bring(self.log_dock)
         self.run_action.setEnabled(False)
         self.abort_action.setEnabled(True)
         self.progress_bar.setValue(0)
@@ -2508,6 +2627,9 @@ SETTINGS_KEY = "engine"
 """Key of the engine settings in the GUI's settings store (QSettings)."""
 
 
+RECENT_KEY = "recent/models"
+"""Key of the model files opened last."""
+
 WHOLE_TREE_KEY = "view/whole_tree"
 """Key of the choice to see the whole model tree, not the sections of one step."""
 
@@ -2518,6 +2640,14 @@ VTK_KEY = "results/write_vtk"
 
 def _setting_on(key: str, *, default: bool = True) -> bool:
     return str(QSettings().value(key, default)).lower() == "true"
+
+
+def _recent_files() -> tuple[Path, ...]:
+    return recent.from_text(str(QSettings().value(RECENT_KEY, "")))
+
+
+def _remember(file: Path) -> None:
+    QSettings().setValue(RECENT_KEY, recent.to_text(recent.with_file(_recent_files(), file)))
 
 
 def _load_engine_settings() -> EngineSettings:

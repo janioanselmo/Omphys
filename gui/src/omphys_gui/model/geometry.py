@@ -1106,7 +1106,7 @@ def propose_sides(preview: Preview, entities: Sequence[int]) -> Proposal:
                 None,
                 message=tr(
                     "face #{0} lies between {1}: an interface, not a boundary "
-                    "(Geometry > Name interfaces...)"
+                    "(Edit > Geometry > Name interfaces...)"
                 ).format(entity, between),
             )
         options: list[tuple[str, ...]] = [(side,) for side in face.sides] or [face.partial]

@@ -19,20 +19,31 @@ mouse, and type the values in forms. You write no YAML.
   [Install and start](../how-to/use-the-gui.md#install-and-start).
 - An empty folder for the model.
 
-Start `omphys-gui` and wait for *Forms ready.* in the *Log* panel. The window has the model tree
-on the left, the settings of what you select beside it, the 3D view on the right, and the
-problems and the log below.
+Start `omphys-gui`. The first page offers a new model, the examples and the models you opened last.
+Choose **3D**.
+
+```{figure} images/gui-start.png
+:alt: The start page: a new model in 2D, 2D axisymmetric or 3D, a file, and four examples.
+
+The start page.
+```
+
+The window has six steps at the top: *Geometry*, *Materials*, *Physics*, *Mesh*, *Study* and
+*Results*. The tree on the left shows the current step, the 3D view is in the middle and the
+settings of what you select are on the right. The foot of the window counts what is missing. The
+forms appear a few seconds after the window, when the modules have been read.
 
 ## 1. Draw the wall
 
-1. *File → New* (Ctrl+N). Select *untitled*, at the top of the tree, and type `steel_wall` in *Name*.
+1. In the step *Geometry*, select *untitled*, at the top of the tree, and type `steel_wall` in
+   *Name*.
 2. Select *Geometry* in the tree. In *Regions*, type `wall` and press Enter: the wall is one
    region.
-3. *Geometry → Add shape → Box*. The box fills the region `wall`, and its form opens. In *Size*,
+3. *Add geometry → Add shape → Box*, above the tree. The box fills the region `wall`, and its form opens. In *Size*,
    type `10 cm, 20 cm, 20 cm` and press Enter: the thickness is along x.
 
 The box appears in *Geometry view* after a few seconds. Turn it with the left button, zoom with
-the wheel. The *Problems* panel lists what the model still lacks; that is expected.
+the wheel. The numbers in the bar of steps say what the model still lacks; that is expected.
 
 ## 2. Name the two faces
 
@@ -54,26 +65,26 @@ The list above the form shows the side of each name. If you named another face, 
 
 ## 3. Add the material, the physics and the study
 
-What you add comes from the *Add* button above the model tree (the *Model* menu and a right-click on
-the tree offer the same). The form of what you added opens at once, and the first field that must
+What you add comes from the buttons above the tree, which change with the step (*Edit → Add* and a
+right-click on the tree offer the same). The form of what you added opens at once, and the first field that must
 be filled in has the keyboard. Press Enter after each value.
 
-1. **Mesh.** Select *Mesh* in the tree. In *Max size*, type `2 cm`.
-2. **Material.** *Add → Material → With its own properties*. It is already in the region `wall`,
+1. **Mesh.** Open the step *Mesh*. In *Max size*, type `2 cm`.
+2. **Material.** In the step *Materials*, *Add material → With its own properties*. It is already in the region `wall`,
    the only one. Press *Rename...* and call it `steel`.
-3. **Physics.** *Add → Physics → Heat transfer*. Its form needs nothing now.
-4. **The hot face.** *Add → Boundary condition of Heat transfer → Temperature*. In *Boundaries*,
+3. **Physics.** In the step *Physics*, *Add physics → Heat transfer*. Its form needs nothing now.
+4. **The hot face.** *Condition → Temperature*. In *Boundaries*,
    type `hot_face`, or click that face in the 3D view. In *Temperature*, choose
    `degC` in the unit box, then type `200` (a unit chosen later converts the number).
-5. **The cooled face.** *Add → Boundary condition of Heat transfer → Convection*, with
+5. **The cooled face.** *Condition → Convection*, with
    `cooled_face` in *Boundaries*, `50` in *Heat transfer coefficient*, in `W/(m^2*K)`, and
    `degC` and `20` in *External temperature*.
-6. **Study.** *Add → Study → Stationary*: a study with one steady step.
-7. **The conductivity.** Select *steel* in the tree. In *Thermal conductivity*, type `14.9`, with the
+6. **Study.** In the step *Study*, *Add study → Stationary*: a study with one steady step.
+7. **The conductivity.** Go back to the step *Materials*, where *steel* is selected. In *Thermal conductivity*, type `14.9`, with the
    unit `W/(m*K)`. Now that the model has a physics, the form lists only the properties it reads.
 
-The *Problems* panel gets shorter as you go, and is empty at the end: the model is complete. If
-something is still there, double-click it to go to its place. Save the model with Ctrl+S as
+The count at the foot of the window falls as you go, and is 0 at the end: the model is complete. If
+something is still missing, *Go there* leads to it. Save the model with Ctrl+S as
 `steel_wall.yaml` in your folder.
 
 ```{figure} images/gui-form.png
@@ -115,8 +126,9 @@ studies:
 
 ## 4. Make a mistake
 
-In the *YAML* tab, change `50 W/(m^2*K)` to `50 W/m^2`. Within a second, the *Problems* panel says
-that the coefficient has the wrong dimension, and at which line. The condition is marked in the
+In the *YAML* tab, change `50 W/(m^2*K)` to `50 W/m^2`. Within a second, the foot of the window says that
+the coefficient has the wrong dimension. Press the count beside it: the *Problems* list says at
+which line. The condition is marked in the
 tree, and the field in its form.
 
 ```{figure} images/gui-problem.png
