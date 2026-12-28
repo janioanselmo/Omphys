@@ -161,7 +161,7 @@ def test_refuses_inertia(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "inertia (a second-order time derivative)" in _refused(data)
 
 
-def test_refuses_events(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_takes_events(monkeypatch: pytest.MonkeyPatch) -> None:
     data = _transient(monkeypatch)
     data["global_variables"] = {"peak": {"unit": "K", "initial": "300 K"}}
     data["probes"] = {"at": {"point": ["0 m", "0 m", "0 m"]}}
@@ -174,15 +174,27 @@ def test_refuses_events(monkeypatch: pytest.MonkeyPatch) -> None:
             "probe": "at",
         }
     }
-    text = messages(run(data))
-    assert "mesh adaptive does not support events yet" in text
-    assert "mesh adaptive does not support state variables yet" in text
+    report = run(data)
+    assert report.ok, messages(report)
 
 
-def test_refuses_two_steps() -> None:
-    data = adaptive()
-    data["studies"]["main"]["steps"] *= 2
-    assert "more than one study step" in _refused(data)
+def test_takes_several_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = _transient(monkeypatch)
+    data["studies"]["main"]["steps"] = [{"type": "stationary"}, dict(TRANSIENT)]
+    data["studies"]["other"] = {"steps": [{"type": "stationary"}]}
+    report = run(data)
+    assert report.ok, messages(report)
+
+
+def test_refuses_in_time_only_the_physics_of_the_transient_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = _transient(monkeypatch, adaptive_transient=False)
+    data["studies"]["main"]["steps"] = [{"type": "stationary"}, dict(TRANSIENT)]
+    assert "a transient step with the physics type toy_heat" in _refused(data)
+    data["studies"]["main"]["steps"] = [{"type": "stationary"}] * 2
+    report = run(data)
+    assert report.ok, messages(report)
 
 
 def test_refuses_periodic_constraints() -> None:

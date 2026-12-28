@@ -44,8 +44,8 @@ that is zero; without it, a uniform field with a step of 1 microsecond was refin
 
 A quasi-static physics (a potential, a displacement) has no time derivative: its residual is that
 of a stationary problem at every instant, and only the sum over the time is the same. It is also
-solved at the start of the step, before any time step; that solution has no length and does not
-count.
+solved at the start of the step, before any time step; since 2026-12-28 that solution counts, and
+the trapezoidal rule sums the instants (see "What is switched during the step").
 
 With several physics, each has its own estimate, relative to its own solution, and each has to
 reach the target, as in ADR 0062. A physics that reads another one inherits part of its error,
@@ -57,6 +57,19 @@ The target is the error of the mesh, **not** that of the time steps, which nothi
 estimates. The validation, the end of the run and the manifest (`time_error: not estimated`) say
 so.
 
+### Several study steps (2026-12-28)
+
+One mesh serves all the steps of all the studies, and every round solves all of them again. Each
+physics has an estimate in each step, relative to its own solution there, and each has to reach
+the target; they are summed to mark the cells as those of several physics are. The energy of a
+stationary step and the one of a transient step, integrated over time, have different units, and
+the ratio has none. A physics solved in a step without an estimate stops the run: its error would
+pass for zero.
+
+The manifest only gains: with more than one step, each round has `steps`, with the study, the
+number of the step and what a round of one step has. `unknowns` is then that of the step with
+most of them, and `estimated_relative_energy_error` the largest.
+
 ### What is taken and what is refused
 
 A physics takes a transient step only after a check against an exact solution, as in ADR 0062:
@@ -65,7 +78,7 @@ its interface says `adaptive_transient=True`. Taken: `heat_transfer`, `bioheat`,
 `electrostatics` and the quasi-static linear solids, alone or together, also through
 `joule_heating` and `thermal_expansion`, one way and both ways, segregated or monolithic; with
 backward Euler and Crank-Nicolson, and with fixed or adaptive steps. When the model is validated,
-these are refused, each with its reason: inertia, events, more than one study step, eigenvalue and
+these are refused, each with its reason: inertia, eigenvalue and
 buckling steps, and what ADR 0062 refuses (co-simulation, state variables, periodic conditions,
 contacts, radiation between surfaces), and:
 
@@ -201,6 +214,43 @@ uniform mesh with 0.033. There the solution takes most of the time and not the e
 **Advection.** With the velocity five times that of the table and cells of 0.25 m (a cell Péclet
 number near 18), the estimate was 3.3 times the error on the first mesh and 1.8 after two
 refinements.
+
+### What is switched during the step (2026-12-28)
+
+Events (ADR 0043) and coefficients that read the time (the electrodes of ADR 0069) are taken: the
+estimate of a step is made before the event that ends it changes anything, so each step is measured
+with the values it was solved with.
+
+- **Every state counts, the one at the start too.** The electrodes of ADR 0069 are on in turns, with
+  the first pair on at the start of the span. The potential is quasi-static, and without its error
+  at the start the cells near the first pair stayed large. Cells within 1 mm of each needle, for an
+  estimated error of 0.06, P1: 127 and 125 at the first pair and 806 and 810 at the second without
+  it, and 798, 785, 776 and 790 with it. The tables above are from before this change, which weighs
+  the first instant by half a step and does not touch a physics with a time derivative.
+  Version 1.4.0 has the estimate without it: there, a state that is on only at the start gets no
+  small cells of its own, and the target may be reached without them.
+- **What is on at the end.** A source of heat moves from one place to another at 0.9 s of 1 s, by an
+  event (`switched` in `transient_cases.py`, exact solution, P1, 20 Crank-Nicolson steps). Estimated
+  over true error: 0.77 to 0.86. With 2053 unknowns there were 4046 cells around the first place,
+  1200 around the second and 25 in the same area between them. For an error of 0.138 the uniform
+  mesh has 4889 unknowns and the adaptive one 826; all its meshes together, 1.9 times less work.
+  For 0.28, 1.1 times.
+- **It weighs by its energy and its duration.** What is on for a short time takes small cells only
+  with a small target.
+- **An event that reads the solution** may switch at another instant on each mesh. With a
+  thermostat looked at every 0.05 s, the first two of six meshes switched at other instants than
+  the last four, which switched as a uniform mesh of 19 529 vertices does; the estimate went down at every round: 0.32, 0.21, 0.14, 0.10, 0.07, 0.05. The rounds cannot
+  go back and forth, since the cells are only split. The last mesh (2436 vertices) and the uniform
+  one agree within 0.0005 K at the thermostat, 1.03 K above the start.
+
+State variables of the user stay refused.
+
+The same move of the source as **two study steps** (`two_steps` in `transient_cases.py`, backward
+Euler, 18 steps and then 10) gives each state its own target. The two true errors stay close, 0.059
+and 0.069 on the last mesh, and the estimate is 0.87 to 0.98 of them. Work with all the meshes
+against the uniform one: 1.1 times less for an error of 0.28, 1.8 for 0.14 and 2.6 for 0.07 (2850
+unknowns instead of 19 240). A stationary potential, singular at a corner, followed by the heat it
+gives in time is an integration test: the step of the potential decides the mesh.
 
 ## Alternatives considered
 
