@@ -279,13 +279,28 @@ def _functions() -> dict[str, Callable[..., Any]]:
         "sin": ufl.sin,
         "cos": ufl.cos,
         "tan": ufl.tan,
-        "tanh": ufl.tanh,
+        "tanh": tanh,
         "atan2": ufl.atan2,
         "grad": ufl.grad,
         "dot": ufl.dot,
         "inner": ufl.inner,
         "norm": _norm,
     }
+
+
+TANH_ONE = 300.0
+"""Argument beyond which :func:`tanh` is its limit; in double precision it is so from 20 on."""
+
+
+def tanh(value: Any) -> Any:
+    """Hyperbolic tangent of a UFL scalar, with a derivative at any argument.
+
+    UFL differentiates it by a quotient of hyperbolic cosines, which overflow: beyond an argument
+    of about 710 the derivative is ``inf/inf``, not a number, and Newton's method stops.
+    """
+    import ufl
+
+    return ufl.conditional(ufl.lt(abs(value), TANH_ONE), ufl.tanh(value), ufl.sign(value))
 
 
 def _norm(value: Any) -> Any:

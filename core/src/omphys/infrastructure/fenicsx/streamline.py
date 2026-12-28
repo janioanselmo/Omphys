@@ -45,6 +45,7 @@ from typing import Any
 
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
+from omphys.infrastructure.fenicsx.expressions import tanh
 
 SMALL_PECLET = 1e-2
 """Cell Péclet number below which tau takes its series expansion (avoids 1/Pe - coth Pe)."""
@@ -211,7 +212,7 @@ def streamline_test(
     speed = ufl.sqrt(ufl.dot(velocity, velocity) + AT_REST)
     peclet = speed * h / (2 * diffusivity)
     small = h**2 / (12 * diffusivity) * (1 - peclet**2 / 15)
-    large = h / (2 * speed) * (1 / ufl.tanh(peclet) - 1 / peclet)
+    large = h / (2 * speed) * (1 / tanh(peclet) - 1 / peclet)
     tau = factor * ufl.conditional(ufl.lt(peclet, SMALL_PECLET), small, large)
     along = ufl.dot(velocity, ufl.grad(v))
     if context.quadrature:
