@@ -291,6 +291,8 @@ class MainWindow(QMainWindow):
         splitter.addWidget(self.tabs)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
+        if self._index is not None:
+            self.results_view.set_titles(self._index.type_title)
         self.view_tabs = QTabWidget(self)
         self.view_tabs.setAccessibleName(self.tr("Geometry, results, sweep and study"))
         self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
@@ -510,6 +512,7 @@ class MainWindow(QMainWindow):
         """Use a complete model schema: the forms appear."""
         self._index = SchemaIndex(schema)
         self._catalog = nodes.Catalog(self._index)
+        self.results_view.set_titles(self._index.type_title)
         self.log.write(self.tr("Forms ready."))
         self._nodes = self._outline()
         self._fill_tree()

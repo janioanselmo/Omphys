@@ -46,7 +46,7 @@ from omphys_gui.model.units import (
     unit_choices,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
-from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox, with_file_name
+from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox, UnitBox, with_file_name
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
@@ -417,8 +417,7 @@ class QuantityEditor(FieldEditor):
         if spec.default is not None:
             self.number.setPlaceholderText(str(spec.default))
         self.number.editingFinished.connect(self._finished)
-        self.unit = CompactBox(self, 4)
-        self.unit.setEditable(True)
+        self.unit = UnitBox(self)
         self.unit.setAccessibleName(self.tr("{0}: unit").format(spec.title))
         for choice in unit_choices(spec.unit):
             self.unit.addItem(choice)

@@ -38,6 +38,9 @@ def test_the_last_instant_first_then_each_one(view: ResultsView, qtbot: QtBot) -
     view.open(DATA / "ramped_wall" / "manifest.json")
     wait(qtbot, view)
     assert view.field_box.currentText() == "heat: Temperature"
+    assert view.field_box.toolTip() == "In the file: heat, temperature"
+    view.set_titles(lambda _data, _path: "Heat transfer")
+    assert view.field_box.currentText() == "heat: Temperature"  # the name the user gave
     assert view.frame_box.currentText() == "t = 600 s"
     assert "338.706 to 343.15 K" in view.status.text()
     assert "Run manifest, last instant, the field: 338.706 to 343.15 K" in view.status.text()
