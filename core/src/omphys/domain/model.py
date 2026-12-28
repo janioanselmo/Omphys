@@ -2072,7 +2072,7 @@ class SimulationModel:
                             (
                                 f"{where}: role {slot.name} needs a physics that solves "
                                 f"{variable.name} ({variable.unit}), but {label} solves "
-                                f"{_listing(solved)}",
+                                f"{_listing(solved)}{f'; {role.hint}' if role.hint else ''}",
                                 path,
                             )
                         )

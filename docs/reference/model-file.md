@@ -3043,6 +3043,7 @@ model file; `omphys modules` says which.
 | Coupling | Roles (field) | Reads | Writes | Reports |
 | --- | --- | --- | --- | --- |
 | `joule_heating` | `electric` (`electric_potential`; property `electrical_conductivity`), `heat` (`temperature`) | the potential | D σ\|∇V\|² into `heat` (W/m³) | `joule_power` per region and total, at every output instant of a transient step |
+| `electromagnetic_heating` | `electric` (`electric_field_real` and `electric_field_imag`; properties `dielectric_loss`, `electrical_conductivity`), `heat` (`temperature`) | the field of the wave | D (ωε₀ε″ + σ)\|E\|²/2 into `heat` (W/m³) | `electromagnetic_power` per region and total, with D, at every output instant of a transient step |
 | `thermal_expansion` | `heat` (`temperature`), `solid` (`displacement`; property `thermal_expansion_coefficient`, 1/K) | the temperature | thermal strain α(T − T_ref)**I** into `solid` (thermal stress) | (the solid's reactions and von Mises stress include it) |
 | `reactions` | `species` (several, each under the name of a species of the file; a concentration of any name), `heat` (`temperature`; optional), `temperature` (`temperature`; optional) | the concentrations and the temperature | Σ ν r into each species (mol/(m³·s)), −Σ Δh r into `heat` (W/m³) | `reaction_rate_1`, … (one per reaction, with its equation) and `reaction_heat`, per region and total, at every output instant of a transient step |
 
@@ -3050,6 +3051,12 @@ model file; `omphys modules` says which.
 default; ADR 0040): the source is the mean over a pulse cycle, D σ|∇V|², with V the
 potential during a pulse. Write it as a fraction, as the pulse width times the
 repetition rate (`duty_factor: 100 us * 1 kHz`), or as an expression in x and t.
+
+`electromagnetic_heating` (ADR 0072) takes the same `duty_factor`. **Its role `electric` needs a physics that
+solves `electric_field_real` and `electric_field_imag`: only `electromagnetic_waves`, of the module
+`omphys-rf`, which is in development and in no release yet.** The wave is solved first, in the same
+stationary step or in an earlier one, with properties that do not depend on the temperature; see
+[Losses and heat](../theory/electromagnetic-waves.md#losses-and-heat).
 
 Where the electric physics has an `electrical_contact` or a `thin_resistive_layer`,
 `joule_heating` also deposits the power of the contact, D (V_first − V_second)²/R_c
