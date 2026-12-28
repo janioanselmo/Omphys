@@ -58,6 +58,8 @@ physics:
     boundary_conditions:
       - {type: perfect_electric_conductor, boundaries: metal}
       - {type: perfect_magnetic_conductor, boundaries: open}
+    sources:  # a model needs one; the test puts the manufactured load in its place
+      - {type: current_density, regions: box, current_density_real_x: 1 A/m^2}
 studies:
   main: {steps: [{type: stationary}]}
 """
