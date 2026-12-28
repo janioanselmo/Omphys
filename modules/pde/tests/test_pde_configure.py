@@ -389,8 +389,9 @@ def test_mass_makes_the_field_second_order(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("change", "step", "message", "at"),
     [
-        ("damping: 1", "around: 10 Hz", "smallest |lambda|", ("equation",)),
         ("damping: 1", "solver: {options: {eps_ncv: 40}}", "start with pep_", ("equation",)),
+        ("damping: 1", "around: 10 Hz, solver: {options: {pep_ncv: 40}}", "start with eps_",
+         ("equation",)),
         ("damping: -1", "modes: 2", "damping (d_a) must not be negative",
          ("equation", "coefficients", "damping")),
     ],
