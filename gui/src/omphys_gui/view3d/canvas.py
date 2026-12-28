@@ -16,6 +16,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from omphys_gui.model.graphics import PROBE_TIMEOUT_S, GraphicsCheck, start_graphics_check
+from omphys_gui.model.language import tr
 
 
 class Canvas(QWidget):
@@ -119,7 +120,7 @@ class Canvas(QWidget):
         try:
             check = self._answer.result(timeout=PROBE_TIMEOUT_S)
         except TimeoutError:
-            check = GraphicsCheck(ok=False, reason="the OpenGL test did not answer")
+            check = GraphicsCheck(ok=False, reason=tr("the OpenGL test did not answer"))
         self.graphics = check
         if not check.ok:
             self._render = False

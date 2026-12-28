@@ -18,6 +18,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import reduce
 from itertools import islice, permutations
 from typing import Any
 
@@ -26,6 +27,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from omphys_gui.model.builder import refer, replace_names
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, unused_name
+from omphys_gui.model.language import tr
 from omphys_gui.model.names import SECTIONS as READ_BY_NAME
 from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
@@ -218,7 +220,7 @@ class Catalog:
                 Offer(name, _line(schema), label=_label(schema), synonyms=_words(schema))
                 for name, schema in self._step_schemas().items()
             )
-            why = "solves no physics of the model as it is"
+            why = tr("solves no physics of the model as it is")
             return tuple((offer, why) for offer in _without(every, self.steps(data)))
         if block in ENTRIES:
             return self._refused_entries(data, block)
@@ -232,7 +234,7 @@ class Catalog:
         for offer in _without(self.items_of(kind, block), self.items(data, physics, block)):
             schema = schemas[offer.name]
             if schema.get("x-omphys-placement") == "interface" and not interfaces:
-                why = "needs an interface between two regions, in Geometry"
+                why = tr("needs an interface between two regions, in Geometry")
             else:
                 why = self._only_in({**self._setup(kind), block: [self._sample(schema)]})
             found.append((offer, why))
@@ -266,14 +268,15 @@ class Catalog:
                 "x-omphys-physics-types", ()
             )
             if types and not present & set(types):
-                needed.append(" or ".join(titles.get(each, choice_text(each)) for each in types))
+                needed.append(_any_of([titles.get(each, choice_text(each)) for each in types]))
         if needed:
-            return f"needs {' and '.join(dict.fromkeys(needed))} in the model"
+            every = reduce(lambda a, b: tr("{0} and {1}").format(a, b), dict.fromkeys(needed))
+            return tr("needs {0} in the model").format(every)
         parts = ", ".join(_label(rule) or choice_text(role) for role, rule in roles.items())
-        return f"needs physics that go together for its parts: {parts}"
+        return tr("needs physics that go together for its parts: {0}").format(parts)
 
     def _refused_parts(self, data: Any, block: str) -> tuple[tuple[Offer, str], ...]:
-        there = "it is already in the model"
+        there = tr("it is already in the model")
         if block == CO_SIMULATION:
             if _written_in(data, CO_SIMULATION):
                 return ()
@@ -283,11 +286,11 @@ class Catalog:
                 Offer(kind, self._about(kind), label=titles.get(kind, ""))
                 for kind in map(str, rule.get("enum", ()))
             )
-            why = "needs a physics that it can take, solved in a transient step"
+            why = tr("needs a physics that it can take, solved in a transient step")
             return tuple((offer, why) for offer in _without(every, self.parts(data, block)))
         schema = self._index.at({block: {}}, (block,))
         if block == VERIFICATION:
-            why = there if _written_in(data, block) else "needs a physics in the model"
+            why = there if _written_in(data, block) else tr("needs a physics in the model")
             new = self.parts(data, block)
             return () if new else ((Offer(block, _line(schema)), why),)
         every = tuple(Offer(key, _sentence(schema, key)) for key in schema.get("properties", {}))
@@ -296,7 +299,7 @@ class Catalog:
     def _only_in(self, physics: Mapping[str, Any]) -> str:
         """Say in which spaces the check accepts a physics, or a condition in it."""
         spaces = self._fitting(physics)
-        return f"only in {' or '.join(map(choice_text, spaces))}"
+        return tr("only in {0}").format(_any_of([tr(choice_text(space)) for space in spaces]))
 
     def items(self, data: Any, physics: str, block: str) -> tuple[Offer, ...]:
         """Return the conditions or sources that a physics of the model can take.
@@ -1097,6 +1100,10 @@ def move(document: ModelDocument, path: KeyPath, offset: int) -> KeyPath:
     return (*path[:-1], int(path[-1]) + offset)
 
 
+def _any_of(names: Sequence[str]) -> str:
+    return reduce(lambda a, b: tr("{0} or {1}").format(a, b), names) if names else ""
+
+
 def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str) -> KeyPath:
     """Rename an entry of a section of :data:`RENAMED`, and what in the model names it.
 
@@ -1112,10 +1119,12 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
         return rename_read(document, path, name)
     if not _NAME.fullmatch(name):
         raise DocumentError(
-            f"a name has letters, digits, _, - and ., and starts with a letter: {name!r}"
+            tr("a name has letters, digits, _, - and ., and starts with a letter: {0!r}").format(
+                name
+            )
         )
     if name in _names(document.data, section):
-        raise DocumentError(f"the name {name} is taken")
+        raise DocumentError(tr("the name {0} is taken").format(name))
     if section == INTERFACES and not any(
         document.value((*path, side)) for side in ("boundaries", "regions")
     ):  # its name was that of its boundary

@@ -8,7 +8,6 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from PySide6.QtCore import (
-    QCoreApplication,
     QModelIndex,
     QPersistentModelIndex,
     QPoint,
@@ -47,6 +46,7 @@ from PySide6.QtWidgets import (
 from ruamel.yaml import YAML
 
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.outline import OutlineNode
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.view3d.paint import DARK, LIGHT, Paint
@@ -59,6 +59,14 @@ SEVERITY_MARKS: Mapping[str, str] = {
 }
 """The sign of each severity, shown with its word: never colour alone (ADR 0036 §8)."""
 
+SEVERITY_WORDS: Mapping[str, str] = {
+    "error": later("error"),
+    "missing": later("missing"),
+    "warning": later("warning"),
+    "note": later("note"),
+}
+"""The word of each severity, to show with ``tr()``."""
+
 
 def letter_points(font: QFont) -> float:
     """Return the size of a font in points, also of one whose size is in pixels."""
@@ -70,7 +78,7 @@ def letter_points(font: QFont) -> float:
 
 def with_file_name(text: str, name: str) -> str:
     """Return a help text that ends with what the model file calls the thing, if it is given."""
-    named = QCoreApplication.translate("FileName", "In the file: {0}").format(name) if name else ""
+    named = tr("In the file: {0}").format(name) if name else ""
     return "\n".join(filter(None, (text, named)))
 
 
@@ -382,7 +390,7 @@ class ProblemsPanel(QTreeWidget):
             icon = self.SEVERITY_ICONS.get(row.severity, "")
             item = QTreeWidgetItem(
                 [
-                    f"{icon} {row.severity}".strip(),
+                    f"{icon} {tr(SEVERITY_WORDS.get(row.severity, row.severity))}".strip(),
                     row.where,
                     "" if row.line is None else str(row.line),
                     row.message,

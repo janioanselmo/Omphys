@@ -310,10 +310,10 @@ def test_a_primitive_source_sets_the_space_of_a_model_without_one() -> None:
 def _fake_runner(data: dict[str, Any] | None, seen: list[list[str]]) -> Any:
     def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         seen.append(command)
-        model = Path(command[-2])
+        model = Path(command[-3])
         assert model.is_file(), "the model must be on disk while the preview runs"
         if data is not None:
-            Path(command[-1]).write_text(json.dumps(data), encoding="utf-8")
+            Path(command[-2]).write_text(json.dumps(data), encoding="utf-8")
         return subprocess.CompletedProcess(command, 0 if data else 1, "", "Traceback: boom\n")
 
     return run
@@ -328,7 +328,7 @@ def test_an_unsaved_model_is_previewed_from_a_hidden_file_beside_it(tmp_path: Pa
     assert outcome.ok
     assert outcome.preview is not None
     assert outcome.preview.space == "2d"
-    written = Path(seen[0][-2])
+    written = Path(seen[0][-3])
     assert written.parent == tmp_path.resolve()
     assert written.name.startswith(".omphys-preview-")
     assert list(tmp_path.iterdir()) == []  # removed afterwards

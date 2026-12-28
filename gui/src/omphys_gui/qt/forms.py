@@ -38,6 +38,7 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
+from omphys_gui.model.language import tr
 from omphys_gui.model.titles import plain
 from omphys_gui.model.units import (
     convert,
@@ -47,7 +48,13 @@ from omphys_gui.model.units import (
     unit_choices,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
-from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox, UnitBox, with_file_name
+from omphys_gui.qt.panels import (
+    SEVERITY_MARKS,
+    SEVERITY_WORDS,
+    CompactBox,
+    UnitBox,
+    with_file_name,
+)
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
@@ -738,7 +745,10 @@ class FormWidget(QWidget):
         rest = [item for item in here if id(item) not in placed]
         if rest:
             self.banner.setText(
-                "\n".join(f"{SEVERITY_MARKS[i.severity]} {i.severity}: {i.message}" for i in rest)
+                "\n".join(
+                    f"{SEVERITY_MARKS[i.severity]} {tr(SEVERITY_WORDS[i.severity])}: {i.message}"
+                    for i in rest
+                )
             )
         self.banner.setVisible(bool(rest))
 
