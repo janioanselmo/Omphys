@@ -95,7 +95,8 @@ def test_main_opens_a_file_and_returns(monkeypatch: pytest.MonkeyPatch, examples
 
 
 def test_the_bar_has_what_is_done_most_with_a_name_and_its_key(window: MainWindow) -> None:
-    (bar,) = window.findChildren(QToolBar)
+    bar = window.findChild(QToolBar, "actions")
+    assert isinstance(bar, QToolBar)
     buttons = [bar.widgetForAction(a) for a in bar.actions() if not a.isSeparator()]
     names = [button.accessibleName() for button in buttons]
     assert names == [

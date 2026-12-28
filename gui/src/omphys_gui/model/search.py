@@ -30,7 +30,7 @@ from omphys_gui.model.nodes import (
     Offer,
     names_in,
 )
-from omphys_gui.model.titles import in_words
+from omphys_gui.model.titles import in_words, plain
 
 _KINDS = {
     CONDITIONS: later("Boundary condition"),
@@ -47,7 +47,6 @@ _KINDS = {
 }
 
 _IN_TITLE, _INSIDE_TITLE, _IN_NAME, _IN_SYNONYM, _IN_AREA, _IN_KIND, _IN_TEXT = range(7)
-_DECISION = re.compile(r" \(ADR \d+[^()]*\)")
 _APART = re.compile(r"[^a-z0-9]+")
 
 
@@ -95,7 +94,7 @@ class Entry:
         area = in_words(self.area) if self.block == "physics" else ""  # else its owner says it
         place = ", ".join(filter(None, (self.kind, area)))
         reason = tr("Not available: {0}").format(self.refusal) if self.refusal else ""
-        return " \N{EN DASH} ".join(filter(None, (reason, place, _plain(self.description))))
+        return " \N{EN DASH} ".join(filter(None, (reason, place, plain(self.description))))
 
     def rank(self, word: str) -> int | None:
         """Return how well a word of the search matches, 0 the best, or ``None``."""
@@ -128,11 +127,6 @@ def _plain_letters(text: str) -> str:
     """Return a text in lowercase and without accents: ``condução`` is found by ``conducao``."""
     apart = unicodedata.normalize("NFKD", text.lower())
     return "".join(letter for letter in apart if not unicodedata.combining(letter))
-
-
-def _plain(text: str) -> str:
-    """Return a description without the marks and the decision numbers meant for developers."""
-    return _DECISION.sub("", text).replace("``", "")
 
 
 def everything(catalog: Catalog, data: Any) -> tuple[Entry, ...]:
