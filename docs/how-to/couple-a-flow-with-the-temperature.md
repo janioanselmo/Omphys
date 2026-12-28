@@ -2,7 +2,9 @@
 
 For natural convection, or a fluid whose viscosity changes as it warms: the flow reads the
 temperature and the temperature reads the velocity. Both are solved in one step: in turn, until
-they agree, or all together. A complete model is in `examples/flow/heated_cavity`; the equations
+they agree, or all together. A dissolved species that makes the fluid lighter or heavier is coupled in
+the same way, [alone or with the temperature](#add-the-buoyancy-of-a-dissolved-species). Complete
+models are in `examples/flow/heated_cavity` and `examples/flow/thermosolutal_cavity`; the equations
 are in [Laminar flow](../theory/laminar-flow.md#a-flow-that-reads-what-it-carries).
 
 ## Write the coupling
@@ -42,11 +44,52 @@ materials:
       dynamic_viscosity: {table: {temperature: [300 K, 350 K], value: [0.2 Pa*s, 0.03 Pa*s]}}
 ```
 
-`omphys validate` prints the group: `coupled: flow + heat, segregated`. The body force may read
-a concentration too (a denser solution), and the group then has three physics.
+`omphys validate` prints the group: `coupled: flow + heat, segregated`.
 
 The density itself stays constant: the flow is incompressible, so a `density` that depends on
 the temperature is refused, with the body force to write instead.
+
+## Add the buoyancy of a dissolved species
+
+The species is carried as the heat is, and the body force reads its concentration. One source for
+each buoyancy; without the first, and without the heat, the species drives the flow alone:
+
+```yaml
+parameters:
+  rho: 1.177 kg/m^3
+  g: 9.81 m/s^2
+  beta_T: 0.0033333333333333335 1/K   # -(d rho / d T) / rho
+  beta_c: 0.0093 m^3/mol              # -(d rho / d c) / rho
+  T0: 300 K
+  c0: 0.8 mol/m^3
+physics:
+  flow:
+    type: laminar_flow
+    sources:
+      - {type: body_force, force_density_y: {expression: "rho*g*beta_T*(temperature - T0)"}}
+      - {type: body_force, force_density_y: {expression: "rho*g*beta_c*(concentration - c0)"}}
+  vapour:
+    type: species_transport
+    initial: {concentration: $c0}
+    sources:
+      - type: advection
+        velocity_x: {expression: velocity_x}
+        velocity_y: {expression: velocity_y}
+```
+
+`beta_c` is in m³/mol, as the concentration is in mol/m³. A coefficient per kg/m³ of solute, in
+m³/kg, is multiplied by the molar mass in kg/mol. It is
+positive for a species that makes the fluid lighter (vapour in air) and negative for one that makes
+it heavier (salt in water). A species with a name of its own (`field: c_salt`) is read by that name,
+and each one more is one more source.
+
+Write the two buoyancies as two sources, not as one expression. Where they cancel, one expression
+makes the monolithic solve take hundreds of iterations or stop with an error (the result, when there
+is one, is right): the solver judges its residual by the size of each source.
+
+The diffusivity of a species is often much smaller than that of heat, in water by a hundred times:
+its layers at the walls are thinner than those of the temperature by about the cube root of that
+ratio, and the mesh must resolve them.
 
 ## Give the starting temperature
 

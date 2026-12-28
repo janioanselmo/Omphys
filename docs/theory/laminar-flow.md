@@ -294,7 +294,9 @@ $$
 \mathbf{f} = -\rho_0 \beta (T - T_0) \, \mathbf{g}, \qquad \beta \Delta T \ll 1 ,
 $$
 
-given as a `body_force`. The constant part $\rho_0 \mathbf{g}$ only adds a hydrostatic
+given as a `body_force`. A dissolved species adds $-\rho_0 \beta_c (c - c_0) \, \mathbf{g}$, with
+$\beta_c = -(\partial \rho / \partial c) / \rho_0$ (m³/mol), negative for one that makes the fluid
+heavier. The constant part $\rho_0 \mathbf{g}$ only adds a hydrostatic
 pressure; leave it out, or give it with `gravity`. A `density` that depends on the temperature
 is refused: the continuity equation here conserves the volume.
 
@@ -505,6 +507,29 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   solution, with the same rates, and the changes of its Newton's method fall quadratically
   (3·10⁻², 9·10⁻⁵, 7·10⁻⁹), as only the exact Jacobian gives; plain sweeps, relaxation, Aitken and Anderson agree to $10^{-6}$; a fluid at
   rest under a stable stratification converges.
+
+**The buoyancy of a dissolved species** (`test_flow_solutal.py`, stationary but for one check):
+
+- a manufactured solution of the flow, a temperature and a concentration, with two buoyancies of
+  opposite signs, inertia and a diffusivity half of the thermal one: $L^2$ rates 2.99 (velocity),
+  2.05 (pressure), 3.01 (temperature, P2) and 2.97 (concentration, P2), with both strategies;
+- the cavity above with a difference of concentration too. With a Lewis number of 1 the flow is that of
+  heat alone at $\mathrm{Ra} (1 + N)$, $N$ the ratio of the buoyancies: the values of the table,
+  within 0.17 % of the benchmark at $8 \cdot 10^3 \times 1.25$ and 0.63 % at
+  $2 \cdot 10^5 \times 0.5$ (the two against each other), and so with the species alone;
+- the species drives the flow, and the heat is only carried: a mean Nusselt number of 11.6 at a
+  Lewis number of 2 and a solutal Rayleigh number of 10⁷, against 11.7 of Béghein, Haghighat and
+  Allard (1992, <https://doi.org/10.1016/0017-9310(92)90251-M>, table 5). By hand, at 3, 4 and 5:
+  8.68, 6.79 and 5.53 against 8.8, 7.0 and 5.7. The paper gives no estimate of its error; ours
+  changes by 0.2 % from 40 to 80 cells per side at a Lewis number of 5;
+- opposite and equal buoyancies ($N = -1$): the fluid is at rest and both profiles are straight, for
+  Lewis numbers of 1 and 5. Above some Rayleigh number that rest is unstable when the Lewis number
+  is not 1; the threshold was not checked;
+- marched from rest with `bdf2` at a Lewis number of 2, it ends at the stationary solution to
+  $10^{-4}$ or better;
+- a species that sites hold (`immobile_exchange`) carried by a solved flow: the same uptake as with
+  the velocity written, in a developed flow; what enters is what the medium gains, to $10^{-9}$, in an
+  entrance flow; and in the end every site is at its equilibrium.
 
 **In a transient step** (`test_flow_coupled_transient.py`):
 
