@@ -85,8 +85,8 @@ def test_the_page_says_nothing_of_the_model_behind_it(window: MainWindow) -> Non
     assert window.statusBar().currentMessage()
 
 
-def test_the_last_models_are_offered_if_they_are_still_there(
-    window: MainWindow, tmp_path: Path
+def test_the_last_models_are_offered_without_looking_for_their_files(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     window.confirm_discard = lambda: True  # type: ignore[method-assign]
     files = [tmp_path / f"case{n}" / "model.yaml" for n in range(3)]
@@ -95,16 +95,23 @@ def test_the_last_models_are_offered_if_they_are_still_there(
         file.write_text(f"name: model{file.parent.name[-1]}\n", encoding="utf-8")
         assert window.open_file(file)
     files[1].unlink()
-    window.show_start()
+    with monkeypatch.context() as patch:  # a drive that is off would hold the window
+        for name in ("is_file", "exists", "stat", "open", "resolve"):
+            patch.setattr(Path, name, lambda self, *_a, **_k: pytest.fail(f"reads {self}"))
+        window.show_start()
     buttons = window.start_page.recent_buttons
-    assert [b.accessibleName() for b in buttons] == ["model2", "model0"]
+    assert [b.accessibleName() for b in buttons] == ["model2", "model1", "model0"]
     folders = [b.where for b in buttons]
-    assert [f.text() for f in folders] == [f"{tmp_path.name}/case{n}" for n in (2, 0)]
+    assert [f.text() for f in folders] == [f"{tmp_path.name}/case{n}" for n in (2, 1, 0)]
     for label in folders:
         softer = label.palette().color(label.foregroundRole())
         assert softer != window.palette().color(label.foregroundRole())
         assert contrast(softer, window.palette().color(window.backgroundRole())) >= 4.5
+    told: list[str] = []
+    window.report_error = told.append  # type: ignore[method-assign]
     buttons[1].click()
+    assert window.at_start and "Cannot open" in told[0] and str(files[1]) in told[0]
+    buttons[2].click()
     assert window.document.title == "model0" and not window.at_start
 
 

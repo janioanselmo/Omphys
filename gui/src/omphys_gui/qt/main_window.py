@@ -612,7 +612,7 @@ class MainWindow(QMainWindow):
             return
         self._flush_text()
         page = self.start_page
-        page.show_recent([file for file in _recent_files() if file.is_file()])
+        page.show_recent(_recent_files())
         page.back_button.setVisible(not self._document.untouched)
         page.draw_again()
         self._hidden_at_start = [
@@ -2642,7 +2642,7 @@ def _setting_on(key: str, *, default: bool = True) -> bool:
     return str(QSettings().value(key, default)).lower() == "true"
 
 
-def _recent_files() -> tuple[Path, ...]:
+def _recent_files() -> tuple[recent.Recent, ...]:
     return recent.from_text(str(QSettings().value(RECENT_KEY, "")))
 
 

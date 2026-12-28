@@ -149,3 +149,24 @@ def test_a_pipe_section_from_an_outline(shared_dir: Path) -> None:
         assert found[name][1] - 300 == pytest.approx(exact - 300, rel=1e-3)
         assert found[name][2] == pytest.approx(1000 * 2 * math.pi * 0.001 * 0.003, rel=1e-6)
     assert found["outline"][1] == pytest.approx(found["primitive"][1], rel=1e-6)
+
+
+def test_a_field_that_a_box_ignores_changes_nothing_in_its_run(shared_dir: Path) -> None:
+    """The validation warns of it and the run goes on, with the size of the box (ADR 0056)."""
+    from mpi4py import MPI
+
+    text = MODEL.format(space="3d", shape="x", heated="xmin", cooled="xmax", size="1 mm")
+    start, rest = text.split("  source:\n")
+    source = (
+        "  source: {primitive: box, size: [3 mm, 10 mm, 2 mm], radius: 7 mm, "
+        "sides: {heated: xmin, cooled: xmax}}\n"
+    )
+    path = shared_dir / "box.yaml"
+    if MPI.COMM_WORLD.rank == 0:
+        path.write_text(start + source + rest[rest.index("mesh:") :], encoding="utf-8")
+    MPI.COMM_WORLD.barrier()
+    report = run(path, shared_dir / "box")
+    assert [w.field for w in report.validation.warnings] == ["geometry.source.radius"]
+    assert report.result is not None
+    [temperature] = report.result.fields
+    assert temperature.maximum == pytest.approx(306.0)  # 300 K + q L / k
