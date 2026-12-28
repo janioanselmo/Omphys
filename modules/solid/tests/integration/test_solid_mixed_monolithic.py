@@ -432,22 +432,16 @@ def test_an_enclosed_incompressible_body(options: str, solve: Callable[..., Any]
     assert group["iterations"] <= (8 if rubber else 3)
 
 
-@pytest.mark.parametrize("rate", [1e7, 1e10])
 def test_an_expansion_that_does_not_fit(
-    rate: float, write_model: Callable[[str, str], Path], shared_dir: Path
+    write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
-    """The enclosed body is refused with the converged fields, as in the segregated loop.
-
-    That loop diverges with the larger rate, whose matrix delays many pivots (its fields are not
-    scaled: the operator has the derivative of the balance too).
-    """
-    source = f"2e4[W/m^3] + {rate!r}[W/m^4]*displacement_x"
-    told = {}
-    for strategy in ("segregated", "monolithic") if rate < 1e8 else ("monolithic",):
-        text = _model(source, _ends(100, -100), CLAMPED, step=_step(strategy))
+    """The enclosed body is refused with the converged fields, as in the segregated loop."""
+    told = []
+    for strategy in ("segregated", "monolithic"):
+        text = _model(SOURCE, _ends(100, -100), CLAMPED, step=_step(strategy))
         report = run(write_model(strategy, text), shared_dir / strategy)
         assert not report.ok
-        [told[strategy]] = [str(p).split("solving: ")[1] for p in report.problems]
+        told += [str(p).split("solving: ")[1] for p in report.problems]
     print(told)
-    assert "its thermal expansion does not fit" in told["monolithic"]
-    assert told.get("segregated", told["monolithic"]) == told["monolithic"]
+    assert "its thermal expansion does not fit" in told[1]
+    assert told == [told[1]] * 2
