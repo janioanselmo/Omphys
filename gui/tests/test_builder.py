@@ -303,7 +303,7 @@ def test_sides_are_added_to_a_boundary_once() -> None:
 def test_the_outline_lists_the_geometry() -> None:
     geometry = outline(ModelDocument(PLATE).data)[1]
     assert [(g.label, [(n.label, n.detail) for n in g.children]) for g in geometry.children] == [
-        ("Shapes", [("block", "rectangle"), ("hole", "disk")]),
+        ("Shapes", [("block", "Rectangle"), ("hole", "Disk")]),
         ("Regions", [("body", "block \N{MINUS SIGN} hole"), ("pin", "hole")]),
         ("Boundaries", [("rim", "block.xmin, block.xmax"), ("base", "block.ymin")]),
     ]

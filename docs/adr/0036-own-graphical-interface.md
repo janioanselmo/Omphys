@@ -595,8 +595,8 @@ Jânio, 2026-12-09: *"Aceito todas as recomendações, pode seguir"*. Every ques
   (`x-omphys-needed-by`); a new `type` for a list item removes the keys the new variant does
   not know, keeping the rest with their comments; a key added at the end of a block takes
   the blank line that ruamel had kept on the block's last value, so it stays inside the
-  block. UI hints are read as `x-omphys-group` and `x-omphys-advanced` on a property; no
-  module publishes them yet (a core change left for when a form needs it). The schema takes
+  block. UI hints are read as `x-omphys-group` and `x-omphys-advanced` on a property (the
+  core marks the advanced fields of its own blocks since 27/12/2026; no module publishes either yet). The schema takes
   about 4 s to build (importing the modules), so the GUI reads it in a thread and shows the
   node's YAML until it is ready. Measured: forms for the 47 conditions and sources of the 7
   installed physics, and for every node of the 25 examples.

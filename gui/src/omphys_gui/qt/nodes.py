@@ -41,7 +41,9 @@ from omphys_gui.model.nodes import (
     Offer,
     owner,
 )
+from omphys_gui.model.outline import entry_label
 from omphys_gui.qt.focus import follow_reading_order
+from omphys_gui.qt.panels import with_file_name
 
 ID_ROLE = Qt.ItemDataRole.UserRole + 1
 
@@ -100,6 +102,10 @@ class AddMenus(QObject):
             menu.addAction(waiting)
             return
         self._offers(menu, self.tr("&Physics"), "physics", lambda: catalog.physics(data))
+
+        def shown(section: KeyPath, name: str) -> str:
+            return entry_label(name, data[section[0]][name]) if name else ""
+
         physics = owner(data, PHYSICS, selected)
         for block, text in (
             (CONDITIONS, self.tr("&Boundary condition")),
@@ -107,7 +113,7 @@ class AddMenus(QObject):
         ):
             self._offers(
                 menu,
-                self._of(text, physics, self.tr("select a physics")),
+                self._of(text, shown(PHYSICS, physics), self.tr("select a physics")),
                 block,
                 partial(catalog.items, data, physics, block),
                 on=bool(physics),
@@ -116,7 +122,7 @@ class AddMenus(QObject):
         study = owner(data, STUDIES, selected)
         self._offers(
             menu,
-            self._of(self.tr("St&ep"), study, self.tr("select a study")),
+            self._of(self.tr("St&ep"), shown(STUDIES, study), self.tr("select a study")),
             STEPS,
             lambda: catalog.steps(data),
             on=bool(study),
@@ -172,9 +178,10 @@ class AddMenus(QObject):
             return
         for offer in offers:
             inside = len(offer.place) > 1  # one of several maps that may lack the key
-            text = self.tr("{0} of {1}").format(offer.name, offer.place[-1]) if inside else ""
-            action = QAction(text or offer.name, menu)
-            action.setToolTip(offer.description or offer.name)
+            text = self.tr("{0} of {1}").format(offer.title, offer.place[-1]) if inside else ""
+            action = QAction(text or offer.title, menu)
+            help_text = with_file_name(offer.description, offer.name if offer.written else "")
+            action.setToolTip(help_text or offer.title)
             action.setStatusTip(offer.description)
             action.triggered.connect(partial(self._chosen, block, offer))
             menu.addAction(action)

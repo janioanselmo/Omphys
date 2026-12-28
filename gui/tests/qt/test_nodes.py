@@ -56,7 +56,12 @@ def _menu(window: MainWindow, kind: str) -> QMenu:
 
 
 def _add(window: MainWindow, kind: str, text: str) -> None:
-    action = next(a for a in _menu(window, kind).actions() if a.text().replace("&", "") == text)
+    """Choose from a menu by its text, or by the name in the file that its help ends with."""
+    action = next(
+        a
+        for a in _menu(window, kind).actions()
+        if a.text().replace("&", "") == text or a.toolTip().endswith(f"In the file: {text}")
+    )
     action.trigger()
 
 
@@ -144,7 +149,7 @@ def test_the_menus_follow_the_selection(window: MainWindow) -> None:
     assert texts()["Boundary condition (select a physics)"] is False
     _add(window, "Physics", "heat_transfer")
     _add(window, "Physics", "electrostatics")
-    assert texts()["Boundary condition of electrostatics"] is True
+    assert texts()["Boundary condition of Electrostatics"] is True
     window.select_path(("geometry",))
     assert texts()["Source (select a physics)"] is False
     _add(window, "Study", "stationary")
@@ -418,7 +423,7 @@ def test_a_co_simulation_without_yaml(window: MainWindow, qtbot: QtBot) -> None:
     problems = validate(window.document.text).errors
     assert not [f for f in problems if f.path[:1] == block], problems
     assert window.model_panel.remove_button.isEnabled()
-    _add(window, "Co-simulation", "interface")
+    _add(window, "Co-simulation", "Interface")
     assert window.selected_path == (*here[:-1], "interface_2")
     window.select_path(block)
     assert window.remove_selected()
@@ -443,7 +448,7 @@ def test_a_battery_cell_without_yaml(window: MainWindow) -> None:
     assert isinstance(current, QuantityEditor)
     assert current.mode.findData(QuantityEditor.EXPRESSION) == -1  # a constant or a table
     before = window.document.text
-    _add(window, "Co-simulation", "initial_soc of interface")
+    _add(window, "Co-simulation", "Initial soc of interface")
     assert window.selected_path == here
     _text(window, (*here, "initial_soc"), "0.9")
     assert window.document.value((*here, "initial_soc")) == 0.9  # a number, as the cell needs
@@ -452,3 +457,34 @@ def test_a_battery_cell_without_yaml(window: MainWindow) -> None:
     assert window.document.text == before
     _add(window, "Co-simulation", "at_limit")
     assert window.selected_path == ("co_simulation",)
+
+
+def test_the_menus_and_the_tree_are_in_words(window: MainWindow) -> None:
+    """No menu shows a name of the code; the help says what the file calls it."""
+    _add(window, "Physics", "Heat transfer")
+    assert window._document.value(("physics", "heat_transfer", "type")) == "heat_transfer"
+    item = window.tree_model.itemFromIndex(window.tree.currentIndex())
+    assert item is not None and item.text() == "Heat transfer"
+    assert item.toolTip().endswith("In the file: heat_transfer")
+    for kind in ("Physics", "Boundary condition", "Source", "Study", "Step", "Constraint"):
+        actions = _menu(window, kind).actions() if kind != "Step" else []
+        assert all("_" not in action.text() for action in actions), kind
+    assert "In the file: heat_flux" in _menu(window, "Boundary condition").actions()[1].toolTip()
+    geometry = next(a for a in window.menuBar().actions() if a.text() == "&Geometry").menu()
+    assert isinstance(geometry, QMenu)
+    shapes = [b.text() for a in geometry.actions() if (m := a.menu()) for b in m.actions()]  # type: ignore[attr-defined]
+    assert "Rectangle (2D, 2D axisymmetric)" in shapes
+
+
+def test_a_choice_is_in_words_and_writes_the_name(window: MainWindow) -> None:
+    _add(window, "Study", "transient")
+    path = ("studies", "study", "steps", 0)
+    window.select_path(path)
+    assert window.form is not None
+    editor = window.form.editor((*path, "type"))
+    assert isinstance(editor, ChoiceEditor)
+    place = editor.items.index("eigenfrequency")
+    assert editor.combo.itemText(place) == "Eigenfrequency"
+    assert editor.combo.itemData(place, Qt.ItemDataRole.ToolTipRole).endswith("eigenfrequency")
+    editor.choose("eigenfrequency")
+    assert window._document.value((*path, "type")) == "eigenfrequency"

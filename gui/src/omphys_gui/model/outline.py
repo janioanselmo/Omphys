@@ -15,6 +15,7 @@ from typing import Any
 
 from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES, describe, side_names
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.titles import choice_text
 from omphys_gui.model.transforms import repeats
 
 
@@ -49,6 +50,8 @@ class OutlineNode:
         The nodes under it.
     detail : str, optional
         A short description (the type of a physics, the boundaries of a condition).
+    in_file : str, optional
+        The name in the model file of what the label or the detail says in words.
     """
 
     label: str
@@ -56,6 +59,7 @@ class OutlineNode:
     kind: NodeKind
     children: tuple[OutlineNode, ...] = ()
     detail: str = ""
+    in_file: str = ""
 
     def walk(self) -> tuple[OutlineNode, ...]:
         """Return this node and every node under it, depth first."""
@@ -142,7 +146,7 @@ def outline(data: Any) -> tuple[OutlineNode, ...]:
     >>> [node.label for node in tree][:3]
     ['slab', 'Geometry', 'Mesh']
     >>> tree[4].children[0].label, tree[4].children[0].detail
-    ('heat', 'heat_transfer')
+    ('heat', 'Heat transfer')
     """
     model = data if isinstance(data, Mapping) else {}
     name = model.get("name")
@@ -219,7 +223,7 @@ def _made_of(block: KeyPath, value: Any) -> str:
             f" \N{MULTIPLICATION SIGN}{item.get('count', '?')}"
             for item in repeats(value.get("repeat")) or ()
         )
-        return f"{value.get('primitive', '')}{copies}"
+        return f"{choice_text(value.get('primitive'))}{copies}"
     return describe(value) if block == REGIONS else ", ".join(side_names(value))
 
 
@@ -233,29 +237,40 @@ def _entry(section: _Section, name: str, value: Any) -> OutlineNode:
         for key, label in section.groups
         if isinstance(entry.get(key), Sequence) and not isinstance(entry.get(key), str)
     )
-    return OutlineNode(name, path, NodeKind.ENTRY, groups, _entry_detail(entry))
+    label = entry_label(name, entry)
+    return OutlineNode(label, path, NodeKind.ENTRY, groups, _entry_detail(entry), _kind(entry))
+
+
+def entry_label(name: str, entry: Any) -> str:
+    """Return what to call an entry: its name, or its type in words if it has no other name."""
+    return choice_text(name) if name == _kind(entry) else name
 
 
 def _group(parent: KeyPath, key: str, label: str, items: Sequence[Any]) -> OutlineNode:
     path: KeyPath = (*parent, key)
     children = tuple(
-        OutlineNode(_item_label(index, item), (*path, index), NodeKind.ITEM, (), _where(item))
+        OutlineNode(
+            _item_label(index, item), (*path, index), NodeKind.ITEM, (), _where(item), _kind(item)
+        )
         for index, item in enumerate(items)
     )
     return OutlineNode(label, path, NodeKind.GROUP, children)
 
 
 def _entry_detail(entry: Mapping[str, Any]) -> str:
-    for key in ("type", "library"):
-        if isinstance(entry.get(key), str):
-            return str(entry[key])
-    return _where(entry)
+    library = entry.get("library")
+    return choice_text(_kind(entry)) or (library if isinstance(library, str) else _where(entry))
+
+
+def _kind(entry: Any) -> str:
+    """Return the type of an entry or an item, as the file writes it."""
+    kind = entry.get("type") if isinstance(entry, Mapping) else None
+    return kind if isinstance(kind, str) else ""
 
 
 def _item_label(index: int, item: Any) -> str:
-    kind = item.get("type") if isinstance(item, Mapping) else None
     name = item.get("name") if isinstance(item, Mapping) else None
-    text = str(name or kind or "item")
+    text = str(name or choice_text(_kind(item)) or "item")
     return f"{index + 1}. {text}"
 
 

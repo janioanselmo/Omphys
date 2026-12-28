@@ -31,7 +31,7 @@ def test_a_steady_heat_run() -> None:
     assert (field.minimum, field.maximum) == (entry["min"], entry["max"])
     assert [f.label for f in field.frames] == ["steady"]
     assert field.title() == "temperature (K)"
-    assert results.label(field) == "heat: temperature"
+    assert results.label(field) == "heat: Temperature"
     assert results.displacement_for(field) is None
 
 
@@ -121,7 +121,7 @@ def test_steps_physics_and_rates_are_told_apart(tmp_path: Path) -> None:
     assert (first.maximum, second.maximum, other.maximum) == (1, 2, 4)
     assert velocity.unit == "m/s"
     assert not velocity.warps
-    assert results.label(second) == "solid: displacement (step 2)"
+    assert results.label(second) == "solid: Displacement (step 2)"
     assert results.displacement_for(velocity) is second
 
 
