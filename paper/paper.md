@@ -137,7 +137,7 @@ guaranteed bound") and ADR 0071 (transient). -->
 The mesh can be refined adaptively from a hierarchical error estimate, in stationary steps
 and, with one mesh for the whole step, in transient ones. On an L-shaped plate with
 quadratic elements the energy-norm error falls with the unknowns at a rate of 1.03 (best
-possible: 1), against 0.34 with uniform meshes. It is an estimate, not a bound.
+possible: 1), against 0.34 with uniform meshes. The estimate is not a bound.
 
 The model file is validated against a versioned schema (Pydantic) and converted into domain
 objects that check cross-references before meshing; the desktop interface (in beta)
@@ -147,7 +147,7 @@ Installers set up the FEM engine on Linux, macOS (Apple silicon) and, through WS
 
 <!-- docs/explanation/performance.md (Omphys 1.2.0, "Above 50 000 unknowns"). -->
 
-The layer is cheap: in 58 cases above 50 000 unknowns on a four-core notebook, Omphys 1.2.0
+The layer costs little: in 58 cases above 50 000 unknowns on a four-core notebook, Omphys 1.2.0
 took a median of 8 % more wall time than a plain FEniCSx script with the same mesh, forms
 and solver.
 
