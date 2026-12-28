@@ -47,6 +47,7 @@ def test_the_physics_with_a_default_degree_other_than_1() -> None:
     assert len(degrees) >= 8
     assert {n: d for n, d in degrees.items() if d != 1} == {
         "laminar_flow": 2,
+        "cavity_modes": 2,
         "electromagnetic_waves": 2,
     }
 
