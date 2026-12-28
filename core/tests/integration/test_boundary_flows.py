@@ -186,8 +186,12 @@ MODELS: Mapping[str, list[tuple[dict[str, Any], dict[str, str], dict[str, Any]]]
             },
         )
     ],
+    "electromagnetic_waves": [],
 }
-"""For each physics, models that together make it report everything it can on a boundary."""
+"""For each physics, models that together make it report everything it can on a boundary.
+
+None for a formulation without ``boundary_quantities``.
+"""
 
 
 def _document(
@@ -216,10 +220,11 @@ DECLARED = {str(physics.name): physics for physics in installed_interfaces().phy
 
 
 def test_there_is_a_model_for_every_physics_installed() -> None:
-    assert set(MODELS) == set(DECLARED)
+    # the engine image leaves out the modules in development, so a model may have no physics
+    assert set(DECLARED) <= set(MODELS)
 
 
-@pytest.mark.parametrize("kind", sorted(MODELS))
+@pytest.mark.parametrize("kind", sorted(set(MODELS) & set(DECLARED)))
 def test_the_flows_declared_are_those_reported(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -228,6 +233,10 @@ def test_the_flows_declared_are_those_reported(
     from omphys.infrastructure.fenicsx.backend import load_formulation
 
     formulation = type(load_formulation(kind))
+    if not MODELS[kind]:
+        assert not hasattr(formulation, "boundary_quantities"), "give it a model"
+        assert not DECLARED[kind].boundary_flows
+        return
     original = formulation.boundary_quantities
     flows: set[str] = set()
     integrals: set[str] = set()
