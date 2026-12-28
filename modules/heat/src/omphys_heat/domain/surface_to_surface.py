@@ -502,19 +502,13 @@ def radiation_in_a_group(
 def radiation_limits(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse surface-to-surface radiation with what its view factors and update do not take.
 
-    Second-order cells, ``mesh.adaptive``, a periodic constraint on the temperature, and a
+    ``mesh.adaptive``, a periodic constraint on the temperature, and a
     lagged irradiation in a transient step. The model calls it (``model_rules``), and the
     solver too.
     """
     index = next((i for i, c in enumerate(setup.boundary_conditions) if c.type == CONDITION), None)
     if index is None:
         return
-    if model.mesh.geometric_order != 1:
-        yield Finding(
-            "surface_to_surface: the view factors are those of flat facets, so it needs straight "
-            "cells (mesh.geometric_order: 1)",
-            ("mesh", "geometric_order"),
-        )
     if model.mesh.adaptive is not None:
         yield Finding(
             "mesh.adaptive does not support surface_to_surface yet; refine with mesh.refinements "

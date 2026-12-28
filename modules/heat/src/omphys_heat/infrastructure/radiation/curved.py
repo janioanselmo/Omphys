@@ -36,7 +36,7 @@ from omphys_heat.infrastructure.radiation.occlusion import (
     ArcHierarchy,
     BoundingVolumeHierarchy,
     potential_blockers,
-    sample_points,
+    van_der_corput,
 )
 from omphys_heat.infrastructure.radiation.quadratic import (
     ARC_POINTS,
@@ -71,6 +71,10 @@ _GRAZING = 1e-4
 MORE_RAYS = 16
 """Factor on the rays of a pair none of whose rays joins two points that face each other."""
 
+MAX_DEPTH = 4
+"""Largest number of cuts of a curved facet near another, whatever ``max_subdivision``: the
+error of a pair at a right angle is about 1e-4 of its exchange, below that of the shape."""
+
 SHALLOW = 0.4
 """Sine of the elevation of a close facet, seen from the middle of the other, below which the
 two are integrated directly (:func:`_exchange_directly`)."""
@@ -82,7 +86,7 @@ def _lattice(level: int) -> tuple[FloatArray, IntArray, IntArray]:
     """Barycentric nodes, subtriangles and contour of a triangle cut ``2**level`` times."""
     m = 2**level
     number = {}
-    nodes = []
+    nodes: list[list[float]] = []
     for i in range(m + 1):
         for j in range(m + 1 - i):
             number[i, j] = len(nodes)
@@ -239,7 +243,8 @@ def _contour(rel: FloatArray, normal: FloatArray) -> FloatArray:
     faces the point.
     """
     height = dot(rel, normal[:, None, :])
-    low = height.min(axis=1) < 0.0
+    lowest = height.min(axis=1)
+    low = lowest < -1e-12 * height.max(axis=1, initial=0.0)  # more than round-off below it
     out = np.empty(rel.shape[0])
     out[~low] = _angles(rel[~low], normal[~low])
     if low.any():
@@ -330,9 +335,7 @@ def _exchange_directly(outer: FloatArray, inner: FloatArray) -> FloatArray:
     return out
 
 
-def exchange_curved_triangles(
-    outer: FloatArray, inner: FloatArray, max_depth: int
-) -> FloatArray:
+def exchange_curved_triangles(outer: FloatArray, inner: FloatArray, max_depth: int) -> FloatArray:
     """Unobstructed exchange areas of pairs of quadratic triangles, m².
 
     Parameters
@@ -401,6 +404,23 @@ def _located(points: FloatArray) -> tuple[IntArray, FloatArray]:
     local = np.einsum("pk,tkl->tpl", points, np.linalg.inv(corners))
     which = local.min(axis=2).argmax(axis=0)
     return which.astype(np.int64), local[which, np.arange(points.shape[0])]
+
+
+def ray_ends(n: int, dim: int) -> tuple[FloatArray, FloatArray]:
+    """Return fixed barycentric ends of ``n`` rays on the two facets of a pair.
+
+    One Hammersley sequence over both facets at once (2 coordinates on arcs, 4 on triangles), so
+    that the fraction seen tends to the exact one as ``n`` grows.
+    """
+    first = (np.arange(n) + 0.5) / n
+    if dim == 2:
+        second = van_der_corput(n, 2)
+        return np.stack([1.0 - first, first], axis=-1), np.stack([1.0 - second, second], axis=-1)
+    ends = []
+    for u, v in ((first, van_der_corput(n, 2)), (van_der_corput(n, 3), van_der_corput(n, 5))):
+        s = np.sqrt(u)
+        ends.append(np.stack([1.0 - s, s * (1.0 - v), s * v], axis=-1))
+    return ends[0], ends[1]
 
 
 class CurvedFacets:
@@ -486,6 +506,7 @@ class CurvedFacets:
 
     def exchange(self, i: IntArray, j: IntArray, max_depth: int) -> FloatArray:
         """Unobstructed exchange areas of pairs, the smaller facet integrated by quadrature."""
+        max_depth = min(max_depth, MAX_DEPTH)
         swap = (self.areas[j] < self.areas[i]) | ((self.areas[j] == self.areas[i]) & (j < i))
         outer, inner = np.where(swap, j, i), np.where(swap, i, j)
         if self.dim == 2:
@@ -525,7 +546,7 @@ class CurvedFacets:
         lo, hi = np.minimum(first, second), np.maximum(first, second)
         ends = []
         for side, facet in ((0, lo), (1, hi)):
-            bary = sample_points(rays, self.dim, side)
+            bary = ray_ends(rays, self.dim)[side]
             if self.dim == 2:
                 t = np.broadcast_to(bary[:, 1], (facet.size, rays))
                 x, normal, speed = arc_points(self.nodes[facet], t)
@@ -540,11 +561,16 @@ class CurvedFacets:
         r2 = np.maximum(dot(d, d), 1e-300)
         weight = np.maximum(dot(d, normal_a), 0.0) * np.maximum(-dot(d, normal_b), 0.0)
         weight /= r2**2 if self.dim == 3 else r2**1.5
+        weight = weight.reshape(-1)
+        cast = np.nonzero(weight > 0.0)[0]  # the others join points that do not face each other
         blocked = self._bvh.blocked(
-            origin.reshape(-1, self.dim), d.reshape(-1, self.dim), own_a, own_b
-        )
-        seen = ~blocked.reshape(-1, rays)
-        total = weight.sum(axis=1)
-        weighted = np.where(seen, weight, 0.0).sum(axis=1)
+            origin.reshape(-1, self.dim)[cast], d.reshape(-1, self.dim)[cast],
+            own_a[cast], own_b[cast],
+        )  # fmt: skip
+        pair = cast // rays
+        total = np.bincount(pair, weights=weight[cast], minlength=lo.size)
+        weighted = np.bincount(pair, weights=weight[cast] * ~blocked, minlength=lo.size)
         out = np.full(total.shape, np.nan)  # no ray between points that face each other
-        return np.divide(weighted, total, out=out, where=total > 0.0)
+        some = total > 0.0
+        out[some] = weighted[some] / total[some]
+        return out

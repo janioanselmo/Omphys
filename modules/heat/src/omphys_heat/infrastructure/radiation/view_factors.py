@@ -74,6 +74,9 @@ CURVED_VERSION = 1
 AXISYMMETRIC_SECTORS = 64
 """Azimuthal sectors of the revolved surface of an axisymmetric model, by default."""
 
+CURVED_SECTORS = 32
+"""The same for a surface with curved facets: its sectors follow the circle of revolution."""
+
 
 class Communicator(Protocol):
     """What the distributed computation needs of a communicator (mpi4py's has it)."""

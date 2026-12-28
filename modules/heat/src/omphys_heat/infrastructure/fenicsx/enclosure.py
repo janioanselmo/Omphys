@@ -46,7 +46,9 @@ The first update prepares the enclosure:
   processes and written to the cache by the first process; on 2D axisymmetric models
   the boundary is revolved into
   :data:`~omphys_heat.infrastructure.radiation.view_factors.AXISYMMETRIC_SECTORS`
-  sectors;
+  sectors (:data:`~omphys_heat.infrastructure.radiation.view_factors.CURVED_SECTORS` of
+  curved ones). On second-order cells with a curved side (``mesh.geometric_order: 2``) the
+  facets keep their middle nodes, and the factors are those of the curved facets;
 - :func:`~omphys_heat.domain.surface_to_surface.check_closure` on each closed boundary
   (with its patch that sees least of the enclosure), then the reciprocity and
   summation correction in the finite element areas of the patches.
@@ -172,10 +174,10 @@ class RadiationEnclosure:
         )
         self.closed = np.array([not s.is_open for s in enclosure.surfaces])
         mesh = context.mesh
-        if mesh.geometry.cmaps[0].degree > 1:
+        if (order := mesh.geometry.cmaps[0].degree) > 2:
             msg = (
-                f"{self.name}: the view factors are those of flat facets, so it needs straight "
-                "cells (mesh.geometric_order: 1)"
+                f"{self.name}: the view factors are those of first and second-order cells, not of "
+                f"order {order}"
             )
             raise SimulationError(msg)
         fdim = mesh.topology.dim - 1
@@ -319,6 +321,7 @@ class RadiationEnclosure:
         )
         cache = details["cache"]
         cached = "no cache" if cache is None else ("cache hit" if cache["hit"] else "cache miss")
+        shape = "curved facets" if details.get("curved") else "facets"
         rays = "" if details["method"] == "unobstructed" else f" with {details['rays']} rays"
         closed = "closed" if self.closed.all() else "open"
         kind = {
@@ -331,7 +334,7 @@ class RadiationEnclosure:
         summary = (
             f"enclosure {self.enclosure.name}, {n} surfaces ({closed}, {areas.size} patches "
             f"{kind}): view factors {details['method']}{rays} over {details['facets']} "
-            f"facets in {details['seconds']:.3g} s ({cached}); corrections {corrections}; "
+            f"{shape} in {details['seconds']:.3g} s ({cached}); corrections {corrections}; "
             f"{self.solves} radiosity solves ({radiosity}); net radiation sums to "
             f"{sum(net):.3g}"
         )
@@ -377,6 +380,7 @@ class RadiationEnclosure:
 
         from omphys_heat.infrastructure.radiation import (
             AXISYMMETRIC_SECTORS,
+            CURVED_SECTORS,
             OpenEnclosureError,
             RadiositySolver,
             ViewFactors,
@@ -387,7 +391,7 @@ class RadiationEnclosure:
         context = self.context
         comm = context.mesh.comm
         name = self.enclosure.name
-        coords, boundary, counts = _facet_geometry(context, self._parent, self._boundary)
+        coords, middle, boundary, counts = _facet_geometry(context, self._parent, self._boundary)
         offset = int(sum(counts[: comm.rank]))
         self._mine = slice(offset, offset + counts[comm.rank])
         empty = [self.names[i] for i in range(len(self.names)) if not (boundary == i).any()]
@@ -409,8 +413,11 @@ class RadiationEnclosure:
             check_patch_count(name, n_patches, self.settings)
         except InvariantViolationError as error:
             raise SimulationError(str(error)) from error
-        surface = _surface_mesh(coords, patch)
-        sectors = AXISYMMETRIC_SECTORS if context.axisymmetric else None
+        surface = _surface_mesh(coords, middle, patch)
+        curved = middle is not None
+        sectors = None
+        if context.axisymmetric:
+            sectors = CURVED_SECTORS if curved else AXISYMMETRIC_SECTORS
         started = time.perf_counter()
         view_factors, cache = self._view_factors(surface, sectors)
         seconds = comm.allreduce(time.perf_counter() - started, op=MPI.MAX)
@@ -421,7 +428,7 @@ class RadiationEnclosure:
         # the factors are corrected for reciprocity and summation in those areas, so the
         # net radiation of a closed enclosure is conserved exactly. They equal the facet
         # areas in 2D and 3D; on axisymmetric models the revolved facets are a little
-        # smaller than the surface of revolution (by O(sectors^-2)).
+        # smaller than the surface of revolution (by O(sectors^-2), O(sectors^-4) curved).
         in_areas = ViewFactors(
             areas[:, None] * view_factors.factors,
             areas,
@@ -475,6 +482,7 @@ class RadiationEnclosure:
             "rays": self.settings.rays,
             "occluded": bool(view_factors.occluded),
             "facets": int(boundary.size),
+            **({"curved": True} if curved else {}),
             **({"sectors": sectors} if sectors is not None else {}),
             "seconds": round(seconds, 3),
             "radiosity_set_up_seconds": round(set_up, 3),
@@ -599,13 +607,15 @@ def _add() -> Any:
 
 def _facet_geometry(
     context: FenicsxContext, facets: Any, boundary: Any
-) -> tuple[Any, Any, list[int]]:
-    """Vertices (towards the cavity) and boundary of the radiating facets, gathered.
+) -> tuple[Any, Any, Any, list[int]]:
+    """Nodes (towards the cavity) and boundary of the radiating facets, gathered.
 
     ``facets`` are the parent mesh's facets this process owns, ``boundary`` their
     boundary index. Returns the gathered vertices, shape ``(n, k, dim)`` (``k`` = 2
-    segments, 3 triangles, 4 quadrilaterals in cyclic order), the gathered boundary
-    indices and the number of facets of each process.
+    segments, 3 triangles, 4 quadrilaterals in cyclic order), their middle nodes, the gathered
+    boundary indices and the number of facets of each process. The middle nodes, shape
+    ``(n, m, dim)``, are those of the edges in the order of the vertices, then the centre of a
+    quadrilateral (``m`` = 1, 3 or 5); ``None`` where every facet is flat.
 
     Raises
     ------
@@ -640,26 +650,110 @@ def _facet_geometry(
         coords[flip] = coords[flip][:, _REVERSED[vertices]]
     else:
         coords = np.zeros((0, vertices, tdim))
-    gathered = mesh.comm.allgather((coords, np.asarray(boundary, dtype=np.int64)))
+    middle = _middle_nodes(mesh, coords, facets) if mesh.geometry.cmaps[0].degree > 1 else None
+    gathered = mesh.comm.allgather((coords, middle, np.asarray(boundary, dtype=np.int64)))
+    every = np.concatenate([c for c, _, _ in gathered])
+    middles = None
+    if middle is not None:
+        middles = np.concatenate([m for _, m, _ in gathered])
+        if np.abs(middles - _chord_middles(every)).max(initial=0.0) <= 1e-10 * np.ptp(every):
+            middles = None
     return (
-        np.concatenate([c for c, _ in gathered]),
-        np.concatenate([b for _, b in gathered]),
-        [int(c.shape[0]) for c, _ in gathered],
+        every,
+        middles,
+        np.concatenate([b for _, _, b in gathered]),
+        [int(c.shape[0]) for c, _, _ in gathered],
     )
 
 
-def _surface_mesh(coords: Any, patch: Any) -> Any:
-    """Return the library's surface, quadrilaterals split in two triangles of one patch."""
+def _chord_middles(coords: Any) -> Any:
+    """Middle nodes of flat facets with the vertices ``coords`` (:func:`_facet_geometry`)."""
+    import numpy as np
+
+    if coords.shape[1] == 2:
+        return coords.mean(axis=1, keepdims=True)
+    edges = 0.5 * (coords + np.roll(coords, -1, axis=1))
+    if coords.shape[1] == 3:
+        return edges
+    return np.concatenate([edges, coords.mean(axis=1, keepdims=True)], axis=1)
+
+
+def _middle_nodes(mesh: Any, coords: Any, facets: Any) -> Any:
+    """Middle nodes of the owned facets of a second-order mesh (:func:`_facet_geometry`).
+
+    ``coords`` are the facets' vertices, in the order wanted. The cell's map is evaluated at the
+    middles of the facet in the reference cell, so no numbering of the nodes is assumed.
+    """
+    import basix
+    import numpy as np
+
+    topology = mesh.topology
+    tdim = topology.dim
+    middles = np.empty_like(_chord_middles(coords))
+    if not facets.size:
+        return middles
+    topology.create_connectivity(tdim, tdim - 1)
+    cell_facets = topology.connectivity(tdim, tdim - 1)
+    facet_cells = topology.connectivity(tdim - 1, tdim)
+    kind = basix.CellType[topology.cell_type.name]
+    corners = basix.geometry(kind)
+    local_facets = basix.topology(kind)[tdim - 1]
+    x = mesh.geometry.x[:, :tdim]
+    dofmap = mesh.geometry.dofmaps[0]
+    element = mesh.geometry.cmaps[0]
+    # Reference vertices of each local facet, in cyclic order, then its middles.
+    cyclic = [[0, 1, 3, 2] if len(f) == 4 else list(range(len(f))) for f in local_facets]
+    reference = [corners[np.asarray(f)[c]] for f, c in zip(local_facets, cyclic, strict=True)]
+    shapes = [
+        _nodal(element.tabulate(0, np.concatenate([r, _chord_middles(r[None])[0]]))[0])
+        for r in reference
+    ]
+    for n, facet in enumerate(facets):
+        cell = facet_cells.links(facet)[0]
+        local = int(np.nonzero(cell_facets.links(cell) == facet)[0][0])
+        nodes = shapes[local] @ x[dofmap[cell]]
+        k = coords.shape[1]
+        # Turn the facet's edges to the order of ``coords``.
+        away = np.linalg.norm(coords[n][:, None] - nodes[None, :k], axis=-1)
+        order = away.argmin(axis=1)
+        if k == 2:
+            middles[n] = nodes[k:]
+            continue
+        for e in range(k):
+            pair = {int(order[e]), int(order[(e + 1) % k])}
+            edge = next(i for i in range(k) if {i, (i + 1) % k} == pair)
+            middles[n, e] = nodes[k + edge]
+        middles[n, k:] = nodes[2 * k :]
+    return middles
+
+
+def _nodal(values: Any) -> Any:
+    """Basis values with the round-off around 0 and 1 removed: nodes come out exactly."""
+    import numpy as np
+
+    values = np.asarray(values)
+    values = values[..., 0] if values.ndim == 3 else values
+    near = np.rint(values)
+    return np.where(np.abs(values - near) < 1e-12, near, values)
+
+
+def _surface_mesh(coords: Any, middle: Any, patch: Any) -> Any:
+    """Return the library's surface, quadrilaterals split in two triangles of one patch.
+
+    ``middle`` are the middle nodes of curved facets, or ``None`` (:func:`_facet_geometry`).
+    """
     import numpy as np
 
     from omphys_heat.infrastructure.radiation import SurfaceMesh
 
     if coords.shape[1] == 4:
         coords = np.concatenate([coords[:, [0, 1, 2]], coords[:, [0, 2, 3]]])
+        if middle is not None:  # edges 01, 12, 23, 30 and the centre, middle of the diagonal
+            middle = np.concatenate([middle[:, [0, 1, 4]], middle[:, [4, 2, 3]]])
         patch = np.concatenate([patch, patch])
     n, k, dim = coords.shape
     return SurfaceMesh(
-        coords.reshape(-1, dim), np.arange(n * k, dtype=np.int64).reshape(n, k), patch
+        coords.reshape(-1, dim), np.arange(n * k, dtype=np.int64).reshape(n, k), patch, middle
     )
 
 

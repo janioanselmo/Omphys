@@ -26,7 +26,7 @@ _OWN_ARC_EPS = 1e-6
 _RAYS_PER_CHUNK = 200_000
 
 
-def _van_der_corput(n: int, base: int) -> FloatArray:
+def van_der_corput(n: int, base: int) -> FloatArray:
     """First ``n`` terms of the van der Corput sequence in ``base``, offset by one."""
     out = np.zeros(n)
     k = np.arange(1, n + 1)
@@ -60,7 +60,7 @@ def sample_points(n: int, dim: int, side: int) -> FloatArray:
     u = (u + (0.0 if side == 0 else 0.5 * (np.sqrt(5.0) - 1.0))) % 1.0
     if dim == 2:
         return np.stack([1.0 - u, u], axis=-1)
-    v = _van_der_corput(n, 2 if side == 0 else 3)
+    v = van_der_corput(n, 2 if side == 0 else 3)
     s = np.sqrt(u)
     return np.stack([1.0 - s, s * (1.0 - v), s * v], axis=-1)
 
@@ -283,7 +283,7 @@ class ArcHierarchy(BoundingVolumeHierarchy):
         for own, end in ((at_start, 0.0), (at_end, 1.0)):
             nearest = np.where(real, np.abs(along - end), np.inf).argmin(axis=0)
             inside[nearest[own], np.nonzero(own)[0]] = False
-        return ray[inside.any(axis=0)]
+        return np.asarray(ray[inside.any(axis=0)], dtype=np.int64)
 
 
 def visibility(
