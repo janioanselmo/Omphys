@@ -6,6 +6,7 @@ cells of length ``h`` the cell Péclet number is ``beta h / (2 c) = 50 h/m``.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -153,3 +154,72 @@ def test_the_manifest_records_the_equation_as_solved(
     }
     assert u["coefficients"]["source"]["term"] == "L"  # reads w, not u
     assert u["linear"] is True
+
+
+RATES = """\
+schema_version: 1
+name: rates
+geometry:
+  space: 1d
+  regions: [bar]
+  boundaries: [ends]
+  source: {primitive: interval, size: [1 m], sides: {ends: [xmin, xmax]}}
+mesh: {max_size: 0.05 m}
+materials: {}
+physics:
+  w:
+    type: pde
+    equation:
+      form: coefficient
+      field: w
+      unit: 1
+      source_unit: 1/s
+      coefficients: {diffusion: 1 m^2/s}
+    boundary_conditions: [{type: dirichlet, boundaries: ends, w: 1}]
+  u:
+    type: pde
+    discretization: {degree: 1}
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/s
+      coefficients: {damping: 1, diffusion: 1 m^2/s, convection: [SPEED]}
+    boundary_conditions: [{type: dirichlet, boundaries: ends, u: 0}]
+studies:
+  main:
+    steps:
+      - {type: stationary, physics: [w]}
+      - {type: eigenvalue, modes: 3, physics: [u]}
+"""
+
+
+@pytest.mark.parametrize(
+    ("speed", "peclet"),
+    [
+        ("80 m/s", 2),
+        ('{expression: "80[m/s]*w"}', 2),  # of an earlier step, so it is known
+        ("30 m/s", None),
+    ],
+)
+def test_decay_rates_on_coarse_cells_are_noted(
+    speed: str, peclet: int | None, shared_dir: Path, write_model: Callable[[str, str], Path]
+) -> None:
+    """Exact ``v^2 / 4 + pi^2``; above 1 the first rate is ``3 / h^2``, whatever the velocity.
+
+    The flag of the first mode stays empty: it knows nothing of the mesh (ADR 0051).
+    """
+    report = run(write_model("rates", RATES.replace("SPEED", speed)), shared_dir / "rates")
+    assert report.ok, report.problems
+    first = report.manifest["modes"][0]
+    notes = [n for n in report.manifest["engine"].get("notes", []) if "Péclet" in n]
+    if peclet is None:
+        assert not notes
+        assert first["decay_rate"] == pytest.approx(15**2 + math.pi**2, rel=0.06)
+        return
+    [note] = notes  # once, for three modes
+    assert note.startswith(f"physics u: largest cell Péclet number {peclet} > 1: ")
+    assert "the decay rates may be far off" in note and "solution may oscillate" not in note
+    assert first["decay_rate"] == pytest.approx(1200, rel=1e-4)
+    assert first["decay_rate"] < 0.8 * (40**2 + math.pi**2)
+    assert first["flag"] == ""

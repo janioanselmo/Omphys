@@ -124,6 +124,52 @@ class StreamlineTest:
         return Form(integrals)
 
 
+RATES_MAY_BE_FAR_OFF = (
+    "where it is above 1 the decay rates may be far off, and modes may oscillate that should not; "
+    "refine the mesh until the rates stop changing (ADR 0051)"
+)
+"""What a cell Péclet number above 1 means in an ``eigenvalue`` step, for a note."""
+
+
+def largest_on_cells(
+    context: FenicsxContext, number: Any, regions: Iterable[Identifier], *, mean: bool
+) -> float:
+    """Return the largest value of a scalar expression over the cells of some regions. Collective.
+
+    Parameters
+    ----------
+    context : FenicsxContext
+        The physics' context.
+    number : Any
+        UFL expression, for example a cell Péclet number.
+    regions : iterable of Identifier
+        The regions.
+    mean : bool
+        Whether to take the mean of each cell instead of the value at its middle: what is solved
+        on another mesh (part of the regions, ADR 0025) can only be read by an integral.
+    """
+    import numpy as np
+    import ufl
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    space = fem.functionspace(context.mesh, ("DG", 0))
+    values = fem.Function(space)
+    regions = tuple(regions)
+    if mean:
+        q = ufl.TestFunction(space)
+        dx = context.dx(regions)
+        total = fem.assemble_vector(context.form(number * q * dx)).array
+        size = fem.assemble_vector(context.form(q * dx)).array
+        values.x.array[:] = np.divide(total, size, out=np.zeros_like(total), where=size > 0)
+    else:
+        values.interpolate(fem.Expression(number, space.element.interpolation_points))
+    owned = context.mesh.topology.index_map(context.mesh.topology.dim).size_local
+    cells = np.concatenate([context.cell_tags.find(context.region_tag(r)) for r in regions])
+    local = values.x.array[cells[cells < owned]]
+    return float(context.mesh.comm.allreduce(float(local.max(initial=0.0)), op=MPI.MAX))
+
+
 def streamline_test(
     context: FenicsxContext,
     velocity: Any,

@@ -394,3 +394,22 @@ def test_quantities_of_a_mode_are_asked_of_real_modes_only(
     asked.clear()
     solve("damped", "mass: 2 s^2/m^2, damping: 0.8 s/m^2, diffusion: 1")
     assert not asked
+
+
+def test_a_note_of_the_physics_reaches_the_run(
+    solve: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Damped modes or not, once, without a hook for quantities (ADR 0051)."""
+    from omphys.infrastructure.fenicsx.backend import load_formulation
+
+    kind = type(load_formulation("pde"))
+    build = kind.stationary
+
+    def stationary(self: Any, context: Any, setup: Any) -> Any:
+        context.notes += ["a note of the physics"] * 2
+        return build(self, context, setup)
+
+    monkeypatch.setattr(kind, "stationary", stationary)
+    for name, more in (("damped_note", "damping: 0.8 s/m^2, "), ("undamped_note", "")):
+        report = solve(name, f"mass: 2 s^2/m^2, {more}diffusion: 1")
+        assert report.manifest["engine"]["notes"].count("a note of the physics") == 1

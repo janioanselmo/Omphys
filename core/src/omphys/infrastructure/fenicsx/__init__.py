@@ -47,7 +47,12 @@ from omphys.infrastructure.fenicsx.cosimulation import (
 )
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspaceModes
-from omphys.infrastructure.fenicsx.streamline import StreamlineTest, streamline_test
+from omphys.infrastructure.fenicsx.streamline import (
+    RATES_MAY_BE_FAR_OFF,
+    StreamlineTest,
+    largest_on_cells,
+    streamline_test,
+)
 from omphys.infrastructure.fenicsx.supports import RigidMotions, RigidMotionsOf
 from omphys.infrastructure.fenicsx.transient import (
     THETA,
@@ -60,6 +65,7 @@ from omphys.infrastructure.fenicsx.transient import (
 __all__ = [
     "COSIMULATION_ENTRY_POINT_GROUP",
     "FORMULATION_ENTRY_POINT_GROUP",
+    "RATES_MAY_BE_FAR_OFF",
     "THETA",
     "BoundaryIntegrand",
     "BoundaryQuantities",
@@ -101,6 +107,7 @@ __all__ = [
     "WindowOutcome",
     "divergence_note",
     "integrate",
+    "largest_on_cells",
     "load_formulation",
     "streamline_test",
     "velocity_read",
