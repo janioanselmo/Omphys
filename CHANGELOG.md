@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: *Add → Search...* (Ctrl+K) finds what to add by title, name in the file, area of science, kind or description, for every physics and study of the model. What the model cannot take is listed with the reason (#606).
+- The complete JSON Schema has the description of each physics, and its form shows it (#606).
 - The direct solver scales the fields of a system to the same size when its factorisation outgrows the memory estimated for it, before it asks for more memory. Flows in wide domains with a low viscosity now solve on finer meshes. The solution, its residual and the tolerances are those of the system as given, and `engine.notes` says when it was done (#591).
 - Titles for what a person reads: a module may give a `title` to what it declares, `choice_titles` to an option and an `area` to a physics; without them they are made from the name. The complete schema has them in `x-omphys-title`, `x-omphys-titles` and `x-omphys-areas`, and the GUI shows them, with the type in grey beside the name the user gave. The names of the model file do not change (ADR 0036, #596 and #597, merged with #599).
 - The table of a parameter sweep has the region quantities (integrals and aggregates over regions, energy, force on a body, lesion volume): `region.<physics>.<quantity>.<region>`, and `total.<physics>.<quantity>` for one of the whole physics (#595).
@@ -47,6 +49,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
 - GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
 - A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
@@ -65,6 +68,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: the box of a unit shows the whole unit, whatever the font, and *Field* in the results calls a physics by its title unless the user named it (#606).
 - GUI: until the first preview, the geometry view says why it is empty (being built, no geometry source, refused) instead of always asking for a geometry source (#593).
 - An `eigenfrequency` step of a solid with Rayleigh damping now says that the damping is not used and that the frequencies are the undamped ones; up to 1.3.1 it did not (#584).
 - A step of a solid with `formulation: mixed` that follows another step no longer stops with an internal error (#579).
