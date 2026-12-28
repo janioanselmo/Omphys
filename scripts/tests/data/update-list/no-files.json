@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "program": "omphys",
+  "version": "1.5.0",
+  "date": "2027-01-15",
+  "corrects_results": false,
+  "notes": "https://github.com/janioanselmo/Omphys/releases/tag/v1.5.0",
+  "files": []
+}

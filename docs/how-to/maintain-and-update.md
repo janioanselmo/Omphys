@@ -87,8 +87,131 @@ To check the workflows locally: `uvx zizmor .github`.
 
 ## Releasing
 
-The steps, the one-time setup on PyPI, GitHub and Zenodo, and how to add a module to the
-release are in [Make a release](make-a-release.md).
+[Make a release](make-a-release.md) has the version bump, the tag, the one-time setup on PyPI, GitHub and
+Zenodo, and how to add a module. Since [ADR 0074](../adr/0074-updates-of-the-installed-program.md) the
+workflow ends with a **draft**, and the author publishes it with a command: what this section says
+replaces the order given there.
+
+### What happens after the tag
+
+| Order | Job of `release.yml` | Can it be undone? |
+| --- | --- | --- |
+| 1 | `build`; then the engine image and the installers for Linux, macOS and Windows, built and tested | yes, nothing left GitHub Actions |
+| 2 | `assemble`: refuses a release with a file missing; writes `SHA256SUMS` and `omphys-update.json`, still without date | yes |
+| 3 | `attest`: states that this workflow built each file | it stays in a public log, and offers nothing to anybody |
+| 4 | `draft`: a draft of the GitHub release with every file. Only who can write to the repository sees it | yes, delete the draft |
+| 5 | `pypi`, after your approval of the environments | **no**: a file name on PyPI is used up for ever |
+| 6 | `ghcr`: the tested image, also as `latest` | yes, by hand |
+| 7 | **You:** `scripts/sign_release.py publish` | **no**: the files are closed, users are told, and Zenodo archives the version |
+
+Between 5 and 7 the version is on PyPI and not yet on GitHub, so run the command soon after the run ends.
+Approve step 5 within a day: the tested image is kept that long.
+
+### Sign and publish
+
+Edit the notes of the draft first, if needed (they can also be edited later; the files cannot). Then, in an
+updated checkout of `main`, with `gh` signed in and about 3 GB free for the downloads:
+
+```powershell
+uv run python scripts/sign_release.py check 1.5.0      # optional: everything but the signature
+uv run python scripts/sign_release.py publish 1.5.0 --key D:\keys\omphys-update-main.key.pem --corrects-results no
+```
+
+`--corrects-results yes` is for a version that corrects wrong results of an earlier one; the notice in the
+interface will say so. The command asks for the password of the key, and then:
+
+1. checks that the tag here and on GitHub is the same commit, and that it is in `main`;
+2. checks that the whole run ended well, that the release is one draft with exactly the expected files, and that
+   release immutability is on;
+3. downloads every file, compares its SHA-256 and checks that `release.yml` built it at that tag and commit;
+4. checks that PyPI has the same packages;
+5. fills in the date and `corrects_results`, signs the list, and checks its own signature with the public keys;
+6. shows the list and asks you to type the version;
+7. puts the list and the signature in the draft, reads them back, compares every file once more, and publishes;
+8. reads the published list as a user would (`verify 1.5.0` repeats this at any time).
+
+It stops at the first thing that is wrong, and says it. Up to the typed version it changes nothing on GitHub.
+
+### If something fails
+
+| What failed | State | What to do |
+| --- | --- | --- |
+| `build`, the image, an installer, `assemble`, `attest` or `draft` | nothing is published, on PyPI either | A passing fault: *Re-run failed jobs*. A fault of ours: fix it on `main`, delete the draft if there is one and the tag, and tag again |
+| `pypi`, for some of the packages | those packages are out for ever | *Re-run failed jobs*: only the missing ones are sent. **Never *Re-run all jobs*:** it would build other files under the same names, and the command would refuse them. If it cannot be completed, delete the draft and release the next version |
+| `ghcr` | PyPI is complete | *Re-run failed jobs*. If the image is no longer kept (a day), the packages of PyPI are good but there is no image: release the next version |
+| The command, before it publishes | still a draft | Run it again: what was downloaded and is right is kept, and a list signed by the attempt that stopped is signed anew |
+| The command says that the draft lost `omphys-update.json` (the network went in the middle of the exchange) | still a draft | `gh run download <run> -n release-lists -D lists`, then `gh release upload vX.Y.Z lists/omphys-update.json`, and run it again |
+| The command, after it published | published | `verify X.Y.Z`; GitHub may take a few minutes to serve the new files |
+| Zenodo | published | On its *GitHub* page, look at the release and send it again. The release does not change |
+| A fault found after publication | closed | The next version. The notes can still tell of it |
+
+### The keys
+
+There are two pairs of Ed25519 keys. Either signs a list that the program accepts: *main* is the one in use, and
+*reserve* replaces it if it is lost. The public halves are in `scripts/update_keys.json`. The private ones stay
+with the author, each with a password, **never** in GitHub, in the repository or in a folder that is copied to
+a cloud. No release can be published by the command before both exist.
+
+Once, on your PC, with the folders of your choice outside any repository (the reserve better on another
+medium, kept in another place):
+
+```powershell
+uv run python scripts/sign_release.py new-key main --folder D:\keys
+uv run python scripts/sign_release.py new-key reserve --folder E:\keys
+```
+
+Each prints a line for `scripts/update_keys.json`, which is not a secret: put both there in a pull request. Copy
+the main key to an offline medium too, and try every copy with `check-key <file>`.
+
+- **The main key is lost:** publish with the reserve. Make a new pair and replace *main* in the file and in the
+  interface, in that same release.
+- **A key may have been seen by others:** publish with the other one a version that no longer accepts it.
+  Installations that were not updated still accept it, so say it in the notes.
+- **Both are lost:** make two new ones; every user has to install one version by hand.
+
+### The format of the list
+
+`omphys-update.json` and `omphys-update.json.sig` are attached to every release after 1.4.0, and the newest are at
+`https://github.com/janioanselmo/Omphys/releases/latest/download/`. The format is fixed: a reader of
+format 1 must go on reading every later release.
+
+**The signature file** is one Ed25519 signature (RFC 8032, without hashing first) of the exact bytes of the
+list: its 64 bytes in base64 (88 characters) and one line feed. A public key is its 32 bytes in base64.
+
+**The list** is JSON in ASCII, at most 64 KiB:
+
+| Field | Value |
+| --- | --- |
+| `format` | the number `1` |
+| `program` | `"omphys"`; another program has its own name and its own keys |
+| `version` | `"X.Y.Z"`, numbers without leading zeros |
+| `date` | day of the signature in UTC, `"YYYY-MM-DD"` |
+| `corrects_results` | `true` or `false` |
+| `notes` | `https` address of the release notes |
+| `files` | the installers, one for each `part` and `system` |
+
+| Field of a file | Value |
+| --- | --- |
+| `part` | `"interface"`, `"engine"` or `"all"` (both in one installer) |
+| `system` | `"windows-x86_64"`, `"linux-x86_64"` or `"macos-arm64"` |
+| `name` | file name, without folders: letters, digits, `.`, `_` and `-`, not starting with a sign |
+| `url` | `https` address of the file |
+| `size` | bytes to download |
+| `sha256` | 64 lowercase hexadecimal digits |
+| `installed_size` | bytes it takes once installed, measured in the release workflow; for the engine, the files of the distribution in blocks of 4 KiB. Without margin: the reader adds one |
+
+A reader must:
+
+1. check the signature over the bytes as they came, **before** it reads the JSON, and refuse the list if neither key
+   made it;
+2. refuse another `format` or `program`, and a field that is missing or not as above;
+3. ignore fields, parts and systems it does not know: they may be added without a new `format`;
+4. compare versions as numbers, and never offer an equal or older one;
+5. check `size` and `sha256` of what it downloaded before it runs it.
+
+`null` in `date` and `corrects_results` means that the list is of a draft, and it has no signature. The test
+files are in `scripts/tests/data/update-list`: `cases.json` gives the test keys and the expected answer to each
+list, for a reader in any language. `scripts/update_list.py` is the implementation that writes and checks it.
 
 ## Yearly
 

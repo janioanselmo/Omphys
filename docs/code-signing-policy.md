@@ -34,6 +34,19 @@ Not signed, because Windows signing does not apply to them: the Python packages 
 instead), the `Omphys-X.Y.Z.wsl` distribution (a tar archive that `wsl.exe` imports; its
 SHA-256 is published next to it) and the container image on GHCR.
 
+## The list of files, signed with our own key
+
+This is apart from the Windows signature and does not wait for SignPath
+([ADR 0074](adr/0074-updates-of-the-installed-program.md)). Each release after 1.4.0 carries `omphys-update.json`, with the
+size and the SHA-256 of every installer, and `omphys-update.json.sig`, its Ed25519 signature. The author signs
+it on his own PC, after a command has checked that every file was built by the release workflow from the
+tag; the key is never in GitHub. The two public keys, one in use and one in reserve, are in
+[`scripts/update_keys.json`](https://github.com/janioanselmo/Omphys/blob/main/scripts/update_keys.json), and the
+format and the steps in [Maintain and update](how-to/maintain-and-update.md#releasing).
+
+The author publishes a release only after that signature. Once published, its files can no longer be
+changed ([immutable release](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)).
+
 ## How a file gets signed
 
 1. **Source.** Every change reaches the protected `main` branch of
@@ -49,6 +62,9 @@ SHA-256 is published next to it) and the container image on GHCR.
 4. **Approval.** Every signing request is approved by hand by an approver (below), after
    checking that it comes from the release workflow for that tag. No signing happens
    without that approval.
+
+When SignPath signs the installers, that has to happen in the workflow before the files are put in the draft, since the
+list has the SHA-256 of the signed files.
 
 ## Team roles
 
@@ -82,6 +98,13 @@ Get-AuthenticodeSignature .\Install-Omphys.ps1 | Format-List Status, SignerCerti
 `Status` must be `Valid`, and the signer certificate must be issued to SignPath
 Foundation. A file that fails either check was not published by this project: do not run
 it, and report it (below).
+
+For any file of a release after 1.4.0, but the signed list itself, GitHub's own tool
+([`gh`](https://cli.github.com)) tells whether our release workflow built it:
+
+```powershell
+gh attestation verify .\Install-Omphys.ps1 --repo janioanselmo/Omphys --signer-workflow janioanselmo/Omphys/.github/workflows/release.yml
+```
 
 ## Privacy
 

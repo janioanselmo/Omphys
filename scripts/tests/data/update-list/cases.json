@@ -1,0 +1,144 @@
+{
+  "about": "Test files of omphys-update.json. For each case, check <list>.sig against <list> with either public key (Ed25519, raw 32 bytes in base64), then the content. answer: accept, bad-signature (stop before reading the list) or bad-list (the signature is right and the content is refused). The keys are those of RFC 8032, section 7.1: never accept them in a program.",
+  "public_keys": {
+    "main": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+    "reserve": "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+  },
+  "cases": [
+    {
+      "name": "valid",
+      "list": "valid.json",
+      "answer": "accept"
+    },
+    {
+      "name": "valid-reserve-key",
+      "list": "valid-reserve-key.json",
+      "answer": "accept"
+    },
+    {
+      "name": "valid-unknown-field",
+      "list": "valid-unknown-field.json",
+      "answer": "accept"
+    },
+    {
+      "name": "valid-corrects-results",
+      "list": "valid-corrects-results.json",
+      "answer": "accept"
+    },
+    {
+      "name": "other-key",
+      "list": "other-key.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "one-byte-changed",
+      "list": "one-byte-changed.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "windows-line-ends",
+      "list": "windows-line-ends.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "same-content-other-spaces",
+      "list": "same-content-other-spaces.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "signature-cut",
+      "list": "signature-cut.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "signature-empty",
+      "list": "signature-empty.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "signature-not-base64",
+      "list": "signature-not-base64.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "signature-without-line-feed",
+      "list": "signature-without-line-feed.json",
+      "answer": "bad-signature"
+    },
+    {
+      "name": "later-format",
+      "list": "later-format.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "format-true",
+      "list": "format-true.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "other-program",
+      "list": "other-program.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "not-filled-in",
+      "list": "not-filled-in.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "date-that-does-not-exist",
+      "list": "date-that-does-not-exist.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "version-with-two-numbers",
+      "list": "version-with-two-numbers.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "version-with-leading-zero",
+      "list": "version-with-leading-zero.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "no-files",
+      "list": "no-files.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "name-with-folder",
+      "list": "name-with-folder.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "address-without-tls",
+      "list": "address-without-tls.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "sha256-in-capitals",
+      "list": "sha256-in-capitals.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "size-as-text",
+      "list": "size-as-text.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "size-negative",
+      "list": "size-negative.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "not-json",
+      "list": "not-json.json",
+      "answer": "bad-list"
+    },
+    {
+      "name": "key-written-twice",
+      "list": "key-written-twice.json",
+      "answer": "bad-list"
+    }
+  ]
+}

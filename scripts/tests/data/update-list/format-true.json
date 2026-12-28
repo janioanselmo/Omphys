@@ -1,0 +1,46 @@
+{
+  "format": true,
+  "program": "omphys",
+  "version": "1.5.0",
+  "date": "2027-01-15",
+  "corrects_results": false,
+  "notes": "https://github.com/janioanselmo/Omphys/releases/tag/v1.5.0",
+  "files": [
+    {
+      "part": "engine",
+      "system": "windows-x86_64",
+      "name": "Omphys-1.5.0.wsl",
+      "url": "https://github.com/janioanselmo/Omphys/releases/download/v1.5.0/Omphys-1.5.0.wsl",
+      "size": 1000,
+      "sha256": "040ad6db81f058377127a54e087cc75e951d1daee92bebbca41cca2ac821e10b",
+      "installed_size": 3000
+    },
+    {
+      "part": "all",
+      "system": "linux-x86_64",
+      "name": "Omphys-1.5.0-Linux-x86_64.sh",
+      "url": "https://github.com/janioanselmo/Omphys/releases/download/v1.5.0/Omphys-1.5.0-Linux-x86_64.sh",
+      "size": 1001,
+      "sha256": "1ec5835712f0acb3d48964b157e57ee21170add8009c12de9b7111e0174e9a7a",
+      "installed_size": 3001
+    },
+    {
+      "part": "all",
+      "system": "macos-arm64",
+      "name": "Omphys-1.5.0-MacOSX-arm64.sh",
+      "url": "https://github.com/janioanselmo/Omphys/releases/download/v1.5.0/Omphys-1.5.0-MacOSX-arm64.sh",
+      "size": 1002,
+      "sha256": "faa53a4c8674048b0ed1a898e8f670792a3dd401b68d1d20940b6a319a7ad832",
+      "installed_size": 3002
+    },
+    {
+      "part": "interface",
+      "system": "windows-x86_64",
+      "name": "Omphys-GUI-1.5.0-Windows-x86_64.exe",
+      "url": "https://github.com/janioanselmo/Omphys/releases/download/v1.5.0/Omphys-GUI-1.5.0-Windows-x86_64.exe",
+      "size": 1003,
+      "sha256": "0f1a4a97aff0c2b38ac95e8a45086a8b8a76efc9a7aa55a028323b615fef67bd",
+      "installed_size": 3003
+    }
+  ]
+}
