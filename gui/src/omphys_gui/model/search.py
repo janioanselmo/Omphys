@@ -1,0 +1,210 @@
+"""The search of what can be added to a model, without Qt.
+
+All that the menus of *Add* offer is in one list, with the physics of each condition and what the
+model lacks to take the rest: what does not fit stays in the list, with the reason.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from omphys_gui.model.document import KeyPath
+from omphys_gui.model.nodes import (
+    BLOCKS,
+    CO_SIMULATION,
+    CONDITIONS,
+    ENTRIES,
+    OUTPUT,
+    PARAMETERS,
+    PHYSICS,
+    SOURCES,
+    STEPS,
+    STUDIES,
+    VERIFICATION,
+    Catalog,
+    Offer,
+    names_in,
+)
+from omphys_gui.model.titles import in_words
+
+_KINDS = {
+    CONDITIONS: "Boundary condition",
+    SOURCES: "Source",
+    "couplings": "Coupling",
+    "constraints": "Constraint",
+    "probes": "Probe",
+    "state_variables": "State variable",
+    "global_variables": "Global variable",
+    "events": "Event of the run",
+    OUTPUT: "Output",
+    VERIFICATION: "Verification",
+    CO_SIMULATION: "Co-simulation",
+}
+
+_IN_TITLE, _INSIDE_TITLE, _IN_NAME, _IN_AREA, _IN_KIND, _IN_TEXT = range(6)
+_DECISION = re.compile(r" \(ADR \d+[^()]*\)")
+_APART = re.compile(r"[^a-z0-9]+")
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """Something that can be added, or that the model cannot take as it is.
+
+    Parameters
+    ----------
+    block : str
+        Where it goes, as :meth:`~omphys_gui.qt.main_window.MainWindow.add_node` takes it.
+    title : str
+        What it is called.
+    kind : str
+        What it is (``Physics``, ``Boundary condition of Heat transfer``).
+    offer : Offer, optional
+        Its type; none for a material or a parameter.
+    description : str, optional
+        What it is for, in one line.
+    area : str, optional
+        The area of science of its physics.
+    owner : KeyPath, optional
+        The physics or the study of the model that gets it.
+    refusal : str, optional
+        Why the model cannot take it; empty if it can.
+    """
+
+    block: str
+    title: str
+    kind: str
+    offer: Offer | None = None
+    description: str = ""
+    area: str = ""
+    owner: KeyPath = ()
+    refusal: str = ""
+
+    @property
+    def available(self) -> bool:
+        """Whether the model can take it."""
+        return not self.refusal
+
+    @property
+    def about(self) -> str:
+        """What it is, in one line, with the reason first if the model cannot take it."""
+        area = in_words(self.area) if self.block == "physics" else ""  # else its owner says it
+        place = ", ".join(filter(None, (self.kind, area)))
+        reason = f"Not available: {self.refusal}" if self.refusal else ""
+        return " \N{EN DASH} ".join(filter(None, (reason, place, _plain(self.description))))
+
+    def rank(self, word: str) -> int | None:
+        """Return how well a word of the search matches, 0 the best, or ``None``."""
+        title = self.title.lower()
+        name = self.offer.name if self.offer is not None and self.offer.written else ""
+        if any(part.startswith(word) for part in _APART.split(title)):
+            return _IN_TITLE
+        for place, text in (
+            (_INSIDE_TITLE, title),
+            (_IN_NAME, name.lower()),
+            (_IN_AREA, self.area),
+            (_IN_KIND, self.kind.lower()),
+            (_IN_TEXT, self.description.lower()),
+        ):
+            if word in text:
+                return place
+        return None
+
+
+def _plain(text: str) -> str:
+    """Return a description without the marks and the decision numbers meant for developers."""
+    return _DECISION.sub("", text).replace("``", "")
+
+
+def everything(catalog: Catalog, data: Any) -> tuple[Entry, ...]:
+    """Return all that can be added to a model, and what it cannot take, with the reason.
+
+    What belongs to a physics or a study is there for each one of the model, whatever is
+    selected. The conditions and sources of the physics that the model does not have come last.
+    """
+    return tuple(_everything(catalog, data))
+
+
+def search(entries: Sequence[Entry], text: str) -> tuple[Entry, ...]:
+    """Return the entries with every word of a text: what the model can take, then the rest.
+
+    A word is looked for in the title, in the name of the model file, in the area, in the kind
+    and in the description, and the best matches come first.
+    """
+    words = text.lower().split()
+    if not words:
+        return tuple(entries)
+    found: list[tuple[bool, int, int]] = []
+    for place, entry in enumerate(entries):
+        ranks = [entry.rank(word) for word in words]
+        if None not in ranks:
+            rank = sum(r for r in ranks if r is not None)
+            found.append((not entry.available, rank, place))
+    return tuple(entries[place] for *_, place in sorted(found))
+
+
+def _everything(catalog: Catalog, data: Any) -> Iterator[Entry]:
+    areas = catalog.areas()
+    refused = catalog.refused(data, "physics")
+    for offer, why in _both(catalog.physics(data), refused):
+        area = areas.get(offer.name, "")
+        yield _entry("physics", offer, "Physics", refusal=why, area=area)
+    present = set()
+    for name in names_in(data, PHYSICS):
+        kind = catalog.type_of(data, name)
+        present.add(kind)
+        label = catalog.entry_label(data, (*PHYSICS, name))
+        for block in (CONDITIONS, SOURCES):
+            offers = catalog.items(data, name, block)
+            for offer, why in _both(offers, catalog.refused(data, block, name)):
+                yield _entry(
+                    block,
+                    offer,
+                    f"{_KINDS[block]} of {label}",
+                    refusal=why,
+                    area=areas.get(kind, ""),
+                    owner=(*PHYSICS, name),
+                )
+    yield Entry("library", "Material from the library", "Material")
+    yield Entry("materials", "Material with its own properties", "Material")
+    steps = tuple(_both(catalog.steps(data), catalog.refused(data, STEPS)))
+    for offer, why in steps:
+        yield _entry("studies", offer, "Study", refusal=why)
+    for study in names_in(data, STUDIES):
+        for offer, why in steps:
+            kind = f"Step of {study}"
+            yield _entry(STEPS, offer, kind, refusal=why, owner=(*STUDIES, study))
+    for section in ENTRIES:
+        offers = catalog.entries(data, section)
+        for offer, why in _both(offers, catalog.refused(data, section)):
+            yield _entry(section, offer, _KINDS[section], refusal=why)
+    for block in BLOCKS:
+        for offer, why in _both(catalog.parts(data, block), catalog.refused(data, block)):
+            yield _entry(block, offer, _KINDS[block], refusal=why)
+    yield Entry(PARAMETERS, "Parameter", "Parameter")
+    for each in catalog.physics({}):  # without a space, all of them
+        if each.name in present:
+            continue
+        lacks = f"needs {each.title} in the model"
+        for block in (CONDITIONS, SOURCES):
+            for offer in catalog.items_of(each.name, block):
+                kind = f"{_KINDS[block]} of {each.title}"
+                area = areas.get(each.name, "")
+                yield _entry(block, offer, kind, refusal=lacks, area=area)
+
+
+def _both(
+    offers: Iterable[Offer], refused: Iterable[tuple[Offer, str]]
+) -> Iterator[tuple[Offer, str]]:
+    yield from ((offer, "") for offer in offers)
+    yield from refused
+
+
+def _entry(
+    block: str, offer: Offer, kind: str, *, refusal: str, area: str = "", owner: KeyPath = ()
+) -> Entry:
+    inside = f" of {offer.place[-1]}" if len(offer.place) > 1 else ""
+    title = f"{offer.title}{inside}"
+    return Entry(block, title, kind, offer, offer.description, area, owner, refusal)

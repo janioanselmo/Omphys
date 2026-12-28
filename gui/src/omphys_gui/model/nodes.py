@@ -31,7 +31,7 @@ from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
-from omphys_gui.model.titles import TITLE, TITLES, choice_text
+from omphys_gui.model.titles import AREAS, TITLE, TITLES, choice_text
 
 MATERIALS: KeyPath = ("materials",)
 PHYSICS: KeyPath = ("physics",)
@@ -157,13 +157,142 @@ class Catalog:
 
     def physics(self, data: Any) -> tuple[Offer, ...]:
         """Return the physics of the installed modules that fit the model's space."""
+        space = _space(data)
+        return tuple(o for o in self._all_physics() if self._fits(space, self._setup(o.name)))
+
+    def _all_physics(self) -> tuple[Offer, ...]:
         rule = self._index.at({"physics": {"x": {}}}, (*PHYSICS, "x", "type"))
-        titles, space = rule.get(TITLES, {}), _space(data)
+        titles, plain = rule.get(TITLES, {}), self._about_physics("")
+        found = []
+        for name in map(str, rule.get("enum", ())):
+            about = self._about_physics(name)
+            found.append(Offer(name, about if about != plain else "", label=titles.get(name, "")))
+        return tuple(found)
+
+    def _about_physics(self, kind: str) -> str:
+        return _line(self._index.at({"physics": {"x": {"type": kind}}}, (*PHYSICS, "x")))
+
+    def areas(self) -> dict[str, str]:
+        """Return the area of science of each type of physics that says it."""
+        rule = self._index.at({"physics": {"x": {}}}, (*PHYSICS, "x", "type"))
+        return dict(rule.get(AREAS, {}))
+
+    @staticmethod
+    def type_of(data: Any, physics: str) -> str:
+        """Return the type of a physics of the model."""
+        return str(_entry(data, PHYSICS, physics).get("type", ""))
+
+    def items_of(self, kind: str, block: str) -> tuple[Offer, ...]:
+        """Return the conditions or sources that a type of physics declares, for any model."""
         return tuple(
-            Offer(str(name), label=titles.get(str(name), ""))
-            for name in rule.get("enum", ())
-            if self._fits(space, self._setup(str(name)))
+            Offer(name, _line(schema), label=_label(schema))
+            for name, schema in self._variants(kind, block).items()
         )
+
+    def refused(self, data: Any, block: str, physics: str = "") -> tuple[tuple[Offer, str], ...]:
+        """Return what the menus do not offer for a model as it is, each with the reason.
+
+        Parameters
+        ----------
+        data : Any
+            The model.
+        block : str
+            ``physics``, :data:`CONDITIONS`, :data:`SOURCES`, :data:`STEPS`, or a section of
+            :data:`ENTRIES` or :data:`BLOCKS`.
+        physics : str, optional
+            The physics of the model that would get a condition or a source.
+        """
+        if block == PHYSICS[0]:
+            return tuple(
+                (offer, self._only_in(self._setup(offer.name)))
+                for offer in _without(self._all_physics(), self.physics(data))
+            )
+        if block in (CONDITIONS, SOURCES):
+            return self._refused_items(data, physics, block)
+        if block == STEPS:
+            every = tuple(
+                Offer(name, _line(schema), label=_label(schema))
+                for name, schema in self._step_schemas().items()
+            )
+            why = "solves no physics of the model as it is"
+            return tuple((offer, why) for offer in _without(every, self.steps(data)))
+        if block in ENTRIES:
+            return self._refused_entries(data, block)
+        return self._refused_parts(data, block)
+
+    def _refused_items(self, data: Any, physics: str, block: str) -> tuple[tuple[Offer, str], ...]:
+        kind = self.type_of(data, physics)
+        interfaces = bool(_part(_part(data, "geometry"), "interfaces"))
+        schemas = self._variants(kind, block)
+        found = []
+        for offer in _without(self.items_of(kind, block), self.items(data, physics, block)):
+            schema = schemas[offer.name]
+            if schema.get("x-omphys-placement") == "interface" and not interfaces:
+                why = "needs an interface between two regions, in Geometry"
+            else:
+                why = self._only_in({**self._setup(kind), block: [self._sample(schema)]})
+            found.append((offer, why))
+        return tuple(found)
+
+    def _refused_entries(self, data: Any, section: str) -> tuple[tuple[Offer, str], ...]:
+        kind = self._entry_schema(section).get("properties", {}).get("type", {})
+        titles = kind.get(TITLES, {})
+        schemas = {
+            name: self._entry_schema(section, name) for name in map(str, kind.get("enum", ()))
+        }
+        every = tuple(
+            Offer(name, _line(schema), label=titles.get(name, ""))
+            for name, schema in schemas.items()
+        )
+        return tuple(
+            (offer, self._lacking(data, schemas[offer.name]))
+            for offer in _without(every, self.entries(data, section))
+        )
+
+    def _lacking(self, data: Any, schema: Schema) -> str:
+        """Say which physics the model lacks for the roles of a coupling."""
+        roles = self._roles(schema)
+        present = {self.type_of(data, name) for name in _names(data, PHYSICS)}
+        titles = {offer.name: offer.title for offer in self._all_physics()}
+        needed = []
+        for role in schema.get("properties", {}).get("physics", {}).get("required", ()):
+            rule = roles.get(role, {})
+            several = rule.get("additionalProperties")
+            types = (several if isinstance(several, Mapping) else rule).get(
+                "x-omphys-physics-types", ()
+            )
+            if types and not present & set(types):
+                needed.append(" or ".join(titles.get(each, choice_text(each)) for each in types))
+        if needed:
+            return f"needs {' and '.join(dict.fromkeys(needed))} in the model"
+        parts = ", ".join(_label(rule) or choice_text(role) for role, rule in roles.items())
+        return f"needs physics that go together for its parts: {parts}"
+
+    def _refused_parts(self, data: Any, block: str) -> tuple[tuple[Offer, str], ...]:
+        there = "it is already in the model"
+        if block == CO_SIMULATION:
+            if _written_in(data, CO_SIMULATION):
+                return ()
+            rule = self._shared_schema("").get("properties", {}).get("type", {})
+            titles = rule.get(TITLES, {})
+            every = tuple(
+                Offer(kind, self._about(kind), label=titles.get(kind, ""))
+                for kind in map(str, rule.get("enum", ()))
+            )
+            why = "needs a physics that it can take, solved in a transient step"
+            return tuple((offer, why) for offer in _without(every, self.parts(data, block)))
+        schema = self._index.at({block: {}}, (block,))
+        if block == VERIFICATION:
+            why = there if _written_in(data, block) else "needs a physics in the model"
+            new = self.parts(data, block)
+            return () if new else ((Offer(block, _line(schema)), why),)
+        every = tuple(Offer(key, _sentence(schema, key)) for key in schema.get("properties", {}))
+        return tuple((offer, there) for offer in _without(every, self.parts(data, block)))
+
+    def _only_in(self, physics: Mapping[str, Any]) -> str:
+        """Say in which spaces the check accepts a physics, or a condition in it."""
+        spaces = self._fitting(physics)
+        return f"only in {' or '.join(map(choice_text, spaces))}"
 
     def items(self, data: Any, physics: str, block: str) -> tuple[Offer, ...]:
         """Return the conditions or sources that a physics of the model can take.
@@ -675,13 +804,17 @@ class Catalog:
         """
         if space not in self._spaces:
             return True
+        fitting = self._fitting(physics)
+        return space in fitting or not fitting
+
+    def _fitting(self, physics: Mapping[str, Any]) -> list[str]:
+        """Return the spaces where the check finds only what it finds in all of them."""
         found = {}
         for each in self._spaces:
             report = self._check(_sample_model(each, physics, [{"type": "stationary"}]))
             found[each] = {p.message for p in report.problems if p.location[:1] == PHYSICS}
         common = set.intersection(*found.values())
-        fitting = [each for each in self._spaces if found[each] <= common]
-        return space in fitting or not fitting
+        return [each for each in self._spaces if found[each] <= common]
 
     def _steps_with(self, data: Any, entry: Mapping[str, Any], step: Mapping[str, Any]) -> bool:
         """Whether a physics can be solved in a step, after a stationary one."""
@@ -1007,6 +1140,16 @@ def owner(data: Any, section: KeyPath, selected: KeyPath) -> str:
     if selected[:1] == section and len(selected) > 1:
         return str(selected[1]) if selected[1] in names else ""
     return names[0] if len(names) == 1 else ""
+
+
+def names_in(data: Any, section: KeyPath) -> tuple[str, ...]:
+    """Return the names of the entries of a section of the model."""
+    return _names(data, section)
+
+
+def _without(every: Iterable[Offer], offered: Iterable[Offer]) -> tuple[Offer, ...]:
+    names = {offer.name for offer in offered}
+    return tuple(offer for offer in every if offer.name not in names)
 
 
 def _one_of(section: str) -> str:

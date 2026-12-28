@@ -56,6 +56,7 @@ from omphys_gui.model.library import library_materials
 from omphys_gui.model.plots import MAX_CURVES, Curve, Plot
 from omphys_gui.model.results import open_results
 from omphys_gui.model.run import EngineSettings
+from omphys_gui.model.search import Entry
 from omphys_gui.model.uq import Bars
 from omphys_gui.model.validation import Finding, Severity
 from omphys_gui.qt.faces import FacesDialog
@@ -67,6 +68,7 @@ from omphys_gui.qt.nodes import MaterialDialog
 from omphys_gui.qt.panels import SEVERITY_MARKS, letter_points, severity_colour
 from omphys_gui.qt.plot import PlotPanel, soft_colour
 from omphys_gui.qt.run import EngineDialog
+from omphys_gui.qt.search import SearchDialog
 from omphys_gui.qt.uq import BarsPanel
 from omphys_gui.qt.video import VideoDialog
 
@@ -423,6 +425,9 @@ DIALOGS: dict[type[QDialog], Callable[[Path], QDialog]] = {
     FacesDialog: lambda folder: FacesDialog(_proposals(), _proposals()[0][1], ()),
     InterfacesDialog: lambda folder: InterfacesDialog([("a", "b"), ("b", "c")], (), [("a", "b")]),
     MaterialDialog: lambda folder: MaterialDialog(library_materials(folder)),
+    SearchDialog: lambda folder: SearchDialog(
+        [Entry("physics", "Heat", "Physics"), Entry("physics", "Flow", "Physics", refusal="no")]
+    ),
     VideoDialog: lambda folder: VideoDialog(
         None, folder, open_results(DATA / "ramped_wall").fields[0], 0, 10
     ),
