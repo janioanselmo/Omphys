@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from omphys.interfaces.api import run
-from omphys_rf.infrastructure.fenicsx.medium import LIGHT_SPEED, MU_0
+from omphys_rf.domain.constants import LIGHT_SPEED, MU_0
 
 pytestmark = pytest.mark.integration
 
@@ -175,17 +175,49 @@ def test_a_uniform_field_with_a_contact(write_model: Write) -> None:
     assert "with the duty_factor of the coupling" in about["electromagnetic_power"]
 
 
-def test_a_generator_that_changes_in_time(write_model: Write) -> None:
+def test_a_conductivity_heats_as_a_dielectric_loss(write_model: Write) -> None:
+    """The same box with sigma = w eps0 eps'', the temperature of living tissue, at rest."""
+    folder, manifest = _run(
+        write_model,
+        "tissue",
+        _box(
+            "    regions: lossy\n"
+            "    parameters:\n"
+            "      blood_density: 1000 kg/m^3\n"
+            "      blood_heat_capacity: 4000 J/(kg*K)\n"
+            "      arterial_temperature: 300 K",
+            "",
+            "      - {type: stationary}",
+        )
+        .replace("type: heat_transfer", "type: bioheat")
+        .replace(
+            f"dielectric_loss: {LOSS}", f"electrical_conductivity: {OMEGA * EPS_0 * LOSS} S/m"
+        )
+        .replace(
+            "  cold:\n    regions", "      blood_perfusion_rate: 0.05 1/s\n  cold:\n    regions"
+        )
+        .replace("  right: {point: [15 mm, 2.5 mm, 2.5 mm]}\n", ""),
+    )
+    rises = _rises(folder)
+    for name in ("left", "middle"):  # insulated: the blood takes all the heat
+        assert rises[name] == pytest.approx(Q / (1000 * 4000 * 0.05), rel=1e-7)
+    assert _powers(manifest, "dissipated_power")["lossy"] == pytest.approx(
+        Q * SIZE * 25e-6, rel=1e-8
+    )
+
+
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+def test_a_generator_that_changes_in_time(strategy: str, write_model: Write) -> None:
     """Insulated and uniform: two steps of backward Euler, of D(t) = t / 10 s at their ends."""
     _, manifest = _run(
         write_model,
-        "transient",
+        f"transient_{strategy}",
         _box(
             "    regions: lossy\n    initial: {temperature: 300 K}",
             '    duty_factor: {expression: "t / 10[s]"}',
             "      - {type: stationary, physics: waves}\n"
-            "      - {type: transient, physics: heat,\n"
-            "         span: {end: 10 s, step: 5 s}}",
+            "      - {type: transient, physics: heat, coupling_strategy: STRATEGY,\n"
+            "         span: {end: 10 s, step: 5 s}}".replace("STRATEGY", strategy),
         ).replace("  right: {point: [15 mm, 2.5 mm, 2.5 mm]}\n", ""),
     )
     # the heat is that of the wave of the earlier step, not zero
@@ -355,3 +387,23 @@ def test_a_load_and_a_wall_out_of_the_wave(write_model: Write) -> None:
         if q["name"] == "heat_flow" and q["boundary"] in ("inlet", "back")
     )
     assert abs(out) == pytest.approx(power["load"], rel=1e-6)
+
+
+def test_the_heat_of_the_walls_is_said_to_be_missing(write_model: Write) -> None:
+    walls = "surface_impedance, boundaries: metal, electrical_conductivity: 1e5 S/m"
+    text = GUIDE.replace("SIZE", "6 mm").replace("probes:\n", "")
+    text = text.replace(
+        "      - {type: perfect_electric_conductor, boundaries: [metal, short]}",
+        "      - {type: perfect_electric_conductor, boundaries: short}\n"
+        f"      - {{type: {walls}}}",
+    )
+    _, manifest = _run(write_model, "walls", text)
+    (power,) = [
+        q["value"] for q in manifest["boundary_quantities"] if q["name"] == "wall_dissipated_power"
+    ]
+    (note,) = [n for n in manifest["engine"]["notes"] if "not given to the temperature" in n]
+    assert power > 1e-3 and f"the wall metal takes {power:.4g} W from the wave" in note
+    values = {q["name"]: q["value"] for q in manifest["region_quantities"]}
+    back = values["s_11_modulus"] ** 2 + values["port_1_other_modes"]
+    inside = _powers(manifest, "dissipated_power")[None]
+    assert inside + power + back == pytest.approx(1, abs=1e-6)

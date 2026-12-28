@@ -14,15 +14,17 @@ with the relative permittivity :math:`\varepsilon'` and dielectric loss :math:`\
 the conductivity :math:`\sigma` (S/m), the relative permeability :math:`\mu_r` (real) and an
 impressed current density :math:`\mathbf{J}` (A/m²).
 
-Conditions: ``perfect_electric_conductor`` (:math:`\mathbf{n} \times \mathbf{E} = 0`) and
+Conditions: ``perfect_electric_conductor`` (:math:`\mathbf{n} \times \mathbf{E} = 0`);
 ``perfect_magnetic_conductor`` (:math:`\mathbf{n} \times \mathbf{H} = 0`), which is what the
-weak form gives a boundary left alone. A boundary without a condition is therefore refused
+weak form gives a boundary left alone; ``port``; ``absorbing``, first order; and
+``surface_impedance``, a good conductor with losses. A boundary without a condition is refused
 (:func:`open_boundary_rule`): it would be a magnetic conductor in silence. The weak form lives
 in ``omphys_rf.infrastructure.fenicsx``; this module is pure Python.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -44,11 +46,16 @@ from omphys.domain.physics import (
 from omphys.domain.property_needs import space_only
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Stationary, Step
+from omphys_rf.domain.constants import EPS_0, skin_depth
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
 
 AXES = ("x", "y", "z")
+GOOD_CONDUCTOR = 100.0
+"""Least conductivity of a wall over ``omega eps_0``."""
+THICK = 3.0
+"""Least thickness of a wall in skin depths: its impedance is then within 0.5 % of the limit."""
 SPACE = frozenset({Dependence.SPACE})
 CURRENT_REAL = "current_density_real"
 CURRENT_IMAG = "current_density_imag"
@@ -66,6 +73,7 @@ BOUNDARY_CONDITIONS = (
         (),
         description="No tangential electric field, n x E = 0: a lossless metal, or a symmetry "
         "plane that the field crosses at a right angle.",
+        synonyms=("metal", "wall", "pec"),
     ),
     BoundaryConditionType(
         Identifier("perfect_magnetic_conductor"),
@@ -73,6 +81,7 @@ BOUNDARY_CONDITIONS = (
         (),
         description="No tangential magnetic field, n x H = 0: a symmetry plane that the field "
         "is parallel to.",
+        synonyms=("symmetry", "pmc"),
     ),
     BoundaryConditionType(
         Identifier("port"),
@@ -95,6 +104,46 @@ BOUNDARY_CONDITIONS = (
             ),
         ),
         description="The whole section of a rectangular guide in its TE10 mode.",
+        synonyms=("waveguide", "feed", "s-parameters"),
+    ),
+    BoundaryConditionType(
+        Identifier("absorbing"),
+        BoundaryConditionKind.ROBIN,
+        (),
+        description="Lets a wave out, first order: all of it at a right angle, less and less the "
+        "more it is tilted.",
+        synonyms=("open boundary", "radiation", "scattering"),
+    ),
+    BoundaryConditionType(
+        Identifier("surface_impedance"),
+        BoundaryConditionKind.ROBIN,
+        (
+            _spec(
+                "electrical_conductivity",
+                "S/m",
+                "Conductivity of the metal at the frequency of the model.",
+                minimum=Quantity.of(0, "S/m"),
+                exclusive_minimum=True,
+            ),
+            _spec(
+                "relative_permeability",
+                "",
+                "Relative permeability of the metal; 1 by default.",
+                required=False,
+                minimum=Quantity.of(0, ""),
+                exclusive_minimum=True,
+            ),
+            _spec(
+                "thickness",
+                "m",
+                "Thickness of the metal, only to check that it is several skin depths.",
+                required=False,
+                minimum=Quantity.of(0, "m"),
+                exclusive_minimum=True,
+            ),
+        ),
+        description="Wall of a good conductor, with its losses: the wave enters by a skin depth.",
+        synonyms=("metal", "wall", "skin depth", "copper"),
     ),
 )
 
@@ -114,6 +163,7 @@ SOURCES = (
         ),
         description="Impressed current density J; components left out are zero.",
         title="Impressed current density",
+        synonyms=("antenna", "excitation"),
     ),
 )
 
@@ -192,6 +242,82 @@ def ports_of(setup: PhysicsSetup) -> list[PortSetting]:
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class WallSetting:
+    """A wall of a real metal: conductivity in S/m, relative permeability, thickness in m."""
+
+    name: Identifier
+    conductivity: float
+    permeability: float
+    thickness: float | None
+
+
+def walls_of(setup: PhysicsSetup) -> list[WallSetting]:
+    """Return the walls with a ``surface_impedance``, in model order."""
+    found = []
+    for condition in setup.boundary_conditions:
+        if str(condition.type) != "surface_impedance":
+            continue
+        given = {
+            str(name): value.si_value
+            for name in condition.parameters.names
+            if isinstance(value := condition.parameters.value(str(name)), Quantity)
+        }
+        found += [
+            WallSetting(
+                name,
+                given["electrical_conductivity"],
+                given.get("relative_permeability", 1.0),
+                given.get("thickness"),
+            )
+            for name in condition.boundaries
+        ]
+    return found
+
+
+def wall_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse a wall that is not a good conductor, or not thick, at the frequency."""
+    del space
+    frequency = setup.parameter("frequency")
+    if not isinstance(frequency, Quantity) or frequency.si_value <= 0:
+        return  # said by the parameter's own check
+    omega = 2 * math.pi * frequency.si_value
+    for wall in walls_of(setup):
+        displaced = omega * EPS_0
+        if wall.conductivity < GOOD_CONDUCTOR * displaced:
+            yield Finding(
+                f"{wall.name}: {wall.conductivity:.4g} S/m is less than {GOOD_CONDUCTOR:g} "
+                f"omega eps_0 ({GOOD_CONDUCTOR * displaced:.4g} S/m), so it is not a good "
+                "conductor at this frequency; model it as a region",
+                ("boundary_conditions",),
+            )
+            continue
+        depth = skin_depth(omega, wall.conductivity, wall.permeability)
+        if wall.thickness is not None and wall.thickness < THICK * depth:
+            yield Finding(
+                f"{wall.name}: the thickness, {wall.thickness:.4g} m, is less than {THICK:g} skin "
+                f"depths ({depth:.4g} m each), so the wave crosses the wall; model it as a region",
+                ("boundary_conditions",),
+            )
+
+
+def one_condition_rule(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse a boundary with two conditions (:func:`port_rules` says it of a port)."""
+    del space
+    seen: dict[Identifier, str] = {}
+    for index, condition in enumerate(setup.boundary_conditions):
+        kind = str(condition.type)
+        if kind == "port":
+            continue
+        for name in condition.boundaries:
+            if name in seen:
+                yield Finding(
+                    f"{name} has two conditions, {seen[name]} and {kind}",
+                    ("boundary_conditions", index),
+                )
+            seen.setdefault(name, kind)
+
+
 def port_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     """Refuse ports that are not told apart, and what would mix with their S-parameters."""
     del space
@@ -262,8 +388,9 @@ def open_boundary_refusal(faces: Iterable[str]) -> str:
     """Say which outer boundaries have no condition; the solver, with the mesh, says it too."""
     return (
         f"no boundary condition on {', '.join(faces)}: give "
-        "perfect_electric_conductor, perfect_magnetic_conductor or port to every "
-        "outer boundary, or it would be a magnetic conductor without the model saying so"
+        "perfect_electric_conductor, perfect_magnetic_conductor, surface_impedance, "
+        "absorbing or port to every outer boundary, or it would be a magnetic conductor without "
+        "the model saying so"
     )
 
 
@@ -333,10 +460,11 @@ ELECTROMAGNETIC_WAVES = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     preferred_degree=2,
-    rules=(setup_rules, port_rules),
+    rules=(setup_rules, one_condition_rule, port_rules, wall_rules),
     step_rules=(step_rule,),
     model_rules=(open_boundary_rule, periodic_rule, property_rule),
     parameters=(FREQUENCY,),
     area="electromagnetics",
+    synonyms=("microwave", "antenna", "radio frequency", "maxwell"),
 )
 """The physics ``electromagnetic_waves``; ``degree`` is that of the Nédélec elements."""

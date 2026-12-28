@@ -38,8 +38,9 @@ from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx import FenicsxContext
 from omphys.infrastructure.fenicsx.complex_forms import ComplexPair
 from omphys.infrastructure.fenicsx.context import StateQuantity
-from omphys_rf.domain.electromagnetic_waves import ports_of
-from omphys_rf.infrastructure.fenicsx.medium import MU_0, Medium, cell_values
+from omphys_rf.domain.constants import MU_0, surface_resistance
+from omphys_rf.domain.electromagnetic_waves import ports_of, walls_of
+from omphys_rf.infrastructure.fenicsx.medium import Medium, cell_values
 
 FLAT = 1e-6
 """Tolerance of the shape of a port, relative to its size."""
@@ -51,6 +52,8 @@ OTHER_MODES = 5e-3
 Measured on 2026-12-28 with an iris in a WR-90 guide at 10 GHz, moving the ports from 20 mm to
 2 mm from it: for parts from 8e-4 to 0.17, S11 and S21 changed by 0.6 to 0.8 of the part.
 """
+WALLS = 2e-3
+"""Reflection of a port, from the losses of the walls around it, above which the run warns."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +124,15 @@ def read_ports(context: FenicsxContext, setup: PhysicsSetup, medium: Medium) -> 
         return []
     materials = [cell_values(context, e) for e in (medium.permeability, *_parts(medium))]
     walls = _edges(context, _conductors(setup))
+    lossy = [
+        (
+            surface_resistance(medium.omega, wall.conductivity, wall.permeability),
+            _edges(context, [wall.name]),
+        )
+        for wall in walls_of(setup)
+    ]
+    for _, edges in lossy:
+        walls.update(edges)
     ports = []
     for given in declared:
         where = f"port {given.name}"
@@ -159,8 +171,33 @@ def read_ports(context: FenicsxContext, setup: PhysicsSetup, medium: Medium) -> 
                 f"; a second mode propagates above {second * hertz / 1e9:.6g} GHz, and the port "
                 "partly reflects it"
             )
+        rim = _rim(context, given.name)
+        resistance = max((r for r, edges in lossy if rim & set(edges)), default=0.0)
+        impedance = medium.omega * MU_0 * permeability / k
+        mismatch = attenuation(shape, resistance, k, beta, impedance) / (math.sqrt(2) * beta)
+        if mismatch > WALLS:
+            note += (
+                "; the mode is that of a guide without losses, and with those of the walls "
+                f"around it the port reflects about {mismatch:.2g} of the amplitude"
+            )
         context.notes.append(note)
     return ports
+
+
+def attenuation(
+    shape: Rectangle, resistance: float, k: float, beta: float, impedance: float
+) -> float:
+    """Return the attenuation of TE10 by walls of a surface resistance (ohm), in Np/m.
+
+    To first order in the resistance; ``impedance`` (ohm) is that of the medium.
+    """
+    a, b = shape.width, shape.height
+    return resistance * (2 * b * math.pi**2 + a**3 * k**2) / (a**3 * b * beta * k * impedance)
+
+
+def _rim(context: FenicsxContext, name: Identifier) -> set[tuple[int, int]]:
+    """Return the mesh edges around a face."""
+    return {edge for edge, facets in _edges(context, [name]).items() if facets == 1}
 
 
 def _parts(medium: Medium) -> tuple[Any, Any]:
@@ -258,12 +295,12 @@ def _rectangle(
             "the section is square, where TE10 and TE01 are one mode in two directions; only "
             "sections with a longer side have ports"
         )
-    rim = {edge for edge, facets_with in _edges(context, [name]).items() if facets_with == 1}
+    rim = _rim(context, name)
     if bare := len(rim - set(walls)):
         raise ValueError(
             f"{bare} of the {len(rim)} mesh edges around the face touch no "
-            "perfect_electric_conductor; a port is the whole section of a guide with metal on "
-            "its four sides, so a symmetry plane cannot cut it"
+            "perfect_electric_conductor or surface_impedance; a port is the whole section "
+            "of a guide with metal on its four sides, so a symmetry plane cannot cut it"
         )
     sides = turn @ axes[:2]
     return Rectangle(center + low @ sides, sides[long], _pointing(sides[1 - long]), width, height)

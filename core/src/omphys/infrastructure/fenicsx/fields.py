@@ -898,6 +898,11 @@ class FieldRecord:
         )
 
 
+def _on_boundary(integrand: Any, name: str) -> Any | None:
+    """Return the integrand of a boundary; ``None`` where the quantity is not reported."""
+    return integrand.get(name) if isinstance(integrand, Mapping) else integrand
+
+
 class BoundaryValues:
     """The formulation's boundary quantities, their forms compiled once.
 
@@ -925,8 +930,9 @@ class BoundaryValues:
             (
                 item,
                 [
-                    (str(name), context.form(item.integrand * context.ds([name])))
+                    (str(name), context.form(integrand * context.ds([name])))
                     for name in context.outer_faces()
+                    if (integrand := _on_boundary(item.integrand, str(name))) is not None
                 ]
                 if isinstance(item, BoundaryIntegrand)
                 else [],

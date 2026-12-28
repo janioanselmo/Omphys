@@ -3487,7 +3487,8 @@ more than one step solves it.
 - An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
   it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
   property that depends on anything but the coordinates; one with no `current_density` and no `port`
-  with an `incident_power`, or with more than one of these; ports with the same number. The run also
+  with an `incident_power`, or with more than one of these; ports with the same number; a boundary with two conditions; a
+  `surface_impedance` that is not a good conductor or is thinner than three skin depths. The run also
   refuses a `port` that is not the section of a rectangular guide above its cut-off
   ([ports](../theory/electromagnetic-waves.md#ports-and-s-parameters)).
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
