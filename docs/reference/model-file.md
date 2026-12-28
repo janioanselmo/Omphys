@@ -751,7 +751,7 @@ mesh:
   `electrostatics`, `species_transport`, `pde` with one field, `solid_mechanics` and
   `solid_mechanics_plane_stress`, alone or together, on every region or on part of them, in one stationary
   step or one transient step (below), in 2D (`2d_axisymmetric` too) and 3D, linear or not, and
-  under `mpirun`. Curved cells,
+  under `mpirun`. Mesh files with curved cells,
   contacts, periodic conditions, state variables, co-simulation and radiation between
   surfaces are refused.
 - Solids: `linear_elastic` only, without `formulation: mixed`, and with a Poisson's ratio of at
@@ -775,9 +775,12 @@ mesh:
 - Regions, boundaries and interfaces keep their names, and flat ones their sizes.
 - **Curved sides** (primitives, `shapes`, CAD files and FreeCAD documents): a node added on a
   curved boundary, or on a curved face between two regions, is moved onto it, so the mesh gets
-  closer to the geometry as it is refined. The cells stay straight, and the estimate does not
+  closer to the geometry as it is refined. With straight cells the estimate does not
   see the sliver left between them and the curve: with elements of `degree: 2` or more the true
-  error was up to 2.1 times the estimate. The manifest has the size of that sliver, the nodes
+  error was up to 2.1 times the estimate. Add `geometric_order: 2` there: each round is
+  solved on [curved cells](#curved-cells), and on a ring in P2 the estimate was then within 5 % of
+  the true error, itself 2.4 times smaller with as many unknowns. A cell that would fold over
+  follows its side only part of the way (`cells_held_back`, with a note). The manifest has the size of that sliver, the nodes
   moved, and those left on the chord because the move would fold or flatten a cell
   (`engine.adaptive.curved_sides`: `largest_gap_m`, `nodes_moved`, `nodes_left`). A few cells
   along each curve in the first mesh are enough; far fewer leave more nodes behind.
@@ -869,6 +872,8 @@ given: allow about 2 more than on straight cells. A geometry without curves gain
 - Primitives, shapes and CAD files take it, with interfaces, refinements,
   physics on part of the regions and `mpirun`. A mesh file brings the order of its
   own cells (see [Gmsh mesh file](#gmsh-mesh-file)).
+- With [`adaptive`](#adaptive-refinement), the refined mesh stays straight and the
+  cells are curved for each solution.
 - Between two curved sides close to each other (a coating thinner than the
   cells), a curved cell may fold over itself. Omphys has Gmsh repair such cells
   (`geometry.repaired_cells` in `manifest.json`) and, if some remain, stops with
@@ -1225,9 +1230,8 @@ Each step may set `solver:`; omitted keys keep their defaults.
 of the equations differ by many orders of magnitude, as in a wide domain with a fluid of low
 viscosity, the factors outgrow it. The factorisation is then repeated with twice the memory, at
 most three times, and `engine.notes` says so; the pivoting and the tolerances do not change. This is
-so in stationary steps, in every solve of Newton's method and in a flow; the linear time steps of
-another physics, eigenvalue steps, the blocks of `fieldsplit` and the electrostatic superposition
-stop with an error instead.
+so in stationary and time steps, linear or not; eigenvalue steps, the blocks of `fieldsplit` and
+the electrostatic superposition stop with an error instead.
 
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
@@ -1295,6 +1299,29 @@ and the formulation's mass (ADR 0028), instead of marching:
   `species_transport`, a `pde` with `damping`): the
   field decays as `φ e^(−λt)`; `λ` is a decay rate in 1/s, reported with the time
   constant `1/λ`; `around` is a rate (default 0 1/s).
+
+**Damped modes.** With damping, the free motion is `u e^(λt)`, `λ = −ζω₀ ± iω₀√(1 − ζ²)`:
+
+- *Rayleigh damping* (`damping: {rayleigh: …}` of the physics, e.g. a solid) is used in an
+  `eigenfrequency` step only if the step has `damped: true` (default `false`: the undamped
+  modes, and the run says that the damping is not used):
+
+  ```yaml
+  steps:
+    - {type: eigenfrequency, modes: 6, damped: true}
+  ```
+
+  The modes, their shapes, `frequency`, `eigenvalue` (`ω₀²`) and modal masses stay those
+  without damping, a free body included, and each gets `eigenvalue_real` and
+  `eigenvalue_imaginary` (`λ`, 1/s), `damped_frequency` (Hz) and `damping_ratio`,
+  `ζ = a_M/(2ω₀) + b_K ω₀/2`. With `ζ ≥ 1` the mode has the flag `overdamped` and `λ` is the
+  slower of its two rates (the other is `eigenvalue / λ`). A rigid motion is reported with
+  `λ = 0`; with `a_M` its speed also decays, at the rate `a_M`. Not taken yet: `prestress: previous`,
+  and `b_K` with `formulation: mixed`.
+- *A `pde` with both `mass` and `damping`* always gives its damped modes, with no key:
+  `(λ² M + λ C + K) u = 0`, those of smallest `|λ|`, a conjugate pair counted as one
+  (`problem: quadratic` in `engine.eigensolver`). See [`pde`](pde.md) for the outputs and for what
+  is not taken (`around`, `prestress: previous`, periodic constraints, a field that nothing holds).
 
 A step of the wrong type for a physics is refused by `omphys validate`, naming
 the other type. Both find the `modes` eigenvalues closest to `around` (SLEPc,

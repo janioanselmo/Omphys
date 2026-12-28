@@ -40,6 +40,7 @@ from typing import Any
 from unittest import mock
 
 from adaptive_cases import CORNER, FILLED, FLAT, GROWING, PART_REGIONS, SOLID, Rounds, to_ufl
+from curved_cases import SOURCES as CURVED
 from elastic_cases import CUBE, SQUARE, lame
 from transient_cases import TransientRounds, measure_in_time
 
@@ -67,6 +68,7 @@ PAIR = {
     "parts": SMOOTH,
     "point": POINT,
     "axis": AXIS_POINT,
+    "ring": "log(sqrt(x^2 + y^2)/1[m])",
 }
 GEOMETRY = {
     "corner": FLAT,
@@ -75,6 +77,8 @@ GEOMETRY = {
     "point": CUBE,
     "axis": SQUARE.replace("2d", "2d_axisymmetric"),
     "runaway": SQUARE,
+    "ring": f"  space: 2d\n  regions: [body]\n  boundaries: [hot, cold]\n"
+    f"  source: {CURVED['ring'][2]}\n",
     "parts": FILLED.replace("[outer]", "[outer, rest]").rstrip()
     + "\n      rest: [d.xmax, d.ymin]\n",
 }
@@ -85,6 +89,7 @@ WALLS = {
     "point": "left, right, low, high, ends",
     "axis": "right, low, high",
     "runaway": "left, right",
+    "ring": "hot, cold",
     "parts": "outer, right, top",
 }
 REGIONS = {"corner": "plate", "edge": "plate", "parts": f"{PART_REGIONS}, fourth"}
@@ -98,7 +103,8 @@ class Chain:
     Parameters
     ----------
     case : str
-        ``corner``, ``edge``, ``smooth``, ``parts``, ``point``, ``axis`` or ``runaway``.
+        ``corner``, ``edge``, ``smooth``, ``parts``, ``point``, ``axis``, ``ring`` or
+        ``runaway``.
     degrees : tuple of int
         Degree of the elements of the potential, the temperature and the displacement;
         without the last, no solid.

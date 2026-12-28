@@ -301,14 +301,15 @@ to 0.10 (`shell`) and 0.14 (`ring`), against 0.60 on flat sides.
 **The estimate still does not see the sliver** between a straight cell and the curve. Its share
 of the error falls with `h^1.5`: faster than P1, slower than P2. Uniform P2 meshes therefore lose
 half an order (0.77 instead of 1), and the P2 efficiency is lower than on flat sides, down to 0.47.
+Curved cells remove it: see the note "curved cells" below.
 
 **Alternatives left out.**
 
 - **Meshing again with Gmsh from a map of sizes.** It follows the curves, coarsens too and keeps
   better cells. But each round would mesh and partition everything on one process, mesh files
   would need the present path anyway, and models with flat sides would change their results.
-- **Curved (second-order) cells.** They would remove the sliver, and P2 would keep its order.
-  dolfinx 0.11 does not refine them.
+- **Curved (second-order) cells.** (Done since, by the note "curved cells".) dolfinx 0.11 does not
+  refine them.
 - **Exact moves by a formula per primitive.** No second geometry to build, but nothing for CAD.
 - **Moving the interior nodes as well** (smoothing). It would leave fewer nodes behind and better
   cells. It can come later without changing the model file.
@@ -477,3 +478,42 @@ exact temperature; without that Newton's method did not converge at 0.9 on a coa
   *Appl. Numer. Math.* 32 (2000) 195-218.
 - O. C. Zienkiewicz, J. Z. Zhu, "A simple error estimator and adaptive procedure for
   practical engineering analysis", *Int. J. Numer. Meth. Eng.* 24 (1987) 337-357.
+
+## Note (2026-12-27): curved cells
+
+Ticket `ADAPTIVE_MESH_EXTRAS`. `mesh.geometric_order: 2` was refused together with `adaptive`.
+
+**Decision.** They are accepted together. The mesh that is refined stays straight. Each round is
+solved on a copy with the same topology and tags, whose edges have a node in the middle, on the
+curve or surface of the geometry when the edge is on a curved side. The estimator, the marking and
+the refinement do not change, and without `geometric_order: 2` nothing does.
+
+- **No folded cells.** The Jacobian determinant of such a cell is a polynomial, and its smallest
+  Bernstein coefficient bounds it in the whole cell. Where the bound is under 0.1 of the straight
+  cell, the middles of the curved edges go half of the way, a quarter, down to 1/16, or stay.
+  `engine.adaptive.curved_sides.cells_held_back` counts these cells, and a note says so.
+- **A note suggests the option** when the cells are straight, a side is curved and a physics has
+  elements of degree 2 or more.
+- **Still refused:** mesh files with second-order cells, which dolfinx cannot refine, and radiation
+  between surfaces.
+
+**Measured** by `run_study.py` (the cases `-followed`), P2, marking 0.5, to compare with the table of
+the note "curved sides":
+
+| Case | Best rate, p/d | Rate, adaptive | Rate, uniform | Efficiency | Efficiency, straight cells |
+| --- | --- | --- | --- | --- | --- |
+| ring | 1.00 | 1.02 | 1.00 | 0.97 to 1.05 | 0.47 to 0.79 |
+| layers | 1.00 | 0.98 | 1.01 | 0.94 to 1.03 | 0.61 to 0.72 |
+| pipe, 3D | 0.67 | 0.62 | not measured | 0.92 to 0.95 | 0.59 to 0.67 |
+| shell, 3D | 0.67 | 0.56 | not measured | 0.77 to 0.93 | 0.52 to 0.62 |
+
+The efficiencies are of both markings. The 3D runs have two or three meshes, too few for a rate to
+be final. With about as many unknowns the true error was 2.4 (`ring`), 3.3 (`layers`), 3.7 (`pipe`)
+and 2.6 (`shell`) times smaller. In `shell`, 25 cells of 8956 were held back on the last mesh, and
+they are why its efficiency falls to 0.77: with those edges left straight it was 0.59. P1 gains
+almost nothing. A tube under pressure in P2 (`solid_mechanics`) had an efficiency of 0.97 to
+1.01, and Joule heating between circles 0.95 to 1.07, one way and both ways.
+
+**Alternatives left out.** Estimating the sliver needs the flux of each physics on the boundary, and
+would report the error without removing it. Curving the edges inside the body too would hold fewer
+cells back, but needs a smoothing of the whole mesh.
