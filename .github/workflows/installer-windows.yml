@@ -3,7 +3,8 @@
 # Omphys wheels plus their PyPI dependencies pinned by uv.lock, installed offline by
 # post_install_windows.py. No FEM engine: it runs in WSL (installer/windows/Install-Omphys.ps1).
 # installer/constructor/build.sh does the work; this workflow then installs it silently in a
-# folder with a space and accents, opens the GUI, uninstalls it and looks at what is left.
+# folder with a space and accents, opens the GUI, uninstalls it and looks at what is left. Pull
+# requests also test it beside other versions: the published ones, and one built after it.
 #
 # - Pull requests that touch the installer, and by hand (Actions -> Windows installer -> Run
 #   workflow): build and test; the installer is kept as a run artifact for a week.
@@ -39,12 +40,16 @@ jobs:
   installer:
     name: Build and test the GUI installer, windows
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       RELEASE: ${{ inputs.release == true }}
       INPUT_VERSION: ${{ inputs.version }}
       CONSTRUCTOR_VERSION: "3.17.3"
       ENGINE_FILE_TEXT: '{"not": "ours"}'
+      # Published versions whose uninstallers must leave the new shortcut alone: version=SHA-256.
+      OLD_VERSIONS: >-
+        1.3.1=01760f4bf1bf9713c504ab36b24cf5148a752c1d5612ea640689c8d01ff5df24
+        1.4.0=a144c4ab9ce274de831c4efb81d735594066a93205d6065c80a3314cac83454f
     defaults:
       run:
         shell: pwsh
@@ -96,6 +101,27 @@ jobs:
             echo "| Build (scratch environment, inventory, constructor) | ${seconds} s |"
             echo "| Omphys-GUI-$VERSION-Windows-x86_64.exe | $(( bytes / 1000000 )) MB |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Build a later version, to install beside it
+        if: env.RELEASE != 'true'
+        shell: bash
+        run: |
+          MICROMAMBA=$(cygpath -u "$MAMBA_EXE") \
+          CONSTRUCTOR="$(cygpath -u "$MAMBA_ROOT_PREFIX")/envs/constructor/Scripts/constructor.exe" \
+            bash installer/constructor/build.sh "$VERSION-next" dist next
+      - name: Install the published versions first
+        if: env.RELEASE != 'true'
+        run: |
+          . installer\constructor\shortcuts.ps1
+          foreach ($item in -split $env:OLD_VERSIONS) {
+            $old, $sha = $item -split '='
+            $file = "$env:RUNNER_TEMP\Omphys-GUI-$old.exe"
+            Invoke-WebRequest "https://github.com/janioanselmo/Omphys/releases/download/v$old/Omphys-GUI-$old-Windows-x86_64.exe" -OutFile $file
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw "the SHA-256 of $old is not the published one" }
+            Install-Gui $file "$env:RUNNER_TEMP\omphys-gui-$old"
+            Remove-Item $file
+            if (-not (Test-Path (Get-StartLink $old 'Omphys'))) { throw "no shortcut of $old" }
+          }
+          Show-Shortcuts 'of the published versions'
       # As a user would, but silently and in a folder with a space and accents. An engine file is
       # there before: the installer and the uninstaller must leave it as it is.
       - name: Install silently, for this user
@@ -157,9 +183,10 @@ jobs:
           & "$env:PREFIX_DIR\python.exe" installer\constructor\smoke_gui.py examples\bio\muscle_slab\model.yaml
       - name: The icon of the installer, the uninstaller and the shortcut
         run: |
+          . installer\constructor\shortcuts.ps1
           Add-Type -AssemblyName System.Drawing
           $pictures = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures"
-          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk"
+          $link = Get-StartLink $env:VERSION
           $ico = (New-Object -ComObject WScript.Shell).CreateShortcut($link).IconLocation -replace ',\d+$'
           if ((Resolve-Path $ico).Path -ne (Resolve-Path "$env:PREFIX_DIR\Menu\omphys.ico").Path) { throw "the shortcut's icon is $ico" }
           $files = @{
@@ -167,11 +194,10 @@ jobs:
             uninstaller = "$env:PREFIX_DIR\Uninstall-Omphys-GUI.exe"
             shortcut = $ico
           }
-          $desktop = "$([Environment]::GetFolderPath('Desktop'))\Omphys $env:VERSION.lnk"
-          if (-not (Test-Path $desktop)) { throw "no $desktop" }
+          Assert-Shortcuts $env:VERSION $env:PREFIX_DIR
           $shell = New-Object -ComObject WScript.Shell
           $same = 'TargetPath', 'Arguments', 'IconLocation'
-          if (Compare-Object $shell.CreateShortcut($link) $shell.CreateShortcut($desktop) -Property $same) { throw 'the shortcuts differ' }
+          if (Compare-Object $shell.CreateShortcut($link) $shell.CreateShortcut("$Desktop\Omphys $env:VERSION.lnk") -Property $same) { throw 'the shortcuts differ' }
           foreach ($name in $files.Keys) {
             $picture = [Drawing.Icon]::ExtractAssociatedIcon($files[$name]).ToBitmap()
             $picture.Save("$pictures\$name.png")
@@ -182,17 +208,9 @@ jobs:
           }
       - name: Open the window from the Start menu
         run: |
-          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk"
-          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-          "$($target.TargetPath) $($target.Arguments) (in $($target.WorkingDirectory))"
-          if ($target.TargetPath -ne "$env:PREFIX_DIR\pythonw.exe") { throw 'the shortcut points elsewhere' }
+          . installer\constructor\shortcuts.ps1
           $clock = [Diagnostics.Stopwatch]::StartNew()
-          Invoke-Item $link
-          do {
-            Start-Sleep -Milliseconds 500
-            $window = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -Like '*Omphys*'
-          } until ($window -or $clock.Elapsed.TotalSeconds -gt 120)
-          if (-not $window) { throw 'no window after 120 s' }
+          $window = Open-FromStartMenu $env:VERSION $env:PREFIX_DIR
           "| Window open from the Start menu (not its first start) | $([int]$clock.Elapsed.TotalSeconds) s |" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           "window: $($window.MainWindowTitle)"
           # A picture of the screen, taskbar included, to look at; not every runner can take it.
@@ -204,28 +222,50 @@ jobs:
             [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
             $picture.Save("$env:RUNNER_TEMP\pictures\screen.png")
           } catch { "no picture of the screen: $_" }
-          $window.CloseMainWindow() | Out-Null
-          if (-not $window.WaitForExit(60000)) { throw 'the window did not close' }
+          Close-Window $window
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-windows-pictures
           path: ${{ runner.temp }}/pictures/
           retention-days: 7
+      - name: Uninstall the published versions, and the shortcut of this one stays and opens
+        if: env.RELEASE != 'true'
+        run: |
+          . installer\constructor\shortcuts.ps1
+          Show-Shortcuts 'with every version installed'
+          foreach ($item in -split $env:OLD_VERSIONS) {
+            $old = ($item -split '=')[0]
+            Uninstall-Gui "$env:RUNNER_TEMP\omphys-gui-$old"
+            Show-Shortcuts "after uninstalling $old"
+            Assert-Shortcuts $env:VERSION $env:PREFIX_DIR
+          }
+          Close-Window (Open-FromStartMenu $env:VERSION $env:PREFIX_DIR)
+      - name: Install the later version beside it
+        if: env.RELEASE != 'true'
+        run: |
+          . installer\constructor\shortcuts.ps1
+          Install-Gui (Resolve-Path "next\Omphys-GUI-$env:VERSION-next-Windows-x86_64.exe").Path "$env:RUNNER_TEMP\omphys-gui-next"
+          Assert-Shortcuts $env:VERSION $env:PREFIX_DIR
+          Assert-Shortcuts "$env:VERSION-next" "$env:RUNNER_TEMP\omphys-gui-next"
       - name: Uninstall silently and look at what is left
         run: |
+          . installer\constructor\shortcuts.ps1
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
           $entry = Get-ItemProperty "$key\*" | Where-Object DisplayName -EQ "Omphys GUI $env:VERSION"
           if (-not $entry) { throw 'not in the list of installed programs' }
           "$($entry.DisplayName) | $($entry.Publisher) | $($entry.UninstallString)"
-          Start-Process "$env:PREFIX_DIR\Uninstall-Omphys-GUI.exe" -ArgumentList '/S' -Wait
-          # The uninstaller goes on from a copy of itself.
-          for ($i = 0; $i -lt 120 -and (Test-Path $env:PREFIX_DIR); $i++) { Start-Sleep 1 }
-          if (Test-Path $env:PREFIX_DIR) {
-            Get-ChildItem -Recurse -Force $env:PREFIX_DIR | Select-Object -First 40 | ForEach-Object FullName
-            throw 'the folder is still there'
+          Uninstall-Gui $env:PREFIX_DIR
+          if ($env:RELEASE -ne 'true') {
+            # Removing this version leaves the later one; then it goes too.
+            Show-Shortcuts "after uninstalling $env:VERSION"
+            $next = "$env:RUNNER_TEMP\omphys-gui-next"
+            Assert-Shortcuts "$env:VERSION-next" $next
+            if (Test-Path "$StartMenu\Omphys $env:VERSION") { throw 'the folder in the Start menu is still there' }
+            Close-Window (Open-FromStartMenu "$env:VERSION-next" $next)
+            Uninstall-Gui $next
           }
-          if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omphys") { throw 'the shortcut is still there' }
-          if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Omphys*.lnk") { throw 'the desktop shortcut is still there' }
+          if (Test-Path "$StartMenu\Omphys*") { throw 'the shortcut is still there' }
+          if (Test-Path "$Desktop\Omphys*.lnk") { throw 'the desktop shortcut is still there' }
           if (Get-ItemProperty "$key\*" | Where-Object DisplayName -Like 'Omphys*') { throw 'still in the list of programs' }
           $engine = Get-Content -Raw "$env:APPDATA\Omphys\engine.json"
           if ($engine -ne $env:ENGINE_FILE_TEXT) { throw 'the engine file changed' }
@@ -250,7 +290,7 @@ jobs:
           $data = "C:\Users\$name\AppData"
           $folder = "$data\Local\Programs\omphys-gui-$env:VERSION"
           foreach ($file in "$folder\Lib\site-packages\omphys_gui\__init__.py", "$folder\Uninstall-Omphys-GUI.exe",
-                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys\Omphys $env:VERSION.lnk",
+                            "$data\Roaming\Microsoft\Windows\Start Menu\Programs\Omphys $env:VERSION\Omphys $env:VERSION.lnk",
                             "C:\Users\$name\Desktop\Omphys $env:VERSION.lnk") {
             if (-not (Test-Path $file)) { throw "no $file" }
             $file
