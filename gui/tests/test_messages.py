@@ -158,3 +158,12 @@ def test_what_is_missing_is_still_found_in_a_translated_check() -> None:
     schema: Any = model_schema(modules=True, language="pt_BR")
     found = translated(explained(result.findings, SchemaIndex(schema), data, lambda _: None))
     assert 'Adicionar um material para a região "wall"' in [item.message for item in found]
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_names_of_the_results_are_told_and_those_of_the_user_are_not() -> None:
+    from omphys_gui.model.messages import field_words
+
+    assert field_words("electric_field_norm") == "módulo do campo elétrico"
+    assert field_words("cauchy_stress_xx") == "tensão de Cauchy xx"
+    assert field_words("peak_field") == "peak field"

@@ -208,7 +208,7 @@ def unsaid(name: str) -> list[str]:
         if any(each.fullmatch("0".join(pieces)) for each in library):
             continue
         for piece in pieces:
-            if not said.has(piece):
+            if not said.has(piece) and piece.replace(" ", "_") not in said.texts:
                 key = f"{json.dumps(english, ensure_ascii=False)}:"
                 line = next(n for n, text in enumerate(lines, 1) if text.lstrip().startswith(key))
                 file = message_file(name).relative_to(ROOT).as_posix()

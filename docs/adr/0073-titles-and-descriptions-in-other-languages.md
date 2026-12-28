@@ -64,6 +64,7 @@ choices; he has not reviewed this design.
 - The interface recognises the whole sentence and copies what stands in the places. A sentence
   that is not known, that is known only in part or that two translations would read in different
   ways is shown in English, never half translated.
+- The names of the results, which the schema does not have, are in the same files.
 - It is the last step before showing: what reads a message to know what it is about, and the
   comparison of repeated messages, use the English one, which stays in the tooltip.
 - A test looks for each piece of these sentences in the code and in the libraries whose errors

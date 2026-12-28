@@ -136,7 +136,9 @@ each kind of sentence, with places for what changes in it:
 
 Write the message as your code makes it, without what the program puts before it (`physics heat: `).
 `{0}` takes one name, `{0:names}` a list of names and `{0:value}` a number, a list or a map; the
-places are numbered in the order of the English text. Only the graphical interface uses this file.
+places are numbered in the order of the English text. Put there too the names of the results
+your physics writes, in words: `"current density": "densidade de corrente"`. Only the graphical
+interface uses this file.
 
 A physics may also declare (ADR 0027; the heat module's `surface_to_surface`
 uses all of them):

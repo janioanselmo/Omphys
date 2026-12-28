@@ -6,6 +6,8 @@ a translation of each kind of sentence::
 
     "region {0} has no material": "a região {0} não tem material"
 
+The names of the results are there too, in words: ``"electric potential"``.
+
 A message is recognised by the whole sentence and what stands in the places is copied as it is.
 One without a sentence here, or that two would read in different ways, stays in English; it is
 never half translated. A place says what may stand in it, so that a part still in English is not
@@ -198,6 +200,17 @@ def in_language(message: str) -> str:
     """Return a message of the check in the language of the interface, or as it is."""
     code = language.current()
     return message if code == language.ENGLISH else _told(message, _messages(code))
+
+
+def field_words(name: str) -> str:
+    """Return the name of a result in words, in the language of the interface.
+
+    Examples
+    --------
+    >>> field_words("electric_potential")
+    'electric potential'
+    """
+    return in_language(name.replace("_", " "))
 
 
 def _told(message: str, messages: Messages) -> str:
