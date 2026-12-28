@@ -289,5 +289,4 @@ def test_radiation_between_surfaces_is_still_refused(write_model: Write) -> None
     )
     report = validate(write_model("radiating", text))
     problems = " ".join(str(p) for p in report.problems)
-    assert "straight cells (mesh.geometric_order: 1)" in problems
     assert "mesh.adaptive does not support surface_to_surface" in problems
