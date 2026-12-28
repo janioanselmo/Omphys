@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from importlib import resources
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPalette
 
 from omphys_gui import __version__
+from omphys_gui.model.icons import AREA_ICONS, BLOCK_ICONS
 from omphys_gui.qt import icon
+from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, icon_colours
 
 pytestmark = pytest.mark.qt
 
@@ -73,3 +77,81 @@ if sys.platform == "win32":
     assert done.returncode == 0, done.stderr
     if sys.platform == "win32":
         assert done.stdout.strip() == f"Omphys.GUI.{__version__}"
+
+
+# ------------------------------------------------------------------ actions and parts of a model
+DRAWINGS = sorted(file.stem for file in icon.ACTIONS.glob("*.svg"))
+
+
+def _pixels(name: str, side: int = 32, mode: QIcon.Mode = QIcon.Mode.Normal) -> set[str]:
+    """Return the colours of the pixels of an icon that are fully drawn."""
+    image = icon.icon(name).pixmap(QSize(side, side), 1.0, mode).toImage()
+    pixels = (image.pixelColor(x, y) for x in range(side) for y in range(side))
+    return {pixel.name() for pixel in pixels if pixel.alpha() == 255}
+
+
+def _contrast(one: QColor, other: QColor) -> float:
+    """Return the contrast of two colours as WCAG 2 defines it, from 1 to 21."""
+    lights = []
+    for colour in (one, other):
+        parts = [colour.redF(), colour.greenF(), colour.blueF()]
+        linear = [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+        lights.append(0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2])
+    return (max(lights) + 0.05) / (min(lights) + 0.05)
+
+
+@pytest.fixture
+def themes(qapp: object) -> Iterator[Callable[[bool], None]]:
+    before = QGuiApplication.palette()
+    palettes = {on: QPalette(QColor("#2d2d2d" if on else "#f0f0f0")) for on in (True, False)}
+    yield lambda on: QGuiApplication.setPalette(palettes[on])
+    QGuiApplication.setPalette(before)
+
+
+def test_every_name_has_a_drawing_and_every_drawing_a_use() -> None:
+    parts = {"model", *AREA_ICONS.values(), *BLOCK_ICONS.values()}
+    assert parts <= set(DRAWINGS)
+    source = Path(icon.__file__).parent
+    code = "".join(file.read_text(encoding="utf-8") for file in source.glob("*.py"))
+    assert not {n for n in DRAWINGS if n not in parts and f'"{n}"' not in code}
+    with pytest.raises(ValueError, match="no icon"):
+        icon.icon("nothing")
+
+
+@pytest.mark.parametrize("name", DRAWINGS)
+def test_a_drawing_has_only_the_two_colours_of_the_theme(
+    name: str, themes: Callable[[bool], None]
+) -> None:
+    text = (icon.ACTIONS / f"{name}.svg").read_text(encoding="utf-8")
+    assert set(re.findall(r"#[0-9a-fA-F]+", text)) <= {ICON_INK, ICON_ACCENT}
+    for on in (False, True):
+        themes(on)  # the icon was made before: it follows the theme
+        assert _pixels(name, 64) & set(icon_colours(QGuiApplication.palette()))
+
+
+def test_an_icon_is_seen_on_the_background_of_each_theme(themes: Callable[[bool], None]) -> None:
+    for on in (False, True):
+        themes(on)
+        palette = QGuiApplication.palette()
+        for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Window):
+            for colour in icon_colours(palette):
+                assert _contrast(QColor(colour), palette.color(role)) >= 3  # WCAG 2, 1.4.11
+
+
+def test_an_icon_is_drawn_again_for_the_scale_of_the_screen(qapp: object) -> None:
+    pixmap = icon.icon("mesh").pixmap(QSize(16, 16), 2.0)
+    assert (pixmap.size(), pixmap.devicePixelRatio()) == (QSize(32, 32), 2.0)
+    assert pixmap.toImage() != icon.icon("mesh").pixmap(QSize(16, 16), 1.0).toImage().scaled(
+        32, 32
+    )
+
+
+def test_an_icon_says_that_it_is_selected_or_off(qapp: object) -> None:
+    text = QGuiApplication.palette().color(QPalette.ColorRole.HighlightedText).name()
+    assert _pixels("mesh", mode=QIcon.Mode.Selected) == {text}
+    assert _pixels("mesh", mode=QIcon.Mode.Disabled) == set()  # none is fully drawn
+
+
+def test_the_background_of_an_icon_is_empty(qapp: object) -> None:
+    image = icon.icon("add").pixmap(QSize(20, 20), 1.0).toImage()
+    assert image.pixelColor(0, 0).alpha() == 0

@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -36,7 +36,9 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QScrollArea,
     QSplitter,
+    QStyle,
     QTabWidget,
+    QToolButton,
     QTreeView,
     QWidget,
 )
@@ -70,6 +72,7 @@ from omphys_gui.model.geometry import (
     unused_name,
 )
 from omphys_gui.model.graphics import GraphicsCheck
+from omphys_gui.model.icons import node_icon
 from omphys_gui.model.library import library_folders, library_materials
 from omphys_gui.model.missing import explained
 from omphys_gui.model.names import names_it
@@ -94,7 +97,7 @@ from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
-from omphys_gui.qt.icon import app_icon, identify_to_windows
+from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
@@ -251,6 +254,7 @@ class MainWindow(QMainWindow):
         self.tree = QTreeView(self)
         self.tree.setModel(self.tree_model)
         self.tree.setHeaderHidden(True)
+        self.tree.setIndentation(14)  # the icons take room; the levels stay apart
         self.tree.setItemDelegate(BesideDelegate(self.tree))
         self.tree.setAccessibleName(self.tr("Model tree"))
         self.tree.selectionModel().currentChanged.connect(self._tree_current_changed)
@@ -439,6 +443,13 @@ class MainWindow(QMainWindow):
             self._generation, self._document.text, self._document.base_folder, origin
         )
         self.statusBar().showMessage(self.tr("Checking the model..."))
+
+    def check_model(self) -> None:
+        """Check the model now and show the problems, in front of the log."""
+        self._flush_text()
+        self.problems_dock.show()
+        self.problems_dock.raise_()
+        self.validate_now()
 
     def _schedule_validation(self) -> None:
         self.study_panel.check()  # its parameters are the model's
@@ -710,8 +721,10 @@ class MainWindow(QMainWindow):
     def _fill_tree_items(self, selected: KeyPath | None) -> None:
         self.tree_model.clear()
         root = self.tree_model.invisibleRootItem()
+        areas = self._catalog.areas() if self._catalog is not None else {}
+        icon_of = partial(node_icon, self._document.data, areas=areas)
         for node in self._nodes:
-            root.appendRow(_item(node))
+            root.appendRow(_item(node, icon_of))
         self._marks = node_marks(self._findings, self._nodes)
         self._apply_marks()
         self.tree.expandToDepth(1)
@@ -944,14 +957,18 @@ class MainWindow(QMainWindow):
         return dock
 
     def _make_menus(self) -> None:
+        in_bar: list[QAction] = []
         file_menu = self.menuBar().addMenu(self.tr("&File"))
-        for text, shortcut, slot in (
-            (self.tr("&New"), QKeySequence.StandardKey.New, self.new_model),
-            (self.tr("&Open..."), QKeySequence.StandardKey.Open, self.open_file),
-            (self.tr("&Save"), QKeySequence.StandardKey.Save, self.save),
-            (self.tr("Save &as..."), QKeySequence.StandardKey.SaveAs, self.save_as),
+        for text, drawing, shortcut, slot in (
+            (self.tr("&New"), "new", QKeySequence.StandardKey.New, self.new_model),
+            (self.tr("&Open..."), "open", QKeySequence.StandardKey.Open, self.open_file),
+            (self.tr("&Save"), "save", QKeySequence.StandardKey.Save, self.save),
+            (self.tr("Save &as..."), "", QKeySequence.StandardKey.SaveAs, self.save_as),
         ):
             action = QAction(text, self)
+            if drawing:
+                action.setIcon(icon(drawing))
+                in_bar.append(action)
             action.setShortcut(shortcut)
             action.triggered.connect(lambda _checked=False, slot=slot: slot())
             file_menu.addAction(action)
@@ -963,11 +980,11 @@ class MainWindow(QMainWindow):
 
         edit_menu = self.menuBar().addMenu(self.tr("&Edit"))
         edits = self.yaml_editor.document()
-        self.undo_action = QAction(self.tr("&Undo"), self)
+        self.undo_action = QAction(icon("undo"), self.tr("&Undo"), self)
         self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
         self.undo_action.setToolTip(self.tr("Take back the last change of the model"))
         self.undo_action.triggered.connect(lambda _checked=False: self.undo())
-        self.redo_action = QAction(self.tr("&Redo"), self)
+        self.redo_action = QAction(icon("redo"), self.tr("&Redo"), self)
         self.redo_action.setShortcut(QKeySequence.StandardKey.Redo)
         self.redo_action.triggered.connect(lambda _checked=False: self.redo())
         for action, available in (
@@ -983,7 +1000,7 @@ class MainWindow(QMainWindow):
         self.menuBar().addMenu(self.model_menu)
 
         geometry_menu = self.menuBar().addMenu(self.tr("&Geometry"))
-        import_action = QAction(self.tr("&Import geometry file..."), self)
+        import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
         import_action.setShortcut(QKeySequence("Ctrl+I"))
         import_action.triggered.connect(lambda _checked=False: self.import_geometry())
         geometry_menu.addAction(import_action)
@@ -1014,26 +1031,30 @@ class MainWindow(QMainWindow):
             view_menu.addAction(dock.toggleViewAction())
 
         run_menu = self.menuBar().addMenu(self.tr("&Run"))
-        self.run_action = QAction(self.tr("&Run model"), self)
+        self.run_action = QAction(icon("run"), self.tr("&Run model"), self)
         self.run_action.setShortcut(QKeySequence(Qt.Key.Key_F5))
         self.run_action.triggered.connect(lambda _checked=False: self.run_model())
-        self.abort_action = QAction(self.tr("&Abort run"), self)
+        self.abort_action = QAction(icon("stop"), self.tr("&Abort run"), self)
         self.abort_action.setShortcut(QKeySequence("Shift+F5"))
         self.abort_action.setEnabled(False)
         self.abort_action.triggered.connect(self.abort_run)
         engine_action = QAction(self.tr("&Engine settings..."), self)
         engine_action.triggered.connect(self.edit_engine_settings)
-        for action in (self.run_action, self.abort_action):
+        self.check_action = QAction(icon("check"), self.tr("&Check model"), self)
+        self.check_action.setShortcut(QKeySequence(Qt.Key.Key_F7))
+        self.check_action.setToolTip(self.tr("Check the model now and show what it lacks"))
+        self.check_action.triggered.connect(lambda _checked=False: self.check_model())
+        for action in (self.check_action, self.run_action, self.abort_action):
             run_menu.addAction(action)
         run_menu.addSeparator()
-        self.new_study_action = QAction(self.tr("&New sensitivity study"), self)
+        self.new_study_action = QAction(icon("sweep"), self.tr("&New sensitivity study"), self)
         self.new_study_action.triggered.connect(lambda _checked=False: self.new_study())
         self.open_study_action = QAction(self.tr("Open &sensitivity study..."), self)
         self.open_study_action.triggered.connect(lambda _checked=False: self.open_study())
         for action in (self.new_study_action, self.open_study_action):
             run_menu.addAction(action)
         run_menu.addSeparator()
-        self.results_action = QAction(self.tr("&Open results..."), self)
+        self.results_action = QAction(icon("results"), self.tr("&Open results..."), self)
         self.results_action.setShortcut(QKeySequence("Ctrl+R"))
         self.results_action.triggered.connect(lambda _checked=False: self.open_results())
         run_menu.addAction(self.results_action)
@@ -1047,15 +1068,42 @@ class MainWindow(QMainWindow):
         run_menu.addAction(self.vtk_action)
         run_menu.addSeparator()
         run_menu.addAction(engine_action)
-        toolbar = self.addToolBar(self.tr("Run"))
-        toolbar.setObjectName("run")
-        toolbar.addAction(self.run_action)
-        toolbar.addAction(self.abort_action)
+        self._make_bar(in_bar)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
-        about = QAction(self.tr("&About Omphys"), self)
+        about = QAction(icon("help"), self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
         help_menu.addAction(about)
+
+    def _make_bar(self, files: Sequence[QAction]) -> None:
+        """Make the bar of what is done most: well-known icons alone, the others with a word."""
+        bar = self.addToolBar(self.tr("Actions"))
+        bar.setObjectName("actions")
+        side = bar.style().pixelMetric(QStyle.PixelMetric.PM_SmallIconSize) * 5 // 4
+        bar.setIconSize(QSize(side, side))
+        search = self.add_menus.search_action
+        for action, word in (
+            (search, self.tr("Add")),
+            (self.check_action, self.tr("Check")),
+            (self.run_action, self.tr("Run")),
+            (self.abort_action, self.tr("Stop")),
+        ):
+            action.setIconText(word)
+        runs = (self.check_action, self.run_action, self.abort_action)
+        for place, group in enumerate(
+            (files, (self.undo_action, self.redo_action), (search,), runs)
+        ):
+            if place:
+                bar.addSeparator()
+            for action in group:
+                bar.addAction(action)
+                button = bar.widgetForAction(action)
+                name = action.text().replace("&", "").removesuffix("...")
+                keys = action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+                button.setAccessibleName(name)
+                button.setToolTip(f"{name} ({keys})")
+                if isinstance(button, QToolButton) and place > 1:
+                    button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
     def _about(self) -> None:
         from omphys import __version__
@@ -2339,8 +2387,8 @@ def _units(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
-def _item(node: OutlineNode) -> QStandardItem:
-    item = QStandardItem(node.label)
+def _item(node: OutlineNode, icon_of: Callable[[KeyPath], str]) -> QStandardItem:
+    item = QStandardItem(icon(icon_of(node.path)), node.label)
     item.setEditable(False)
     item.setData(json.dumps(list(node.path)), PATH_ROLE)
     item.setData(node.label, LABEL_ROLE)
@@ -2351,7 +2399,7 @@ def _item(node: OutlineNode) -> QStandardItem:
     item.setToolTip(help_text)
     item.setAccessibleText(f"{node.label} {node.detail}".strip())
     for child in node.children:
-        item.appendRow(_item(child))
+        item.appendRow(_item(child, icon_of))
     return item
 
 

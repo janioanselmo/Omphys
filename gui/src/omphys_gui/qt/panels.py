@@ -85,6 +85,21 @@ def severity_colour(severity: str, palette: QPalette) -> QColor | None:
     return QColor(colours[severity][dark(palette)])
 
 
+ICON_INK, ICON_ACCENT = "#1d2a2a", "#008075"
+"""The two colours the drawings of ``icons/actions`` are written in, for a light background."""
+
+
+def icon_colours(palette: QPalette, *, selected: bool = False) -> tuple[str, str]:
+    """Return the colours of the lines and of the accent of an icon, to be seen on the palette.
+
+    On a selected row both are the colour of its text.
+    """
+    if selected:
+        text = palette.color(QPalette.ColorRole.HighlightedText).name()
+        return text, text
+    return ("#e8eeee", "#3fc1b0") if dark(palette) else (ICON_INK, ICON_ACCENT)
+
+
 class CompactBox(QComboBox):
     """A list that does not ask for the width of its longest entry; opened, it shows them whole.
 
@@ -391,7 +406,12 @@ class BesideDelegate(QStyledItemDelegate):
         if not beside:
             return
         margin = option.widget.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 1
-        start = margin + self._width(option, index.data()) + self.GAP
+        icon = (
+            0
+            if index.data(Qt.ItemDataRole.DecorationRole) is None
+            else (option.decorationSize.width() + 2 * margin)
+        )
+        start = margin + icon + self._width(option, index.data()) + self.GAP
         place = option.rect.adjusted(start, 0, -margin, 0)
         if place.width() <= 0:
             return

@@ -18,8 +18,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys_gui.model.icons import BLOCK_ICONS, area_icon
 from omphys_gui.model.search import Entry, search
 from omphys_gui.qt.focus import follow_reading_order
+from omphys_gui.qt.icon import icon
 from omphys_gui.qt.panels import with_file_name
 
 _LIST_KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown)
@@ -95,7 +97,10 @@ class SearchDialog(QDialog):
         self._found = search(self._entries, text)
         self.list.clear()
         for entry in self._found:
-            item = QListWidgetItem(f"{entry.title}\n{entry.about}")
+            drawing = area_icon(entry.area) if entry.block == "physics" else ""
+            item = QListWidgetItem(
+                icon(drawing or BLOCK_ICONS[entry.block]), f"{entry.title}\n{entry.about}"
+            )
             item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{entry.title}. {entry.about}")
             if not entry.available:
                 font = item.font()
