@@ -22,12 +22,12 @@ It is built on proven open-source tools ([FEniCSx](https://fenicsproject.org/),
 **module by module**: each field enters as a package that plugs into a
 physics-agnostic core.
 
-> **Status: 1.0.0, the first major release, in beta (13 December 2026).** The core, the model file
+> **Status: in beta, with stable releases since 1.0.0 (13 December 2026).** The core, the model file
 > (`schema_version: 1`), the Gmsh and FEniCSx adapters and every module below run end to
 > end, are verified (manufactured and analytical solutions) and agree with an independent
 > reference solution in the validation cases. From 1.0 on, the model file and the public API change only in a backward-compatible
-> way within 1.x (Semantic Versioning). Still to come: conda-forge packages and the paper's
-> preprint, then the JOSS submission.
+> way within 1.x (Semantic Versioning). The paper is out as a
+> [preprint](https://doi.org/10.5281/zenodo.25166745). Still to come: conda-forge packages and the JOSS submission.
 
 ## Why Omphys: what it adds
 
@@ -247,7 +247,7 @@ docs/                 Sphinx + MyST, Diátaxis structure, ADRs
 | 1 | Core domain, YAML, Gmsh, heat module, CLI, XDMF | MMS + analytical + matches an independent reference case |
 | 2 | Electric, solid, multiphysics modules; MPI; FreeCAD `.FCStd` reader | A published validation case reproduced |
 | 3 | Biomedical module, species transport, coefficient-form PDE, sweeps | Real thesis simulations run on omphys |
-| 4 | v1.0: full docs, FreeCAD workbench, DOI, paper | 1.0.0 released on 13/12/2026 with DOI ✅; conda-forge packages and the arXiv preprint after v1.0.0 (decision of 2026-12-12); JOSS submission around June 2027, after six months of public history |
+| 4 | v1.0: full docs, FreeCAD workbench, DOI, paper | 1.0.0 released on 13/12/2026 with DOI ✅; preprint on Zenodo ✅; conda-forge packages in review; JOSS submission around June 2027, after six months of public history |
 | 5 | Graphical interface on the same API | — |
 
 ## Contributing
