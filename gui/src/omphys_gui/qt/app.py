@@ -45,5 +45,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     window = MainWindow()
     if arguments:
         window.open_file(Path(arguments[0]))
+    else:
+        window.show_start()
     window.show()
     return app.exec()

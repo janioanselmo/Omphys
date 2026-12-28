@@ -62,5 +62,9 @@ Changelog = "https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md"
 [tool.hatch.build.targets.wheel]
 packages = ["src/omphys_gui"]
 
+# The examples of the start page (examples, at the root of the repository) go into the package.
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
 [tool.ruff]
 extend = "../pyproject.toml"
