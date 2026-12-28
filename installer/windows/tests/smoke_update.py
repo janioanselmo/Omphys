@@ -1,7 +1,8 @@
 r"""Run what an update runs, for real, on a machine that may be changed: the CI only.
 
 The rest of the update is tested with a false PC (gui/tests/test_install.py); here are its own
-commands, with Windows PowerShell, WSL and the installer (.github/workflows/installer-windows.yml)::
+commands, with Windows PowerShell, WSL and the installer
+(.github/workflows/installer-windows.yml)::
 
     python smoke_update.py engine <Omphys-X.Y.Z.wsl> X.Y.Z
     python smoke_update.py interface <Omphys-GUI-X.Y.Z-Windows-x86_64.exe> <folder>
