@@ -171,3 +171,52 @@ def test_what_is_refused(old: str, new: str, said: str, tmp_path: Path) -> None:
     text = MODEL.replace(STEPS, "      - {type: stationary}\n")
     found = _problems(tmp_path, text.replace(old, new))
     assert said in found, found
+
+
+def _with_a_wall(wave: str, heat: str, metal: str = "") -> str:
+    """The air alone in the wave, or with the load, which is then a metal behind an impedance."""
+    text = MODEL.replace(
+        "  boundaries: [outer, face]\n",
+        ("  boundaries: [box, around, face]\n  interfaces: {wall: {between: [air, load]}}\n"),
+    )
+    text = text.replace(
+        "      outer: [a.xmin, a.ymin, a.ymax, a.zmin, a.zmax, l.ymin, l.ymax, l.zmin, l.zmax]\n",
+        "      box: [a.xmin, a.ymin, a.ymax, a.zmin, a.zmax]\n"
+        "      around: [l.ymin, l.ymax, l.zmin, l.zmax]\n",
+    )
+    text = text.replace(
+        "properties: {relative_permittivity: 1}",
+        "properties: {relative_permittivity: 1, thermal_conductivity: 0.03 W/(m*K)}",
+    )
+    text = text.replace(
+        "    parameters: {frequency", f"    regions: {wave}\n    parameters: {{frequency"
+    )
+    text = text.replace(
+        "      - {type: perfect_electric_conductor, boundaries: [outer, face]}\n",
+        f"      - {{type: perfect_electric_conductor, boundaries: [box{metal}]}}\n"
+        "      - {type: surface_impedance, boundaries: wall, electrical_conductivity: 1e7 S/m}\n",
+    )
+    return text.replace("    regions: load\n    initial", f"    regions: {heat}\n    initial")
+
+
+def test_a_wall_is_a_loss(tmp_path: Path) -> None:
+    """The air has none, and the heat of the metal is enough."""
+    text = _with_a_wall("air", "[air, load]")
+    assert _problems(tmp_path, text) == ""
+    without = text.replace(
+        "surface_impedance, boundaries: wall, electrical_conductivity: 1e7 S/m",
+        "perfect_electric_conductor, boundaries: wall",
+    )
+    assert "or a surface_impedance at a wall" in _problems(tmp_path, without)
+
+
+def test_a_metal_that_the_wave_enters_has_no_impedance(tmp_path: Path) -> None:
+    """So its heat never comes twice, from its volume and from its face."""
+    text = _with_a_wall("[air, load]", "[air, load]", ", around, face")
+    said = _problems(tmp_path, text)
+    assert "wall" in said and "surface_impedance" in said, said
+
+
+def test_a_metal_alone_cannot_receive_the_heat(tmp_path: Path) -> None:
+    said = _problems(tmp_path, _with_a_wall("air", "load"))
+    assert "share no region" in said, said
