@@ -6,8 +6,8 @@ frequency) and ``heat`` (``temperature`` in K, whose residual is a power per uni
 W/m^3). It writes the mean power over a period that the medium absorbs,
 ``(omega eps_0 eps'' + sigma) |E|^2 / 2``, into the heat equation; the physics of the wave gives
 that expression. What the walls of a real metal take (``surface_impedance``) enters as heat of the
-surface. The heat goes one way: the wave is solved first, with properties that do not
-depend on the temperature.
+surface. With constant properties the heat goes one way, and the wave is solved first. Where a
+property of the wave reads the temperature, each reads the other and the two are one coupled group.
 
 ``duty_factor`` (dimensionless, in [0, 1], 1 by default) multiplies the source, as in
 ``joule_heating``: a generator that is pulsed much faster than the temperature changes, or,
