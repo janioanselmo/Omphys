@@ -768,6 +768,9 @@ depend on it.
   held all around cannot be heated, and the run says by how much the volumes differ. For
   `incompressible_neo_hookean` the condition is $\int_\Omega (J - J_\theta) \, dX = 0$. In a
   coupled group the final temperature decides: the first iterations may not fit.
+- With elastic constants that read a field of the same group, whether the level is free is
+  decided at the start of that field and confirmed with its solution. The run stops where
+  $\nu$ reaches 0.5, or leaves it, on the way, and where $E$ is zero at the start.
 
 - **Choosing.** Use `mixed` from $\nu \approx 0.45$ up, and always at
   $\nu = 0.5$; the pressure adds about 12 % to the unknowns of P2 displacement in
@@ -1010,6 +1013,10 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     mesh; with a free side $p = 0$ there;
   - prescribed displacements that keep the volume or not, at each instant of a transient
     step too; natural frequencies of three separate bodies together against each alone.
+- **The same with elastic constants that read a field** (`test_solid_pressure_level_coupled.py`),
+  serial and `mpirun -n 2`: a stiffness proportional to the temperature or to an electric
+  potential, and a ratio that is 0.5 only at 0 K, segregated and monolithic, stationary and
+  transient: displacement and pressure within 1e-6 of those of separate steps.
 - **Two materials** (`test_solid_multimaterial.py`), serial and `mpirun -n 2`, Gmsh
   meshes of two regions:
   - Bar of two materials in series (steel-like $E_1$ = 200 GPa, $\nu_1$ = 0.3 and
