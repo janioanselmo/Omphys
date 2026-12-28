@@ -17,6 +17,7 @@ from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 from omphys.infrastructure.gmsh.quality import mesh_quality
+from omphys.infrastructure.gmsh.session import start_gmsh
 from omphys.infrastructure.gmsh.stl import GmshStlMesher, is_stl
 
 
@@ -116,7 +117,7 @@ class GmshQualityInspector:
             msg = f"measuring the mesh needs Gmsh ({name} is not installed)"
             raise SimulationError(msg) from error
         region_tags, _, _ = model_tags(model)
-        gmsh.initialize()
+        start_gmsh(gmsh)
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             try:

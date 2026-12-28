@@ -32,6 +32,7 @@ from omphys.infrastructure.gmsh.following import curved_shape
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
 from omphys.infrastructure.gmsh.refinement import apply_refinements
+from omphys.infrastructure.gmsh.session import start_gmsh
 
 CURVED_FACET_QUADRATURE = 6
 """Degree of the quadrature that measures curved facets (their area element is a root)."""
@@ -170,7 +171,7 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
 
     comm = MPI.COMM_WORLD
     region_tags, boundary_tags, _ = model_tags(model)
-    gmsh.initialize()
+    start_gmsh(gmsh)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         report = on_root(comm, lambda: build_mesh(gmsh, plan, model))

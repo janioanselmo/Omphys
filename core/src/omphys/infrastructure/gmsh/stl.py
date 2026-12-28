@@ -85,6 +85,7 @@ from omphys.infrastructure.gmsh.locations import (
     malformed,
     meters,
 )
+from omphys.infrastructure.gmsh.session import start_gmsh
 
 STL_SUFFIX = ".stl"
 
@@ -1052,7 +1053,7 @@ def stl_inventory(
         import gmsh
     except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
-    gmsh.initialize()
+    start_gmsh(gmsh)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add("inventory")
