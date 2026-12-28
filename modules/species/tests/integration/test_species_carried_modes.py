@@ -173,3 +173,21 @@ def _separated(q: float) -> list[float]:
         return found
 
     return sorted(r + z + K for r in zeros(radial) for z in zeros(axial))[:3]
+
+
+@pytest.mark.parametrize(("stabilised", "peclet"), [(0, 2), (1, 2), (1, 0.5)])
+def test_cells_too_large_for_the_velocity_are_noted(
+    stabilised: int, peclet: float, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    velocity = f"velocity_x: {peclet * 2 * D * 20} m/s, streamline_stabilization: {stabilised}"
+    text = MODEL.format(name="coarse", geometry=BAR, velocity=velocity, h=0.05, degree=1, d=D, k=K)
+    report = run(write_model("coarse", text), shared_dir / "coarse")
+    assert report.ok, [str(p) for p in report.problems]
+    notes = [n for n in report.manifest["engine"].get("notes", []) if "Péclet" in n]
+    if peclet < 1:
+        assert not notes
+        return
+    [note] = notes
+    supg = "on (streamline_stabilization 1)" if stabilised else "off"
+    assert f"largest cell Péclet number 2 (|u| h / 2D); SUPG {supg}: where it is above 1" in note
+    assert "the decay rates may be far off" in note

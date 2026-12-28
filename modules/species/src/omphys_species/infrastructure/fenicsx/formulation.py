@@ -166,8 +166,9 @@ from omphys.domain.expressions import Dependence, Expression, constant_value
 from omphys.domain.physics import PhysicsSetup, Source, StateVariableSpec
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, Quantity
-from omphys.domain.study import Stationary
+from omphys.domain.study import Eigenvalue, Stationary
 from omphys.infrastructure.fenicsx import (
+    RATES_MAY_BE_FAR_OFF,
     BoundaryIntegrand,
     BoundaryReaction,
     FenicsxContext,
@@ -175,6 +176,7 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
     StreamlineTest,
     divergence_note,
+    largest_on_cells,
     streamline_test,
     velocity_read,
 )
@@ -327,6 +329,8 @@ class SpeciesFenicsxFormulation:
         if advection is not None:
             degree = self.element_degree(context)
             if note := divergence_note(context, setup, advection.given, degree, HIGH_DEGREE):
+                context.notes.append(note)
+            if note := self._rates_note(context, setup, advection):
                 context.notes.append(note)
         if test is not None:
             a, rhs = test.shared(context, a), test.shared(context, rhs)
@@ -640,6 +644,32 @@ class SpeciesFenicsxFormulation:
         """Regions of the advection source (all the physics' regions when it names none)."""
         advection = self._advection(context, setup)
         return () if advection is None else advection.regions
+
+    def _rates_note(
+        self, context: FenicsxContext, setup: PhysicsSetup, advection: _Advection
+    ) -> str | None:
+        """Say in an eigenvalue step that the cells are too large for the velocity (ADR 0051)."""
+        import ufl
+
+        if not isinstance(context.step, Eigenvalue):
+            return None
+        u = advection.velocity
+        along = context.along(self._reference_diffusivity(context, setup), u)
+        number = ufl.sqrt(ufl.dot(u, u)) * context.cell_diameter
+        largest = largest_on_cells(
+            context,
+            number / (2 * ufl.max_value(along, SMALLEST_DIFFUSIVITY)),
+            advection.regions,
+            mean=bool(context.entity_maps),
+        )
+        if largest <= 1:
+            return None
+        factor = advection.factor
+        supg = f"on (streamline_stabilization {factor:g})" if factor else "off"
+        return (
+            f"physics {setup.label}: advection, largest cell Péclet number {largest:.3g} "
+            f"(|u| h / 2D); SUPG {supg}: {RATES_MAY_BE_FAR_OFF}"
+        )
 
     def _streamline_test(
         self,
