@@ -16,7 +16,7 @@ of the model file is in the [model file reference](../reference/model-file.md).
 | `omphys-solid` | physics | `solid_mechanics`, `solid_mechanics_plane_stress` | `displacement` (m, vector) | stationary, transient (quasi-static or dynamic), eigenfrequency |
 | `omphys-species` | physics | `species_transport` | `concentration` (mol/m³) | stationary, transient |
 | `omphys-flow` | physics | `laminar_flow` | `velocity` (m/s, vector), `pressure` (Pa) | stationary, transient |
-| `omphys-rf` | physics | `electromagnetic_waves`, `cavity_modes` (in development, in no release yet) | `electric_field_real`, `electric_field_imag` (V/m, vectors); `electric_field` | stationary; `eigenfrequency` for `cavity_modes` |
+| `omphys-rf` | physics | `electromagnetic_waves`, `cavity_modes` (in development, in no release yet) | `electric_field_real`, `electric_field_imag` (V/m, vectors); `electric_field` | stationary, transient with a temperature that its material reads; `eigenfrequency` for `cavity_modes` |
 | `omphys-pde` | physics | `pde` (your own equation, coefficient form) | named in the model (unit in the model) | stationary, transient |
 | `omphys-bio` | application | `bioheat` (Pennes, Arrhenius thermal damage) | `temperature` (K) | stationary, transient |
 | `omphys-multiphysics` | coupling | `joule_heating`, `thermal_expansion`, `electromagnetic_heating` (needs `omphys-rf`) | none of its own | as the physics it couples |
@@ -149,7 +149,7 @@ fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec e
 | | |
 | --- | --- |
 | Parameter | `frequency` (Hz) |
-| Material properties | `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m), `relative_permeability` |
+| Material properties | `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m), `relative_permeability`; the first three may be tables or expressions of the temperature |
 | Boundary conditions | `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (`number`, `incident_power`; TE10 of a rectangular guide), `absorbing` (first order), `surface_impedance` (`electrical_conductivity`, `relative_permeability`, `thickness`); every outer boundary needs one |
 | Source | `current_density` (A/m², `current_density_real_x`, ..., `current_density_imag_z`) |
 | Open space | `matched_layer` under `sources` (`regions`, `reflection`): regions around the others where the wave dies |
@@ -193,7 +193,7 @@ never depend on each other. It offers three couplings:
   $\alpha (T - T_\mathrm{ref})$, for thermal stress, also with inertia
   (thermal shock);
 - `electromagnetic_heating`: the losses of a wave heat the material, and those of metal walls their
-  surface. It needs the physics of
+  surface; the wave may read the temperature back. It needs the physics of
   `omphys-rf`, which is in no release yet.
 
 Physics may also be coupled through the

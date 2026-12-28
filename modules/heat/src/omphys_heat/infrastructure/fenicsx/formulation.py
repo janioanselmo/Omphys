@@ -777,12 +777,14 @@ class HeatFenicsxFormulation:
             items.append(BoundaryIntegrand("net_radiation", unit, net))
         advection = self._advection(context, setup)
         if advection is not None:
+            import numpy as np
             import ufl
 
             n = ufl.FacetNormal(context.mesh)
             carried = advection.capacity * u * ufl.dot(advection.velocity, n)
             if set(advection.regions) != set(context.regions()):
-                carried = _indicator(context, advection.regions) * carried
+                cells = np.concatenate([context.region_cells(r) for r in advection.regions])
+                carried = context.in_cells(cells, carried)
             items.append(BoundaryIntegrand("enthalpy_flow", unit, carried))
         return items
 
@@ -901,18 +903,6 @@ def _diffusive_residual(context: FenicsxContext, k: Any, t: Any) -> Any:
     if context.axisymmetric:
         residual = residual - flux[0] / context.radius
     return residual
-
-
-def _indicator(context: FenicsxContext, regions: Iterable[Identifier]) -> Any:
-    """DG0 field equal to 1 on the cells of ``regions`` and 0 elsewhere."""
-    from dolfinx import fem
-
-    space = fem.functionspace(context.mesh, ("DG", 0))
-    chi = fem.Function(space)
-    for region in regions:
-        chi.x.array[context.cell_tags.find(context.region_tag(region))] = 1.0
-    chi.x.scatter_forward()
-    return chi
 
 
 def _peclet_reads(context: FenicsxContext, setup: PhysicsSetup) -> frozenset[str]:

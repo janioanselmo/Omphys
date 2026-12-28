@@ -106,7 +106,7 @@ OPEN = "      - {type: perfect_magnetic_conductor, boundaries: open}\n"
         (
             "relative_permittivity: 1",
             'relative_permittivity: {expression: "1 + t/1[s]"}',
-            "varying only in space",
+            "reads t; a property of a wave may read",
         ),
     ],
 )

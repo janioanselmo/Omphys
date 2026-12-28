@@ -45,8 +45,8 @@ def compile_residual(
     entity_maps : sequence of dolfinx.mesh.EntityMap
         Those of the sub-meshes the forms read.
     match_quadrature : bool
-        Integrate the Jacobian of a block system with the quadrature of the residual where its
-        own estimate is lower (:func:`with_degrees_of`).
+        Integrate the Jacobian with the quadrature of the residual where its own estimate is
+        lower (:func:`with_degrees_of`).
 
     Returns
     -------
@@ -59,6 +59,8 @@ def compile_residual(
 
     jacobian = derivative_block(residual, u)
     if not isinstance(residual, list):
+        if match_quadrature:
+            jacobian = with_degrees_of(residual, jacobian)
         return tuple(compile_together([residual, jacobian], entity_maps))
     rows = []
     for row, blocks in zip(residual, jacobian, strict=True):
@@ -89,12 +91,12 @@ def with_degrees_of(residual: Any, derivative: Any) -> Any:
     UFL estimates a degree for each form. What a residual reads that its derivative does not (a
     load that varies in space) raises only the first, and the two rules then differ in terms that
     are not polynomials, such as those in 1/r (ADR 0018, note of 2026-12-28). An integral with a
-    degree of its own, and those whose estimates agree, are left as they are: so is the compiled
-    form.
+    degree of its own, those whose estimates agree and a derivative that divides by no position are
+    left as they are: so is the compiled form.
     """
     import ufl
 
-    if not derivative.integrals():
+    if not derivative.integrals() or not _divides_by_position(derivative):
         return derivative
     wanted, own = _estimated_degrees(residual), _estimated_degrees(derivative)
     changed, integrals = False, []
@@ -112,6 +114,31 @@ def with_degrees_of(residual: Any, derivative: Any) -> Any:
             changed = True
         integrals.append(integral)
     return ufl.Form(integrals) if changed else derivative
+
+
+def _divides_by_position(form: Any) -> bool:
+    """Whether a term of ``form`` has a quotient by, or a power < 0 of, the coordinates."""
+    import ufl
+    from ufl.corealg.traversal import unique_pre_traversal
+
+    def reads_position(expression: Any) -> bool:
+        return any(
+            isinstance(e, ufl.classes.SpatialCoordinate) for e in unique_pre_traversal(expression)
+        )
+
+    for integral in ufl.algorithms.expand_derivatives(form).integrals():
+        for e in unique_pre_traversal(integral.integrand()):
+            if isinstance(e, ufl.classes.Division):
+                divisor = e.ufl_operands[1]
+            elif isinstance(e, ufl.classes.Power):
+                divisor, exponent = e.ufl_operands
+                if isinstance(exponent, ufl.classes.ScalarValue) and float(exponent) >= 0:
+                    continue
+            else:
+                continue
+            if reads_position(divisor):
+                return True
+    return False
 
 
 def _estimated_degrees(form: Any) -> dict[tuple[str, Any], int]:

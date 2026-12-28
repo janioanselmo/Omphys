@@ -1737,7 +1737,7 @@ class FenicsxContext:
             cells = self.cell_tags.find(self.region_tag(region))
             if isinstance(model, ExpressionModel) and beyond_space(model) is None:
                 values.x.array[cells] = 0  # not the default: the expression is added
-                expression = expression + self._in_cells(cells, self._expression_ufl(model, {}))
+                expression = expression + self.in_cells(cells, self._expression_ufl(model, {}))
                 continue
             if refusal := space_only_refusal(material, name, model, self.setup.label):
                 raise SimulationError(refusal)
@@ -1754,18 +1754,20 @@ class FenicsxContext:
         indicator.x.scatter_forward()
         return indicator
 
-    def _in_cells(self, cells: Any, value: Any) -> Any:
-        """UFL equal to ``value`` in some cells and to zero elsewhere, where it is not read.
+    def in_cells(self, cells: Any, value: Any, elsewhere: Any = None) -> Any:
+        """UFL equal to ``value`` in some cells, where alone it is read, and to another elsewhere.
 
-        A conditional and not a product by the indicator: outside the region of its material an
-        expression may have no value (``1 / temperature`` where the temperature, not solved
+        ``cells`` are those of :meth:`region_cells`; ``elsewhere``, of the shape of ``value``, is
+        zero if not given. A conditional and not a product by the indicator: outside its regions
+        an expression may have no value (``1 / temperature`` where the temperature, not solved
         there, is zero), and zero times that is not a number (ADR 0045, note of 2026-12-28).
         UFL differentiates a conditional branch by branch, so this holds for its derivative too.
         """
         import ufl
 
-        inside = ufl.gt(self._region_indicator(cells), 0.5)
-        return ufl.conditional(inside, value, ufl.zero(ufl.shape(value)))
+        if elsewhere is None:
+            elsewhere = ufl.zero(ufl.shape(value))
+        return ufl.conditional(ufl.gt(self._region_indicator(cells), 0.5), value, elsewhere)
 
     def _expression_ufl(self, model: ExpressionModel, fields: Mapping[str, Any]) -> Any:
         """UFL of a property given as an expression (ADR 0045), with the merged fields."""
@@ -1818,7 +1820,7 @@ class FenicsxContext:
                 except SimulationError as error:
                     msg = f"material {material.id}: {name}: {error}"
                     raise SimulationError(msg, error.location) from error
-                expression = expression + self._in_cells(cells, value)
+                expression = expression + self.in_cells(cells, value)
                 continue
             self._check_table(material, name, model, fields)
             variable = str(model.variable)
@@ -1916,7 +1918,7 @@ class FenicsxContext:
                 blocks[cells] = np.asarray(matrix, dtype=float).ravel()
                 continue
             value = self._varying_tensor(material, name, model, d, fields)
-            expression = expression + self._in_cells(cells, value)
+            expression = expression + self.in_cells(cells, value)
         constant.x.scatter_forward()
         return expression
 

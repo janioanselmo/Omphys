@@ -20,6 +20,10 @@ weak form gives a boundary left alone; ``port``; ``absorbing``, first order; and
 ``surface_impedance``, a good conductor with losses. The source type ``matched_layer`` is no
 source: it says which regions are layers that absorb the wave at any angle. A boundary without a
 condition is refused (:func:`open_boundary_rule`): it would be a magnetic conductor in silence.
+
+The permittivity, the losses and the conductivity may read a field that another physics solves,
+the temperature above all (:func:`property_rule`): the wave is then solved again in each sweep of
+the segregated loop, and at each instant of a transient step.
 The weak form lives in ``omphys_rf.infrastructure.fenicsx``; this module is pure Python.
 """
 
@@ -45,9 +49,9 @@ from omphys.domain.physics import (
     Source,
     SourceType,
 )
-from omphys.domain.property_needs import space_only
+from omphys.domain.property_needs import held_ends, models_of, names_read, space_only
 from omphys.domain.shared import Identifier, Quantity
-from omphys.domain.study import Stationary, Step
+from omphys.domain.study import Stationary, Step, Transient
 from omphys_rf.domain.constants import EPS_0, skin_depth
 
 if TYPE_CHECKING:
@@ -61,6 +65,8 @@ THICK = 3.0
 REFLECTION = 1e-6
 """Default reflection of a matched layer at a right angle, in amplitude."""
 SPACE = frozenset({Dependence.SPACE})
+FOLLOWING = ("relative_permittivity", "dielectric_loss", "electrical_conductivity")
+"""Properties that may read a field of another physics."""
 CURRENT_REAL = "current_density_real"
 CURRENT_IMAG = "current_density_imag"
 """Prefixes of the components of the impressed current."""
@@ -441,9 +447,9 @@ def layer_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
 
 def step_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse a step that is not stationary: the fields are phasors."""
+    """Refuse a search for modes; :func:`property_rule` says which transient steps are refused."""
     del setup
-    if not isinstance(step, Stationary):
+    if not isinstance(step, Stationary | Transient):
         yield Finding(
             "electromagnetic waves are solved at one frequency, in a stationary step (ADR 0072)"
         )
@@ -491,14 +497,78 @@ def periodic_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> It
         )
 
 
+def names_followed(model: SimulationModel, setup: PhysicsSetup) -> dict[Identifier, set[str]]:
+    """Return the names that the properties of :data:`FOLLOWING` read, by region.
+
+    Only the regions where one of them reads something: a field, the time or another variable.
+    """
+    found: dict[Identifier, set[str]] = {}
+    for name in FOLLOWING:
+        for region, _, given in models_of(model, setup, name):
+            if given is not None and (names := names_read(given)):
+                found.setdefault(region, set()).update(names)
+    return found
+
+
 def property_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
-    """Refuse a property that varies with more than the coordinates."""
+    """Refuse what a property may not read."""
     del step
-    for finding in space_only(model, setup, [str(p.name) for p in MATERIAL_PROPERTIES]):
-        yield Finding(
-            f"{finding.message}: the wave is solved once, before any temperature (ADR 0072)",
-            finding.path,
-        )
+    fixed = [str(p.name) for p in MATERIAL_PROPERTIES if str(p.name) not in FOLLOWING]
+    yield from space_only(model, setup, fixed)
+    yield from held_ends(model, setup, FOLLOWING)
+    solved = {
+        str(v.name)
+        for other in model.physics
+        if other.label != setup.label
+        for v in other.interface.variables
+        if v.rank is FieldRank.SCALAR
+    } - {str(v.name) for v in setup.interface.variables}
+    layers = layers_of(setup)
+    for name in FOLLOWING:
+        for region, material, given in models_of(model, setup, name):
+            reads = names_read(given) if given is not None else frozenset()
+            if refused := sorted(reads - solved):
+                yield Finding(
+                    f"material {material.id}: {name} reads {', '.join(refused)}; a property of a "
+                    "wave may read the coordinates and the scalar fields of other physics, such "
+                    "as the temperature (ADR 0072)",
+                    model.property_path(region, name),
+                )
+            elif reads and region in layers:
+                yield Finding(
+                    f"material {material.id}: {name} reads {', '.join(sorted(reads))} in region "
+                    f"{region}, a matched layer, which is made for a constant medium (ADR 0072)",
+                    model.property_path(region, name),
+                )
+
+
+def instants_rule(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Refuse a transient step in which the wave would be the same at every instant."""
+    if not isinstance(step, Transient):
+        return
+    read = set().union(*names_followed(model, setup).values())
+    beside = {
+        str(v.name)
+        for other in model.physics
+        if other.label != setup.label and (not step.physics or other.label in step.physics)
+        for v in other.interface.variables
+    }
+    if read & beside:
+        return
+    place = next(
+        (
+            ("studies", str(study.name), "steps", number)
+            for study in model.studies
+            for number, one in enumerate(study.steps)
+            if one is step
+        ),
+        (),
+    )
+    yield Finding(
+        "no property of the wave reads a field that this transient step solves, so the wave "
+        "would be the same at every instant; solve it before, in a stationary step (ADR 0072)",
+        place,
+    )
 
 
 def _field(name: str, part: str) -> FieldVariable:
@@ -524,9 +594,10 @@ ELECTROMAGNETIC_WAVES = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     preferred_degree=2,
+    quasi_static=True,
     rules=(setup_rules, one_condition_rule, port_rules, wall_rules, layer_rules),
     step_rules=(step_rule,),
-    model_rules=(open_boundary_rule, periodic_rule, property_rule),
+    model_rules=(open_boundary_rule, periodic_rule, property_rule, instants_rule),
     parameters=(FREQUENCY,),
     area="electromagnetics",
     synonyms=("microwave", "antenna", "radio frequency", "maxwell"),

@@ -6,13 +6,15 @@ electromagnetic waves**. Type `PHYSICS`; depends on no module. Decision: ADR 007
 **Not released yet.** It is in the repository only, and its options may still change.
 
 Status: `electromagnetic_waves`, fields `electric_field_real` and `electric_field_imag` (V/m, peak
-values, time factor e^(+jwt)) at one `frequency`, 3D, stationary steps; derived field
+values, time factor e^(+jwt)) at one `frequency`, 3D, stationary steps, and transient ones with a
+temperature that the material reads; derived field
 `electric_field_norm`, and with losses `dissipated_power_density` (W/m3) and `dissipated_power` (W) per
 region. Nedelec elements of the first kind: `discretization: {degree: 2}` (the
 default) or 1.
 
 - Material: `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m),
-  `relative_permeability`; constant or varying in space.
+  `relative_permeability`; constant or varying in space, and the first three also tables or expressions
+  of the temperature.
 - Conditions: `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (TE10 of a
   rectangular guide, with S-parameters), `absorbing` (first order) and `surface_impedance` (a metal
   with losses). Every outer boundary needs one.

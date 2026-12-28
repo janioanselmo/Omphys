@@ -145,9 +145,26 @@ def test_two_overlapping_parts_of_the_regions_are_refused(tmp_path: Path) -> Non
             "electrical_conductivity",
         ),
         (
+            "relative_permittivity: 4",
+            "relative_permittivity: {expression: '4 + t/1[s]'}",
+            "relative_permittivity reads t; a property of a wave may read",
+        ),
+        (
+            "relative_permittivity: 4",
+            "relative_permittivity: {expression: '4 + electric_field_real/1[V/m]'}",
+            "relative_permittivity reads electric_field_real; a property of a wave",
+        ),
+        (
             "dielectric_loss: 1",
-            "dielectric_loss: {table: {temperature: [300 K, 400 K], value: [1, 2]}}",
-            "the wave is solved once, before any temperature",
+            "dielectric_loss: 1\n      relative_permeability: "
+            "{table: {temperature: [300 K, 400 K], value: [1, 2]}}",
+            "relative_permeability is tabulated in temperature",
+        ),
+        (
+            "dielectric_loss: 1",
+            "dielectric_loss: {table: {temperature: [300 K, 400 K], value: [1, 2]}, "
+            "extrapolation: error}",
+            "refuses extrapolation",
         ),
         (
             "heat: heat}\n",
@@ -171,6 +188,56 @@ def test_what_is_refused(old: str, new: str, said: str, tmp_path: Path) -> None:
     text = MODEL.replace(STEPS, "      - {type: stationary}\n")
     found = _problems(tmp_path, text.replace(old, new))
     assert said in found, found
+
+
+TABLE = "dielectric_loss: {table: {temperature: [300 K, 400 K], value: [1, 2]}}"
+
+
+@pytest.mark.parametrize(
+    ("steps", "said"),
+    [
+        ("      - {type: stationary}\n", ""),
+        ("      - {type: transient, span: {end: 1 s, step: 1 s}}\n", ""),
+        (
+            "      - {type: transient, span: {end: 1 s, step: 1 s}, scheme: crank_nicolson}\n",
+            "scheme crank_nicolson is not available",
+        ),
+        (
+            "      - {type: stationary, coupling_strategy: monolithic}\n",
+            "use coupling_strategy: segregated",
+        ),
+        # the wave alone needs the temperature first
+        (STEPS, "temperature"),
+    ],
+)
+def test_losses_that_follow_the_temperature(steps: str, said: str, tmp_path: Path) -> None:
+    text = MODEL.replace(STEPS, steps).replace("dielectric_loss: 1", TABLE)
+    found = _problems(tmp_path, text)
+    assert said in found if said else found == "", found
+
+
+def test_a_wave_that_nothing_changes_in_time(tmp_path: Path) -> None:
+    """Refused, with its place in the file."""
+    both = "      - {type: transient, span: {end: 1 s, step: 1 s}}\n"
+    said = _problems(tmp_path, MODEL.replace(STEPS, both))
+    assert "studies.main.steps[0]" in said, said
+    assert "the wave would be the same at every instant; solve it before" in said
+    # and so with a temperature that an earlier step left
+    alone = "      - {type: transient, physics: waves, span: {end: 1 s, step: 1 s}}\n"
+    heat = "      - {type: stationary, physics: heat}\n"
+    text = MODEL.replace(STEPS, heat + alone).replace("dielectric_loss: 1", TABLE)
+    text = text[: text.index("couplings:")] + text[text.index("studies:") :]
+    assert "the same at every instant" in _problems(tmp_path, text)
+
+
+def test_a_matched_layer_is_constant(tmp_path: Path) -> None:
+    text = MODEL.replace(
+        "      - {type: current",
+        "      - {type: matched_layer, regions: load}\n      - {type: current",
+    )
+    text = text.replace(STEPS, "      - {type: stationary}\n").replace("dielectric_loss: 1", TABLE)
+    said = _problems(tmp_path, text)
+    assert "dielectric_loss reads temperature in region load, a matched layer" in said, said
 
 
 def _with_a_wall(wave: str, heat: str, metal: str = "") -> str:

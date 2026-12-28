@@ -136,8 +136,9 @@ def test_a_form_of_the_context_is_the_solvers_and_lists_go_to_dolfinx(
     assert np.array_equal(fem.assemble_vector(compiled[0]).array, vector)
 
 
+@pytest.mark.parametrize("blocked", [True, False], ids=["block", "single"])
 @pytest.mark.parametrize("where", ["everywhere", 1, (1, 2)])
-def test_a_jacobian_with_the_quadrature_of_its_residual(where: Any) -> None:
+def test_a_jacobian_with_the_quadrature_of_its_residual(where: Any, blocked: bool) -> None:
     """With terms in 1/r and a load, only the matching degree makes it the derivative."""
     import numpy as np
     import ufl
@@ -156,7 +157,10 @@ def test_a_jacobian_with_the_quadrature_of_its_residual(where: Any) -> None:
 
     def product(match: bool) -> tuple[Any, Any]:
         """The matrix times ones, and the change of the residual it stands for."""
-        [row], [[block]] = compile_residual([residual], [u], [], match)
+        if blocked:
+            [row], [[block]] = compile_residual([residual], [u], [], match)
+        else:
+            row, block = compile_residual(residual, u, [], match)
         u.x.array[:] = 0
         before = fem.assemble_vector(row).array.copy()
         u.x.array[:] = 1
