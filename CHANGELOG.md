@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `electromagnetic_waves`: the permittivity, the losses and the conductivity may follow the temperature. With
+  `electromagnetic_heating` the wave and the heat are then solved in turns until they agree, in stationary and transient
+  steps. Not beside a port, in a `matched_layer` or in `cavity_modes`, which refuse it with a reason (ADR 0072, #671).
 - GUI: damped frequency and damping ratio in the table of modes and its CSV file; in Portuguese, the last known messages of
   the check and those about a decimal comma (#667).
 - Expressions of material properties, state variables, events and region integrals read the components of a vector field,
@@ -110,6 +113,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The value of a `diffusion` source of species and the `enthalpy_flow` of an `advection` of heat, given in part of the
+  regions, are read in those regions only. Where the value does not exist in the others, the species did not converge, and
+  the heat ended without an error but with an `enthalpy_flow` that was not a number; its temperature was right (#673).
+- An axisymmetric solid in a segregated group, and a physics solved on its own by Newton's method, use the Jacobian of their
+  own residual, as monolithic groups do since #662: a linear solid takes 1 iteration where it took up to 14. The field of a
+  linear solid in such a group changes by 2e-5 or less, under a hundredth of the error of the mesh (#672).
 - A material property given as an expression with no value outside the regions of its material, such as `1 / temperature`
   where the temperature is solved in part of the regions only, stopped the run as if Newton's method did not converge. It is
   now evaluated in the regions of its material only. No wrong result was found: the runs stopped (ADR 0045, #669).
