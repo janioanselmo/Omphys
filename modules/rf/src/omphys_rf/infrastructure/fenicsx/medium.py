@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import math
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
+from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.property_needs import models_of
+from omphys.domain.property_needs import models_of, names_read
 from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx import FenicsxContext
+from omphys.infrastructure.fenicsx.field_conditions import cells_between
 from omphys_rf.domain.constants import LIGHT_SPEED, MU_0
+from omphys_rf.domain.electromagnetic_waves import names_followed
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +61,30 @@ class Medium:
         return self.loss / (2 * self.omega_mu) * square
 
     @classmethod
-    def of(cls, context: FenicsxContext, setup: PhysicsSetup) -> Medium:
-        """Read the materials of the physics."""
+    def of(cls, context: FenicsxContext, setup: PhysicsSetup, *, fixed: bool = False) -> Medium:
+        """Read the materials of the physics.
+
+        ``fixed`` is for what is computed once, before the fields that the materials read are
+        solved (a port, a matched layer): its values mean nothing in the regions of
+        :func:`~omphys_rf.domain.electromagnetic_waves.names_followed`.
+        """
         from dolfinx import default_scalar_type, fem
+
+        read = {}  # those of the context
+        if fixed:
+            names = set().union(*names_followed(context.model, setup).values())
+            read = dict.fromkeys(names, fem.Constant(context.mesh, default_scalar_type(1.0)))
+
+        def of_material(name: str, default: float | None = None) -> Any:
+            given = [g for _, _, g in models_of(context.model, setup, name) if g is not None]
+            if not any(names_read(model) for model in given):
+                return context.material_field(name, default)
+            if default is not None:
+                # material_expression has no default of its own: material_field declares it, and
+                # then refuses the values that read a field
+                with suppress(SimulationError):
+                    context.material_field(name, default)
+            return context.material_expression(name, read)
 
         frequency = setup.parameter("frequency")
         assert isinstance(frequency, Quantity)
@@ -70,7 +95,7 @@ class Medium:
             for value in ((omega / LIGHT_SPEED) ** 2, omega * MU_0)
         )
         losses = [
-            factor * context.material_field(name, 0.0)
+            factor * of_material(name, 0.0)
             for name, factor in (
                 ("dielectric_loss", k0_squared),
                 ("electrical_conductivity", omega_mu),
@@ -81,9 +106,42 @@ class Medium:
             omega,
             omega_mu,
             context.material_field("relative_permeability", 1.0),
-            k0_squared * context.material_field("relative_permittivity"),
+            k0_squared * of_material("relative_permittivity"),
             sum(losses[1:], losses[0]) if losses else None,
         )
+
+
+def on_the_mesh(context: FenicsxContext, expression: Any) -> Any:
+    """Return an expression to interpolate: what it reads of another mesh, copied to this one.
+
+    A temperature solved in part of the regions lives on their mesh. The copy has its present
+    values, and zero in the cells where it is not solved.
+
+    Raises
+    ------
+    SimulationError
+        If a field is on a mesh not related to that of the physics.
+    """
+    import ufl
+    from dolfinx import fem
+    from ufl.algorithms.analysis import extract_coefficients
+
+    copies = {}
+    for function in extract_coefficients(expression):
+        source = function.function_space
+        if source.mesh is context.mesh:
+            continue
+        cells = cells_between(source.mesh, context.mesh, context.entity_maps)
+        if cells is None:
+            raise SimulationError(
+                f"physics {context.setup.label}: a property reads {function.name}, solved on "
+                "another mesh, not related to that of the physics"
+            )
+        copy = fem.Function(fem.functionspace(context.mesh, source.ufl_element()))
+        copy.interpolate(function, cells0=cells[0], cells1=cells[1])
+        copy.x.scatter_forward()
+        copies[function] = copy
+    return ufl.replace(expression, copies) if copies else expression
 
 
 def cell_values(context: FenicsxContext, expression: Any) -> Any:
@@ -96,5 +154,6 @@ def cell_values(context: FenicsxContext, expression: Any) -> Any:
         cells = space.dofmap.index_map
         return np.full(cells.size_local + cells.num_ghosts, float(expression))
     values = fem.Function(space)
+    expression = on_the_mesh(context, expression)
     values.interpolate(fem.Expression(expression, space.element.interpolation_points))
     return values.x.array

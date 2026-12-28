@@ -9,7 +9,7 @@
 # - Pull requests that touch the installer, and by hand (Actions -> Windows installer -> Run
 #   workflow): build and test; the installer is kept as a run artifact for a week.
 # - release.yml calls it with release: true, with the wheels it is about to upload (artifact
-#   dist), and attaches the tested installer to the GitHub release.
+#   dist), and attaches the tested installer to the draft of the GitHub release.
 name: Windows installer
 
 on:
@@ -144,6 +144,8 @@ jobs:
           if ($run.ExitCode -ne 0) { throw "the installer ended with code $($run.ExitCode)" }
           $files = Get-ChildItem -Recurse -File -Force $prefix
           $size = ($files | Measure-Object Length -Sum).Sum
+          # For the list of the release (scripts/update_list.py): the disk space it needs.
+          Set-Content "assets\Omphys-GUI-$env:VERSION-Windows-x86_64-installed-bytes.txt" ([long]$size)
           $longest = ($files | ForEach-Object { $_.FullName.Length - $prefix.Length - 1 } | Measure-Object -Maximum).Maximum
           @"
           | Silent install | $seconds s |

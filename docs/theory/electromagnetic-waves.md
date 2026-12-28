@@ -270,9 +270,9 @@ studies:
       - {type: transient, physics: heat, span: {end: 1 min, step: 1 s}}
 ```
 
-- **One way.** The wave is solved first, in an earlier step or in the same stationary one, and the heat reads
-  its field. A property of the wave that depends on the temperature is refused. A `heat` step without the wave
-  before it is refused too: the heat is never zero in silence.
+- **One way, with constant properties.** The wave is solved first, in an earlier step or in the same stationary one, and
+  the heat reads its field. A `heat` step without the wave before it is refused: the heat is never zero in silence.
+- **Both ways**, when a property of the wave reads the temperature: see [below](#properties-that-follow-the-temperature).
 - The heat may apply to every region and the wave to part of them, or the other way round. Two parts that
   only overlap are refused.
 - **Two powers.** The coupling reports `electromagnetic_power` (`engine.coupling` in `manifest.json`), the heat
@@ -298,6 +298,40 @@ together are the `duty_factor` times `wall_dissipated_power` and `dissipated_pow
   solved in part of the regions of the wave. A run note gives the power that is left out, in W.
 - The heat must also be solved in the regions of the wave beside the metal: two physics that share no region
   cannot be coupled.
+
+### Properties that follow the temperature
+
+`relative_permittivity`, `dielectric_loss` and `electrical_conductivity` may be tables or expressions of a scalar field of
+another physics, the temperature above all. The warm material then takes the wave differently, and the wave heats
+it differently:
+
+```yaml
+materials:
+  load:
+    properties:
+      relative_permittivity: {expression: "5 + 0.02[1/K] * (temperature - 300[K])"}
+      dielectric_loss: {table: {temperature: [300 K, 400 K, 700 K], value: [0.4, 1.2, 1.8]}}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 1 min, step: 1 s}}      # waves and heat; or stationary
+```
+
+- **One group.** Solve the wave and the heat in the same step. The segregated loop solves the wave with the last temperature, then the heat
+  with the new field, until neither changes. Its [settings](../how-to/choose-a-coupling-strategy.md) are `coupling` of the step.
+  In the slab of the [table below](#verification) it took 35 sweeps to a tolerance of 1e-9, and 17 with `acceleration: anderson`.
+  `coupling_strategy: monolithic` is refused.
+- **In time** the wave is solved again at every instant, the start included: a period of the wave, about 1e-10 s, is nothing to a
+  temperature. The scheme `crank_nicolson` is refused. So is a transient step in which no property of the wave reads a field solved
+  in that step: the wave would be the same at every instant.
+- **The mesh** must resolve the wavelength of the warm material. The note with the cells per wavelength comes after the solve, with the
+  temperature at the end of the step.
+- **Constant all the same:** `relative_permeability` (it may vary in space), the material of a
+  [matched layer](#matched-layers), the material beside a [port](#ports-and-s-parameters) and those of `cavity_modes`. Leave some
+  guide with a constant material before each port.
+- **Thermal runaway.** Where the losses grow with the temperature faster than the cooling, a small change of power takes the material to
+  another, much hotter state, or to none. The loop finds a stable state or says that it did not converge; it does not follow
+  the branch of unstable ones. See [Heat the load](../how-to/model-a-waveguide.md#heat-the-load).
 
 ## Weak form
 
@@ -401,7 +435,8 @@ Box of 1 × 0.6 × 0.8 m in copper, first three modes against the closed $Q$: wi
 
 ## Limits
 
-- The waves: 3D, one frequency, stationary steps, direct solver. A frequency response is a
+- The waves: 3D, one frequency, direct solver, stationary steps (transient ones only with
+  [properties that follow the temperature](#properties-that-follow-the-temperature)). A frequency response is a
   [sweep](../how-to/run-a-parameter-sweep.md) of `frequency`.
 - **Without losses the problem has no solution at the resonances** of a closed cavity, and near one the
   field is very large and very sensitive to the mesh. Give the materials their losses, or look for the
@@ -413,7 +448,7 @@ Box of 1 × 0.6 × 0.8 m in copper, first three modes against the closed $Q$: wi
 - At low frequency, when the model is much smaller than the wavelength, rounding errors take over: the
   run [warns](#a-model-much-smaller-than-the-wavelength), and the physics of `omphys-electric` are the ones to use.
 - Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, the far
-  field, properties that depend on the temperature, periodic sides, anisotropic materials.
+  field, periodic sides, anisotropic materials.
 
 ## Cells per wavelength
 
@@ -487,6 +522,10 @@ formulation or `omphys run`:
 | Walls of $\mu_r$ = 100, 4e7 S/m | power lost within 1e-3 |
 | Sweep at 8 and 13 GHz with copper walls and an `absorbing` end | each row within 4e-4 of its own reflection |
 | Plane wave in air against a block of 1e4 S/m in which only the heat is solved, `duty_factor` 0.25, with and without a `thermal_contact` at the face | heat of the wall within 5e-5 of the exact one; temperature of the block and of the air within 1e-4 of that of this heat |
+| Plane wave between plates into a slab whose permittivity, losses and conductivity follow the temperature, against the wave and the heat integrated on their own in one dimension; the wave gives 2.5 times the heat of the cold slab; 1.5 mm cells | power within 2e-5, temperature rise within 6.4e-4 at three points; with 1 mm, 4e-6 and 2.9e-4 |
+| The same with losses in $1 / T$, a table left behind at 320 K, and the heat solved in the slab only; 2 mm cells | 1.5e-4 and 8.1e-4 |
+| The same with a `matched_layer` behind the source, a rise of 168 K; 1.5 mm cells | 4e-5 and 1.6e-4 |
+| Uniform field in an insulated box whose losses follow the temperature, transient, backward Euler and BDF2 | every step within 1e-7 of the scalar equation of the same scheme |
 | Heat of the load and of the walls of a WR-90 guide, `duty_factor` 0.5 | leaves by the ends at 300 K to 1e-6 |
 | WR-90 guide of copper and of a metal of 1e4 S/m, 30 mm, against $\alpha = R_s (2 b \pi^2 + a^3 k^2) / (a^3 b \beta k \eta)$ | power lost in the walls within 4e-4 and 8e-3 |
 | Powers with walls, an absorbing end, losses in the regions and a port | add up to 1 within 1e-5, by construction |

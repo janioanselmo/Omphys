@@ -746,6 +746,7 @@ class _Member:
             ),
             constraint=self.periodic,
             pointwise=_pointwise(elimination, None if self.periodic is None else self.u),
+            match_quadrature=self.context.axisymmetric,
         )
         self.affine = keep_affine(self.newton)
         self._diff = None
@@ -3032,7 +3033,7 @@ def _add_coupling_terms(
 
     done: list[tuple[Any, CoupledGroup]] = []
     seen: set[str] = set()
-    fields = {**frozen, **{m.field_name: m.solved[m.field_name] for m in members.values()}}
+    fields = {**frozen, **{name: u for m in members.values() for name, u in m.solved.items()}}
     for member in members.values():
         for coupling in model.couplings_into(member.label):
             if str(coupling.label) in seen:

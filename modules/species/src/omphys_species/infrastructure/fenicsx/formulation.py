@@ -525,8 +525,8 @@ class SpeciesFenicsxFormulation:
             If D depends on the concentration and ``c`` is ``None``, or on a
             field neither solved nor read from another physics.
         """
+        import numpy as np
         import ufl
-        from dolfinx import fem
 
         fields = {} if c is None else {field_name(setup): c}
         if c is None and self.concentration_dependent(context, setup):
@@ -542,11 +542,9 @@ class SpeciesFenicsxFormulation:
             given = context.value(source.parameters.value(DIFFUSIVITY), fields)
             if ufl.shape(value):  # an anisotropic material's tensor (ADR 0048): D I
                 given = given * ufl.Identity(ufl.shape(value)[0])
-            indicator = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
-            for region in source.regions or context.regions():
-                indicator.x.array[context.cell_tags.find(context.region_tag(region))] = 1.0
-            indicator.x.scatter_forward()
-            value = (1 - indicator) * value + indicator * given
+            regions = source.regions or context.regions()
+            cells = np.concatenate([context.region_cells(region) for region in regions])
+            value = context.in_cells(cells, given, value)
         return value
 
     @staticmethod

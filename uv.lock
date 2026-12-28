@@ -2164,6 +2164,7 @@ dependencies = [
 dev = [
     { name = "cantera", marker = "python_full_version < '3.15'" },
     { name = "coolprop" },
+    { name = "cryptography" },
     { name = "import-linter" },
     { name = "jsonschema" },
     { name = "mypy" },
@@ -2220,6 +2221,7 @@ requires-dist = [
 dev = [
     { name = "cantera", marker = "python_full_version < '3.15'", specifier = ">=3.2" },
     { name = "coolprop", specifier = ">=8.0" },
+    { name = "cryptography", specifier = ">=46" },
     { name = "import-linter", specifier = ">=2.1" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "mypy", specifier = ">=1.13" },

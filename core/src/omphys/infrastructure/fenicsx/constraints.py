@@ -68,6 +68,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PeriodicConstraint, Rotation, Translation
+from omphys.infrastructure.fenicsx.joint_forms import with_degrees_of
 
 MISSING = (
     "periodic constraints need the package dolfinx_mpc (conda install -c conda-forge dolfinx_mpc,"
@@ -538,11 +539,13 @@ def constrained_nonlinear_problem(
     options: dict[str, Any],
     prefix: str,
     entity_maps: Sequence[Any] = (),
+    match_quadrature: bool = False,
 ) -> Any:
     """Return a ``dolfinx_mpc.NonlinearProblem`` (SNES) for ``F(u; v) = 0``.
 
     ``entity_maps`` relate the meshes of a residual that reads fields of
-    physics solved on others (ADR 0025).
+    physics solved on others (ADR 0025). ``match_quadrature``: see
+    :func:`~omphys.infrastructure.fenicsx.joint_forms.with_degrees_of`.
 
     ``u`` lives on ``periodic.space``; the residual's test function, and
     the Jacobian's trial function, on the formulation's space.
@@ -561,6 +564,8 @@ def constrained_nonlinear_problem(
     if periodic.offset is not None:
         residual = ufl.replace(residual, {u: u + periodic.offset.function})
     jacobian = ufl.derivative(residual, u, ufl.TrialFunction(test.ufl_function_space()))
+    if match_quadrature:
+        jacobian = with_degrees_of(residual, jacobian)
     return dolfinx_mpc.NonlinearProblem(
         residual,
         u,

@@ -18,6 +18,7 @@ dependencies = ["omphys", "omphys-heat", "omphys-electric", "omphys-solid", "omp
 dev = [
     "cantera>=3.2; python_full_version < '3.15'",  # wheels only, no source on PyPI
     "coolprop>=8.0",
+    "cryptography>=46",  # scripts/sign_release.py only (ADR 0074)
     "import-linter>=2.1",
     "jsonschema>=4.23",
     "mypy>=1.13",
