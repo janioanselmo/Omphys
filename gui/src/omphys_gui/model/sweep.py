@@ -14,17 +14,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from omphys_gui.model.language import tr
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.plots import Curve, Plot, Table
 from omphys_gui.model.results import SWEEP_FILE, ResultsError
 from omphys_gui.model.units import display_unit
 from omphys_runner.progress import PointEnd, PointStart, ProgressEvent, SweepStart
 
-FAILED = "failed"
-WAITING, RUNNING, STOPPED = "waiting", "running", "stopped"
+FAILED = later("failed")
+WAITING, RUNNING, STOPPED = later("waiting"), later("running"), later("stopped")
+STATUSES = (FAILED, WAITING, RUNNING, STOPPED, later("done"), later("skipped"))
 """States of a point the engine has not finished (its own: ``done``, ``skipped``, ``failed``)."""
 
-MESSAGE = "message"
+MESSAGE = later("message")
+POINT, FOLDER, STATUS = later("point"), later("folder"), later("status")
 """The column that says why a point failed; there only when one did."""
 
 Column = tuple[str, str]
@@ -174,7 +176,7 @@ def points_table(
     points: Sequence[SweepPoint], parameters: Sequence[Column], columns: Sequence[Column] = ()
 ) -> Table:
     """List points as ``sweep.csv`` does; with a column of messages when one failed."""
-    header = ["point", "folder", "status", *(_titled(c) for c in (*parameters, *columns))]
+    header = [POINT, FOLDER, STATUS, *(_titled(c) for c in (*parameters, *columns))]
     messages = any(point.problems for point in points)
     if messages:
         header.append(MESSAGE)
@@ -189,7 +191,15 @@ def points_table(
         )
         for point in points
     )
-    return Table(tr("Sweep"), tuple(header), rows)
+    shown = (*map(tr, (POINT, FOLDER, STATUS)), *header[3:])
+    if messages:
+        shown = (*shown[:-1], tr(MESSAGE))
+    return Table(tr("Sweep"), tuple(header), rows, labels=shown, words=status_words())
+
+
+def status_words() -> dict[str, str]:
+    """Return each status of a point in the language of the interface."""
+    return {status: tr(status) for status in STATUSES}
 
 
 def _titled(column: Column) -> str:

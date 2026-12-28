@@ -449,6 +449,10 @@ class FieldsMember(_Member):
         fields = list(self.solved.items())[1:]
         return {field_key(self.label, name): function for name, function in fields}
 
+    def field_spaces(self) -> dict[str, Any]:
+        """Space of each field."""
+        return dict(zip(self.system.names, self.system.spaces, strict=True))
+
     def quantities(
         self, instant: float | None, flow_instant: float | None
     ) -> list[tuple[str, str, str, float, float | None, tuple[str, str] | None]]:

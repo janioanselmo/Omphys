@@ -38,6 +38,7 @@ from omphys.application.ports.report import (
     TableReader,
     WrittenReport,
 )
+from omphys.application.use_cases.elements import element_lines
 from omphys.application.use_cases.mesh_quality import quality_lines
 from omphys.application.use_cases.package_versions import package_label
 from omphys.application.use_cases.run_model import MODAL_MASS_COLUMNS
@@ -132,7 +133,9 @@ def build_report(manifest: Mapping[str, Any], folder: Path, tables: TableReader)
         _run_section(manifest),
         *_parameters_section(manifest.get("parameters", {})),
         _mesh_section(manifest),
-        _physics_section(manifest.get("physics", {})),
+        _physics_section(
+            manifest.get("physics", {}), manifest.get("engine", {}).get("elements", ())
+        ),
         _solver_section(manifest.get("engine", {})),
         _results_section(manifest),
         *_series_sections(manifest, folder, tables),
@@ -248,9 +251,11 @@ def _mesh_section(manifest: Mapping[str, Any]) -> Section:
     return Section("Mesh and geometry", tuple(lines), tuple(tables))
 
 
-def _physics_section(physics: Mapping[str, Any]) -> Section:
+def _physics_section(
+    physics: Mapping[str, Any], elements: Iterable[Mapping[str, Any]] = ()
+) -> Section:
     rows = []
-    lines = []
+    lines = element_lines(elements)
     for label, entry in physics.items():
         options = entry.get("options", {})
         parameters = entry.get("parameters", {})

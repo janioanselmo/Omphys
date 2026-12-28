@@ -323,6 +323,10 @@ class MemberResult:
     """Files and ranges of the member's state variables in a transient step (ADR 0038)."""
     further: list[FieldResult] = field(default_factory=list)
     """The fields of the physics after its first (the pressure of a flow, ADR 0033)."""
+    spaces: dict[str, Any] = field(default_factory=dict)
+    """Space of each field of the physics, for its finite elements in the manifest."""
+    primary: int | None = None
+    """The field's sub-space, when its space is mixed (:attr:`LinearForms.primary`)."""
 
 
 @dataclass(slots=True)
@@ -577,6 +581,11 @@ class _Member:
     def further_states(self) -> dict[str, Any]:
         """Solutions of the fields after the first, by their key in the solved states."""
         return {}
+
+    def field_spaces(self) -> dict[str, Any]:
+        """Space of each field; of a field broken on contact interfaces, that of one group."""
+        assert self.forms is not None
+        return {self.field_name: self.forms.space}
 
     def written_parts(self) -> list[tuple[int | None, RolePart]]:
         """Return what a coupling writing into the physics sees, with the row its terms go to.
@@ -2279,6 +2288,8 @@ def solve_cluster(
                 member.context.store,
                 accumulated.get(label, DerivedOutput()),
                 [record.result(instants[label]) for record in further[label]],
+                member.field_spaces(),
+                member.forms.primary,
             )
         )
         states.update(member.further_states())

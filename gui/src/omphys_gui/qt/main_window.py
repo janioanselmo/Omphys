@@ -77,6 +77,7 @@ from omphys_gui.model.geometry import (
 )
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.icons import node_icon
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.library import library_folders, library_materials
 from omphys_gui.model.missing import explained
 from omphys_gui.model.names import names_it
@@ -92,6 +93,7 @@ from omphys_gui.model.titles import choice_text, in_words, plain
 from omphys_gui.model.units import with_carets
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
+    SEVERITY_WORDS,
     Finding,
     Severity,
     ValidationResult,
@@ -167,6 +169,13 @@ PREVIEW_DEBOUNCE_MS = 800
 """Wait after the last change of the geometry, mesh or parameters before a new preview."""
 
 MODEL_FILTER = "Omphys model (*.yaml *.yml);;All files (*)"
+
+NAMED = {
+    "boundaries": later("boundaries"),
+    "interfaces": later("interfaces"),
+    "regions": later("regions"),
+}
+"""What a picked face or region may give a name to, to show with ``tr()``."""
 
 LAST_LINES = 8
 """Lines of the engine's output shown when it ends without saying why."""
@@ -568,8 +577,9 @@ class MainWindow(QMainWindow):
                 item.setData(None, Qt.ItemDataRole.ForegroundRole)
                 continue
             item.setText(f"{SEVERITY_MARKS[severity]} {label}")
-            item.setToolTip(f"{help_text}\n{severity.value} here or below")
-            item.setAccessibleText(f"{label} {detail}, {severity.value}".strip())
+            word = tr(SEVERITY_WORDS[severity])
+            item.setToolTip(f"{help_text}\n{self.tr('{0} here or below').format(word)}")
+            item.setAccessibleText(f"{label} {detail}, {word}".strip())
             colour = severity_colour(severity, self.tree.palette())
             item.setData(
                 QBrush(colour) if colour is not None else None, Qt.ItemDataRole.ForegroundRole
@@ -2006,7 +2016,9 @@ class MainWindow(QMainWindow):
             return
         if not name:
             self.log.write(
-                self.tr("The picked {0} has no name among the {1}.").format(pick.text, kind)
+                self.tr("The picked {0} has no name among the {1}.").format(
+                    pick.text, tr(NAMED[kind])
+                )
             )
             return
         editor.toggle(name, name not in names_of(editor.value))
@@ -2067,7 +2079,7 @@ class MainWindow(QMainWindow):
         without = [f"#{pick.entity}" for pick in picks if not pick.name_for(kind)]
         if without:
             text = self.tr("{0} of {1} faces have no name among the {2}: {3}").format(
-                len(without), len(picks), kind, ", ".join(without)
+                len(without), len(picks), tr(NAMED[kind]), ", ".join(without)
             )
             if kind == "boundaries":
                 text += self.tr(". Name faces... names them; a click names one.")

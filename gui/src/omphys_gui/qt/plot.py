@@ -108,7 +108,11 @@ class TableModel(QAbstractTableModel):
             return ""
         if isinstance(value, float) and role == Qt.ItemDataRole.DisplayRole:
             return f"{value:.6g}"
-        return repr(value) if isinstance(value, float) else str(value)
+        return (
+            repr(value)
+            if isinstance(value, float)
+            else self.table.words.get(str(value), str(value))
+        )
 
     def headerData(  # noqa: N802 (Qt's name)
         self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole

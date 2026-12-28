@@ -32,7 +32,7 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
-from omphys_gui.model.language import later, tr
+from omphys_gui.model.language import current, later, tr
 
 NO_TAG = 0
 """Tag of a cell that has no region, boundary or interface (as ``omphys.api.preview``)."""
@@ -617,7 +617,10 @@ Runner = Callable[..., Any]
 
 def preview_command(model: Path, output: Path) -> list[str]:
     """Return the command that previews ``model`` and writes JSON to ``output``."""
-    return [sys.executable, "-m", "omphys_gui.model.preview_job", str(model), str(output)]
+    return [
+        *(sys.executable, "-m", "omphys_gui.model.preview_job", str(model), str(output)),
+        current(),
+    ]
 
 
 def run_preview(

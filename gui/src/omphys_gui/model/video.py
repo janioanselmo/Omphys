@@ -27,7 +27,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal
 
-from omphys_gui.model.language import later, tr
+from omphys_gui.model.language import current, later, tr
 from omphys_runner.process import Cancellation, run_process
 
 VideoFormat = Literal["gif", "png", "mp4"]
@@ -263,7 +263,8 @@ def view_angle(angle: float, shown: tuple[int, int], wanted: tuple[int, int]) ->
 
 def job_command(job_file: Path, output: Path) -> list[str]:
     """Return the command that draws a job and writes ``output``."""
-    return [sys.executable, "-m", "omphys_gui.view3d.video_job", str(job_file), str(output)]
+    command = [sys.executable, "-m", "omphys_gui.view3d.video_job", str(job_file), str(output)]
+    return [*command, current()]
 
 
 def _popen(command: list[str], **options: Any) -> subprocess.Popen[str]:

@@ -23,6 +23,7 @@ from typing import Any
 
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.geometry import add_interfaces, declared, source_kind, write_beside
+from omphys_gui.model.language import tr, use
 
 FORMAT_VERSION = 1
 
@@ -138,7 +139,9 @@ def preview_data(model: Path) -> dict[str, Any]:
     try:
         data["touching"] = touching(document, model.parent, shown.cells)
     except Exception as error:  # noqa: BLE001 (the preview stands without it)
-        data["problems"].append({"message": f"Regions that touch: {error}", "location": []})
+        data["problems"].append(
+            {"message": tr("Regions that touch: {0}").format(error), "location": []}
+        )
     if kind in ("cad", "stl") and isinstance(source, Mapping):
         cad = source.get("cad")
         file = cad if isinstance(cad, str) else None
@@ -149,7 +152,9 @@ def preview_data(model: Path) -> dict[str, Any]:
             try:
                 entities = api.cad_entities(model.parent / file, str(unit) if unit else None)
             except Exception as error:  # noqa: BLE001 (the preview stands without it)
-                data["problems"].append({"message": f"CAD inventory: {error}", "location": []})
+                data["problems"].append(
+                    {"message": tr("CAD inventory: {0}").format(error), "location": []}
+                )
             else:
                 data["inventory"] = [
                     {
@@ -168,9 +173,12 @@ def preview_data(model: Path) -> dict[str, Any]:
 def main(argv: Sequence[str] | None = None) -> int:
     """Write the preview of ``argv[0]`` to ``argv[1]``; return 0 (problems are in the file)."""
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if len(arguments) != 2:
-        print("usage: python -m omphys_gui.model.preview_job model.yaml out.json", file=sys.stderr)
+    if len(arguments) not in (2, 3):
+        usage = "python -m omphys_gui.model.preview_job model.yaml out.json [language]"
+        print(f"usage: {usage}", file=sys.stderr)
         return 2
+    if arguments[2:]:
+        use(arguments[2])
     model, output = Path(arguments[0]), Path(arguments[1])
     try:
         data = preview_data(model)

@@ -16,6 +16,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 TERMS = ROOT / "docs" / "reference" / "portuguese-terms.md"
+APART = {("gui", "Log"), ("gui", "Stop")}
+"""Said of other things in the model file: a logarithmic scale and where a range ends."""
 
 pytest.importorskip("omphys_gui")
 
@@ -83,7 +85,8 @@ def test_one_translation_for_each_text_and_the_agreed_terms(
     seen: dict[str, str] = {}
     for name in said:
         for english, text in translations.translated(name).items():
-            assert seen.setdefault(english, text) == text, f"{name}: {english}"
+            if (name, english) not in APART:
+                assert seen.setdefault(english, text) == text, f"{name}: {english}"
             if english.lower() in terms:
                 assert text.lower() == terms[english.lower()], f"{name}: {english}"
 

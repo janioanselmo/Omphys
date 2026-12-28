@@ -1079,7 +1079,7 @@ class FenicsxContext:
 
     @property
     def degree(self) -> int:
-        """Degree of the Lagrange elements the model chose for this physics (ADR 0017).
+        """Degree of the finite elements the model chose for this physics (ADR 0017).
 
         From ``discretization.degree`` in the model file; 1 (P1) by default.
         Formulations build the spaces of their fields with it, e.g.
