@@ -12,8 +12,9 @@ from typing import Any
 import numpy as np
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QComboBox, QLineEdit
 from pytestqt.qtbot import QtBot
+from shiboken6 import isValid
 
 from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.model.results import ResultsError
@@ -155,6 +156,7 @@ def window(
     )
     qtbot.addWidget(main)
     monkeypatch.setattr(main, "confirm_discard", lambda: True)
+    monkeypatch.setattr(main, "confirm_abort", lambda: True)  # a test that failed in a run
     errors: list[str] = []
     monkeypatch.setattr(main, "report_error", errors.append)
     main.errors = errors  # type: ignore[attr-defined]
@@ -165,8 +167,11 @@ def window(
     return main
 
 
-def _engine_that_solved(manifest: str) -> Any:
-    """A process factory: an engine that says at once it wrote ``manifest``."""
+def _engine_that_solved(manifest: str, *, when_told: bool = False) -> Any:
+    """A process factory: an engine that says it wrote ``manifest``.
+
+    At once, or when the test calls ``finish(qtbot)`` of the factory.
+    """
     done = {
         "progress": 1,
         "event": "done",
@@ -175,11 +180,21 @@ def _engine_that_solved(manifest: str) -> Any:
         "output_dir": str(Path(manifest).parent),
         "manifest": manifest,
     }
-    code = f"import sys; sys.stderr.write({json.dumps(done)!r} + chr(10))"
+    wait_for_it = "sys.stdin.readline(); " if when_told else ""
+    code = f"import sys; {wait_for_it}sys.stderr.write({json.dumps(done)!r} + chr(10))"
+    engines = []
 
     def popen(_command: list[str], **options: Any) -> Any:
-        return subprocess.Popen([sys.executable, "-c", code], **options)
+        if when_told:
+            options["stdin"] = subprocess.PIPE
+        engines.append(subprocess.Popen([sys.executable, "-c", code], **options))
+        return engines[-1]
 
+    def finish(qtbot: QtBot) -> None:
+        qtbot.waitUntil(lambda: bool(engines), timeout=30_000)  # a thread starts it
+        engines[-1].stdin.close()
+
+    popen.finish = finish  # type: ignore[attr-defined]
     return popen
 
 
@@ -235,23 +250,81 @@ def test_an_edit_while_the_model_runs_keeps_the_step(window: MainWindow, qtbot: 
     assert window.results_view.results is not None
 
 
-def test_a_field_half_typed_keeps_the_step(window: MainWindow, qtbot: QtBot) -> None:
+@pytest.mark.parametrize("keys", ["", "12"], ids=["about to type", "half typed"])
+def test_a_field_in_use_keeps_the_step(window: MainWindow, qtbot: QtBot, keys: str) -> None:
+    line = _run_with_a_field(window, qtbot)
+    line.setFocus()
+    qtbot.waitUntil(line.hasFocus, timeout=5_000)
+    qtbot.keyClicks(line, keys)  # and no Enter: the model does not have it yet
+    typed = line.text()
+    window.run_popen.finish(qtbot)  # type: ignore[attr-defined]
+    _run_to_its_end(window, qtbot)
+    assert window.results_view.results is not None
+    assert window.step is Step.PHYSICS
+    assert line.hasFocus()
+    assert line.text() == typed
+
+
+@pytest.mark.parametrize("keys", ["", "k"], ids=["about to type", "half typed"])
+def test_a_unit_box_in_use_keeps_the_step(window: MainWindow, qtbot: QtBot, keys: str) -> None:
+    _run_with_a_field(window, qtbot)
+    assert window.form is not None
+    boxes = window.form.findChildren(QComboBox)
+    unit = next(b for b in boxes if b.isVisible() and b.isEditable())
+    unit.setFocus()
+    qtbot.waitUntil(unit.hasFocus, timeout=5_000)
+    qtbot.keyClicks(unit, keys)
+    typed = unit.currentText()
+    window.run_popen.finish(qtbot)  # type: ignore[attr-defined]
+    _run_to_its_end(window, qtbot)
+    assert window.step is Step.PHYSICS
+    assert unit.currentText() == typed
+
+
+def test_the_field_the_run_began_in_does_not_keep_the_step(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    window.vtk_action.setChecked(False)  # else the form is built again before the run
+    line = _run_with_a_field(window, qtbot, focus_first=True)
+    assert line.hasFocus()
+    window.run_popen.finish(qtbot)  # type: ignore[attr-defined]
+    _run_to_its_end(window, qtbot)
+    assert window.step is Step.RESULTS
+
+
+def test_the_field_the_run_began_in_may_be_gone(window: MainWindow, qtbot: QtBot) -> None:
+    window.vtk_action.setChecked(False)
+    line = _run_with_a_field(window, qtbot, focus_first=True)
+    window.select_path(("physics", "heat", "boundary_conditions", 1))
+    qtbot.waitUntil(lambda: not isValid(line), timeout=5_000)  # its form was deleted
+    other = _visible_line(window)
+    other.setFocus()
+    qtbot.waitUntil(other.hasFocus, timeout=5_000)
+    window.run_popen.finish(qtbot)  # type: ignore[attr-defined]
+    _run_to_its_end(window, qtbot)
+    assert window.step is Step.PHYSICS
+    assert other.hasFocus()
+
+
+def _visible_line(window: MainWindow) -> QLineEdit:
+    assert window.form is not None
+    return next(e for e in window.form.findChildren(QLineEdit) if e.isVisible())
+
+
+def _run_with_a_field(window: MainWindow, qtbot: QtBot, *, focus_first: bool = False) -> QLineEdit:
+    """Start a run that ends when told, and return a field of the form shown meanwhile."""
     folder = window.document.base_folder
     shutil.copytree(DATA / "heated_plate", folder / "results" / "heated_plate")
     window.select_path(("physics", "heat", "boundary_conditions", 0))
     window.show()
     window.activateWindow()
-    window.run_popen = _engine_that_solved("results/heated_plate/manifest.json")
+    if focus_first:
+        line = _visible_line(window)
+        line.setFocus()
+        qtbot.waitUntil(line.hasFocus, timeout=5_000)
+    window.run_popen = _engine_that_solved("results/heated_plate/manifest.json", when_told=True)
     assert window.run_model()
-    line = next(e for e in window.form.findChildren(QLineEdit) if e.isVisible())
-    line.setFocus()
-    qtbot.waitUntil(line.hasFocus, timeout=5_000)
-    qtbot.keyClicks(line, "12")  # and no Enter: the model does not have it yet
-    typed = line.text()
-    _run_to_its_end(window, qtbot)
-    assert window.step is Step.PHYSICS
-    assert line.hasFocus()
-    assert line.text() == typed
+    return _visible_line(window)
 
 
 def test_a_run_that_fails_keeps_the_step(window: MainWindow, qtbot: QtBot) -> None:

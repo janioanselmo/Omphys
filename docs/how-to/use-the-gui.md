@@ -359,7 +359,7 @@ same check from a terminal (exit code 0 when the view can draw). The environment
 
 When a run ends well, the window passes to the **Results** step, and the tab of the same name
 beside the geometry view opens the first field at its last instant. If you changed the model
-meanwhile, or are typing in a field, only the tab opens and the step stays; after an error,
+meanwhile, or the cursor is now in a field of the form, only the tab opens and the step stays; after an error,
 nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
 another machine opens too, and so does the folder of one point of a sweep; a

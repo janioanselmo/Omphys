@@ -24,6 +24,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QDockWidget,
     QFileDialog,
@@ -237,7 +238,8 @@ class MainWindow(QMainWindow):
         self.run_progress = RunProgress()
         self.last_outcome: RunOutcome | None = None
         self._run_active = False
-        self._at_run: tuple[tuple[str, str], tuple[QLineEdit | None, str]] = (("", ""), (None, ""))
+        self._at_run: tuple[tuple[str, str], tuple[QWidget | None, str]] = (("", ""), (None, ""))
+        """The texts of the model, and the field with the cursor, when the run began."""
         self._run_document: ModelDocument | None = None
         self._run_panel: SweepPanel | StudyPanel | None = None
         self._last_lines: deque[str] = deque(maxlen=LAST_LINES)
@@ -2273,9 +2275,7 @@ class MainWindow(QMainWindow):
             self.report_error(self.tr("Cannot start the engine: {0}").format(error))
             return False
         self._run_active = True
-        line = QApplication.focusWidget()
-        typed = (line, line.text()) if isinstance(line, QLineEdit) else (None, "")
-        self._at_run = self._texts(), typed
+        self._at_run = self._texts(), self._cursor()
         self._run_document = self._document
         self.results_view.prepare_graphics()  # the OpenGL check runs beside the engine
         self._run_panel = panel
@@ -2432,6 +2432,7 @@ class MainWindow(QMainWindow):
 
     def _run_finished(self, outcome: RunOutcome) -> None:
         self.last_outcome = outcome
+        busy = self._edited_since_the_run()  # before the results are shown: that moves the cursor
         self._run_ended()
         ours = self._run_document is self._document
         failed_points = 0
@@ -2452,7 +2453,7 @@ class MainWindow(QMainWindow):
             problem = ""
             if outcome.manifest and ours and Path(outcome.manifest).name not in shown:
                 problem = self._show_results(Path(outcome.manifest))
-            if ours and not problem and not self.at_start and not self._edited_since_the_run():
+            if ours and not problem and not self.at_start and not busy:
                 self._to_the_results()
         elif self._runner.cancelled or outcome.process.cancelled:
             self.log.write(self.tr("Run aborted."))
@@ -2483,13 +2484,29 @@ class MainWindow(QMainWindow):
     def _texts(self) -> tuple[str, str]:
         return self._document.text, self.yaml_editor.toPlainText()
 
+    def _cursor(self) -> tuple[QWidget | None, str]:
+        """Return the field of the form or the YAML editor that has the cursor, and its text."""
+        field = QApplication.focusWidget()
+        if field is not None and self.settings.isAncestorOf(field):
+            if isinstance(field, QLineEdit):
+                return field, field.text()
+            if isinstance(field, QComboBox) and field.isEditable():  # a unit
+                return field, field.currentText()
+            if isinstance(field, QPlainTextEdit) and not field.isReadOnly():
+                return field, field.toPlainText()
+        return None, ""
+
     def _edited_since_the_run(self) -> bool:
-        """Whether the user changed the model since the run began, or is typing in a field."""
-        texts, typed = self._at_run
-        if self._texts() != texts:
-            return True
-        line = QApplication.focusWidget()
-        return isinstance(line, QLineEdit) and line.isModified() and (line, line.text()) != typed
+        """Whether the user changed the model since the run began, or is about to.
+
+        About to: the cursor is in a field where it was not, or that has another text. The
+        field of then may be gone, its form built again; it is only compared, never read.
+        """
+        texts, (field, text) = self._at_run
+        now, written = self._cursor()
+        return self._texts() != texts or (
+            now is not None and (now is not field or written != text)
+        )
 
     def _study_finished(self, outcome: RunOutcome) -> None:
         """Show the indices of a study that ended, or why there are none."""
