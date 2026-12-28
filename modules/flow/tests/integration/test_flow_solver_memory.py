@@ -151,16 +151,16 @@ materials:
   m:
     regions: fluid
     properties:
-      density: 1 kg/m^3
-      dynamic_viscosity: 1e-5 Pa*s
+      density: DENSITY kg/m^3
+      dynamic_viscosity: VISCOSITY Pa*s
       thermal_conductivity: 0.6 W/(m*K)
-      heat_capacity: 4000 J/(kg*K)
+      heat_capacity: CAPACITY J/(kg*K)
 physics:
   flow:
     type: laminar_flow
     sources:
       - type: body_force
-        force_density_y: {{expression: "1e-18[N/m^3]*(temperature/1[K] - 300)"}}
+        force_density_y: {{expression: "LIFT[N/m^3]*(temperature/1[K] - 300)"}}
     boundary_conditions:
       - {{type: wall, boundaries: [left, right, bottom]}}
       - {{type: wall, boundaries: top, wall_velocity_x: {SPEED!r} m/s}}
@@ -180,8 +180,25 @@ studies:
 """
 
 
+def _group(times: float) -> str:
+    """The same Reynolds, Peclet and Grashof numbers, with a pressure ``times`` as large."""
+    values = {
+        "DENSITY": times,
+        "VISCOSITY": 1e-5 * times,
+        "CAPACITY": 4000 / times,
+        "LIFT": 1e-18 * times,
+    }
+    text = GROUP
+    for name, value in values.items():
+        text = text.replace(name, repr(value))
+    return text
+
+
 def test_a_monolithic_group(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Newton's matrix of velocity, pressure and temperature: scaled, or with more memory."""
+    """Newton's matrix of velocity, pressure and temperature is scaled.
+
+    The same flow with a viscosity of 100 Pa s, which needs nothing, is the reference.
+    """
     fields, given = [], direct.block_scales
 
     def recorded(matrix: Any, sizes: Any) -> list[float]:
@@ -189,20 +206,21 @@ def test_a_monolithic_group(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> No
         return given(matrix, sizes)
 
     monkeypatch.setattr(direct, "block_scales", recorded)
-    scaled, _ = solve("scaled", GROUP)
+    times = 1e7
+    plain, _ = solve("plain", _group(times))
+    assert not _notes(plain)
+    scaled, _ = solve("scaled", _group(1.0))
     assert fields == [2, 3]  # the first guess of the flow alone, then the group
     [note] = _notes(scaled)
     assert "2 factorisation(s)" in note and "scaled to the same size" in note
-    monkeypatch.setattr(direct, "block_scales", lambda matrix, sizes: [1.0] * len(sizes))
-    larger, _ = solve("larger", GROUP)
-    assert "with a margin of up to" in _notes(larger)[0]
-    assert scaled.result is not None and larger.result is not None
-    for a, b in zip(scaled.result.fields, larger.result.fields, strict=True):
-        size = max(abs(b.minimum), abs(b.maximum))
-        print(
-            f"group, {a.name}: {(a.minimum - b.minimum) / size}, {(a.maximum - b.maximum) / size}"
-        )
-        assert (a.minimum, a.maximum) == pytest.approx((b.minimum, b.maximum), abs=1e-7 * size)
+    assert scaled.result is not None and plain.result is not None
+    for a, b in zip(scaled.result.fields, plain.result.fields, strict=True):
+        unit = times if a.name == "pressure" else 1.0
+        expected = (b.minimum / unit, b.maximum / unit)
+        size = max(abs(value) for value in expected)
+        differences = [(a.minimum - expected[0]) / size, (a.maximum - expected[1]) / size]
+        print(f"group, {a.name}: {differences}")
+        assert differences == pytest.approx([0.0, 0.0], abs=1e-7)
 
 
 CUBE = f"""\
