@@ -136,6 +136,8 @@ physics:
     parameters: {frequency: 2.45 GHz}
     boundary_conditions:
       - {type: perfect_electric_conductor, boundaries: [walls, skin]}
+    sources:
+      - {type: current_density, regions: air, current_density_real_y: 1 A/m^2}
 studies:
   main: {steps: [{type: stationary}]}
 """

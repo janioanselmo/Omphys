@@ -12,6 +12,7 @@ from typing import Any
 
 from omphys.domain.physics import PhysicsSetup
 from omphys.infrastructure.fenicsx import FenicsxContext
+from omphys_rf.infrastructure.fenicsx.medium import cell_values
 
 CELLS_PER_WAVELENGTH = {1: 22.0, 2: 3.3}
 """By degree, the cells per wavelength that gave a plane wave to 5 % in L2.
@@ -41,16 +42,10 @@ def resolution_note(context: FenicsxContext, setup: PhysicsSetup, k_squared: Any
     from mpi4py import MPI
 
     mesh = context.mesh
-    space = fem.functionspace(mesh, ("DG", 0))
     real, loss = k_squared
-    k = ufl.sqrt((ufl.sqrt(real**2 + loss**2) + real) / 2)
-
-    def by_cell(expression: Any) -> Any:
-        values = fem.Function(space)
-        values.interpolate(fem.Expression(expression, space.element.interpolation_points))
-        return values.x.array
-
-    k_cells, h_cells = by_cell(k), by_cell(context.cell_diameter)
+    k_cells = cell_values(context, ufl.sqrt((ufl.sqrt(real**2 + loss**2) + real) / 2))
+    h_cells = cell_values(context, context.cell_diameter)
+    space = fem.functionspace(mesh, ("DG", 0))
     volumes = fem.assemble_vector(context.form(ufl.TestFunction(space) * context.dx())).array
     owned = mesh.topology.index_map(mesh.topology.dim).size_local
     found = []
