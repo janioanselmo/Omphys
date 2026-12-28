@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,7 +19,7 @@ sys.path.insert(
     0, str(Path(__file__).resolve().parents[4] / "benchmarks" / "verification" / "adaptive_mesh")
 )
 
-from transient_cases import model_text, solve_transient
+from transient_cases import THERMOSTAT, model_text, solve_transient, two_steps
 
 pytestmark = pytest.mark.integration
 
@@ -68,6 +69,84 @@ def test_the_layer_under_a_wall_takes_the_cells(write_model: Write, shared_dir: 
     assert refined.errors[-1] / refined.norms[-1] < 1.1 * uniform.errors[0] / uniform.norms[0]
     assert refined.unknowns[-1] < uniform.unknowns[0] / 4
     assert refined.work < uniform.work / 1.5  # the runs on the coarser meshes included
+
+
+def test_an_event_that_moves_the_heat_at_the_end(
+    write_model: Write, shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The source changes place at 0.9 s of 1 s: both places get small cells."""
+    import numpy as np
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx import adaptive
+
+    meshes = []
+    refine = adaptive.refine_mesh
+
+    def kept(mesh: Any, marked: Any) -> Any:
+        meshes.append(refine(mesh, marked))
+        return meshes[-1]
+
+    monkeypatch.setattr(adaptive, "refine_mesh", kept)
+    step = "scheme: crank_nicolson, span: {end: 1 s, step: 0.1 s}"
+    text = model_text("switched", step, size=0.0625, settings="target_energy_error: 0.2")
+    rounds, manifest = solve_transient(write_model, shared_dir / "out", "switched", text)
+    assert manifest["engine"]["adaptive"]["target_reached"]
+    assert all(0.7 < value < 1.3 for value in rounds.efficiency)
+    [change] = manifest["engine"]["events"]  # those of the last mesh only
+    assert change["time_s"] == pytest.approx(0.9)
+    final = meshes[-1].handle.mesh
+    owned = final.topology.index_map(2).size_local
+    centres = final.geometry.x[final.geometry.dofmaps[0][:owned]].mean(axis=1)[:, :2]
+    near = [
+        MPI.COMM_WORLD.allreduce(int((np.hypot(*(centres - c).T) < 0.12).sum()))
+        for c in (0.25, 0.5, 0.75)
+    ]
+    assert min(near[0], near[2]) > 2 * near[1]
+
+
+def test_an_event_that_follows_the_solution_does_not_stop_the_rounds(
+    write_model: Write, shared_dir: Path
+) -> None:
+    """A thermostat may switch at other instants on each mesh; the mesh only gets finer."""
+    text = THERMOSTAT.replace("SIZE", "0.0625").replace("SETTINGS", "target_energy_error: 0.15")
+    report = run(write_model("thermostat", text), shared_dir / "out")
+    assert report.ok, report.problems
+    found = report.manifest["engine"]["adaptive"]
+    assert found["target_reached"]
+    relative = [r["estimated_relative_energy_error"] for r in found["rounds"]]
+    assert len(relative) > 2
+    assert relative == sorted(relative, reverse=True)
+    switched = report.manifest["engine"]["events"]
+    assert {round(c["value"], 9) for c in switched} == {0.0, 1.0}
+
+
+def test_two_steps_have_an_error_each(write_model: Write, shared_dir: Path) -> None:
+    """The second goes on from the first, on the same mesh."""
+    spans = ("end: 0.1 s, step: 0.05 s", "start: 0.1 s, end: 0.4 s, step: 0.1 s")
+    text = two_steps("linear", *spans, 0.25, TWICE)
+    rounds, manifest = solve_transient(write_model, shared_dir / "out", "linear", text)
+    assert all(0.85 < value < 1.1 for value in rounds.efficiency)
+    entries = manifest["engine"]["adaptive"]["rounds"]
+    assert len(entries) == 3
+    for number, entry in enumerate(entries):
+        assert [(e["study"], e["step"]) for e in entry["steps"]] == [("main", 1), ("main", 2)]
+        given = [e["estimated_energy_error"] for e in entry["steps"]]
+        assert given == rounds.estimates[2 * number : 2 * number + 2]
+        relative = [e["estimated_relative_energy_error"] for e in entry["steps"]]
+        assert entry["estimated_relative_energy_error"] == max(relative)
+        assert entry["unknowns"] == entry["steps"][0]["unknowns"]
+
+
+def test_a_short_step_counts_as_much_as_a_long_one(write_model: Write, shared_dir: Path) -> None:
+    """The heat is elsewhere in the second step, a ninth as long: it reaches the target too."""
+    spans = ("end: 0.9 s, step: 0.1 s", "start: 0.9 s, end: 1 s, step: 0.02 s")
+    text = two_steps("switched", *spans, 0.0625, "target_energy_error: 0.2")
+    rounds, manifest = solve_transient(write_model, shared_dir / "out", "switched", text)
+    found = manifest["engine"]["adaptive"]
+    assert found["target_reached"]
+    for errors, norms in ((rounds.errors[-2:], rounds.norms[-2:]),):
+        assert all(e < 0.25 * n for e, n in zip(errors, norms, strict=True))
 
 
 def test_what_the_run_writes(write_model: Write, shared_dir: Path) -> None:
