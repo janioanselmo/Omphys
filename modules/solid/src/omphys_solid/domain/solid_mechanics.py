@@ -308,7 +308,7 @@ MATERIAL_PROPERTIES = (
     _spec(
         "density",
         "kg/m**3",
-        "Density rho, for gravity and inertia (eigenfrequency steps).",
+        "Density rho, for gravity and inertia (transient steps and natural modes).",
         required=False,
         needed_by_transient=True,
     ),
@@ -856,7 +856,7 @@ SOLID_MECHANICS = PhysicsInterface(
     name=Identifier("solid_mechanics"),
     boundary_flows=(Identifier("reaction_force"),),
     description=(
-        "Elastic solid, linear or hyperelastic (material_model), stationary and natural modes: "
+        "Elastic solid, linear or hyperelastic (material_model): "
         "3D, 2D axisymmetric, and plane 2D in plane strain."
     ),
     variables=(DISPLACEMENT,),
@@ -887,8 +887,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     name=Identifier("solid_mechanics_plane_stress"),
     boundary_flows=(Identifier("reaction_force"),),
     description=(
-        "Elastic thin plate, linear or hyperelastic (material_model), stationary and natural "
-        "modes: plane 2D in plane stress."
+        "Elastic thin plate, linear or hyperelastic (material_model): plane 2D in plane stress."
     ),
     variables=(DISPLACEMENT,),
     boundary_condition_types=BOUNDARY_CONDITIONS,
