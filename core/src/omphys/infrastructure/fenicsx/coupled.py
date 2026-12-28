@@ -2963,7 +2963,7 @@ def _add_coupling_terms(
 
     done: list[tuple[Any, CoupledGroup]] = []
     seen: set[str] = set()
-    fields = {**frozen, **{m.field_name: m.solved[m.field_name] for m in members.values()}}
+    fields = {**frozen, **{name: u for m in members.values() for name, u in m.solved.items()}}
     for member in members.values():
         for coupling in model.couplings_into(member.label):
             if str(coupling.label) in seen:
