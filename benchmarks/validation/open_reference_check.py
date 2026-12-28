@@ -10,6 +10,11 @@ builds itself, solve one quick configuration again and check it
 
 - ``--tool skfem`` (default): ``heat_plate_reference`` and ``heat_contact_reference``,
   scikit-fem's coarse P2 grid (relative 1e-7) and Omphys's P2 run on its 4 mm mesh.
+- ``--tool petri``: ``petri_electrodes_reference`` (3D, scikit-fem P2) on its three Gmsh meshes,
+  built again with the ``gmsh`` package and the example parameters. Gmsh 4.15.2 on Linux makes
+  the committed meshes again, where the codes agree to ``PETRI_TOLERANCE``. Another version or
+  system may change a few tetrahedra: the output says so, and ``PETRI_OTHER_MESH_TOLERANCE``
+  applies.
 - ``--tool ngsolve``: ``capacitor_fringing_reference`` and ``plate_hole_reference`` (plane
   stress and plane strain), an order 8 run of NGSolve, and ``waveguide_iris_reference`` and
   ``waveguide_capacitive_iris_reference``, an order 3 run (relative 1e-7); and Omphys's
@@ -18,6 +23,8 @@ builds itself, solve one quick configuration again and check it
 Usage (from the repository root)::
 
     uv run --group reference python benchmarks/validation/open_reference_check.py
+    uv run --group reference python \
+        benchmarks/validation/open_reference_check.py --tool petri
     uv run --only-group reference-ngsolve python \
         benchmarks/validation/open_reference_check.py --tool ngsolve
 
@@ -29,6 +36,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import sys
+import tempfile
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -43,6 +51,15 @@ CASES = {
     "heat_plate_reference": ("p2_h5", "heat_plate_reference"),
     "heat_contact_reference": ("p2_h5", "heat_contact_reference"),
 }
+# The Petri dish: the name of the committed runs -> the size of the mesh at the films (mm).
+PETRI_MESHES = {"petri_near0.8": 0.8, "petri_near0.4": 0.4, "petri_near0.25": 0.25}
+PETRI_FAR = 6.0
+# Relative, on the same mesh. Largest measured between the codes: 5e-8, in the temperature rise
+# (the tolerance of the iterative solvers); the rest agrees to 1e-9.
+PETRI_TOLERANCE = 2e-7
+# Relative, on a mesh with a few tetrahedra more or less (Gmsh on Windows, 2026-12-28): the
+# largest was 4.5e-5.
+PETRI_OTHER_MESH_TOLERANCE = 2e-4
 # NGSolve: the run solved again of each case and mode, the Omphys run it is checked against,
 # and the relative tolerances by the start of the quantity's key:
 # about three times the largest difference measured on 2026-12-23, which is Omphys's own
@@ -128,6 +145,36 @@ def check_skfem(tools: ModuleType) -> bool:
     return good
 
 
+def check_petri(tools: ModuleType) -> bool:
+    """Mesh and solve the Petri dish again; return whether every check passed."""
+    case = HERE / "petri_electrodes_reference"
+    mesher = load(case / "make_mesh.py", "petri_make_mesh")
+    solver = load(case / "reference_open/solve_skfem.py", "petri_solve")
+    compare = load(case / "reference_open/compare.py", "petri_compare")
+    committed = tools.read_json(case / "reference_open/results_skfem.json")["runs"]
+    omphys = tools.read_json(case / "reference_open/results_omphys.json")["runs"]
+    dimensions = mesher.read_dimensions(case / "parameters.example.yaml")
+    good = True
+    with tempfile.TemporaryDirectory() as folder:
+        for name, near in PETRI_MESHES.items():
+            mesh = Path(folder) / f"{name}.msh"
+            mesher.build(mesh, dimensions, near, PETRI_FAR, open_edges=False)
+            fresh = solver.solve(mesh)
+            cells, expected = fresh["tetrahedra"], committed[name]["tetrahedra"]
+            same = cells == expected
+            tolerance = PETRI_TOLERANCE if same else PETRI_OTHER_MESH_TOLERANCE
+            note = "the committed mesh" if same else f"another mesh than the {expected} committed"
+            print(f"{name}: {cells} tetrahedra ({note}), {fresh['elapsed_s']} s", flush=True)
+            ours = compare.flat_skfem(fresh)
+            good &= check(
+                "vs committed scikit-fem", ours, compare.flat_skfem(committed[name]), tolerance
+            )
+            good &= check(
+                "vs Omphys, same settings", ours, compare.flat_omphys(omphys[name]), tolerance
+            )
+    return good
+
+
 def check_ngsolve(tools: ModuleType) -> bool:
     """Rerun one NGSolve configuration per case and mode; return whether every check passed."""
     good = True
@@ -154,10 +201,11 @@ def check_ngsolve(tools: ModuleType) -> bool:
 def main(argv: list[str] | None = None) -> int:
     """Run the checks of one tool; return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--tool", choices=("skfem", "ngsolve"), default="skfem")
+    parser.add_argument("--tool", choices=("skfem", "petri", "ngsolve"), default="skfem")
     args = parser.parse_args(argv)
     tools = load(HERE / "open_reference_tools.py", "open_reference_tools")
-    good = check_skfem(tools) if args.tool == "skfem" else check_ngsolve(tools)
+    checks = {"skfem": check_skfem, "petri": check_petri, "ngsolve": check_ngsolve}
+    good = checks[args.tool](tools)
     print("all checks passed" if good else "some checks FAILED")
     return 0 if good else 1
 
