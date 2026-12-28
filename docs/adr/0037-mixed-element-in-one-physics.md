@@ -175,9 +175,9 @@ segregated group (`MixedSteps`, in `mixed.py`).
   mixed solid has two kinds, forces and volumes, that no constant makes comparable from the
   start: both are zero in a body at its reference temperature.
 - *Block.* The mixed function is one block of the system of `fields_block.py`, the one of groups
-  with a flow. Each iteration also assembles the solid's own equations with the other fields as
-  they are and judges its residual by kind of row and its change as the segregated loop does; no
-  other factorisation. The other physics keep their own scales. *Rejected:* two blocks, `u` and
+  with a flow. Each iteration also assembles the solid's own matrix, against whose terms the
+  residual of each kind of row of the block is judged, and its change as the segregated loop does;
+  no other factorisation. The other physics keep their own scales. *Rejected:* two blocks, `u` and
   `p`, with a weight each: the couplings write on the mixed function, and the weights have no
   value at the start.
 - *Steps.* Full ones, for every member of such a group, then the pseudo-transient continuation: a
@@ -187,12 +187,28 @@ segregated group (`MixedSteps`, in `mixed.py`).
   that of a non-local term (ADR 0022, option C). *Rejected:* leaving it out, as first planned: 13
   iterations where 2 do, and no convergence with a stronger coupling. What does not fit is refused
   with the final fields.
+- *Round-off of what is read.* The other fields are solved again in every iteration, so their
+  round-off is new in each: at the reference temperature the thermal strain is only that. A row
+  also passes when its residual is under 1e-15 of its terms in the fields of others
+  (`Σ_j |J_ij| |x_j|`, whichever they are); measured 2e-17 to 7e-17. Without it a body at rest did
+  not converge; a rise of 1e-8 K at 293 K is still solved to what its temperature is known to.
+- *In the continuation* the pseudo-time term is as large as the stiffest physics, and its round-off
+  is above the residual asked of a conductor: there the test of every physics of such a group
+  allows the round-off (1e-13) of all its terms. The solution itself is judged without that term.
+- *Limit, of every monolithic group and older than this one:* in an axisymmetric model whose data
+  raise the estimated quadrature degree of the residual, the Jacobian is integrated with a lower one
+  (9 and 7 in the manufactured case) and the terms in 1/r differ. Newton's method converges by a
+  factor of about 5 per iteration there: 9 iterations on the coarsest mesh, where 2 do in plane
+  strain, to the same solution. If that is not enough it stops with an error.
 - *Still refused in such a group:* a linear solver other than `direct` (the pressure block is
   indefinite, or zero at ν = 0.5), inertia, a physics of several fields.
 - *Measured* (`test_solid_mixed_monolithic.py`), a source of heat that reads the displacement:
   manufactured solution in plane strain with ν 0.3, 0.4999 and 0.5, L2 rates 3.0 (temperature),
-  3.0 (displacement) and 2.0 to 2.1 (pressure); the fields of the converged segregated loop within
-  3e-11 (relative L2) in 13 cases, rubber, 3D, axisymmetric, radiation and time steps among them.
+  3.0 (displacement) and 2.0 to 2.1 (pressure), the same about an axis; in 3D, on two meshes, 3.2,
+  2.6 and 1.9; the fields of the converged segregated loop within 3e-11 (relative L2) in 15 cases,
+  rubber, 3D, axisymmetric, radiation and time steps among them. Enclosed bars at ν = 0.5, two in one
+  group and one in 3D, against their closed form: 6e-5 and 1.2e-4 (displacement), 2e-3 and 2.5e-3
+  (pressure).
   A linear bar at ν = 0.5 takes 2 iterations, the loop 13; with 30 times that coupling, still 2,
   and the loop diverges.
 

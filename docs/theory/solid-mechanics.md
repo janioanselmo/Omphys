@@ -986,13 +986,19 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
   displacement.
   - Manufactured solution in plane strain, P2-P1 with a P2 temperature, meshes 1/4, 1/8 and 1/16,
     L2 rates at $\nu$ = 0.3, 0.4999 and 0.5: temperature 2.96, displacement 3.00 to 3.01, pressure
-    2.03 to 2.09.
+    2.03 to 2.09. Axisymmetric, $\nu$ = 0.4999 and 0.5: 2.95, 3.02 and 2.10. In 3D, $\nu$ = 0.5,
+    meshes 1/3 and 1/6: 3.24, 2.65 and 1.93.
   - A good conductor cooled on its sides, a scalar equation for its temperature: the rise (67 K,
     and 70 K for `incompressible_neo_hookean`) within 3e-6.
-  - The fields of the converged segregated loop within 3e-11 (relative L2) in 13 cases: $\nu$ from
+  - The fields of the converged segregated loop within 3e-11 (relative L2) in 15 cases: $\nu$ from
     0.3 to 0.5, axisymmetric, 3D, `incompressible_neo_hookean`, radiation, a stiffness that reads
     the temperature, Joule heating as a third physics, Euler, Crank-Nicolson and adaptive steps,
-    an implicit state variable. The enclosed body too, in 2 iterations against 22.
+    state variables (implicit, explicit, the highest temperature reached). The enclosed body too, in
+    2 iterations against 22, and in time.
+  - Bars held between rollers at $\nu$ = 0.5, two of them in one group and one in 3D, against their
+    closed form: displacement within 1.2e-4, pressure within 2.5e-3 (meshes of 0.05 m).
+  - A body at its reference temperature does not move (1e-18 m), and a rise of 1e-8 K expands it as
+    in the loop, within 2e-6.
 - **Pressure level of an enclosed incompressible body** (`test_solid_pressure_level.py`),
   serial and `mpirun -n 2`, $\nu = 0.5$, $\mu$ = 1 Pa:
   - fixed unit square with a manufactured displacement and $p = y \cos \pi x$ (zero mean):

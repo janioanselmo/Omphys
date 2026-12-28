@@ -23,9 +23,11 @@ temperature that fits.
 found with it (:class:`~omphys.infrastructure.fenicsx.mixed.MixedSteps`).
 
 **In a monolithic group** the mixed function is one block of the system. At each iteration of
-the group's Newton's method the member's own equations, with the others as they are, tell the
-residual of each kind of row (:meth:`MixedMember.row_error`) and the change, as in the loop;
-that costs their assembly, not a factorisation. What the level of the auxiliary unknown
+the group's Newton's method the residual of each kind of its rows is compared with their terms
+(:meth:`MixedMember.row_error`), and the change is judged, as in the loop; that costs the
+assembly of the member's own matrix, not a factorisation. The round-off of the rows is then also
+that of the fields they read, which are solved again in every iteration: near the reference
+temperature the thermal strain is that round-off. What the level of the auxiliary unknown
 balances follows the fields of the others at every evaluation (:attr:`MixedMember.follows`).
 What such a group does not take:
 :meth:`~omphys.domain.model.SimulationModel.mixed_group_refusal`.
@@ -51,6 +53,13 @@ from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 ROUND_OFF = 1e-13
 """Sum of a row, relative to that of its absolute terms, under which it is noise."""
 
+READ_ROUND_OFF = 1e-15
+"""The same for the terms in the fields of others: a few times the machine's epsilon.
+
+Measured in a group, with a body at rest (293 K, meshes of 0.1 to 0.02 m): 2e-17 to 7e-17. The
+sums of a row's own terms, with the two unknowns of very different sizes, are noisier.
+"""
+
 _TINY = 1e-300
 
 
@@ -59,6 +68,8 @@ class MixedMember(_Member):
 
     view: FieldView
     level: FreeLevel | None = None
+    _read: tuple[float, float] = (0.0, 0.0)
+    """Size of the terms in the fields of others, by kind of row, at the last :meth:`row_error`."""
     excess: str | None = None
     """Why the prescribed values of the last solve admit no solution, if they do not."""
 
@@ -196,10 +207,28 @@ class MixedMember(_Member):
             )
             self.u.x.scatter_forward()
 
-    def row_error(self, norm: float) -> float:
+    def row_error(self, norm: float, rows: Callable[[], tuple[Any, Any]]) -> float:
         """Return the largest residual of the two kinds of rows, relative to their terms."""
+        from dolfinx.fem.petsc import assign
+
         del norm  # forces and volumes together
-        return self.residual_norm()
+        assert self.newton is not None
+        values, read = rows()
+        problem = self.newton.problem
+        residual, terms = problem.x.duplicate(), problem.x.duplicate()
+        try:
+            residual.setArray(values)
+            terms.setArray(read)
+            self._read = (_norm(terms, self._field_rows), _norm(terms, ~self._field_rows))
+            noise = (READ_ROUND_OFF * self._read[0], READ_ROUND_OFF * self._read[1])
+            assign(self.u, problem.x)
+            problem.solver.computeJacobian(problem.x, problem.A)
+            return max(
+                row_errors(problem.A, problem.x, residual, self._field_rows, self._added, noise)
+            )
+        finally:
+            residual.destroy()
+            terms.destroy()
 
     def line_search_scale(self, start: float) -> float:
         """Return 1: with full steps nothing compares these rows with the others."""
@@ -262,6 +291,11 @@ class MixedMember(_Member):
             step.setArray(change * self._field_rows)
             problem.A.mult(step, force)
             noise, _ = round_off(problem.A, problem.x, self._field_rows, self._added)
+            # the fields read come from a solve of their own: their noise is that of a solution
+            noise += ROUND_OFF * self._read[0]
+            if self._read[1] > 0.0:  # a volume that is noise deforms the body too
+                ratio = force_per_volume(problem.A, self._field_rows)
+                noise += ROUND_OFF * self._read[1] * ratio
             if _norm(force, self._field_rows) <= noise:
                 return 0.0
         finally:
@@ -318,7 +352,12 @@ def _norm(vector: Any, rows: Any) -> float:
 
 
 def row_errors(
-    matrix: Any, x: Any, residual: Any, field: Any, added: float = 0.0
+    matrix: Any,
+    x: Any,
+    residual: Any,
+    field: Any,
+    added: float = 0.0,
+    read: tuple[float, float] = (0.0, 0.0),
 ) -> tuple[float, float]:
     """Return the residual ``R = K x + r`` relative to its terms, by kind of row.
 
@@ -333,6 +372,8 @@ def row_errors(
         Which owned unknowns are the field's; the others are the auxiliary ones.
     added : float
         Size of what the terms add the field to (:class:`~.context.NonlinearTerms`).
+    read : tuple of float
+        Round-off, by kind of row, of the terms in the fields of others.
 
     Returns
     -------
@@ -357,9 +398,9 @@ def row_errors(
             vector.destroy()
     noise = round_off(matrix, x, field, added)
     errors = []
-    for kind, size, least in zip(kinds, sizes, noise, strict=True):
+    for kind, size, least, more in zip(kinds, sizes, noise, read, strict=True):
         row = _norm(residual, kind)
-        errors.append(0.0 if row <= least else row / max(size, _TINY))
+        errors.append(0.0 if row <= least + more else row / max(size, _TINY))
     return errors[0], errors[1]
 
 
@@ -381,6 +422,27 @@ def round_off(matrix: Any, x: Any, field: Any, added: float = 0.0) -> tuple[floa
         return ROUND_OFF * _norm(total, field), ROUND_OFF * _norm(total, ~field)
     finally:
         for thing in (positive, size, total):
+            thing.destroy()
+
+
+def force_per_volume(matrix: Any, field: Any) -> float:
+    """Return the force that goes with a volume in the rows of a mixed matrix: their sizes' ratio.
+
+    That of the terms of the field's unknowns in the two kinds of rows, ``|K_uu| / |K_pu|``.
+    """
+    import numpy as np
+
+    positive, ones, total = matrix.duplicate(), matrix.createVecRight(), matrix.createVecLeft()
+    try:
+        rows, columns, values = matrix.getValuesCSR()
+        positive.setValuesCSR(rows, columns, np.abs(values))
+        positive.assemble()
+        ones.setArray(np.where(field, 1.0, 0.0))
+        positive.mult(ones, total)
+        volume = _norm(total, ~field)
+        return _norm(total, field) / volume if volume > 0.0 else 0.0
+    finally:
+        for thing in (positive, ones, total):
             thing.destroy()
 
 

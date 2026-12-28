@@ -53,6 +53,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from functools import partial
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -72,7 +73,7 @@ from omphys.infrastructure.fenicsx.fields import (
     attach_constant,
     relative_step,
 )
-from omphys.infrastructure.fenicsx.mixed_member import MixedMember
+from omphys.infrastructure.fenicsx.mixed_member import ROUND_OFF, MixedMember
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.regular import pin_newton
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
@@ -296,6 +297,8 @@ class _GroupTest:
         self._scales: list[float] = []
         self._judged_by_data = False
         self._kept: list[Any] = []
+        self._steady = 0  # handle of the solver of the problem itself
+        self._mixed = any(isinstance(m, MixedMember) for m in self.members)
 
     def begin(self, rtol: float, atol: float) -> None:
         """Measure the scales at the current fields, for the solve to come, and weight the rows."""
@@ -317,6 +320,7 @@ class _GroupTest:
         :class:`~omphys.infrastructure.fenicsx.fields.FieldControl`).
         """
         problem.solver.setConvergenceTest(self)
+        self._steady = self._steady or int(problem.solver.handle)
         for first, member in zip(self.firsts, self.members, strict=True):
             # one at most: two flows in a group would both be read, and a field has one solver
             if member.constant is not None and not self._kept:
@@ -350,9 +354,14 @@ class _GroupTest:
         assign(snes.getSolution(), self.unknowns)
         for function in self.unknowns:  # SNES's vector may hold old values of the ghosts
             function.x.scatter_forward()
+        # The pseudo-time term is as large as the stiffest member's terms: its round-off may be
+        # far above the residual another member is asked for. The end is judged without it.
+        marching = self._mixed and int(snes.handle) != self._steady
         own = [
             member.row_error(
-                math.sqrt(sum(rows[first + i] ** 2 for i in member.evolving)) / abs(float(w.value))
+                math.sqrt(sum(rows[first + i] ** 2 for i in member.evolving))
+                / abs(float(w.value)),
+                partial(self._rows, snes, iteration, first, w, marching),
             )
             for first, member, w in zip(self.firsts, self.members, self.weights, strict=True)
         ]
@@ -360,7 +369,13 @@ class _GroupTest:
         for member in self.members:
             member.keep()
         agree = bool(self.changes) and all(c <= self._rtol for c in self.changes.values())
-        self._judge(own)
+        noise = [0.0] * len(own)
+        if marching and iteration:
+            for k, (first, w) in enumerate(zip(self.firsts, self.weights, strict=True)):
+                sizes = self._rows(snes, iteration, first, w, marching)[1]
+                total = snes.comm.tompi4py().allreduce(float(sizes @ sizes))
+                noise[k] = ROUND_OFF * math.sqrt(total)
+        self._judge(own, noise)
         if agree and not self.solved and not self._judged_by_data:
             self._judged_by_data = True  # nothing left to change: judged by the data too
             self._scales = _data_scales(
@@ -368,13 +383,50 @@ class _GroupTest:
                 self._zero,
                 lambda: [m.residual_norm(linearised=True) for m in self.members],
             )
-            self._judge(own)
+            self._judge(own, noise)
         return int(reasons.CONVERGED_FNORM_RELATIVE) if agree and self.solved else 0
 
-    def _judge(self, norms: Sequence[float]) -> None:
-        """Set each residual relative to its scale, and whether all are small enough."""
+    def _rows(
+        self, snes: Any, iteration: int, block: int, weight: Any, whole: bool
+    ) -> tuple[Any, Any]:
+        """Return the residual of a block's owned rows, and the size of what they read.
+
+        The size of the terms of the other blocks, ``sum_j |J_ij| |x_j|``, with the last
+        Jacobian, and of its own too with ``whole``; zero before the first.
+        """
+        import numpy as np
+
+        sizes = [s.dofmap.index_map.size_local * s.dofmap.index_map_bs for s in self.spaces]
+        own = slice(sum(sizes[:block]), sum(sizes[: block + 1]))
+        scale = abs(float(weight.value))
+        values = snes.getFunction()[0].getArray(readonly=True)[own] / float(weight.value)
+        if iteration == 0:
+            return values, np.zeros(values.size)
+        matrix = snes.getJacobian()[1]  # what is factorised: the operator may be a shell
+        positive, others, total = matrix.duplicate(), snes.getSolution().copy(), None
+        try:
+            starts, columns, entries = matrix.getValuesCSR()
+            positive.setValuesCSR(starts, columns, np.abs(entries))
+            positive.assemble()
+            others.abs()
+            if not whole:
+                others.getArray()[own] = 0.0
+            total = matrix.createVecLeft()
+            positive.mult(others, total)
+            return values, total.getArray(readonly=True)[own] / scale
+        finally:
+            for thing in (positive, others, total):
+                if thing is not None:
+                    thing.destroy()
+
+    def _judge(self, norms: Sequence[float], noise: Sequence[float]) -> None:
+        """Set each residual relative to its scale, and whether all are small enough or noise."""
         self.solved = True
-        for member, scale, norm in zip(self.members, self._scales, norms, strict=True):
+        for member, scale, norm, least in zip(
+            self.members, self._scales, norms, noise, strict=True
+        ):
             size, floor = member.judged(scale, self._atol)
+            if not isinstance(member, MixedMember):  # whose errors have it already
+                floor = max(floor, least)
             self.residuals[member.label] = norm / size
             self.solved &= norm <= self._rtol * size or norm <= floor

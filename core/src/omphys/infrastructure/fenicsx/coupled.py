@@ -538,8 +538,12 @@ class _Member:
     follows: Callable[[], None] | None = None
     """Called before every residual evaluation: what the rows hold that follows the others."""
 
-    def row_error(self, norm: float) -> float:
-        """Residual of the rows, for :meth:`judged`; ``norm`` is theirs in the group's system."""
+    def row_error(self, norm: float, rows: Callable[[], tuple[Any, Any]]) -> float:
+        """Residual of the rows, for :meth:`judged`; ``norm`` is theirs in the group's system.
+
+        ``rows`` gives their values, and the size of what each adds of the others' fields.
+        """
+        del rows
         return norm
 
     def at_rest(self) -> bool:
