@@ -346,6 +346,21 @@ def test_a_shape_no_region_uses_is_a_warning(tmp_path: Path, geometry_only: bool
     assert warning.message.startswith("hole is not used by any region")
 
 
+@pytest.mark.parametrize("geometry_only", [False, True])
+def test_a_field_that_a_straight_primitive_ignores_is_a_warning(
+    tmp_path: Path, geometry_only: bool
+) -> None:
+    path, line = _write(tmp_path, BOX + "radius: 1 cm  # <-\nsides: {hot: xmin}")
+    if geometry_only:
+        report = api.preview(path, geometry_only=True).validation
+    else:
+        report = api.validate(path)
+    assert report.ok
+    [warning] = report.warnings
+    assert (warning.field, warning.line) == ("geometry.source.radius", line)
+    assert warning.message == "radius does not apply to a rectangle and is ignored"
+
+
 def test_shapes_used_deep_in_an_expression_give_no_warning(tmp_path: Path) -> None:
     source = (
         DISKS + "  pin: {primitive: disk, radius: 1 mm}\n"
