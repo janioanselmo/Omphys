@@ -189,6 +189,7 @@ def run_engine(
     cancellation: Cancellation | None = None,
     timeout: float | None = None,
     popen: Callable[..., Any] | None = None,
+    built: tuple[list[str], str | None] | None = None,
 ) -> RunOutcome:
     """Run the engine to the end, reporting its events and output as they come.
 
@@ -213,13 +214,18 @@ def run_engine(
         Seconds after which the run is stopped; 0 waits for ever.
     popen : callable, optional
         The process factory; tests pass a fake.
+    built : tuple, optional
+        The command to run, when :func:`run_command` already built it from the same
+        arguments: each build gives a Docker container another name.
 
     Returns
     -------
     RunOutcome
         The exit, the ``done`` event and the paths it names.
     """
-    command, cwd = run_command(config, arguments, working_dir, processes=processes)
+    if built is None:
+        built = run_command(config, arguments, working_dir, processes=processes)
+    command, cwd = built
     events: list[ProgressEvent] = []
 
     def event_line(line: str) -> None:
@@ -317,7 +323,8 @@ class EngineRun:
         popen: Callable[..., Any] | None = None,
     ) -> None:
         """Prepare the run; :meth:`start` starts it."""
-        self.command, _ = run_command(config, arguments, working_dir, processes=processes)
+        self._built = run_command(config, arguments, working_dir, processes=processes)
+        self.command = self._built[0]
         self._call = (config, tuple(arguments), working_dir, processes, timeout, popen)
         self._cancellation = Cancellation()
         self._items: queue.Queue[object] = queue.Queue()
@@ -345,6 +352,7 @@ class EngineRun:
                 cancellation=self._cancellation,
                 timeout=timeout,
                 popen=popen,
+                built=self._built,
             )
         except BaseException as error:  # noqa: BLE001 - handed to wait()
             self._failure = error

@@ -9,7 +9,9 @@ Python), from the repository root::
 
 The engine is reached as the add-on reaches it (WSL2 on Windows by default; set
 ``OMPHYS_SMOKE_MODE=native`` to use ``omphys`` and ``gmsh`` on the ``PATH``, and
-``OMPHYS_SMOKE_WSL=<distribution>`` to choose the WSL distribution).
+``OMPHYS_SMOKE_WSL=<distribution>`` to choose the WSL distribution). With
+``OMPHYS_SMOKE_MODE=docker``, ``OMPHYS_SMOKE_DOCKER_IMAGE`` names the engine image; on Linux
+and macOS every file of the run must then belong to the current user.
 
 Each case makes a 100 x 20 x 20 mm Part box, a FEM analysis with a solid
 material, FEM constraints, a Gmsh mesh object and the Omphys solver, and runs
@@ -59,8 +61,9 @@ then reads the result pipelines back:
 
 The ``bioheat`` case needs an engine with the ``bio`` module (Omphys 1.0.0 or later).
 ``OMPHYS_SMOKE_EXECUTABLE`` sets the add-on's ``Executable`` preference (another
-``omphys`` in the engine's environment). Run it with ``FREECAD_USER_HOME`` set to a
-scratch folder to keep your own FreeCAD settings untouched.
+``omphys`` in the engine's environment), ``OMPHYS_SMOKE_FOLDER`` the folder that gets the
+working folders (the system's temporary folder by default). Run it with
+``FREECAD_USER_HOME`` set to a scratch folder to keep your own FreeCAD settings untouched.
 
 Prints ``SMOKE OK`` and exits 0, or prints what failed and exits 1. Pass case
 names as arguments to run only some (``heat solid hyperelastic incompressible mixed_elastic
@@ -107,6 +110,8 @@ def _configure() -> None:
         parameters.SetString("WslDistribution", os.environ["OMPHYS_SMOKE_WSL"])
     if os.environ.get("OMPHYS_SMOKE_EXECUTABLE"):
         parameters.SetString("Executable", os.environ["OMPHYS_SMOKE_EXECUTABLE"])
+    if os.environ.get("OMPHYS_SMOKE_DOCKER_IMAGE"):
+        parameters.SetString("DockerImage", os.environ["OMPHYS_SMOKE_DOCKER_IMAGE"])
 
 
 def _analysis(document: Any) -> tuple[Any, Any]:
@@ -363,12 +368,27 @@ def _build_pde(document: Any) -> tuple[Any, Any]:
     return analysis, _finish(document, analysis, box, degree=2)
 
 
+def _foreign_files(folder: Path) -> list[str]:
+    """Files of a run that are not the current user's (a container may run as another one)."""
+    if not hasattr(os, "getuid"):  # Windows
+        return []
+    paths = [folder, *folder.rglob("*")]
+    print(f"{len(paths) - 1} files and folders in {folder}")
+    return [
+        str(path)
+        for path in paths
+        if path.stat().st_uid != os.getuid() or not os.access(path, os.R_OK | os.W_OK)
+    ]
+
+
 def _solve(name: str, build: Callable[[Any], tuple[Any, Any]]) -> tuple[Any, list[str]]:
     from femsolver import run
 
     document = FreeCAD.newDocument(f"OmphysSmoke_{name}")
     analysis, solver = build(document)
-    folder = tempfile.mkdtemp(prefix=f"omphys_smoke_{name}_")
+    folder = tempfile.mkdtemp(
+        prefix=f"omphys_smoke_{name}_", dir=os.environ.get("OMPHYS_SMOKE_FOLDER") or None
+    )
     machine = run.getMachine(solver, folder)
     machine.reset()
     machine.target = run.RESULTS
@@ -377,7 +397,8 @@ def _solve(name: str, build: Callable[[Any], tuple[Any, Any]]) -> tuple[Any, lis
     print(machine.status)
     if machine.failed:
         return analysis, [f"{name}: the solver machine failed"]
-    return analysis, []
+    foreign = _foreign_files(Path(folder))
+    return analysis, [f"{name}: not the current user's: {foreign}"] if foreign else []
 
 
 def _pipelines(analysis: Any) -> dict[str, Any]:

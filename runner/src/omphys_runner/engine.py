@@ -158,6 +158,18 @@ def docker_user(
     return f"{uid}:{gid}"
 
 
+def _docker_mount(working_dir: str, platform: str) -> list[str]:
+    """Return the ``docker run`` options that mount ``working_dir`` at ``/work``.
+
+    ``-v`` splits its value at each colon, so on Linux and macOS a folder such as
+    ``run 12:30`` needs ``--mount``, whose value is a line of comma-separated fields.
+    """
+    if ":" not in working_dir or platform.startswith("win"):
+        return ["-v", f"{working_dir}:/work"]
+    source = working_dir.replace('"', '""')
+    return ["--mount", f'type=bind,"source={source}",target=/work']
+
+
 def config_from_engine_file(engine: EngineFile) -> RunnerConfig:
     """Return the configuration an engine file describes (the other settings at their defaults).
 
@@ -359,8 +371,7 @@ def engine_command(
             *(["--user", user] if user else []),
             "-e",
             "PYTHONUNBUFFERED=1",
-            "-v",
-            f"{working_dir}:/work",
+            *_docker_mount(working_dir, platform),
             "-w",
             "/work",
             config.docker_image,
