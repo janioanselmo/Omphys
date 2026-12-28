@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Expressions of material properties, state variables, events and region integrals read the components of a vector field,
+  such as `velocity_x` and `diff(velocity_x, y)`; the last three also those of their own physics (#664).
+- `pde` with `mass` and `damping`: damped modes about a stationary solution, with `prestress: previous`, for an equation
+  that reads its own field (ADR 0051, #663).
 - `electromagnetic_waves` warns when the model is under a ten-thousandth of the wavelength, where rounding errors soon spoil
   the field, and points to `electrostatics` and `electric_currents` (#657).
 - A solid with `formulation: mixed` is solved in a monolithic group with physics that read it and that it reads, up to
@@ -104,6 +108,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A monolithic group of an axisymmetric model whose data vary in space converges as a plane one: its Jacobian is
+  integrated with the quadrature degree of the residual. It took up to 9 iterations where 2 do, or stopped with an error;
+  the results were not wrong (#662).
+- `omphys validate` refuses a stiffness-proportional Rayleigh damping with `prestress: previous` and a periodic constraint,
+  which the run refused only after the stationary step (#663).
 - **Wrong pressure without an error** in 1.3.0, 1.3.1 and 1.4.0: a solid with `formulation: mixed`, held by prescribed
   displacements on every side and solved in the same step as a field that its elastic constants read, with
   `poissons_ratio: 0.5` and a stiffness that is zero where that field is zero (such as one proportional to the temperature).
