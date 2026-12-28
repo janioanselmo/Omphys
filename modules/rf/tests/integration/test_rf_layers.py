@@ -87,6 +87,54 @@ def test_a_layer_at_the_end_of_a_guide(frequency: float, write_model: Write) -> 
     assert "(end): 0.012 m thick" in note and "fewer than" not in note
 
 
+def test_an_absorbing_boundary_behind_a_layer(write_model: Write) -> None:
+    """A weak layer: the end takes the rest, and the powers of both add up."""
+    text = GUIDE.replace("FREQUENCY", "10 GHz").replace(
+        "boundaries: [walls, back]}",
+        "boundaries: walls}\n      - {type: absorbing, boundaries: back}",
+    )
+    text = text.replace("regions: end}", "regions: end, reflection: 0.1}")
+    path = write_model("behind", text)
+    report = run(path, path.parent / "behind")
+    assert report.ok, [str(p) for p in report.problems]
+    values = {q["name"]: q["value"] for q in report.manifest["region_quantities"]}
+    (end,) = [
+        q["value"]
+        for q in report.manifest["boundary_quantities"]
+        if q["name"] == "outgoing_power" and q["boundary"] == "back"
+    ]
+    back, layer = values["s_11_modulus"], values["outgoing_power"]
+    cosine = math.sqrt(1 - (LIGHT_SPEED / (2 * A * 10e9)) ** 2)
+    both = 0.1**cosine * (1 - cosine) / (1 + cosine)
+    print(f"sent back {back}, product of the two {both}; layer {layer}, end {end}")
+    assert back == pytest.approx(both, abs=3e-3)
+    assert end == pytest.approx(0.1**cosine, rel=0.05)
+    assert back**2 + values["port_1_other_modes"] + layer + end == pytest.approx(1, abs=1e-6)
+    # the estimate of the angle is for a wave in a real medium
+    assert not [n for n in report.manifest["engine"]["notes"] if "absorbing boundary" in n]
+
+
+def test_a_layer_between_two_regions_is_refused(write_model: Write) -> None:
+    text = GUIDE.replace("FREQUENCY", "10 GHz").replace("max_size: 3 mm", "max_size: 8 mm")
+    for old, new in (
+        ("regions: [guide, end]\n  bound", "regions: [guide, end, after]\n  bound"),
+        (
+            "    regions: {guide: g",
+            f"      f: {{primitive: box, size: [{DEEP} m, {A} m, {B} m], "
+            f"origin: [{L + DEEP} m, 0 m, 0 m]}}\n    regions: {{after: f, guide: g",
+        ),
+        ("back: e.xmax", "back: f.xmax"),
+        ("e.zmin, e.zmax]", "e.zmin, e.zmax, f.ymin, f.ymax, f.zmin, f.zmax]"),
+        ("air: {regions: [guide, end]", "air: {regions: [guide, end, after]"),
+    ):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    path = write_model("between", text)
+    report = run(path, path.parent / "between")
+    said = " | ".join(str(p) for p in report.problems)
+    assert "matched layer end is not all beyond the box" in said, said
+
+
 def test_a_corner_of_layers_around_a_source(write_model: Write) -> None:
     r"""A small current in open space: an eighth of it, and layers on the three other sides.
 
