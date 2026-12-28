@@ -1,4 +1,4 @@
-"""The packages of the GUI carry the examples of its start page, however built (needs uv)."""
+"""The packages of the GUI carry its icons and the examples of its start page (needs uv)."""
 
 import re
 import shutil
@@ -23,13 +23,20 @@ EXAMPLES = {
     f"{folder.partition('/')[2]}.yaml": (_ROOT / "examples" / folder / "model.yaml").read_bytes()
     for folder in OFFERED
 }
+ICONS = _ROOT / "gui" / "src" / "omphys_gui" / "icons"
+DRAWINGS = {
+    f"omphys_gui/icons/{file.relative_to(ICONS).as_posix()}": file.read_bytes()
+    for file in ICONS.rglob("*")
+    if file.is_file()
+}
 
 
 def test_the_build_takes_the_examples_that_the_page_offers() -> None:
     assert OFFERED and _folders(_ROOT / "gui" / "hatch_build.py") == OFFERED
 
 
-def test_the_sdist_and_the_wheels_have_the_examples(tmp_path: Path) -> None:
+def test_the_sdist_and_the_wheels_have_the_icons_and_the_examples(tmp_path: Path) -> None:
+    assert DRAWINGS
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv is not on the PATH")
@@ -45,7 +52,10 @@ def test_the_sdist_and_the_wheels_have_the_examples(tmp_path: Path) -> None:
             names = [n for n in archive.namelist() if n.startswith(INSIDE)]
             assert {n.removeprefix(INSIDE): archive.read(n) for n in names} == EXAMPLES
             assert len(names) == len(EXAMPLES)
+            assert {n: archive.read(n) for n in DRAWINGS} == DRAWINGS  # KeyError: one is missing
     [sdist] = (tmp_path / "sdist").glob("*.tar.gz")
     with tarfile.open(sdist) as archive:
-        inside = [n.partition(f"/src/{INSIDE}")[2] for n in archive.getnames()]
+        names = archive.getnames()
+    assert set(DRAWINGS) <= {n.partition("/src/")[2] for n in names}
+    inside = [n.partition(f"/src/{INSIDE}")[2] for n in names]
     assert set(filter(None, inside)) == set(EXAMPLES)
