@@ -10,7 +10,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.property_needs import models_of, names_read
-from omphys.domain.shared import Identifier, Quantity
+from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx import FenicsxContext
 from omphys.infrastructure.fenicsx.field_conditions import cells_between
 from omphys_rf.domain.constants import LIGHT_SPEED, MU_0
@@ -70,12 +70,10 @@ class Medium:
         """
         from dolfinx import default_scalar_type, fem
 
-        one = fem.Constant(context.mesh, default_scalar_type(1.0))
+        read = {}  # those of the context
         if fixed:
             names = set().union(*names_followed(context.model, setup).values())
-            read = dict.fromkeys(names, one)
-        else:
-            read = _where_read(context, setup, one)
+            read = dict.fromkeys(names, fem.Constant(context.mesh, default_scalar_type(1.0)))
 
         def of_material(name: str, default: float | None = None) -> Any:
             given = [g for _, _, g in models_of(context.model, setup, name) if g is not None]
@@ -111,28 +109,6 @@ class Medium:
             k0_squared * of_material("relative_permittivity"),
             sum(losses[1:], losses[0]) if losses else None,
         )
-
-
-def _where_read(context: FenicsxContext, setup: PhysicsSetup, one: Any) -> dict[str, Any]:
-    """Return the fields that the materials read, each with the value ``one`` elsewhere.
-
-    A temperature solved in part of the regions is zero in the others, where a property such as
-    ``1 / temperature`` times the zero of an indicator would be no number.
-    """
-    import ufl
-    from dolfinx import fem
-
-    regions: dict[str, list[Identifier]] = {}
-    for region, names in names_followed(context.model, setup).items():
-        for name in names & set(context.fields):
-            regions.setdefault(name, []).append(region)
-    found = {}
-    for name, here in regions.items():
-        inside = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
-        for region in here:
-            inside.x.array[context.region_cells(region)] = 1.0
-        found[name] = ufl.conditional(ufl.gt(inside, 0.5), context.fields[name], one)
-    return found
 
 
 def on_the_mesh(context: FenicsxContext, expression: Any) -> Any:
