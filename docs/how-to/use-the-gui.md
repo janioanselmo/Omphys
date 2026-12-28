@@ -94,7 +94,7 @@ Up to version 1.4 the window had other menus. Where each command is now:
 | *Geometry → Import, Primitive, Add shape...* | *Add geometry* in the step *Geometry*, or *Edit → Geometry* |
 | *Geometry → Update preview* | above the view, or *Edit → Geometry* (F6) |
 | the whole tree | *View → Whole model tree* |
-| the *Problems* and *Log* panels, always open | the count at the foot, or *View → Problems*, *View → Log* |
+| the *Problems* and *Message log* panels, always open | the count at the foot, or *View → Problems*, *View → Message log* |
 | *File*, *Run* and *Help* | the same places |
 
 ## Build the model
@@ -642,7 +642,7 @@ problem to report.
    first time). If it says *No 3D view*, keep going: the rest must work without the view.
 3. **Open:** get the examples (`git clone https://github.com/janioanselmo/Omphys` or the
    source archive of the release) and open `examples/bio/muscle_slab/model.yaml` (Ctrl+O).
-   The step *Geometry* shows its part of the tree; the log (*View → Log*) says *Forms ready.* after
+   The step *Geometry* shows its part of the tree; the log (*View → Message log*) says *Forms ready.* after
    a few seconds. Go through the six steps: each has its sign, and nothing is missing.
 4. **Forms:** select a boundary condition in the tree, change a value with a unit (25 degC
    → K converts it); the YAML tab shows the change with the comments kept.

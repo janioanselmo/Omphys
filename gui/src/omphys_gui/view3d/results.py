@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from omphys_gui.model.language import tr
 from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
 from omphys_gui.view3d.paint import LIGHT, Paint
@@ -69,13 +70,15 @@ def load_frame(field: ResultField, frame: Frame) -> Any:
 
     missing = missing_files(frame)  # VTK would show the other pieces without a word
     if missing:
-        raise ResultsError(f"{missing[0].name} is missing from {missing[0].parent}")
+        raise ResultsError(
+            tr("{0} is missing from {1}").format(missing[0].name, missing[0].parent)
+        )
     try:
         mesh = pv.read(frame.file)
     except Exception as error:  # VTK raises many kinds for a broken file
-        raise ResultsError(f"cannot read {frame.file.name}: {error}") from error
+        raise ResultsError(tr("cannot read {0}: {1}").format(frame.file.name, error)) from error
     if not isinstance(mesh, pv.UnstructuredGrid) or mesh.n_cells == 0:
-        raise ResultsError(f"{frame.file.name} holds no cells")
+        raise ResultsError(tr("{0} holds no cells").format(frame.file.name))
     if "vtkGhostType" in mesh.cell_data:
         ghosts = mesh.cell_data["vtkGhostType"] != 0
         if ghosts.any():
@@ -84,7 +87,7 @@ def load_frame(field: ResultField, frame: Frame) -> Any:
         for name in [n for n in data if n != field.name]:
             del data[name]
     if field.name not in mesh.array_names:
-        raise ResultsError(f"{frame.file.name} holds no field {field.name}")
+        raise ResultsError(tr("{0} holds no field {1}").format(frame.file.name, field.name))
     return mesh
 
 
@@ -161,22 +164,23 @@ def sample_line(
 
     length = math.dist(start, end)
     if length == 0.0 or points < 2:
-        raise ResultsError("a line needs two different ends")
+        raise ResultsError(tr("a line needs two different ends"))
     places = np.linspace(start, end, points)
     sampled = pv.PolyData(places).sample(mesh)
     inside = np.asarray(sampled["vtkValidPointMask"]).astype(bool)
     if not inside.any():
-        raise ResultsError("the line does not meet the geometry")
+        raise ResultsError(tr("the line does not meet the geometry"))
     found = np.where(inside, values(sampled, field, component), math.nan)
-    notes = ["Interpolated between the values at the mesh vertices."]
+    notes = [tr("Interpolated between the values at the mesh vertices.")]
     if not inside.all():
-        notes.append(f"{int((~inside).sum())} of {points} points lie outside the geometry.")
+        outside = int((~inside).sum())
+        notes.append(tr("{0} of {1} points lie outside the geometry.").format(outside, points))
     if field.modes:
-        notes.append("A mode shape has any scale.")
+        notes.append(tr("A mode shape has any scale."))
     quantity = field.quantity(component)
     return Plot(
         title=f"{quantity}, {label}" if label else quantity,
-        x_name="distance along the line",
+        x_name=tr("distance along the line"),
         x_unit="m",
         y_name=quantity,
         y_unit=field.unit,
@@ -288,7 +292,9 @@ def attach_displacement(mesh: Any, field: ResultField, other: Any | None = None)
         points.clear_data()
         sampled = points.sample(other, snap_to_closest_point=True)
         if not np.asarray(sampled["vtkValidPointMask"]).all():
-            raise ResultsError(f"{field.name} is not known on the whole geometry of this field")
+            raise ResultsError(
+                tr("{0} is not known on the whole geometry of this field").format(field.name)
+            )
         array = np.asarray(sampled.point_data[field.name], dtype=float)
     padded = np.zeros((mesh.n_points, 3))
     padded[:, : array.shape[1]] = array

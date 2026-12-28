@@ -38,7 +38,6 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
-from omphys_gui.model.language import tr
 from omphys_gui.model.titles import plain
 from omphys_gui.model.units import (
     convert,
@@ -50,7 +49,6 @@ from omphys_gui.model.units import (
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
-    SEVERITY_WORDS,
     CompactBox,
     UnitBox,
     with_file_name,
@@ -744,12 +742,7 @@ class FormWidget(QWidget):
         self._marked = by_field
         rest = [item for item in here if id(item) not in placed]
         if rest:
-            self.banner.setText(
-                "\n".join(
-                    f"{SEVERITY_MARKS[i.severity]} {tr(SEVERITY_WORDS[i.severity])}: {i.message}"
-                    for i in rest
-                )
-            )
+            self.banner.setText("\n".join(f"{SEVERITY_MARKS[i.severity]} {i.said}" for i in rest))
         self.banner.setVisible(bool(rest))
 
     def _by_field(self, findings: Sequence[Finding]) -> dict[KeyPath, tuple[Finding, ...]]:

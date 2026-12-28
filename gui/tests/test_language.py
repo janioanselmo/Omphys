@@ -122,3 +122,15 @@ def test_the_processes_of_the_preview_and_the_video_get_the_language(tmp_path: P
         assert job_command(tmp_path, tmp_path)[-1] == "pt_BR"
     finally:
         language.use(language.ENGLISH)
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_count_and_the_words_of_the_problems_follow_the_language() -> None:
+    from omphys_gui.model.validation import Finding, Severity, ValidationResult
+
+    error = Finding(Severity.ERROR, "x")
+    assert error.help == "erro: x"
+    missing = Finding(Severity.MISSING, "y")
+    found = ValidationResult((error, missing, missing))
+    assert found.summary() == "1 erro, faltam 2 (0.00 s)"
+    assert ValidationResult().summary() == "válido (0.00 s)"

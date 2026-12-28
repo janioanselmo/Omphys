@@ -418,7 +418,7 @@ def _summary(axis: Axis) -> str:
 def _cell(text: str, findings: Sequence[Finding], *, mark: bool = True) -> QTableWidgetItem:
     severity = worst(findings)
     item = QTableWidgetItem(f"{SEVERITY_MARKS[severity]} {text}" if severity and mark else text)
-    item.setToolTip("\n".join(f"{f.severity}: {f.message}" for f in findings) or text)
+    item.setToolTip("\n".join(f.said for f in findings) or text)
     return item
 
 

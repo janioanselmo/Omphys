@@ -46,8 +46,9 @@ from PySide6.QtWidgets import (
 from ruamel.yaml import YAML
 
 from omphys_gui.model.document import KeyPath
-from omphys_gui.model.language import later, tr
+from omphys_gui.model.language import tr
 from omphys_gui.model.outline import OutlineNode
+from omphys_gui.model.validation import SEVERITY_WORDS
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.view3d.paint import DARK, LIGHT, Paint
 
@@ -58,14 +59,6 @@ SEVERITY_MARKS: Mapping[str, str] = {
     "note": "ℹ",  # noqa: RUF001
 }
 """The sign of each severity, shown with its word: never colour alone (ADR 0036 §8)."""
-
-SEVERITY_WORDS: Mapping[str, str] = {
-    "error": later("error"),
-    "missing": later("missing"),
-    "warning": later("warning"),
-    "note": later("note"),
-}
-"""The word of each severity, to show with ``tr()``."""
 
 
 def letter_points(font: QFont) -> float:
@@ -416,7 +409,7 @@ class LogPanel(QPlainTextEdit):
         self.setTabChangesFocus(True)
         self.setFont(monospace())
         self.setMaximumBlockCount(20_000)
-        self.setAccessibleName(self.tr("Log"))
+        self.setAccessibleName(self.tr("Message log"))
 
     def write(self, line: str) -> None:
         """Add a line at the end."""
