@@ -19,6 +19,7 @@ from ruamel.yaml.comments import CommentedMap
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import unused_name
+from omphys_gui.model.language import tr
 from omphys_gui.model.validation import Finding
 
 READ, WRITE = "read", "write"
@@ -116,7 +117,7 @@ def set_field(
     block, key, place = path[:-2], path[-2], int(path[-1])
     names = [str(name) for name in document.value(block) or ()]
     if place >= len(names):
-        raise DocumentError(f"there is no such entry in {block[-1]}")
+        raise DocumentError(tr("there is no such entry in {0}").format(block[-1]))
     entry = (*block, names[place])
     if key == DATA:
         document.rename(entry, str(value))

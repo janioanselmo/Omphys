@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument, ScalarEdit
+from omphys_gui.model.language import tr
 from omphys_gui.model.validation import Finding, validate
 
 PARAMETERS = "parameters"
@@ -82,12 +83,14 @@ def rename(document: ModelDocument, path: KeyPath, name: str) -> KeyPath:
     try:
         document.edit_scalars(changes.edits)
         if _plain(document.data) != wanted:
-            raise DocumentError(f"{old} cannot be renamed here: change it in the YAML tab")
+            raise DocumentError(
+                tr("{0} cannot be renamed here: change it in the YAML tab").format(old)
+            )
         after = _errors(document)
         if len(after) > len(found):
             known = {item.message for item in found}
             new = next((e for e in after if e.message not in known), after[0])
-            raise DocumentError(f"{name} cannot be the name: {new.message}")
+            raise DocumentError(tr("{0} cannot be the name: {1}").format(name, new.message))
     except DocumentError:
         document.set_text(before)
         raise
@@ -109,13 +112,15 @@ def _errors(document: ModelDocument) -> tuple[Finding, ...]:
 def _check_name(data: Any, section: str, name: str) -> None:
     if not _NAME.fullmatch(name) and section != PARAMETERS:
         raise DocumentError(
-            f"a name has letters, digits, _, - and ., and starts with a letter: {name!r}"
+            tr("a name has letters, digits, _, - and ., and starts with a letter: {0!r}").format(
+                name
+            )
         )
     if name.lower() in _YAML_WORDS:
-        raise DocumentError(f"{name} is not a name in YAML: it reads it as a value")
+        raise DocumentError(tr("{0} is not a name in YAML: it reads it as a value").format(name))
     kinds = _READ if section in _READ else (section,)
     if any(name in _names(data, kind) for kind in kinds):
-        raise DocumentError(f"the name {name} is taken")
+        raise DocumentError(tr("the name {0} is taken").format(name))
     if section not in _READ:
         return
     refusal = _refusal(name)
@@ -123,11 +128,16 @@ def _check_name(data: Any, section: str, name: str) -> None:
         raise DocumentError(
             refusal
             if section == PARAMETERS
-            else f"{name!r} cannot name a variable: an expression reads a name of letters, "
-            "digits and _ that is not a coordinate, t, time, a constant, a function or and/or/not"
+            else tr(
+                "{0!r} cannot name a variable: an expression reads a name of "
+                "letters, digits and _ that is not a coordinate, t, time, a "
+                "constant, a function or and/or/not"
+            ).format(name)
         )
     if name in _names_read(data):
-        raise DocumentError(f"the name {name} is taken: the model reads another value by it")
+        raise DocumentError(
+            tr("the name {0} is taken: the model reads another value by it").format(name)
+        )
 
 
 def _refusal(name: str) -> str:

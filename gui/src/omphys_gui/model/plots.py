@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.builder import split_values
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
 from omphys_gui.model.units import convert, display_unit, split_quantity
 
@@ -37,11 +38,15 @@ class Table:
         The columns' names, with their unit in brackets where all rows share it.
     rows : tuple of tuple
         The cells: text, numbers or ``None`` (nothing).
+    labels : tuple of str, optional
+        The columns' names as they are shown, in the language of the interface. A file written
+        from the table has those of ``header``, the same in every language.
     """
 
     title: str
     header: tuple[str, ...]
     rows: tuple[tuple[Any, ...], ...]
+    labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,11 +160,15 @@ def parse_point(text: str) -> tuple[float, float, float]:
         split = split_quantity(part)
         value = None if split is None else convert(split.number, split.unit or "m", "m")
         if value is None or not math.isfinite(float(value)):
-            hint = "use a point for decimals, as in 1.5" if "," in part else "write 0, 50 mm, 0"
-            raise ResultsError(f"{part!r} is not a coordinate: {hint}")
+            told = (
+                tr("{0!r} is not a coordinate: use a point for decimals, as in 1.5")
+                if "," in part
+                else tr("{0!r} is not a coordinate: write 0, 50 mm, 0")
+            )
+            raise ResultsError(told.format(part))
         found.append(float(value))
     if len(found) > 3:
-        raise ResultsError(f"{text!r} has more than three coordinates")
+        raise ResultsError(tr("{0!r} has more than three coordinates").format(text))
     found += [0.0] * (3 - len(found))
     return found[0], found[1], found[2]
 
@@ -240,7 +249,7 @@ def probe_series(results: RunResults, titles: TypeTitles | None = None) -> tuple
         own = list(group)
         where = [str(study)] if len(studies) > 1 else []
         if len(steps) > len(studies):
-            where.append(f"step {step}")
+            where.append(tr("step {0}").format(step))
         prefix = f"{results.physics_label(str(physics), titles)}: " if physics else ""
         suffix = f" ({', '.join(where)})" if where else ""
         points = tuple(e for e in own if e.get("kind") == "point")
@@ -249,7 +258,11 @@ def probe_series(results: RunResults, titles: TypeTitles | None = None) -> tuple
         for chosen, line in sets:
             parts = [str(c) for c in chosen[0].get("components") or ()]
             file = chosen[0].get("file")
-            what = f"along {chosen[0].get('probe')}" if line else "at the point probes"
+            what = (
+                tr("along {0}").format(chosen[0].get("probe"))
+                if line
+                else tr("at the point probes")
+            )
             for index, part in enumerate(parts or [""]):
                 quantity = f"{name} {part}".strip().replace("_", " ")
                 found.append(
@@ -277,23 +290,23 @@ def read_probes(series: ProbeSeries) -> ProbeData:
     """
     file = series.file
     if file is None:
-        raise ResultsError("the run manifest names no file for these probes")
+        raise ResultsError(tr("the run manifest names no file for these probes"))
     try:
         with file.open(encoding="utf-8", newline="") as stream:
             header, *lines = [row for row in csv.reader(stream) if row] or [[]]
     except FileNotFoundError as error:
-        raise ResultsError(f"{file.name} is missing from {file.parent}") from error
+        raise ResultsError(tr("{0} is missing from {1}").format(file.name, file.parent)) from error
     except (OSError, UnicodeDecodeError, csv.Error) as error:
-        raise ResultsError(f"cannot read {file.name}: {error}") from error
+        raise ResultsError(tr("cannot read {0}: {1}").format(file.name, error)) from error
     first = len(header) - series.components
     if header[:3] != ["time [s]", "probe", "index"] or first < 3 or not lines:
-        raise ResultsError(f"{file.name} is not a table of probe values")
+        raise ResultsError(tr("{0} is not a table of probe values").format(file.name))
     # The same points come again at each instant, in the same order.
     keys = [tuple(row[1:3]) for row in lines]
     size = next((n for n, key in enumerate(keys) if n and key == keys[0]), len(lines))
     count, rest = divmod(len(lines), size)
     if rest or keys != keys[:size] * count:
-        raise ResultsError(f"{file.name} is not complete")
+        raise ResultsError(tr("{0} is not complete").format(file.name))
     points: dict[str, list[tuple[float, ...]]] = {}
     places: dict[str, list[int]] = {}
     try:
@@ -305,7 +318,9 @@ def read_probes(series: ProbeSeries) -> ProbeData:
         ]
         times = tuple(float(lines[k * size][0]) for k in range(count))
     except (ValueError, IndexError) as error:
-        raise ResultsError(f"{file.name} is not a table of probe values: {error}") from error
+        raise ResultsError(
+            tr("{0} is not a table of probe values: {1}").format(file.name, error)
+        ) from error
     return ProbeData(
         times=times,
         names=tuple(header[3:first]),
@@ -338,7 +353,7 @@ def probe_plot(series: ProbeSeries, data: ProbeData, instant: int = -1) -> Plot:
     names = [str(e.get("probe")) for e in series.entries]
     missing = [name for name in names if name not in data.values]
     if missing:
-        raise ResultsError(f"the probe file holds no probe {missing[0]}")
+        raise ResultsError(tr("the probe file holds no probe {0}").format(missing[0]))
     at = series.component
     title = series.label
     if not series.line:
@@ -346,7 +361,14 @@ def probe_plot(series: ProbeSeries, data: ProbeData, instant: int = -1) -> Plot:
             Curve(name, tuple(points[0][at] for points in data.values[name])) for name in names
         )
         return Plot(
-            title, "time", "s", series.quantity, series.unit, data.times, curves, note=EXACT
+            title,
+            tr("time"),
+            "s",
+            series.quantity,
+            series.unit,
+            data.times,
+            curves,
+            note=tr(EXACT),
         )
     (name,) = names
     points = data.points[name]
@@ -354,18 +376,18 @@ def probe_plot(series: ProbeSeries, data: ProbeData, instant: int = -1) -> Plot:
         title += f", t = {data.times[instant]:.6g} s"
     return Plot(
         title=title,
-        x_name="distance along the line",
+        x_name=tr("distance along the line"),
         x_unit="m",
         y_name=series.quantity,
         y_unit=series.unit,
         x=tuple(math.dist(points[0], p) for p in points),
         curves=(Curve(name, tuple(v[at] for v in data.values[name][instant])),),
         places=tuple((column, tuple(p[i] for p in points)) for i, column in enumerate(data.names)),
-        note=EXACT,
+        note=tr(EXACT),
     )
 
 
-EXACT = "The solver's own values at the probe points."
+EXACT = later("The solver's own values at the probe points.")
 
 
 # ------------------------------------------------------------------ manifest tables
@@ -377,77 +399,83 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
     Only those the run has, with the columns some row fills. A flow of a transient step has the
     instant it holds for, which may be within the last time step.
     """
-    place = (("study", "study"), ("step", "step"), ("physics", "physics"))
-    value = (("value", "value"), ("unit", "unit"), ("time", "time [s]"))
+    place = (("study", later("study")), ("step", later("step")), ("physics", later("physics")))
+    value = (("value", later("value")), ("unit", later("unit")), ("time", later("time [s]")))
     regions = [
         {**e, "region": "(all)" if e.get("region") is None else e["region"]}
         for e in _entries(manifest, "region_quantities")
     ]
     tables = (
         _table(
-            "Boundary quantities",
+            tr("Boundary quantities"),
             _entries(manifest, "boundary_quantities"),
-            (*place, ("name", "quantity"), ("boundary", "boundary")),
-            (("from", "from region"), ("to", "to region"), *value),
+            (*place, ("name", later("quantity")), ("boundary", later("boundary"))),
+            (("from", later("from region")), ("to", later("to region")), *value),
         ),
         _table(
-            "Region quantities",
+            tr("Region quantities"),
             regions,
-            (*place, ("name", "quantity"), ("region", "region")),
+            (*place, ("name", later("quantity")), ("region", later("region"))),
             value,
         ),
         _table(
-            MODES_TITLE, _entries(manifest, "modes"), (*place, ("mode", "mode")), _MODE_COLUMNS
+            tr(MODES_TITLE),
+            _entries(manifest, "modes"),
+            (*place, ("mode", later("mode"))),
+            _MODE_COLUMNS,
         ),
         _table(
-            MASSES_TITLE,
+            tr(MASSES_TITLE),
             _mass_rows(_entries(manifest, "modes")),
-            (*place, ("mode", "mode")),
+            (*place, ("mode", later("mode"))),
             _MASS_COLUMNS,
         ),
         _table(
-            "Probes, last instant",
+            tr("Probes, last instant"),
             [row for e in _entries(manifest, "probes") for row in _probe_rows(e)],
-            (*place, ("field", "field"), ("probe", "probe")),
-            (("min", "minimum"), ("max", "maximum"), ("unit", "unit"), ("time", "time [s]")),
+            (*place, ("field", later("field")), ("probe", later("probe"))),
+            (
+                ("min", later("minimum")),
+                ("max", later("maximum")),
+                ("unit", later("unit")),
+                ("time", later("time [s]")),
+            ),
         ),
     )
     return tuple(t for t in tables if t.rows)
 
 
-MODES_TITLE = "Modes"
-MASSES_TITLE = "Effective modal mass"
+MODES_TITLE = later("Modes")
+MASSES_TITLE = later("Effective modal mass")
 NOT_AVAILABLE = "not available"
 """Cell of a mass the run could not give: never empty nor zero, as it is neither."""
 
 _DIRECTIONS = ("x", "y", "z")
 _MASS_COLUMNS = (
-    ("frequency", "frequency [Hz]"),
-    *(
-        column
-        for d in _DIRECTIONS
-        for column in (
-            (f"effective_mass_{d}", f"effective mass {d}"),
-            (f"cumulative_{d}", f"cumulative {d} [%]"),
-        )
-    ),
-    ("effective_mass", "effective mass"),
-    ("total_mass", "total mass"),
-    ("mass_unit", "mass unit"),
-    ("modal_mass_note", "note"),
+    ("frequency", later("frequency [Hz]")),
+    ("effective_mass_x", later("effective mass x")),
+    ("cumulative_x", later("cumulative x [%]")),
+    ("effective_mass_y", later("effective mass y")),
+    ("cumulative_y", later("cumulative y [%]")),
+    ("effective_mass_z", later("effective mass z")),
+    ("cumulative_z", later("cumulative z [%]")),
+    ("effective_mass", later("effective mass")),
+    ("total_mass", later("total mass")),
+    ("mass_unit", later("mass unit")),
+    ("modal_mass_note", later("note")),
 )
 
 _MODE_COLUMNS = (
-    ("frequency", "frequency [Hz]"),
-    ("load_factor", "load factor"),
-    ("decay_rate", "decay rate [1/s]"),
-    ("time_constant", "time constant [s]"),
-    ("oscillation_frequency", "oscillation frequency [Hz]"),
-    ("eigenvalue_error", "estimated error [1/s]"),
-    ("eigenvalue", "eigenvalue"),
-    ("eigenvalue_unit", "eigenvalue unit"),
-    ("residual", "relative residual"),
-    ("flag", "flag"),
+    ("frequency", later("frequency [Hz]")),
+    ("load_factor", later("load factor")),
+    ("decay_rate", later("decay rate [1/s]")),
+    ("time_constant", later("time constant [s]")),
+    ("oscillation_frequency", later("oscillation frequency [Hz]")),
+    ("eigenvalue_error", later("estimated error [1/s]")),
+    ("eigenvalue", later("eigenvalue")),
+    ("eigenvalue_unit", later("eigenvalue unit")),
+    ("residual", later("relative residual")),
+    ("flag", later("flag")),
 )
 
 
@@ -509,4 +537,5 @@ def _table(
         )
         for e in entries
     )
-    return Table(title, tuple(name for _, name in columns), rows)
+    header = tuple(name for _, name in columns)
+    return Table(title, header, rows, labels=tuple(map(tr, header)))
