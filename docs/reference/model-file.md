@@ -3479,7 +3479,10 @@ more than one step solves it.
   (`thermal_contact`) and no `adaptive` steps either.
 - An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
   it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
-  property that depends on anything but the coordinates.
+  property that depends on anything but the coordinates; one with no `current_density` and no `port`
+  with an `incident_power`, or with more than one of these; ports with the same number. The run also
+  refuses a `port` that is not the section of a rectangular guide above its cut-off
+  ([ports](../theory/electromagnetic-waves.md#ports-and-s-parameters)).
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose
   `density` depends on anything but the coordinates.
 - A solid with `formulation: mixed` is not solved in a monolithic group with physics that read

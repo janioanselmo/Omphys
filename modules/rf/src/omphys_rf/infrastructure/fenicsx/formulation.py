@@ -21,16 +21,13 @@ methods.
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import PhysicsSetup
-from omphys.domain.property_needs import models_of
-from omphys.domain.shared import Quantity
 from omphys.infrastructure.fenicsx import FenicsxContext, LinearForms, NonlinearTerms
 from omphys.infrastructure.fenicsx.complex_forms import ComplexPair, complex_blocks
-from omphys.infrastructure.fenicsx.context import DerivedField
+from omphys.infrastructure.fenicsx.context import DerivedField, StateQuantity
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys_rf.domain.electromagnetic_waves import (
     AXES,
@@ -38,21 +35,13 @@ from omphys_rf.domain.electromagnetic_waves import (
     CURRENT_REAL,
     ELECTROMAGNETIC_WAVES,
     open_boundary_refusal,
+    ports_of,
 )
+from omphys_rf.infrastructure.fenicsx.medium import Medium
+from omphys_rf.infrastructure.fenicsx.ports import port_forms, port_quantities, read_ports
 from omphys_rf.infrastructure.fenicsx.resolution import resolution_note
 
-LIGHT_SPEED = 299_792_458.0
-"""Speed of light in vacuum, in m/s (exact)."""
-MU_0 = 1.256_637_061_27e-6
-"""Magnetic constant, in H/m (CODATA 2022)."""
-
 REAL, IMAG = (str(v.name) for v in ELECTROMAGNETIC_WAVES.variables)
-
-
-def _si(value: Any) -> float:
-    """Return the SI value of a constant parameter."""
-    assert isinstance(value, Quantity)
-    return value.si_value
 
 
 class WavesFenicsxFormulation:
@@ -67,37 +56,29 @@ class WavesFenicsxFormulation:
             For what the rules of the physics refuse, or an outer facet without a condition.
         """
         import ufl
-        from dolfinx import default_scalar_type, fem
 
         self._check(context, setup)
-        omega = 2 * math.pi * _si(setup.parameter("frequency"))
-        # constants of the mesh, not numbers in the form: a sweep compiles it once
-        k0_squared, omega_mu = (
-            fem.Constant(context.mesh, default_scalar_type(value))
-            for value in ((omega / LIGHT_SPEED) ** 2, omega * MU_0)
-        )
-        permeability = context.material_field("relative_permeability", 1.0)
-        stiffness = 1 / permeability
-        storage = k0_squared * context.material_field("relative_permittivity")
-        loss = self._loss(context, setup, k0_squared, omega_mu)
+        medium = Medium.of(context, setup)
+        stiffness, storage, loss = 1 / medium.permeability, medium.storage, medium.loss
         dx = context.dx()
-        k_squared = (permeability * storage, permeability * (0.0 if loss is None else loss))
-        context.notes.append(resolution_note(context, setup, k_squared))
+        context.notes.append(resolution_note(context, setup, medium.k_squared))
+        ports = read_ports(context, setup, medium)
 
         def a(u: Any, v: Any) -> ComplexPair:
             mass = ufl.inner(u, v)
-            return ComplexPair(
+            volume = ComplexPair(
                 (stiffness * ufl.inner(ufl.curl(u), ufl.curl(v)) - storage * mass) * dx,
                 None if loss is None else loss * mass * dx,
             )
+            return volume + port_forms(context, ports, u, v)[0]
 
         def load(v: Any) -> ComplexPair:
-            total = ComplexPair()
+            total = port_forms(context, ports, None, v)[1]
             for source in setup.sources:
                 current = ComplexPair(
                     *(self._vector(context, source, p) for p in (CURRENT_REAL, CURRENT_IMAG))
                 )
-                drive = ComplexPair(None, -omega_mu) * current  # -j omega mu_0 J
+                drive = ComplexPair(None, -medium.omega_mu) * current  # -j omega mu_0 J
                 over = context.dx(source.regions)
                 total += drive.product(ufl.inner, v) * over
             return total
@@ -132,6 +113,15 @@ class WavesFenicsxFormulation:
         size = ufl.sqrt(sum(ufl.inner(part, part) for part in parts))
         norm.interpolate(fem.Expression(size, space.element.interpolation_points))
         return [DerivedField("electric_field_norm", "V/m", norm)]
+
+    def scalar_quantities(
+        self, context: FenicsxContext, setup: PhysicsSetup, u: Any
+    ) -> list[StateQuantity]:
+        """Return the S-parameters (:mod:`omphys_rf.infrastructure.fenicsx.ports`)."""
+        if not ports_of(setup):
+            return []
+        ports = read_ports(context, setup, Medium.of(context, setup))
+        return port_quantities(context, setup, ports, context.solved[REAL], context.solved[IMAG])
 
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Refuse: the physics has two fields, formulated by :meth:`fields`."""
@@ -186,21 +176,6 @@ class WavesFenicsxFormulation:
                 names or ["outer faces that no boundary or interface names"]
             )
             raise SimulationError(f"physics {setup.label}: {refusal}")
-
-    @staticmethod
-    def _loss(
-        context: FenicsxContext, setup: PhysicsSetup, k0_squared: Any, omega_mu: Any
-    ) -> Any | None:
-        """Return ``k0^2 eps'' + omega mu_0 sigma`` (1/m^2); ``None`` if no material gives them."""
-        terms = [
-            factor * context.material_field(name, 0.0)
-            for name, factor in (
-                ("dielectric_loss", k0_squared),
-                ("electrical_conductivity", omega_mu),
-            )
-            if any(given is not None for _, _, given in models_of(context.model, setup, name))
-        ]
-        return sum(terms[1:], terms[0]) if terms else None
 
     @staticmethod
     def _vector(context: FenicsxContext, source: Any, prefix: str) -> Any | None:
