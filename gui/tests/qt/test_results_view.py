@@ -254,6 +254,21 @@ def test_a_field_half_typed_keeps_the_step(window: MainWindow, qtbot: QtBot) -> 
     assert line.text() == typed
 
 
+def test_a_run_that_fails_keeps_the_step(window: MainWindow, qtbot: QtBot) -> None:
+    window.go_to_step(Step.MATERIALS)
+
+    def popen(_command: list[str], **options: Any) -> Any:
+        return subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"], **options)
+
+    window.run_popen = popen
+    assert window.run_model()
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    assert window.last_outcome is not None
+    assert not window.last_outcome.ok
+    assert window.step is Step.MATERIALS
+    assert window.view_tabs.currentWidget() is window.view
+
+
 def test_results_that_cannot_be_shown_keep_the_step(window: MainWindow, qtbot: QtBot) -> None:
     window.go_to_step(Step.MATERIALS)
     window.run_popen = _engine_that_solved("results/nowhere/manifest.json")
