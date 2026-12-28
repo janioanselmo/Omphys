@@ -248,6 +248,66 @@ def test_the_scaled_system(small_estimate: Any) -> None:
     assert "1 factorisation(s)" in repeated and "margin" in repeated
 
 
+@pytest.mark.parametrize(
+    ("counts", "outcome"),
+    [
+        ([(35, 900)], "few"),
+        ([(100, 900), (76, 900)], "no better"),
+        ([(100, 900), (75, 900)], "scaled"),
+    ],
+)
+def test_many_delayed_pivots(
+    monkeypatch: pytest.MonkeyPatch, counts: list[tuple[int, int]], outcome: str
+) -> None:
+    """Scaled if that leaves far fewer pivots delayed; if not, the solution keeps its bits."""
+    matrix, _ = _uneven(_matrix(), 2.0**-20)
+    _, expected = _solve(_solver(matrix, retry=False))
+    solver = _solver(matrix, retry=False)
+    direct.retry_with_more_memory(solver, _halves(matrix))
+    left = list(counts)
+    monkeypatch.setattr(direct, "_delayed", lambda pc: left.pop(0) if left else (0, 900))
+
+    def solve() -> None:
+        for shift in (None, None, 0.5):  # the last one with new values
+            if shift is not None:
+                _uneven(_matrix(shift), 2.0**-20)[0].copy(matrix)
+            reason, values = _solve(solver)
+            assert reason > 0
+            if shift is None and outcome != "scaled":
+                assert np.array_equal(values, expected)
+            elif shift is None:
+                assert values == pytest.approx(expected, rel=1e-10)
+        assert (solver.getOperators()[0].handle != matrix.handle) == (outcome == "scaled")
+
+    notes = _recorded(solve).info["notes"][1:]
+    assert not left
+    assert len(notes) == (outcome == "scaled")
+    assert all("1 factorisation(s) put off many pivots" in note for note in notes)
+
+
+def test_a_matrix_singular_only_as_scaled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scales of the first matrix may not suit a later one: that is factorised as given."""
+    matrix, _ = _uneven(_matrix(), 2.0**-20)
+    solver = _solver(matrix, retry=False)
+    direct.retry_with_more_memory(solver, _halves(matrix))
+    counts = [(100, 900), (0, 900)]
+    monkeypatch.setattr(direct, "_delayed", lambda pc: counts.pop(0) if counts else (100, 900))
+    assert _solve(solver)[0] > 0
+    assert solver.getOperators()[0].handle != matrix.handle
+    _uneven(_matrix(0.5), 2.0**-20)[0].copy(matrix)
+    _, expected = _solve(_solver(matrix, retry=False))
+    given, errors = direct._state, [-10]
+    monkeypatch.setattr(direct, "_state", lambda pc: (errors.pop(), 20) if errors else given(pc))
+    for _ in range(2):
+        b = matrix.createVecRight()
+        b.setArray(np.arange(*matrix.getOwnershipRange()) % 7 + 1.0)
+        x = b.duplicate()
+        solver.solve(b, x)
+        assert solver.getConvergedReason() > 0
+        assert np.array_equal(x.getArray(), expected)
+        assert solver.getOperators()[0].handle == matrix.handle
+
+
 def test_the_limit(small_estimate: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The error says what happened, and the solver may be used again."""
     monkeypatch.setattr(direct, "RETRIES", 0)
