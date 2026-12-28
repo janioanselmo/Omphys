@@ -34,7 +34,7 @@
   "Loss factor eps'': minus the imaginary part of the relative permittivity, without the conductivity; 0 when left out.": "Fator de perdas eps'': a parte imaginária da permissividade relativa com o sinal trocado, sem a condutividade; 0 se omitido.",
   "Matched layer": "Camada casada",
   "Mean power of the TE10 mode coming in; without it the port only absorbs.": "Potência média do modo TE10 que entra; sem ela, a porta só absorve.",
-  "Natural frequencies and fields of a closed cavity without losses, 3D.": "Frequências naturais e campos de uma cavidade fechada e sem perdas, em 3D.",
+  "Natural frequencies and fields of a closed cavity, 3D, with the quality factor of small losses.": "Frequências naturais e campos de uma cavidade fechada, em 3D, com o fator de qualidade para perdas pequenas.",
   "No tangential electric field, n x E = 0: a lossless metal, or a symmetry plane that the field crosses at a right angle.": "Campo elétrico tangencial nulo, n x E = 0: um metal sem perdas, ou um plano de simetria que o campo cruza em ângulo reto.",
   "No tangential magnetic field, n x H = 0: a symmetry plane that the field is parallel to.": "Campo magnético tangencial nulo, n x H = 0: um plano de simetria paralelo ao campo elétrico.",
   "Number": "Número",

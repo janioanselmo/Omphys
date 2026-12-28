@@ -23,11 +23,11 @@ default) or 1.
 The coupling `electromagnetic_heating` of `omphys-multiphysics` puts the losses, those of the walls too, into a temperature; its
 tests are here (`test_rf_heating*.py`).
 
-Status: `cavity_modes`, field `electric_field` (V/m): natural frequencies and fields of a closed cavity without
-losses, 3D, `eigenfrequency` steps. Material: `relative_permittivity`, `relative_permeability`. Conditions:
-`perfect_electric_conductor`, `perfect_magnetic_conductor`.
+Status: `cavity_modes`, field `electric_field` (V/m): natural frequencies and fields of a closed cavity, 3D,
+`eigenfrequency` steps, with the quality factor of small losses. Materials: those of the waves. Conditions:
+`perfect_electric_conductor`, `perfect_magnetic_conductor`, `surface_impedance`.
 
-How to write a model: `docs/how-to/model-a-waveguide.md`. Next: the quality factor of cavity modes.
+How to write a model: `docs/how-to/model-a-waveguide.md`.
 
 ## Layout (ADR 0008)
 
