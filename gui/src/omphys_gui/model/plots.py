@@ -17,6 +17,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
+from omphys_gui.model.builder import split_values
 from omphys_gui.model.results import ResultsError, RunResults
 from omphys_gui.model.units import convert, display_unit, split_quantity
 
@@ -148,13 +149,14 @@ def parse_point(text: str) -> tuple[float, float, float]:
     >>> parse_point("1.5, 20 mm")
     (1.5, 0.02, 0.0)
     """
-    parts = [part.strip() for part in text.strip().strip("[]()").split(",")]
+    parts = split_values(text.strip().strip("[]()"))
     found = []
     for part in parts:
         split = split_quantity(part)
         value = None if split is None else convert(split.number, split.unit or "m", "m")
         if value is None or not math.isfinite(float(value)):
-            raise ResultsError(f"{part!r} is not a coordinate: write 0, 50 mm, 0")
+            hint = "use a point for decimals, as in 1.5" if "," in part else "write 0, 50 mm, 0"
+            raise ResultsError(f"{part!r} is not a coordinate: {hint}")
         found.append(float(value))
     if len(found) > 3:
         raise ResultsError(f"{text!r} has more than three coordinates")

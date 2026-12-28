@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -34,6 +33,7 @@ from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.results import SWEEP_FILE, ResultsError
 from omphys_gui.model.uq import MORRIS, SOBOL, Bars, StudyResults, StudyState, Uncertain
 from omphys_gui.model.validation import Finding
+from omphys_gui.qt.numbers import WholeBox
 from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
 from omphys_gui.qt.plot import Note, PlotPanel
 from omphys_gui.qt.sweep import SweepPanel
@@ -55,7 +55,7 @@ ROWS_SHOWN = 8
 _COLUMNS = ("min", "max", "mean", "std")
 
 
-class SamplesBox(QSpinBox):
+class SamplesBox(WholeBox):
     """The number of samples: for ``sobol`` the arrows go from a power of 2 to the next."""
 
     def __init__(self, parent: QWidget) -> None:
@@ -104,10 +104,10 @@ class StudyEditor(QWidget):
         self.samples.setToolTip(
             self.tr("Morris: usually 10 to 50. Sobol: a power of 2, usually 64 to 1024.")
         )
-        self.seed = QSpinBox(self)
+        self.seed = WholeBox(self)
         self.seed.setRange(0, 2**31 - 1)
         self.seed.setToolTip(self.tr("The same seed gives the same samples"))
-        self.levels = QSpinBox(self)
+        self.levels = WholeBox(self)
         self.levels.setRange(2, 100)
         self.levels.setSingleStep(2)
         self.levels.setToolTip(self.tr("Morris: values tried in each range (an even number)"))

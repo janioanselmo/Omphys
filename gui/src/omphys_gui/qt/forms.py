@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QDoubleValidator, QIntValidator
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -27,7 +27,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from omphys_gui.model import freecad
-from omphys_gui.model.builder import split_list
+from omphys_gui.model.builder import split_values
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.forms import (
     REMOVE,
@@ -153,7 +153,7 @@ class ListEditor(TextEditor):
         self.line.setText("" if value is None else ", ".join(map(str, items)))
 
     def _finished(self) -> None:
-        items = [item for item in split_list(self.line.text()) if item]
+        items = [item for item in split_values(self.line.text()) if item]
         values = [join_quantity(item, "") if _is_number(item) else item for item in items]
         self._commit(values or REMOVE)
 
@@ -186,7 +186,7 @@ class DirectionEditor(FieldEditor):
 
     def _finished(self) -> None:
         text = self.line.text().strip().strip("[]")
-        items = [item for item in split_list(text) if item]
+        items = [item for item in split_values(text) if item]
         if len(items) == 1 and not _is_number(items[0]):
             self._commit(items[0])
             return
@@ -222,14 +222,16 @@ class SuggestionEditor(FieldEditor):
 
 
 class NumberEditor(FieldEditor):
-    """An integer or a real number."""
+    """An integer or a real number.
+
+    What is not one goes to the model as typed, for the check to refuse at this field. There is
+    no validator of Qt: it follows the language of the system, and made 15 of "1,5".
+    """
 
     def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
         super().__init__(spec, parent)
         self.line = QLineEdit(self)
         self.line.setAccessibleName(spec.title)
-        integer = spec.kind is FieldKind.INTEGER
-        self.line.setValidator(QIntValidator(self) if integer else QDoubleValidator(self))
         if spec.default is not None:
             self.line.setPlaceholderText(str(spec.default))
         self.line.editingFinished.connect(self._finished)
@@ -246,7 +248,7 @@ class NumberEditor(FieldEditor):
             return
         number = join_quantity(text, "")
         if self.spec.kind is FieldKind.INTEGER and isinstance(number, float):
-            number = int(number)
+            number = int(number) if number.is_integer() else number
         self._commit(number)
 
 
