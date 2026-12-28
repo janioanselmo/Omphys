@@ -522,6 +522,11 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   Allard (1992, <https://doi.org/10.1016/0017-9310(92)90251-M>, table 5). By hand, at 3, 4 and 5:
   8.68, 6.79 and 5.53 against 8.8, 7.0 and 5.7. The paper gives no estimate of its error; ours
   changes by 0.2 % from 40 to 80 cells per side at a Lewis number of 5;
+- salt in water beside a warm wall (`test_flow_thin_layer.py`): a Prandtl number of 7 and a Lewis
+  number of 100, the two buoyancies equal, against the boundary layer of a vertical plate (Ostrach,
+  NACA Report 1111, 1953, <https://ntrs.nasa.gov/citations/19930092147>, with the species added).
+  With cells of 7 mm at the wall, where the layer of the species is 17 mm thick, the drag and the
+  flow of heat are within 0.1 % and that of the species is 0.6 % too large; 7.0 % with 20 mm;
 - opposite and equal buoyancies ($N = -1$): the fluid is at rest and both profiles are straight, for
   Lewis numbers of 1 and 5. Above some Rayleigh number that rest is unstable when the Lewis number
   is not 1; the threshold was not checked;
