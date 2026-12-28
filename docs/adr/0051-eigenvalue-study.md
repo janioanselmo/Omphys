@@ -487,7 +487,49 @@ nothing of the structure changes: no new step, key, port or hook).
 3. *One row per undamped mode,* overdamped or not, with the slower of two real rates. (By
    `|λ|`, as in `PEP`, the slow rates of the highest modes of the mesh, which tend to `1 / b_K`,
    would come among the lowest modes.) `frequency` and `eigenvalue` stay those without damping.
-4. *Refused:* `prestress: previous`, and `b_K` in the mixed form, which transient steps refuse too.
+4. *Refused:* `b_K` in the mixed form, which transient steps refuse too.
+5. *About a prestress* `C` is that of transient steps, `a_M M + b_K K_0` with the stiffness `K_0` of
+   the unloaded body (for a nonlinear model, its tangent at `u = 0`), while the step has
+   `K_0 + K_σ` or the tangent at `u_0`. With `a_M` alone the closed form holds. With `b_K` it does
+   not, and `PEP` solves the problem, without periodic constraints nor modal mass. Half the buckling load would
+   halve the damping `b_K` gives, were it taken from the loaded stiffness.
+
+**2026-12-27, damped modes around a frequency and of free bodies** (replaces points 3 and 5 of the
+first of these notes).
+
+1. *Around `w`.* With `A` the first-order operator, `w² (A² + w²)⁻¹ = w Im (A − i w)⁻¹` is real and
+   largest at the `λ` closest to `±i w`. `EPS` (Krylov–Schur) finds its eigenvectors with solves of
+   `K − w² M + i w C`, factorised once as a real matrix of twice the size, and the `λ` are those of
+   the problem projected on them. A PETSc with complex numbers would be a second
+   installation; `PEP` with a real shift near `w` converges to the wrong side of the plane.
+2. *Free bodies.* The rigid motions are found first, by the undamped problem, and given as modes
+   with `λ = 0`. `PEP` then works from a small shift (1e-5 of the fastest frequency of the mesh),
+   and what it finds near zero with a rigid vector is one of these zeros, double or not, and is left
+   out. The decay `−a` of a rigid speed is a mode of its own. One slower than 5e-7 of the
+   fastest frequency of the mesh is refused, as the double zero comes out at about 1e-8 of it.
+3. *Constrained rows* are cleared from the vectors before the residual is taken. Their 1 in `K`
+   hid the modes of a field with small coefficients (`K` of 1e-6), which were refused or
+   left out with a note; for the same reason the scaling of `PEP` is given, not left to SLEPc.
+4. *Sure of the last mode.* A search ranks the eigenvalues by its own measure, so more are
+   asked for until none not found can be nearer than the last one given; if that takes more
+   than 16 times the first number, a note says so.
+5. *What is a mode.* In a thin body that bends, the terms of `K u` cancel and the relative residual
+   of a mode may pass 1e-2; the second mode of a beam was left out, with
+   a note. A pair is now also a mode if an inverse iteration moves its vector by less than 1e-2.
+   Searches from zero and around a frequency then agree on that beam to 1e-7.
+6. *Copies.* The vectors of a repeated `λ` are made orthogonal, those of the first search too: a
+   search may give two that hardly differ (a smallest singular value of 0.009 among three copies,
+   the worst of 20 random starts). Each is checked again as a mode afterwards. Undamped copies
+   come out orthogonal in the mass product already.
+7. *Digits and error.* `λ` gets one step to the Rayleigh quotient `uᵀ(λ²M + λC + K)u = 0`, with `u`
+   turned to be as real as it can. In a free bar with `λ = −1 ± 15900 i` the decay went from 7e-6
+   off to 7e-11, and the error reported, which had just covered the first, keeps the size of the
+   step. Around a frequency, `λ` may be a mean of eigenvalues close to each other, with nothing
+   left to first order: the error is then taken from an inverse iteration.
+8. *A part without mass* made the projected problem of a search around a frequency singular; it is
+   inverted about a real number now.
+9. *LAPACK* may refuse to put in order eigenvalues almost equal, as those of equal bodies (once in
+   20 random starts, three bars, two processes): the search then starts from another vector.
 
 ## Alternatives considered
 

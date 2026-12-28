@@ -8,12 +8,15 @@
   s^2)``, ``s = d_a / (2 e_a)`` and ``w = n pi sqrt(c / e_a)``, with real roots for ``w < s``.
 - Damped, or with mass, on one half only: ``k1 coth(k1 / 2) + k2 coth(k2 / 2) = 0`` with
   ``k^2 = (e_a lambda^2 + d_a lambda) / c`` on each half, solved here by Newton's method.
+- With no condition: a free bar, square and cube, the slowest modes and those around a
+  frequency, with uniform damping and with one half damped.
 """
 
 from __future__ import annotations
 
 import cmath
 import csv
+import itertools
 import math
 from collections.abc import Callable
 from pathlib import Path
@@ -216,16 +219,134 @@ def test_an_unstable_equilibrium(solve: Callable[..., Any]) -> None:
     assert any("mode(s) 1 grow(s) in time" in n for n in report.manifest["engine"]["notes"])
 
 
-@pytest.mark.parametrize("damping", ["0", "1"])
-def test_a_field_that_nothing_holds_is_refused(
-    write_model: Callable[[str, str], Path], shared_dir: Path, damping: str
+def _near(target: float, roots: list[complex], modes: int) -> list[complex]:
+    """Return the roots closest to ``i target``, by size."""
+    return sorted(sorted(roots, key=lambda r: abs(r - 1j * target))[:modes], key=abs)
+
+
+def test_around_a_frequency(solve: Callable[..., Any]) -> None:
+    report = solve(
+        "around", "mass: 1 s^2/m^2, damping: 3 s/m^2, diffusion: 1", "modes: 3, around: 2.4 Hz"
+    )
+    exact = _near(4.8 * math.pi, _uniform(3.0, 12), 3)
+    assert _roots(report) == pytest.approx(exact, rel=2e-4)
+    assert min(abs(root) for root in exact) > 9  # not the slowest ones
+    [settings] = report.manifest["engine"]["eigensolver"]
+    assert settings["target"] == pytest.approx(4.8 * math.pi)
+
+
+@pytest.mark.parametrize("damping", [0.0, 3.0, 8.0])
+def test_a_field_that_nothing_holds(solve: Callable[..., Any], damping: float) -> None:
+    """The uniform field moves freely: 0, and the decay ``-d_a / e_a`` of its speed."""
+    report = solve(
+        f"free_{damping:g}",
+        f"mass: 1 s^2/m^2, damping: {damping} s/m^2, diffusion: 1",
+        "modes: 4",
+        conditions="",
+    )
+    exact = sorted([0j, *([complex(-damping)] if damping else []), *_uniform(damping, 8)], key=abs)
+    assert _roots(report) == pytest.approx(exact[:4], rel=1e-4, abs=1e-6)
+    first, *others = report.manifest["modes"]
+    assert first["rigid"] and first["flag"] == "rigid" and first["frequency"] == 0
+    assert not any(mode["rigid"] for mode in others)
+
+
+SOLID = """\
+schema_version: 1
+name: {name}
+geometry:
+  space: {space}
+  regions: [left, right]
+  source:
+    shapes:
+      a: {{primitive: {shape}, size: [{size}]}}
+      b: {{primitive: {shape}, size: [{size}], origin: [{origin}]}}
+    regions: {{left: a, right: b}}
+mesh: {{max_size: {h} m}}
+materials: {{}}
+physics:
+  eq:
+    type: pde
+    discretization: {{degree: 2}}
+    equation:
+      form: coefficient
+      field: u
+      unit: 1
+      source_unit: 1/m^2
+      coefficients: {{mass: 1 s^2/m^2, damping: {left} s/m^2, diffusion: 1}}
+      by_region:
+        - {{regions: [right], coefficients: {{damping: {right} s/m^2}}}}
+studies:
+  modes: {{steps: [{{type: eigenfrequency, {step}}}]}}
+"""
+PLANE = {"space": "2d", "shape": "rectangle", "size": "0.5 m, 1 m", "origin": "0.5 m, 0 m"}
+BLOCK = {
+    "space": "3d", "shape": "box", "size": "0.5 m, 1 m, 1 m", "origin": "0.5 m, 0 m, 0 m"
+}  # fmt: skip
+
+
+@pytest.fixture
+def solve_free(write_model: Callable[[str, str], Path], shared_dir: Path) -> Callable[..., Any]:
+    def _solve(name: str, **options: Any) -> Any:
+        report = run(write_model(name, SOLID.format(name=name, **options)), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        return report
+
+    return _solve
+
+
+@pytest.mark.parametrize("around", [0.0, 0.7])
+@pytest.mark.parametrize(("name", "place", "h"), [("square", PLANE, 0.125), ("cube", BLOCK, 0.25)])
+def test_a_free_square_and_cube(
+    solve_free: Callable[..., Any], name: str, place: dict[str, str], h: float, around: float
 ) -> None:
-    name = f"free_{damping}"
-    text = MODEL.format(
-        name=name, h=0.1, degree=2, more="", conditions="", step="modes: 3",
-        coefficients=f"mass: 1 s^2/m^2, damping: {damping} s/m^2, diffusion: 1",
+    """``w^2 = pi^2 (n^2 + m^2 + ...)``, with two and three copies of the same mode."""
+    axes = 2 if name == "square" else 3
+    modes = {"square": 5, "cube": 8}[name] if not around else {"square": 3, "cube": 6}[name]
+    report = solve_free(
+        f"{name}_{round(10 * around)}", h=h, left=2, right=2, **place,
+        step=f"modes: {modes}" + (f", around: {around} Hz" if around else ""),
     )  # fmt: skip
-    report = run(write_model(name, text), shared_dir / name)
-    assert not report.ok
-    message = str(report.problems[0])
-    assert "nothing holds the field" in message and "leave the damping out" in message
+    exact = [0j, -2 + 0j]
+    for numbers in itertools.product(range(4), repeat=axes):
+        if any(numbers):
+            exact.append(-1 + cmath.sqrt(1 - math.pi**2 * sum(n * n for n in numbers)))
+    expected = _near(2 * math.pi * around, exact, modes)
+    print(f"{name} around {around}: {_roots(report)}, exact {expected}")
+    assert _roots(report) == pytest.approx(expected, rel=4e-3, abs=1e-6)
+    assert not [
+        n for n in report.manifest["engine"].get("notes", []) if "left out" in n or "sure" in n
+    ]
+
+
+def _free_halves(root: complex, across: float, left: float, right: float) -> complex:
+    """Return the root near ``root`` of ``k1 tanh(k1/2) + k2 tanh(k2/2) = 0``."""
+
+    def balance(value: complex) -> complex:
+        k = [cmath.sqrt(value**2 + d * value + across) for d in (left, right)]
+        return sum(x * cmath.tanh(x / 2) for x in k)
+
+    for _ in range(30):
+        step = 1e-6 * abs(root)
+        root -= balance(root) * 2 * step / (balance(root + step) - balance(root - step))
+    return root
+
+
+@pytest.mark.parametrize("around", [0.0, 0.9])
+@pytest.mark.parametrize(("name", "place", "h"), [("plate", PLANE, 0.125), ("block", BLOCK, 0.25)])
+def test_a_free_body_damped_on_one_half(
+    solve_free: Callable[..., Any], name: str, place: dict[str, str], h: float, around: float
+) -> None:
+    """The shapes are ``cos(m pi y)`` across, and ``k^2 = lambda^2 + d lambda + (m pi)^2``."""
+    report = solve_free(
+        f"{name}_{round(10 * around)}", h=h, left=0, right=4, **place,
+        step="modes: 5" + (f", around: {around} Hz" if around else ""),
+    )  # fmt: skip
+    roots = _roots(report)
+    assert (roots[0] == 0) == (not around)
+    sums = (0, 1, 4, 9) if name == "plate" else (0, 1, 2, 4, 5)
+    for root in roots[1:]:
+        found = [_free_halves(root, math.pi**2 * n, 0, 4) for n in sums]
+        off = min(abs(exact - root) for exact in found) / abs(root)
+        print(f"{name} around {around}: {root}, off by {off:.1e}")
+        assert off < 4e-3

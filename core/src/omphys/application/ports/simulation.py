@@ -496,10 +496,10 @@ class ModeSummary:
         """
         if self.kind != "eigenfrequency":
             return None
-        if self.root is not None and not self.root.imag and not self.proportional:
-            return None
         if self.zero:
             return 0.0
+        if self.root is not None and not self.root.imag and not self.proportional:
+            return None
         if self.eigenvalue < 0:
             return None
         return math.sqrt(self.eigenvalue) / (2 * math.pi)
@@ -560,10 +560,10 @@ class ModeSummary:
         one that grows, ``Re lambda`` above its error; ``sensitive``, as above;
         ``overdamped``: one that decays without oscillating.
         """
-        if self.root is not None and not self.proportional:
-            return self._damped_flag(self.root)
         if self.kind == "eigenfrequency" and self.zero:
             return "rigid"
+        if self.root is not None and not self.proportional:
+            return self._damped_flag(self.root)
         if self.kind == "eigenfrequency" and self.eigenvalue < 0:
             return "unstable"
         if self.kind == "buckling" and self.eigenvalue < 0:

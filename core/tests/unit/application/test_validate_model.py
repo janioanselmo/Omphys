@@ -398,13 +398,6 @@ def test_buckling_step_after_a_stationary_one() -> None:
             [{"type": "eigenfrequency", "prestress": "previous"}],
             "prestress: previous needs the prestress state: physics heat must be solved",
         ),
-        (
-            [
-                {"type": "stationary"},
-                {"type": "eigenfrequency", "prestress": "previous", "damped": True},
-            ],
-            "damped: true does not take prestress: previous",
-        ),
         ([{"type": "eigenfrequency", "damped": True}], "uses the Rayleigh damping"),
         ([{"type": "eigenvalue", "prestress": "none"}], "prestress"),
     ],
