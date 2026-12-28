@@ -34,7 +34,7 @@ OMPHYS_RUNS = {  # name -> size at the end of the wall and largest size, mm
     "near0.2_far1.5": (0.2, 1.5),
 }
 HALVED = ("near0.8", "near0.4", "near0.2")
-FINEST = "near0.2"
+FINEST = "near0.2_far1.5"
 PARAMETERS = ("s11", "s21")
 ORDERS = {"air": 4 / 3, "lossy": 4 * math.atan(3) / math.pi}
 """Order of S in the size of the cells at the edges, twice the exponent of the potential there.
@@ -119,7 +119,7 @@ def case_text(case: str, omphys: Any, ngsolve: Any, modes: Any) -> str:
     m = {name: band(run, case) for name, run in modes["runs"].items()}
     *_, second_n, best_n = n.values()
     *_, second_m, best_m = m.values()
-    limit = limits(o[HALVED[-2]], o[FINEST], ORDERS[case])
+    limit = limits(o[HALVED[-2]], o[HALVED[-1]], ORDERS[case])
     seen = [
         math.log2(
             abs(o[HALVED[1]][f][p] - o[HALVED[0]][f][p])
@@ -132,11 +132,12 @@ def case_text(case: str, omphys: Any, ngsolve: Any, modes: Any) -> str:
         [name, how, *(f"{largest(a, b, p):.1e}" for p in PARAMETERS)]
         for name, how, a, b in (
             (
-                f"Omphys, {FINEST}",
-                f"distance to its limit, order {ORDERS[case]:.2f}",
-                o[FINEST],
+                f"Omphys, {HALVED[-1]}",
+                f"distance to the limit with near0.4, order {ORDERS[case]:.2f}",
+                o[HALVED[-1]],
                 limit,
             ),
+            (f"Omphys, {HALVED[-1]}", f"distance to {FINEST}", o[HALVED[-1]], o[FINEST]),
             ("NGSolve, finest run", "distance to the run before", best_n, second_n),
             ("Mode matching", "distance to half the modes", best_m, second_m),
         )
