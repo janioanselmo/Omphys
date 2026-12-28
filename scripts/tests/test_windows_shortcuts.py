@@ -103,6 +103,15 @@ def test_removing_the_new_version_gives_the_shortcut_back(pc: _Pc) -> None:
     assert pc.opens() == {"omphys-gui-1.5.0"}
 
 
+def test_a_version_without_its_uninstaller_gives_the_pinned_icon_back_too(pc: _Pc) -> None:
+    """Its installer stopped after the shortcuts, or its uninstaller in the middle (ADR 0074)."""
+    pc.make(pc.new)
+    _make_link(pc.pin, pc.new / "pythonw.exe")
+    (pc.new / "Uninstall-Omphys-GUI.exe").unlink()
+    pc.module.uninstalling(pc.new)
+    assert pc.opens() == {"omphys-gui-1.5.0"}
+
+
 def test_removing_the_last_version_removes_the_shortcut(pc: _Pc) -> None:
     pc.make(pc.new)
     pc.listed.remove(pc.old)

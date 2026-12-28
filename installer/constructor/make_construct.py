@@ -60,6 +60,8 @@ LICENCE_TEXTS = ("GPL-3.0.txt", "LGPL-3.0.txt")
 MENU_FILE = "omphys-gui.json"
 ICON_FILE = "omphys.ico"
 SHORTCUTS_FILE = "shortcuts_windows.py"
+ENGINE_SCRIPT = "Install-Omphys.ps1"
+"""What the interface runs to install the engine of a later version (ADR 0074)."""
 WHEELS_DIR = "share/omphys/wheels"
 """Where the bundled wheels land inside the installed prefix."""
 
@@ -185,6 +187,7 @@ def construct(version: str, wheels: Iterable[str], platform: str = "linux-64") -
         data["extra_files"] += [
             {"post_install.py": "share/omphys/post_install.py"},
             {SHORTCUTS_FILE: f"share/omphys/{SHORTCUTS_FILE}"},
+            {ENGINE_SCRIPT: f"share/omphys/{ENGINE_SCRIPT}"},
             {MENU_FILE: f"Menu/{MENU_FILE}"},
             {ICON_FILE: f"Menu/{ICON_FILE}"},
         ]
@@ -330,6 +333,7 @@ def prepare(
             script = (HERE / f"{name}_windows.bat").read_text(encoding="ascii")
             (output / f"{name}.bat").write_text(script, encoding="ascii", newline="\r\n")
         shutil.copy2(HERE / SHORTCUTS_FILE, output / SHORTCUTS_FILE)
+        shutil.copy2(HERE.parent / "windows" / ENGINE_SCRIPT, output / ENGINE_SCRIPT)
         shutil.copy2(HERE / "post_install_windows.py", output / "post_install.py")
         shutil.copy2(ROOT / "gui/src/omphys_gui/icons" / ICON_FILE, output / ICON_FILE)
         entry = json.dumps(menu(), indent=2)
