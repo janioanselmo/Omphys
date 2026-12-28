@@ -150,9 +150,10 @@ fields, its real and imaginary parts (peak values). Only in 3D, with Nédélec e
 | --- | --- |
 | Parameter | `frequency` (Hz) |
 | Material properties | `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m), `relative_permeability` |
-| Boundary conditions | `perfect_electric_conductor`, `perfect_magnetic_conductor`; every outer boundary needs one |
+| Boundary conditions | `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (`number`, `incident_power`; TE10 of a rectangular guide); every outer boundary needs one |
 | Source | `current_density` (A/m², `current_density_real_x`, ..., `current_density_imag_z`) |
 | Derived field | `electric_field_norm` (V/m) |
+| Results | S-parameters `s_<i><j>_real`, `_imag`, `_modulus`, `_db`, `_phase`; `port_<i>_other_modes` |
 
 Theory: [Electromagnetic waves](../theory/electromagnetic-waves.md).
 

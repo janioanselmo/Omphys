@@ -12,11 +12,11 @@ default) or 1.
 
 - Material: `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m),
   `relative_permeability`; constant or varying in space.
-- Conditions: `perfect_electric_conductor`, `perfect_magnetic_conductor`. Every outer boundary
-  needs one.
+- Conditions: `perfect_electric_conductor`, `perfect_magnetic_conductor` and `port` (TE10 of a
+  rectangular guide, with S-parameters). Every outer boundary needs one.
 - Source: `current_density` (A/m2, real and imaginary parts by component).
 
-Next (ADR 0072): ports and S-parameters, losses as a heat source, absorbing and impedance
+Next (ADR 0072): losses as a heat source, absorbing and impedance
 boundaries, perfectly matched layers, cavity modes.
 
 ## Layout (ADR 0008)
@@ -26,6 +26,7 @@ boundaries, perfectly matched layers, cavity modes.
 | Manifest | `src/omphys_rf/manifest.py` |
 | Declarative physics description (domain) | `src/omphys_rf/domain/electromagnetic_waves.py` |
 | Weak form (FEniCSx) | `src/omphys_rf/infrastructure/fenicsx/formulation.py` |
+| Ports and S-parameters | `src/omphys_rf/infrastructure/fenicsx/ports.py` |
 | Real and imaginary parts as two blocks (core) | `core/src/omphys/infrastructure/fenicsx/complex_forms.py` |
 | Theory page | `docs/theory/electromagnetic-waves.md` (main docs) |
 | Tests | `tests/` (unit), `tests/integration/` (FEM) |

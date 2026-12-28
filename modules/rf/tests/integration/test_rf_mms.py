@@ -24,7 +24,7 @@ from omphys.infrastructure.fenicsx.fields import solve_forms
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 from omphys.interfaces.api import validate
 from omphys_rf.infrastructure.fenicsx import WAVES_FENICSX
-from omphys_rf.infrastructure.fenicsx.formulation import LIGHT_SPEED, MU_0
+from omphys_rf.infrastructure.fenicsx.medium import LIGHT_SPEED, MU_0
 
 pytestmark = pytest.mark.integration
 
@@ -58,6 +58,8 @@ physics:
     boundary_conditions:
       - {type: perfect_electric_conductor, boundaries: metal}
       - {type: perfect_magnetic_conductor, boundaries: open}
+    sources:  # a model needs one; the test puts the manufactured load in its place
+      - {type: current_density, regions: box, current_density_real_x: 1 A/m^2}
 studies:
   main: {steps: [{type: stationary}]}
 """
