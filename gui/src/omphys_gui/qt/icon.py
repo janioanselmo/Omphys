@@ -1,16 +1,23 @@
-"""The Omphys icon on the windows and, on Windows, in the taskbar."""
+"""The Omphys icon on the windows and in the taskbar, and the icons of what the program does."""
 
 from __future__ import annotations
 
 import sys
+from functools import cache
 from pathlib import Path
 
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 
 from omphys_gui import __version__
+from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, icon_colours
 
 ICON_FILE = Path(__file__).resolve().parent.parent / "icons" / "omphys.ico"
 """The icon in every size; ``scripts/make_icons.py`` makes it from ``omphys.svg``."""
+
+ACTIONS = ICON_FILE.parent / "actions"
+"""The drawings of the actions and of the parts of a model, 16 units wide, in two colours."""
 
 APP_USER_MODEL_ID = f"Omphys.GUI.{__version__}"
 """What the taskbar of Windows groups windows by; the installer's shortcut carries the same.
@@ -22,6 +29,55 @@ With the version: Windows shows one entry per identity, and versions are install
 def app_icon() -> QIcon:
     """Return the icon of the application."""
     return QIcon(str(ICON_FILE))
+
+
+class _Drawing(QIconEngine):
+    """Draw an icon from its SVG when it is shown: sharp at any scale, in the colours of the theme.
+
+    The colours are those of the palette at that moment, so a change of theme needs nothing else.
+    """
+
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self._name = name
+
+    def paint(self, painter: QPainter, rect: QRect, mode: QIcon.Mode, _state: QIcon.State) -> None:
+        colours = icon_colours(QGuiApplication.palette(), selected=mode == QIcon.Mode.Selected)
+        if mode == QIcon.Mode.Active:  # under the mouse, a menu may have the highlight
+            colours = (colours[0], colours[0])
+        side = min(rect.width(), rect.height())
+        place = QRectF(0, 0, side, side)
+        place.moveCenter(QRectF(rect).center())
+        painter.save()
+        if mode == QIcon.Mode.Disabled:
+            painter.setOpacity(0.4)
+        QSvgRenderer(QByteArray(_coloured(self._name, *colours))).render(painter, place)
+        painter.restore()
+
+    def pixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State) -> QPixmap:
+        drawn = QPixmap(size)
+        drawn.fill(Qt.GlobalColor.transparent)  # Qt's own leaves what the memory had
+        painter = QPainter(drawn)
+        self.paint(painter, QRect(QPoint(0, 0), size), mode, state)
+        painter.end()
+        return drawn
+
+    def clone(self) -> QIconEngine:
+        return _Drawing(self._name)
+
+
+@cache
+def _coloured(name: str, ink: str, accent: str) -> bytes:
+    text = (ACTIONS / f"{name}.svg").read_text(encoding="utf-8")
+    return text.replace(ICON_INK, ink).replace(ICON_ACCENT, accent).encode()
+
+
+@cache
+def icon(name: str) -> QIcon:
+    """Return the icon of an action or of a part of a model: a drawing of ``icons/actions``."""
+    if not (ACTIONS / f"{name}.svg").is_file():
+        raise ValueError(f"no icon {name!r}")
+    return QIcon(_Drawing(name))
 
 
 def identify_to_windows() -> None:

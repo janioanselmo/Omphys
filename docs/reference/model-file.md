@@ -799,7 +799,10 @@ with most of it are split, and the step is solved again from its start.
   `joule_heating` and `thermal_expansion`; with both schemes and with fixed or adaptive time
   steps. Each physics has its own error and has to reach the target.
 - Refused: inertia (`dynamics: dynamic`, `mass`), events, more than one study step,
-  `formulation: electroquasistatic`, `perfusion_damage`, and `immobile_exchange`.
+  `formulation: electroquasistatic` and `immobile_exchange`.
+- With `perfusion_damage` in `bioheat`, the target is still the error of the temperature. The
+  error that the accumulated damage carries, and passes on to the perfusion, is not in the
+  estimate, and a note says so: compare the lesion with that of a smaller target.
 - `target_energy_error` is the error **of the mesh**, integrated over the time and relative to
   the solution integrated in the same way. **The error of the time steps is not estimated**:
   `omphys validate`, the end of the run and the manifest (`time_error: not estimated`) say so.
