@@ -1,6 +1,6 @@
 # ADR 0073: The interface in other languages, with each module bringing its own texts
 
-- **Status:** Proposed
+- **Status:** Accepted (Jânio, 2026-12-28)
 - **Date:** 2026-12-27
 
 ## Context
