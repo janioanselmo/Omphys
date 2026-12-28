@@ -192,8 +192,8 @@ jobs:
         include:
           - part: heat
             folders: modules/heat/tests
-          - part: solid, bio
-            folders: modules/solid/tests modules/bio/tests
+          - part: solid
+            folders: modules/solid/tests
           - part: multiphysics, electric
             folders: modules/multiphysics/tests modules/electric/tests
             without: modules/multiphysics/tests/integration/test_thermal_*.py modules/electric/tests/integration/test_electrostatics_*.py
@@ -203,8 +203,8 @@ jobs:
             folders: modules/flow/tests
           - part: pde, species
             folders: modules/pde/tests modules/species/tests
-          - part: rf
-            folders: modules/rf/tests
+          - part: rf, bio
+            folders: modules/rf/tests modules/bio/tests
           - part: rest
             folders: ""
     env:
@@ -260,8 +260,9 @@ jobs:
       - name: Integration tests inside the image (2 MPI processes)
         # One mpirun per test folder, as in ci.yml: a single run of the whole suite was ended
         # at ~75 % with exit code 15 and no failing test (PR #277, 12/12/2026), the abort seen
-        # in ci.yml on 11/12/2026. Exit code 5 (nothing collected) is fine. A folder over 20 min
-        # is stopped (exit 124) with the others still run; the slowest took 11 min.
+        # in ci.yml on 11/12/2026. Exit code 5 (nothing collected) is fine. A folder over 30 min
+        # is stopped (exit 124) with the others still run. At 20 min, modules/solid was stopped on a
+        # slow runner while its tests still went on and passed (28/12/2026).
         run: |
           docker run --rm -e UCX_TLS -e FOLDERS -e WITHOUT -e ELSEWHERE -e NOT_IN_IMAGE \
             -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD":/src:ro -w /src omphys:test bash -c '
@@ -280,7 +281,7 @@ jobs:
                   continue
                 fi
                 echo "::group::mpirun -n 2 pytest $dir"
-                timeout --kill-after=30 1200 mpirun -n 2 python -m pytest -m integration -q \
+                timeout --kill-after=30 1800 mpirun -n 2 python -m pytest -m integration -q \
                   -p no:cacheprovider -o faulthandler_timeout=300 $dir "${ignored[@]}"
                 rc=$?
                 echo "::endgroup::"

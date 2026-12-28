@@ -118,15 +118,15 @@ jobs:
   integration:
     name: Integration, ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60 # up to 20 min in series, and the 25 min a folder may take with MPI
     strategy:
       fail-fast: false
       matrix:
         include:
           - part: heat
             folders: modules/heat/tests
-          - part: solid, bio
-            folders: modules/solid/tests modules/bio/tests
+          - part: solid
+            folders: modules/solid/tests
           - part: multiphysics, electric
             folders: modules/multiphysics/tests modules/electric/tests
             without: modules/multiphysics/tests/integration/test_thermal_*.py modules/electric/tests/integration/test_electrostatics_*.py
@@ -136,8 +136,8 @@ jobs:
             folders: modules/flow/tests
           - part: pde, species
             folders: modules/pde/tests modules/species/tests
-          - part: rf
-            folders: modules/rf/tests
+          - part: rf, bio
+            folders: modules/rf/tests modules/bio/tests
           - part: rest
             folders: ""
     env:
@@ -191,8 +191,9 @@ jobs:
         # Each process gets its own pytest temporary root, <tmp>/pytest-mpi-rank<PMI_RANK>/, from
         # the repository conftest.py, so the two sessions no longer prune each other's folders.
         # Processes that wait for each other never end (PR #373 hung for 35 min without a word,
-        # 23/12/2026): a test over 5 min prints where each process is, and a folder over 15 min
-        # is stopped (exit 124), with the other folders still run.
+        # 23/12/2026): a test over 5 min prints where each process is, and a folder over 25 min
+        # is stopped (exit 124), with the other folders still run. The slowest took 13 min on
+        # 28/12/2026 (core); runners differ by half.
         run: |
           set +e
           status=0
@@ -206,7 +207,7 @@ jobs:
           fi
           for dir in "${chosen[@]}"; do
             echo "::group::mpirun -n 2 pytest $dir"
-            timeout --kill-after=30 900 mpirun -n 2 python -m pytest -m integration -q \
+            timeout --kill-after=30 1500 mpirun -n 2 python -m pytest -m integration -q \
               -p no:cacheprovider -o faulthandler_timeout=300 $dir "${ignored[@]}"
             rc=$?
             echo "::endgroup::"
