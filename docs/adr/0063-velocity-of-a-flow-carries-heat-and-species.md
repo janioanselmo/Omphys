@@ -130,3 +130,26 @@ The way back, of a species on the flow, needs no new key: the buoyancy of a conc
 2026-12-27), alone or one source for each. A source `boussinesq` stays for when a case asks for it.
 Verified in `modules/flow/tests/integration/test_flow_solutal.py`, which also has the first test of
 an `immobile_exchange` (ADR 0061) carried by a solved flow.
+
+## Note (2026-12-28): components in properties, rates, events and integrals
+
+Decision 1 left out material properties, state variables, events and region integrals; only a table
+of a property read a component (`{velocity_x: [...], value: [...]}`), and rightly. Now their
+expressions read them too, with no new key:
+
+- **The names.** The rule of decision 1 holds in each scope: a field, a state variable or a global
+  variable called `velocity_x` keeps the name.
+- **The own field.** A rate, an event and an integral are evaluated with a solution that is there,
+  so they also read the components of the physics they belong to. A property does not: whether it
+  goes to Newton's residual is asked by the name of the field, and `displacement_x` would be
+  missed. It is refused, and the message says what a property may read.
+- **Derivatives.** `diff(velocity_x, y)` is taken in the four, as `diff` of a scalar field is. It is
+  that of the elements, which jumps between cells. In conditions and sources `diff` is not
+  available, of any field.
+- **Functions of one group.** The rate of an implicit variable (ADR 0042) is differentiated through
+  the component, like the rest of the group.
+
+Events of a physics solved in a group are still refused (ADR 0043), and so are the state variables
+and the events of a transient flow (ADR 0033): those are other matters. Verified in
+`modules/flow/tests/integration/test_flow_components_read.py`, `test_flow_species_group.py` and
+`modules/solid/tests/integration/test_solid_components_read.py`.
