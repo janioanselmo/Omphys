@@ -15,7 +15,8 @@ import numpy as np
 import pytest
 
 from omphys.application.ports.eigen import EigenProblem, EigenRequest
-from omphys.application.ports.simulation import SimulationError
+from omphys.application.ports.simulation import SimulationError, SolveResult
+from omphys.infrastructure.fenicsx.direct import direct_solves
 
 pytestmark = pytest.mark.integration
 
@@ -201,6 +202,30 @@ def test_copies_around_a_frequency_are_found() -> None:
     one = _nearest(k, c, m, around, 2)
     solved = _solve(*(np.kron(np.eye(3), x) for x in (k, c, m)), 6, around=around)
     assert [p.value for p in solved.pairs] == pytest.approx(np.repeat(one, 3), rel=1e-8)
+
+
+def test_the_factorisation_around_a_frequency_is_repeated() -> None:
+    """With an estimate of the memory that is too small (``direct``)."""
+    from petsc4py import PETSc
+
+    k, m = _bar(60)
+    c = 30 * m
+    around = 2.4 * math.pi * math.sqrt(YOUNG / DENSITY)
+    exact = [pair.value for pair in _solve(k, c, m, 2, around=around).pairs]
+    found: list[complex] = []
+
+    def solve() -> SolveResult:
+        found.extend(pair.value for pair in _solve(k, c, m, 2, around=around).pairs)
+        return SolveResult((), (), {})
+
+    option = "test_shift_mat_mumps_icntl_14"
+    PETSc.Options().setValue(option, -70)
+    try:
+        [note] = direct_solves(solve).info["notes"]
+    finally:
+        PETSc.Options().delValue(option)
+    assert "needed more memory than estimated" in note
+    assert found == pytest.approx(exact, rel=1e-8)
 
 
 FREE = {

@@ -55,6 +55,7 @@ from omphys.application.ports.simulation import SENSITIVE, ModeSummary, Simulati
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldVariable
 from omphys.domain.study import Eigenfrequency
+from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.eigen import (
     ModeResult,
     SlepcEigenSolver,
@@ -694,6 +695,7 @@ class _Around:
         pc.setType(PETSc.PC.Type.LU)
         pc.setFactorSolverType("mumps")
         self._ksp.setOptionsPrefix(f"{self._request.prefix}shift_")
+        retry_with_more_memory(self._ksp)
         self._work = self._matrix.createVecs()
         self._parts = k.createVecs()
         sizes = self._matrix.getSizes()
