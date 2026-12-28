@@ -91,7 +91,7 @@ Selector = BoxSelector | PlaneSelector | LineSelector | str | list[str]
 
 
 class CadSource(BaseModel):
-    """Shape of ``geometry.source`` for a CAD file."""
+    """A CAD file (STEP, IGES or BREP) as the geometry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
