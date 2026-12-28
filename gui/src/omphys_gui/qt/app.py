@@ -49,5 +49,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         window.show_start()
     window.show()
-    offer_at_start(window, window.engine_settings, then=window.updates.start)
+
+    def tell_the_rest() -> None:
+        offer_at_start(window, window.engine_settings, then=window.updates.start)
+
+    window.updating.start(then=tell_the_rest)
     return app.exec()

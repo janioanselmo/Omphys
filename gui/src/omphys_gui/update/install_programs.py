@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Event
@@ -41,8 +41,8 @@ class Windows:
         Where the installers and what they say go.
     engine_script : Path
         ``Install-Omphys.ps1`` of the running version: :data:`ENGINE_SCRIPT` in its folder.
-    arguments : tuple of str, optional
-        For the new window, as the model to open.
+    arguments : callable, optional
+        Returns those of the new window, as the model to open; called when it is about to open.
     engine_location : Path, optional
         Folder for the virtual disks (``-InstallLocation``); that of WSL by default.
     closing : Event, optional
@@ -51,7 +51,7 @@ class Windows:
 
     place: Place
     engine_script: Path
-    arguments: tuple[str, ...] = ()
+    arguments: Callable[[], Sequence[str]] = tuple
     engine_location: Path | None = None
     closing: Event = field(default_factory=Event)
 
@@ -86,7 +86,7 @@ class Windows:
     def open_interface(self, folder: Path) -> Opened:
         """Open the new window, as the shortcut does."""
         return subprocess.Popen(
-            [str(folder / "pythonw.exe"), "-s", "-m", "omphys_gui", *self.arguments],
+            [str(folder / "pythonw.exe"), "-s", "-m", "omphys_gui", *self.arguments()],
             cwd=Path.home(),  # not in the folder of the old one, which is to go
             env=environment(),
             stdin=subprocess.DEVNULL,

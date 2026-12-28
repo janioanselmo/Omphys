@@ -595,10 +595,11 @@ again, without checking; *Help → Check for new versions once a day* turns the 
   as in any visit.
 - **What is trusted:** a list signed with the key of the project
   ([ADR 0074](../adr/0074-updates-of-the-installed-program.md)). Without a valid signature it is refused.
-- **What appears:** a bar with the new version and how to update what you have: the installer to download, or the
-  command of pip, uv, pipx, conda or Docker to copy. It says so when earlier versions gave wrong
+- **What appears:** a bar with the new version and how to update what you have: the button *Update* on Windows
+  ([below](#update-with-the-button)), the installer to download, or the command of pip, uv, pipx, conda or Docker to
+  copy. It says so when earlier versions gave wrong
   results that this one does not. *Later* closes it until the next check; *Skip this version* does not show that version
-  again. Omphys installs nothing by itself.
+  again. Nothing is installed until you ask.
 
 *Help → Check for updates* checks at once, whatever you chose before, and says what failed if there is
 no answer.
@@ -606,6 +607,27 @@ no answer.
 **On all the computers of a laboratory:** the environment variable `OMPHYS_NO_UPDATE_CHECK=1` turns
 everything off: no question, no check, and the menu says why. An Omphys that runs from a checkout of the
 repository never checks.
+
+### Update with the button
+
+On Windows, in an Omphys that its installer made, *Update* does everything: it downloads the new version, installs it beside
+this one, tries it, opens it, and then removes this one.
+
+- **Meanwhile** you can go on working. The bar shows the step, and *Cancel* gives up: an installer that began ends first,
+  and is then removed.
+- **Before the new version opens,** it waits for a run to end, and *Save and open* asks about changes that are not saved.
+  The new window opens with the same model, and this one closes only when the new one works. Until then nothing can
+  be changed here.
+- **If something fails,** the bar says what, and this version goes on as it was. The Log (*View → Log*) has the details.
+- **If you close Omphys, or the power goes,** the next start finishes the update or undoes it.
+- **Files of yours** in the folder of the old version, or in the old engine, are first copied to
+  `Documents\Omphys\from-<version>`; the bar says so. Something still in use is not removed: Omphys tries again
+  the next time it opens.
+- **Room on the disk:** both versions are there for some minutes. If there is not enough, nothing begins, and the bar says how
+  much to free.
+
+The bar shows the installer to download, and not the button, if the engine in use is not the one that `Install-Omphys.ps1`
+made, if you chose the engine by hand in *Run → Engine settings*, or if Omphys was installed for all the users of the computer.
 
 ## Known limitations
 
