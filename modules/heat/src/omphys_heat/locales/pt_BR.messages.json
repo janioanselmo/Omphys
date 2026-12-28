@@ -1,0 +1,4 @@
+{
+  "surface_to_surface: one patch per facet (at most {0} per enclosure), view factors auto with {1} rays, closed surfaces checked to {2}, cache next to the results": "surface_to_surface: um remendo por faceta (no máximo {0} por cavidade), fatores de forma em auto com {1} raios, superfícies fechadas conferidas até {2}, cache ao lado dos resultados",
+  "enclosure {0}, {1} surfaces: closed: {2:names}": "cavidade {0}, {1} superfícies: fechada: {2}"
+}

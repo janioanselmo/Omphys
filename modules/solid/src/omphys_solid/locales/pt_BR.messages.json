@@ -1,0 +1,3 @@
+{
+  "no condition holds the solid, which can move as a rigid body: without inertia the solve is singular, even if the loads balance; add fixed, or prescribed_displacement": "nenhuma condição segura o sólido, que pode se mover como corpo rígido: sem inércia o sistema é singular, mesmo com as cargas em equilíbrio; adicione fixed, ou prescribed_displacement"
+}

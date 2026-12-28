@@ -1,0 +1,3 @@
+{
+  "material {0} in region {1} lacks {2:names} (needed by inertia: true)": "o material {0} na região {1} não tem {2} (inertia: true precisa)"
+}
