@@ -44,6 +44,7 @@ case found".
 | Elements | P1 | P1 |
 | Mesh, step | 99 cells, 0.5 s (the book's); 198, 0.25 s; 396, 0.125 s | the same |
 | Time scheme | backward Euler | backward Euler |
+| Flow at each instant | `DerivedQuantities` | `output.boundary_series`, every 0.5 s in one run |
 | Trapped hydrogen | its own trap equation, full rate | a second `species_transport`, diffusivity 1e-30 m²/s, solved together (`monolithic`) |
 | Flow | −D grad c · n on the face | consistent (`molar_flow`) |
 
@@ -60,7 +61,7 @@ R. Delaporte-Mathurin, J. Santana, V. Kulagin, *FESTIM V&V book*, MIT, 2024,
 number here is from FESTIM 1.4.2 itself (the book's series, 1.4), run by
 `reference_open/solve_festim.py` with the book's parameters, in an environment of its own.
 
-Measured 2026-12-23; all differences over the steady flow, 1.643001e-7 mol/(m²·s). Full tables in
+Measured 2026-12-23, the Omphys side again on 2026-12-28; all differences over the steady flow, 1.643001e-7 mol/(m²·s). Full tables in
 [`reference_open/comparison_open.md`](reference_open/comparison_open.md):
 
 | Largest difference, 10 s to 100 s | Coarse | Middle | Fine |
@@ -79,6 +80,13 @@ The last two rows (2026-12-24) are the full rate in both codes: the source `immo
 traps that release slowly (n = 0.02 mol/m³, p = 1000 1/s): 93 % of them fill at the upstream face.
 Both differences fall four times per mesh, and `mpirun -n 2` gives the same flows to 3e-12.
 
+- **The whole curve in one run** (2026-12-28): Omphys used to run seven steps, one per instant
+  compared, since a flow was kept only at the end of a step. With `output.boundary_series` one step
+  of 100 s gives it every 0.5 s. The flows at the seven instants are the same to the last digit
+  (to 2e-11 of the steady flow in the two runs with steps of 0.02 s). The curve shows what the
+  seven instants, from 10 s on, leave out: the largest distance from the series comes earlier, at
+  3 s without the trap (2.5e-2, 1.4e-2 and 7.7e-3 on the three meshes) and at about 8 s with it
+  (1.1e-2, 5.7e-3 and 3.0e-3). FESTIM's committed results have the seven instants only.
 - **No discrepancy.** Both codes approach the series at first order, the order of backward Euler,
   with the same error.
 - Without the trap, what separates the codes falls four times per mesh: it is the way each one
@@ -137,7 +145,7 @@ Both differences fall four times per mesh, and `mpirun -n 2` gives the same flow
 ## Regenerate
 
 ```bash
-# Omphys, in the FEM environment (6 to 10 minutes); PROCESSES=2 for mpirun -n 2
+# Omphys, in the FEM environment (a few minutes); PROCESSES=2 for mpirun -n 2
 bash benchmarks/validation/hydrogen_permeation_reference/run_variants.sh
 # FESTIM, in its own environment, never Omphys's (a few minutes)
 micromamba create -f benchmarks/validation/hydrogen_permeation_reference/reference_open/environment-festim.yml

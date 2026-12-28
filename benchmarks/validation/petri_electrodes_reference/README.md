@@ -406,6 +406,12 @@ anything about the author's model.
   relative on the 0.8 and 0.4 mm meshes, ΔT at the gap centre +7.0e-3 and +3.1e-5, above
   the gap −2.7e-3 and +2.2e-3; the agreement between codes is therefore far below the
   discretisation error.
+- **Weekly check** (`open-reference.yml`, 2026-12-28): the three meshes are built again with the
+  `gmsh` package and solved with scikit-fem (`open_reference_check.py --tool petri`), and checked
+  against the committed numbers of both codes. Gmsh 4.15.2 on Linux (PyPI's and conda-forge's
+  write the same file) gives the meshes of the committed runs again, and then the tolerance is 2e-7. On Windows it gives up to
+  21 tetrahedra more or less; the numbers move by up to 4.5e-5 and the tolerance is 2e-4. Omphys
+  itself is not run there: a change in Omphys shows up only when `run_omphys.sh` is run again.
 - Full tables: [`reference_open/comparison_open.md`](reference_open/comparison_open.md);
   data: `reference_open/results_skfem.json`, `reference_open/results_omphys.json`.
 
