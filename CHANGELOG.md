@@ -39,6 +39,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Windows installer of the interface: each version has its own folder in the Start menu,
+  `Omphys <version>`, instead of the shared folder `Omphys`, so no version's shortcut depends on
+  another's. On one PC the shared folder was gone after 1.3.1 was uninstalled beside 1.4.0; this was
+  not reproduced on a clean Windows and its cause is not known. The installer is now tested beside
+  1.3.1, 1.4.0 and a later version (#631).
 - GUI: the 3D view takes the background of the theme, and the regions have colours that are seen in
   both themes and told apart with colour blindness (#635).
 - The validation warns of a field that an interval, a rectangle or a box ignores, such as `radius`
