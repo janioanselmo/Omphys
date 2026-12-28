@@ -155,7 +155,8 @@ def write_derived_fields(
         If the formulation fails to derive a field.
     """
     from omphys.infrastructure.fenicsx.backend import RATE_KEY, load_formulation
-    from omphys.infrastructure.fenicsx.state import state_key  # state imports this module
+    from omphys.infrastructure.fenicsx.fields import field_key  # fields imports this module
+    from omphys.infrastructure.fenicsx.state import state_key  # and so does state
 
     formulation = load_formulation(str(setup.interface.name))
     derive = getattr(formulation, "derived_fields", None)
@@ -177,6 +178,11 @@ def write_derived_fields(
     if global_values is not None:  # ADR 0043
         context.global_fields = global_values.fields_for(context.mesh)
     solution = states[str(setup.label)]
+    first, *others = (str(v.name) for v in setup.interface.variables)
+    context.solved = {first: solution}
+    context.solved.update(
+        (n, states[k]) for n in others if (k := field_key(str(setup.label), n)) in states
+    )
     context.rate = states.get(str(setup.label) + RATE_KEY)  # ADR 0044
     items: list[DerivedField] = []
     if derive is not None:

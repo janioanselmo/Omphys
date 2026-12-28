@@ -508,8 +508,8 @@ class DiscretizationDoc(BaseModel):
     """Finite elements of a physics (ADR 0017): Lagrange elements of ``degree`` (1 is P1).
 
     Which degrees are allowed depends on the physics; the conversion checks it.
-    A model that gives no ``degree`` takes 1 where the physics offers it, otherwise
-    the lowest it offers (``PhysicsInterface.default_degree``).
+    A model that gives no ``degree`` takes 1 where the physics offers it, otherwise the
+    lowest it offers, unless it prefers another (``PhysicsInterface.default_degree``).
     Every other key is a block of settings of one of the physics' methods (e.g.
     ``surface_to_surface: {patches: facets}`` in heat transfer, ADR 0022), read
     by the physics during the conversion.
