@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A solid with `formulation: mixed` is solved in a monolithic group with physics that read it and that it reads, up to
+  `poissons_ratio: 0.5`, linear and `incompressible_neo_hookean` (ADR 0037). Not yet with a `linear_solver` other than
+  `direct`, with `dynamics: dynamic` or with a flow in the group (#641).
 - A species that sites hold (`immobile_exchange`), and any state variable with `coupling: implicit` on heat or on a
   species, can be solved in a transient step with the flow that it drives, with `backward_euler`, a fixed or an adaptive
   step and either `coupling_strategy` (#655).
