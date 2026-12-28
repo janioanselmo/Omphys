@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The documentation address opens an official page, in English and Portuguese, with features, gallery, validation, download and contact; the index of the documentation is now `documentation.html` and the other addresses are the same (#582).
+- Damped modes take `around` and bodies that nothing holds, whose rigid motions come at zero, for a `pde` with `mass` and `damping` and for a prestressed solid: `damped: true` takes `prestress: previous`, with the stiffness-proportional damping of the unloaded body, as in transient steps (ADR 0051, #604).
 - `omphys-multiphysics`: coupling `electromagnetic_heating`, the losses of a time-harmonic wave as a source of heat, with an optional `duty_factor`. It needs the physics of `omphys-rf`, which is in development and in no release, and reports `electromagnetic_power` per region. `omphys-rf` gives `dissipated_power_density` and `dissipated_power` (ADR 0072, #607).
 - For module authors: a coupling role may carry a `hint`, said when the physics bound to it does not solve its fields (#607).
 - GUI: the search of *Add* also finds by the words an engineer uses ("voltage", "fan", "clamped"). A module declares them as `synonyms` of a physics, a boundary condition, a source or a coupling, in the schema as `x-omphys-synonyms` (#608).
@@ -38,6 +40,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Eigenvalue steps repeat a factorisation that ran out of the memory estimated, as the other steps do (#604).
 - `mesh.optimize: true` with `mesh.adaptive` now improves every refined 3D mesh, not only the first one, between the same boundaries and interfaces. On eight cases with exact solutions the same true error took 23 to 75 % fewer unknowns, and the estimated error was closer to the true one. With first-order elements it often takes longer than it saves. `engine.adaptive.optimized_meshes` counts the meshes that changed (ADR 0062, #600).
 - GUI: menus, the model tree, forms and results show names in words ("Heat transfer"); the tooltip has the name used in the model file (#585, merged with #587).
 - GUI: what a model still lacks is "missing", apart from errors, and says what to do; the words of the check are in the tooltip (#586, merged with #587).
