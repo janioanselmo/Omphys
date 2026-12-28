@@ -746,6 +746,7 @@ class _Member:
             ),
             constraint=self.periodic,
             pointwise=_pointwise(elimination, None if self.periodic is None else self.u),
+            match_quadrature=self.context.axisymmetric,
         )
         self.affine = keep_affine(self.newton)
         self._diff = None

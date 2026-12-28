@@ -401,6 +401,8 @@ class NewtonThetaStepper:
     elimination : StateElimination, optional
         The state variables eliminated inside the forms (ADR 0042). A stored quantity
         that reads one takes its new value at both time levels.
+    match_quadrature : bool, optional
+        As in :class:`~omphys.infrastructure.fenicsx.nonlinear.NewtonSolver`.
     """
 
     def __init__(
@@ -421,6 +423,7 @@ class NewtonThetaStepper:
         constraint: Any = None,
         nearly_null: NearNullspace | None = None,
         elimination: StateElimination | None = None,
+        match_quadrature: bool = False,
     ) -> None:
         """Build the residual of one step and the Newton solver."""
         import ufl
@@ -525,6 +528,7 @@ class NewtonThetaStepper:
             preconditioner=nearly_null,
             constraint=constraint,
             pointwise=None if elimination is None or elimination.affine else elimination.settle,
+            match_quadrature=match_quadrature,
         )
         self._bcs = system.bcs_by_block()
         self.guess: Any = None
@@ -806,6 +810,7 @@ def integrate(
             constraint,
             nearly_null=nearly_null,
             elimination=elimination,
+            match_quadrature=getattr(context, "axisymmetric", False),
         )
     if solved is not None:
         observe = _after(solved, stepper, quasi_static, observe)
