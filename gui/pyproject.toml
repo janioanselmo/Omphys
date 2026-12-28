@@ -36,8 +36,10 @@ classifiers = [
 # PySide6-Essentials: the Qt modules the GUI uses (Widgets, Gui, Core), without the add-ons
 # (WebEngine, 3D, Multimedia) of the PySide6 meta-package. PyVista and pyvistaqt (with VTK) draw
 # the 3D view; matplotlib the plots of the results. Gmsh builds the geometry preview in the
-# GUI's environment (ADR 0036, answer 4).
+# GUI's environment (ADR 0036, answer 4). cryptography checks the signature of the list of
+# files of a new version (ADR 0074).
 dependencies = [
+    "cryptography>=46",
     "gmsh>=4.13,<5",
     "matplotlib>=3.9",
     "omphys>=1.4,<2",
