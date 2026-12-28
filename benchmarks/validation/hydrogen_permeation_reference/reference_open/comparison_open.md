@@ -1,10 +1,11 @@
 # Permeation through a slab: Omphys, FESTIM and the series (ADR 0054)
 
 Written by `reference_open/compare.py` from `results_festim.json` (computed by FESTIM 1.4.2, fenics-dolfin 2019.1.0, numpy 1.24.4) and
-`results_omphys.json` (main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange, state_variable and state_full_rate of 2026-12-24). Downstream flow of mobile hydrogen;
+`results_omphys.json` (main of 2026-12-28 (dolfinx 0.11.0, WSL2)). Downstream flow of mobile hydrogen;
 steady value D c0 / L = 1.643001e-07 mol/(m² s). Meshes: coarse 99 cells and 0.5 s (those of
 the FESTIM V&V book), middle 198 and 0.25 s, fine 396 and 0.125 s; P1, backward Euler.
 The effective diffusivity is D / (1 + k n / p) = 6.687967e-09 m²/s.
+Each Omphys run gives the whole curve (`output.boundary_series`), every 0.5 s.
 
 ## Without the trap: the series is exact
 
@@ -28,6 +29,14 @@ Omphys minus FESTIM on the same mesh and step, over the steady flow:
 | middle | -1.3e-05 | -5.6e-06 | -2.3e-06 | -3.8e-07 | -6.3e-08 | -1.7e-09 | +5.9e-07 |
 | fine | -3.3e-06 | -1.4e-06 | -5.5e-07 | -8.9e-08 | -1.4e-08 | -3.8e-10 | +8.8e-07 |
 
+Omphys over the whole curve, where it is farthest from the series:
+
+| Mesh | Instants | Run minus series, over the steady flow | At |
+| --- | --- | --- | --- |
+| coarse | 200 | +2.5e-02 | 3 s |
+| middle | 200 | +1.4e-02 | 3 s |
+| fine | 200 | +7.7e-03 | 3 s |
+
 ## With the trap: the series is the effective-diffusivity approximation
 
 Run minus series, over the steady flow:
@@ -49,6 +58,14 @@ Omphys minus FESTIM on the same mesh and step, over the steady flow:
 | coarse | -8.5e-05 | -1.1e-04 | -1.0e-04 | -7.3e-05 | -4.7e-05 | -1.7e-05 | -2.0e-06 |
 | middle | -2.7e-05 | -4.0e-05 | -4.4e-05 | -3.8e-05 | -2.8e-05 | -1.2e-05 | -1.6e-06 |
 | fine | -1.1e-05 | -2.2e-05 | -2.8e-05 | -2.9e-05 | -2.3e-05 | -1.1e-05 | -1.5e-06 |
+
+Omphys over the whole curve, where it is farthest from the series:
+
+| Mesh | Instants | Run minus series, over the steady flow | At |
+| --- | --- | --- | --- |
+| coarse | 200 | +1.1e-02 | 8 s |
+| middle | 200 | +5.7e-03 | 7.5 s |
+| fine | 200 | +3.0e-03 | 7.5 s |
 
 ## Trapping rate, with and without saturation
 

@@ -12,7 +12,7 @@ Reads ``results_festim.json`` (``solve_festim.py``) and ``results_omphys.json`` 
 from __future__ import annotations
 
 import argparse
-import json
+import csv
 import math
 import sys
 from pathlib import Path
@@ -32,6 +32,26 @@ DIFFUSIVITY, SURFACE = 1.865510154659476e-08, 8.807247169203865e-3  # m^2/s, mol
 TRAPS, TRAPPING, DETRAPPING = 105.24828645653717, 1551318.9707168275, 91247312.54240178
 LENGTH = 1e-3  # m
 STEADY = DIFFUSIVITY * SURFACE / LENGTH  # mol/(m^2 s)
+EFFECTIVE = DIFFUSIVITY / (1 + TRAPPING * TRAPS / DETRAPPING)  # m^2/s
+TIMES = (10.0, 15.0, 20.0, 30.0, 40.0, 60.0, 100.0)  # s, those of solve_festim.py
+
+
+def downstream_flow(folder: Path) -> list[tuple[float, float]]:
+    """Return the curve (s, mol/(m^2 s)) of the mobile species from the boundary series."""
+    with (folder / "main_m_boundaries.csv").open(encoding="utf-8", newline="") as handle:
+        return [
+            (float(row["output [s]"]), float(row["value"]))
+            for row in csv.DictReader(handle)
+            if (row["quantity"], row["boundary"]) == ("molar_flow", "downstream")
+        ]
+
+
+def at(curve: list[tuple[float, float]], time: float) -> float:
+    """Return the flow at an output instant of the curve."""
+    moment, value = min(curve, key=lambda point: abs(point[0] - time))
+    if abs(moment - time) > 1e-6:
+        raise RuntimeError(f"no output at {time:g} s: the nearest is {moment:g} s")
+    return value
 
 
 def omphys_from_runs() -> dict[str, Any]:
@@ -40,20 +60,19 @@ def omphys_from_runs() -> dict[str, Any]:
     names = [f"{kind}_{mesh}" for kind in ("trap", "free") for mesh in MESHES]
     names += [f"{kind}_{mesh}" for kind in EXCHANGE for mesh in MESHES]
     for name in (*names, *EXTRA):
-        path = HERE.parent / "results" / name / "manifest.json"
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        data["runs"][name] = {
-            "cells": manifest["mesh"]["cells"],
-            "molar_flow": {
-                f"{item['time']:g}": item["value"]
-                for item in manifest["boundary_quantities"]
-                if (item["physics"], item["boundary"]) == ("m", "downstream")
-            },
+        folder = HERE.parent / "results" / name
+        curve = downstream_flow(folder)
+        run = data["runs"][name] = {
+            "cells": tools.read_json(folder / "manifest.json")["mesh"]["cells"],
+            "molar_flow": {f"{t:g}": at(curve, t) for t in TIMES if t <= curve[-1][0]},
         }
-    data["versions"] = {
-        "omphys": "main of 2026-12-23 (dolfinx 0.11.0, WSL2); immobile_exchange, state_variable "
-        "and state_full_rate of 2026-12-24"
-    }
+        if name.startswith(("free_", "trap_")):
+            diffusivity = DIFFUSIVITY if name.startswith("free_") else EFFECTIVE
+            away = [(value - series(t, diffusivity), t) for t, value in curve]
+            difference, moment = max(away, key=lambda item: abs(item[0]))
+            run["curve"] = {"instants": len(curve), "largest_minus_series": difference}
+            run["curve"]["largest_at_s"] = moment
+    data["versions"] = {"omphys": "main of 2026-12-28 (dolfinx 0.11.0, WSL2)"}
     return data
 
 
@@ -64,16 +83,26 @@ def series(time: float, diffusivity: float) -> float:
     return STEADY * (1 + math.fsum(terms))
 
 
+def farthest(omphys: dict[str, Any], kind: str) -> str:
+    """Return the table of the largest difference from the series over each curve."""
+    rows = []
+    for mesh in MESHES:
+        curve = omphys["runs"][f"{kind}_{mesh}"]["curve"]
+        difference = f"{curve['largest_minus_series'] / STEADY:+.1e}"
+        rows.append([mesh, str(curve["instants"]), difference, f"{curve['largest_at_s']:g} s"])
+    header = ["Mesh", "Instants", "Run minus series, over the steady flow", "At"]
+    return tools.table(header, rows)
+
+
 def comparison(festim: dict[str, Any], omphys: dict[str, Any]) -> str:
     """Return the Markdown comparison."""
-    effective = DIFFUSIVITY / (1 + TRAPPING * TRAPS / DETRAPPING)
     sections = []
     for kind, title, value in (
         ("free", "Without the trap: the series is exact", DIFFUSIVITY),
         (
             "trap",
             "With the trap: the series is the effective-diffusivity approximation",
-            effective,
+            EFFECTIVE,
         ),
     ):
         times = list(omphys["runs"][f"{kind}_coarse"]["molar_flow"])
@@ -96,7 +125,9 @@ def comparison(festim: dict[str, Any], omphys: dict[str, Any]) -> str:
             f"## {title}\n\nRun minus series, over the steady flow:\n\n"
             f"{tools.table(['Run', *header], [values, *rows])}\n\n"
             f"Omphys minus FESTIM on the same mesh and step, over the steady flow:\n\n"
-            f"{tools.table(['Mesh', *header], codes)}"
+            f"{tools.table(['Mesh', *header], codes)}\n\n"
+            f"Omphys over the whole curve, where it is farthest from the series:\n\n"
+            f"{farthest(omphys, kind)}"
         )
     short, full, state, state_full = (omphys["runs"][name]["molar_flow"] for name in EXTRA)
     saturation = tools.table(
@@ -146,7 +177,8 @@ Written by `reference_open/compare.py` from `results_festim.json` (computed by {
 `results_omphys.json` ({omphys["versions"]["omphys"]}). Downstream flow of mobile hydrogen;
 steady value D c0 / L = {STEADY:.6e} mol/(m² s). Meshes: coarse 99 cells and 0.5 s (those of
 the FESTIM V&V book), middle 198 and 0.25 s, fine 396 and 0.125 s; P1, backward Euler.
-The effective diffusivity is D / (1 + k n / p) = {effective:.6e} m²/s.
+The effective diffusivity is D / (1 + k n / p) = {EFFECTIVE:.6e} m²/s.
+Each Omphys run gives the whole curve (`output.boundary_series`), every 0.5 s.
 
 {body}
 

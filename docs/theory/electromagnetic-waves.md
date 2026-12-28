@@ -2,7 +2,8 @@
 
 Module `omphys-rf`, physics type `electromagnetic_waves` (ADR 0072): the electric field of a
 source at one frequency, in three dimensions. The module is in development: it is in the
-repository and in no release yet. This page follows the code:
+repository and in no release yet. To write a model, see
+[Model a waveguide and its S-parameters](../how-to/model-a-waveguide.md). This page follows the code:
 
 - declarative interface: `modules/rf/src/omphys_rf/domain/electromagnetic_waves.py`;
 - weak form (FEniCSx): `modules/rf/src/omphys_rf/infrastructure/fenicsx/formulation.py`;

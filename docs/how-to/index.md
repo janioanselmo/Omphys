@@ -15,6 +15,7 @@ model-an-anisotropic-material
 use-real-fluid-properties
 couple-a-flow-with-the-temperature
 compute-a-capacitance-matrix
+model-a-waveguide
 add-an-ode-at-every-point
 model-electroporation
 hold-a-species-in-traps-or-sorption-sites
