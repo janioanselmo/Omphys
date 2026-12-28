@@ -416,7 +416,7 @@ def test_local_axes_that_vary_are_noted(
     )  # fmt: skip
     axes = (
         "{principal: [2 W/(m*K), 1 W/(m*K), 1 W/(m*K)], orientation: "
-        '{axes: {e1: ["1[m] + x", 0, 0], e2: [0, 1, 0]}}}'
+        '{axes: {e1: ["1 + x/1[m]", 0, 0], e2: [0, 1, 0]}}}'
     )
     text = text.replace("thermal_conductivity: 2 W/(m*K)", f"thermal_conductivity: {axes}")
     text = text.replace("    sources:\n      - {type: advection, velocity_x: 0 m/s}\n", "")
