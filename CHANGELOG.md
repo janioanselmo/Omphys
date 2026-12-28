@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The direct solver scales the fields of a system to the same size when its factorisation outgrows the memory estimated for it, before it asks for more memory. Flows in wide domains with a low viscosity now solve on finer meshes. The solution, its residual and the tolerances are those of the system as given, and `engine.notes` says when it was done (#591).
 - Titles for what a person reads: a module may give a `title` to what it declares, `choice_titles` to an option and an `area` to a physics; without them they are made from the name. The complete schema has them in `x-omphys-title`, `x-omphys-titles` and `x-omphys-areas`, and the GUI shows them, with the type in grey beside the name the user gave. The names of the model file do not change (ADR 0036, #596 and #597, merged with #599).
 - The table of a parameter sweep has the region quantities (integrals and aggregates over regions, energy, force on a body, lesion volume): `region.<physics>.<quantity>.<region>`, and `total.<physics>.<quantity>` for one of the whole physics (#595).
 - `mesh.geometric_order: 2` together with `mesh.adaptive`: the mesh is refined with straight cells and each round is solved on cells that follow the curved sides. With elements of degree 2 the error was 2.4 to 3.7 times smaller with about as many unknowns; a note suggests the option where it helps (ADR 0062, #592).
