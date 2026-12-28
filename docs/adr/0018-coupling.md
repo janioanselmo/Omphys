@@ -779,6 +779,11 @@ optional; a coupling without it behaves as before.
 - *Rejected:* the degree of the Jacobian for the residual (it would change what is solved, and
   integrate the data worse); a fixed degree for all; the same in every space (more points in every
   assembly for terms that are integrated alike).
+- *Measured* (a manufactured thermoelastic model about an axis, tolerance 1e-10): displacement form,
+  1 iteration, where it stopped with an error on every mesh; mixed form, 2 iterations where it took
+  9, 8, 6 and 5 on meshes of 1/4 to 1/32. Assembly of the matrix 1.2 to 1.3 times as long on the
+  finest. Of 309 fields of the groups in the tests, 292 keep their bits; the others change by up to
+  1e-10, what the tolerance leaves: solved to 1e-13 without this change, they are those of now.
 
 ## Answers to the questions left open
 

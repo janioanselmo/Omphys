@@ -1364,6 +1364,7 @@ class _Block:
             self.members[0].context.entity_maps,
             preconditioner=self.split,
             pointwise=_pointwise(elimination),
+            match_quadrature=self.members[0].context.axisymmetric,
         )
 
     @property

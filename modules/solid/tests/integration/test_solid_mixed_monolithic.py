@@ -342,6 +342,24 @@ def test_mms(space: str, nu: float, divisions: tuple[int, ...], solve: Callable[
     assert rates["pressure"] > 1.8
 
 
+@pytest.mark.parametrize(("options", "nu", "most"), [("{}", 0.3, 1), (MIXED, 0.5, 2)])
+def test_newtons_method_about_an_axis(
+    options: str, nu: float, most: int, solve: Callable[..., Any]
+) -> None:
+    """A linear problem takes the iterations of a plane one: the matrix is the derivative.
+
+    Integrated with its own, lower, degree it is not, in the terms in 1/r (ADR 0018): 9
+    iterations in the mixed form, and an error in the other.
+    """
+    source, heat, solid, _ = _manufactured_about_an_axis(nu)
+    given = {"space": "2d_axisymmetric", "size": "[1 m, 1 m]", "h": 0.25, "alpha": ALPHA}
+    e = f"{2 * MU * (1 + nu)} Pa"
+    text = _model(source, heat, solid, nu=nu, e=e, k="1 W/(m*K)", options=options, **given)
+    *_, group = solve("about_an_axis", text)
+    print(f"{options}: {group['iterations']} iterations")
+    assert group["iterations"] <= most
+
+
 # --------------------------------------------------------------------- closed form
 
 

@@ -199,7 +199,9 @@ segregated group (`MixedSteps`, in `mixed.py`).
   raise the estimated quadrature degree of the residual, the Jacobian is integrated with a lower one
   (9 and 7 in the manufactured case) and the terms in 1/r differ. Newton's method converges by a
   factor of about 5 per iteration there: 9 iterations on the coarsest mesh, where 2 do in plane
-  strain, to the same solution. If that is not enough it stops with an error.
+  strain, to the same solution. If that is not enough it stops with an error. *Corrected on the
+  same day:* the Jacobian of such a block now takes the degree of the residual (ADR 0018, note of
+  2026-12-28), and 2 iterations do.
 - *Still refused in such a group:* a linear solver other than `direct` (the pressure block is
   indefinite, or zero at ν = 0.5), inertia, a physics of several fields.
 - *Measured* (`test_solid_mixed_monolithic.py`), a source of heat that reads the displacement:
