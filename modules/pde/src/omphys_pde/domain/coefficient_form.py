@@ -940,6 +940,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
                 ),
                 description=f"Fixed {field}: u = r.",
                 placement=Placement.ANY,
+                synonyms=("fixed value", "prescribed"),
             ),
             BoundaryConditionType(
                 Identifier("flux"),
@@ -962,6 +963,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
                 ),
                 description="Flux through the boundary: -n . Gamma = g - q u.",
                 placement=Placement.OUTER,
+                synonyms=("neumann", "robin"),
             ),
             *_weak_condition(form),
         ),
@@ -1014,6 +1016,7 @@ def _weak_condition(form: CoefficientForm) -> tuple[BoundaryConditionType, ...]:
             ),
             description="A term of the weak form integrated over the boundary.",
             placement=Placement.OUTER,
+            synonyms=("custom",),
         ),
     )
 
@@ -1379,5 +1382,6 @@ PDE = ConfigurablePhysics(
     boundary_flows=FLOWS,
     title="Equation (PDE)",
     area="mathematics",
+    synonyms=("poisson", "laplace", "custom"),
 )
 """Published in the ``omphys.physics`` entry-point group."""

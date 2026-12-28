@@ -47,6 +47,16 @@ def test_point_probes_over_time_end_at_the_manifests_values() -> None:
     assert line.line
 
 
+def test_the_probes_of_a_physics_without_a_name_say_its_title() -> None:
+    results = open_results(DATA / "ramped_wall")
+    results.manifest["physics"] = {"heat_transfer": results.manifest["physics"]["heat"]}
+    for entry in results.manifest["probes"]:
+        entry["physics"] = "heat_transfer"
+    assert probe_series(results)[0].label == "Heat transfer: temperature at the point probes"
+    named = probe_series(results, lambda _data, _path: "Heat, in solids")
+    assert named[0].label == "Heat, in solids: temperature at the point probes"
+
+
 def test_a_line_probe_at_each_instant() -> None:
     results = open_results(DATA / "ramped_wall")
     line = probe_series(results)[1]

@@ -193,6 +193,7 @@ BOUNDARY_CONDITIONS = (
         description="Fixed support: every displacement component is zero.",
         placement=Placement.ANY,
         title="Fixed support",
+        synonyms=("clamped", "built-in", "anchor"),
     ),
     BoundaryConditionType(
         Identifier("prescribed_displacement"),
@@ -203,6 +204,7 @@ BOUNDARY_CONDITIONS = (
             "are free, so displacement_x: 0 m alone is a roller."
         ),
         placement=Placement.ANY,
+        synonyms=("roller", "symmetry", "imposed"),
     ),
     BoundaryConditionType(
         Identifier("traction"),
@@ -214,6 +216,7 @@ BOUNDARY_CONDITIONS = (
             "free components, and its part along the fixed ones goes to the reaction."
         ),
         with_essential=True,
+        synonyms=("force", "load", "shear"),
     ),
     BoundaryConditionType(
         Identifier("pressure"),
@@ -232,6 +235,7 @@ BOUNDARY_CONDITIONS = (
             "the reaction."
         ),
         with_essential=True,
+        synonyms=("force", "load"),
     ),
     BoundaryConditionType(
         Identifier("elastic_interface"),
@@ -261,6 +265,7 @@ BOUNDARY_CONDITIONS = (
             "resists tension and never opens."
         ),
         placement=Placement.INTERFACE,
+        synonyms=("spring", "adhesive", "glue", "joint"),
     ),
 )
 
@@ -272,11 +277,13 @@ SOURCES = (
         Identifier("body_force"),
         _vector("force_density", "N/m**3", "Body force per unit volume"),
         description="Body force per unit volume f; components left out are zero.",
+        synonyms=("volume force", "load"),
     ),
     SourceType(
         Identifier("gravity"),
         _vector("acceleration", "m/s**2", "Gravitational acceleration"),
         description="Weight rho g, with the material's density; components left out are zero.",
+        synonyms=("weight",),
     ),
 )
 
@@ -873,6 +880,7 @@ SOLID_MECHANICS = PhysicsInterface(
     adaptive_transient=True,
     buckling=True,
     area="solid",
+    synonyms=("stress", "strain", "elasticity", "structural"),
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
@@ -897,4 +905,5 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     buckling=True,
     title="Solid mechanics, plane stress",
     area="solid",
+    synonyms=("strain", "elasticity", "structural", "thin plate"),
 )

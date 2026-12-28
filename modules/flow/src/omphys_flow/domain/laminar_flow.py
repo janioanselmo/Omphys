@@ -139,6 +139,7 @@ BOUNDARY_CONDITIONS = (
             "Prescribed velocity: by component (those left out are zero) or as "
             "normal_velocity; a profile is an expression in the coordinates."
         ),
+        synonyms=("inflow", "entrance"),
     ),
     BoundaryConditionType(
         Identifier("outlet"),
@@ -156,18 +157,21 @@ BOUNDARY_CONDITIONS = (
             "Undisturbed outflow (do-nothing): (-p I + mu grad u) n = -p0 n, which a "
             "fully developed flow satisfies."
         ),
+        synonyms=("outflow", "exit"),
     ),
     BoundaryConditionType(
         Identifier("pressure"),
         BoundaryConditionKind.NEUMANN,
         (_spec("pressure", "Pa", "Pressure p0 on the boundary.", varies_in=SPACE_TIME),),
         description="Normal stress: (-p I + mu (grad u + grad u^T)) n = -p0 n.",
+        synonyms=("inlet", "outlet", "open boundary"),
     ),
     BoundaryConditionType(
         Identifier("symmetry"),
         BoundaryConditionKind.DIRICHLET,
         (),
         description="Symmetry plane: no normal velocity, no tangential traction.",
+        synonyms=("mirror",),
     ),
     BoundaryConditionType(
         Identifier("slip"),
@@ -175,6 +179,7 @@ BOUNDARY_CONDITIONS = (
         (),
         description="Frictionless wall: no normal velocity, no tangential traction.",
         title="Wall (slip)",
+        synonyms=("frictionless",),
     ),
     BoundaryConditionType(
         Identifier("pressure_point"),
@@ -189,6 +194,7 @@ BOUNDARY_CONDITIONS = (
         ),
         with_essential=True,
         title="Pressure at a point",
+        synonyms=("reference", "pin"),
     ),
 )
 
@@ -200,11 +206,13 @@ SOURCES = (
             "Body force per unit volume f; components left out are zero. It may read the "
             "fields of other physics, such as the temperature (buoyancy)."
         ),
+        synonyms=("volume force", "load"),
     ),
     SourceType(
         Identifier("gravity"),
         _vector("acceleration", "m/s**2", "Gravitational acceleration", ANYTHING),
         description="Weight rho g, with the material's density; components left out are zero.",
+        synonyms=("weight", "buoyancy"),
     ),
 )
 
@@ -497,5 +505,6 @@ LAMINAR_FLOW = PhysicsInterface(
     model_rules=(free_boundary_rule, periodic_rule, reads_rule, property_needs),
     options=(INERTIA,),
     area="fluid",
+    synonyms=("fluid", "cfd", "navier-stokes", "pipe"),
 )
 """The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""

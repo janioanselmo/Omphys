@@ -8,7 +8,7 @@ from enum import Enum
 from omphys.domain.physics.parameters import Parameters, ParameterSpec
 from omphys.domain.physics.state import SourceState
 from omphys.domain.shared import Identifier, InvariantViolationError
-from omphys.domain.shared.titles import check_title
+from omphys.domain.shared.titles import check_synonyms, check_title
 
 
 class BoundaryConditionKind(Enum):
@@ -110,6 +110,8 @@ class BoundaryConditionType:
         cannot set it.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
+    synonyms : tuple of str, optional
+        Other words that find it in a search, in lowercase (``voltage`` for a potential).
 
     Raises
     ------
@@ -126,10 +128,15 @@ class BoundaryConditionType:
     unsolved: str = ""
     with_essential: bool = False
     title: str = ""
+    synonyms: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         check_title(self.title, f"boundary condition type {self.name}")
+        object.__setattr__(self, "synonyms", tuple(self.synonyms))
+        check_synonyms(
+            self.synonyms, f"boundary condition type {self.name}", str(self.name), self.title
+        )
         object.__setattr__(self, "parameters", tuple(self.parameters))
         names = tuple(p.name for p in self.parameters)
         _check_unique(names, "parameter", f"boundary condition type {self.name}")
@@ -182,6 +189,8 @@ class SourceType:
         The velocity that carries the field, for an advection; none by default.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
+    synonyms : tuple of str, optional
+        Other words that find it in a search, in lowercase (``voltage`` for a potential).
 
     Raises
     ------
@@ -196,10 +205,13 @@ class SourceType:
     state: SourceState | None = None
     carrier: CarryingVelocity | None = None
     title: str = ""
+    synonyms: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         check_title(self.title, f"source type {self.name}")
+        object.__setattr__(self, "synonyms", tuple(self.synonyms))
+        check_synonyms(self.synonyms, f"source type {self.name}", str(self.name), self.title)
         object.__setattr__(self, "parameters", tuple(self.parameters))
         names = tuple(p.name for p in self.parameters)
         _check_unique(names, "parameter", f"source type {self.name}")

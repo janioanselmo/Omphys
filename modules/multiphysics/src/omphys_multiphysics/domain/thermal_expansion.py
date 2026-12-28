@@ -102,5 +102,6 @@ THERMAL_EXPANSION = CouplingInterface(
         ),
     ),
     description="Thermal expansion: strain alpha (T - T_ref) I in the solid (thermal stress)",
+    synonyms=("thermal stress", "thermoelastic"),
 )
 """Published in the ``omphys.couplings`` entry-point group."""
