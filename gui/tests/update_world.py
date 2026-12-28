@@ -384,6 +384,10 @@ class PowerCut:
             if not isinstance(flags, int) or not flags & (os.O_WRONLY | os.O_RDWR):
                 return
         path = str(arguments[0]).removeprefix("\\\\?\\")
+        # On Linux, deleting a folder gives names in an open folder instead of whole paths.
+        inside = arguments[-1] if event in ("os.remove", "os.rmdir", "os.mkdir") else -1
+        if isinstance(inside, int) and inside >= 0:
+            path = str(Path(f"/proc/self/fd/{inside}").readlink() / path)
         if os.path.normcase(path).startswith(cut.top):
             cut.changes += 1
             if cut.changes >= cut.number:
