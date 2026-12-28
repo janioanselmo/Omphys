@@ -1193,6 +1193,32 @@ class SimulationModel:
             "follow the constraint; model the whole period"
         )
 
+    def damped_constraint_refusal(self, label: Identifier | str, step: Step) -> str | None:
+        """Refusal of the quadratic problem of a Rayleigh damping with a constraint (ADR 0051).
+
+        About a prestress the stiffness-proportional part keeps no undamped mode. The
+        validation and the solver both use it; an antiperiodic constraint is refused with any
+        prestress (:meth:`reversed_stress_refusal`).
+        """
+        if not (
+            isinstance(step, Eigenfrequency)
+            and step.damped
+            and step.prestress is Prestress.PREVIOUS
+        ):
+            return None
+        damping = self.physics_setup(label).damping
+        constraints = self.constraints_of(label)
+        if damping is None or not damping.stiffness.si_value or not constraints:
+            return None
+        if any(c.antiperiodic for c in constraints):
+            return None
+        return (
+            f"physics {label}: damped: true with prestress: previous does not take a "
+            "stiffness-proportional damping with the periodic constraint "
+            f"{', '.join(str(c.name) for c in constraints)} yet; give the mass-proportional one "
+            "only, or leave out the prestress or the constraint (ADR 0051)"
+        )
+
     def broken_reads_refusal(self, label: Identifier | str) -> str | None:
         """Say why a physics whose field jumps does not read others when solved on its own.
 
@@ -2530,7 +2556,11 @@ class SimulationModel:
             problems.extend(
                 (f"{where}: {message}", path)
                 for label in in_step
-                if (message := self.reversed_stress_refusal(label, step))
+                for message in (
+                    self.reversed_stress_refusal(label, step),
+                    self.damped_constraint_refusal(label, step),
+                )
+                if message
             )
             return problems
         if step.solver.linear_solver is LinearSolver.FIELDSPLIT:

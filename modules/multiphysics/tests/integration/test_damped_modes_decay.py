@@ -122,7 +122,7 @@ def _compare(
     raw, inverted = _exponents(rows, column, step)
     print(f"{name}: modes {modes}, strongest terms {inverted[:6]}")
     errors: tuple[list[float], list[float]] = ([], [])
-    strongest = 2 * count + 1  # both signs of each pair, and what does not oscillate
+    strongest = 2 * count + 2  # both signs of each pair, and two terms that do not oscillate
     for found, kept in zip((raw, inverted), errors, strict=True):
         kept.extend(min(abs(found[:strongest] - m)) / abs(m) for m in modes[:count])
     print(f"{name}: errors as sampled {errors[0]}, without that of the step {errors[1]}")

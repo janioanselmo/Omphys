@@ -10,6 +10,9 @@
   ``k^2 = (e_a lambda^2 + d_a lambda) / c`` on each half, solved here by Newton's method.
 - With no condition: a free bar, square and cube, the slowest modes and those around a
   frequency, with uniform damping and with one half damped.
+- About a stationary solution (``prestress: previous``) of an equation that reads its field: a
+  uniform state, with ``w^2 = (n pi)^2 + s'(u0)``, one that is unstable, and one that varies,
+  with one half damped, against finite differences.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from omphys.application.use_cases.run_model import EIGENVALUE_COLUMNS
@@ -55,7 +59,7 @@ physics:
       source_unit: 1/m^2
       coefficients: {{{coefficients}}}
 {more}{conditions}studies:
-  modes: {{steps: [{{type: eigenfrequency, {step}}}]}}
+  modes: {{steps: [{before}{{type: eigenfrequency, {step}}}]}}
 """
 HELD = """\
     boundary_conditions:
@@ -66,7 +70,7 @@ HELD = """\
 @pytest.fixture
 def solve(write_model: Callable[[str, str], Path], shared_dir: Path) -> Callable[..., Any]:
     def _solve(name: str, coefficients: str, step: str = "modes: 4", **more: Any) -> Any:
-        options = {"h": 0.025, "degree": 2, "more": "", "conditions": HELD, **more}
+        options = {"h": 0.025, "degree": 2, "more": "", "conditions": HELD, "before": "", **more}
         text = MODEL.format(name=name, coefficients=coefficients, step=step, **options)
         report = run(write_model(name, text), shared_dir / name)
         assert report.ok, [str(p) for p in report.problems]
@@ -413,3 +417,81 @@ def test_a_note_of_the_physics_reaches_the_run(
     for name, more in (("damped_note", "damping: 0.8 s/m^2, "), ("undamped_note", "")):
         report = solve(name, f"mass: 2 s^2/m^2, {more}diffusion: 1")
         assert report.manifest["engine"]["notes"].count("a note of the physics") == 1
+
+
+ABOUT = {"before": "{type: stationary}, ", "h": 0.05}
+
+
+def _reading(source: str, damping: str = "0.8 s/m^2") -> str:
+    return f'mass: 1 s^2/m^2, damping: {damping}, diffusion: 1, source: {{expression: "{source}"}}'
+
+
+def test_damped_modes_about_a_uniform_state(solve: Callable[..., Any]) -> None:
+    """``u + u^3 = 2`` holds at 1, where its slope is 4: ``w^2 = (n pi)^2 + 4``."""
+    report = solve(
+        "uniform",
+        _reading("2[1/m^2] - 1[1/m^2]*u - 1[1/m^2]*u^3"),
+        "modes: 3, prestress: previous",
+        conditions="    initial: {u: 0.5}\n",
+        **ABOUT,
+    )
+    exact = [-0.4 + 1j * math.sqrt((n * math.pi) ** 2 + 4 - 0.16) for n in range(3)]
+    print(f"uniform state: {_roots(report)}, exact {exact}")
+    assert _roots(report) == pytest.approx(exact, rel=2e-5)
+    assert [m["damping_ratio"] for m in report.manifest["modes"]] == pytest.approx(
+        [0.4 / abs(root) for root in exact], rel=2e-5
+    )
+    [settings] = report.manifest["engine"]["eigensolver"]
+    assert settings["problem"] == "quadratic"
+
+
+def test_damped_modes_about_an_unstable_state(solve: Callable[..., Any]) -> None:
+    """``u - u^3 = 0`` holds at 0, where the slope is -1: one mode grows, however damped."""
+    report = solve(
+        "unstable",
+        _reading("1[1/m^2]*u - 1[1/m^2]*u^3"),
+        "modes: 2, prestress: previous",
+        conditions="    initial: {u: 0}\n",
+        **ABOUT,
+    )
+    exact = [-0.4 + math.sqrt(1.16), -0.4 - math.sqrt(1.16)]
+    print(f"unstable state: {_roots(report)}, exact {exact}")
+    assert _roots(report) == pytest.approx(exact, rel=1e-7)
+    assert [m["flag"] for m in report.manifest["modes"]] == ["unstable", "overdamped"]
+
+
+def _by_differences(cells: int, modes: int) -> Any:
+    """``-u0'' + u0^3 = 40`` with 0 at the ends, then ``l^2 + d l + (-D^2 + 3 u0^2) = 0``.
+
+    Central differences and numpy only; ``d`` is 4 on the right half, 2 at the node between.
+    """
+    x = np.linspace(0, 1, cells + 1)[1:-1]
+    size = len(x)
+    second = cells**2 * (2 * np.eye(size) - np.eye(size, k=1) - np.eye(size, k=-1))
+    u = 5 * x * (1 - x)
+    for _ in range(30):
+        u -= np.linalg.solve(second + np.diag(3 * u**2), second @ u + u**3 - 40)
+    assert abs(second @ u + u**3 - 40).max() < 1e-6
+    damping = np.where(abs(x - 0.5) < 1e-9, 2.0, np.where(x > 0.5, 4.0, 0.0))
+    zero, one = np.zeros((size, size)), np.eye(size)
+    roots = np.linalg.eigvals(
+        np.block([[zero, one], [-second - np.diag(3 * u**2), -np.diag(damping)]])
+    )
+    return np.array(sorted(roots[roots.imag > 0], key=abs)[:modes])
+
+
+@pytest.mark.parametrize("around", ["", ", around: 1.1 Hz"])
+def test_damped_modes_about_a_state_that_varies(solve: Callable[..., Any], around: str) -> None:
+    report = solve(
+        f"varied{len(around)}",
+        _reading("40[1/m^2] - 1[1/m^2]*u^3", "0 s/m^2"),
+        f"modes: 3, prestress: previous{around}",
+        more="      by_region:\n        - {regions: [right], coefficients: {damping: 4 s/m^2}}\n",
+        before=ABOUT["before"],
+    )
+    coarse, fine = _by_differences(100, 3), _by_differences(200, 3)
+    exact = fine + (fine - coarse) / 3  # the error of the differences falls with h^2
+    print(f"state that varies: {_roots(report)}, differences {exact}, {abs(fine - coarse)}")
+    assert _roots(report) == pytest.approx(list(exact), rel=1e-5)
+    unloaded = _two_halves(_roots(report)[0], (1, 0), (1, 4))  # the closest without the state
+    assert abs(unloaded - exact[0]) > 0.3
