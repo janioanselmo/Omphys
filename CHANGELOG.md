@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `electromagnetic_waves` warns when the model is under a ten-thousandth of the wavelength, where rounding errors soon spoil
+  the field, and points to `electrostatics` and `electric_currents` (#657).
+- A solid with `formulation: mixed` is solved in a monolithic group with physics that read it and that it reads, up to
+  `poissons_ratio: 0.5`, linear and `incompressible_neo_hookean` (ADR 0037). Not yet with a `linear_solver` other than
+  `direct`, with `dynamics: dynamic` or with a flow in the group (#641).
+- A species that sites hold (`immobile_exchange`), and any state variable with `coupling: implicit` on heat or on a
+  species, can be solved in a transient step with the flow that it drives, with `backward_euler`, a fixed or an adaptive
+  step and either `coupling_strategy` (#655).
+- GUI: the table of modes shows what the physics reports of each one, such as the quality factor of a cavity, and says
+  *not available* where a mode does not have it. In Portuguese the names of the quantities and the marks of the modes
+  are told in words, and so are the messages of `pde`, of the co-simulation and of the battery cells; the exported CSV
+  keeps the names of the file (#653).
 - Tutorial *A window in a waveguide* and the example `examples/rf/waveguide_window`: S11 and S21 of a PTFE plug from
   8 to 12 GHz, against the transmission line (#649).
 - GUI in Portuguese: the problems of the model and the names of the fields in the results. What is not translated yet
@@ -92,6 +104,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Wrong pressure without an error** in 1.3.0, 1.3.1 and 1.4.0: a solid with `formulation: mixed`, held by prescribed
+  displacements on every side and solved in the same step as a field that its elastic constants read, with
+  `poissons_ratio: 0.5` and a stiffness that is zero where that field is zero (such as one proportional to the temperature).
+  With a ratio that is 0.5 only there the displacement was wrong too. Whether the pressure has a free level is now decided
+  with values the field may have and confirmed with the solution; the run stops where it cannot be told (#658).
+- `tanh` of an argument above 710 has a derivative: a monolithic group with a flow at a cell Péclet number above that, or a
+  steep `tanh(...)` of a field written in the model, no longer stops Newton's method (#659).
+- A state variable whose rate or maximum reads a field solved on other regions is refused by `omphys validate`, with the
+  place in the file. Such a transient run used to stop with an error of the finite element library (#655).
+- GUI: the list of steps of the results no longer cuts a mode with its frequency (#653).
+- In `eigenvalue`, `eigenfrequency` and `buckling` steps the notes of every physics reach the run. In `eigenvalue` steps
+  one says that the mesh is too coarse for the velocity that carries the field, where the decay rates may be far off
+  (25 % at a cell Péclet number of 2 and 81 % at 4 in a 1D case with elements of degree 1); 1.3.0 to 1.4.0 dropped it.
+  `species_transport` has the note too (#650).
 - `omphys run` and the run report name all the elements of a flow and of a mixed solid, those of the
   pressure too, and the right family for `omphys-rf` (#642).
 - A coupled group with a flow whose sources cancel at every point (equal and opposite buoyancies of
