@@ -33,6 +33,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `mesh.optimize: true` with `mesh.adaptive` now improves every refined 3D mesh, not only the first one, between the same boundaries and interfaces. On eight cases with exact solutions the same true error took 23 to 75 % fewer unknowns, and the estimated error was closer to the true one. With first-order elements it often takes longer than it saves. `engine.adaptive.optimized_meshes` counts the meshes that changed (ADR 0062, #600).
 - GUI: menus, the model tree, forms and results show names in words ("Heat transfer"); the tooltip has the name used in the model file (#585, merged with #587).
 - GUI: what a model still lacks is "missing", apart from errors, and says what to do; the words of the check are in the tooltip (#586, merged with #587).
 - GUI: short forms. Settings most models leave alone are under "Advanced"; a material shows the properties the model reads and those it has, and "Show all" has the others (#587).
