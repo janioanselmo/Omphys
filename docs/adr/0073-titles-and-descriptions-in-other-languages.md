@@ -48,4 +48,29 @@ texts are not translated yet.
 - The same English text has one translation in a package. Two modules may each have it; the
   tests check that they agree.
 - Correcting an English text means correcting the key in the files too.
-- The messages of the checks stay in English until there is a decision about them.
+- The messages of the checks stayed in English at first; see the addendum.
+
+## Addendum (2026-12-28): the messages of the checks in the interface
+
+Jânio decided on 2026-12-28 that the messages of the checks are translated too, after the new
+window. How it is done was chosen by the main session under his standing approval of technical
+choices; he has not reviewed this design.
+
+- The core and the modules keep writing finished sentences in English, and `omphys validate`,
+  what the engine writes and the API do not change. Only the interface shows them in another language.
+- Beside `pt_BR.json`, a package may have `pt_BR.messages.json`, with a translation of each kind
+  of sentence: `"region {0} has no material": "a região {0} não tem material"`. A place says what
+  may stand in it (`{1:names}`, `{2:value}`, `{1:said}` for a message inside another).
+- The interface recognises the whole sentence and copies what stands in the places. A sentence
+  that is not known, that is known only in part or that two translations would read in different
+  ways is shown in English, never half translated.
+- The names of the results, which the schema does not have, are in the same files.
+- It is the last step before showing: what reads a message to know what it is about, and the
+  comparison of repeated messages, use the English one, which stays in the tooltip.
+- A test looks for each piece of these sentences in the code and in the libraries whose errors
+  the check passes on, and fails with the file and the line when one is not there any more.
+
+The alternative is for the core to give the template and its values apart. It is sounder, since
+nothing has to be recognised, but it means changing the several hundred places of the core and
+of all the modules that write a message, and the interface of the modules made elsewhere. The
+files of this addendum would be used by it as they are, so it can still be done later.

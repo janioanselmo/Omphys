@@ -19,6 +19,7 @@ from typing import Any
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument, ScalarEdit
 from omphys_gui.model.language import tr
+from omphys_gui.model.messages import in_language
 from omphys_gui.model.validation import Finding, validate
 
 PARAMETERS = "parameters"
@@ -90,7 +91,8 @@ def rename(document: ModelDocument, path: KeyPath, name: str) -> KeyPath:
         if len(after) > len(found):
             known = {item.message for item in found}
             new = next((e for e in after if e.message not in known), after[0])
-            raise DocumentError(tr("{0} cannot be the name: {1}").format(name, new.message))
+            why = in_language(new.message)
+            raise DocumentError(tr("{0} cannot be the name: {1}").format(name, why))
     except DocumentError:
         document.set_text(before)
         raise
@@ -146,7 +148,9 @@ def _refusal(name: str) -> str:
 
     report = validate_text(json.dumps({"schema_version": 1, PARAMETERS: {name: 1}}))
     place = (PARAMETERS, name)
-    return next((p.message for p in report.problems if tuple(p.location) == place), "")
+    return next(
+        (in_language(p.message) for p in report.problems if tuple(p.location) == place), ""
+    )
 
 
 def _names_read(data: Any) -> set[str]:

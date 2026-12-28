@@ -2,8 +2,8 @@
 
 The texts are written in English in the code, inside ``tr()``: Qt's in the widgets, the one
 here in the rest. ``locales/pt_BR.json`` has the translation of each, looked up by the English
-text; one that is not there is shown in English. Numbers, units, the keys of the model file and
-the messages of its check are the same in every language.
+text; one that is not there is shown in English. Numbers, units and the keys of the model file are
+the same in every language. The messages of the check are in :mod:`~omphys_gui.model.messages`.
 """
 
 from __future__ import annotations

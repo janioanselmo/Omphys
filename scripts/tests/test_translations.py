@@ -124,3 +124,34 @@ def test_texts_are_found_in_the_code(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(translations, "GUI", tmp_path)
     assert translations.gui_texts() == {"Said here", "Named text", "Yes it is", "No it is"}
     assert translations.outside_tr() == {"one.py": ["Named text", "Forgotten text"]}
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["core", *(f.parts[-5] for f in sorted(ROOT.glob("modules/*/src/*/locales/*.messages.json")))],
+)
+def test_the_program_still_says_each_translated_message(name: str) -> None:
+    from omphys_gui.model.messages import Messages
+
+    said = translations.messages(name)
+    Messages(said, str)  # each one is written as it should
+    wrong = translations.unsaid(name) + [
+        f"{english!r}: {translation!r} has a place that is not there"
+        for english, translation in said.items()
+        if translations.places(translation) - translations.places(english)
+    ]
+    if wrong:
+        pytest.fail(
+            "A message of the check changed, and its translation was left behind:\n"
+            + "\n".join(wrong),
+            pytrace=False,
+        )
+
+
+def test_a_piece_of_a_message_joins_texts_end_to_end(tmp_path: Path) -> None:
+    code = 'a = f"region {x} has no {y}" + "; did you mean "\nb = "material"\n'
+    (tmp_path / "code.py").write_text(code, encoding="utf-8")
+    said = translations._Said([tmp_path])
+    assert said.has(" has no material; did you")
+    assert not said.has(" has no stuff; did you")
+    assert not said.has(" has material")

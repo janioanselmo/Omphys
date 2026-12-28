@@ -999,5 +999,8 @@
   "{0}: use it in a region first": "{0}: use-a antes numa região",
   "{0}: {1}": "{0}: {1}",
   "{0}: {1} of the document": "{0}: {1} do documento",
-  "{0}: {1} of {2} samples ({3} runs)": "{0}: {1} de {2} amostras ({3} rodadas)"
+  "{0}: {1} of {2} samples ({3} runs)": "{0}: {1} de {2} amostras ({3} rodadas)",
+  ", then ": ", depois ",
+  " or ": " ou ",
+  "there are none": "não há"
 }
