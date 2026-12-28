@@ -189,9 +189,10 @@ def block_scales(matrix: Any, sizes: Sequence[int]) -> list[float]:
 def retry_with_more_memory(solver: Any, spaces: Sequence[Any] = ()) -> None:
     """Make a PETSc ``KSP`` repeat a factorisation that ran out of work space.
 
-    Nothing happens in a solver without a MUMPS factorisation. ``spaces`` are those of the
-    fields of a matrix with several, one block after the other in each process: they are then
-    scaled alike before more memory is asked for.
+    Nothing happens in a solver without a MUMPS factorisation; one with the preconditioner
+    ``fieldsplit`` has those of its blocks repeated, before the solve that uses them.
+    ``spaces`` are those of the fields of a matrix with several, one block after the other in
+    each process: they are then scaled alike before more memory is asked for.
     """
     # The object must not hold the solver: a cycle would leave it to Python's collector, which
     # frees it at different moments on different processes.
@@ -236,9 +237,13 @@ class _Retry:
         self._scaled: _Scaled | None = None  # once it was needed, for every later solve
         self._margin: int | None = None  # of the last retry that worked: later factors start at it
         self._failed = False
+        self._blocks: list[_Retry] = []  # of a field split, in order
 
     def __call__(self, solver: Any, b: Any, x: Any) -> None:
         pc = solver.getPC()
+        if pc.getType() == "fieldsplit":
+            self._each_block(solver)
+            return
         if pc.getType() not in ("lu", "cholesky") or pc.getFactorSolverType() != "mumps":
             return
         if self._failed:  # PETSc would keep the factor that failed, whatever the matrix is now
@@ -273,6 +278,20 @@ class _Retry:
             met.failure = _explain(error, margin)
         if self._scaled is not None:
             self._scaled.before(b)
+
+    def _each_block(self, solver: Any) -> None:
+        """Factorise the blocks of a field split, up to the first that fails for good.
+
+        PETSc does it after this call, at once for every block, and gives up at the first error.
+        """
+        _factorise(solver)  # makes the solvers of the blocks and gives them their matrices
+        blocks = solver.getPC().getFieldSplitSubKSP()  # a Schur complement uses these too
+        while len(self._blocks) < len(blocks):
+            self._blocks.append(_Retry())
+        for block, retry in zip(blocks, self._blocks, strict=True):
+            retry(block, None, None)
+            if block.getPC().getFailedReason():
+                return  # the next block would clear the reason kept for the error
 
     def _scale(self, solver: Any) -> bool:
         """Factorise with the fields scaled alike; say whether that is what the solver has now.

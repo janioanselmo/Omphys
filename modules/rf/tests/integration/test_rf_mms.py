@@ -23,8 +23,8 @@ from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.fields import solve_forms
 from omphys.infrastructure.gmsh.primitives import GmshPrimitiveMesher
 from omphys.interfaces.api import validate
+from omphys_rf.domain.constants import LIGHT_SPEED, MU_0
 from omphys_rf.infrastructure.fenicsx import WAVES_FENICSX
-from omphys_rf.infrastructure.fenicsx.medium import LIGHT_SPEED, MU_0
 
 pytestmark = pytest.mark.integration
 

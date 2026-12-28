@@ -1242,8 +1242,9 @@ the factorisation is then repeated with each field scaled to the same size, whic
 cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
 or if that is not enough, it is repeated with twice the memory, at most three times.
 `engine.notes` says which; the pivoting and the tolerances do not change. This is
-so in stationary and time steps, linear or not; in eigenvalue steps only the memory is raised.
-The blocks of `fieldsplit` and the electrostatic superposition stop with an error instead.
+so in stationary and time steps, linear or not. Only the memory is raised in eigenvalue steps, in
+the blocks of `fieldsplit` solved with `lu` and in the superposition and force solves of
+electrostatics.
 
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
@@ -3496,7 +3497,8 @@ more than one step solves it.
 - An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
   it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
   property that depends on anything but the coordinates; one with no `current_density` and no `port`
-  with an `incident_power`, or with more than one of these; ports with the same number. The run also
+  with an `incident_power`, or with more than one of these; ports with the same number; a boundary with two conditions; a
+  `surface_impedance` that is not a good conductor or is thinner than three skin depths. The run also
   refuses a `port` that is not the section of a rectangular guide above its cut-off
   ([ports](../theory/electromagnetic-waves.md#ports-and-s-parameters)).
 - A `laminar_flow` whose sources or viscosity read its own fields or a global variable, or whose

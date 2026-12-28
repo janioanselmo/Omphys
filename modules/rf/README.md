@@ -13,14 +13,15 @@ default) or 1.
 
 - Material: `relative_permittivity`, `dielectric_loss`, `electrical_conductivity` (S/m),
   `relative_permeability`; constant or varying in space.
-- Conditions: `perfect_electric_conductor`, `perfect_magnetic_conductor` and `port` (TE10 of a
-  rectangular guide, with S-parameters). Every outer boundary needs one.
+- Conditions: `perfect_electric_conductor`, `perfect_magnetic_conductor`, `port` (TE10 of a
+  rectangular guide, with S-parameters), `absorbing` (first order) and `surface_impedance` (a metal
+  with losses). Every outer boundary needs one.
 - Source: `current_density` (A/m2, real and imaginary parts by component).
 
 The coupling `electromagnetic_heating` of `omphys-multiphysics` puts the losses into a temperature; its
 tests are here (`test_rf_heating*.py`).
 
-Next (ADR 0072): absorbing and impedance boundaries, perfectly matched layers, cavity modes.
+Next (ADR 0072): the heat of the walls, perfectly matched layers, cavity modes.
 
 ## Layout (ADR 0008)
 
@@ -30,6 +31,7 @@ Next (ADR 0072): absorbing and impedance boundaries, perfectly matched layers, c
 | Declarative physics description (domain) | `src/omphys_rf/domain/electromagnetic_waves.py` |
 | Weak form (FEniCSx) | `src/omphys_rf/infrastructure/fenicsx/formulation.py` |
 | Ports and S-parameters | `src/omphys_rf/infrastructure/fenicsx/ports.py` |
+| Absorbing boundaries and walls | `src/omphys_rf/infrastructure/fenicsx/boundaries.py` |
 | Real and imaginary parts as two blocks (core) | `core/src/omphys/infrastructure/fenicsx/complex_forms.py` |
 | Theory page | `docs/theory/electromagnetic-waves.md` (main docs) |
 | Tests | `tests/` (unit), `tests/integration/` (FEM) |

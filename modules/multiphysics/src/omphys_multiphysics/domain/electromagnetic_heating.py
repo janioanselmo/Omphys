@@ -119,5 +119,6 @@ ELECTROMAGNETIC_HEATING = CouplingInterface(
         "a physics that solves electric_field_real and electric_field_imag (omphys-rf, in "
         "development)"
     ),
+    synonyms=("microwave", "dielectric loss", "sar"),
 )
 """Published in the ``omphys.couplings`` entry-point group."""

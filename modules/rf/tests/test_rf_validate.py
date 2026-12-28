@@ -63,6 +63,28 @@ def test_the_degree_is_2_unless_1_is_asked_for(tmp_path: Path) -> None:
         assert report.model.physics[0].discretization.degree == degree
 
 
+FREQUENCY = "    parameters: {frequency: 2.45 GHz}\n"
+METAL = "{type: perfect_electric_conductor, boundaries: metal}"
+WALL = "{type: surface_impedance, boundaries: metal, electrical_conductivity: "
+
+
+@pytest.mark.parametrize(
+    ("wall", "said"),
+    [
+        (WALL + "5.8e7 S/m, thickness: 5 um}", ""),
+        (WALL + "5.8e7 S/m, relative_permeability: 1}", ""),
+        # 1.34 um of skin depth
+        (WALL + "5.8e7 S/m, thickness: 3 um}", "less than 3 skin depths (1.335e-06 m each)"),
+        (WALL + "10 S/m}", "10 S/m is less than 100 omega eps_0 (13.63 S/m), so it is not a good"),
+        ("{type: surface_impedance, boundaries: metal}", "electrical_conductivity"),
+        ("{type: absorbing, boundaries: [metal, open]}", "open has two conditions, absorbing"),
+    ],
+)
+def test_walls_and_absorbing_boundaries(wall: str, said: str, tmp_path: Path) -> None:
+    found = _problems(tmp_path, (METAL, wall))
+    assert (said in found) if said else not found, found
+
+
 OPEN = "      - {type: perfect_magnetic_conductor, boundaries: open}\n"
 
 
