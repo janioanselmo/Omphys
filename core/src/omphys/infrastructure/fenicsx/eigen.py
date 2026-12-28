@@ -104,6 +104,7 @@ from omphys.domain.study import (
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
 from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
+from omphys.infrastructure.fenicsx.direct import set_up_eigensolver
 from omphys.infrastructure.fenicsx.free_level import fix_free_constant
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
@@ -241,6 +242,7 @@ def configured(a: Any, b: Any, request: EigenRequest, count: int) -> Iterator[An
         pc.setFactorSolverType("mumps")
         try:
             eps.setFromOptions()
+            set_up_eigensolver(eps)
         except (PETSc.Error, SystemError) as error:
             msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
             raise SimulationError(msg) from error

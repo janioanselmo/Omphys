@@ -45,6 +45,7 @@ from omphys.application.ports.simulation import SENSITIVE, ModeSummary, Simulati
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldVariable
 from omphys.domain.study import Eigenfrequency
+from omphys.infrastructure.fenicsx.direct import set_up_eigensolver
 from omphys.infrastructure.fenicsx.eigen import (
     ModeResult,
     SlepcEigenSolver,
@@ -510,6 +511,7 @@ def _configured(k: Any, c: Any, m: Any, request: EigenRequest) -> Iterator[Any]:
         pc.setFactorSolverType("mumps")
         try:
             pep.setFromOptions()
+            set_up_eigensolver(pep)
         except (PETSc.Error, SystemError) as error:
             msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
             raise SimulationError(msg) from error

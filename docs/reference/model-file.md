@@ -1233,8 +1233,8 @@ the factorisation is then repeated with each field scaled to the same size, whic
 cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
 or if that is not enough, it is repeated with twice the memory, at most three times.
 `engine.notes` says which; the pivoting and the tolerances do not change. This is
-so in stationary and time steps, linear or not; eigenvalue steps, the blocks of `fieldsplit` and
-the electrostatic superposition stop with an error instead.
+so in stationary and time steps, linear or not; in eigenvalue steps only the memory is raised.
+The blocks of `fieldsplit` and the electrostatic superposition stop with an error instead.
 
 `line_search: basic` is for a run that stops with "the backtracking line search
 found no step that lowers the residual", or that runs out of iterations with
