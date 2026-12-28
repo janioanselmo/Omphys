@@ -42,6 +42,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- GUI: after a run that ends well, the window passes to the *Results* step, unless the model was
+  edited meanwhile or a field is half typed (#639).
 - Monolithic groups of flow and heat in very wide domains no longer stall on poor linear solutions: a
   factorisation that delays many pivots (4 % of the rows or more) is tried with the fields scaled to
   the same size, and stays so if that leaves far fewer. A cavity of 1 km takes 4 linear solves instead
@@ -67,6 +69,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: 3D results are drawn in exactly the colours of their scale, in the view, saved pictures and
+  videos; a light darkened the faces, in 1.1.0 to 1.4.0 at least. The numbers were right. The edges
+  now show the shape (#639).
+- GUI: messages write units as the fields do, `W/(m^2*K)` (#639).
 - GUI: a fine mesh no longer hides the colour of its region, and the form of a primitive shows only
   the fields it takes (#635).
 - `mesh.adaptive` in a transient step: the solution of a quasi-static physics at the start of the
