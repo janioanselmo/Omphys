@@ -701,6 +701,7 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
         if kind == "eigenfrequency" and any(m.root is not None for m in found):
             values = ", ".join(_damped(m) for m in found)
             lines.append(f"{physics}: damped modes (study {study}, step {step}): {values}")
+            lines.extend(_modal_mass_lines(f"{physics}: effective mass", study, step, found))
         elif kind == "eigenfrequency":
             values = ", ".join(
                 "0 (rigid)"
@@ -732,6 +733,8 @@ def _mode_lines(modes: Iterable[ModeSummary]) -> list[str]:
 def _damped(mode: ModeSummary) -> str:
     """Return the damped frequency and the damping ratio of a mode, or its rate, and its flag."""
     assert mode.root is not None
+    if mode.flag == "rigid":
+        return "0 (rigid)"
     if mode.root.imag:
         what = f"{mode.damped_frequency:.6g} Hz (damping ratio {mode.damping_ratio:.4g}"
     else:
