@@ -153,7 +153,10 @@ def test_the_windows_installer_is_the_gui_for_one_user(tmp_path: Path) -> None:
         assert (output / source).is_file()
         placed[place] = output / source
     assert {"share/licenses/qt/LGPL-3.0.txt", "share/omphys/post_install.py"} <= placed.keys()
-    (item,) = json.loads(placed["Menu/omphys-gui.json"].read_text(encoding="utf-8"))["menu_items"]
+    shortcut = json.loads(placed["Menu/omphys-gui.json"].read_text(encoding="utf-8"))
+    # A folder of this version alone: up to 1.4.0 they shared the folder "Omphys".
+    assert shortcut["menu_name"] == "Omphys 1.2.3"
+    (item,) = shortcut["menu_items"]
     assert item["name"] == "Omphys 1.2.3"
     # The icon, of the shortcut and of the .exe files, and the identity the program gives itself.
     assert item["icon"] == "{{ MENU_DIR }}/omphys.ico"

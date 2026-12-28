@@ -214,13 +214,18 @@ def menu(version: str, gui: str) -> dict[str, Any]:
     ``gui`` is the version of the ``omphys-gui`` package: the program gives Windows the same
     identity (``omphys_gui.qt.icon``), so its window belongs to this shortcut in the taskbar.
 
+    The folder in the Start menu is of this version alone. Up to 1.4.0 all versions shared the
+    folder ``Omphys``, and on one PC it was gone, with the shortcut of 1.4.0, after uninstalling
+    1.3.1. The cause is not known: menuinst 2.5.2 removes only an empty folder, and on a clean
+    Windows the shortcut of 1.4.0 stays. With a folder each, no version depends on another's.
+
     ``-s`` leaves out the packages the user installed with ``pip install --user`` for another
     Python of the same version, which would come before the installed ones.
     """
     return {
         "$schema": "https://json-schema.org/draft-07/schema",
         "$id": "https://schemas.conda.io/menuinst-1.schema.json",
-        "menu_name": "Omphys",
+        "menu_name": f"Omphys {version}",
         "menu_items": [
             {
                 "name": f"Omphys {version}",
