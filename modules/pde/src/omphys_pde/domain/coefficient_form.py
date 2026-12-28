@@ -973,6 +973,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         residual_unit=form.source_unit,
         holds_level=_absorbs(form),
         buckling=True,  # of an equation that reads its field: _buckling_rule
+        area="mathematics",
     )
 
 
@@ -1376,5 +1377,7 @@ PDE = ConfigurablePhysics(
         "A scalar PDE written in the model file, in coefficient, general or weak form (ADR 0026)."
     ),
     boundary_flows=FLOWS,
+    title="Equation (PDE)",
+    area="mathematics",
 )
 """Published in the ``omphys.physics`` entry-point group."""

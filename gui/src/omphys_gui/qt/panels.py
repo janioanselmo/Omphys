@@ -7,8 +7,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import QCoreApplication, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
+from PySide6.QtCore import (
+    QCoreApplication,
+    QModelIndex,
+    QPersistentModelIndex,
+    QSize,
+    Qt,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPalette
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -16,6 +23,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QScrollArea,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -311,3 +321,51 @@ class LogPanel(QPlainTextEdit):
     def write(self, line: str) -> None:
         """Add a line at the end."""
         self.appendPlainText(line)
+
+
+BESIDE_ROLE = Qt.ItemDataRole.UserRole + 20
+"""What a tree shows in grey after the text of a node."""
+
+
+class BesideDelegate(QStyledItemDelegate):
+    """Draw a node of a tree with a second text in grey after its own, where there is room."""
+
+    GAP = 8
+
+    def paint(  # noqa: D102
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        super().paint(painter, option, index)
+        beside = index.data(BESIDE_ROLE)
+        if not beside:
+            return
+        margin = option.widget.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 1
+        start = margin + self._width(option, index.data()) + self.GAP
+        place = option.rect.adjusted(start, 0, -margin, 0)
+        if place.width() <= 0:
+            return
+        chosen = bool(option.state & QStyle.StateFlag.State_Selected)
+        role = QPalette.ColorRole.HighlightedText if chosen else QPalette.ColorRole.Text
+        colour = option.palette.color(role)
+        colour.setAlphaF(0.65)
+        text = option.fontMetrics.elidedText(beside, Qt.TextElideMode.ElideRight, place.width())
+        painter.save()
+        painter.setPen(colour)
+        painter.setFont(option.font)
+        painter.drawText(place, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+        painter.restore()
+
+    def sizeHint(  # noqa: D102, N802
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex
+    ) -> QSize:
+        size = super().sizeHint(option, index)
+        if beside := index.data(BESIDE_ROLE):
+            size.setWidth(size.width() + self.GAP + self._width(option, beside))
+        return size
+
+    @staticmethod
+    def _width(option: QStyleOptionViewItem, text: object) -> int:
+        return option.fontMetrics.horizontalAdvance(str(text))

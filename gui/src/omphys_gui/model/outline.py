@@ -8,7 +8,7 @@ geometry built from shapes shows its shapes, regions and boundaries (ADR 0066).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -32,6 +32,10 @@ class NodeKind(StrEnum):
     """A list inside an entry (a physics' boundary conditions, a study's steps)."""
     ITEM = "item"
     """One item of such a list."""
+
+
+Titles = Callable[[KeyPath], str]
+"""Gives the title of the type of the entry or item at a key path, empty without a type."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +64,12 @@ class OutlineNode:
     children: tuple[OutlineNode, ...] = ()
     detail: str = ""
     in_file: str = ""
+
+    @property
+    def type_beside(self) -> str:
+        """The type of an entry that the user named, to show beside the name."""
+        named = self.kind is NodeKind.ENTRY and self.in_file and self.label != self.detail
+        return self.detail if named else ""
 
     def walk(self) -> tuple[OutlineNode, ...]:
         """Return this node and every node under it, depth first."""
@@ -127,13 +137,16 @@ BLOCK_GROUPS = {
 """The maps of named entries that a section of fixed keys holds: nodes, not fields of its form."""
 
 
-def outline(data: Any) -> tuple[OutlineNode, ...]:
+def outline(data: Any, titles: Titles | None = None) -> tuple[OutlineNode, ...]:
     """Build the model tree of a document's data (``ModelDocument.data``).
 
     Parameters
     ----------
     data : Any
         The model read as maps and lists; anything else gives the empty sections.
+    titles : callable, optional
+        Gives the title of the type of the entry or item at a key path
+        (:meth:`~omphys_gui.model.schema.SchemaIndex.type_title`); made from the type without it.
 
     Returns
     -------
@@ -154,7 +167,7 @@ def outline(data: Any) -> tuple[OutlineNode, ...]:
     for section in _SECTIONS:
         if section.key not in model and not section.always:
             continue
-        nodes.append(_section(section, model.get(section.key)))
+        nodes.append(_section(section, model.get(section.key), titles or _from_type(model)))
     return tuple(nodes)
 
 
@@ -170,7 +183,7 @@ def find(nodes: Sequence[OutlineNode], path: KeyPath) -> OutlineNode | None:
     return best
 
 
-def _section(section: _Section, value: Any) -> OutlineNode:
+def _section(section: _Section, value: Any, titles: Titles) -> OutlineNode:
     path: KeyPath = (section.key,)
     if section.key == "geometry":
         return OutlineNode(section.label, path, NodeKind.SECTION, _shapes(value))
@@ -184,7 +197,9 @@ def _section(section: _Section, value: Any) -> OutlineNode:
         )
         return OutlineNode(section.label, path, NodeKind.SECTION, groups)
     entries = tuple(
-        _entry(section, str(name), entry) for name, entry in value.items() if name is not None
+        _entry(section, str(name), entry, titles)
+        for name, entry in value.items()
+        if name is not None
     )
     return OutlineNode(section.label, path, NodeKind.SECTION, entries)
 
@@ -227,30 +242,51 @@ def _made_of(block: KeyPath, value: Any) -> str:
     return describe(value) if block == REGIONS else ", ".join(side_names(value))
 
 
-def _entry(section: _Section, name: str, value: Any) -> OutlineNode:
+def _entry(section: _Section, name: str, value: Any, titles: Titles) -> OutlineNode:
     path: KeyPath = (section.key, name)
     if section.key == "parameters":
         return OutlineNode(name, path, NodeKind.ENTRY, (), "" if value is None else str(value))
     entry = value if isinstance(value, Mapping) else {}
     groups = tuple(
-        _group(path, key, label, entry[key])
+        _group(path, key, label, entry[key], titles)
         for key, label in section.groups
         if isinstance(entry.get(key), Sequence) and not isinstance(entry.get(key), str)
     )
-    label = entry_label(name, entry)
-    return OutlineNode(label, path, NodeKind.ENTRY, groups, _entry_detail(entry), _kind(entry))
+    title = titles(path)
+    label = entry_label(name, entry, title)
+    detail = title or _entry_detail(entry)
+    return OutlineNode(label, path, NodeKind.ENTRY, groups, detail, _kind(entry))
 
 
-def entry_label(name: str, entry: Any) -> str:
+def entry_label(name: str, entry: Any, title: str = "") -> str:
     """Return what to call an entry: its name, or its type in words if it has no other name."""
-    return choice_text(name) if name == _kind(entry) else name
+    return (title or choice_text(name)) if name == _kind(entry) else name
 
 
-def _group(parent: KeyPath, key: str, label: str, items: Sequence[Any]) -> OutlineNode:
+def _from_type(model: Any) -> Titles:
+    """Return titles made from the types alone, while there is no schema."""
+
+    def title(path: KeyPath) -> str:
+        value = model
+        for key in path:
+            value = value[key]
+        return choice_text(_kind(value))
+
+    return title
+
+
+def _group(
+    parent: KeyPath, key: str, label: str, items: Sequence[Any], titles: Titles
+) -> OutlineNode:
     path: KeyPath = (*parent, key)
     children = tuple(
         OutlineNode(
-            _item_label(index, item), (*path, index), NodeKind.ITEM, (), _where(item), _kind(item)
+            _item_label(index, item, titles((*path, index))),
+            (*path, index),
+            NodeKind.ITEM,
+            (),
+            _where(item),
+            _kind(item),
         )
         for index, item in enumerate(items)
     )
@@ -259,7 +295,7 @@ def _group(parent: KeyPath, key: str, label: str, items: Sequence[Any]) -> Outli
 
 def _entry_detail(entry: Mapping[str, Any]) -> str:
     library = entry.get("library")
-    return choice_text(_kind(entry)) or (library if isinstance(library, str) else _where(entry))
+    return library if isinstance(library, str) else _where(entry)
 
 
 def _kind(entry: Any) -> str:
@@ -268,9 +304,9 @@ def _kind(entry: Any) -> str:
     return kind if isinstance(kind, str) else ""
 
 
-def _item_label(index: int, item: Any) -> str:
+def _item_label(index: int, item: Any, title: str) -> str:
     name = item.get("name") if isinstance(item, Mapping) else None
-    text = str(name or choice_text(_kind(item)) or "item")
+    text = str(name or title or "item")
     return f"{index + 1}. {text}"
 
 

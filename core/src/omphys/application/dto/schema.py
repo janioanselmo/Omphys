@@ -80,6 +80,14 @@ model file may have.
 """
 
 
+def titled(**titles: str) -> dict[str, Any]:
+    """JSON Schema keyword with what a person reads for some values of a choice.
+
+    ``x-omphys-titles`` (ADR 0036): only those whose name does not say it well.
+    """
+    return {"x-omphys-titles": titles}
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -598,7 +606,7 @@ class PhysicsDoc(_Strict):
     initial: dict[str, ParameterValueDoc] = Field(default_factory=dict)
     discretization: DiscretizationDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     dynamics: Literal["quasi_static", "dynamic"] | None = Field(
-        default=None, json_schema_extra=ADVANCED
+        default=None, json_schema_extra=ADVANCED | titled(quasi_static="Quasi-static")
     )
     damping: DampingDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     options: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
@@ -756,8 +764,13 @@ class TransientDoc(_Strict):
     type: Literal["transient"]
     span: SpanDoc
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
-    scheme: Literal["backward_euler", "crank_nicolson", "bdf2", "generalized_alpha"] = (
-        "backward_euler"
+    scheme: Literal["backward_euler", "crank_nicolson", "bdf2", "generalized_alpha"] = Field(
+        default="backward_euler",
+        json_schema_extra=titled(
+            backward_euler="Backward Euler",
+            crank_nicolson="Crank-Nicolson",
+            generalized_alpha="Generalized alpha",
+        ),
     )
     solver: SolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     output_every: int = 1
@@ -777,6 +790,8 @@ class EigenfrequencyDoc(_Strict):
     the default. ``damped: true`` uses the Rayleigh damping of the physics.
     """
 
+    model_config = ConfigDict(json_schema_extra={"x-omphys-title": "Natural modes"})
+
     type: Literal["eigenfrequency"]
     modes: int = Field(default=6, strict=True)
     around: QuantityText | None = None
@@ -784,11 +799,15 @@ class EigenfrequencyDoc(_Strict):
     physics: NameList = Field(default_factory=list, json_schema_extra=picks("physics"))
     solver: EigenSolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     prestress: Literal["none", "previous"] = "none"
-    damped: bool = Field(default=False, strict=True)
+    damped: bool = Field(
+        default=False, strict=True, json_schema_extra={"x-omphys-title": "With damping"}
+    )
 
 
 class EigenvalueDoc(_Strict):
     """Decay rates and modes of first-order physics (ADR 0028)."""
+
+    model_config = ConfigDict(json_schema_extra={"x-omphys-title": "Eigenvalues"})
 
     type: Literal["eigenvalue"]
     modes: int = Field(default=6, strict=True)
@@ -800,6 +819,8 @@ class EigenvalueDoc(_Strict):
 
 class BucklingDoc(_Strict):
     """Linear buckling load factors and modes about the previous step's stress (ADR 0051)."""
+
+    model_config = ConfigDict(json_schema_extra={"x-omphys-title": "Linear buckling"})
 
     type: Literal["buckling"]
     modes: int = Field(default=4, strict=True)

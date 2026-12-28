@@ -32,6 +32,7 @@ from omphys.domain.physics import (
 )
 from omphys.domain.physics.discretization import SettingsReader
 from omphys.domain.shared import Identifier, InvariantViolationError, Quantity, did_you_mean
+from omphys.domain.shared.titles import check_title
 
 if TYPE_CHECKING:
     from omphys.domain.model import SimulationModel
@@ -74,6 +75,8 @@ class CouplingRole:
         physics of one model name their fields differently (ADR 0035).
     optional : bool, optional
         Whether a model may leave the role out.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
 
     Raises
     ------
@@ -91,9 +94,11 @@ class CouplingRole:
     physics_types: tuple[Identifier, ...] = ()
     several: bool = False
     optional: bool = False
+    title: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"coupling role {self.name}")
         for attr in ("fields", "material_properties", "physics_types"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if not self.fields:
@@ -292,6 +297,8 @@ class CouplingInterface:
     adaptive_mesh : bool, optional
         Whether the error estimate of ``mesh.adaptive`` (ADR 0062) was verified for the
         physics it couples; ``False`` (the default): an adaptive mesh is refused.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
 
     Raises
     ------
@@ -311,9 +318,11 @@ class CouplingInterface:
     supports_contact: bool | None = None
     model_rules: tuple[CouplingModelRule, ...] = ()
     adaptive_mesh: bool = False
+    title: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"coupling {self.name}")
         for attr in ("roles", "writes", "reads", "parameters", "rules", "model_rules"):
             object.__setattr__(self, attr, tuple(getattr(self, attr)))
         if not self.roles:

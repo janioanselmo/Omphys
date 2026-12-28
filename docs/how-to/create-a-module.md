@@ -89,6 +89,14 @@ formulation builds the spaces of its fields with `context.degree`, so list a
 degree in `degrees` only once the formulation does so and your MMS test checks
 that degree's convergence rate.
 
+The graphical interface makes what it shows from the names: `electric_currents` reads "Electric
+currents". Give a `title` (one line, up to 40 characters) only where the name does not read well,
+to anything declared with a name: `SourceType(I("specific_absorption_rate"), ..., title="Specific
+absorption rate (SAR)")`. A `PhysicsOption` takes `choice_titles`, pairs of a choice and its title.
+Give the physics its `area` too, a lowercase name (`heat`, `solid`, `fluid`, `electromagnetics`,
+`chemistry`, `mathematics`), by which it is grouped. The model file and the results always use the
+names.
+
 A physics may also declare (ADR 0027; the heat module's `surface_to_surface`
 uses all of them):
 

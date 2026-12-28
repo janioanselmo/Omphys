@@ -120,6 +120,7 @@ BOUNDARY_CONDITIONS = (
             "No slip: the fluid has the velocity of the wall, zero unless given; "
             "components left out are zero."
         ),
+        title="Wall (no slip)",
     ),
     BoundaryConditionType(
         Identifier("inlet_velocity"),
@@ -173,6 +174,7 @@ BOUNDARY_CONDITIONS = (
         BoundaryConditionKind.DIRICHLET,
         (),
         description="Frictionless wall: no normal velocity, no tangential traction.",
+        title="Wall (slip)",
     ),
     BoundaryConditionType(
         Identifier("pressure_point"),
@@ -186,6 +188,7 @@ BOUNDARY_CONDITIONS = (
             "velocity is prescribed on every boundary; give it on any one of them."
         ),
         with_essential=True,
+        title="Pressure at a point",
     ),
 )
 
@@ -493,5 +496,6 @@ LAMINAR_FLOW = PhysicsInterface(
     rules=(flow_rules,),
     model_rules=(free_boundary_rule, periodic_rule, reads_rule, property_needs),
     options=(INERTIA,),
+    area="fluid",
 )
 """The physics ``laminar_flow``; ``degree`` is that of the velocity (Taylor-Hood)."""

@@ -450,4 +450,5 @@ ELECTROSTATICS = PhysicsInterface(
     rules=(_floating_needs_a_reference,),
     step_rules=(_superposition_of_a_changing_layer,),
     model_rules=(provisional_reads, linear_superposition, terminals_outside, force_needs),
+    area="electromagnetics",
 )

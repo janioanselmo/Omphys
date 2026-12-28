@@ -28,10 +28,10 @@ from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, unused_name
 from omphys_gui.model.names import SECTIONS as READ_BY_NAME
 from omphys_gui.model.names import rename as rename_read
-from omphys_gui.model.outline import BLOCK_GROUPS
+from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
-from omphys_gui.model.titles import choice_text
+from omphys_gui.model.titles import TITLE, TITLES, choice_text
 
 MATERIALS: KeyPath = ("materials",)
 PHYSICS: KeyPath = ("physics",)
@@ -116,6 +116,8 @@ class Offer:
         The map that gets it, for a key of a co-simulation that exists.
     written : bool, optional
         Whether ``name`` is a word of the model file, not only what this is called here.
+    label : str, optional
+        The title its module gives it.
     """
 
     name: str
@@ -123,11 +125,12 @@ class Offer:
     needs: tuple[str, ...] = ()
     place: KeyPath = ()
     written: bool = True
+    label: str = ""
 
     @property
     def title(self) -> str:
         """What the menus call it."""
-        return choice_text(self.name)
+        return self.label or choice_text(self.name)
 
 
 class Catalog:
@@ -147,12 +150,17 @@ class Catalog:
         self._spaces: tuple[str, ...] = tuple(map(str, space.get("enum", ())))
 
     # ------------------------------------------------------------------ public
+    def entry_label(self, data: Any, path: KeyPath) -> str:
+        """Return what to call an entry of a section, as the tree does."""
+        title = self._index.type_title(data, path)
+        return entry_label(str(path[-1]), _entry(data, path[:-1], str(path[-1])), title)
+
     def physics(self, data: Any) -> tuple[Offer, ...]:
         """Return the physics of the installed modules that fit the model's space."""
         rule = self._index.at({"physics": {"x": {}}}, (*PHYSICS, "x", "type"))
-        space = _space(data)
+        titles, space = rule.get(TITLES, {}), _space(data)
         return tuple(
-            Offer(str(name))
+            Offer(str(name), label=titles.get(str(name), ""))
             for name in rule.get("enum", ())
             if self._fits(space, self._setup(str(name)))
         )
@@ -179,7 +187,7 @@ class Catalog:
             return self._configured(data, entry, block, interfaces=interfaces)
         space = _space(data)
         return tuple(
-            Offer(name, _line(schema))
+            Offer(name, _line(schema), label=_label(schema))
             for name, schema in found.items()
             if (interfaces or schema.get("x-omphys-placement") != "interface")
             and self._fits(space, {**self._setup(kind), block: [self._sample(schema)]})
@@ -189,7 +197,7 @@ class Catalog:
         """Return the types of step that at least one physics of the model can be solved in."""
         entries = _names(data, PHYSICS)
         return tuple(
-            Offer(name, _line(schema))
+            Offer(name, _line(schema), label=_label(schema))
             for name, schema in self._step_schemas().items()
             if not entries or self.solves(data, name)
         )
@@ -230,8 +238,9 @@ class Catalog:
         ]
         if types:
             found = [(name, self._entry_schema(section, name)) for name in types]
+            titles = schema["properties"]["type"].get(TITLES, {})
             return tuple(
-                Offer(name, _line(each))
+                Offer(name, _line(each), label=titles.get(name, ""))
                 for name, each in found
                 if not self._roles(each) or self._bindings(data, section, each)
             )
@@ -240,7 +249,7 @@ class Catalog:
         if self._complete(data, section, sample):
             return plain
         chosen = tuple(
-            Offer(key, _line(rule), (key,))
+            Offer(key, _line(rule), (key,), label=_label(rule))
             for key, rule in schema.get("properties", {}).items()
             if key not in sample
             and rule.get("default") is None
@@ -391,9 +400,10 @@ class Catalog:
 
     def _co_simulation_parts(self, data: Any) -> tuple[Offer, ...]:
         if not _written_in(data, CO_SIMULATION):
-            kinds = self._shared_schema("").get("properties", {}).get("type", {}).get("enum", ())
+            rule = self._shared_schema("").get("properties", {}).get("type", {})
+            kinds, titles = rule.get("enum", ()), rule.get(TITLES, {})
             return tuple(
-                Offer(kind, self._about(kind), (*block, *interface))
+                Offer(kind, self._about(kind), (*block, *interface), label=titles.get(kind, ""))
                 for kind in map(str, kinds)
                 if self.shared_physics(data, kind)
                 for block, interface in (self.shared_needs(kind),)
@@ -411,7 +421,7 @@ class Catalog:
             return tuple(offers)
         for place in ((CO_SIMULATION,), *((*INTERFACES, n) for n in _names(data, INTERFACES))):
             offers.extend(
-                Offer(key, _line(rule), (key,), place)
+                Offer(key, _line(rule), (key,), place, label=_label(rule))
                 for key, rule in self._own_keys(kind, *map(str, place[2:])).items()
                 if key not in _section(data, place)
             )
@@ -705,6 +715,7 @@ class Catalog:
                 str(each.name),
                 _first_line(each.description),
                 tuple(str(p.name) for p in each.parameters if p.required),
+                label=each.title,
             )
             for each in types
             if interfaces or block == SOURCES or each.placement.value != "interface"
@@ -1051,6 +1062,10 @@ def _sentence(schema: Mapping[str, Any], key: str) -> str:
     text = " ".join(str(schema.get("description", "")).split())
     parts = re.split(r"(?<=[.;]) ", text)
     return next((part.rstrip(";") for part in parts if f"``{key}" in part), "")
+
+
+def _label(schema: Mapping[str, Any]) -> str:
+    return str(schema.get(TITLE, ""))
 
 
 def _line(schema: Mapping[str, Any]) -> str:

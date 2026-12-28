@@ -35,6 +35,7 @@ from omphys.domain.shared import (
     did_you_mean,
 )
 from omphys.domain.shared.quantity import unit_dimension
+from omphys.domain.shared.titles import check_title
 
 ParameterValue = Quantity | Expression
 """A constant, or a value that varies (expression or table)."""
@@ -126,6 +127,8 @@ class ParameterSpec:
         storage term of the field, and in every region alike (no diffusion): what to do
         instead, for the message with which the model refuses it elsewhere. Empty by
         default: zero is accepted wherever the bounds accept it.
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
 
     Raises
     ------
@@ -154,9 +157,11 @@ class ParameterSpec:
     derivatives: tuple[str, ...] = ()
     tensor: bool = False
     zero_needs_storage: str = ""
+    title: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"parameter {self.name}")
         object.__setattr__(self, "varies_in", frozenset(self.varies_in))
         object.__setattr__(self, "tests", tuple(self.tests))
         object.__setattr__(self, "derivatives", tuple(self.derivatives))

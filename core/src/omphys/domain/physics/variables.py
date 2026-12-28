@@ -17,6 +17,7 @@ from omphys.domain.shared import (
     si_symbol,
 )
 from omphys.domain.shared.quantity import si_unit_of, unit_dimension
+from omphys.domain.shared.titles import check_title
 
 TIME_ORDERS = (0, 1, 2)
 """Orders of the highest time derivative a field may have (ADR 0028)."""
@@ -73,6 +74,8 @@ class FieldVariable:
         velocity of an incompressible flow). The discrete field is so only weakly,
         so a physics that is carried by it leaves out terms with its divergence
         instead of adding the discrete error (ADR 0063).
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
 
     Raises
     ------
@@ -91,9 +94,11 @@ class FieldVariable:
     time_order: int = 1
     rate_name: Identifier | None = None
     divergence_free: bool = False
+    title: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
+        check_title(self.title, f"field {self.name}")
         object.__setattr__(self, "initial_varies_in", frozenset(self.initial_varies_in))
         Quantity.of(1, self.unit)  # raises UnitError if the unit is unknown
         if type(self.time_order) is not int or self.time_order not in TIME_ORDERS:

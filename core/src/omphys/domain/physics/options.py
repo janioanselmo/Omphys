@@ -25,6 +25,7 @@ import re
 from dataclasses import dataclass
 
 from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared.titles import check_title
 
 _CHOICE = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -61,6 +62,10 @@ class PhysicsOption:
         refuses what the solver does with one field only
         (:meth:`PhysicsSetup.mixed_refusal
         <omphys.domain.physics.PhysicsSetup.mixed_refusal>`).
+    title : str, optional
+        What a person reads for ``name``; made from it when empty.
+    choice_titles : tuple of (str, str), optional
+        The same for some of the choices, each with its title.
 
     Raises
     ------
@@ -78,9 +83,18 @@ class PhysicsOption:
     not_adaptive: tuple[str, ...] = ()
     not_adaptive_transient: tuple[str, ...] = ()
     mixed: tuple[str, ...] = ()
+    title: str = ""
+    choice_titles: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         """Check the choices and the default."""
+        check_title(self.title, f"option {self.name}")
+        object.__setattr__(self, "choice_titles", tuple(self.choice_titles))
+        for choice, title in self.choice_titles:
+            check_title(title, f"option {self.name}, choice {choice}")
+            if choice not in self.choices:
+                msg = f"option {self.name}: a title is given to {choice}, which is no choice"
+                raise InvariantViolationError(msg)
         object.__setattr__(self, "choices", tuple(self.choices))
         object.__setattr__(self, "time_dependent", tuple(self.time_dependent))
         object.__setattr__(self, "not_adaptive", tuple(self.not_adaptive))
