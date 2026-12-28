@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QCoreApplication, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -27,7 +27,12 @@ from omphys_gui.model.document import KeyPath
 from omphys_gui.model.outline import OutlineNode
 from omphys_gui.qt.focus import follow_reading_order
 
-SEVERITY_MARKS: Mapping[str, str] = {"error": "✖", "warning": "⚠", "note": "ℹ"}  # noqa: RUF001
+SEVERITY_MARKS: Mapping[str, str] = {
+    "error": "✖",
+    "missing": "○",
+    "warning": "⚠",
+    "note": "ℹ",  # noqa: RUF001
+}
 """The sign of each severity, shown with its word: never colour alone (ADR 0036 §8)."""
 
 
@@ -37,6 +42,12 @@ def letter_points(font: QFont) -> float:
     if points > 0:
         return points
     return font.pixelSize() * 72.0 / QGuiApplication.primaryScreen().logicalDotsPerInchY()
+
+
+def with_file_name(text: str, name: str) -> str:
+    """Return a help text that ends with what the model file calls the thing, if it is given."""
+    named = QCoreApplication.translate("FileName", "In the file: {0}").format(name) if name else ""
+    return "\n".join(filter(None, (text, named)))
 
 
 def monospace() -> QFont:
@@ -57,6 +68,7 @@ def severity_colour(severity: str, palette: QPalette) -> QColor | None:
     ``None`` is the colour of any other text (a note). Beside it there is always a sign.
     """
     colours = {"error": ("#b00020", "#ff8a80"), "warning": ("#8a5a00", "#ffb74d")}
+    colours["missing"] = colours["warning"]
     if severity not in colours:
         return None
     return QColor(colours[severity][dark(palette)])
@@ -201,7 +213,7 @@ class ProblemRow:
     Parameters
     ----------
     severity : str
-        ``error``, ``warning`` or ``note``.
+        ``error``, ``missing``, ``warning`` or ``note``.
     message : str
         What is wrong.
     path : KeyPath, optional
@@ -210,6 +222,8 @@ class ProblemRow:
         1-based line of the text.
     column : int or None, optional
         1-based column, when known.
+    detail : str, optional
+        What the check said, where ``message`` says it otherwise.
     """
 
     severity: str
@@ -217,6 +231,7 @@ class ProblemRow:
     path: KeyPath = ()
     line: int | None = None
     column: int | None = None
+    detail: str = ""
 
     @property
     def where(self) -> str:
@@ -271,7 +286,7 @@ class ProblemsPanel(QTreeWidget):
                     row.message,
                 ]
             )
-            item.setToolTip(3, row.message)
+            item.setToolTip(3, "\n".join(filter(None, (row.message, row.detail))))
             self.addTopLevelItem(item)
         for column in range(3):
             self.resizeColumnToContents(column)

@@ -305,7 +305,7 @@ class MeshSpec:
         outside ``min_size`` to ``max_size`` is clamped to that range.
     adaptive : AdaptiveRefinement or None, optional
         Refine the mesh where the error of the solution is large; only with
-        first-order simplex cells. ``None``: one mesh, as built.
+        simplex cells. ``None``: one mesh, as built.
     optimize : bool, optional
         Improve the worst tetrahedra of the mesh once it is made, moving and
         reconnecting the nodes inside the regions; their surfaces are kept.
@@ -350,9 +350,6 @@ class MeshSpec:
                 f"geometric_order must be one of {SUPPORTED_GEOMETRIC_ORDERS}, "
                 f"got {self.geometric_order!r}"
             )
-            raise InvariantViolationError(msg)
-        if self.adaptive is not None and self.geometric_order != 1:
-            msg = "adaptive refines first-order cells only: it needs geometric_order: 1"
             raise InvariantViolationError(msg)
         if self.adaptive is not None and self.cell_shape is not CellShape.SIMPLEX:
             msg = "adaptive refines triangles and tetrahedra only: it needs cell_shape: simplex"

@@ -7,7 +7,7 @@ its estimated error to the true one?
 on part of the regions, `elastic_cases.py` those of linear elasticity, `chain_cases.py`
 several physics (Joule heating and thermal expansion, one way and both ways, in 2D, 3D and
 axisymmetric, and close to a thermal runaway) and `curved_cases.py` heat conduction between
-circles, cylinders and spheres, where the new nodes follow the walls; the integration tests
+circles, cylinders and spheres, where the new nodes follow the walls (`-followed`: the cells do too); the integration tests
 use short versions of them. `run_study.py` runs the whole study, by hand:
 
 ```bash

@@ -1946,6 +1946,7 @@ def _step(
             linear,
             eigensolver=eigensolver,
             prestress=Prestress(doc.prestress),
+            damped=doc.damped,
         )
     if isinstance(doc, EigenvalueDoc):
         linear, eigensolver = _eigen_solver(doc.solver)

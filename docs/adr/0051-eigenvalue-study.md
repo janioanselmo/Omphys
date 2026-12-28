@@ -475,6 +475,20 @@ nothing of the structure changes: no new step, key, port or hook).
    formulations, a Rayleigh damping next to the coefficient, a negative constant `mass` or
    `damping`, modal mass; gyroscopic terms and a damping that depends on the frequency.
 
+**2026-12-27, the Rayleigh damping of a solid** (point 8 of the note above).
+
+1. *Key.* `damped: true` in the `eigenfrequency` step, false by default. The coefficients are
+   the physics' already; what is missing is whether this step uses them, a property of the
+   step like `prestress`. Not `true` by itself: outputs of existing models would change.
+2. *Closed form.* `C = a_M M + b_K K` is diagonal in the undamped modes, so each `ω²` gives its `λ`
+   from `λ² + (a_M + b_K ω²) λ + ω² = 0`. No `PEP`: free bodies, `around`, periodic constraints and
+   modal mass are kept, and the shapes are real. Against `PEP` on the same matrices it agrees to
+   1e-7 (2D and 3D).
+3. *One row per undamped mode,* overdamped or not, with the slower of two real rates. (By
+   `|λ|`, as in `PEP`, the slow rates of the highest modes of the mesh, which tend to `1 / b_K`,
+   would come among the lowest modes.) `frequency` and `eigenvalue` stay those without damping.
+4. *Refused:* `prestress: previous`, and `b_K` in the mixed form, which transient steps refuse too.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):

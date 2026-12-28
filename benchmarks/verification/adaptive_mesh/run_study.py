@@ -55,6 +55,10 @@ CASES = {  # case, physics, degree, largest number of cells
     "pipe-2": ("pipe", "curved", 2, 15000),
     "shell-1": ("shell", "curved", 1, 60000),
     "shell-2": ("shell", "curved", 2, 15000),
+    "ring-2-followed": ("ring", "curved cells", 2, 5000),
+    "layers-2-followed": ("layers", "curved cells", 2, 5000),
+    "pipe-2-followed": ("pipe", "curved cells", 2, 15000),
+    "shell-2-followed": ("shell", "curved cells", 2, 15000),
     "decay-1": ("decay", "bioheat", 1, 12000),
     "filled-decay-1": ("filled-decay", "bioheat", 1, 12000),
     "filled-decay-2": ("filled-decay", "bioheat", 2, 3000),
@@ -124,10 +128,16 @@ def main(chosen: list[str]) -> None:
                 settings = f"{limits}, max_cells: {cells}, marking: {marking}"
                 if physics == "elastic":
                     rounds, manifest = solve_elastic(write, results, case, degree, 0.5, settings)
-                elif physics == "curved":
+                elif physics.startswith("curved"):
                     size = 0.4 if case in ("pipe", "shell") else 0.5
                     rounds, manifest, _ = solve_curved(
-                        write, results, case, degree, size, settings
+                        write,
+                        results,
+                        case,
+                        degree,
+                        size,
+                        settings,
+                        order=2 if physics == "curved cells" else 1,
                     )
                 else:
                     rounds, manifest = solve(write, results, case, physics, degree, 0.5, settings)
