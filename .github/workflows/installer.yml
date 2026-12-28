@@ -7,7 +7,7 @@
 # - Pull requests that touch the installer, and by hand (Actions -> Installers -> Run
 #   workflow): build and test; the installers are kept as run artifacts for a week.
 # - release.yml calls it once per system with release: true, with the wheels it is about to upload (artifact
-#   dist); release.yml attaches the tested installer to the GitHub release.
+#   dist); release.yml attaches the tested installer to the draft of the GitHub release.
 name: Installers
 
 on:
@@ -120,6 +120,8 @@ jobs:
             bash "assets/Omphys-$VERSION-$SUFFIX.sh" -b -p "$prefix"
           seconds=$(( $(date +%s) - start ))
           kb=$(du -sk "$prefix" | cut -f1)
+          # For the list of the release (scripts/update_list.py): the disk space it needs.
+          echo $(( kb * 1024 )) > "assets/Omphys-$VERSION-$SUFFIX-installed-bytes.txt"
           {
             echo "| Batch install | ${seconds} s |"
             echo "| Installed size | $(( kb / 1000 )) MB |"

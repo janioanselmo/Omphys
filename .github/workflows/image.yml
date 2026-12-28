@@ -12,8 +12,8 @@
 # - release.yml calls it with release: true BEFORE the PyPI upload, with the wheels it is about
 #   to upload (artifact dist): a failure here blocks the whole release (Jânio, 09/12/2026).
 #   Once every test passed, the same file becomes the artifact engine-image; release.yml pushes exactly that
-#   image to ghcr.io/janioanselmo/omphys:<version> (and :latest) and attaches the .wsl and the
-#   inventory to the GitHub release only after PyPI succeeds.
+#   image to ghcr.io/janioanselmo/omphys:<version> (and :latest) only after PyPI
+#   succeeds, and puts the .wsl and the inventory in the draft of the GitHub release before it.
 name: Engine image
 
 on:
