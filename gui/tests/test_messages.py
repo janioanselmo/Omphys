@@ -167,3 +167,37 @@ def test_the_names_of_the_results_are_told_and_those_of_the_user_are_not() -> No
     assert field_words("electric_field_norm") == "módulo do campo elétrico"
     assert field_words("cauchy_stress_xx") == "tensão de Cauchy xx"
     assert field_words("peak_field") == "peak field"
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_tables_tell_the_names_of_the_modules_and_keep_those_of_the_user() -> None:
+    from omphys_gui.model.plots import quantity_tables
+
+    place = {"study": "s", "step": 1, "physics": "p", "region": "r", "value": 1.0}
+    names = ["heat_flow", "membrane_frac_D2", "s_11_db", "force_x"]
+    (table,) = quantity_tables({"region_quantities": [{**place, "name": n} for n in names]})
+    assert [row[3] for row in table.rows] == names  # as a file has them
+    assert [table.names["quantity"][name] for name in names] == [
+        "fluxo de calor",
+        "membrane_frac_D2",
+        "S11 em dB",
+        "força x",
+    ]
+    mode = {"study": "static", "step": 1, "physics": "p", "mode": 1, "flag": "static"}
+    quantity = {"quantities": ["quality_factor"], "quality_factor": 9.0}
+    (modes,) = quantity_tables({"modes": [mode, {**mode, **quantity}]})
+    assert modes.names["flag"] == {"static": "estático"}
+    assert "static" not in modes.words  # the study keeps its name
+    assert modes.labels[-1] == "fator de qualidade"
+    assert modes.header[-1] == "quality_factor"
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_messages_in_a_row_are_told_when_all_are_known() -> None:
+    start = "the preCICE configuration C:\\my models\\a.xml does not fit the model: "
+    one = "participant A provides no mesh 'M' (interface i); meshes: N"
+    two = "participant A must write 'T' on mesh N, but interface i does not"
+    told = in_language(f"{start}{one}; {two}")
+    assert told.startswith("a configuração do preCICE C:\\my models\\a.xml não combina")
+    assert told.count("; ") == 2
+    assert in_language(f"{start}{one}; something else") == f"{start}{one}; something else"

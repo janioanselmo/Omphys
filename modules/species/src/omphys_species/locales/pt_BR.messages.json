@@ -1,3 +1,6 @@
 {
-  "concentration": "concentração"
+  "concentration": "concentração",
+  "molar flow": "fluxo molar",
+  "{0} amount": "quantidade de {0}",
+  "{0} total amount": "quantidade total de {0}"
 }

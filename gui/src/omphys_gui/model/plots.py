@@ -45,6 +45,9 @@ class Table:
     words : mapping, optional
         Cells that are shown with another text, in the language of the interface; a file has the
         cell as it is.
+    names : mapping, optional
+        The same for the cells of one column, by its header: names of the model file, told in
+        words. The tooltip has the name.
     """
 
     title: str
@@ -52,6 +55,7 @@ class Table:
     rows: tuple[tuple[Any, ...], ...]
     labels: tuple[str, ...] = ()
     words: Mapping[str, str] = field(default_factory=dict)
+    names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -410,6 +414,8 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
         {**e, "region": EVERY_REGION if e.get("region") is None else e["region"]}
         for e in _entries(manifest, "region_quantities")
     ]
+    modes = _entries(manifest, "modes")
+    reported = tuple(dict.fromkeys(name for mode in modes for name in _reported(mode)))
     tables = (
         _table(
             tr("Boundary quantities"),
@@ -425,13 +431,21 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
         ),
         _table(
             tr(MODES_TITLE),
-            _entries(manifest, "modes"),
+            _mode_rows(modes, reported),
             (*place, ("mode", later("mode"))),
-            _MODE_COLUMNS,
+            (*_MODE_COLUMNS, *((key, key) for name in reported for key in (name, f"{name}_unit"))),
+            {
+                key: label
+                for name in reported
+                for key, label in (
+                    (name, field_words(name)),
+                    (f"{name}_unit", f"{field_words(name)}, {tr('unit')}"),
+                )
+            },
         ),
         _table(
             tr(MASSES_TITLE),
-            _mass_rows(_entries(manifest, "modes")),
+            _mass_rows(modes),
             (*place, ("mode", later("mode"))),
             _MASS_COLUMNS,
         ),
@@ -454,7 +468,7 @@ MODES_TITLE = later("Modes")
 MASSES_TITLE = later("Effective modal mass")
 EVERY_REGION = later("(all)")
 NOT_AVAILABLE = later("not available")
-"""Cell of a mass the run could not give: never empty nor zero, as it is neither."""
+"""Cell of what the run could not give of a mode: never empty nor zero, as it is neither."""
 
 _DIRECTIONS = ("x", "y", "z")
 _MASS_COLUMNS = (
@@ -487,6 +501,21 @@ _MODE_COLUMNS = (
 
 def _entries(manifest: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
     return [e for e in manifest.get(key) or () if isinstance(e, Mapping)]
+
+
+def _reported(mode: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the names of what the physics says of a mode besides its eigenvalue."""
+    return tuple(name for name in mode.get("quantities") or () if isinstance(name, str))
+
+
+def _mode_rows(
+    modes: Sequence[Mapping[str, Any]], reported: Sequence[str]
+) -> list[dict[str, Any]]:
+    """Return the modes, each one saying which of the reported quantities it does not have."""
+    missing = dict.fromkeys(reported, NOT_AVAILABLE)
+    return [
+        {**mode, **{k: v for k, v in missing.items() if mode.get(k) is None}} for mode in modes
+    ]
 
 
 def _mass_rows(modes: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -531,7 +560,9 @@ def _table(
     entries: Sequence[Mapping[str, Any]],
     always: Sequence[tuple[str, str]],
     maybe: Sequence[tuple[str, str]],
+    labels: Mapping[str, str] | None = None,
 ) -> Table:
+    """Make a table of the columns that some entry fills; ``labels`` are those not in ``tr()``."""
     columns = [
         *always,
         *(c for c in maybe if any(e.get(c[0]) not in (None, "") for e in entries)),
@@ -544,5 +575,27 @@ def _table(
         for e in entries
     )
     header = tuple(name for _, name in columns)
-    words = {word: tr(word) for word in (EVERY_REGION, NOT_AVAILABLE)}
-    return Table(title, header, rows, labels=tuple(map(tr, header)), words=words)
+    return Table(
+        title,
+        header,
+        rows,
+        labels=tuple((labels or {}).get(key) or tr(name) for key, name in columns),
+        words={word: tr(word) for word in (EVERY_REGION, NOT_AVAILABLE)},
+        names={
+            name: {str(e[key]): _in_words(str(e[key])) for e in entries if e.get(key)}
+            for key, name in columns
+            if key in _NAMES
+        },
+    )
+
+
+_NAMES = frozenset({"name", "field", "flag"})
+"""Columns with names that the modules give."""
+
+
+def _in_words(name: str) -> str:
+    """Return a name in words if the language has it; one of the user's stays as it is."""
+    own, space, part = name.partition(" ")
+    plain = own.replace("_", " ")
+    words = field_words(own)
+    return name if words == plain else f"{words}{space}{part}"

@@ -4,5 +4,6 @@
   "pressure": "pressão",
   "von mises stress": "tensão de von Mises",
   "out of plane stretch": "alongamento fora do plano",
-  "cauchy stress {0}": "tensão de Cauchy {0}"
+  "cauchy stress {0}": "tensão de Cauchy {0}",
+  "reaction force {0}": "força de reação {0}"
 }
