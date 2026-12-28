@@ -1,0 +1,45 @@
+# Iris in a WR-90 guide: a slot of 12 mm across the height, in the middle of a wall of 2 mm.
+# x along the guide, y along its width, z along its height. Ports 15 mm from the wall.
+# run_variants.sh solves it with three pairs of `near` and `far`, over the band.
+schema_version: 1
+name: waveguide_iris
+parameters:
+  frequency: 10 GHz
+  near: 0.4 mm           # cells at the two narrow sides of the slot, which end at its four edges
+  far: 3 mm
+geometry:
+  space: 3d
+  regions: [before, slot, after]
+  boundaries: [inlet, outlet, sides, metal]
+  source:
+    shapes:
+      before: {primitive: box, size: [15 mm, 22.86 mm, 10.16 mm]}
+      slot: {primitive: box, size: [2 mm, 12 mm, 10.16 mm], origin: [15 mm, 5.43 mm, 0 mm]}
+      after: {primitive: box, size: [15 mm, 22.86 mm, 10.16 mm], origin: [17 mm, 0 mm, 0 mm]}
+    regions: {before: before, slot: slot, after: after}
+    boundaries:
+      inlet: before.xmin
+      outlet: after.xmax
+      sides: [slot.ymin, slot.ymax]
+      metal: [before.xmax, before.ymin, before.ymax, before.zmin, before.zmax, slot.zmin,
+              slot.zmax, after.xmin, after.ymin, after.ymax, after.zmin, after.zmax]
+mesh:
+  max_size: $far
+  refinements:
+    edges: {boundaries: sides, size: $near}
+materials:
+  air: {regions: [before, slot, after], properties: {relative_permittivity: 1}}
+physics:
+  waves:
+    type: electromagnetic_waves
+    parameters: {frequency: $frequency}
+    boundary_conditions:
+      - {type: perfect_electric_conductor, boundaries: [sides, metal]}
+      - {type: port, boundaries: inlet, number: 1, incident_power: 1 W}
+      - {type: port, boundaries: outlet, number: 2}
+studies:
+  main: {steps: [{type: stationary}]}
+sweep:
+  parameters:
+    frequency: {start: 8.5 GHz, stop: 12 GHz, num: 8}
+  results: ["total.waves.*"]
