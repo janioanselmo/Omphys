@@ -98,6 +98,58 @@ edge or in a guide below its cut-off it is not an angle at all; where the ratio 
 `boundary_quantities` of `manifest.json` has `outgoing_power` (W) for each absorbing boundary, the mean flux
 of $\tfrac12 \mathrm{Re} (\mathbf{E} \times \mathbf{H}^*)$.
 
+## Matched layers
+
+Around an open space the wave arrives at every angle. A **matched layer** (a perfectly matched layer, or PML) is a region added
+outside the others in which the wave dies without coming back, whatever its angle:
+
+```yaml
+geometry:
+  regions: [air, around]
+physics:
+  waves:
+    type: electromagnetic_waves
+    boundary_conditions:
+      - {type: perfect_electric_conductor, boundaries: far}   # behind the layer
+    sources:
+      - {type: matched_layer, regions: around}                # reflection: 1e-6 by default
+```
+
+It stands under `sources` because that list holds what a physics does in some of its regions; it makes no field. In a layer that
+begins at $x = x_0$ and is $L$ thick the coordinate is stretched,
+
+$$
+s_x = 1 - j \kappa \left( \frac{x - x_0}{L} \right)^2, \qquad \kappa = \frac{3 \ln (1 / R)}{2 k L},
+$$
+
+which is a medium with the tensors $\varepsilon \Lambda$ and $\mu \Lambda$, $\Lambda = \mathrm{diag}(s_y s_z / s_x, \, s_z s_x / s_y, \,
+s_x s_y / s_z)$. At the angle $\theta$ from the normal it sends back $R^{\cos \theta}$ of the amplitude, $R$ being the
+`reflection`, and what the mesh adds.
+
+- **Directions and thickness are read from the mesh.** A layer lies beyond a face of the box, with its faces along the axes, that
+  holds the other regions; where it is beyond two or three faces it is an edge or a corner. A layer that is not all beyond the box
+  is refused, and so are layers of different thickness beyond the same face. The run notes give the thickness and the cells across.
+- **Its material is that of the region beside it.** A medium that changes along the direction in which the layer absorbs is
+  refused; it may change across it, as a slab that goes on into the layer.
+- **Behind it** goes a `perfect_electric_conductor` (or an `absorbing`). A `port`, a `surface_impedance` or a `current_density` on a
+  layer is refused.
+- Give it at least two cells, counted by their longest edge as in the run notes, which warn below that: 12 mm with a `max_size` of
+  3 mm has 2.5.
+- **The fields in it are not physical**, and it is left out of `dissipated_power` and of the heat. `region_quantities` has the power
+  that it takes from the wave, `outgoing_power` (W), per region and in total.
+
+Amplitude sent back in a guide, with elements of degree 2, a `max_size` of 3 mm and a layer of 12 mm:
+
+| Mode | $\theta$ | `absorbing` | `matched_layer` | $R^{\cos \theta}$ |
+| --- | --- | --- | --- | --- |
+| TE10 | 69.5° | 0.48 | 8.1e-3 | 7.9e-3 |
+| TE10 | 55.0° | 0.27 | 1.0e-3 | 3.7e-4 |
+| TE10 | 41.0° | 0.14 | 1.1e-3 | 3.0e-5 |
+| TE10 | 30.3° | 0.073 | 1.6e-3 | 6.6e-6 |
+| TM11 | 45.0° | 0.17 | 7.8e-4 | 5.7e-5 |
+
+Down to about 1e-3 the mesh decides, not the `reflection`.
+
 ## Walls of a real metal
 
 ```yaml
@@ -286,8 +338,8 @@ by a direct $LDL^T$ factorisation (MUMPS). Without losses the two parts do not d
   copper at 2.45 GHz: leave metals out of the regions and use `surface_impedance`, or `perfect_electric_conductor`.
 - At low frequency, when the model is much smaller than the wavelength, the matrix becomes
   ill-conditioned: use the physics of `omphys-electric`.
-- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, matched layers,
-  properties that depend on the temperature, cavity modes, periodic sides, anisotropic materials.
+- Ports: TE10 of a rectangular guide only. Not yet: other modes and sections, the far
+  field, properties that depend on the temperature, cavity modes, periodic sides, anisotropic materials.
 
 ## Cells per wavelength
 
@@ -333,6 +385,12 @@ formulation or `omphys run`:
 | WR-90 guide with an `absorbing` end, TE10 at 69.5°, 55.0°, 41.0° and 30.3° from the normal; 3 mm cells | $S_{11}$ within 1.1e-4 of $-(1 - \cos \theta) / (1 + \cos \theta) \, e^{-2 j \beta L}$; the note gives the angle to 1° |
 | Square guide with an `absorbing` end, TM11 (the other polarisation) | at 45°, 0.1719 of the amplitude comes back, exact 0.1712; the note gives 46° with 3 mm cells and 48° with 5 mm |
 | Plane wave at a right angle into an `absorbing` boundary of a medium with losses (3 − 1j) | `outgoing_power` within 2e-4 of the exact value; the flux from $\nabla \times \mathbf{E}$ within 7e-3 |
+| The same guides with a `matched_layer` of 12 mm in place of the end | at most 1.1e-3 above $R^{\cos \theta}$ for TE10 at 69.5°, 55.0° and 41.0°, 1.6e-3 at 30.3°; 7.8e-4 for TM11 |
+| A layer of `reflection` 0.1 with an `absorbing` end behind it, TE10 at 41° | sends back 0.0246, the product of the two 0.0245; the powers add up to 1e-6 |
+| Current $e^{-r^2 / w^2}$ in open space, an eighth of it, layers on three sides and in their corners | power radiated within 0.15 % of $\eta k^2 N^2 / 12 \pi$ |
+| `absorbing` where the permittivity varies along the boundary, a field made for it | power out within 2e-5; field within 5e-4 at two points |
+| Walls of $\mu_r$ = 100, 4e7 S/m | power lost within 1e-3 |
+| Sweep at 8 and 13 GHz with copper walls and an `absorbing` end | each row within 4e-4 of its own reflection |
 | Plane wave in air against a block of 1e4 S/m in which only the heat is solved, `duty_factor` 0.25, with and without a `thermal_contact` at the face | heat of the wall within 5e-5 of the exact one; temperature of the block and of the air within 1e-4 of that of this heat |
 | Heat of the load and of the walls of a WR-90 guide, `duty_factor` 0.5 | leaves by the ends at 300 K to 1e-6 |
 | WR-90 guide of copper and of a metal of 1e4 S/m, 30 mm, against $\alpha = R_s (2 b \pi^2 + a^3 k^2) / (a^3 b \beta k \eta)$ | power lost in the walls within 4e-4 and 8e-3 |
