@@ -1,0 +1,35 @@
+{#- Pieces the official pages share. -#}
+
+{#- The O cut by a wave, from gui/src/omphys_gui/icons/omphys.svg, without its square. -#}
+{% macro mark(class="mark") -%}
+<svg class="{{ class }}" viewBox="34 50 188 156" aria-hidden="true" focusable="false">
+<mask id="cut-{{ class }}" maskUnits="userSpaceOnUse" x="34" y="50" width="188" height="156"><path d="M34 50h188v156H34z" fill="#fff"/><path d="M38 116C60 70 94 70 128 128S196 186 218 140" fill="none" stroke="#000" stroke-width="40"/></mask>
+<circle class="mark-o" cx="128" cy="128" r="66" fill="none" stroke-width="24" mask="url(#cut-{{ class }})"/>
+<path class="mark-wave" d="M36 124C60 70 94 70 128 128S196 186 220 132" fill="none" stroke-width="18" stroke-linecap="round"/></svg>
+{%- endmacro %}
+
+{#- A result over its mesh: hover, focus or touch shows the mesh. -#}
+{% macro result(pathto, name, width, height, alt, reveal, sizes="", eager=false) -%}
+<button type="button" class="reveal" aria-pressed="false" aria-label="{{ reveal }}">
+<img src="{{ pathto('_static/site/media/' + name + '.webp', 1) }}" width="{{ width }}" height="{{ height }}" alt="{{ alt }}"{% if not eager %} loading="lazy"{% endif %}>
+<img class="mesh" src="{{ pathto('_static/site/media/' + name + '-mesh.webp', 1) }}" width="{{ width }}" height="{{ height }}" alt="" loading="lazy">
+</button>
+{%- endmacro %}
+
+{#- Colour bar: the colours of render.py, the range and the quantity with its unit. -#}
+{% macro bar(map, low, high, label) -%}
+<span class="bar"><span class="bar-low">{{ low }}</span><span class="bar-ramp ramp-{{ map }}"></span><span class="bar-high">{{ high }}</span><span class="bar-label">{{ label }}</span></span>
+{%- endmacro %}
+
+{#- Velocity across the middle of the cavity: the curve is Omphys, the dots are the table. -#}
+{% macro cavity(chart, t, n) -%}
+<svg class="plot" viewBox="0 0 640 400" role="img" aria-labelledby="cavity-title cavity-text">
+<title id="cavity-title">{{ t("Vertical velocity across the middle of the cavity, Re 100", "Velocidade vertical no meio da cavidade, Re 100") }}</title>
+<desc id="cavity-text">{{ t("The curve computed by Omphys passes through or beside the fifteen published points.", "A curva calculada pelo Omphys passa pelos quinze pontos publicados ou ao lado deles.") }}</desc>
+<g class="plot-grid">{% for y, label in chart.ticks_y %}<path d="M56 {{ y }}H624"/>{% endfor %}</g>
+<g class="plot-text">{% for y, label in chart.ticks_y %}<text x="46" y="{{ y - 9 if label == '0' else y + 5 }}" text-anchor="end">{{ n(label) }}</text>{% endfor %}
+{% for x, label in chart.ticks_x %}<text x="{{ x }}" y="392" text-anchor="middle">{{ n(label) }}</text>{% endfor %}</g>
+<path class="plot-curve" d="{{ chart.path }}"/>
+<g class="plot-points">{% for x, y in chart.points %}<circle cx="{{ x }}" cy="{{ y }}" r="5.5"/>{% endfor %}</g>
+</svg>
+{%- endmacro %}

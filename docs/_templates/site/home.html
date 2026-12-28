@@ -1,0 +1,117 @@
+{% extends "site/base.html" %}
+{% block page %}home{% endblock %}
+{% block title %}{{ t("Omphys: open-source multiphysics simulation", "Omphys: simulação multifísica de código aberto") }}{% endblock %}
+{% block description %}{{ t("Describe a multiphysics problem in a text file and solve it with finite elements. Open source, with measured errors for every physics.", "Descreva um problema multifísico num arquivo de texto e resolva-o com elementos finitos. Código aberto, com o erro medido de cada física.") }}{% endblock %}
+{% block main %}
+<section class="hero" aria-labelledby="name">
+  <h1 id="name"><span class="sr">Omphys</span><span class="word" aria-hidden="true"><span class="o">
+    <span class="wake"><video muted loop playsinline preload="none" width="1904" height="896" poster="{{ pathto('_static/site/media/vortex.webp', 1) }}">
+      <source data-src="{{ pathto('_static/site/media/vortex.webm', 1) }}" type="video/webm">
+      <source data-src="{{ pathto('_static/site/media/vortex.mp4', 1) }}" type="video/mp4">
+    </video></span>
+    {{ parts.mark("big-o") }}</span><span class="rest">mphys</span></span></h1>
+  <div class="hero-text">
+    <p class="lead">{{ t("Open-source multiphysics simulation. You describe the problem in a text file, and Omphys solves it with finite elements.", "Simulação multifísica de código aberto. Você descreve o problema num arquivo de texto, e o Omphys o resolve por elementos finitos.") }}</p>
+    <p class="actions"><a class="button" href="{{ pathto(home + 'download') }}">Download</a>
+    <a class="button quiet" href="{{ pathto('documentation') }}">{{ t("Documentation", "Documentação") }}</a></p>
+  </div>
+  <p class="hero-note">{{ t("The letter O is the obstacle: flow past a cylinder at Reynolds number 150, coloured by the spin of the fluid.", "A letra O é o obstáculo: escoamento em torno de um cilindro com número de Reynolds 150, colorido pela rotação do fluido.") }}
+    {{ t("Solved by Omphys from", "Resolvido pelo Omphys a partir") }} <a href="https://github.com/janioanselmo/Omphys/blob/main/docs/showcase/models/vortex_street.yaml">{{ t("this model", "deste modelo") }}</a>.
+    <button class="pause" type="button" data-pause="{{ t('Pause', 'Pausar') }}" data-play="{{ t('Play', 'Reproduzir') }}">{{ t("Pause", "Pausar") }}</button></p>
+</section>
+
+<section class="pair" aria-labelledby="pair-title">
+  <h2 id="pair-title">{{ t("The model<br>is a text file", "O modelo é um<br>arquivo de texto") }}</h2>
+  <div class="pair-grid">
+    <div class="yaml" tabindex="0" role="region" aria-label="{{ t('Excerpt of the model', 'Trecho do modelo') }}">
+<pre><code><i>geometry:</i>
+  <i>source:</i>
+    <i>primitive:</i> rectangle
+    <i>size:</i> [$L, $L]
+    <i>sides:</i> {warm: xmin, cold: xmax, …}
+<i>physics:</i>
+  <i>flow:</i>
+    <i>type:</i> laminar_flow
+    <i>sources:</i>
+<mark data-link="1">      - <i>type:</i> body_force
+        <i>force_density_y:</i>
+          <i>expression:</i> "rho*g*beta*(temperature - T0)"</mark>  <i>heat:</i>
+    <i>type:</i> heat_transfer
+    <i>sources:</i>
+<mark data-link="2">      - <i>type:</i> advection
+        <i>velocity_x:</i> {expression: velocity_x}
+        <i>velocity_y:</i> {expression: velocity_y}</mark>    <i>boundary_conditions:</i>
+<mark data-link="3">      - <i>type:</i> temperature
+        <i>boundaries:</i> warm
+        <i>temperature:</i> $(T0 + delta/2)</mark></code></pre>
+    </div>
+    <figure class="cavity-figure">
+      <div class="linked">
+        <img src="{{ pathto('_static/site/media/heated-cavity.webp', 1) }}" width="1000" height="1000" loading="lazy" alt="{{ t('Square cavity of air: warm along the left side and the roof, cold along the right side and the floor, with closed streamlines around the centre.', 'Cavidade quadrada de ar: quente ao longo do lado esquerdo e do teto, fria ao longo do lado direito e do piso, com linhas de corrente fechadas em torno do centro.') }}">
+        <span class="pin" data-pin="1" style="left:7%;top:24%">1</span>
+        <span class="pin" data-pin="2" style="left:30%;top:56%">2</span>
+        <span class="pin" data-pin="3" style="left:0;top:86%">3</span>
+      </div>
+      <figcaption>{{ parts.bar("heat", t("cold side", "lado frio"), t("warm side", "lado quente"), t("temperature", "temperatura")) }}</figcaption>
+    </figure>
+    <ol class="pair-notes">
+      <li>{{ t("Warm air is lighter, so it rises along the left side: the flow reads the temperature.", "O ar quente é mais leve e sobe pelo lado esquerdo: o escoamento lê a temperatura.") }}</li>
+      <li>{{ t("The moving air carries heat with it, so the colours bend: the temperature reads the flow.", "O ar em movimento leva o calor junto, e as cores se curvam: a temperatura lê o escoamento.") }}</li>
+      <li>{{ t("The left side is held warm. Units are checked before anything is solved.", "O lado esquerdo fica quente. As unidades são conferidas antes de resolver qualquer coisa.") }}</li>
+    </ol>
+  </div>
+  <p class="aside">{{ t("Mean Nusselt number of this run: <b>2.246</b>. Published by de Vahl Davis in 1983: <b>2.243</b>.", "Número de Nusselt médio desta rodada: <b>2,246</b>. Publicado por de Vahl Davis em 1983: <b>2,243</b>.") }}
+  <a href="https://github.com/janioanselmo/Omphys/tree/main/examples/flow/heated_cavity">{{ t("Whole model and comparison", "Modelo completo e comparação") }}</a></p>
+</section>
+
+<section class="physics" aria-labelledby="physics-title">
+  <h2 id="physics-title">{{ t("What it solves", "O que ele resolve") }}</h2>
+  <dl class="physics-list">
+    <div><dt><a href="{{ pathto('theory/heat-transfer') }}">{{ t("Heat", "Calor") }}</a></dt><dd>{{ t("Conduction, convection, radiation between surfaces, contact resistance", "Condução, convecção, radiação entre superfícies, resistência de contato") }}</dd></div>
+    <div><dt><a href="{{ pathto('theory/electric-currents') }}">{{ t("Electricity", "Eletricidade") }}</a></dt><dd>{{ t("Currents in conductors, electrostatics, capacitance and force", "Correntes em condutores, eletrostática, capacitância e força") }}</dd></div>
+    <div><dt><a href="{{ pathto('theory/solid-mechanics') }}">{{ t("Solids", "Sólidos") }}</a></dt><dd>{{ t("Elasticity, rubber, thermal stress, natural frequencies", "Elasticidade, borracha, tensão térmica, frequências naturais") }}</dd></div>
+    <div><dt><a href="{{ pathto('theory/species-transport') }}">{{ t("Species", "Espécies") }}</a></dt><dd>{{ t("Diffusion, advection and reaction of several substances", "Difusão, advecção e reação de várias substâncias") }}</dd></div>
+    <div><dt><a href="{{ pathto('theory/bioheat') }}">{{ t("Living tissue", "Tecido vivo") }}</a></dt><dd>{{ t("Heat carried by blood, thermal damage, electroporation", "Calor levado pelo sangue, dano térmico, eletroporação") }}</dd></div>
+    <div><dt><a href="{{ pathto('theory/pde') }}">{{ t("Your own equation", "A sua equação") }}</a></dt><dd>{{ t("Typed in the model file, with units, and verified by one command", "Escrita no arquivo do modelo, com unidades, e verificada por um comando") }}</dd></div>
+    <div class="preview"><dt><a href="{{ pathto('theory/laminar-flow') }}">{{ t("Laminar flow", "Escoamento laminar") }}</a></dt><dd>{{ t("Preview: verified, but its options may still change", "Prévia: verificado, mas as opções ainda podem mudar") }}</dd></div>
+  </dl>
+  <p class="aside"><a href="{{ pathto(home + 'features') }}">{{ t("All features, and the other previews", "Todos os recursos, e as outras prévias") }}</a></p>
+</section>
+
+<section class="proof" aria-labelledby="proof-title">
+  <h2 id="proof-title">{{ t("Checked against answers<br>that are already known", "Conferido com respostas<br>que já se conhecem") }}</h2>
+  <div class="proof-grid">
+    <figure>
+      {{ parts.cavity(cavity, t, n) }}
+      <figcaption>{{ t("Water dragged round a square cavity by its lid, Re 100: vertical velocity across the middle, as a fraction of the lid's. <b>Line:</b> Omphys. <b>Dots:</b> table of Ghia, Ghia and Shin, 1982.", "Água arrastada pela tampa numa cavidade quadrada, Re 100: velocidade vertical no meio, como fração da velocidade da tampa. <b>Linha:</b> Omphys. <b>Pontos:</b> tabela de Ghia, Ghia e Shin, 1982.") }}</figcaption>
+    </figure>
+    <div class="figures">
+      <p><strong>{{ n("0.0093") }}</strong> {{ t("largest difference from the table on this line, relative to the speed of the lid", "maior diferença para a tabela nesta linha, relativa à velocidade da tampa") }} <a href="https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_cavity.py">{{ t("Test", "Teste") }}</a></p>
+      <p><strong>{{ n("0.31") }}&thinsp;%</strong> {{ t("largest difference from the published conductivity of four microstructures, at four contrasts", "maior diferença para a condutividade publicada de quatro microestruturas, em quatro contrastes") }} <a href="https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation/microstructure_conductivity">Benchmark</a></p>
+      <p><strong>&minus;{{ n("1.1") }}&thinsp;%</strong> {{ t("on the largest lift of a cylinder that sheds vortices, while its largest drag is off by &minus;0.01&thinsp;%. We publish both.", "na maior sustentação de um cilindro que solta vórtices, enquanto o maior arrasto difere &minus;0,01&thinsp;%. Publicamos os dois.") }} <a href="https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation/cylinder_vortex_shedding">Benchmark</a></p>
+    </div>
+  </div>
+  <p class="aside"><a href="{{ pathto(home + 'validation') }}">{{ t("All comparisons, with their errors", "Todas as comparações, com os seus erros") }}</a></p>
+</section>
+
+<section class="plates" aria-labelledby="plates-title">
+  <h2 id="plates-title">{{ t("Look under the result", "Olhe por baixo do resultado") }}</h2>
+  <p class="intro">{{ t("Point at a picture, or tap it, to see the mesh it was computed on.", "Aponte para uma imagem, ou toque nela, para ver a malha em que foi calculada.") }}</p>
+  <div class="plates-grid">
+    {%- for plate in gallery if plate.home %}
+    {%- include "site/plate.html" %}
+    {%- endfor %}
+  </div>
+  <p class="aside"><a href="{{ pathto(home + 'gallery') }}">{{ t("Whole gallery", "Galeria completa") }}</a></p>
+</section>
+
+<section class="start" aria-labelledby="start-title">
+  <h2 id="start-title">{{ t("Run it on your machine", "Rode na sua máquina") }}</h2>
+  <div class="start-grid">
+    <pre><code><span class="prompt">$</span> omphys validate model.yaml
+<span class="prompt">$</span> omphys run model.yaml</code></pre>
+    <p>{{ t("Windows, Linux, macOS and Docker. There is a desktop interface for building models without writing the file, in preview. The installers are not signed yet: the download page says how to check them.", "Windows, Linux, macOS e Docker. Há uma interface gráfica, em prévia, para montar modelos sem escrever o arquivo. Os instaladores ainda não são assinados: a página de download diz como conferi-los.") }}</p>
+    <p class="actions"><a class="button" href="{{ pathto(home + 'download') }}">Download</a></p>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "site/base.html" %}
+{% block page %}gallery{% endblock %}
+{% block title %}{{ t("Gallery: Omphys", "Galeria: Omphys") }}{% endblock %}
+{% block description %}{{ t("Simulations computed by Omphys, each with its mesh and its model file.", "Simulações calculadas pelo Omphys, cada uma com a sua malha e o seu arquivo de modelo.") }}{% endblock %}
+{% block main %}
+<section class="head">
+  <div class="head-text">
+    <h1>{{ t("Gallery", "Galeria") }}</h1>
+    <p class="lead">{{ t("Every picture is a run of a model you can open. Point at it, or tap it, to see the mesh.", "Cada imagem é uma rodada de um modelo que você pode abrir. Aponte ou toque para ver a malha.") }}</p>
+  </div>
+</section>
+<section class="all-plates end">
+  <h2 class="sr">{{ t("Simulations", "Simulações") }}</h2>
+  <div class="plates-grid">
+    {%- for plate in gallery %}
+    {%- include "site/plate.html" %}
+    {%- endfor %}
+  </div>
+  <p class="aside">{{ t("The pictures are drawn by", "As imagens são desenhadas por") }} <a href="https://github.com/janioanselmo/Omphys/blob/main/docs/showcase/render.py">docs/showcase/render.py</a>. {{ t("More models are in", "Há mais modelos em") }} <a href="https://github.com/janioanselmo/Omphys/tree/main/examples">examples</a>.</p>
+</section>
+{% endblock %}

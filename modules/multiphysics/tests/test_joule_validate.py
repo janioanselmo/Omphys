@@ -70,7 +70,7 @@ def _validate(tmp_path: Path, **values: str) -> tuple[bool, list[str], list[str]
 def test_manifest_and_entry_points() -> None:
     assert MANIFEST.kind is ModuleKind.COUPLING
     assert set(MANIFEST.depends_on) == {"electric", "heat", "solid"}
-    assert MANIFEST.couplings == ("joule_heating", "thermal_expansion")
+    assert MANIFEST.couplings == ("electromagnetic_heating", "joule_heating", "thermal_expansion")
     names = {ep.name for ep in entry_points(group="omphys.couplings")}
     assert "joule_heating" in names
     assert "joule_heating" in {ep.name for ep in entry_points(group="omphys.fenicsx.couplings")}
