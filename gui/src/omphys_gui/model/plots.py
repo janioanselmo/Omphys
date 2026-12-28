@@ -19,6 +19,7 @@ from typing import Any
 
 from omphys_gui.model.builder import split_values
 from omphys_gui.model.language import later, tr
+from omphys_gui.model.messages import field_words
 from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
 from omphys_gui.model.units import convert, display_unit, split_quantity
 
@@ -268,7 +269,7 @@ def probe_series(results: RunResults, titles: TypeTitles | None = None) -> tuple
                 else tr("at the point probes")
             )
             for index, part in enumerate(parts or [""]):
-                quantity = f"{name} {part}".strip().replace("_", " ")
+                quantity = f"{field_words(name)} {part}".strip()
                 found.append(
                     ProbeSeries(
                         label=f"{prefix}{quantity} {what}{suffix}",

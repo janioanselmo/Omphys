@@ -29,6 +29,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.language import later, tr
+from omphys_gui.model.messages import field_words
 from omphys_gui.model.outline import entry_label
 from omphys_gui.model.titles import in_words
 from omphys_gui.model.units import display_unit
@@ -120,7 +121,7 @@ class ResultField:
 
     def quantity(self, component: int | None = None) -> str:
         """Return the field's name in words, with the component of a vector."""
-        text = self.name.replace("_", " ")
+        text = field_words(self.name)
         if self.vector:
             text = (
                 tr("{0} magnitude").format(text)
@@ -181,7 +182,10 @@ class RunResults:
 
     def label(self, field: ResultField, titles: TypeTitles | None = None) -> str:
         """Return a field's name for a list, with only what tells it from the others."""
-        text = f"{self.physics_label(field.physics, titles)}: {in_words(field.name)}"
+        words = field_words(field.name)
+        told = words != field.name.replace("_", " ")
+        name = words[:1].upper() + words[1:] if told else in_words(field.name)
+        text = f"{self.physics_label(field.physics, titles)}: {name}"
         studies = {f.study for f in self.fields}
         steps = {f.step for f in self.fields if f.study == field.study}
         where = [field.study] if len(studies) > 1 else []

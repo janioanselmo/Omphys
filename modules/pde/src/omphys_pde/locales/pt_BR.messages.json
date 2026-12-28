@@ -1,0 +1,5 @@
+{
+  "{0} ({1}) is a vector: give a list of {2} values": "{0} ({1}) é um vetor: dê uma lista de {2} valores",
+  "{0} (a unit, or 1 for a dimensionless one) is required": "falta {0} (uma unidade, ou 1 se não tiver dimensão)",
+  "the equation needs diffusion (c) or conservative_convection (alpha) on every region of the physics": "a equação precisa de diffusion (c) ou conservative_convection (alpha) em todas as regiões da física"
+}

@@ -13,12 +13,18 @@ from __future__ import annotations
 
 import argparse
 import ast
+import bisect
 import difflib
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from functools import cache
 from importlib.metadata import entry_points
+from importlib.util import find_spec
 from pathlib import Path
+from string import Formatter
+
+from pydantic_core._pydantic_core import list_all_errors
 
 ROOT = Path(__file__).resolve().parents[1]
 GUI = ROOT / "gui" / "src" / "omphys_gui"
@@ -162,6 +168,92 @@ def orphans(name: str, texts: frozenset[str]) -> list[str]:
         )
         found.append(f"{file.relative_to(ROOT).as_posix()}:{line}: {todo}\n    was {key[:-1]}")
     return found
+
+
+def message_file(name: str, language: str = LANGUAGE) -> Path:
+    """Return the file with the messages of the check, of ``core`` or a module."""
+    return locale_file(name, language).with_suffix(".messages.json")
+
+
+def messages(name: str, language: str = LANGUAGE) -> dict[str, str]:
+    """Return the sentences of the check that ``core`` or a module translates."""
+    file = message_file(name, language)
+    texts: dict[str, str] = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+    return texts
+
+
+def places(text: str) -> set[str]:
+    """Return the numbers of the places in a sentence of the check."""
+    return {place for _, place, *_ in Formatter().parse(text) if place is not None}
+
+
+def unsaid(name: str) -> list[str]:
+    """Return the sentences of the check that the program does not say any more, with the line.
+
+    Each piece between two places of a sentence must stand in the code of the package, of the
+    core, or of the libraries whose errors the check passes on: in one text, or in some that join
+    end to end, since the program puts many of its sentences together.
+    """
+    sources = [ROOT / "core" / "src", message_file(name).parents[1]]
+    sources += [Path(str(find_spec(library).origin)).parent for library in ("yaml", "pint")]
+    said = _Said(sources)
+    library = [
+        re.compile(re.sub(r"\\\{\w+\\\}", ".*", re.escape(error["message_template_python"])))
+        for error in list_all_errors()
+    ]
+    lines = message_file(name).read_text(encoding="utf-8").splitlines()
+    found = []
+    for english in messages(name):
+        pieces = [text for text, *_ in Formatter().parse(english)]
+        if any(each.fullmatch("0".join(pieces)) for each in library):
+            continue
+        for piece in pieces:
+            if not said.has(piece) and piece.replace(" ", "_") not in said.texts:
+                key = f"{json.dumps(english, ensure_ascii=False)}:"
+                line = next(n for n, text in enumerate(lines, 1) if text.lstrip().startswith(key))
+                file = message_file(name).relative_to(ROOT).as_posix()
+                found.append(f"{file}:{line}: the program does not say {piece!r} any more")
+    return found
+
+
+class _Said:
+    """The texts in the code of some folders."""
+
+    def __init__(self, folders: Iterable[Path]) -> None:
+        self.texts = frozenset().union(*map(_constants, folders))
+        self._all = "\0".join(self.texts)
+        self._starts = sorted(self.texts)
+        self._ends = sorted(text[::-1] for text in self.texts)
+
+    def has(self, piece: str) -> bool:
+        """Say if a piece is in one text, or is an end, whole texts or numbers, and a start."""
+        if piece in self._all:
+            return True
+        reached = {n for n in range(1, len(piece)) if _starts(self._ends, piece[:n][::-1])}
+        for at in range(1, len(piece)):
+            if at in reached:
+                if _starts(self._starts, piece[at:]):
+                    return True
+                for to in range(at + 1, len(piece)):
+                    if piece[at:to] in self.texts or piece[at:to].isdecimal():
+                        reached.add(to)
+        return False
+
+
+def _starts(texts: list[str], start: str) -> bool:
+    """Say whether one of some sorted texts starts so."""
+    at = bisect.bisect_left(texts, start)
+    return at < len(texts) and texts[at].startswith(start)
+
+
+@cache
+def _constants(folder: Path) -> frozenset[str]:
+    return frozenset(
+        node.value
+        for file in folder.rglob("*.py")
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8")))
+        if _is_text(node) and node.value
+    )
 
 
 def broken(english: str, translation: str) -> str:
