@@ -2080,6 +2080,10 @@ physics:
   `discretization` a physics uses P1, or the lowest degree it offers where it
   does not offer 1: `laminar_flow` uses degree 2 for the velocity.
 - `electromagnetic_waves` uses Nédélec elements of the first kind, of degree 2 (its default) or 1.
+- `manifest.json` records, under `engine.elements`, the elements that each physics was solved with, read
+  from its spaces: `family`, `degree` and the `fields` they hold. A flow has two entries (velocity and
+  pressure), and so has a solid with `formulation: mixed`: the elements of its pressure have
+  `auxiliary: true` and no field.
 - Each physics lists the degrees it offers; `omphys validate` reports any other
   at `physics.<label>.discretization.degree`, with the degrees available.
   Heat transfer offers 1, 2 and 3.

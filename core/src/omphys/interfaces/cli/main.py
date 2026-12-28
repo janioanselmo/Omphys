@@ -29,6 +29,7 @@ from omphys.application.use_cases.bench_modules import (
     CheckOutcome,
     Verdict,
 )
+from omphys.application.use_cases.elements import element_lines
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
 from omphys.application.use_cases.mesh_quality import (
     quality_lines,
@@ -38,7 +39,6 @@ from omphys.application.use_cases.mesh_quality import (
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.physics import (
     ConfigurablePhysics,
-    Discretization,
     FieldRank,
     FieldVariable,
     PhysicsInterface,
@@ -341,10 +341,8 @@ def run_command(
         typer.echo(f"    warning: {poor}")
     for line in _mapping_lines(mesh.report):
         typer.echo(f"    {line}")
-    solved = report.validation.model
-    for setup in solved.physics if solved is not None else ():
-        if setup.discretization != Discretization():  # P1 goes without saying
-            typer.echo(f"    {setup.label}: Lagrange {setup.discretization} elements")
+    for line in element_lines(report.result.info.get("elements", ())):
+        typer.echo(f"    {line}")
     for f in report.result.fields:
         at = "" if f.time is None else f" at t = {f.time:g} s"
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")

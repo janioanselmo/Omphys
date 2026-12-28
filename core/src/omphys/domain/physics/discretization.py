@@ -90,11 +90,12 @@ class DiscretizationSection:
 
 @dataclass(frozen=True, slots=True)
 class Discretization:
-    """Finite elements of a physics' fields: Lagrange (continuous) elements of ``degree``.
+    """Degree and numerical settings of a physics' finite elements.
 
-    Degree 1 is P1 (linear elements), 2 is P2 (quadratic), and so on. The
-    Lagrange family is implied for now; a ``family`` field can be added with
-    that default when a physics needs another one. Which degrees a physics
+    Degree 1 is linear elements, 2 is quadratic, and so on. The family is the
+    choice of the physics' formulation, not of the model: Lagrange for most, Nédélec for
+    an electric field in H(curl), several for a flow. The run records the
+    elements it used under ``engine.elements`` of the manifest. Which degrees a physics
     accepts is stated by its :class:`~omphys.domain.physics.PhysicsInterface`
     (``degrees``) and checked by the setup, as are the names of the sections.
 
@@ -139,5 +140,5 @@ class Discretization:
         return next((value for key, value in self.sections if key == wanted), None)
 
     def __str__(self) -> str:
-        """Return the usual short name, e.g. ``P2``."""
+        """Return the short name of Lagrange elements of the degree, e.g. ``P2``."""
         return f"P{self.degree}"

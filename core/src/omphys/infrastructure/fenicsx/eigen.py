@@ -105,7 +105,11 @@ from omphys.domain.study import (
 )
 from omphys.domain.study.settings import DEFAULT_EIGEN_TOLERANCE
 from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly, periodic_space
-from omphys.infrastructure.fenicsx.context import FenicsxContext, FenicsxFormulation
+from omphys.infrastructure.fenicsx.context import (
+    FenicsxContext,
+    FenicsxFormulation,
+    LinearForms,
+)
 from omphys.infrastructure.fenicsx.direct import set_up_eigensolver
 from omphys.infrastructure.fenicsx.free_level import fix_free_constant
 from omphys.infrastructure.fenicsx.mixed import FieldView
@@ -374,7 +378,11 @@ class ModeResult:
         options and the number of converged pairs.
     constraint : dict, optional
         The physics' periodic constraints, for the manifest's ``engine.constraints``.
+    forms : LinearForms
+        The forms of the physics: their space gives its finite elements to the manifest.
     """
+
+    forms: LinearForms
 
     files: list[Path] = field(default_factory=list)
     modes: list[ModeSummary] = field(default_factory=list)
@@ -587,7 +595,7 @@ def solve_modes(
                 "pressure undetermined (not verified; ADR 0051)"
             )
             raise SimulationError(msg)
-    result = ModeResult()
+    result = ModeResult(forms)
     if periodic is not None:
         result.constraint = periodic.entry
         result.notes.extend(periodic.notes)
