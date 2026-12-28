@@ -12,6 +12,10 @@ What it does now:
 
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte;
+- **starts** with a page that offers a new model by its space, a file, four examples that run and
+  the models opened last (*File → Start page* comes back to it);
+- leads through the model in **six steps**, each with a sign of what it still lacks
+  (see [The window](#the-window));
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
   study and probe, each boundary condition, source and study step; the type of what you named
   is in grey beside the name;
@@ -25,7 +29,7 @@ What it does now:
 - edits the whole model as text in the **YAML** tab; the tree follows 0.3 s after the last
   keystroke;
 - **checks the model as you edit** (as `omphys validate`, 0.3 s after the last edit, in the
-  background): each error, warning and note appears in the **Problems** panel with its place
+  background): each error, warning and note appears in the **Problems** list with its place
   and line (double-click it to go there), on its node of the tree and on every node above it
   (✖ error, ○ missing, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
   in its tooltip and accessible description); a problem of the node itself shows on top of
@@ -55,13 +59,51 @@ What it does now:
   3D view or the YAML tab, one step each; the steps start again when another model is opened;
 - keeps a **Log** of what it did.
 
+## The window
+
+The steps are in the bar under the actions: **Geometry, Materials, Physics, Mesh, Study, Results**
+(Ctrl+1 to Ctrl+6, or *View*). Any step can be opened at any time.
+
+| Sign of a step | What it says |
+| --- | --- |
+| a number | so many things are wrong or missing in it |
+| – | nothing was filled in and it runs with the default values, or nothing was run yet |
+| ✓ | filled in and accepted by the check; in *Results*, there are results to see |
+| … | the check is running |
+
+The **tree** on the left shows the sections of the step you are in, with buttons for what goes there.
+*View → Whole model tree* shows them all, and the choice is kept. The **view** of the geometry and of
+the results is in the middle, and the **settings** of what you select, or the whole file in the
+*YAML* tab, are on the right. A click on the view, a result of the search or a problem opens the
+step it belongs to.
+
+The **foot** of the window always counts the problems and says the first one, with *Go there*. The
+count opens the *Problems* list, which opens by itself when you check the model (F7) or when it
+cannot run; the *Log* opens with a run. *View* opens and closes both.
+
+Events, state variables and global variables are in the step *Physics*; those that a study reads can
+also be added in *Study*, under *More*.
+
+Up to version 1.4 the window had other menus. Where each command is now:
+
+| Before | Now |
+| --- | --- |
+| *Model → Search...* | *Add* in the bar of actions, or *Edit → Add → Search...* (Ctrl+K) |
+| *Model → Material, Physics, Study...* | the buttons of the step, or *Edit → Add* |
+| *Model → Move up, Move down, Rename..., Remove* | above the tree, or *Edit* |
+| *Geometry → Import, Primitive, Add shape...* | *Add geometry* in the step *Geometry*, or *Edit → Geometry* |
+| *Geometry → Update preview* | above the view, or *Edit → Geometry* (F6) |
+| the whole tree | *View → Whole model tree* |
+| the *Problems* and *Log* panels, always open | the count at the foot, or *View → Problems*, *View → Log* |
+| *File*, *Run* and *Help* | the same places |
+
 ## Build the model
 
-*Add*, above the model tree, offers what the installed modules have for the model as it is; the
-*Model* menu and a right-click on the tree (or the menu key) offer the same. What you add gets a
-free name, its form opens, and the first field that must be filled in has the keyboard.
+The buttons above the tree offer, for the step you are in, what the installed modules have for the
+model as it is; *Edit → Add* and a right-click on the tree (or the menu key) offer everything that
+fits the model. What you add gets a free name, its form opens, and the first field that must be filled in has the keyboard.
 
-*Add → Search...* (Ctrl+K) finds the same by typing: the title, the name in the model file, a usual
+*Add*, in the bar of actions (Ctrl+K), finds the same by typing: the title, the name in the model file, a usual
 word for it (`voltage`, `fan`, `stress`), the area of science (`heat`, `electromagnetics`...), the kind
 (`coupling`) or a word of the description. The arrows choose in the list and Enter adds, all with the keyboard. The conditions of every physics of
 the model are there, whatever is selected. What the model cannot take comes last, in italics, with
@@ -121,7 +163,7 @@ empty and listed in *Problems*: the interface does not make up a physical value.
 Numbers take a point for decimals, `1.5`, in every language of the system. One typed with a comma
 stays as it is and its field is marked, because `1,500` could be two different numbers.
 
-- **Move up, Move down** (Alt+Up, Alt+Down, or the arrows beside *Add*) change the place of a
+- **Move up, Move down** (Alt+Up, Alt+Down, or the arrows above the tree) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
 - **Rename...** (F2) renames a material, a physics, a study, a coupling, a constraint, an event, a
@@ -144,13 +186,13 @@ The buttons work on the shapes, regions and boundaries of the geometry too. Each
 
 ## The geometry and the 3D view
 
-*Geometry → Import geometry file...* (Ctrl+I) makes a CAD file (STEP, IGES, BREP), STL files
+*Edit → Geometry → Import geometry file...* (Ctrl+I) makes a CAD file (STEP, IGES, BREP), STL files
 or a Gmsh mesh file the model's `geometry.source`; the path is written relative to the model
 when the file is in its folder. A BREP or STL file has no unit: `unit: mm` is written, to be
 checked. A CAD file that replaces another keeps the names' mapping (`regions`, `boundaries`,
-`interfaces`). *Geometry → Primitive* starts a Gmsh primitive (interval, rectangle, disk,
+`interfaces`). *Edit → Geometry → Primitive* starts a Gmsh primitive (interval, rectangle, disk,
 annulus, box, cylinder, sphere) with a size to edit in its form; only those that fit the
-model's `space` are accepted. *Geometry → Add shape* starts a geometry of several shapes: see
+model's `space` are accepted. *Edit → Geometry → Add shape* starts a geometry of several shapes: see
 [Build the geometry from shapes](#build-the-geometry-from-shapes). A FreeCAD document (`.FCStd`) is
 imported in the same way: see [Use a FreeCAD document](#use-a-freecad-document).
 
@@ -160,7 +202,7 @@ mesh or the parameters change, or with *Update preview* (F6). It takes a second 
 model that does not validate yet (no material, physics or study, or a wrong one) is shown
 from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the view says
 *geometry only*; when the geometry itself is wrong, the view says why there is no preview,
-with the place in the file in the *Problems* panel. *Colour by*
+with the place in the file in the *Problems* list. *Colour by*
 shows the regions, boundaries or interfaces; cells without a name are grey. The list under
 the view has every region, boundary and interface, and the outer faces (2D: edges) without a
 boundary name: selecting a name outlines its cells, and Enter with several selected (Ctrl or
@@ -210,7 +252,7 @@ back.
 
 **Interfaces.** The list under the view also has the *regions that touch, without an
 interface*: selecting a pair outlines the faces they share (2D: edges); double-click, or
-*Geometry → Name interfaces...* for all of them at once, offers names (`plate_insulation`) and
+*Edit → Geometry → Name interfaces...* for all of them at once, offers names (`plate_insulation`) and
 writes `interfaces: {<name>: {between: [plate, insulation]}}`. A flow through an interface
 counts from the first region to the second. An interface is needed only for a condition or a
 result there, such as a contact resistance: without one a field goes on through the shared
@@ -219,7 +261,7 @@ in a mesh file) are not in the list.
 
 ### Use a FreeCAD document
 
-*Geometry → Import geometry file...* also takes a `.FCStd`. FreeCAD is not needed to read it.
+*Edit → Geometry → Import geometry file...* also takes a `.FCStd`. FreeCAD is not needed to read it.
 [Use a FreeCAD document](use-a-freecad-document.md) says how to prepare one. Once it is read, a
 dialog lists what it has:
 
@@ -229,7 +271,7 @@ dialog lists what it has:
 
 Double-click a name to change it. The same name in two rows puts them together. A label that a run
 would refuse is listed with the reason, and cannot be marked. For faces between two regions, name the
-interface first (*Geometry → Name interfaces...*), then give its name to the faces. *Geometry →
+interface first (*Edit → Geometry → Name interfaces...*), then give its name to the faces. *Edit → Geometry →
 Choose from FreeCAD document...* opens the dialog again, with what the model does not use yet.
 
 The form of *Geometry* then has a field for each region, boundary and interface, whose *…* menu has
@@ -597,11 +639,13 @@ problem to report.
    first time). If it says *No 3D view*, keep going: the rest must work without the view.
 3. **Open:** get the examples (`git clone https://github.com/janioanselmo/Omphys` or the
    source archive of the release) and open `examples/bio/muscle_slab/model.yaml` (Ctrl+O).
-   The tree shows the model; the log says *Forms ready.* after a few seconds.
+   The step *Geometry* shows its part of the tree; the log (*View → Log*) says *Forms ready.* after
+   a few seconds. Go through the six steps: each has its sign, and nothing is missing.
 4. **Forms:** select a boundary condition in the tree, change a value with a unit (25 degC
    → K converts it); the YAML tab shows the change with the comments kept.
-5. **Validation:** in the YAML tab, misspell a boundary name. Within a second the *Problems*
-   panel shows an error with its line; double-click goes there. Undo the change: it goes.
+5. **Validation:** in the YAML tab, misspell a boundary name. Within a second the foot
+   of the window counts an error; the count opens the *Problems* list, with its line, and *Go there*
+   leads to the field. Undo the change: it goes.
 6. **3D view:** the geometry appears coloured by region (two seconds or so); *Colour by →
    Boundaries*; rotate with a drag; click a face: the status line says what was picked.
    With a boundary condition's form open, the click adds its boundary to the field. Press
@@ -650,18 +694,18 @@ problem to report.
 16. **Add without YAML:** do the tutorial
     [First model in the interface](../tutorials/first-model-in-the-gui.md) with the mouse. Then
     rename the physics (F2): the YAML tab has the new name, with the comments kept. Select a
-    condition and press Delete: it goes; Ctrl+Z once and it is back. *Add → Material → From the
-    library...* shows the values with their references. Repeat one *Add* with the keyboard alone (Tab
-    to *Add*, Space, arrows, Enter), and another with Ctrl+K, a word, arrows and Enter.
-    Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Add → Probe → Point* and type
-    `5 mm, 5 mm, 5 mm`; *Add → Parameter...*, `k = 2`; remove the coupling and add it again: its two
+    condition and press Delete: it goes; Ctrl+Z once and it is back. *Edit → Add → Material → From the
+    library...* shows the values with their references. Repeat one with the keyboard alone (Tab
+    to a button above the tree, Space, arrows, Enter), and another with Ctrl+K, a word, arrows and Enter.
+    Then open `examples/multiphysics/thermal_stress_bar/model.yaml`: *Edit → Add → Probe → Point* and type
+    `5 mm, 5 mm, 5 mm`; *Edit → Add → Parameter...*, `k = 2`; remove the coupling and add it again: its two
     physics come filled in. Select a boundary condition and press Alt+Down: it changes place, with its
     comments. Open `examples/thermal/fin_sweep/model.yaml`, select the parameter `h` and press F2: the
     sweep and the convection have the new name, and one Ctrl+Z brings the old one back everywhere.
     Open `examples/species/sorption_in_a_slab/model.yaml`, select *Output* and press Delete; then
-    *Add → Output → Region integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
+    *Edit → Add → Output → Region integrals* and type `c + sorbed` in *Expression*: *Problems* has no error,
     and Ctrl+Z goes back one action at a time.
-17. **FreeCAD document:** *File → New*, *Geometry → Import geometry file...* and choose
+17. **FreeCAD document:** *File → New*, *Edit → Geometry → Import geometry file...* and choose
     `core/tests/data/freecad/part.FCStd` of the source: a dialog lists its solids and faces. Unmark `Pin`,
     `Contact`, `PinBottom` and `PinTop`, and accept: the form has a field for each name, and the 3D
     view shows a plate with a hole and a foam on it. Click the end of the plate at x = 0: it is
@@ -673,7 +717,7 @@ problem to report.
 19. **Screen:** nothing of the window is outside the screen, and the forms do not scroll
     sideways (say which resolution and scaling you use).
 20. **Without the mouse:** open a model and go through the window with Tab and Shift+Tab: tree,
-    settings, view, problems. The focus is always seen and leaves every table and the YAML tab. If you can,
+    view, settings, problems. Ctrl+1 to Ctrl+6 change the step. The focus is always seen and leaves every table and the YAML tab. If you can,
     turn on the Windows Narrator (Ctrl+Win+Enter): it says the name of each field.
 21. **Theme and letters:** in the settings of Windows choose the dark theme, then a text size of
     150 %: the marks of the tree, the plots and the forms can still be read, and nothing is cut.
@@ -684,8 +728,9 @@ Write down for each step: works, works with a remark, or fails (with the log lin
 ## Keyboard
 
 The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2,
-Delete, Alt+Up and Alt+Down in the tree), and the menus open with Alt. Tab goes through the window in
-the order it is read: the model tree, the settings, the view, the problems or the log. It also leaves
+Delete, Alt+Up and Alt+Down in the tree), Ctrl+1 to
+Ctrl+6 for the steps, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
+the order it is read: the model tree, the view, the settings, the problems or the log. It also leaves
 tables and texts: inside them, use the arrows. In the YAML tab it leaves the editor too; indent with
 spaces. A tab bar takes the arrows.
 
