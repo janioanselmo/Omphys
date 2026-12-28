@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_pde-${{ version }}.tar.gz
-  sha256: d21d4f19e8bacf09dce0ad4deb2fa4451ddef76561a1ff244994e87214c33950
+  sha256: ec90da01858dfc2c863bc37f1694b8ff4e700383f4f2e2956e7996f29525560d
 
 build:
   noarch: python
