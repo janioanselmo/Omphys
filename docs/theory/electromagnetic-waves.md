@@ -386,6 +386,7 @@ formulation or `omphys run`:
 | Square guide with an `absorbing` end, TM11 (the other polarisation) | at 45°, 0.1719 of the amplitude comes back, exact 0.1712; the note gives 46° with 3 mm cells and 48° with 5 mm |
 | Plane wave at a right angle into an `absorbing` boundary of a medium with losses (3 − 1j) | `outgoing_power` within 2e-4 of the exact value; the flux from $\nabla \times \mathbf{E}$ within 7e-3 |
 | The same guides with a `matched_layer` of 12 mm in place of the end | at most 1.1e-3 above $R^{\cos \theta}$ for TE10 at 69.5°, 55.0° and 41.0°, 1.6e-3 at 30.3°; 7.8e-4 for TM11 |
+| A layer of `reflection` 0.1 with an `absorbing` end behind it, TE10 at 41° | sends back 0.0246, the product of the two 0.0245; the powers add up to 1e-6 |
 | Current $e^{-r^2 / w^2}$ in open space, an eighth of it, layers on three sides and in their corners | power radiated within 0.15 % of $\eta k^2 N^2 / 12 \pi$ |
 | `absorbing` where the permittivity varies along the boundary, a field made for it | power out within 2e-5; field within 5e-4 at two points |
 | Walls of $\mu_r$ = 100, 4e7 S/m | power lost within 1e-3 |
