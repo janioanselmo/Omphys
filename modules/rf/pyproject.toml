@@ -41,10 +41,12 @@ rf = "omphys_rf.manifest:MANIFEST"
 
 # One entry per physics interface (ADR 0012); the name must match the interface name.
 [project.entry-points."omphys.physics"]
+cavity_modes = "omphys_rf.domain.cavity_modes:CAVITY_MODES"
 electromagnetic_waves = "omphys_rf.domain.electromagnetic_waves:ELECTROMAGNETIC_WAVES"
 
 # FEniCSx weak form of each physics, by physics name (ADR 0013).
 [project.entry-points."omphys.fenicsx"]
+cavity_modes = "omphys_rf.infrastructure.fenicsx:CAVITY_FENICSX"
 electromagnetic_waves = "omphys_rf.infrastructure.fenicsx:WAVES_FENICSX"
 
 [project.urls]

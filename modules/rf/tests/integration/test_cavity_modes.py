@@ -1,0 +1,218 @@
+r"""Modes of cavities against closed solutions (ADR 0072, note on cavity modes).
+
+In a box with metal walls :math:`(\omega/c)^2 = \pi^2 (m^2/a^2 + n^2/b^2 + p^2/d^2)`: one mode
+if one index is zero, two if none is. With a dielectric in :math:`z < h` the modes are TE or TM to
+z, with :math:`\beta_i^2 = \varepsilon_i k^2 - k_t^2` in each part,
+:math:`k_t^2 = \pi^2 (m^2/a^2 + n^2/b^2)` and :math:`l = d - h`:
+
+.. math::
+
+    \frac{\tan \beta_1 h}{\beta_1} + \frac{\tan \beta_2 l}{\beta_2} = 0 \quad (TE), \qquad
+    \frac{\beta_1 \tan \beta_1 h}{\varepsilon_1} + \frac{\beta_2 \tan \beta_2 l}{\varepsilon_2} = 0
+    \quad (TM).
+"""
+
+from __future__ import annotations
+
+import cmath
+import itertools
+import math
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from omphys.interfaces.api import run
+from omphys_rf.domain.constants import EPS_0, LIGHT_SPEED
+
+pytestmark = pytest.mark.integration
+
+A, B, D = 1.0, 0.6, 0.8
+MODEL = f"""\
+schema_version: 1
+name: box
+geometry:
+  space: 3d
+  regions: [low, high]
+  boundaries: [sides, ends]
+  source:
+    shapes:
+      l: {{primitive: box, size: [{A} m, {B} m, {D / 2} m]}}
+      h: {{primitive: box, size: [{A} m, {B} m, {D / 2} m], origin: [0 m, 0 m, {D / 2} m]}}
+    regions: {{low: l, high: h}}
+    boundaries:
+      sides: [l.xmin, l.xmax, l.ymin, l.ymax, h.xmin, h.xmax, h.ymin, h.ymax]
+      ends: [l.zmin, h.zmax]
+mesh: {{max_size: SIZE m}}
+materials:
+  slab: {{regions: low, properties: {{relative_permittivity: EPS}}}}
+  air: {{regions: high, properties: {{relative_permittivity: EPSHIGH}}}}
+physics:
+  box:
+    type: cavity_modes
+    discretization: {{degree: DEGREE}}
+    boundary_conditions:
+      - {{type: perfect_SIDES_conductor, boundaries: sides}}
+      - {{type: perfect_ENDS_conductor, boundaries: ends}}
+studies:
+  main: {{steps: [{{type: eigenfrequency, modes: 10}}]}}
+"""
+Write = Callable[[str, str], Path]
+
+
+def _modes(write: Write, name: str, **given: Any) -> tuple[list[dict[str, Any]], int]:
+    values = {
+        "SIZE": 0.2,
+        "EPSHIGH": 1,
+        "EPS": 1,
+        "DEGREE": 2,
+        "SIDES": "electric",
+        "ENDS": "electric",
+    } | given
+    text = MODEL
+    for key, value in values.items():
+        text = text.replace(key, str(value))
+    path = write(name, text)
+    report = run(path, path.parent / name)
+    assert report.ok, [str(p) for p in report.problems]
+    return report.manifest["modes"], report.manifest["mesh"]["cells"]
+
+
+def _squares(modes: list[dict[str, Any]]) -> np.ndarray:
+    """``(omega / c)^2`` of the modes, in 1/m^2."""
+    return np.array([(2 * math.pi * m["frequency"] / LIGHT_SPEED) ** 2 for m in modes])
+
+
+def _box(count: int) -> np.ndarray:
+    found = []
+    for m, n, p in itertools.product(range(8), repeat=3):
+        if (inside := (m > 0) + (n > 0) + (p > 0)) >= 2:
+            square = math.pi**2 * ((m / A) ** 2 + (n / B) ** 2 + (p / D) ** 2)
+            found += [square] * (2 if inside == 3 else 1)
+    return np.array(sorted(found)[:count])
+
+
+def _half_filled(eps: float, count: int) -> np.ndarray:
+    half = D / 2
+
+    def part(square: float) -> tuple[float, float]:
+        """``sin(beta h) / beta`` and ``cos(beta h)``, real for either sign of ``beta^2``."""
+        beta = cmath.sqrt(square) or 1e-9
+        return (cmath.sin(beta * half) / beta).real, cmath.cos(beta * half).real
+
+    found = []
+    grid = np.linspace(1e-3, 60.0, 3001)
+    for m, n in itertools.product(range(6), repeat=2):
+        across = (math.pi * m / A) ** 2 + (math.pi * n / B) ** 2
+
+        def te(square: float, across: float = across) -> float:
+            (s1, c1), (s2, c2) = part(eps * square - across), part(square - across)
+            return s1 * c2 + c1 * s2
+
+        def tm(square: float, across: float = across) -> float:
+            low, high = eps * square - across, square - across
+            (s1, c1), (s2, c2) = part(low), part(high)
+            return low * s1 * c2 + eps * high * c1 * s2
+
+        for function, there in ((te, m + n > 0), (tm, m * n > 0)):
+            if not there:
+                continue
+            signs = np.sign([function(x) for x in grid])
+            for i in np.flatnonzero(signs[:-1] != signs[1:]):
+                low, high = grid[i], grid[i + 1]
+                for _ in range(60):
+                    middle = (low + high) / 2
+                    if np.sign(function(middle)) == signs[i]:
+                        low = middle
+                    else:
+                        high = middle
+                found.append(low)
+    return np.array(sorted(found)[:count])
+
+
+@pytest.mark.parametrize("eps", [1, 4])
+def test_ten_modes_of_a_box(eps: int, write_model: Write) -> None:
+    """None missing, none extra, repeated ones as often as they are; and the rates."""
+    exact = _half_filled(eps, 10) if eps != 1 else _box(10)
+    for degree, last, least in ((1, 4e-2, 1.7), (2, 1e-3, 3.3)):
+        errors, lengths = [], []
+        for size in (0.2, 0.1):
+            modes, cells = _modes(
+                write_model, f"box{eps}_{degree}_{size}", EPS=eps, DEGREE=degree, SIZE=size
+            )
+            assert not [m for m in modes if m["frequency"] == 0]
+            errors.append(np.abs(_squares(modes) / exact - 1).max())
+            lengths.append(cells ** (-1 / 3))
+        rate = math.log(errors[0] / errors[1]) / math.log(lengths[0] / lengths[1])
+        print(f"eps {eps}, degree {degree}: largest errors {errors}, rate {rate:.2f}")
+        assert errors[1] < last
+        assert rate > least
+
+
+def test_the_closed_solution_of_the_filled_box_without_a_dielectric() -> None:
+    assert _half_filled(1, 6) == pytest.approx(_box(6), rel=1e-9)
+
+
+def test_magnetic_walls_all_around(write_model: Write) -> None:
+    """The dual box: same frequencies; the multiplier is free by a constant."""
+    modes, _ = _modes(write_model, "dual", SIDES="magnetic", ENDS="magnetic", EPS=2, EPSHIGH=2)
+    assert _squares(modes) * 2 == pytest.approx(_box(10), rel=2e-2)
+
+
+def test_two_separate_conductors_hold_a_static_field(
+    write_model: Write, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Metal ends, magnetic sides: a uniform field at 0 Hz, then the modes of the box.
+
+    TM to z: m and n not both zero, any p; TE: none zero. Of every mode the integral of
+    ``eps |E|^2`` is 1 J.
+    """
+    import ufl
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.output import FieldOutput
+
+    squares = []
+    written = FieldOutput.write
+
+    def write(self: FieldOutput, field: Any, at: float = 0.0) -> None:
+        dx = ufl.dx(field.function_space.mesh)
+        squares.append(
+            [
+                MPI.COMM_WORLD.allreduce(
+                    fem.assemble_scalar(fem.form(field[i] ** 2 * dx)), op=MPI.SUM
+                )
+                for i in range(3)
+            ]
+        )
+        written(self, field, at)
+
+    monkeypatch.setattr(FieldOutput, "write", write)
+    modes, _ = _modes(write_model, "plates", SIDES="magnetic", EPS=3, EPSHIGH=3)
+    exact = []
+    for m, n, p in itertools.product(range(6), repeat=3):
+        if m + n > 0:
+            square = math.pi**2 * ((m / A) ** 2 + (n / B) ** 2 + (p / D) ** 2)
+            exact += [square] * (1 + (m > 0 and n > 0 and p > 0))
+    assert [m["frequency"] == 0 for m in modes] == [True] + [False] * 9
+    assert _squares(modes[1:]) * 3 == pytest.approx(sorted(exact)[:9], rel=2e-2)
+    energies = 3 * EPS_0 * np.array(squares)
+    assert energies.sum(axis=1) == pytest.approx([1.0] * 10, rel=1e-6)
+    assert energies[0] == pytest.approx([0, 0, 1], abs=1e-9)
+
+
+def test_modes_around_a_frequency(write_model: Write) -> None:
+    exact = np.sqrt(_box(40)) * LIGHT_SPEED / (2 * math.pi)
+    wanted = 0.5 * (exact[5] + exact[6])
+    text = MODEL.replace("modes: 10", f"modes: 3, around: {wanted} Hz")
+    for key, value in (("SIZE", 0.15), ("EPSHIGH", 1), ("EPS", 1), ("DEGREE", 2)):
+        text = text.replace(key, str(value))
+    text = text.replace("SIDES", "electric").replace("ENDS", "electric")
+    path = write_model("around", text)
+    report = run(path, path.parent / "around")
+    assert report.ok, [str(p) for p in report.problems]
+    nearest = sorted(sorted(exact, key=lambda f: abs(f**2 - wanted**2))[:3])
+    assert [m["frequency"] for m in report.manifest["modes"]] == pytest.approx(nearest, rel=5e-3)

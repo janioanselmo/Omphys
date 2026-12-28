@@ -332,6 +332,8 @@ the error of S11 was 3.8e-3, 1.8e-3 and 1.0e-3 with 0.4, 0.2 and 0.1 mm at the e
 
 - A device much smaller than the wavelength: the matrix becomes ill-conditioned. Use `electric_currents`
   or `electrostatics`, of `omphys-electric`.
-- A closed cavity without losses has no solution at its resonances, and large errors near them: give the
+- The resonances of a closed cavity: the physics `cavity_modes`, also of `omphys-rf`, finds their frequencies and
+  fields, without losses; see [Cavity modes](../theory/electromagnetic-waves.md#cavity-modes). With a source at one
+  frequency, a cavity without losses has no solution at its resonances, and large errors near them: give the
   materials and the walls their losses.
 - Other modes, coaxial or circular ports, and materials that change with the temperature: not available yet.
