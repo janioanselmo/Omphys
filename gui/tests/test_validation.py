@@ -13,6 +13,7 @@ from omphys_gui.model.validation import (
     Severity,
     ValidationResult,
     field_findings,
+    findings_of,
     node_marks,
     validate,
     with_preview,
@@ -115,3 +116,13 @@ def test_the_preview_adds_only_what_the_check_did_not_find() -> None:
         (Severity.WARNING, "a tiny region", 2),
     ]
     assert with_preview((known,), None, lines.get) == (known,)
+
+
+def test_a_message_writes_units_as_the_fields_do() -> None:
+    problem = PreviewProblem("h must have the dimension of 'W/(m**2*K)', got 50 W/m^2", ("a",))
+    expected = "h must have the dimension of 'W/(m^2*K)', got 50 W/m^2"
+    (found,) = findings_of([problem], Severity.ERROR)
+    assert found.message == expected
+    outcome = PreviewOutcome(None, (problem,))
+    assert with_preview((found,), outcome, {}.get) == (found,)  # the same problem, told once
+    assert [f.message for f in with_preview((), outcome, {}.get)] == [expected]

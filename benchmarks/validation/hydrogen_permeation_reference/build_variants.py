@@ -22,6 +22,8 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 LENGTH_MM = 1.0
+OUTPUT_S = 0.5
+"""Interval between the instants of the flow, the same in every variant."""
 MESHES = {"coarse": (99, 0.5), "middle": (198, 0.25), "fine": (396, 0.125)}
 """name -> (cells, time step in s); ``coarse`` is the mesh and step of the FESTIM V&V book."""
 FILLED = {"n": "0.02 mol/m^3", "p": "1000 1/s"}
@@ -29,12 +31,13 @@ FILLED = {"n": "0.02 mol/m^3", "p": "1000 1/s"}
 
 
 def variant(base: dict[str, Any], name: str, cells: int, step: float) -> dict[str, Any]:
-    """Return ``base`` renamed, on ``cells`` cells, with every time step set to ``step``."""
+    """Return ``base`` renamed, on ``cells`` cells, with time steps of ``step`` seconds."""
     model = copy.deepcopy(base)
     model["name"] = name
     model["mesh"]["max_size"] = f"{LENGTH_MM / cells * (1 + 1e-9):.12g} mm"
-    for entry in model["studies"]["main"]["steps"]:
-        entry["span"]["step"] = f"{step} s"
+    (entry,) = model["studies"]["main"]["steps"]
+    entry["span"]["step"] = f"{step} s"
+    entry["output_every"] = round(OUTPUT_S / step)
     return model
 
 
@@ -87,7 +90,7 @@ def main() -> None:
         models.append(free)
     for name in ("short_steps", "full_rate"):
         model = variant(base, name, 99, 0.02)
-        del model["studies"]["main"]["steps"][4:]
+        model["studies"]["main"]["steps"][0]["span"]["end"] = "30 s"
         if name == "full_rate":
             for label, sign in (("m", "p*c_t - {}"), ("tr", "{} - p*c_t")):
                 rate = {"expression": sign.format("k*c_m*(n - c_t)")}

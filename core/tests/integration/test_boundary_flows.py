@@ -187,6 +187,7 @@ MODELS: Mapping[str, list[tuple[dict[str, Any], dict[str, str], dict[str, Any]]]
             },
         )
     ],
+    "cavity_modes": [],
     "electromagnetic_waves": [
         (
             {

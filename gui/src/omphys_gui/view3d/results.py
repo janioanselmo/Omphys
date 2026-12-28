@@ -23,6 +23,8 @@ from omphys_gui.view3d.paint import LIGHT, Paint
 COLOUR_MAP = "viridis"
 FIELD_ACTOR = "omphys-field"
 ARROWS_ACTOR = "omphys-arrows"
+EDGES_ACTOR = "omphys-edges"
+PLACE = "omphys_point"
 OUTLINE_ACTOR = "omphys-undeformed"
 CAPTION_ACTOR = "omphys-caption"
 DISPLACEMENT = "omphys_displacement"
@@ -423,7 +425,8 @@ class ResultsScene:
         """The mesh drawn: cut, deformed, with its colours as ``omphys_colour``."""
         self._still: Any = None
         self._scale = 0.0
-        self._outlined: tuple[Any, Any] | None = None
+        self._outlined: dict[str, tuple[Any, Any]] = {}
+        self._edges: tuple[Any, Any, Any] | None = None  # drawn, not moved, and their movement
         plotter.renderer.AddObserver("StartEvent", lambda *_: self._make_room())
 
     def show(
@@ -453,7 +456,8 @@ class ResultsScene:
         target = whole.point_data if field.name in mesh.point_data else whole.cell_data
         target["omphys_colour"] = colours
         shown = section(whole, display.section)
-        self._still, self._scale = None, 0.0
+        self._still, self._scale, self._edges = None, 0.0, None
+        cut = shown
         if display.warp is not None and shown.n_points:
             self._still, self._scale = shown, display.warp
             shown = warp(shown, display.warp)
@@ -461,11 +465,11 @@ class ResultsScene:
 
         self.clear(render=False)
         flat = mesh.bounds[4] == mesh.bounds[5]
-        # On a dark background the outline also tells the dark end of the colours from it.
-        apart = self.paint != LIGHT
+        # In 2D the outline also tells the dark end of the colours from a dark background.
+        apart = flat and self.paint != LIGHT
         if apart or display.warp is not None or display.section.kind != "none":
             self.plotter.add_mesh(
-                self._outline(mesh),
+                self._outline("whole", mesh),
                 color="gray",
                 line_width=1,
                 name=OUTLINE_ACTOR,
@@ -478,16 +482,19 @@ class ResultsScene:
                 scalars="omphys_colour",
                 cmap=COLOUR_MAP,
                 clim=self.limits,
-                lighting=not flat,
+                lighting=False,  # the colour is the value: a shade would be another one
                 line_width=6,
                 point_size=12,
                 name=FIELD_ACTOR,
                 reset_camera=False,
                 show_scalar_bar=False,
             )
+            mapper = self.plotter.mapper  # of the field: the last one drawn is not
+            if not flat:
+                self._draw_edges(cut)
             self._bar = self.plotter.add_scalar_bar(
                 title=self.title,
-                mapper=self.plotter.mapper,
+                mapper=mapper,
                 n_labels=BAR_LABELS,
                 fmt="%.5g",
                 color=self.paint.ink,
@@ -579,7 +586,7 @@ class ResultsScene:
 
     def clear(self, *, render: bool = True) -> None:
         """Remove what is drawn."""
-        for name in (FIELD_ACTOR, ARROWS_ACTOR, OUTLINE_ACTOR):
+        for name in (FIELD_ACTOR, EDGES_ACTOR, ARROWS_ACTOR, OUTLINE_ACTOR):
             self.plotter.remove_actor(name, reset_camera=False, render=False)
         for title in list(self.plotter.scalar_bars.keys()):
             self.plotter.remove_scalar_bar(title, render=False)
@@ -598,16 +605,38 @@ class ResultsScene:
         self.drawn.points = (
             self._still.points + factor * self._scale * self._still.point_data[DISPLACEMENT]
         )
+        if self._edges is not None:
+            drawn, still, movement = self._edges
+            drawn.points = still + factor * self._scale * movement
         self.plotter.render()
 
-    def _outline(self, mesh: Any) -> Any:
-        """Return the original geometry's edges, found once while the points stay the same."""
+    def _draw_edges(self, cut: Any) -> None:
+        """Draw the edges of what is seen, deformed as it is: no light shows its shape."""
+        edges = self._outline("cut", cut).copy(deep=True)
+        if not edges.n_points:
+            return  # a sphere has none
+        if self._still is not None:
+            still, movement = edges.points.copy(), cut.point_data[DISPLACEMENT][edges[PLACE]]
+            edges.points = still + self._scale * movement
+            self._edges = edges, still, movement
+        self.plotter.add_mesh(
+            edges,
+            color=self.paint.ink,
+            line_width=2,
+            name=EDGES_ACTOR,
+            reset_camera=False,
+            pickable=False,
+            show_scalar_bar=False,
+        )
+
+    def _outline(self, what: str, mesh: Any) -> Any:
+        """Return a mesh's edges, not deformed, found once while its points stay the same."""
         import numpy as np
 
         points = np.asarray(mesh.points)
-        if self._outlined is None or not np.array_equal(self._outlined[0], points):
-            self._outlined = points, outline(mesh)
-        return self._outlined[1]
+        if what not in self._outlined or not np.array_equal(self._outlined[what][0], points):
+            self._outlined[what] = points, outline(mesh)
+        return self._outlined[what][1]
 
     def _draw_arrows(
         self, shown: Any, field: ResultField, length: float, longest: float | None
@@ -640,14 +669,21 @@ class ResultsScene:
 
 
 def outline(mesh: Any) -> Any:
-    """Return the edges of the original geometry (a 1D model: its line)."""
+    """Return the edges of the original geometry (a 1D model: its line).
+
+    Their point data :data:`PLACE` says which point of the mesh each one is.
+    """
+    import numpy as np
     import pyvista as pv
     from vtkmodules.vtkFiltersGeometry import vtkGeometryFilter
 
     # Merged, since a field that jumps has points of its own in each cell: every cell's edges
     # would count as an outer boundary.
     outer = vtkGeometryFilter()  # PyVista's own names for it change between versions
-    outer.SetInputData(mesh)
+    bare = mesh.copy(deep=False)
+    bare.clear_data()
+    bare.point_data[PLACE] = np.arange(mesh.n_points)
+    outer.SetInputData(bare)
     outer.Update()
     surface = pv.wrap(outer.GetOutput()).clean()
     if mesh.bounds[2] == mesh.bounds[3] and mesh.bounds[4] == mesh.bounds[5]:

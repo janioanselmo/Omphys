@@ -199,4 +199,14 @@ Capabilities the FESTIM cases use and Omphys lacks, found on the way:
    that depends on `concentration` (recombination): "it may vary in: space, time".
 5. The flow through a boundary at every output instant (`boundary_quantities` holds the end of each
    step of the study only; the case uses one step per instant). Done on 2026-12-23 with
-   `output.boundary_series`, which the case does not use yet.
+   `output.boundary_series`, which the case uses since 2026-12-28 (one run, same flows).
+
+## Note (2026-12-28): the Petri dish in the weekly job
+
+Open question 1, decided by the author on 2026-12-24: yes, once the runner has Gmsh. The `gmsh` wheel
+is already in the lock (`omphys-gui` needs it), so the job adds only the system libraries it loads.
+`open_reference_check.py --tool petri` builds the three meshes of the comparison and solves them with
+scikit-fem P2. On Linux the wheel (4.15.2) gives the meshes of the committed runs again, so the check keeps the
+agreement on the same mesh (relative 2e-7); if another version changes the mesh, the output says so and the
+tolerance is 2e-4, a few times what a changed mesh was measured to move. As in decision 5, the
+Omphys side stays the committed JSON.
