@@ -291,7 +291,8 @@ $T(r) = T_s + D \sigma (U/L)^2 (R^2 - r^2)/(4k)$, to 1e-9 K, and the power to
 **A wave instead of a current** (ADR 0072). The coupling `electromagnetic_heating` does the same with the
 losses of a time-harmonic wave, $D (\omega \varepsilon_0 \varepsilon'' + \sigma) |\mathbf{E}|^2 / 2$, and with that of the walls of a real metal. Its role
 `electric` needs a physics that solves `electric_field_real` and `electric_field_imag`: only
-`electromagnetic_waves`, of the module `omphys-rf`, **which is in development and in no release yet**. See
+`electromagnetic_waves`, of the module `omphys-rf`, **which is in development and in no release yet**. Where the permittivity, the dielectric loss or the conductivity reads
+the temperature, the two physics are one coupled group, segregated only. See
 [Losses and heat](electromagnetic-waves.md#losses-and-heat).
 
 **Contacts** (ADR 0020). An electrical contact between the regions $a$ and $b$ dissipates

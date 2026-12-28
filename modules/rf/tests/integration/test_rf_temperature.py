@@ -65,7 +65,9 @@ def _total(manifest: dict[str, Any], name: str) -> float:
 
 # A plane wave between plates: a sheet of current, air, and a slab against a metal. The heat is
 # solved in the slab only, held at 300 K at the metal and cooled by the air at the other face.
-SOURCE, GAP, SLAB, SIDE = 2e-3, 3e-3, 8e-3, 3e-3
+# The section is one cell wide. With 3 mm the same mesh.max_size gave longer cells and errors of up
+# to 3.5e-3; so did constant properties, and the errors fell with the mesh.
+SOURCE, GAP, SLAB, SIDE = 2e-3, 3e-3, 8e-3, 1.5e-3
 CURRENT, K, H = 2.5e3, 0.8, 200.0
 RISES, LOSSES = (0.0, 40.0, 100.0, 400.0), (0.4, 0.8, 1.2, 1.8)
 SIGMA, SLOPE_SIGMA, SLOPE_EPS = 0.05, 1e-3, 0.02
@@ -125,11 +127,14 @@ couplings:
     type: electromagnetic_heating
     physics: {{electric: waves, heat: heat}}
 studies:
-  main: {{steps: [{{type: stationary, coupling: {{tolerance: 1e-9, max_iterations: 60}}}}]}}
+  main:
+    steps:
+      - type: stationary
+        coupling: {{tolerance: 1e-9, max_iterations: 60, acceleration: anderson}}
 probes:
-  p0: {{point: [{GAP + 0.01 * SLAB} m, 1.4 mm, 1.6 mm]}}
-  p1: {{point: [{GAP + 0.3 * SLAB} m, 1.4 mm, 1.6 mm]}}
-  p2: {{point: [{GAP + 0.6 * SLAB} m, 1.4 mm, 1.6 mm]}}
+  p0: {{point: [{GAP + 0.01 * SLAB} m, 0.7 mm, 0.8 mm]}}
+  p1: {{point: [{GAP + 0.3 * SLAB} m, 0.7 mm, 0.8 mm]}}
+  p2: {{point: [{GAP + 0.6 * SLAB} m, 0.7 mm, 0.8 mm]}}
 """.replace(
     "  boundaries: [front, back, plates, sides, around]",
     "  boundaries: [front, back, plates, sides]",
@@ -142,6 +147,14 @@ WARM = f"""\
           value: {list(LOSSES)}
       electrical_conductivity:
         expression: "{SIGMA}[S/m] + {SLOPE_SIGMA}[S/m/K] * (temperature - {START}[K])\""""
+STRAIGHT = (
+    WARM[: WARM.index("      dielectric_loss")]
+    + f"""\
+      dielectric_loss: {{expression: "0.4 + 0.01[1/K] * (temperature - {START}[K])"}}
+"""
+    + WARM[WARM.index("      electrical_conductivity") :]
+)
+"""The same without a table, so that the quadrature is exact."""
 PLACES = {"p0": 0.01, "p1": 0.3, "p2": 0.6}
 
 
@@ -152,19 +165,26 @@ def _permittivity(rise: Any) -> Any:
     return 5 + SLOPE_EPS * rise - 1j * (loss + sigma / OMEGA / EPS_0)
 
 
-def _slab(follow: bool = True, cells: int = 4000) -> tuple[Callable[[float], float], float]:
+def _slab(
+    follow: bool = True,
+    cells: int = 4000,
+    medium: Callable[[Any], Any] = _permittivity,
+    is_open: bool = False,
+    current: float = CURRENT,
+) -> tuple[Callable[[float], float], float]:
     """Temperature rise at a depth and power per area (W/m2), in one dimension.
 
     The wave by fourth-order Runge-Kutta steps from the metal, where the field is zero, with the
     rise linear in each cell; the heat by the trapezoidal rule. They are repeated until the rise
-    stands still. ``follow`` false keeps the properties of 300 K.
+    stands still. ``follow`` false keeps the properties of 300 K; ``medium`` is the permittivity
+    at a rise. In front of the sheet is a magnetic conductor or, if ``is_open``, air without end.
     """
     k0, step = OMEGA / LIGHT_SPEED, SLAB / cells
     rise = np.zeros(cells + 1)
     for _ in range(200):
         seen = rise if follow else np.zeros(cells + 1)
-        nodes = k0**2 * _permittivity(seen)
-        middle = k0**2 * _permittivity((seen[1:] + seen[:-1]) / 2)
+        nodes = k0**2 * medium(seen)
+        middle = k0**2 * medium((seen[1:] + seen[:-1]) / 2)
         field = np.zeros(cells + 1, dtype=complex)  # at the depth i * step from the free face
         value, slope = 0j, 1 + 0j
         for i in range(cells, 0, -1):  # E'' = -k^2 E, from the metal towards the wave
@@ -175,16 +195,21 @@ def _slab(follow: bool = True, cells: int = 4000) -> tuple[Callable[[float], flo
             value += step / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
             slope += step / 6 * (m1 + 2 * m2 + 2 * m3 + m4)
             field[i - 1] = value
-        # through the air to the sheet, E = driven + c cos(k0 (x - front)), so E' = 0 in front
-        c, s = math.cos(k0 * GAP), math.sin(k0 * GAP)
+        c, s = math.cos(k0 * GAP), math.sin(k0 * GAP)  # through the air to the sheet
         there, tilt = value * c + slope / k0 * s, -value * k0 * s + slope * c  # tilt: -dE/dx
-        driven = 1j * OMEGA * MU_0 * CURRENT / k0**2
+        driven = 1j * OMEGA * MU_0 * current / k0**2
         t = k0 * SOURCE
-        # size * there = driven + a cos t; size * tilt = a k0 sin t
-        size, _ = np.linalg.solve(
-            np.array([[there, -math.cos(t)], [tilt, -k0 * math.sin(t)]]), np.array([driven, 0])
+        # in the sheet, at s = k0 (x - front): with a magnetic conductor E = driven + a cos s, so
+        # E' = 0 in front; with air E = driven (1 + j sin s) + a exp(j s), so E' = j k0 E
+        shape, change = (
+            (np.exp(1j * t), 1j * np.exp(1j * t)) if is_open else (math.cos(t), -math.sin(t))
         )
-        heat = -OMEGA * EPS_0 * _permittivity(seen).imag * abs(size * field) ** 2 / 2
+        known = (1 + 1j * math.sin(t), 1j * math.cos(t)) if is_open else (1, 0)
+        size, _ = np.linalg.solve(
+            np.array([[there, -shape], [tilt / k0, change]]),
+            np.array([driven * known[0], -driven * known[1]]),
+        )
+        heat = -OMEGA * EPS_0 * medium(seen).imag * abs(size * field) ** 2 / 2
         # -K T'' = Q, K T' = H T at the face and T = 0 at the metal
         flux = np.concatenate([[0], np.cumsum((heat[1:] + heat[:-1]) / 2) * step])
         drop = np.concatenate([[0], np.cumsum((flux[1:] + flux[:-1]) / 2) * step]) / K
@@ -214,12 +239,13 @@ def test_a_slab_that_absorbs_more_as_it_warms(write_model: Write) -> None:
           f"{cold_power}; {entry['iterations']} sweeps")  # fmt: skip
     # the case is far from that of constant properties
     assert abs(cold(0.3) - rise(0.3)) > 0.1 * rise(0.3)
-    assert taken / SIDE**2 == pytest.approx(power, rel=3e-3)
+    assert taken / SIDE**2 == pytest.approx(power, rel=2e-4)
     for place, value in exact.items():
-        assert found[place] == pytest.approx(value, rel=3e-3)
-    # what is absorbed leaves by the metal and by the air
+        assert found[place] == pytest.approx(value, rel=2e-3)
+    # what is absorbed leaves by the metal and by the air, but for the quadrature in the cells
+    # where the table bends, at 340 K; test_the_part_of_a_wall_without_heat has no such cells
     out = sum(q["value"] for q in manifest["boundary_quantities"] if q["name"] == "heat_flow")
-    assert abs(out) == pytest.approx(taken, rel=1e-7)
+    assert abs(out) == pytest.approx(taken, rel=1e-5)
     assert _total(manifest, "dissipated_power") == pytest.approx(taken, rel=1e-9)
     notes = manifest["engine"]["notes"]
     (note,) = [n for n in notes if "cells per wavelength" in n]
@@ -241,6 +267,92 @@ def test_a_flat_table_is_a_constant(write_model: Write) -> None:
         powers[name] = _total(manifest, "electromagnetic_power")
     assert found["table"] == pytest.approx(found["constant"], rel=1e-10)
     assert powers["table"] == pytest.approx(powers["constant"], rel=1e-9)
+
+
+def _inverse(rise: Any) -> Any:
+    """Losses that go with 1 / T, and a permittivity from a table that ends at 320 K."""
+    return np.interp(rise, (0, 20), (5, 5.6)) - 1.2j * START / (START + rise)
+
+
+def test_a_quotient_and_a_table_left_behind(write_model: Write) -> None:
+    """The temperature is solved in the slab only: elsewhere 1 / T must not be read."""
+    given = f"""\
+      relative_permittivity:
+        table: {{temperature: [{START} K, {START + 20} K], value: [5, 5.6]}}
+      dielectric_loss: {{expression: "1.2 * {START}[K] / temperature"}}"""
+    rise, power = _slab(medium=_inverse)
+    text = PLATES.replace("WAVE", given).replace("SIZE", "2 mm")
+    folder, manifest = _run(write_model, "inverse", text)
+    found = {p: v - START for (p, _), v in _probes(folder, "temperature [K]").items()}
+    exact = {p: rise(share) for p, share in PLACES.items()}
+    taken = _total(manifest, "electromagnetic_power") / SIDE**2
+    print(f"rises {found}, exact {exact}; W/m2 {taken}, exact {power}")
+    assert taken == pytest.approx(power, rel=3e-3)
+    for place, value in exact.items():
+        assert found[place] == pytest.approx(value, rel=3e-3)
+    # the run says that the table of the wave was left behind, and for how much
+    (warning,) = manifest["warnings"]
+    assert (warning["physics"], warning["property"]) == ("waves", "relative_permittivity")
+    assert (warning["kind"], warning["field"]) == ("extrapolated", "temperature")
+    assert warning["range_of_table"] == [START, START + 20]
+    assert warning["range_of_field"][1] - START > max(exact.values())
+
+
+def test_the_part_of_a_wall_without_heat(write_model: Write) -> None:
+    """Its power is not known before the wave is solved, so the note gives the area."""
+    text = PLATES.replace("WAVE", STRAIGHT).replace("SIZE", "2 mm")
+    text = text.replace("boundaries: [plates, back]}", "boundaries: back}").replace(
+        "    sources:\n      - {type: current",
+        "      - {type: surface_impedance, boundaries: plates, electrical_conductivity: 1e5 S/m}\n"
+        "    sources:\n      - {type: current",
+    )
+    _, manifest = _run(write_model, "walls", text)
+    missing = 100 * (SOURCE + GAP) / (SOURCE + GAP + SLAB)
+    (note,) = [n for n in manifest["engine"]["notes"] if "of the wall plates" in n]
+    assert f"{missing:.3g} % of the wall plates is beside no region" in note
+    walls = _total(manifest, "electromagnetic_wall_power")
+    given = _total(manifest, "electromagnetic_power") + walls
+    (lost,) = [
+        q["value"]
+        for q in manifest["boundary_quantities"]
+        if q["name"] == "wall_dissipated_power" and q["boundary"] == "plates"
+    ]
+    out = sum(q["value"] for q in manifest["boundary_quantities"] if q["name"] == "heat_flow")
+    print(f"walls take {lost} W, {walls} W to the heat of {given} W; {out} W leave")
+    assert 0 < walls < lost
+    assert abs(out) == pytest.approx(given, rel=1e-7)
+
+
+def test_a_constant_layer_around_a_material_that_changes(write_model: Write) -> None:
+    """The wave that the slab sends back leaves for good, by a matched layer behind the sheet."""
+    deep = 15e-3  # and more current, since nothing sends back the wave that goes to the layer
+    text = PLATES.replace("WAVE", WARM).replace("SIZE", "1.5 mm")
+    for old, new in (
+        ("regions: [source, air, slab]", "regions: [end, source, air, slab]"),
+        ("regions: {source: s,", "regions: {end: e, source: s,"),
+        ("regions: [source, air]", "regions: [end, source, air]"),
+        (
+            "    shapes:\n",
+            f"    shapes:\n      e: {{primitive: box, size: [{deep} m, {SIDE} m, {SIDE} m], "
+            f"origin: [-{SOURCE + deep} m, 0 m, 0 m]}}\n",
+        ),
+        ("front: s.xmin", "front: e.xmin"),
+        (f"real_z: {CURRENT} A", f"real_z: {8 * CURRENT} A"),
+        ("[s.zmin,", "[e.zmin, e.zmax, s.zmin,"),
+        ("[s.ymin,", "[e.ymin, e.ymax, s.ymin,"),
+        ("    sources:\n", "    sources:\n      - {type: matched_layer, regions: end}\n"),
+    ):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    rise, power = _slab(is_open=True, current=8 * CURRENT)
+    folder, manifest = _run(write_model, "layer", text)
+    found = {p: v - START for (p, _), v in _probes(folder, "temperature [K]").items()}
+    exact = {p: rise(share) for p, share in PLACES.items()}
+    taken = _total(manifest, "electromagnetic_power") / SIDE**2
+    print(f"rises {found}, exact {exact}; W/m2 {taken}, exact {power}")
+    assert taken == pytest.approx(power, rel=1e-3)
+    for place, value in exact.items():
+        assert found[place] == pytest.approx(value, rel=1e-3)
 
 
 # A box with magnetic conductors all around and a uniform current: the field is uniform,

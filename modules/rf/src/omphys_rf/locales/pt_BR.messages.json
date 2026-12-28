@@ -16,5 +16,9 @@
   "cells per wavelength": "células por comprimento de onda",
   "quality factor": "fator de qualidade",
   "dielectric quality factor": "fator de qualidade do dielétrico",
-  "wall quality factor": "fator de qualidade das paredes"
+  "wall quality factor": "fator de qualidade das paredes",
+  "material {0}: {1} reads {2:names}; a property of a wave may read the coordinates and the scalar fields of other physics, such as the temperature (ADR 0072)": "material {0}: {1} lê {2}; uma propriedade da onda pode ler as coordenadas e os campos escalares de outras físicas, como a temperatura (ADR 0072)",
+  "material {0}: {1} reads {2:names} in region {3}, a matched layer, which is made for a constant medium (ADR 0072)": "material {0}: {1} lê {2} na região {3}, uma camada casada, que é feita para um meio constante (ADR 0072)",
+  "no property of the wave reads a field that this transient step solves, so the wave would be the same at every instant; solve it before, in a stationary step (ADR 0072)": "nenhuma propriedade da onda lê um campo que este passo transiente resolve, então a onda seria a mesma em todos os instantes; resolva-a antes, num passo estacionário (ADR 0072)",
+  "material {0}: {1} is tabulated in {2}; the physics {3} needs it constant here, or varying only in space: the modes are those of a fixed material (ADR 0072)": "material {0}: {1} é uma tabela em {2}; a física {3} precisa dela constante aqui, ou variando só no espaço: os modos são os de um material fixo (ADR 0072)"
 }

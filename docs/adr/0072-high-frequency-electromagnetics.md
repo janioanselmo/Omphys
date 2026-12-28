@@ -430,6 +430,17 @@ differently: $\varepsilon'(T)$, $\varepsilon''(T)$, $\sigma(T)$.
 **What decides:** a slab that absorbs, with the wave and the heat integrated on their own in one dimension; the power absorbed equal to the
 heat that leaves; in a transient step, a uniform field whose temperature follows a scalar equation; one and two processes.
 
+Measured afterwards:
+
+- **The slab.** With 1.5 mm cells in a guide 3 mm wide the temperature was wrong by 3.5e-3 at one point. It is the mesh: constant
+  properties gave the same 3.4e-3 there on the same mesh, and 3.8e-4, 9e-5 and 6e-6 with 1, 0.7 and 0.5 mm. In a guide 1.5 mm wide the
+  errors are 6.4e-4 with 1.5 mm and 2.9e-4 with 1 mm.
+- **The sweeps.** That slab takes 35 to a tolerance of 1e-9, against 12 when both the wave and the source of the heat take the last
+  temperature. The derivative of the source is the reason: with it, the same loop in one dimension takes 30. Here the source grows
+  with the temperature and the field falls, and the heat sees only the first. The solution is the same, and
+  `acceleration: anderson` takes 17. The derivative stays: it is what the heat equation has for every other source.
+- **Constant properties:** ten models, two of them with a wave, gave the same bits as before in every field, probe and quantity.
+
 ## Note (2026-12-28): a model much smaller than the wavelength
 
 "Limits" says that the validation warns. **It is the run that does**, in a note: the validation does not know
