@@ -270,10 +270,32 @@ to the temperature: that part of the wall is beside no region of the coupling
   receives, with the `duty_factor`.
 - **The heat of a wall enters the region beside it**: the block receives that of `load_walls`. The heat of
   `walls` is left out here, because the temperature is not solved in the air, and the note says how much it is.
-- The wave does not read the temperature: a permittivity that changes as the load warms is refused.
 - **The heat has a mesh and a time step of its own to check.** The elements of `heat` are of degree 2
   here. With degree 1 the probe gave 325.6 K, and 327.1 K with cells of 2 mm. With degree 2 it gave
   327.8 K and 327.9 K, and 328.1 K with steps of 0.5 s.
+
+### Losses that change as the load warms
+
+Give the property as a table or an expression of the temperature, and solve both physics in the same step:
+
+```yaml
+      dielectric_loss: {table: {temperature: [20 degC, 60 degC, 100 degC], value: [0.4, 0.6, 1.0]}}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 60 s, step: 2 s}}
+```
+
+The wave is solved again at every instant, a few times in each, so the run takes much longer. The ports need a constant
+material beside them: here the air.
+
+**If a stationary step does not converge**, the material may have more than one state, or none: with losses that
+grow with the temperature, above some power the load heats without end (thermal runaway). In this order:
+
+1. Solve a transient step. It shows where the temperature goes: to a limit, which is the stable state, or away.
+2. If there is a limit, start the stationary step near it, with `initial` in the heat physics.
+3. If the sweeps swing around it, use `coupling: {relaxation: 0.5}`, or `acceleration: aitken`.
+4. If the temperature runs away, no setting helps: lower the power, or cool more.
 
 ## Choose the mesh
 
@@ -338,4 +360,4 @@ the error of S11 was 3.8e-3, 1.8e-3 and 1.0e-3 with 0.4, 0.2 and 0.1 mm at the e
   fields, without losses; see [Cavity modes](../theory/electromagnetic-waves.md#cavity-modes). With a source at one
   frequency, a cavity without losses has no solution at its resonances, and large errors near them: give the
   materials and the walls their losses.
-- Other modes, coaxial or circular ports, and materials that change with the temperature: not available yet.
+- Other modes and coaxial or circular ports: not available yet.

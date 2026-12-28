@@ -784,6 +784,21 @@ optional; a coupling without it behaves as before.
   9, 8, 6 and 5 on meshes of 1/4 to 1/32. Assembly of the matrix 1.2 to 1.3 times as long on the
   finest. Of 309 fields of the groups in the tests, 292 keep their bits; the others change by up to
   1e-10, what the tolerance leaves: solved to 1e-13 without this change, they are those of now.
+- *Extended on the same day.* The rule holds in every group and for one physics solved on its own
+  by Newton's method (stationary, and the time steps of first order), and only where the derivative
+  divides by the position: the other terms are integrated alike, and keep their form and its cost.
+  - *Segregated groups.* A linear solid with a periodic condition took 14, 12 and 9 iterations on
+    meshes of 1/4, 1/8 and 1/16, and one with an elastic interface 10, 9 and 6; both take 1. A
+    member whose matrix is kept (affine in its field) took 1 already, but solved the system of the
+    lower degree: it left 1.2e-4 to 5.9e-6 of the residual that the run reports, and its field was
+    2e-5 to 3e-7 away, under 1/100 of the error of the mesh. It now solves that residual to
+    round-off, as the monolithic group does.
+  - *One physics.* A hyperelastic solid has a fixed degree, the same in both forms: nothing to
+    correct. A linear one is solved once, without Newton's method. A `pde` with a term in 1/r^2 took
+    6, 4 and 4 iterations and takes 3; four steps in time, 7, 7, 7 and 6, and now 3 each.
+  - *Left as it is.* A flow on its own: u_r = 0 is prescribed on the axis, and the iterations are
+    the same with either degree (4, on three meshes).
+  - *Not covered:* the steps of second order in time, not measured.
 
 ## Answers to the questions left open
 

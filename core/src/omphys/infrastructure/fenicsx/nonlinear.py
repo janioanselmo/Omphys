@@ -420,7 +420,7 @@ class NewtonSolver:
         dependence on ``u`` they write themselves (the eliminated state variables, ADR
         0042). Allowed with a constraint, for which ``u`` is then complete.
     match_quadrature : bool, optional
-        Integrate the Jacobian of a block residual with the quadrature of the residual
+        Integrate the Jacobian with the quadrature of the residual
         (:func:`~omphys.infrastructure.fenicsx.joint_forms.with_degrees_of`).
     """
 
@@ -615,7 +615,7 @@ def _built(
         from omphys.infrastructure.fenicsx.constraints import constrained_nonlinear_problem
 
         return constrained_nonlinear_problem(
-            residual, u, constraint, bcs, dict(options), prefix, entity_maps
+            residual, u, constraint, bcs, dict(options), prefix, entity_maps, match_quadrature
         )
     from dolfinx.fem.petsc import NonlinearProblem
 

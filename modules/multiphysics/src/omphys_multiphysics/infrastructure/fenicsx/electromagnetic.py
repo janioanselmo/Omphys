@@ -30,6 +30,7 @@ After the solve the coupling reports :math:`\int D \, Q \, dx` per region and in
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -119,14 +120,19 @@ class ElectromagneticHeatingFenicsx:
         found: dict[str, Any] = loss_of(context, context.setup, *fields, ufl.FacetNormal(mesh))
         return found
 
-    def walls(self, group: CoupledGroup, setup: CouplingSetup) -> list[WallHeat]:
-        """Return the heat of the walls beside the regions of the coupling."""
+    def walls(
+        self, group: CoupledGroup, setup: CouplingSetup, losses: dict[str, Any] | None = None
+    ) -> list[WallHeat]:
+        """Return the heat of the walls beside the regions of the coupling.
+
+        ``losses`` stands for the power that each wall takes, in W/m^2.
+        """
         context, wave = group["heat"].context, group["electric"].context.setup
         model = context.model
         regions = model.coupling_regions(setup)
         reached = {str(name) for name in heated_walls(model, setup)}
         found = []
-        for name, density in self._wall_loss(group, context.mesh).items():
+        for name, density in (losses or self._wall_loss(group, context.mesh)).items():
             if name not in reached:
                 continue
             wall = Identifier(name)
@@ -183,7 +189,10 @@ class ElectromagneticHeatingFenicsx:
         return terms
 
     def missing_heat(self, group: CoupledGroup, setup: CouplingSetup) -> list[str]:
-        """Say the power of the walls that the temperature does not receive."""
+        """Say the power of the walls that the temperature does not receive.
+
+        Before the wave is solved, in one coupled group with the temperature, the area instead.
+        """
         from dolfinx import fem
         from mpi4py import MPI
 
@@ -196,6 +205,9 @@ class ElectromagneticHeatingFenicsx:
         notes = []
         for name, density in self._wall_loss(group, wave.mesh).items():
             taken = power(wave, density * wave.ds([Identifier(name)]))
+            if taken == 0:
+                notes += self._bare_area(group, setup, name, power)
+                continue
             missing = taken - given.get(name, 0.0)
             if missing > MISSING * taken:
                 notes.append(
@@ -204,6 +216,35 @@ class ElectromagneticHeatingFenicsx:
                     "of the wall is beside no region of the coupling"
                 )
         return notes
+
+    def _bare_area(
+        self,
+        group: CoupledGroup,
+        setup: CouplingSetup,
+        name: str,
+        integral: Callable[[Any, Any], float],
+    ) -> list[str]:
+        """Say the part of a wall that is beside no region of the coupling."""
+        from dolfinx import fem
+
+        wave, heat = group["electric"].context, group["heat"].context
+
+        def one(mesh: Any) -> Any:
+            """Return a density that the side of an interface may restrict."""
+            found = fem.Function(fem.functionspace(mesh, ("DG", 0)))
+            found.x.array[:] = 1.0
+            return found
+
+        whole = integral(wave, one(wave.mesh) * wave.ds([Identifier(name)]))
+        flat = {name: one(heat.mesh)}
+        beside = sum(integral(heat, w.density * w.measure) for w in self.walls(group, setup, flat))
+        missing = 1 - beside / whole
+        if missing <= MISSING:
+            return []
+        return [
+            f"coupling {setup.label}: {100 * missing:.3g} % of the wall {name} is beside no "
+            "region of the coupling, and its heat is not given to the temperature"
+        ]
 
     def region_quantities(
         self, group: CoupledGroup, setup: CouplingSetup

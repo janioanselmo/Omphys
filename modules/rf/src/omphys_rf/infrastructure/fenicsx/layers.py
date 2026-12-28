@@ -278,7 +278,8 @@ def _check_medium(
         found.x.array[:] = values
         return found
 
-    real, loss = (cell_values(context, part) for part in medium.k_squared)
+    # a region that follows a field has no value yet, and may give no number: never like the layer
+    real, loss = (np.nan_to_num(cell_values(context, p), posinf=0) for p in medium.k_squared)
     square, permeability = np.hypot(real, loss), cell_values(context, medium.permeability)
     fields = []
     for values, size in ((real, square), (loss, square), (permeability, permeability)):

@@ -233,6 +233,7 @@ class BrokenMember(_Member):
             [group.dx() for group in self.broken.contexts],
             self.context.mesh,
             pointwise=_pointwise(elimination),
+            match_quadrature=self.context.axisymmetric,
         )
         self._diff = None
         self._size = None

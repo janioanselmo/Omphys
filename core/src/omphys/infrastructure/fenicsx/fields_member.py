@@ -31,6 +31,10 @@ evolving fields, every other term at the new instant, and a start made consisten
 (:meth:`FieldsMember.make_consistent`, :meth:`FieldsMember.keep_algebraic`). The size of the
 terms of a row, the scale of its residual, then includes those of the time derivative.
 
+A physics without a time derivative (``quasi_static``: a wave at one frequency, whose material
+reads the temperature) is solved at every instant as in a stationary step: no initial values, and
+nothing to make consistent.
+
 **Periodic conditions** (ADR 0052) are eliminated from the block system, as when the physics is
 solved on its own (:mod:`~omphys.infrastructure.fenicsx.elimination`). The fields that the others
 read are always complete (:meth:`FieldsMember.tie`), and the residual is that of the system
@@ -134,7 +138,12 @@ class FieldsMember(_Member):
         self.rows_extra = extra
         # The cluster reads the space and the conditions here; the forms are the system's.
         self.forms = LinearForms(self.field_name, system.spaces[0], None, None, system.bcs)
-        self._warm = isinstance(self.step, Transient)
+        self._warm = self.marched
+
+    @property
+    def marched(self) -> bool:
+        """Whether its evolving fields are integrated in time (see the module docstring)."""
+        return isinstance(self.step, Transient) and not self.quasi_static
 
     @property
     def levels(self) -> list[tuple[Any, Any, Any]]:
@@ -199,7 +208,7 @@ class FieldsMember(_Member):
         del old, old_time, theta  # the terms are at the new instant
         self.linear_options = {k: v for k, v in options.items() if not k.startswith("snes_")}
         self.spatial = self.system
-        if isinstance(self.step, Transient):
+        if self.marched:
             weights = (rate, rate, None)
             if bdf2 is not None:
                 weights = tuple(rate * c for c in bdf2.weights)
@@ -245,13 +254,13 @@ class FieldsMember(_Member):
     def start(self, previous: Any, previous_velocity: Any = None) -> None:
         """Fill the fields from an earlier step; what it takes without one depends on the step.
 
-        In a stationary step, nothing: the first solve starts from the linear part. In a
-        transient one the evolving fields must have initial values.
+        In a stationary step, or without a time derivative, nothing: the first solve starts from
+        the linear part. In a transient one the evolving fields must have initial values.
         """
         from omphys.infrastructure.fenicsx.backend import _set_start
 
         del previous_velocity  # no inertia of second order
-        if isinstance(self.step, Transient):
+        if self.marched:
             for i in self.control.evolving:
                 known = previous
                 if i:
@@ -275,6 +284,8 @@ class FieldsMember(_Member):
 
         See :mod:`~omphys.infrastructure.fenicsx.fields_transient`; they become the old level.
         """
+        if not self.marched:
+            return
         moved = project_fields(
             self.context,
             self.spatial,
@@ -288,6 +299,8 @@ class FieldsMember(_Member):
 
     def keep_algebraic(self) -> None:
         """Go back to the evolving fields of the start, keeping the algebraic ones just found."""
+        if not self.marched:
+            return
         for i in self.control.evolving:
             self.functions[i].x.array[:] = self.lasts[i].x.array
 

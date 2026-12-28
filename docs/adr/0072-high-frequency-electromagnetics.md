@@ -406,6 +406,41 @@ Measured afterwards, both against closed solutions:
   with 0.05 m. The current jumps on the line where the two materials meet on the wall and the elements keep it continuous there, so the
   error falls only with $h$. With $\mu_r$ = 1 in both halves it is 5.6e-4 and 2.0e-5.
 
+## Note (2026-12-28): properties that depend on the temperature
+
+It replaces the last sentence of choice 6. In microwave heating the losses warm the material and the warm material takes the wave
+differently: $\varepsilon'(T)$, $\varepsilon''(T)$, $\sigma(T)$.
+
+1. **No new key and no new loop.** A table or an expression of `relative_permittivity`, `dielectric_loss` or `electrical_conductivity` in a
+   field that another physics solves makes the wave read it, as $\sigma(T)$ does for `electric_currents`. With
+   `electromagnetic_heating` in the same step the two physics are one coupled group, and the segregated loop of ADR 0018 forms
+   the wave again at each sweep, with the last temperature. The heat equation keeps the derivative of its own source, $\partial Q / \partial T$.
+2. **Transient steps.** The wave has no time derivative (`quasi_static`): it is solved at every instant, the start included. A microwave
+   period is about 1e-10 s, so the wave is always at rest against the temperature. A transient step where no property of the wave reads a
+   field solved in that step stays refused: the wave would be the same at every instant, and it belongs in a stationary step before.
+3. **What does not change:** a model with constant properties runs the same path as before, bit for bit.
+4. **Refused, by the validation:** a property that reads the time, the electric field, a state variable or a global variable;
+   a `relative_permeability` that varies with more than the coordinates; a varying property in a matched layer; `cavity_modes` with any of
+   them; `coupling_strategy: monolithic` and the Crank–Nicolson scheme, as the core already does for this kind of group.
+5. **Refused, by the solver:** a varying property beside a `port`, whose mode is computed once from the material: leave a length of
+   guide with a constant one. Which regions a port touches is known only on the mesh.
+6. **The cells per wavelength** are told after the solve, at the last temperature, since the wavelength changes with it.
+7. **Not here:** thermal runaway past the turning point. The segregated loop finds a stable state, or says that it did not converge.
+
+**What decides:** a slab that absorbs, with the wave and the heat integrated on their own in one dimension; the power absorbed equal to the
+heat that leaves; in a transient step, a uniform field whose temperature follows a scalar equation; one and two processes.
+
+Measured afterwards:
+
+- **The slab.** With 1.5 mm cells in a guide 3 mm wide the temperature was wrong by 3.5e-3 at one point. It is the mesh: constant
+  properties gave the same 3.4e-3 there on the same mesh, and 3.8e-4, 9e-5 and 6e-6 with 1, 0.7 and 0.5 mm. In a guide 1.5 mm wide the
+  errors are 6.4e-4 with 1.5 mm and 2.9e-4 with 1 mm.
+- **The sweeps.** That slab takes 35 to a tolerance of 1e-9, against 12 when both the wave and the source of the heat take the last
+  temperature. The derivative of the source is the reason: with it, the same loop in one dimension takes 30. Here the source grows
+  with the temperature and the field falls, and the heat sees only the first. The solution is the same, and
+  `acceleration: anderson` takes 17. The derivative stays: it is what the heat equation has for every other source.
+- **Constant properties:** ten models, two of them with a wave, gave the same bits as before in every field, probe and quantity.
+
 ## Note (2026-12-28): a model much smaller than the wavelength
 
 "Limits" says that the validation warns. **It is the run that does**, in a note: the validation does not know

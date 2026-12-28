@@ -1,20 +1,24 @@
-# Release (ADR 0016, section 6): a tag vX.Y.Z builds omphys and the official modules,
-# publishes them to PyPI with Trusted Publishing (no stored token; attestations on) and
-# creates the GitHub release with the distributions attached, from which Zenodo mints a DOI.
-# Before the PyPI upload it builds the engine image from conda-lock.yml and the wheels about to
-# be released (image.yml, ADR 0030) and runs the integration tests inside it (1 and 2 MPI
-# processes): a failure blocks the release (Jânio, 09/12/2026). Only after PyPI succeeds is
-# the tested image pushed to GHCR and the WSL distribution Omphys-<version>.wsl, its SHA-256,
-# the licence inventory and the Windows installer (its SHA-256 in the notes) attached to the
-# release. The Linux installer Omphys-<version>-Linux-x86_64.sh (installer.yml, conda
-# constructor, smoke-tested) is attached after them, its SHA-256 added to the same SHA256SUMS,
-# and then the macOS one, Omphys-<version>-MacOSX-arm64.sh, and the Windows installer of the GUI,
-# Omphys-GUI-<version>-Windows-x86_64.exe (installer-windows.yml), its SHA-256 also in the notes.
+# Release (ADR 0016, section 6; ADR 0074, section 3): a tag vX.Y.Z builds everything, puts it in
+# a DRAFT of the GitHub release, publishes to PyPI and GHCR, and stops there. The author then runs
+# scripts/sign_release.py on his own PC, which checks the files, signs omphys-update.json and
+# publishes the release; only then Zenodo archives it and users see it.
+#
+#   build -> image, installers (Linux, macOS, Windows) -> assemble -> attest -> draft
+#         -> pypi (asks for approval) -> ghcr -> [the author: sign_release.py publish]
+#
+# - Everything that can be undone comes first. PyPI never takes a file back, so it waits for the
+#   tested image (Jânio, 09/12/2026), for every installer and for the draft: until the approval of
+#   the pypi environments, a failure leaves nothing published, and the tag can be made again.
+# - Published releases are closed (immutable), so no job attaches a file afterwards.
+# - The draft holds the packages, Omphys-<version>.wsl, Install-Omphys.ps1, the installers of
+#   Linux, macOS and the GUI on Windows, the licence inventories, SHA256SUMS and the list still
+#   unsigned. scripts/update_list.py names them all and refuses a release that lacks one.
 #
 # The packages released are the ones listed in scripts/release.py (PACKAGES): to release a new
 # module, add its folder there; every package needs its own pending trusted publisher on PyPI and its own
 # environment in the pypi job's matrix.
-# One-time setup and the release steps: docs/how-to/make-a-release.md.
+# What to do when a job fails: docs/how-to/maintain-and-update.md. One-time setup:
+# docs/how-to/make-a-release.md.
 name: Release
 
 on:
@@ -61,13 +65,174 @@ jobs:
       version: ${{ github.ref_name }}
       release: true
 
+  # ADR 0030, Decision 4: the installers of Linux and macOS (conda constructor) from the lock and
+  # the release's wheels, installed in batch mode and smoke-tested (installer.yml).
+  installer:
+    name: Linux installer
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/installer.yml
+    with:
+      version: ${{ github.ref_name }}
+      release: true
+      systems: '["linux"]'
+
+  installer-macos:
+    name: macOS installer
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/installer.yml
+    with:
+      version: ${{ github.ref_name }}
+      release: true
+      systems: '["macos"]'
+
+  # ADR 0036, PR 14: the installer of the GUI for Windows.
+  installer-windows:
+    name: Windows installer of the GUI
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/installer-windows.yml
+    with:
+      version: ${{ github.ref_name }}
+      release: true
+
+  # Every file of the release, or nothing goes on. Writes what goes with them: SHA256SUMS,
+  # omphys-update.json (not valid until signed), the checksums to attest and the end of the notes.
+  assemble:
+    name: Check that every file is there
+    needs: [build, image, installer, installer-macos, installer-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # no cache in a publishing workflow (cache poisoning)
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-assets
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-linux
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-macos
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-windows
+          path: release/
+      - name: Check the files and write their lists
+        env:
+          TAG: ${{ github.ref_name }}
+        run: uv run --no-project python scripts/update_list.py assemble release lists --version "$TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-lists
+          path: lists/
+          if-no-files-found: error
+
+  # Says, for each file by its SHA-256, that this workflow built it from this tag. The author's
+  # command requires it; anybody can check it with `gh attestation verify`.
+  attest:
+    name: Attest the files
+    needs: assemble
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write # the identity of this workflow, for the certificate
+      attestations: write # store the attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-lists
+          path: lists/
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: lists/all-files.sha256
+          create-storage-record: false
+
+  # The only job that writes to the repository's releases, and only a draft.
+  draft:
+    name: Draft of the GitHub release
+    needs: attest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the draft and attach its files
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-assets
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-linux
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-macos
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-windows
+          path: release/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-lists
+          path: lists/
+      - name: Create the draft with every file attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          cp "lists/Omphys-${TAG#v}-SHA256SUMS.txt" lists/Install-Omphys.ps1 lists/omphys-update.json release/
+          cd release
+          sha256sum --check --strict ../lists/all-files.sha256
+          # A draft left by an attempt that stopped is made again; a published release never is.
+          state=$(gh release list --repo "$REPOSITORY" --limit 100 --json tagName,isDraft \
+            --jq ".[] | select(.tagName == \"$TAG\") | .isDraft")
+          if grep -qx false <<< "$state"; then
+            echo "::error::$TAG is already published"
+            exit 1
+          fi
+          if [ -n "$state" ]; then
+            gh release delete "$TAG" --repo "$REPOSITORY" --yes
+          fi
+          gh api --method POST "repos/$REPOSITORY/releases/generate-notes" -f tag_name="$TAG" \
+            --jq .body > ../notes.md
+          cat ../lists/notes-installers.md >> ../notes.md
+          mapfile -t files < <(cut -c 67- ../lists/all-files.sha256)
+          gh release create "$TAG" "${files[@]}" --repo "$REPOSITORY" --draft --verify-tag \
+            --title "Omphys $TAG" --notes-file ../notes.md
+          {
+            echo "## The draft of $TAG has ${#files[@]} files"
+            echo
+            echo "Approve the \`pypi\` environments; when the whole run is green, the author runs"
+            echo "\`uv run python scripts/sign_release.py publish ${TAG#v} --key <file> --corrects-results <yes|no>\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # One job per package, each in its own environment: PyPI accepts a pending trusted publisher
   # for one project per (repository, workflow, environment), so the first upload of every new
   # project needs its own environment (Jânio, 10/12/2026). Every environment has the same
   # required reviewer and only allows v*.*.* tags; the review dialog approves them together.
   pypi:
     name: Publish ${{ matrix.package }} to PyPI
-    needs: [build, image]
+    needs: draft # nothing here can be undone: every file is built, tested and in the draft
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -109,24 +274,6 @@ jobs:
         with:
           packages-dir: upload/
 
-  github-release:
-    name: GitHub release
-    needs: pypi
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write # create the release
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist/
-      - name: Create the release with the distributions attached
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: gh release create "$TAG" dist/* --repo "$REPOSITORY" --title "Omphys $TAG" --generate-notes --verify-tag
-
   # The image tested above (artifact engine-image, not rebuilt) goes to
   # ghcr.io/janioanselmo/omphys:<version>, and :latest for a final X.Y.Z.
   ghcr:
@@ -157,186 +304,3 @@ jobs:
             docker push "$IMAGE:latest"
           fi
           docker logout ghcr.io
-
-  release-assets:
-    name: Attach the WSL distribution, licence inventory and Windows installer
-    needs: github-release
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write # upload release assets, edit the release notes
-    steps:
-      # The tag's checkout, for installer/windows/Install-Omphys.ps1 (ADR 0030, Decision 2).
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: engine-assets
-          path: assets/
-      - name: Upload Omphys-<version>.wsl, its SHA-256 and the licence inventory
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: gh release upload "$TAG" assets/* --repo "$REPOSITORY"
-      # Unsigned until SignPath Foundation grants signing (ADR 0030, answer 6): the SHA-256
-      # in the notes is how a user checks the script (docs/code-signing-policy.md). Attached
-      # after the .wsl, since the script installs the newest release that has one.
-      - name: Attach Install-Omphys.ps1 and publish its SHA-256 in the notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-          POLICY: https://janioanselmo.github.io/Omphys/code-signing-policy.html
-        run: |
-          script=installer/windows/Install-Omphys.ps1
-          gh release upload "$TAG" "$script" --repo "$REPOSITORY"
-          hash=$(sha256sum "$script" | cut -d' ' -f1)
-          notes="$RUNNER_TEMP/notes.md"
-          gh release view "$TAG" --repo "$REPOSITORY" --json body -q .body > "$notes"
-          {
-            printf '\n### Windows installer\n\n'
-            printf '`Install-Omphys.ps1` (unsigned) SHA-256: `%s`\n\n' "$hash"
-            printf 'Check it with `Get-FileHash .\\Install-Omphys.ps1`. '
-            printf '[Code signing policy](%s).\n' "$POLICY"
-          } >> "$notes"
-          gh release edit "$TAG" --repo "$REPOSITORY" --notes-file "$notes"
-
-  # ADR 0030, Decision 4: the Linux installer (conda constructor) from the lock and the
-  # release's wheels, installed in batch mode and smoke-tested (installer.yml). Attached after
-  # the WSL distribution, its SHA-256 added to Omphys-<version>-SHA256SUMS.txt.
-  installer:
-    name: Linux installer
-    needs: build
-    permissions:
-      contents: read
-    uses: ./.github/workflows/installer.yml
-    with:
-      version: ${{ github.ref_name }}
-      release: true
-      systems: '["linux"]'
-
-  installer-asset:
-    name: Attach the Linux installer and its SHA-256
-    needs: [installer, release-assets]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write # upload release assets
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: installer-linux
-          path: assets/
-      - name: Upload Omphys-<version>-Linux-x86_64.sh, its inventory, and their SHA-256
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          version=${TAG#v}
-          sums="Omphys-$version-SHA256SUMS.txt"
-          gh release download "$TAG" --repo "$REPOSITORY" --pattern "$sums" --dir "$RUNNER_TEMP"
-          files=("Omphys-$version-Linux-x86_64.sh" "Omphys-$version-Linux-x86_64-licences.md")
-          (cd assets && sha256sum -c "Omphys-$version-Linux-x86_64-SHA256SUMS.txt")
-          (cd assets && sha256sum -- "${files[@]}") >> "$RUNNER_TEMP/$sums"
-          cat "$RUNNER_TEMP/$sums"
-          gh release upload "$TAG" "${files[@]/#/assets/}" --repo "$REPOSITORY"
-          gh release upload "$TAG" "$RUNNER_TEMP/$sums" --repo "$REPOSITORY" --clobber
-
-  # The same for macOS on Apple silicon; a failure here holds nothing else back.
-  installer-macos:
-    name: macOS installer
-    needs: build
-    permissions:
-      contents: read
-    uses: ./.github/workflows/installer.yml
-    with:
-      version: ${{ github.ref_name }}
-      release: true
-      systems: '["macos"]'
-
-  installer-macos-asset:
-    name: Attach the macOS installer and its SHA-256
-    needs: [installer-macos, release-assets, installer-asset]
-    # After the Linux one, whatever its result: both rewrite the same SHA256SUMS file.
-    if: ${{ !cancelled() && needs.installer-macos.result == 'success' && needs.release-assets.result == 'success' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write # upload release assets
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: installer-macos
-          path: assets/
-      - name: Upload Omphys-<version>-MacOSX-arm64.sh, its inventory, and their SHA-256
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          version=${TAG#v}
-          sums="Omphys-$version-SHA256SUMS.txt"
-          gh release download "$TAG" --repo "$REPOSITORY" --pattern "$sums" --dir "$RUNNER_TEMP"
-          files=("Omphys-$version-MacOSX-arm64.sh" "Omphys-$version-MacOSX-arm64-licences.md")
-          (cd assets && sha256sum -c "Omphys-$version-MacOSX-arm64-SHA256SUMS.txt")
-          (cd assets && sha256sum -- "${files[@]}") >> "$RUNNER_TEMP/$sums"
-          cat "$RUNNER_TEMP/$sums"
-          gh release upload "$TAG" "${files[@]/#/assets/}" --repo "$REPOSITORY"
-          gh release upload "$TAG" "$RUNNER_TEMP/$sums" --repo "$REPOSITORY" --clobber
-
-  # ADR 0036, PR 14: the installer of the GUI for Windows; a failure holds nothing else back.
-  installer-windows:
-    name: Windows installer of the GUI
-    needs: build
-    permissions:
-      contents: read
-    uses: ./.github/workflows/installer-windows.yml
-    with:
-      version: ${{ github.ref_name }}
-      release: true
-
-  installer-windows-asset:
-    name: Attach the Windows installer of the GUI and its SHA-256
-    needs: [installer-windows, release-assets, installer-asset, installer-macos-asset]
-    # After the others, whatever their result: all rewrite the same SHA256SUMS file.
-    if: ${{ !cancelled() && needs.installer-windows.result == 'success' && needs.release-assets.result == 'success' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write # upload release assets, edit the release notes
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: installer-windows
-          path: assets/
-      - name: Upload Omphys-GUI-<version>-Windows-x86_64.exe, its inventory, and their SHA-256
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          version=${TAG#v}
-          sums="Omphys-$version-SHA256SUMS.txt"
-          gh release download "$TAG" --repo "$REPOSITORY" --pattern "$sums" --dir "$RUNNER_TEMP"
-          files=("Omphys-GUI-$version-Windows-x86_64.exe" "Omphys-GUI-$version-Windows-x86_64-licences.md")
-          (cd assets && sha256sum -c "Omphys-GUI-$version-Windows-x86_64-SHA256SUMS.txt")
-          (cd assets && sha256sum -- "${files[@]}") >> "$RUNNER_TEMP/$sums"
-          cat "$RUNNER_TEMP/$sums"
-          gh release upload "$TAG" "${files[@]/#/assets/}" --repo "$REPOSITORY"
-          gh release upload "$TAG" "$RUNNER_TEMP/$sums" --repo "$REPOSITORY" --clobber
-      # Unsigned until SignPath Foundation grants signing: see Install-Omphys.ps1 above.
-      - name: Publish the SHA-256 of the installer in the notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          file="Omphys-GUI-${TAG#v}-Windows-x86_64.exe"
-          hash=$(sha256sum "assets/$file" | cut -d' ' -f1)
-          notes="$RUNNER_TEMP/notes.md"
-          gh release view "$TAG" --repo "$REPOSITORY" --json body -q .body > "$notes"
-          {
-            printf '\n### Windows installer of the interface\n\n'
-            printf '`%s` (unsigned) SHA-256: `%s`\n\n' "$file" "$hash"
-            printf 'Check it with `Get-FileHash .\\%s`.\n' "$file"
-          } >> "$notes"
-          gh release edit "$TAG" --repo "$REPOSITORY" --notes-file "$notes"
