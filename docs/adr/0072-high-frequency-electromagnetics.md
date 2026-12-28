@@ -273,6 +273,47 @@ Jânio, 2026-12-27, accepted the four suggestions:
 4. Guides and heating first (PRs 1 to 5), then cavities, then open structures. Antennas need the
    far field, which is not here.
 
+## Note (2026-12-28): matched layers
+
+Item 4 asks for a PML as a region with its direction and thickness, a quadratic profile and a designed reflection of 1e-4. The
+measure below decides whether it is worth having beside the first-order boundary, and changes the default.
+
+**Stretch.** $s = 1 - j \kappa (d / L)^2$ at the depth $d$ of a layer of thickness $L$, with
+$\kappa = 3 \ln(1/R) / (2 k L)$, so that $R$ is the amplitude sent back at a right angle and $R^{\cos \theta}$ at another one.
+$k$ is the smallest of the layer. No real stretch: it would only help fields that decay, and can be added later.
+
+**Measured** in a WR-90 guide, whose TE10 mode is plane waves at one angle; degree 2, cells of 3 mm in a regular mesh, a prototype
+outside the repository. Amplitude sent back; the unknowns are 16 744 with the first-order boundary, and with a layer of 2, 4 and 6
+cells 22 096, 27 448 and 32 800:
+
+| Angle | First order | 2 cells (6 mm), $R$ = 1e-4, 1e-6, 1e-8 | 4 cells (12 mm) | 6 cells (18 mm) |
+| --- | --- | --- | --- | --- |
+| 69.5° | 0.481 | 4.0e-2, 9.8e-3, 6.2e-3 | 4.0e-2, 8.0e-3, 1.7e-3 | 4.0e-2, 8.0e-3, 1.6e-3 |
+| 55.0° | 0.272 | 7.0e-3, 4.5e-3, 6.1e-3 | 5.3e-3, 6.9e-4, 4.7e-4 | 5.2e-3, 4.5e-4, 1.4e-4 |
+| 41.0° | 0.140 | 3.3e-3, 3.1e-3, 2.4e-3 | 1.1e-3, 2.9e-4, 4.3e-4 | 9.3e-4, 4.4e-5, 8.1e-5 |
+
+The layer is worth having: with four cells it sends back 60 to 480 times less than the first-order boundary, for 1.6 times
+the unknowns of this short guide, and two cells are already 40 times better or more. Moving the first-order boundary away does not
+help a wave that comes at an angle.
+Through the model file, on Gmsh meshes, with 12 mm and $R$ = 1e-6, the four angles give 8.1e-3, 1.0e-3,
+1.1e-3 and (30.3°, first order 0.073) 1.6e-3. TM11 at 45°, the other polarisation: 7.8e-4, first order 0.172. A small current in
+open space, with layers of 7.5 mm on three sides and in their corners at a third of a wavelength from it, radiates within 0.15 % of the closed value.
+
+**Choices**
+
+1. **`reflection` is 1e-6 by default**, not 1e-4: at 69.5° the latter sends back 4 % on any mesh, and with four cells the former is
+   never worse.
+2. **Declaration:** `{type: matched_layer, regions: around}` under `sources` of the physics, the list of what a physics does in some of
+   its regions (`advection` is there too). A new section of the schema for one feature was not worth it.
+3. **Direction and thickness are read from the mesh**, and not given: a layer is beyond a face of the box, along the axes, of the other
+   regions, and beyond two or three faces it is an edge or a corner. One line covers a layer all around, and the file cannot contradict
+   the geometry. The user draws the regions; adding them by itself around a geometry is a later convenience.
+4. **Refused:** a layer not all beyond that box (so no guide that leaves at an angle to the axes, for now); layers of different thickness
+   beyond one face; a medium that changes along the direction of the layer; a port, a `surface_impedance` or a current on a layer.
+   Fewer than two cells across, counted by their longest edge, is a note and not a refusal, because two are already better than the first-order boundary.
+5. **Results:** the power each layer takes is `outgoing_power`, integrated as the weak form is, so the powers add up; a layer has no
+   `dissipated_power` and gives no heat. The run says that its fields are not physical.
+
 ## References
 
 - J.-C. Nédélec, "Mixed finite elements in R³", *Numerische Mathematik* 35, 315–341, 1980.
