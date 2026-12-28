@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI in Portuguese: the problems of the model and the names of the fields in the results. What is not translated yet
+  stays in English, and the tooltip keeps the original. A module translates its own messages in
+  `locales/pt_BR.messages.json` (ADR 0073, #648).
 - `cavity_modes`: the quality factor of each mode, from small losses in the materials and in the walls
   (`surface_impedance`), in total and for each kind (ADR 0072, #647).
 - Example `examples/flow/thermosolutal_cavity`, how-to and verification of the buoyancy of a dissolved species, alone
@@ -20,7 +23,7 @@ All notable changes to this project are documented here. The format follows
   too coarse (ADR 0051, #645).
 - `manifest.json` has `engine.elements`: the family and the degree of the finite elements each physics
   was solved with, read from its spaces (#642).
-- GUI: the whole window in Portuguese; the messages of the check are still in English (#644).
+- GUI: the whole window in Portuguese (#644).
 - `omphys-rf`: physics `cavity_modes`, the natural frequencies and fields of closed cavities without
   losses, in 3D, through the `eigenfrequency` step (#638).
 - How-to guide for `omphys-rf` (in development): from the model of a waveguide to its S-parameters,
