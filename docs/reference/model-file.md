@@ -1912,6 +1912,8 @@ materials:
   bilinear form once; a term linear in the field converges in one Newton
   iteration. One that reads only the coordinates, parameters or another
   physics' field stays in the bilinear form.
+- **Where it is evaluated.** In the regions of its material only: `1 / temperature` is allowed
+  where the temperature is solved, even if other regions of the physics do not have it.
 - `norm(v)` has the subgradient 0 where `v = 0`, so Newton can start from a
   uniform field; near `v = 0` its derivative is large, and a model that needs a
   smooth one writes `sqrt(dot(v, v) + e^2)`.

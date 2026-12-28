@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from itertools import pairwise
 from typing import Any
 
 from ruamel.yaml.comments import CommentedMap
@@ -31,7 +32,7 @@ from omphys_gui.model.geometry import (
     stacked,
     unused_name,
 )
-from omphys_gui.model.language import tr
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.schema import SchemaIndex
 
 SOURCE: KeyPath = ("geometry", "source")
@@ -97,6 +98,10 @@ def side_names(value: Any) -> tuple[str, ...]:
 
 def split_list(text: str) -> list[str]:
     """Split a line at its commas, those inside brackets left alone (``$(max(a, b)), 2 cm``)."""
+    return [item.strip() for item in _pieces(text)]
+
+
+def _pieces(text: str) -> list[str]:
     items, depth = [""], 0
     for letter in text:
         depth += (letter in "([{") - (letter in ")]}")
@@ -104,26 +109,67 @@ def split_list(text: str) -> list[str]:
             items.append("")
         else:
             items[-1] += letter
-    return [item.strip() for item in items]
+    return items
 
 
-def split_values(text: str) -> list[str]:
-    """Split a line of numbers and quantities at its commas.
+_UNIT = r"(?:\s*[^\s\d.,+-].*)?\s*"
+_ONE_NUMBER = re.compile(
+    rf"\s*[-+]?(?:(?:\d+|[1-9]\d{{0,2}}(?:\.\d{{3}})+),\d+(?:[eE][-+]?\d+)?"
+    rf"|[1-9]\d{{0,2}},\d{{3}}\.\d+){_UNIT}"
+)
+"""Two pieces that may be one number: ``0,5``, ``1.000,5 mm`` or, with thousands, ``1,500.5``."""
 
-    Where some commas have a space after them, one between two digits is a decimal comma: it
-    stays in its value, which the check then refuses, instead of making two values of one.
+TWO_WAYS = later(
+    "{0!r} can be read in two ways: use a point for decimals (1.5), and a comma and a space "
+    "between values (1, 5)"
+)
+
+
+def two_ways(text: str) -> bool:
+    """Say if a text is both a number with a decimal comma and a list of numbers.
 
     Examples
     --------
-    >>> split_values("1, 1, 0"), split_values("1,1,0")
-    (['1', '1', '0'], ['1', '1', '0'])
-    >>> split_values("0,5 cm, 2 cm")
-    ['0,5 cm', '2 cm']
+    >>> two_ways("0,5"), two_ways("1,1,0"), two_ways("1,5 cm")
+    (True, True, True)
+    >>> two_ways("0.5,1.5"), two_ways("0, 5"), two_ways("1 cm,5 cm")
+    (False, False, False)
     """
-    if not re.search(r",\s", text):
-        return split_list(text)
-    kept = split_list(re.sub(r"(?<=\d),(?=\d)", "\0", text))
-    return [item.replace("\0", ",") for item in kept]
+    pieces = _pieces(text)
+    return len(pieces) > 1 and all(
+        _ONE_NUMBER.fullmatch(f"{left},{right}") for left, right in pairwise(pieces)
+    )
+
+
+def split_values(text: str) -> list[str]:
+    """Split a line of numbers and quantities at its commas, and never at a decimal one.
+
+    A comma between two digits may be either. It is a decimal one where other commas have a
+    space after them. Without any space, an odd count of whole numbers is a list (``1,1,0``);
+    an even one could be half as many decimals (``0,5``). What may be a decimal comma stays in
+    its value, which the check refuses, so nothing is read in a way that was not meant.
+
+    Examples
+    --------
+    >>> split_values("1, 1, 0"), split_values("1,1,0"), split_values("0.5,1.5")
+    (['1', '1', '0'], ['1', '1', '0'], ['0.5', '1.5'])
+    >>> split_values("0,5 cm, 2 cm"), split_values("0,5"), split_values("0,5,1,5")
+    (['0,5 cm', '2 cm'], ['0,5'], ['0,5,1,5'])
+    """
+    if re.search(r",\s|;", text):
+        kept = split_list(re.sub(r"(?<=\d),(?=\d)", "\0", text))
+        return [item.replace("\0", ",") for item in kept]
+    runs: list[list[str]] = []
+    for piece in _pieces(text):
+        if runs and _ONE_NUMBER.fullmatch(f"{runs[-1][-1]},{piece}"):
+            runs[-1].append(piece)
+        else:
+            runs.append([piece])
+    items: list[str] = []
+    for run in runs:
+        whole = len(run) % 2 == 1 and not any(re.match(r"0\d", piece) for piece in run[1:])
+        items += run if whole else [",".join(run)]
+    return [item.strip() for item in items]
 
 
 # ---------------------------------------------------------------------- shapes

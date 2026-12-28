@@ -1706,7 +1706,7 @@ class FenicsxContext:
 
         A cell-wise (DG0) function of the constant values; where a region gives
         the property as an expression of space only (ADR 0045), that expression
-        times the region's indicator is added, so the result is UFL.
+        is added in its cells, so the result is UFL.
 
         Parameters
         ----------
@@ -1737,9 +1737,7 @@ class FenicsxContext:
             cells = self.cell_tags.find(self.region_tag(region))
             if isinstance(model, ExpressionModel) and beyond_space(model) is None:
                 values.x.array[cells] = 0  # not the default: the expression is added
-                expression = expression + self._region_indicator(cells) * self._expression_ufl(
-                    model, {}
-                )
+                expression = expression + self._in_cells(cells, self._expression_ufl(model, {}))
                 continue
             if refusal := space_only_refusal(material, name, model, self.setup.label):
                 raise SimulationError(refusal)
@@ -1756,6 +1754,19 @@ class FenicsxContext:
         indicator.x.scatter_forward()
         return indicator
 
+    def _in_cells(self, cells: Any, value: Any) -> Any:
+        """UFL equal to ``value`` in some cells and to zero elsewhere, where it is not read.
+
+        A conditional and not a product by the indicator: outside the region of its material an
+        expression may have no value (``1 / temperature`` where the temperature, not solved
+        there, is zero), and zero times that is not a number (ADR 0045, note of 2026-12-28).
+        UFL differentiates a conditional branch by branch, so this holds for its derivative too.
+        """
+        import ufl
+
+        inside = ufl.gt(self._region_indicator(cells), 0.5)
+        return ufl.conditional(inside, value, ufl.zero(ufl.shape(value)))
+
     def _expression_ufl(self, model: ExpressionModel, fields: Mapping[str, Any]) -> Any:
         """UFL of a property given as an expression (ADR 0045), with the merged fields."""
         scope = UflScope(self.coordinates, self.time, self._merged(fields))
@@ -1769,7 +1780,8 @@ class FenicsxContext:
         constant outside the table, times the region's indicator; each region
         that gives an expression (ADR 0045) adds it, translated with the
         coordinates, :attr:`time`, the fields given and those of the other
-        physics, the state and the global variables, times the indicator.
+        physics, the state and the global variables, in its cells only (a field
+        it reads may not be solved in the others).
 
         Parameters
         ----------
@@ -1806,7 +1818,7 @@ class FenicsxContext:
                 except SimulationError as error:
                     msg = f"material {material.id}: {name}: {error}"
                     raise SimulationError(msg, error.location) from error
-                expression = expression + self._region_indicator(cells) * value
+                expression = expression + self._in_cells(cells, value)
                 continue
             self._check_table(material, name, model, fields)
             variable = str(model.variable)
@@ -1836,8 +1848,8 @@ class FenicsxContext:
         axes, in UFL, so an orientation that varies in space works), the matrix
         for a full tensor (its ``(r, z)`` block on axisymmetric models), and
         ``k I`` for a region that gives a scalar. Regions with constant matrices
-        share a cell-wise (DG0) tensor function; the others add their matrix times
-        the region's indicator. Where no region gives a tensor, the result is
+        share a cell-wise (DG0) tensor function; the others add their matrix in the
+        cells of the region. Where no region gives a tensor, the result is
         :meth:`material_field`'s scalar, so isotropic forms are unchanged
         (``K * grad(u)`` is then ``k grad(u)``).
 
@@ -1904,7 +1916,7 @@ class FenicsxContext:
                 blocks[cells] = np.asarray(matrix, dtype=float).ravel()
                 continue
             value = self._varying_tensor(material, name, model, d, fields)
-            expression = expression + self._region_indicator(cells) * value
+            expression = expression + self._in_cells(cells, value)
         constant.x.scatter_forward()
         return expression
 

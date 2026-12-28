@@ -25,6 +25,7 @@ place says what may stand in it, so that a part still in English is not taken fo
 ``{0:pairs}``  names in pairs, ``a -> b``, separated by commas
 ``{0:unit}``   units, or a product of names, separated by commas
 ``{0:path}``   the path of a file
+``{0:file}``   what was given as the name of a file, whatever it is
 =============  ==================================================================
 """
 
@@ -54,12 +55,14 @@ _KINDS = {
     "names": rf"\(none\)|{_NAMED}(?:, {_NAMED})*",
     "any": rf"{_NAME}(?:, {_NAME})*(?: or {_NAME})?",
     "order": rf"{_NAME}(?:(?: \+ |, then |, ){_NAME})*",
-    "value": rf"{_QUOTED}|{_NUMBER}(?: ?[^\s;,'\"]+)?|\[[^\n]*\]|\{{[^\n]*\}}|None|True|False",
+    "value": rf"{_QUOTED}|{_NUMBER}(?: ?[^\s;,'\"]+)?|\[[^\n]*\]|\{{[^\n]*\}}|\(\)"
+    r"|None|True|False",
     "said": r".+",
     "all": r".+",
     "pairs": rf"{_NAME} -> {_NAME}(?:, {_NAME} -> {_NAME})*",
     "unit": rf"{_UNIT}(?:, {_UNIT})*",
     "path": r"[^\n;\"<>|*?]+\.\w+",
+    "file": r"(?:[A-Za-z]:)?[^\n:\"]+",
     "hint": r"(?:; .+)?",
 }
 _JOINT = re.compile(rf"({_QUOTED})|(, then | or )")
