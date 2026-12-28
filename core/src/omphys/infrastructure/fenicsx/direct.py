@@ -160,7 +160,7 @@ def block_scales(matrix: Any, sizes: Sequence[int]) -> list[float]:
     block = row * fields + column
     largest = np.zeros(fields**2)
     np.maximum.at(largest, block, size)
-    largest = comm.allreduce(largest, op=MPI.MAX)
+    comm.Allreduce(MPI.IN_PLACE, largest, op=MPI.MAX)
     kept = size > _NOISE * largest[block]
     block = block[kept]
     sums = np.array(
@@ -169,7 +169,8 @@ def block_scales(matrix: Any, sizes: Sequence[int]) -> list[float]:
             for weights in (np.ones(len(block)), np.log(size[kept]))
         ]
     )
-    count, logs = comm.allreduce(sums, op=MPI.SUM)
+    comm.Allreduce(MPI.IN_PLACE, sums, op=MPI.SUM)
+    count, logs = sums
     used = np.flatnonzero(count)
     if not len(used):
         return [1.0] * fields
