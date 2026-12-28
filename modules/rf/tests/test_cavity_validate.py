@@ -68,7 +68,7 @@ def test_a_complete_model(tmp_path: Path) -> None:
         (
             "relative_permittivity: 1",
             "relative_permittivity: {expression: '1 + 0.01[1/s] * t'}",
-            "solved once",
+            "the modes are those of a fixed material",
         ),
     ],
 )

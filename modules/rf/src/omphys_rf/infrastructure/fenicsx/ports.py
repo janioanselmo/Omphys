@@ -39,7 +39,7 @@ from omphys.infrastructure.fenicsx import FenicsxContext
 from omphys.infrastructure.fenicsx.complex_forms import ComplexPair
 from omphys.infrastructure.fenicsx.context import StateQuantity
 from omphys_rf.domain.constants import MU_0, surface_resistance
-from omphys_rf.domain.electromagnetic_waves import ports_of, walls_of
+from omphys_rf.domain.electromagnetic_waves import names_followed, ports_of, walls_of
 from omphys_rf.infrastructure.fenicsx.medium import Medium, cell_values
 
 FLAT = 1e-6
@@ -138,6 +138,7 @@ def read_ports(context: FenicsxContext, setup: PhysicsSetup, medium: Medium) -> 
         where = f"port {given.name}"
         try:
             shape = _rectangle(context, given.name, walls)
+            _constant_beside(context, setup, given.name)
             permeability, k_squared, loss = _uniform(context, given.name, materials)
         except ValueError as error:
             raise SimulationError(f"physics {setup.label}: {where}: {error}") from error
@@ -340,6 +341,37 @@ def _box(points: Any, direction: Any) -> tuple[Any, Any, Any]:
     return turn, placed.max(axis=0) - low, low
 
 
+def _cells_behind(context: FenicsxContext, name: Identifier) -> Any:
+    """Return the cells of this process behind a face."""
+    from dolfinx import mesh
+
+    topology = context.mesh.topology
+    topology.create_connectivity(2, 3)
+    return mesh.compute_incident_entities(topology, _owned_facets(context, [name]), 2, 3)
+
+
+def _constant_beside(context: FenicsxContext, setup: PhysicsSetup, name: Identifier) -> None:
+    """Refuse a material that follows a field behind a face, collectively.
+
+    Raises
+    ------
+    ValueError
+        If a property there reads a field.
+    """
+    import numpy as np
+
+    cells = _cells_behind(context, name)
+    for region, names in names_followed(context.model, setup).items():
+        behind = int(np.isin(cells, context.region_cells(region)).sum())
+        if context.mesh.comm.allreduce(behind):
+            raise ValueError(
+                f"the material of region {region}, behind it, reads {', '.join(sorted(names))}, "
+                "and the mode of a port is computed once, from a constant material; put a length "
+                "of guide with a constant one at the port. Only the mesh tells which regions a "
+                "port touches, so the validation cannot say it"
+            )
+
+
 def _uniform(context: FenicsxContext, name: Identifier, materials: list[Any]) -> list[float]:
     """Return the material values of the cells behind a face, the same in all of them.
 
@@ -349,11 +381,8 @@ def _uniform(context: FenicsxContext, name: Identifier, materials: list[Any]) ->
         If one of them varies along the face.
     """
     import numpy as np
-    from dolfinx import mesh
 
-    topology = context.mesh.topology
-    topology.create_connectivity(2, 3)
-    cells = mesh.compute_incident_entities(topology, _owned_facets(context, [name]), 2, 3)
+    cells = _cells_behind(context, name)
     local = np.array([values[cells] for values in materials])
     gathered = np.concatenate(context.mesh.comm.allgather(local), axis=1)
     low, high = gathered.min(axis=1), gathered.max(axis=1)

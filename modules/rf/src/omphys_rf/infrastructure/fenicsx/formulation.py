@@ -41,6 +41,7 @@ from omphys_rf.domain.electromagnetic_waves import (
     CURRENT_REAL,
     ELECTROMAGNETIC_WAVES,
     currents_of,
+    names_followed,
     ports_of,
 )
 from omphys_rf.infrastructure.fenicsx.boundaries import (
@@ -51,7 +52,7 @@ from omphys_rf.infrastructure.fenicsx.boundaries import (
 )
 from omphys_rf.infrastructure.fenicsx.checks import check
 from omphys_rf.infrastructure.fenicsx.layers import inside_layers, on_a_layer, read_layers
-from omphys_rf.infrastructure.fenicsx.medium import Medium
+from omphys_rf.infrastructure.fenicsx.medium import Medium, on_the_mesh
 from omphys_rf.infrastructure.fenicsx.ports import port_forms, port_quantities, read_ports
 from omphys_rf.infrastructure.fenicsx.resolution import resolution_note
 
@@ -74,12 +75,14 @@ class WavesFenicsxFormulation:
         check(context, setup)
         medium = Medium.of(context, setup)
         stiffness, storage, loss = 1 / medium.permeability, medium.storage, medium.loss
-        layers = read_layers(context, setup, medium)
+        still = Medium.of(context, setup, fixed=True)  # the fields it reads are not solved yet
+        layers = read_layers(context, setup, still)
         free = [r for r in context.regions() if layers is None or r not in layers.regions]
         dx = context.dx(free)
-        context.notes.append(resolution_note(context, setup, medium.k_squared))
+        if not names_followed(context.model, setup):  # else told after the solve
+            context.notes.append(resolution_note(context, setup, medium.k_squared))
         context.notes.extend(wall_notes(context, setup, medium.omega))
-        ports = read_ports(context, setup, medium)
+        ports = read_ports(context, setup, still)
         sheets = read_sheets(context, setup, medium)
 
         def a(u: Any, v: Any) -> ComplexPair:
@@ -133,6 +136,7 @@ class WavesFenicsxFormulation:
 
         def nodal(expression: Any) -> Any:
             function = fem.Function(space)
+            expression = on_the_mesh(context, expression)
             function.interpolate(fem.Expression(expression, space.element.interpolation_points))
             return function
 
@@ -167,7 +171,8 @@ class WavesFenicsxFormulation:
         density = self.loss_density(context, setup, *parts)
         found = [] if density is None else [RegionIntegrand("dissipated_power", "W", density)]
         medium = Medium.of(context, setup)
-        if (layers := read_layers(context, setup, medium)) is not None:
+        still = Medium.of(context, setup, fixed=True)
+        if (layers := read_layers(context, setup, still)) is not None:
             found.append(
                 RegionIntegrand("outgoing_power", "W", layers.absorbed(context, medium, *parts))
             )
@@ -178,16 +183,25 @@ class WavesFenicsxFormulation:
     ) -> list[StateQuantity]:
         """Return the S-parameters (:mod:`omphys_rf.infrastructure.fenicsx.ports`).
 
-        It also notes the absorbing boundaries that send a part of the wave back.
+        It also notes the absorbing boundaries that send a part of the wave back, and the
+        resolution of the mesh where the wavelength depends on a field, such as the temperature:
+        the one at the end of the step.
         """
         parts = (context.solved[REAL], context.solved[IMAG])
         medium = Medium.of(context, setup)
+        if names := names_followed(context.model, setup):
+            said = ", ".join(sorted(set().union(*names.values())))
+            context.notes.append(
+                f"{resolution_note(context, setup, medium.k_squared)} (with the {said} at the "
+                "end of the step)"
+            )
         sheets = read_sheets(context, setup, medium)
         sheets = [sheet for sheet in sheets if not on_a_layer(context, setup, sheet.name)]
         context.notes.extend(absorbing_notes(context, setup, medium, sheets, *parts))
         if not ports_of(setup):
             return []
-        return port_quantities(context, setup, read_ports(context, setup, medium), *parts)
+        ports = read_ports(context, setup, Medium.of(context, setup, fixed=True))
+        return port_quantities(context, setup, ports, *parts)
 
     def boundary_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
