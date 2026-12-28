@@ -22,7 +22,7 @@ from omphys_gui.model.icons import BLOCK_ICONS, area_icon
 from omphys_gui.model.search import Entry, search
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.icon import icon
-from omphys_gui.qt.panels import with_file_name
+from omphys_gui.qt.panels import RowDelegate, with_file_name
 
 _LIST_KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown)
 
@@ -53,6 +53,7 @@ class SearchDialog(QDialog):
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.list.setAlternatingRowColors(True)
+        self.list.setItemDelegate(RowDelegate(self.list))
         self.count = QLabel(self)
         self.details = QLabel(self)
         self.details.setTextFormat(Qt.TextFormat.PlainText)

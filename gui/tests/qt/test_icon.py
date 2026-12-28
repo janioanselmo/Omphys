@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -13,11 +14,12 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPalette
+from PySide6.QtWidgets import QStyleFactory
 
 from omphys_gui import __version__
 from omphys_gui.model.icons import AREA_ICONS, BLOCK_ICONS
 from omphys_gui.qt import icon
-from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, icon_colours
+from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, contrast, icon_colours
 
 pytestmark = pytest.mark.qt
 
@@ -90,16 +92,6 @@ def _pixels(name: str, side: int = 32, mode: QIcon.Mode = QIcon.Mode.Normal) -> 
     return {pixel.name() for pixel in pixels if pixel.alpha() == 255}
 
 
-def _contrast(one: QColor, other: QColor) -> float:
-    """Return the contrast of two colours as WCAG 2 defines it, from 1 to 21."""
-    lights = []
-    for colour in (one, other):
-        parts = [colour.redF(), colour.greenF(), colour.blueF()]
-        linear = [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
-        lights.append(0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2])
-    return (max(lights) + 0.05) / (min(lights) + 0.05)
-
-
 @pytest.fixture
 def themes(qapp: object) -> Iterator[Callable[[bool], None]]:
     before = QGuiApplication.palette()
@@ -135,7 +127,7 @@ def test_an_icon_is_seen_on_the_background_of_each_theme(themes: Callable[[bool]
         palette = QGuiApplication.palette()
         for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Window):
             for colour in icon_colours(palette):
-                assert _contrast(QColor(colour), palette.color(role)) >= 3  # WCAG 2, 1.4.11
+                assert contrast(QColor(colour), palette.color(role)) >= 3  # WCAG 2, 1.4.11
 
 
 def test_an_icon_is_drawn_again_for_the_scale_of_the_screen(qapp: object) -> None:
@@ -155,3 +147,35 @@ def test_an_icon_says_that_it_is_selected_or_off(qapp: object) -> None:
 def test_the_background_of_an_icon_is_empty(qapp: object) -> None:
     image = icon.icon("add").pixmap(QSize(20, 20), 1.0).toImage()
     assert image.pixelColor(0, 0).alpha() == 0
+
+
+# ------------------------------------------------------------------ on what the style paints
+LOOK = Path(__file__).with_name("look_at_icons.py")
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("style", ["windows11", "windowsvista", "Fusion"])
+def test_an_icon_is_seen_on_what_the_style_paints(style: str, theme: str) -> None:
+    """In the real style of the system, without a window on the screen."""
+    if style != "Fusion" and (sys.platform != "win32" or style not in set(QStyleFactory.keys())):
+        pytest.skip("a style of Windows")
+    if style == "windowsvista" and theme == "dark":
+        pytest.skip("this style has no dark theme")
+    if sys.platform != "win32" and theme == "dark":
+        pytest.skip("the offscreen platform has no theme to choose")
+    environment = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
+    if sys.platform != "win32":
+        environment["QT_QPA_PLATFORM"] = "offscreen"
+    done = subprocess.run(
+        [sys.executable, str(LOOK), style, theme],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        env=environment,
+    )
+    assert done.returncode == 0, done.stderr
+    lines = [line.rsplit(" ", 1) for line in done.stdout.splitlines()]
+    found = {what: float(value) for what, value in lines}
+    assert len(found) == 8
+    assert {what: value for what, value in found.items() if value < 3} == {}

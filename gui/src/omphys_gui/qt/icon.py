@@ -43,6 +43,8 @@ class _Drawing(QIconEngine):
 
     def paint(self, painter: QPainter, rect: QRect, mode: QIcon.Mode, _state: QIcon.State) -> None:
         colours = icon_colours(QGuiApplication.palette(), selected=mode == QIcon.Mode.Selected)
+        if mode == QIcon.Mode.Active:  # under the mouse, a menu may have the highlight
+            colours = (colours[0], colours[0])
         side = min(rect.width(), rect.height())
         place = QRectF(0, 0, side, side)
         place.moveCenter(QRectF(rect).center())
