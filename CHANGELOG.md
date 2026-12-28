@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Each release carries `omphys-update.json`, the list of its installers signed with Ed25519, and attestations of where its
+  files were built. The author's command publishes it, after checking every file (ADR 0074, #668).
 - `electromagnetic_waves`: the permittivity, the losses and the conductivity may follow the temperature. With
   `electromagnetic_heating` the wave and the heat are then solved in turns until they agree, in stationary and transient
   steps. Not beside a port, in a `matched_layer` or in `cavity_modes`, which refuse it with a reason (ADR 0072, #671).
@@ -83,6 +85,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A release is a draft until it is signed, and an installer that fails holds it back. Once published, its files no longer
+  change (#668).
 - Benchmarks: the hydrogen permeation case gives the whole flow curve in one run
   (`output.boundary_series`), with the same flows as before; the weekly open-reference workflow also
   solves the Petri dish (example parameters) with Gmsh and scikit-fem, on three meshes (#640).
