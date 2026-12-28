@@ -225,8 +225,8 @@ class Eigenfrequency:
     ------
     InvariantViolationError
         If ``modes`` is not a positive integer, a physics repeats, the solver
-        is iterative, ``around`` is negative, the normalisation is
-        ``stiffness`` or ``damped`` comes with a prestress.
+        is iterative, ``around`` is negative or the normalisation is
+        ``stiffness``.
     UnitError
         If ``around`` is not a frequency.
     """
@@ -249,12 +249,6 @@ class Eigenfrequency:
         self.around.require_dimension("Hz", name="eigenfrequency around")
         if self.around.si_value < 0:
             msg = f"eigenfrequency around must not be negative, got {self.around}"
-            raise InvariantViolationError(msg)
-        if self.damped and self.prestress is not Prestress.NONE:
-            msg = (
-                "eigenfrequency damped: true does not take prestress: previous yet (ADR 0051); "
-                "without damped the step gives the undamped modes about that state"
-            )
             raise InvariantViolationError(msg)
 
     @property

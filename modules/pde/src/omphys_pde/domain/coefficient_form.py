@@ -1162,19 +1162,13 @@ def damped_modes_rule(
 ) -> Iterator[Finding]:
     """Refuse what the damped modes of ``mass`` with ``damping`` do not take (ADR 0051).
 
-    What needs the assembled matrices (a field that nothing holds) is refused by the solver.
+    What needs the assembled matrices is refused by the solver.
     """
     form = _form(setup)
     if not (isinstance(step, Eigenfrequency) and form.inertial and form.given("damping")):
         return
     base: ValuePath = ("physics", str(setup.label), "equation")
     without = "; without damping (d_a) the step gives the undamped modes and takes it (ADR 0051)"
-    if step.around.si_value:
-        yield Finding(
-            "damped modes are those of smallest |lambda|, and around is not available for them"
-            + without,
-            base,
-        )
     if step.prestress is Prestress.PREVIOUS:
         yield Finding(f"damped modes do not take prestress: previous yet{without}", base)
     if model.constraints_of(str(setup.label)):
@@ -1185,10 +1179,14 @@ def damped_modes_rule(
             "to it; write it all in the coefficient (ADR 0051)",
             ("physics", str(setup.label), "damping"),
         )
-    if names := [name for name, _ in step.eigensolver.options if name.startswith("eps_")]:
+    wrong, prefix, solver = (
+        ("pep_", "eps_", "EPS") if step.around.si_value else ("eps_", "pep_", "PEP")
+    )
+    if names := [name for name, _ in step.eigensolver.options if name.startswith(wrong)]:
+        near = "around a frequency" if step.around.si_value else "of smallest |lambda|"
         yield Finding(
-            f"damped modes are solved by SLEPc's PEP, which has no option {', '.join(names)}; "
-            "its options start with pep_ (ADR 0051)",
+            f"damped modes {near} are solved by SLEPc's {solver}, which has no option "
+            f"{', '.join(names)}; its options start with {prefix} (ADR 0051)",
             base,
         )
     for path, name, value in form.values():
