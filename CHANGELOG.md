@@ -112,7 +112,7 @@ All notable changes to this project are documented here. The format follows
 
 - A material property given as an expression with no value outside the regions of its material, such as `1 / temperature`
   where the temperature is solved in part of the regions only, stopped the run as if Newton's method did not converge. It is
-  now evaluated in the regions of its material only (ADR 0045, #669).
+  now evaluated in the regions of its material only. No wrong result was found: the runs stopped (ADR 0045, #669).
 - GUI: `0,5` typed alone in a list of values became 0 and 5. It stays as typed, and the field asks for `0.5` or `0, 5` (#667).
 - `omphys validate` refuses `prestress: previous` in a linear `pde` with `mass` and no damping, which the run refused only
   after the stationary step (#670).
