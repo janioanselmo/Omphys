@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Validation: ports and S-parameters of `omphys-rf` against NGSolve and mode matching, an iris in a
+  WR-90 guide from 8.5 to 12 GHz; within 1.9e-3 in modulus and phase with 0.2 mm cells at the edges
+  of the slot, and converging (#626).
 - `omphys-rf` (not on PyPI yet): the boundary conditions `absorbing` (first order, with a note on
   the estimated angle and the power sent back) and `surface_impedance` (a metal wall with losses),
   with `outgoing_power` and `wall_dissipated_power` (W) per boundary; a boundary with two conditions
