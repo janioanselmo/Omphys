@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `mesh.geometric_order: 2` together with `mesh.adaptive`: the mesh is refined with straight cells and each round is solved on cells that follow the curved sides. With elements of degree 2 the error was 2.4 to 3.7 times smaller with about as many unknowns; a note suggests the option where it helps (ADR 0062, #592).
 - `damped: true` in an `eigenfrequency` step uses the Rayleigh damping of the physics: each undamped mode also gets its damped frequency, damping ratio and complex eigenvalue. The default is `false`, the undamped modes as before; a note says that the damping is not used, and names the key (ADR 0051, #589).
 - `omphys-rf`, in development and in no release: the physics `electromagnetic_waves`, the electric field at one frequency in 3D (Nédélec elements, materials with losses, perfect electric and magnetic conductors, impressed currents) (ADR 0072, #583).
 - Damped modes: an `eigenfrequency` step of a `pde` with `mass` and `damping` gives the complex eigenvalues, damped frequencies and damping ratios, with the shapes as real and imaginary parts (ADR 0051, #584).
