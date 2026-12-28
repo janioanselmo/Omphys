@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Windows: *Help → Remove older versions...*, also offered at the start, removes earlier interfaces and engines. It always
+  asks, and copies the user's files inside them to `Documents\Omphys\from-X.Y.Z` first (ADR 0074, #675).
+- `Install-Omphys.ps1`: `-KeepOld`, `-RemoveOld`, and exit code 12: the new engine is in use, but an older one could not be
+  removed (#675).
 - Each release carries `omphys-update.json`, the list of its installers signed with Ed25519, and attestations of where its
   files were built. The author's command publishes it, after checking every file (ADR 0074, #668).
 - `electromagnetic_waves`: the permittivity, the losses and the conductivity may follow the temperature. With
@@ -85,6 +89,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Windows: `Install-Omphys.ps1` installs the new engine beside the old one, as `Omphys-X.Y.Z`, and tries it before using it.
+  Only then does it remove the old one, after copying the files kept inside it to `Documents\Omphys\from-X.Y.Z`. If a step
+  fails, the old engine is still in use (ADR 0074, #675).
+- `Install-Omphys.ps1 -Uninstall` removes every Omphys engine, or the one of `-Version`; `-InstallLocation` gets a folder for
+  each engine (#675).
+- Windows: the interface has one shortcut, *Omphys*, without the version. It belongs to the version installed last, and an
+  icon pinned to the taskbar follows the updates (#631, #675).
 - A release is a draft until it is signed, and an installer that fails holds it back. Once published, its files no longer
   change (#668).
 - Benchmarks: the hydrogen permeation case gives the whole flow curve in one run
@@ -97,11 +108,6 @@ All notable changes to this project are documented here. The format follows
   the same size, and stays so if that leaves far fewer. A cavity of 1 km takes 4 linear solves instead
   of 30; ordinary flows keep the same bits. A matrix that is singular only with those scales is now
   factorised as given (#633).
-- Windows installer of the interface: each version has its own folder in the Start menu,
-  `Omphys <version>`, instead of the shared folder `Omphys`, so no version's shortcut depends on
-  another's. On one PC the shared folder was gone after 1.3.1 was uninstalled beside 1.4.0; this was
-  not reproduced on a clean Windows and its cause is not known. The installer is now tested beside
-  1.3.1, 1.4.0 and a later version (#631).
 - GUI: the 3D view takes the background of the theme, and the regions have colours that are seen in
   both themes and told apart with colour blindness (#635).
 - The validation warns of a field that an interval, a rectangle or a box ignores, such as `radius`

@@ -101,6 +101,7 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
+from omphys_gui.qt import old_versions
 from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
@@ -1292,6 +1293,10 @@ class MainWindow(QMainWindow):
         self._leave_start_with(edit_menu, geometry_menu, view_menu, run_menu)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
+        if old_versions.AVAILABLE:
+            remove_old = QAction(self.tr("&Remove older versions..."), self)
+            remove_old.triggered.connect(lambda: old_versions.show(self, self.engine_settings))
+            help_menu.addAction(remove_old)
         about = QAction(icon("help"), self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
         help_menu.addAction(about)

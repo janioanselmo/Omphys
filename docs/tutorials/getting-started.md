@@ -21,7 +21,7 @@ Choose one of the routes. On Windows, the one-step installer is the shortest.
 
 FEniCSx does not run natively on Windows; Omphys runs it inside WSL2. From
 release 0.1.0 on, the release page offers `Install-Omphys.ps1`, which installs
-WSL if needed and then an `Omphys` WSL distribution with the FEM engine and Omphys,
+WSL if needed and then an Omphys WSL distribution with the FEM engine and Omphys,
 already set up. Download it from the
 [latest release](https://github.com/janioanselmo/Omphys/releases/latest),
 check its SHA-256 against the release notes and run, in PowerShell (not as
@@ -31,7 +31,7 @@ administrator):
 powershell -ExecutionPolicy Bypass -File .\Install-Omphys.ps1
 ```
 
-Then `wsl -d Omphys` opens a shell with `omphys` ready; skip step 2. The
+Then `wsl -d Omphys-<version>` opens a shell with `omphys` ready; skip step 2. The
 options, exit codes and updates are in
 [Use Omphys on Windows](../how-to/use-on-windows.md#install-one-step). The desktop interface has
 [an installer of its own](../how-to/use-on-windows.md#install-the-desktop-interface).

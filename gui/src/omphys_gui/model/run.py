@@ -1,7 +1,7 @@
 """Run the model in the engine, as a separate process, and follow it (ADR 0036 §4 and §5).
 
 The GUI never solves in its own process: :mod:`omphys_runner` starts ``omphys run`` (or
-``sweep``) ``--progress jsonl`` natively, in the ``Omphys`` WSL distribution or in Docker,
+``sweep``) ``--progress jsonl`` natively, in the Omphys WSL distribution or in Docker,
 as the engine file an installer wrote says or as the user set it. This module holds what
 does not need Qt: the engine settings and the engine check. What a run is doing, from its
 progress events, is the runner's :class:`omphys_runner.RunProgress`.
@@ -40,7 +40,7 @@ class EngineSettings:
     wsl_distribution : str, optional
         WSL distribution; empty for the default one.
     micromamba : str, optional
-        micromamba inside WSL; empty to run ``executable`` directly (the ``Omphys``
+        micromamba inside WSL; empty to run ``executable`` directly (the Omphys
         distribution).
     environment : str, optional
         The conda environment of the engine (with micromamba).

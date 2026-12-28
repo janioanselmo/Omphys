@@ -14,7 +14,7 @@ The model is `examples/thermal/steel_wall/model.yaml` in the repository; its
 
 - Omphys and the FEM engine (FEniCSx, Gmsh, MPI), installed as in
   [Getting started](getting-started.md): on Linux and macOS through conda or
-  Docker; on Windows with the one-step installer (inside the `Omphys` WSL
+  Docker; on Windows with the one-step installer (inside the Omphys WSL
   distribution) or the developer setup in WSL2.
 - The repository's `examples/` folder (a clone of the repository).
   `omphys validate` also runs natively on Windows, from a clone with `uv sync`
@@ -143,7 +143,7 @@ The problem gives the line of the parameter, the field and the unit expected. Un
 
 ## 3. Run it
 
-In the environment with the FEM engine (in WSL2 on Windows: `wsl -d Omphys` after the one-step installer):
+In the environment with the FEM engine (in WSL2 on Windows: `wsl -d Omphys-<version>` after the one-step installer):
 
 ```bash
 omphys run examples/thermal/steel_wall/model.yaml

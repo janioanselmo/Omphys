@@ -4,10 +4,13 @@ $ErrorActionPreference = 'Stop'
 $StartMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
 $Desktop = [Environment]::GetFolderPath('Desktop')
 
-# Up to 1.4.0 every version had its shortcut in one folder, Omphys; then a folder per version.
-function Get-StartLink([string]$Version, [string]$Folder = "Omphys $Version") {
-    "$StartMenu\$Folder\Omphys $Version.lnk"
-}
+$StartLink = "$StartMenu\Omphys GUI\Omphys.lnk"
+$DesktopLink = "$Desktop\Omphys.lnk"
+$Pins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+
+# Up to 1.4.0 each version had shortcuts with its number, in one folder, Omphys; then there is one
+# without a number, which belongs to the version installed last.
+function Get-OldLink([string]$Version) { "$StartMenu\Omphys\Omphys $Version.lnk" }
 
 function Show-Shortcuts([string]$When) {
     "Shortcuts ${When}:"
@@ -30,9 +33,10 @@ function Uninstall-Gui([string]$Prefix) {
     }
 }
 
-# Both shortcuts exist and start the program of this folder.
-function Assert-Shortcuts([string]$Version, [string]$Prefix) {
-    foreach ($link in (Get-StartLink $Version), "$Desktop\Omphys $Version.lnk") {
+# The shortcuts exist, and the icon that a step pinned too, and start the program of this folder.
+function Assert-Shortcuts([string]$Prefix) {
+    foreach ($link in $StartLink, $DesktopLink, "$Pins\Omphys 1.4.0.lnk") {
+        if ($link -like "$Pins\*" -and $env:RELEASE -eq 'true') { continue }   # nothing pinned then
         if (-not (Test-Path $link)) { throw "no $link" }
         $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
         if ($target -ne "$Prefix\pythonw.exe") { throw "$link points to $target" }
@@ -40,8 +44,8 @@ function Assert-Shortcuts([string]$Version, [string]$Prefix) {
 }
 
 # Open the shortcut of the Start menu and return the process, once it has its window.
-function Open-FromStartMenu([string]$Version, [string]$Prefix) {
-    Invoke-Item (Get-StartLink $Version)
+function Open-FromStartMenu([string]$Prefix) {
+    Invoke-Item $StartLink
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
         Start-Sleep -Milliseconds 500

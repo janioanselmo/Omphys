@@ -122,8 +122,10 @@ policies of those services.
 ## Installation and removal
 
 The installer says what it changes before changing it (`-WhatIf` prints it without
-changing anything): a WSL distribution named `Omphys` and the file
-`%APPDATA%\Omphys\engine.json`. `Install-Omphys.ps1 -Uninstall` removes both
+changing anything): a WSL distribution named `Omphys-<version>` (`Omphys` up to 1.4.0), its record in
+`%LOCALAPPDATA%\Omphys\engines` and the file `%APPDATA%\Omphys\engine.json`. It then removes the older Omphys
+engines, after asking and after copying the files kept inside them to *Documents*.
+`Install-Omphys.ps1 -Uninstall` removes the engines, their records and that file
 ([Use Omphys on Windows](how-to/use-on-windows.md)).
 
 The installer of the interface writes its own folder, a Start menu entry, a desktop shortcut and the entry in the list of

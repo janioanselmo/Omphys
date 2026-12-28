@@ -65,12 +65,14 @@ from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.nodes import MaterialDialog
+from omphys_gui.qt.old_versions import Actions, OldVersionsDialog
 from omphys_gui.qt.panels import SEVERITY_MARKS, letter_points, paint_of, severity_colour
 from omphys_gui.qt.plot import PlotPanel, soft_colour
 from omphys_gui.qt.run import EngineDialog
 from omphys_gui.qt.search import SearchDialog
 from omphys_gui.qt.uq import BarsPanel
 from omphys_gui.qt.video import VideoDialog
+from omphys_gui.update.old_versions import Engine, Interface, Removal
 
 from .test_faces import MODEL, _square
 
@@ -416,6 +418,12 @@ def _proposals() -> list[tuple[int, Proposal]]:
     return [(n, Proposal({"plane": f"x = {n} cm"}, (n,), f"plane x = {n} cm")) for n in (1, 2)]
 
 
+def _old_versions(folder: Path) -> QDialog:
+    dialog = OldVersionsDialog(Actions(tuple, Removal))
+    dialog.list_parts((Interface("1.4.0", folder), Engine("Omphys", "1.4.0")))
+    return dialog
+
+
 DIALOGS: dict[type[QDialog], Callable[[Path], QDialog]] = {
     DocumentDialog: lambda folder: DocumentDialog(
         [Choice("Plate", "solid", "Plate", True), Choice("Old", "solid", "Old", False, "refused")],
@@ -425,6 +433,7 @@ DIALOGS: dict[type[QDialog], Callable[[Path], QDialog]] = {
     FacesDialog: lambda folder: FacesDialog(_proposals(), _proposals()[0][1], ()),
     InterfacesDialog: lambda folder: InterfacesDialog([("a", "b"), ("b", "c")], (), [("a", "b")]),
     MaterialDialog: lambda folder: MaterialDialog(library_materials(folder)),
+    OldVersionsDialog: lambda folder: _old_versions(folder),
     SearchDialog: lambda folder: SearchDialog(
         [Entry("physics", "Heat", "Physics"), Entry("physics", "Flow", "Physics", refusal="no")]
     ),
