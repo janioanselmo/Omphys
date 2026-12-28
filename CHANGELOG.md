@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-rf`: `matched_layer`, regions around the others where a wave dies at any angle, for open
+  space. With 12 mm and cells of 3 mm it sends back 8.1e-3 of the amplitude or less at angles from
+  30 to 70 degrees, where the `absorbing` boundary sends back 0.07 to 0.48 (#634).
 - GUI: a start page, with a new model in 2D, 2D axisymmetric or 3D, four examples that run and the
   last models; *File > Start page* brings it back (#629).
 - `mesh.adaptive` takes events, global variables and several study steps, stationary and transient:
