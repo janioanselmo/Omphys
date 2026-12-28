@@ -1,0 +1,45 @@
+"""Build hook: the example models of the start page go into the package.
+
+The files live once, in ``examples`` at the root of the repository, outside the folder of this
+package. The hook adds those that :data:`EXAMPLES` names as ``omphys_gui/examples/<name>.yaml`` to
+the source distribution and to a wheel built from the repository. A wheel built from the source
+distribution finds them already in ``src/omphys_gui``. An editable install has no copy: the GUI
+reads them where they are (``omphys_gui.model.examples``).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from hatchling.builders.hooks.plugin.interface import BuildHookInterface
+
+INSIDE = "omphys_gui/examples"
+
+EXAMPLES = (
+    "thermal/heated_plate",
+    "multiphysics/joule_wire",
+    "solid/cantilever",
+    "flow/lid_driven_cavity",
+)
+"""The folders of ``examples`` that go in; a test keeps them equal to those the page offers."""
+
+
+class ExamplesHook(BuildHookInterface):  # type: ignore[type-arg]
+    """Add the models of :data:`EXAMPLES` to the distribution being built."""
+
+    def initialize(self, version: str, build_data: dict[str, Any]) -> None:
+        """Map each model to its place in the package."""
+        if version == "editable":
+            return
+        root = Path(self.root)
+        if (root / "src" / INSIDE).is_dir():  # a source distribution
+            return
+        prefix = f"src/{INSIDE}" if self.target_name == "sdist" else INSIDE
+        for folder in EXAMPLES:
+            file = root.parent / "examples" / folder / "model.yaml"
+            if not file.is_file():
+                msg = f"no example {file}: build from a complete checkout"
+                raise FileNotFoundError(msg)
+            name = folder.rpartition("/")[2]
+            build_data["force_include"][str(file)] = f"{prefix}/{name}.yaml"

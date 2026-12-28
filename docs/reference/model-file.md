@@ -1255,6 +1255,9 @@ viscosity, the factors outgrow it. In a system with several fields, such as velo
 the factorisation is then repeated with each field scaled to the same size, which removes the
 cause; the solution, its residual and the tolerances are those of the system as given. Otherwise,
 or if that is not enough, it is repeated with twice the memory, at most three times.
+A factorisation that fits but puts off many pivots (4 % of the rows or more) may give poor solutions,
+on which Newton's method may stall: it is tried once with the fields so scaled too, and they stay so
+if that leaves at least a quarter fewer.
 `engine.notes` says which; the pivoting and the tolerances do not change. This is
 so in stationary and time steps, linear or not. Only the memory is raised in eigenvalue steps, in
 the blocks of `fieldsplit` solved with `lu` and in the superposition and force solves of

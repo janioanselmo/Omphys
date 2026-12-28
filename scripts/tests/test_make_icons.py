@@ -47,10 +47,15 @@ def test_the_add_on_has_the_same_drawing_and_shows_it() -> None:
 
 
 def test_the_package_of_the_gui_leaves_no_icon_out() -> None:
-    """Hatchling takes every file of the package folder that Git does not ignore."""
+    """Hatchling takes every file of the package folder that Git does not ignore.
+
+    So there is no ``exclude``, ``only-include`` or the like, and the one hook only adds files:
+    ``test_gui_package.py`` looks for every icon in the wheel and the sdist.
+    """
     build = tomllib.loads((ROOT / "gui/pyproject.toml").read_text(encoding="utf-8"))
     assert build["tool"]["hatch"]["build"] == {
-        "targets": {"wheel": {"packages": ["src/omphys_gui"]}}
+        "targets": {"wheel": {"packages": ["src/omphys_gui"]}},
+        "hooks": {"custom": {"path": "hatch_build.py"}},
     }
 
 
