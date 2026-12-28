@@ -38,6 +38,7 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
+from omphys_gui.model.titles import plain
 from omphys_gui.model.units import (
     convert,
     display_unit,
@@ -74,7 +75,7 @@ class FieldEditor(QWidget):
         self._value: Any = None
         self.setToolTip(_help(spec))
         self.setAccessibleName(spec.title)
-        self.setAccessibleDescription(spec.description)
+        self.setAccessibleDescription(plain(spec.description))
 
     def set_main(self, widget: QWidget) -> None:
         """Say which part of the editor has the keyboard first: the label leads to it.
@@ -729,7 +730,7 @@ class FormWidget(QWidget):
             label.setText(f"{SEVERITY_MARKS[severity]} {title}" if severity else title)
             messages = "\n".join(item.help for item in group)
             label.setToolTip("\n".join(text for text in (messages, _help(spec)) if text))
-            self.editors[path].explain(messages or spec.description)
+            self.editors[path].explain(messages or plain(spec.description))
             self.editors[path].show_findings(group)
         for fold in self.folds:
             fold.refresh(worst([i for path, g in by_field.items() if fold.holds(path) for i in g]))
@@ -830,7 +831,7 @@ class FormWidget(QWidget):
         """Let a group be turned on, with its starting value, and off, taking its key out."""
         box.setCheckable(True)
         box.setChecked(spec.on)
-        box.setAccessibleDescription(spec.description)
+        box.setAccessibleDescription(plain(spec.description))
         box.toggled.connect(
             lambda on, spec=spec: self.edited.emit(spec.path, spec.start if on else REMOVE)
         )
@@ -881,7 +882,7 @@ def _same(a: Any, b: Any) -> bool:
 
 def _help(spec: FieldSpec) -> str:
     """Return the help of a field, with what the model file calls it."""
-    return with_file_name(spec.description, spec.in_file)
+    return with_file_name(plain(spec.description), spec.in_file)
 
 
 def _written(value: Any) -> str:

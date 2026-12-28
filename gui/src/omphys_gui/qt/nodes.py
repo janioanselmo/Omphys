@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
@@ -31,6 +31,7 @@ from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.nodes import (
     CO_SIMULATION,
     CONDITIONS,
+    ENTRIES,
     OUTPUT,
     PARAMETERS,
     PHYSICS,
@@ -42,6 +43,8 @@ from omphys_gui.model.nodes import (
     Offer,
     owner,
 )
+from omphys_gui.model.steps import Step
+from omphys_gui.model.titles import plain
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.icon import icon
 from omphys_gui.qt.panels import with_file_name
@@ -99,65 +102,113 @@ class AddMenus(QObject):
         if self._catalog() is not None:
             menu.addAction(self.search_action)
             menu.addSeparator()
-        material = self._menu(menu, self.tr("&Material"), "materials")
-        for key, text in (
-            ("library", self.tr("From the &library...")),
-            ("materials", self.tr("With its &own properties")),
-        ):
-            action = QAction(text, material)
-            action.triggered.connect(partial(self._chosen, key, None))
-            material.addAction(action)
+        self._materials(self._menu(menu, self.name_of("materials"), "materials"))
         catalog = self._catalog()
         if catalog is None:
-            waiting = QAction(self.tr("Reading the installed modules..."), menu)
-            waiting.setEnabled(False)
-            menu.addAction(waiting)
+            menu.addAction(self._waiting(menu))
             return
-        self._offers(menu, self.tr("&Physics"), "physics", lambda: catalog.physics(data))
+
+        def offer(block: str, text: str = "", *, on: bool = True) -> None:
+            offers = partial(self._offered, catalog, data, block)
+            self._offers(menu, text or self.name_of(block), block, offers, on=on)
+
+        offer("physics")
 
         def shown(section: KeyPath, name: str) -> str:
             return catalog.entry_label(data, (*section, name)) if name else ""
 
         physics = owner(data, PHYSICS, selected)
-        for block, text in (
-            (CONDITIONS, self.tr("&Boundary condition")),
-            (SOURCES, self.tr("&Source")),
-        ):
-            self._offers(
-                menu,
-                self._of(text, shown(PHYSICS, physics), self.tr("select a physics")),
-                block,
-                partial(catalog.items, data, physics, block),
-                on=bool(physics),
-            )
-        self._offers(menu, self.tr("S&tudy"), "studies", lambda: catalog.steps(data))
+        for block in (CONDITIONS, SOURCES):
+            name, without = shown(PHYSICS, physics), self.tr("select a physics")
+            offer(block, self._of(self.name_of(block), name, without), on=bool(physics))
+        offer("studies")
         study = owner(data, STUDIES, selected)
-        self._offers(
-            menu,
-            self._of(self.tr("St&ep"), shown(STUDIES, study), self.tr("select a study")),
-            STEPS,
-            lambda: catalog.steps(data),
-            on=bool(study),
-        )
+        name, without = shown(STUDIES, study), self.tr("select a study")
+        offer(STEPS, self._of(self.name_of(STEPS), name, without), on=bool(study))
         menu.addSeparator()
-        for section, text in (
-            ("couplings", self.tr("&Coupling")),
-            ("constraints", self.tr("Co&nstraint")),
-            ("probes", self.tr("Pr&obe")),
-            ("state_variables", self.tr("State &variable")),
-            ("global_variables", self.tr("&Global variable")),
-            ("events", self.tr("Even&t of the run")),
+        for block in (*ENTRIES, OUTPUT, VERIFICATION, CO_SIMULATION):
+            offer(block)
+        menu.addAction(self._parameter(menu))
+
+    def fill_with(self, menu: QMenu, blocks: Sequence[str]) -> None:
+        """Put in a menu what can be added of some kinds: one alone directly, more in menus."""
+        menu.clear()
+        catalog, data = self._catalog(), self._data()
+        if blocks == ("materials",):
+            self._materials(menu)
+        elif blocks == (PARAMETERS,):
+            menu.addAction(self._parameter(menu))
+        elif catalog is None:
+            menu.addAction(self._waiting(menu))
+        elif len(blocks) == 1:
+            self._show(menu, blocks[0], self._offered(catalog, data, blocks[0]))
+        else:
+            for block in blocks:
+                self._offers(
+                    menu, self.name_of(block), block, partial(self._offered, catalog, data, block)
+                )
+
+    def lacking(self, block: str) -> str:
+        """Say what to select before adding something of a kind, or nothing."""
+        data, selected = self._data(), self._selected() or ()
+        if block in (CONDITIONS, SOURCES) and not owner(data, PHYSICS, selected):
+            return self.tr("Select a physics first")
+        if block == STEPS and not owner(data, STUDIES, selected):
+            return self.tr("Select a study first")
+        return ""
+
+    def name_of(self, block: str) -> str:
+        """Return what a kind of node is called in the menus, with its access key."""
+        return {
+            "materials": self.tr("&Material"),
+            "physics": self.tr("&Physics"),
+            CONDITIONS: self.tr("&Boundary condition"),
+            SOURCES: self.tr("&Source"),
+            "studies": self.tr("S&tudy"),
+            STEPS: self.tr("St&ep"),
+            "couplings": self.tr("&Coupling"),
+            "constraints": self.tr("Co&nstraint"),
+            "probes": self.tr("Pr&obe"),
+            "state_variables": self.tr("State &variable"),
+            "global_variables": self.tr("&Global variable"),
+            "events": self.tr("Even&t of the run"),
+            OUTPUT: self.tr("Output (&results to write)"),
+            VERIFICATION: self.tr("Veri&fication"),
+            CO_SIMULATION: self.tr("Co-simu&lation"),
+            PARAMETERS: self.tr("P&arameter..."),
+        }[block]
+
+    def _offered(self, catalog: Catalog, data: Any, block: str) -> Sequence[Offer]:
+        """Return what there is of a kind for the model as it is."""
+        selected = self._selected() or ()
+        if block == PHYSICS[0]:
+            return catalog.physics(data)
+        if block in (CONDITIONS, SOURCES):
+            return catalog.items(data, owner(data, PHYSICS, selected), block)
+        if block in (STUDIES[0], STEPS):
+            return catalog.steps(data)
+        if block in ENTRIES:
+            return catalog.entries(data, block)
+        return catalog.parts(data, block)
+
+    def _materials(self, menu: QMenu) -> None:
+        for key, text in (
+            ("library", self.tr("From the &library...")),
+            ("materials", self.tr("With its &own properties")),
         ):
-            self._offers(menu, text, section, partial(catalog.entries, data, section))
-        for block, text in (
-            (OUTPUT, self.tr("Output (&results to write)")),
-            (VERIFICATION, self.tr("Veri&fication")),
-            (CO_SIMULATION, self.tr("Co-simu&lation")),
-        ):
-            self._offers(menu, text, block, partial(catalog.parts, data, block))
-        parameter = QAction(icon(BLOCK_ICONS[PARAMETERS]), self.tr("P&arameter..."), menu)
-        parameter.triggered.connect(partial(self._chosen, PARAMETERS, None))
-        menu.addAction(parameter)
+            action = QAction(text, menu)
+            action.triggered.connect(partial(self._chosen, key, None))
+            menu.addAction(action)
+
+    def _parameter(self, menu: QMenu) -> QAction:
+        action = QAction(icon(BLOCK_ICONS[PARAMETERS]), self.name_of(PARAMETERS), menu)
+        action.triggered.connect(partial(self._chosen, PARAMETERS, None))
+        return action
+
+    def _waiting(self, menu: QMenu) -> QAction:
+        action = QAction(self.tr("Reading the installed modules..."), menu)
+        action.setEnabled(False)
+        return action
 
     def _of(self, text: str, name: str, without: str) -> str:
         if not name:
@@ -197,9 +248,11 @@ class AddMenus(QObject):
             action = QAction(text or offer.title, menu)
             if areas:  # the rest would repeat the icon of the menu
                 action.setIcon(icon(area_icon(areas.get(offer.name, ""))))
-            help_text = with_file_name(offer.description, offer.name if offer.written else "")
+            help_text = with_file_name(
+                plain(offer.description), offer.name if offer.written else ""
+            )
             action.setToolTip(help_text or offer.title)
-            action.setStatusTip(offer.description)
+            action.setStatusTip(plain(offer.description))
             action.triggered.connect(partial(self._chosen, block, offer))
             menu.addAction(action)
         if not offers:
@@ -211,6 +264,26 @@ class AddMenus(QObject):
         self.add_requested.emit(block, offer)
 
 
+MORE = "more"
+"""A button of a step for several kinds of node, less used."""
+
+STEP_BUTTONS: Mapping[Step, tuple[tuple[str, ...], ...]] = {
+    Step.GEOMETRY: (("geometry",), (PARAMETERS,)),
+    Step.MATERIALS: (("materials",),),
+    Step.PHYSICS: (("physics",), (CONDITIONS, SOURCES), ("couplings", MORE)),
+    Step.MESH: (),
+    Step.STUDY: (("studies",), (STEPS, MORE)),
+    Step.RESULTS: (("probes",), (OUTPUT,), (VERIFICATION,)),
+}
+"""The rows of buttons that add in each step."""
+
+STEP_MORE: Mapping[Step, tuple[str, ...]] = {
+    Step.PHYSICS: ("constraints", "state_variables", "global_variables", "events"),
+    Step.STUDY: (CO_SIMULATION, "events", "state_variables", "global_variables"),
+}
+"""What *More* has in each step; the events are in both, though they are seen in Physics."""
+
+
 class ModelPanel(QWidget):
     """The model tree under the buttons that add, rename, move and remove its nodes.
 
@@ -220,6 +293,8 @@ class ModelPanel(QWidget):
         The tree.
     menus : AddMenus
         The menus of *Add*.
+    geometry : QMenu
+        The menu of what makes a geometry.
 
     Signals
     -------
@@ -235,7 +310,9 @@ class ModelPanel(QWidget):
     rename_requested = Signal()
     remove_requested = Signal()
 
-    def __init__(self, tree: QTreeView, menus: AddMenus, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, tree: QTreeView, menus: AddMenus, geometry: QMenu, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self._menus = menus
         self.add_button = QToolButton(self)
@@ -277,25 +354,114 @@ class ModelPanel(QWidget):
         self.remove_button = QPushButton(self.tr("Remove"), self)
         self.remove_button.setToolTip(self.tr("Remove it; what names it is marked"))
         self.remove_button.clicked.connect(self.remove_action.trigger)
-        above, below = QHBoxLayout(), QHBoxLayout()
-        for row in (above, below):
-            row.setSpacing(3)
-        above.addWidget(self.add_button, 1)
+        self._geometry = geometry
+        self.step_buttons: dict[str, QToolButton] = {}
+        """The buttons of the step shown, by the kind of node they add."""
+        self._steps = {step: self._step_page(step) for step in Step}
+        below = QHBoxLayout()
+        below.setSpacing(3)
         for button in (self.rename_button, self.remove_button):
             button.setMinimumWidth(30)
             below.addWidget(button, 1)
         self.up_button = self._mover(Qt.ArrowType.UpArrow, self.up_action)
         self.down_button = self._mover(Qt.ArrowType.DownArrow, self.down_action)
-        above.addWidget(self.up_button)
-        above.addWidget(self.down_button)
+        below.addWidget(self.up_button)
+        below.addWidget(self.down_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(above)
+        layout.addWidget(self.add_button)
+        for page, _ in self._steps.values():
+            layout.addWidget(page)
         layout.addLayout(below)
         layout.addWidget(tree)
         tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         tree.customContextMenuRequested.connect(self._context)
         self._tree = tree
+        self.show_step(None)
+
+    def show_step(self, step: Step | None) -> None:
+        """Show the buttons of a step, or the one that adds anything for the whole tree."""
+        self.add_button.setVisible(step is None)
+        for each, (page, _) in self._steps.items():
+            page.setVisible(each is step)
+        self.step_buttons = self._steps[step][1] if step is not None else {}
+        self._enable_buttons()
+
+    def wanted_width(self) -> int:
+        """Return the width at which no button of any step is cut, in these letters and words."""
+        arrows = self.up_button.sizeHint().width() + self.down_button.sizeHint().width() + 6
+        rows: list[tuple[QWidget, ...]] = [(self.rename_button, self.remove_button)]
+        for step, (_, buttons) in self._steps.items():
+            rows += [tuple(buttons[block] for block in blocks) for blocks in STEP_BUTTONS[step]]
+        widths = [
+            len(row) * max(button.sizeHint().width() for button in row) + 3 * (len(row) - 1)
+            for row in rows  # the buttons of a row share its width
+        ]
+        return max(widths[0] + arrows, *widths[1:])
+
+    def _step_page(self, step: Step) -> tuple[QWidget, dict[str, QToolButton]]:
+        page = QWidget(self)
+        rows = QVBoxLayout(page)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(3)
+        buttons: dict[str, QToolButton] = {}
+        for blocks in STEP_BUTTONS[step]:
+            row = QHBoxLayout()
+            row.setSpacing(3)
+            for block in blocks:
+                buttons[block] = self._adder(block, step, page)
+                row.addWidget(buttons[block], 1)
+            rows.addLayout(row)
+        return page, buttons
+
+    def _adder(self, block: str, step: Step, page: QWidget) -> QToolButton:
+        text, name = {
+            "geometry": (self.tr("Add geometry"), self.tr("Add to the geometry")),
+            PARAMETERS: (self.tr("Add parameter"), self.tr("Add a parameter")),
+            "materials": (self.tr("Add material"), self.tr("Add a material")),
+            "physics": (self.tr("Add physics"), self.tr("Add a physics")),
+            CONDITIONS: (self.tr("Condition"), self.tr("Add a boundary condition")),
+            SOURCES: (self.tr("Source"), self.tr("Add a source")),
+            "couplings": (self.tr("Coupling"), self.tr("Add a coupling")),
+            "studies": (self.tr("Add study"), self.tr("Add a study")),
+            STEPS: (self.tr("Step"), self.tr("Add a step of the study")),
+            "probes": (self.tr("Add probe"), self.tr("Add a probe")),
+            OUTPUT: (self.tr("Add output"), self.tr("Add a result to write")),
+            VERIFICATION: (self.tr("Add verification"), self.tr("Add a verification")),
+            MORE: (self.tr("More"), self.tr("Add something less used")),
+        }[block]
+        button = QToolButton(page)
+        button.setText(text)
+        button.setIcon(icon("add"))
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        button.setAccessibleName(name)
+        button.setToolTip(name)
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        button.setMinimumWidth(30)  # on a low screen the forms keep their place
+        if block == "geometry":
+            button.setMenu(self._geometry)
+        elif block == PARAMETERS:
+            button.clicked.connect(
+                lambda _checked=False: self._menus.add_requested.emit(PARAMETERS, None)
+            )
+        else:
+            menu = QMenu(button)
+            menu.setAccessibleName(name)
+            menu.setToolTipsVisible(True)
+            blocks = STEP_MORE[step] if block == MORE else (block,)
+            menu.aboutToShow.connect(partial(self._menus.fill_with, menu, blocks))
+            button.setMenu(menu)
+        return button
+
+    def _enable_buttons(self) -> None:
+        """Turn off what needs something selected, and say so."""
+        for block in (CONDITIONS, SOURCES, STEPS):
+            if (button := self.step_buttons.get(block)) is not None:
+                lacking = self._menus.lacking(block)
+                button.setEnabled(not lacking)
+                button.setToolTip(lacking or button.accessibleName())
 
     def _mover(self, arrow: Qt.ArrowType, action: QAction) -> QToolButton:
         button = QToolButton(self)
@@ -313,6 +479,7 @@ class ModelPanel(QWidget):
 
     def enable(self, *, rename: bool, remove: bool, up: bool = False, down: bool = False) -> None:
         """Say what can be done with the selected node."""
+        self._enable_buttons()
         self.up_action.setEnabled(up)
         self.up_button.setEnabled(up)
         self.down_action.setEnabled(down)
