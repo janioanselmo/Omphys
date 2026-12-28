@@ -357,10 +357,10 @@ it is not 1, `relative_permeability`.
 - **Losses are left out.** The validation warns where a material has a `dielectric_loss` or a conductivity. There is no quality factor yet.
 - **Scale:** $\int \varepsilon |\mathbf{E}|^2 = 1$ J, half a joule in the mode. `normalization: max` is refused: the unknowns
   of these elements are not values of the field.
-- **0 Hz, flag `rigid`:** the electrostatic field between separate conductors, $n - 1$ of them for $n$ conductors in one cavity. The flag has
-  the name it has for solids. Ask for as many more `modes`.
-- The run does not give the cells per wavelength here. Take the [limits below](#cells-per-wavelength) for the highest mode, or compare
-  with a finer mesh.
+- **0 Hz, flag `static`:** the electrostatic field between separate conductors, $n - 1$ of them for $n$ conductors in one cavity. Ask for
+  as many more `modes`.
+- **Mesh:** each mode has `cells_per_wavelength`, in the region where they are fewest. A note says from which frequency up they are below
+  the [limits below](#cells-per-wavelength).
 
 Without the second equation every gradient of a potential is a field with $\omega = 0$, as many as the mesh has nodes inside, and the
 eigensolver finds them in place of the modes. So the weak form has one more unknown $p$, in Lagrange elements of the
@@ -447,4 +447,5 @@ formulation or `omphys run`:
 | Ports with different media, a guide turned by 45°, a bend turned by 90°, $S_{12} = S_{21}$ | as above; reciprocity to rounding |
 | Ten lowest modes of a box of 1 × 0.6 × 0.8 m, two of them double, `max_size` 0.1 m | none missing, none extra; $\omega^2$ within 2.8e-4 for degree 2 (rate 4.5) and 1.7e-2 for degree 1 (2.3) |
 | The same with $\varepsilon_r$ = 4 in half of the height, against the transcendental equations of TE and TM | within 7.2e-4 (rate 3.8) and 3.1e-2 (2.3) |
+| $\mu_r$ = 3 and $\varepsilon_r$ = 2 in half of the height | within 7.6e-4 |
 | Magnetic walls all around; metal ends and magnetic sides, with a static field | the frequencies of the closed solutions; one mode at 0 Hz, uniform; $\int \varepsilon |\mathbf{E}|^2$ = 1 J |

@@ -19,6 +19,9 @@ from omphys.domain.shared import (
 from omphys.domain.shared.quantity import si_unit_of, unit_dimension
 from omphys.domain.shared.titles import check_title
 
+RIGID = "rigid"
+"""Flag of a mode at zero frequency that is a motion of the whole body."""
+
 TIME_ORDERS = (0, 1, 2)
 """Orders of the highest time derivative a field may have (ADR 0028)."""
 
@@ -76,6 +79,10 @@ class FieldVariable:
         instead of adding the discrete error (ADR 0063).
     title : str, optional
         What a person reads for ``name``; made from it when empty.
+    zero_mode : str, optional
+        What a mode of the field at zero frequency is, one word, the flag it gets (ADR 0051):
+        ``"rigid"`` by default, a motion of the whole body; ``"static"`` for an electrostatic
+        field.
 
     Raises
     ------
@@ -95,10 +102,14 @@ class FieldVariable:
     rate_name: Identifier | None = None
     divergence_free: bool = False
     title: str = ""
+    zero_mode: str = RIGID
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         check_title(self.title, f"field {self.name}")
+        if not self.zero_mode.isidentifier():
+            msg = f"field {self.name}: zero_mode must be one word, got {self.zero_mode!r}"
+            raise InvariantViolationError(msg)
         object.__setattr__(self, "initial_varies_in", frozenset(self.initial_varies_in))
         Quantity.of(1, self.unit)  # raises UnitError if the unit is unknown
         if type(self.time_order) is not int or self.time_order not in TIME_ORDERS:

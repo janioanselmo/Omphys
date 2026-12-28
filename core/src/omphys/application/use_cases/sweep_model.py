@@ -467,7 +467,8 @@ def scalar_results(manifest: Mapping[str, Any]) -> dict[str, Scalar]:
       ``.oscillation_frequency``, Hz, for a field carried by a flow) or
       ``.load_factor``, with ``.damped_frequency`` (Hz), ``.damping_ratio`` and
       ``.eigenvalue_real`` (1/s) for a damped mode, and ``.effective_mass_<d>``
-      along each coordinate ``d`` for the natural modes of a displacement; left out, never
+      along each coordinate ``d`` for the natural modes of a displacement, and
+      ``mode.<physics>.<n>.<name>`` for what a physics reports of its modes; left out, never
       zero, where the run could not give it;
     - ``mesh.cells`` and ``mesh.vertices``.
 
@@ -524,6 +525,8 @@ def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
         for d in ("x", "y", "z"):
             quantity = f"effective_mass_{d}"
             put(steps.mode(e, quantity), e.get(quantity), str(e.get("mass_unit", "")))
+        for quantity in e.get("quantities", ()):  # of the physics (ADR 0051)
+            put(steps.mode(e, quantity), e.get(quantity), str(e.get(f"{quantity}_unit", "")))
     mesh = manifest.get("mesh", {})
     if isinstance(mesh, Mapping):
         put("mesh.cells", mesh.get("cells"), "")
