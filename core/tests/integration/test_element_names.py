@@ -74,6 +74,26 @@ SOLID = """\
       - {type: fixed, boundaries: west}
 """
 MODES = "studies: {main: {steps: [{type: eigenfrequency, modes: 1}]}}\n"
+CAVITY = """\
+schema_version: 1
+name: cavity
+geometry:
+  space: 3d
+  regions: [air]
+  boundaries: [metal]
+  source:
+    shapes: {box: {primitive: box, size: [3 cm, 2 cm, 4 cm]}}
+    regions: {air: box}
+    boundaries: {metal: [box.xmin, box.xmax, box.ymin, box.ymax, box.zmin, box.zmax]}
+mesh: {max_size: 2 cm}
+materials:
+  air: {regions: air, properties: {relative_permittivity: 1}}
+physics:
+  box:
+    type: cavity_modes
+    boundary_conditions:
+      - {type: perfect_electric_conductor, boundaries: metal}
+"""
 P2 = "Lagrange P2 elements"
 
 
@@ -102,15 +122,34 @@ def shared_dir(tmp_path: Path) -> Path:
             )
             for study in (STATIONARY, MODES)
         ),
+        (
+            CAVITY + MODES,
+            [
+                "box: Nédélec (first kind) elements of degree 2 (electric_field), "
+                f"{P2} (auxiliary unknown)"
+            ],
+        ),
     ],
-    ids=["p1", "p2", "contact", "coupled", "coupled contact", "flow", "mixed", "mixed modes"],
+    ids=[
+        "p1",
+        "p2",
+        "contact",
+        "coupled",
+        "coupled contact",
+        "flow",
+        "mixed",
+        "mixed modes",
+        "cavity",
+    ],
 )
 def test_the_elements_that_were_solved(body: str, said: list[str], shared_dir: Path) -> None:
     from mpi4py import MPI
 
     path = shared_dir / "model.yaml"
     if MPI.COMM_WORLD.rank == 0:
-        path.write_text(HEAD + body, encoding="utf-8")
+        path.write_text(
+            body if body.startswith("schema_version") else HEAD + body, encoding="utf-8"
+        )
     MPI.COMM_WORLD.barrier()
     report = run(path, shared_dir / "out")
     assert report.ok, [str(p) for p in report.problems]

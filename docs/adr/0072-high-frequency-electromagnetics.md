@@ -314,6 +314,53 @@ open space, with layers of 7.5 mm on three sides and in their corners at a third
 5. **Results:** the power each layer takes is `outgoing_power`, integrated as the weak form is, so the powers add up; a layer has no
    `dissipated_power` and gives no heat. The run says that its fields are not physical.
 
+## Note (2026-12-28): cavity modes
+
+Decision 5 stands: a second physics, `cavity_modes`, in a mixed form, through the `eigenfrequency` step and the SLEPc adapter of
+ADR 0051, both unchanged. This note adds the measure with a dielectric and the choices that the decision left open.
+
+**Form.** Find $(\mathbf E, p)$ and $\omega^2$ with $\mathbf n \times \mathbf E = 0$ and $p = 0$ on the electric conductors, such that
+
+$$
+\int \frac{1}{\mu_0 \mu_r} \nabla \times \mathbf E \cdot \nabla \times \mathbf v
++ \frac{1}{\mu_0} \int \varepsilon_r \left( \nabla p \cdot \mathbf v + \mathbf E \cdot \nabla q \right)
+= \omega^2 \int \varepsilon_0 \varepsilon_r \mathbf E \cdot \mathbf v .
+$$
+
+$p$ is zero in every mode: with $\mathbf v = \nabla p$ the curls vanish and the right side is zero by the second equation, so
+$\int \varepsilon_r |\nabla p|^2 = 0$. It changes no mode and only takes the gradients away. Lagrange elements of the degree of the Nédélec ones, which hold exactly their gradients.
+
+**Measured** by a prototype outside the repository, in a box of 1 × 0.6 × 0.8 m, empty and with $\varepsilon_r$ = 4 in half of its height;
+relative errors of $k^2$ over the first ten modes, against closed solutions (a transcendental equation per pair $m, n$ with the
+dielectric). Zeros are the gradients among the ten values returned:
+
+| Form | Degree, cells along 1 m | Unknowns | Empty: first, largest | Half filled: first, largest | Zeros |
+| --- | --- | --- | --- | --- | --- |
+| Standard, default shift | 2, 5 | 2 774 | none found | none found | 10 of 10 |
+| Standard, target at 0.9 of the first mode | 2, 5 | 2 774 | not compared | not compared | 7 of 10 |
+| Mixed, default shift | 1, 10 | 3 948 + 693 | 1.7e-3, 1.3e-2 | 1.3e-3, 1.7e-2 | 0 |
+| Mixed, default shift | 1, 20 | 29 184 + 4 641 | 4.2e-4, 3.2e-3 | 3.1e-4, 4.6e-3 | 0 |
+| Mixed, default shift | 2, 5 | 2 774 + 693 | 4.9e-4, 5.5e-3 | 6.7e-4, 9.2e-3 | 0 |
+| Mixed, default shift | 2, 10 | 20 168 + 4 641 | 3.1e-5, 4.2e-4 | 4.3e-5, 7.3e-4 | 0 |
+
+The rates between the last two meshes are 2.0 and 1.9 to 2.0 for degree 1, 4.0 and 3.7 for degree 2, with and without the dielectric. The
+mixed form costs 16 to 25 % more unknowns and needs neither a guess of the first mode nor a filter; the standard one is of no use
+with the adapter as it is.
+
+**Choices**
+
+1. **Conditions:** `perfect_electric_conductor` and `perfect_magnetic_conductor` only, and one on every outer boundary, as in
+   `electromagnetic_waves`. Ports, absorbing boundaries, layers and metals with losses make $\omega$ complex and the matrices depend on
+   it: a later part, if asked for.
+2. **Lossless.** `dielectric_loss` and `electrical_conductivity` of a material are left out, and the validation **warns** instead of refusing, so
+   the same materials serve both physics. The quality factor comes later: it needs quantities per mode, which the core does not have.
+3. **`normalization: mass`** (the default) means $\int \varepsilon |\mathbf E|^2 = 1$ J, half a joule of energy in the mode. `max` is refused: the unknowns
+   of a Nédélec element are not values of the field.
+4. **A zero frequency is kept when it is a field.** With $n$ separate conductors in one cavity there are $n - 1$ electrostatic fields, and
+   the run returns them first, at 0 Hz. They are not the gradients removed above. Two metal faces held apart by symmetry planes count
+   as two conductors; an inner conductor joined to the outer one does not.
+5. **Periodic sides** and properties that vary with anything but the coordinates are refused, as for the waves.
+
 ## References
 
 - J.-C. Nédélec, "Mixed finite elements in R³", *Numerische Mathematik* 35, 315–341, 1980.

@@ -81,7 +81,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
-    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow and electromagnetic_waves), 2, 3
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow, electromagnetic_waves and cavity_modes), 2, 3
     # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
@@ -1323,7 +1323,7 @@ Two step types solve `K φ = λ M φ` with the stiffness of the stationary probl
 and the formulation's mass (ADR 0028), instead of marching:
 
 - `eigenfrequency`, for physics whose field has a second time derivative (the
-  displacement of `solid_mechanics`, a `pde` with `mass`): `λ = ω²`, reported as natural frequencies
+  displacement of `solid_mechanics`, a `pde` with `mass`, the electric field of `cavity_modes`): `λ = ω²`, reported as natural frequencies
   `f = ω / (2π)` in Hz; `around` is a frequency (default 0 Hz).
 - `eigenvalue`, for physics with a first time derivative (`heat_transfer`, `bioheat`,
   `species_transport`, a `pde` with `damping`): the
@@ -2074,12 +2074,12 @@ physics:
       degree: 2                   # 1 (P1, the default) | 2 (P2) | 3 (P3) for heat
 ```
 
-- The elements are continuous Lagrange elements, except for `electromagnetic_waves` (below);
+- The elements are continuous Lagrange elements, except for `electromagnetic_waves` and `cavity_modes` (below);
   `degree: 1` is P1 (linear in
   each cell), `2` is P2 (quadratic), `3` is P3 (cubic). Without
   `discretization` a physics uses P1, or the lowest degree it offers where it
   does not offer 1: `laminar_flow` uses degree 2 for the velocity.
-- `electromagnetic_waves` uses Nédélec elements of the first kind, of degree 2 (its default) or 1.
+- `electromagnetic_waves` and `cavity_modes` use Nédélec elements of the first kind, of degree 2 (its default) or 1.
 - `manifest.json` records, under `engine.elements`, the elements that each physics was solved with, read
   from its spaces: `family`, `degree` and the `fields` they hold. A flow has two entries (velocity and
   pressure), and so has a solid with `formulation: mixed`: the elements of its pressure have
@@ -3515,6 +3515,9 @@ more than one step solves it.
   (`dynamics: dynamic`) and no state variable with `coupling: implicit` or a `maximum`; with
   `bdf2`, no state variable, no condition that breaks a field on an interface
   (`thermal_contact`) and no `adaptive` steps either.
+- A `cavity_modes` physics with an outer boundary without a condition, in a model that is not 3D, in a step that is not
+  `eigenfrequency`, with `normalization: max`, a `damping` or periodic sides, or with a property that depends on anything but
+  the coordinates. Losses of its materials give a warning.
 - An `electromagnetic_waves` physics with an outer boundary without a condition (the message names
   it), in a model that is not 3D, in a step that is not stationary, with periodic sides, or with a
   property that depends on anything but the coordinates; one with no `current_density` and no `port`
