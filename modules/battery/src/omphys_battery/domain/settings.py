@@ -68,6 +68,7 @@ INITIAL_SOC = SettingSpec(
     minimum=0.0,
     maximum=1.0,
     default=1.0,
+    title="Initial state of charge",
 )
 KEYS = CoSimulationKeys(
     block=(

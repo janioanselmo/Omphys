@@ -89,6 +89,7 @@ SOURCES = (
             for axis in AXES
         ),
         description="Impressed current density J; components left out are zero.",
+        title="Impressed current density",
     ),
 )
 
@@ -219,6 +220,7 @@ def _field(name: str, part: str) -> FieldVariable:
         rank=FieldRank.VECTOR,
         description=f"{part} part of the electric field (peak value, time factor e^(+j w t)).",
         time_order=0,  # a phasor: no time derivative, no initial value
+        title=f"Electric field, {part.lower()} part",
     )
 
 
@@ -238,5 +240,6 @@ ELECTROMAGNETIC_WAVES = PhysicsInterface(
     step_rules=(step_rule,),
     model_rules=(open_boundary_rule, periodic_rule, property_rule),
     parameters=(FREQUENCY,),
+    area="electromagnetics",
 )
 """The physics ``electromagnetic_waves``; ``degree`` is that of the Nédélec elements."""

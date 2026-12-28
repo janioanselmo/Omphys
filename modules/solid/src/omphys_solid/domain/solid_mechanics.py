@@ -192,6 +192,7 @@ BOUNDARY_CONDITIONS = (
         (),
         description="Fixed support: every displacement component is zero.",
         placement=Placement.ANY,
+        title="Fixed support",
     ),
     BoundaryConditionType(
         Identifier("prescribed_displacement"),
@@ -284,6 +285,7 @@ MATERIAL_PROPERTIES = (
         "youngs_modulus",
         "Pa",
         "Young's modulus E.",
+        title="Young's modulus",
         minimum=Quantity.of(0, "Pa"),
         exclusive_minimum=True,
     ),
@@ -291,6 +293,7 @@ MATERIAL_PROPERTIES = (
         "poissons_ratio",
         "",
         "Poisson's ratio nu; 0.5 (incompressible) only with formulation: mixed.",
+        title="Poisson's ratio",
         minimum=Quantity.of(-1, ""),
         maximum=Quantity.of(0.5, ""),
         exclusive_minimum=True,
@@ -421,6 +424,11 @@ MATERIAL_MODEL = PhysicsOption(
         "rubber; needs formulation: mixed)."
     ),
     not_adaptive=("saint_venant_kirchhoff", "neo_hookean", "incompressible_neo_hookean"),
+    choice_titles=(
+        ("saint_venant_kirchhoff", "Saint Venant-Kirchhoff"),
+        ("neo_hookean", "Neo-Hookean"),
+        ("incompressible_neo_hookean", "Neo-Hookean (incompressible)"),
+    ),
 )
 """The ``material_model`` option of ``solid_mechanics`` (ADR 0034, ADR 0037)."""
 
@@ -434,6 +442,10 @@ PLANE_STRESS_MATERIAL_MODEL = PhysicsOption(
         "deformations, with the out-of-plane stretch from S33 = 0."
     ),
     not_adaptive=("saint_venant_kirchhoff", "neo_hookean"),
+    choice_titles=(
+        ("saint_venant_kirchhoff", "Saint Venant-Kirchhoff"),
+        ("neo_hookean", "Neo-Hookean"),
+    ),
 )
 """The ``material_model`` option of ``solid_mechanics_plane_stress`` (ADR 0034)."""
 
@@ -860,6 +872,7 @@ SOLID_MECHANICS = PhysicsInterface(
     adaptive_mesh=True,
     adaptive_transient=True,
     buckling=True,
+    area="solid",
 )
 
 SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
@@ -882,4 +895,6 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     adaptive_mesh=True,
     adaptive_transient=True,
     buckling=True,
+    title="Solid mechanics, plane stress",
+    area="solid",
 )

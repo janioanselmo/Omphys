@@ -95,6 +95,7 @@ FORMULATION = PhysicsOption(
     ),
     time_dependent=(ELECTROQUASISTATIC,),
     not_adaptive_transient=(ELECTROQUASISTATIC,),
+    choice_titles=(("quasi_static", "Quasi-static"),),
 )
 """The ``formulation`` option of ``electric_currents`` (ADR 0044)."""
 
@@ -165,6 +166,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
                 "Boundaries without a condition are insulated."
             ),
             placement=Placement.OUTER,
+            title="Current density",
         ),
         BoundaryConditionType(
             Identifier("electrical_contact"),
@@ -252,4 +254,5 @@ ELECTRIC_CURRENTS = PhysicsInterface(
     quasi_static=True,
     options=(FORMULATION,),
     rules=(electroquasistatic_rules,),
+    area="electromagnetics",
 )

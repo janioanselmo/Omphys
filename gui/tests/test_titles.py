@@ -122,3 +122,26 @@ def find_physics(nodes: tuple[Any, ...]) -> tuple[Any, ...]:
 def test_a_declared_title_wins() -> None:
     assert field_title("h", {"x-omphys-title": "Film coefficient"}) == "Film coefficient"
     assert choice_text(True, {"true": "With inertia"}) == "With inertia"
+
+
+def test_the_menus_of_the_modules_say_each_thing_once_and_in_words(
+    complete_schema: dict[str, Any],
+) -> None:
+    """No two entries of a menu read the same, and none shows a name of the code."""
+    index = SchemaIndex(complete_schema)
+    catalog = Catalog(index)
+    kinds = index.definitions["PhysicsDoc"]["properties"]["type"]
+    assert set(kinds["x-omphys-areas"]) == set(kinds["enum"])
+    for space in ("1d", "2d", "2d_axisymmetric", "3d"):
+        data: dict[str, Any] = {"geometry": {"space": space, "regions": ["a"]}, "physics": {}}
+        menus = [catalog.physics(data)]
+        for kind in [str(offer.name) for offer in menus[0]]:
+            data["physics"] = {"p": {"type": kind}}
+            menus += [catalog.items(data, "p", b) for b in ("boundary_conditions", "sources")]
+        for menu in menus:
+            titles = [offer.title for offer in menu]
+            assert len(set(titles)) == len(titles), titles
+            assert not [title for title in titles if "_" in title]
+    names = dict(kinds["x-omphys-titles"])
+    assert names["pde"] == "Equation (PDE)"
+    assert names["solid_mechanics_plane_stress"] == "Solid mechanics, plane stress"

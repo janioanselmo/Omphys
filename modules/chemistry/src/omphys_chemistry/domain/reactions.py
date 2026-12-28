@@ -179,5 +179,6 @@ REACTIONS = CouplingInterface(
         "Reaction file (YAML), written by python -m omphys_chemistry --reactions",
     ),
     rules=(_species_bound, _one_temperature, _inside_the_tables, _heat_and_notes),
+    title="Reactions from a file",
 )
 """Published in the ``omphys.couplings`` entry-point group."""

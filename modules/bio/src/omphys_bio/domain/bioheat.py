@@ -120,6 +120,7 @@ SAR_SOURCE = SourceType(
         "Volumetric heat source given per unit mass, Q = rho SAR, with rho the density of "
         "each region's material (W/kg times kg/m^3)."
     ),
+    title="Specific absorption rate (SAR)",
 )
 
 DAMAGE_FREQUENCY_FACTOR = ParameterSpec(
