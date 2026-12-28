@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `omphys-multiphysics`: coupling `electromagnetic_heating`, the losses of a time-harmonic wave as a source of heat, with an optional `duty_factor`. It needs the physics of `omphys-rf`, which is in development and in no release, and reports `electromagnetic_power` per region. `omphys-rf` gives `dissipated_power_density` and `dissipated_power` (ADR 0072, #607).
+- For module authors: a coupling role may carry a `hint`, said when the physics bound to it does not solve its fields (#607).
 - GUI: the search of *Add* also finds by the words an engineer uses ("voltage", "fan", "clamped"). A module declares them as `synonyms` of a physics, a boundary condition, a source or a coupling, in the schema as `x-omphys-synonyms` (#608).
 - GUI: *Add → Search...* (Ctrl+K) finds what to add by title, name in the file, area of science, kind or description, for every physics and study of the model. What the model cannot take is listed with the reason (#606).
 - The complete JSON Schema has the description of each physics, and its form shows it (#606).
