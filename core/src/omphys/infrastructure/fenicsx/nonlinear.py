@@ -419,6 +419,9 @@ class NewtonSolver:
         before ``update``: values at the points that the forms hold frozen and whose
         dependence on ``u`` they write themselves (the eliminated state variables, ADR
         0042). Allowed with a constraint, for which ``u`` is then complete.
+    match_quadrature : bool, optional
+        Integrate the Jacobian of a block residual with the quadrature of the residual
+        (:func:`~omphys.infrastructure.fenicsx.joint_forms.with_degrees_of`).
     """
 
     def __init__(
@@ -436,6 +439,7 @@ class NewtonSolver:
         preconditioner: ProblemPreconditioner | None = None,
         constraint: Any = None,
         pointwise: Callable[[Any], None] | None = None,
+        match_quadrature: bool = False,
     ) -> None:
         """Compile the residual and its Jacobian; the continuation is compiled on first need."""
         from omphys.infrastructure.fenicsx.nonlocal_terms import (
@@ -463,8 +467,16 @@ class NewtonSolver:
                 "yet (ADR 0052)"
             )
             raise SimulationError(msg)
+        self.match_quadrature = match_quadrature
         self.problem = _problem(
-            residual, u, self.bcs, self.options, prefix, self.entity_maps, constraint
+            residual,
+            u,
+            self.bcs,
+            self.options,
+            prefix,
+            self.entity_maps,
+            constraint,
+            match_quadrature,
         )
         self.preconditioner = preconditioner
         if preconditioner is not None:
@@ -579,9 +591,10 @@ def _problem(
     prefix: str,
     entity_maps: Sequence[Any],
     constraint: Any,
+    match_quadrature: bool = False,
 ) -> Any:
     """Build the SNES problem: dolfinx's, or a constrained one (ADR 0052)."""
-    problem = _built(residual, u, bcs, options, prefix, entity_maps, constraint)
+    problem = _built(residual, u, bcs, options, prefix, entity_maps, constraint, match_quadrature)
     retry_with_more_memory(problem.solver.getKSP(), [p.function_space for p in parts(u)])
     return problem
 
@@ -594,6 +607,7 @@ def _built(
     prefix: str,
     entity_maps: Sequence[Any],
     constraint: Any,
+    match_quadrature: bool = False,
 ) -> Any:
     """Body of :func:`_problem`, before its linear solver is set."""
     blocked = isinstance(residual, list | tuple)
@@ -609,7 +623,7 @@ def _built(
 
     unknowns = list(parts(u)) if blocked else u
     form, jacobian = compile_residual(
-        list(residual) if blocked else residual, unknowns, entity_maps
+        list(residual) if blocked else residual, unknowns, entity_maps, match_quadrature
     )
     problem = NonlinearProblem(
         form,
@@ -752,6 +766,7 @@ class _PseudoTransient:
             f"{newton.prefix}ptc_",
             newton.entity_maps,
             newton.constraint,
+            newton.match_quadrature,
         )
         if newton.preconditioner is not None:
             newton.preconditioner.configure(self.problem)

@@ -128,6 +128,7 @@ class FieldsBlock(_Block):
                 if isinstance(m, MixedMember) and m.level is not None
             ],
             pointwise=_pointwise(elimination),
+            match_quadrature=self.members[0].context.axisymmetric,
         )
         if all(m.quasi_static for m in self.members):
             self.newton.advice = STATIONARY_ADVICE

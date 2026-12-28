@@ -31,7 +31,9 @@ order, so what is left to compile is the same on all of them.
 """
 
 
-def compile_residual(residual: Any, u: Any, entity_maps: Sequence[Any]) -> tuple[Any, Any]:
+def compile_residual(
+    residual: Any, u: Any, entity_maps: Sequence[Any], match_quadrature: bool = False
+) -> tuple[Any, Any]:
     """Compile ``F(u; v) = 0`` and its Jacobian; return both as dolfinx forms.
 
     Parameters
@@ -42,6 +44,9 @@ def compile_residual(residual: Any, u: Any, entity_maps: Sequence[Any]) -> tuple
         The unknown, or one per row.
     entity_maps : sequence of dolfinx.mesh.EntityMap
         Those of the sub-meshes the forms read.
+    match_quadrature : bool
+        Integrate the Jacobian of a block system with the quadrature of the residual where its
+        own estimate is lower (:func:`with_degrees_of`).
 
     Returns
     -------
@@ -58,6 +63,11 @@ def compile_residual(residual: Any, u: Any, entity_maps: Sequence[Any]) -> tuple
     rows = []
     for row, blocks in zip(residual, jacobian, strict=True):
         read = set(row.coefficients())
+        if match_quadrature:
+            blocks = [
+                with_degrees_of(row, block) if field in read else block
+                for field, block in zip(u, blocks, strict=True)
+            ]
         rows.append(
             compile_together(
                 [
@@ -71,6 +81,63 @@ def compile_residual(residual: Any, u: Any, entity_maps: Sequence[Any]) -> tuple
             )
         )
     return [row[0] for row in rows], [row[1:] for row in rows]
+
+
+def with_degrees_of(residual: Any, derivative: Any) -> Any:
+    """Return ``derivative`` with the quadrature of ``residual`` where its own degree is lower.
+
+    UFL estimates a degree for each form. What a residual reads that its derivative does not (a
+    load that varies in space) raises only the first, and the two rules then differ in terms that
+    are not polynomials, such as those in 1/r (ADR 0018, note of 2026-12-28). An integral with a
+    degree of its own, and those whose estimates agree, are left as they are: so is the compiled
+    form.
+    """
+    import ufl
+
+    if not derivative.integrals():
+        return derivative
+    wanted, own = _estimated_degrees(residual), _estimated_degrees(derivative)
+    changed, integrals = False, []
+    for integral in derivative.integrals():
+        ids = integral.subdomain_id()
+        places = [
+            (integral.integral_type(), "otherwise" if i == "everywhere" else i)  # as UFL's data
+            for i in (ids if isinstance(ids, tuple) else (ids,))
+        ]
+        here = [own[place] for place in places if place in own]  # none where it is zero
+        degree = max((wanted.get(place, 0) for place in places), default=0)
+        if here and degree > max(here) and "quadrature_degree" not in integral.metadata():
+            metadata = {**integral.metadata(), "quadrature_degree": degree}
+            integral = integral.reconstruct(metadata=metadata)
+            changed = True
+        integrals.append(integral)
+    return ufl.Form(integrals) if changed else derivative
+
+
+def _estimated_degrees(form: Any) -> dict[tuple[str, Any], int]:
+    """Return the degree that FFCx estimates at each (integral type, subdomain)."""
+    import ufl
+
+    data = ufl.algorithms.compute_form_data(
+        ufl.algorithms.expand_derivatives(form),
+        do_apply_function_pullbacks=True,
+        do_apply_integral_scaling=True,
+        do_apply_geometry_lowering=True,
+        preserve_geometry_types=(ufl.classes.Jacobian,),
+        do_apply_restrictions=True,
+        do_append_everywhere_integrals=False,
+    )
+    degrees: dict[tuple[str, Any], int] = {}
+    for part in data.integral_data:
+        for integral in part.integrals:
+            metadata = integral.metadata()
+            if "quadrature_degree" in metadata:
+                continue
+            for place in part.subdomain_id:
+                key = (part.integral_type, place)
+                found = int(metadata["estimated_polynomial_degree"])
+                degrees[key] = max(degrees.get(key, 0), found)
+    return degrees
 
 
 def compile_form(form: Any, entity_maps: Sequence[Any]) -> Any:

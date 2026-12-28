@@ -763,6 +763,28 @@ terms raise what the same functions find, so `omphys validate` and the run agree
 and `joule_heating` (an electric contact with the temperature on one side only). The field is
 optional; a coupling without it behaves as before.
 
+### Note (2026-12-28): quadrature of the Jacobian of an axisymmetric block
+
+- *Defect.* UFL estimates the degree of the quadrature of each form apart. A source or a condition
+  that varies in space raises that of the residual, and is not in the derivative: 9 and 7 in a
+  manufactured thermoelastic model. The two rules integrate polynomials alike, but not the terms in
+  1/r of an axisymmetric model, so the matrix is not the derivative of the residual. Newton's method
+  then converges linearly (a factor of about 5 per iteration), also for a linear problem, and a
+  group could stop with an error before the tolerance. No wrong result: what is solved is the
+  residual.
+- *Decision.* In a monolithic group of an axisymmetric model, each block of the Jacobian is
+  integrated with the degree of the residual of its row, where its own is lower. An explicit degree
+  is kept. Everything else is compiled as before: other spaces, segregated groups, single physics
+  and the integrals whose degrees are the same.
+- *Rejected:* the degree of the Jacobian for the residual (it would change what is solved, and
+  integrate the data worse); a fixed degree for all; the same in every space (more points in every
+  assembly for terms that are integrated alike).
+- *Measured* (a manufactured thermoelastic model about an axis, tolerance 1e-10): displacement form,
+  1 iteration, where it stopped with an error on every mesh; mixed form, 2 iterations where it took
+  9, 8, 6 and 5 on meshes of 1/4 to 1/32. Assembly of the matrix 1.2 to 1.3 times as long on the
+  finest. Of 309 fields of the groups in the tests, 292 keep their bits; the others change by up to
+  1e-10, what the tolerance leaves: solved to 1e-13 without this change, they are those of now.
+
 ## Answers to the questions left open
 
 Jânio (2026-12-08) accepted every recommendation below, as written. The default

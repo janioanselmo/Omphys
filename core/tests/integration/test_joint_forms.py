@@ -132,3 +132,53 @@ def test_a_form_of_the_context_is_the_solvers_and_lists_go_to_dolfinx(
     assert given == [maps]  # an entity map of a list of forms is not lost
     assert compiled[1] is None
     assert np.array_equal(fem.assemble_vector(compiled[0]).array, vector)
+
+
+@pytest.mark.parametrize("where", ["everywhere", 1, (1, 2)])
+def test_a_jacobian_with_the_quadrature_of_its_residual(where: Any) -> None:
+    """With terms in 1/r and a load, only the matching degree makes it the derivative."""
+    import numpy as np
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.joint_forms import compile_residual
+
+    square = mesh.create_unit_square(MPI.COMM_SELF, 3, 3)
+    space = fem.functionspace(square, ("Lagrange", 2))
+    cells = np.arange(square.topology.index_map(2).size_local, dtype=np.int32)
+    halves = mesh.meshtags(square, 2, cells, 1 + cells % 2)
+    dx = ufl.Measure("dx", domain=square, subdomain_data=halves, subdomain_id=where)
+    u, v, r = fem.Function(space), ufl.TestFunction(space), ufl.SpatialCoordinate(square)[0]
+    residual = (u * v / (r + 0.01) - r**5 * v) * dx
+
+    def product(match: bool) -> tuple[Any, Any]:
+        """The matrix times ones, and the change of the residual it stands for."""
+        [row], [[block]] = compile_residual([residual], [u], [], match)
+        u.x.array[:] = 0
+        before = fem.assemble_vector(row).array.copy()
+        u.x.array[:] = 1
+        change = fem.assemble_vector(row).array - before
+        return fem.assemble_matrix(block).to_dense() @ u.x.array, change
+
+    found, change = product(match=True)
+    assert np.abs(found - change).max() < 1e-13 * np.abs(change).max()
+    found, change = product(match=False)
+    assert np.abs(found - change).max() > 1e-6 * np.abs(change).max()
+
+
+def test_equal_degrees_and_given_ones_are_left_alone(
+    system: tuple[list[Any], list[Any]],
+) -> None:
+    import ufl
+
+    from omphys.infrastructure.fenicsx.joint_forms import with_degrees_of
+
+    rows, unknowns = system
+    [test] = rows[3].arguments()
+    dx = ufl.Measure("dx", domain=unknowns[3].function_space.mesh)
+    stiffness = ufl.inner(ufl.grad(unknowns[3]), ufl.grad(test)) * dx
+    same = ufl.derivative(stiffness, unknowns[3])
+    assert with_degrees_of(stiffness, same) is same
+    fixed = ufl.derivative(unknowns[3] ** 2 * test * dx(degree=2), unknowns[3])
+    assert with_degrees_of(unknowns[3] ** 2 * test * dx(degree=2), fixed) is fixed
