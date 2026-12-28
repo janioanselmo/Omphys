@@ -35,6 +35,7 @@ and a short README explaining what it shows.
 | [`multiphysics/thermal_stress_bar`](multiphysics/thermal_stress_bar/README.md) | A steel bar heated by 100 K between two rigid walls: heat and solid coupled by `thermal_expansion`, σ = −EαΔT = −240 MPa and the push on the walls. |
 | [`multiphysics/thermal_stress_pipe`](multiphysics/thermal_stress_pipe/README.md) | A thick steel pipe, hot inside: axisymmetric thermal stress against Timoshenko and Goodier's closed form. |
 | [`multiphysics/battery_discharge`](multiphysics/battery_discharge/README.md) | A cylindrical lithium-ion cell (21700, axisymmetric) discharged at 1C to its voltage limit, its electrochemistry solved with the temperature (`battery_cell`, module `omphys-battery`, needs PyBaMM): surface temperature and end of the discharge next to measurements of three cells. |
+| [`rf/waveguide_window`](rf/waveguide_window/README.md) | A PTFE plug across a WR-90 waveguide (`electromagnetic_waves`, module `omphys-rf`, in the repository only for now), 8 to 12 GHz: S11 and S21 against the transmission line, and the frequency at which nothing comes back. |
 | [`bio/muscle_slab`](bio/muscle_slab/README.md) | Pennes bioheat (`bioheat`, module `omphys-bio`): a muscle layer from the tissue library, perfused by blood at 37 °C and cooled by air; temperatures and surface heat flow against the closed form. |
 | [`bio/rf_ablation`](bio/rf_ablation/README.md) | Radiofrequency ablation of liver around a needle electrode (axisymmetric, from a STEP file): Joule heating with σ(T), Pennes bioheat, Arrhenius damage and perfusion that dies with it; current and Joule power against U I, lesion volume. |
 | [`bio/electroporation_needles`](bio/electroporation_needles/README.md) | Electroporation of a banana disc between two needles (3D, a quarter): a conductivity that rises with the highest field each point has had (`electroporation_sigmoid`, module `omphys-bio`), volumes above two thresholds, and the currents at 200, 350 and 500 V next to measured ones. |
@@ -56,6 +57,7 @@ omphys verify examples/pde/manufactured/model.yaml    # your equation's converge
 omphys run examples/multiphysics/joule_wire/model.yaml  # Joule heating: 307.1 K, 17.75 A
 omphys run examples/multiphysics/thermal_stress_bar/model.yaml  # thermal stress: 240 MPa between two walls
 omphys run examples/multiphysics/battery_discharge/model.yaml  # battery cell: 47.3 degC at the surface, 2.5 V at 3371 s
+omphys sweep examples/rf/waveguide_window/model.yaml  # waveguide: S11 = 0.0035 at 9.75 GHz, 0.475 at 8 GHz
 omphys run examples/bio/rf_ablation/model.yaml        # RF ablation: 87.2 degC, lesion 0.738 cm^3
 omphys run examples/bio/electroporation_needles/model.yaml  # electroporation: 0.794 A at 500 V (2 x the model's)
 omphys run examples/thermal/steel_wall/model.yaml   # needs the FEM engine (conda, Docker or WSL2)
