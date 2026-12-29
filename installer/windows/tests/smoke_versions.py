@@ -88,13 +88,18 @@ def powershell(command: str) -> str:
     """Run a command with the functions of the shortcuts, and stop if it fails."""
     text = f"$OutputEncoding = [Console]::OutputEncoding = [Text.Encoding]::UTF8\n. '{SHORTCUTS}'"
     code = base64.b64encode(f"{text}\n{command}\n".encode("utf-16-le")).decode()
-    run = subprocess.run(
-        ["pwsh", "-NoProfile", "-NonInteractive", "-EncodedCommand", code],
-        capture_output=True,
-        encoding="utf-8",
-        env=environment(),
-        check=False,
-    )
+    try:
+        run = subprocess.run(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-EncodedCommand", code],
+            capture_output=True,
+            encoding="utf-8",
+            env=environment(),
+            check=False,
+            timeout=LONG / 2,
+        )
+    except subprocess.TimeoutExpired as stuck:
+        said = f"{stuck.stdout or ''}\n{stuck.stderr or ''}"
+        raise TimeoutError(f"{command}: not in {LONG / 2:.0f} s: {said}") from None
     if run.returncode != 0:
         raise RuntimeError(f"{command}: {run.stdout}\n{run.stderr}")
     return run.stdout
