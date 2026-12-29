@@ -109,7 +109,7 @@ class Entry:
 
     def rank(self, word: str) -> int | None:
         """Return how well a word of the search matches, 0 the best, or ``None``."""
-        title = _plain_letters(self.title)
+        title = plain_letters(self.title)
         name = self.offer.name if self.offer is not None and self.offer.written else ""
         if any(part.startswith(word) for part in _APART.split(title)):
             return _IN_TITLE
@@ -117,9 +117,9 @@ class Entry:
             (_INSIDE_TITLE, title),
             (_IN_NAME, name.lower()),
             (_IN_SYNONYM, self._synonym(word)),
-            (_IN_AREA, f"{self.area} {_plain_letters(tr(in_words(self.area)))}"),
-            (_IN_KIND, _plain_letters(self.kind)),
-            (_IN_TEXT, _plain_letters(self.description)),
+            (_IN_AREA, f"{self.area} {plain_letters(tr(in_words(self.area)))}"),
+            (_IN_KIND, plain_letters(self.kind)),
+            (_IN_TEXT, plain_letters(self.description)),
         ):
             if word in text:
                 return place
@@ -128,13 +128,13 @@ class Entry:
     def _synonym(self, start: str) -> str:
         """Return the synonym with a word that starts so, if there is one."""
         synonyms = self.offer.synonyms if self.offer is not None else ()
-        for synonym in map(_plain_letters, synonyms):
+        for synonym in map(plain_letters, synonyms):
             if any(part.startswith(start) for part in (synonym, *_APART.split(synonym))):
                 return synonym
         return ""
 
 
-def _plain_letters(text: str) -> str:
+def plain_letters(text: str) -> str:
     """Return a text in lowercase and without accents: ``condução`` is found by ``conducao``."""
     apart = unicodedata.normalize("NFKD", text.lower())
     return "".join(letter for letter in apart if not unicodedata.combining(letter))
@@ -156,7 +156,7 @@ def search(entries: Sequence[Entry], text: str) -> tuple[Entry, ...]:
     area, in the kind and in the description, and the best matches come first. Capitals and
     accents make no difference.
     """
-    words = _plain_letters(text).split()
+    words = plain_letters(text).split()
     if not words:
         return tuple(entries)
     found: list[tuple[bool, int, int]] = []

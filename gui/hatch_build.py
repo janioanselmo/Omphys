@@ -1,4 +1,4 @@
-"""Build hook: the example models of the start page go into the package.
+"""Build hook: the example models of the gallery go into the package.
 
 The files live once, in ``examples`` at the root of the repository, outside the folder of this
 package. The hook adds those that :data:`EXAMPLES` names as ``omphys_gui/examples/<name>.yaml`` to
@@ -18,9 +18,27 @@ INSIDE = "omphys_gui/examples"
 
 EXAMPLES = (
     "thermal/heated_plate",
+    "thermal/steel_wall",
+    "thermal/pipe_insulation",
+    "thermal/circuit_board",
+    "thermal/hollow_sphere",
+    "thermal/fin_sweep",
+    "thermal/reentrant_corner",
+    "thermal/oscillating_wall",
+    "electric/busbar",
+    "electric/capacitor_fringing",
     "multiphysics/joule_wire",
     "solid/cantilever",
+    "solid/cantilever_modes",
+    "solid/rubber_pad",
+    "multiphysics/thermal_stress_pipe",
     "flow/lid_driven_cavity",
+    "flow/heated_pipe",
+    "flow/heated_cavity",
+    "species/reactive_channel",
+    "species/consecutive_reactions",
+    "bio/muscle_slab",
+    "bio/electroporation_needles",
 )
 """The folders of ``examples`` that go in; a test keeps them equal to those the page offers."""
 

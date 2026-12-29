@@ -11,7 +11,6 @@ from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.examples import EXAMPLES
 from omphys_gui.model.validation import ValidationResult
 from omphys_gui.qt import main_window
 from omphys_gui.qt.main_window import MainWindow
@@ -52,7 +51,7 @@ def test_a_space_starts_a_model_with_one_click(window: MainWindow, space: str) -
     assert window.footer.isVisible() and window.problems_dock.isHidden()
 
 
-@pytest.mark.parametrize("name", EXAMPLES)
+@pytest.mark.parametrize("name", ["heated_plate", "joule_wire", "cantilever", "lid_driven_cavity"])
 def test_an_example_opens_as_a_new_model(window: MainWindow, name: str) -> None:
     window.ask_to_save = _no_question  # type: ignore[method-assign]
     window.start_page.cards[name].click()
