@@ -136,6 +136,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Radiation between surfaces with an obstacle in the way gives slightly different results** (`surface_to_surface`, flat
+  facets; every version from 0.1.0 to 1.4.0). The two ends of the rays depended on one another, so more `rays` did not bring
+  the visible fraction to the exact one, and planar 2D models weighted the rays with the kernel of 3D. Raw view factors with
+  16 / 256 rays, one circle around another: 2.3e-3 / 2.1e-3 off, against 9.1e-2 with either. In closed cavities the correction
+  of the factors already took most of the error away; open ones kept it. In a few coarse cases the default 16 rays are now a
+  little further off: raise `rays`. Some closed cavities were also refused as open. Surfaces with nothing between them do not
+  change; stored view factors are computed again once (ADR 0022, #688).
 - On Windows, programs started by name are found again after Gmsh was used: Gmsh cut the `PATH` of the process (#683).
 - An older version that cannot be removed no longer keeps an update open for ever: after three starts Omphys says so once and
   leaves it to *Help → Remove older versions...* (#683).
