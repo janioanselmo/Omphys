@@ -463,3 +463,19 @@ def test_a_target_not_reached_by_the_adaptive_mesh_is_a_warning() -> None:
     engine = {**MANIFEST["engine"], "adaptive": {"target_reached": False, "warning": text}}
     document = build_report({**MANIFEST, "engine": engine}, FOLDER, _tables())
     assert _section(document, "Warnings and notes").lines[0] == f"warning: {text}"
+
+
+@pytest.mark.parametrize("file", ["/home/ana/work/wall.yaml", r"C:\Users\ana\work\wall.yaml"])
+def test_the_report_names_the_model_file_without_its_folder(file: str) -> None:
+    document = build_report(
+        {**MANIFEST, "model": {**MANIFEST["model"], "file": file}}, FOLDER, _tables()
+    )
+    assert "Model: wall (wall.yaml)" in _section(document, "Run").lines
+    assert "ana" not in str(document)
+
+
+def test_a_field_out_of_the_range_of_the_data_is_told_without_any_note() -> None:
+    warning = {"physics": "heat", "field": "temperature", "range_of_field": [1.0, 2.0]}
+    document = build_report({"warnings": [warning]}, FOLDER, _tables())
+    (table,) = _section(document, "Warnings and notes").tables
+    assert table.rows == (("heat", "temperature", "1, 2"),)

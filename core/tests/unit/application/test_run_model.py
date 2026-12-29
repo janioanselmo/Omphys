@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -858,3 +859,12 @@ def test_the_manifest_has_the_mesh_the_solver_refined(model_file: Path, tmp_path
     assert report.ok, report.problems
     assert report.manifest["mesh"] == {"cells": 4321, "vertices": 1234}
     assert report.mesh is not None and report.mesh.cells == 4321
+
+
+def test_the_manifest_keeps_the_model_as_it_was_run(model_file: Path, tmp_path: Path) -> None:
+    text = MODEL + "\nviews:\n  Hot: {type: picture, field: temperature}\n"
+    model_file.write_text(text, encoding="utf-8")
+    model = _run(model_file, tmp_path / "a").manifest["model"]
+    assert model["content"]["name"] == "bar" and "views" not in model["content"]
+    assert model["content"] == json.loads(json.dumps(model["content"]))
+    assert model_fingerprint(model["content"]) == model["sha256"]

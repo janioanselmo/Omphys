@@ -242,7 +242,8 @@ leaves that value out.
 
 `manifest.json` records how the run was made (RNF-02): Omphys, Python, dolfinx
 and PETSc versions, platform, number of processes, the SHA-256 of the model
-content (independent of comments and key order), mesh size, unknowns, timings,
+content (independent of comments and key order), that content (`model.content`: the model as it was
+run, with the values of its parameters and without its `views`), mesh size, unknowns, timings,
 the range of each field (at the final time, given as `time` in s, for a
 transient step), the boundary quantities and the files written. When a
 solved field leaves a material table or the `valid_for` range of a material

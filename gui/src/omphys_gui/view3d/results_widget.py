@@ -52,6 +52,7 @@ from omphys_gui.qt.no_results import NoResults
 from omphys_gui.qt.numbers import NumberBox, WholeBox
 from omphys_gui.qt.panels import CompactBox, paint_of, with_file_name
 from omphys_gui.qt.plot import letter_scale
+from omphys_gui.qt.report import ReportRow
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
@@ -206,6 +207,8 @@ class ResultsView(QWidget):
         The user asked to run the model, where there are no results yet.
     save_requested()
         The user asked to save what is shown as a view of the model (ADR 0076).
+    report_requested()
+        The user asked for a report of these results (ADR 0047).
     changed()
         What is shown may have changed: the field, how it is drawn, the point of view.
     """
@@ -213,6 +216,7 @@ class ResultsView(QWidget):
     open_requested = Signal()
     run_requested = Signal()
     save_requested = Signal()
+    report_requested = Signal()
     changed = Signal()
 
     def __init__(
@@ -340,6 +344,16 @@ class ResultsView(QWidget):
         self.video_row = VideoRow(self)
         self.video_row.finished.connect(self._video_saved)
 
+        self.report_button = QPushButton(self.tr("Report..."), self)
+        self.report_button.setToolTip(
+            self.tr(
+                "Write a report to send or print, with the model, the saved views and the tables"
+            )
+        )
+        self.report_button.clicked.connect(lambda _on=False: self.report_requested.emit())
+        self.report_row = ReportRow(self)
+        self.report_row.finished.connect(lambda _outcome: self._enable())
+
         self.save_view_button = QPushButton(self.tr("Save view..."), self)
         self.save_view_button.setShortcut(QKeySequence("Ctrl+D"))
         self.save_view_button.setToolTip(
@@ -358,6 +372,7 @@ class ResultsView(QWidget):
         for widget, name in (
             (self.save_view_button, self.tr("Save what is shown as a view of the model")),
             (self.video_button, self.tr("Save the animation to a file")),
+            (self.report_button, self.tr("Write a report of these results")),
             (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
             (self.speed_box, self.tr("Speed of the animation")),
@@ -409,6 +424,7 @@ class ResultsView(QWidget):
         saving.setContentsMargins(0, 0, 0, 0)
         saving.addWidget(self.save_view_button)
         saving.addWidget(self.video_button)
+        saving.addWidget(self.report_button)
         self.pages.setCornerWidget(corner)
         self.pages.currentChanged.connect(self._page_chosen)
         self.status = QLabel(self.tr("No results yet."), self)
@@ -451,6 +467,7 @@ class ResultsView(QWidget):
         layout.addLayout(marks)
         layout.addLayout(fourth)
         layout.addWidget(self.video_row)
+        layout.addWidget(self.report_row)
         layout.addWidget(self.notice)
         layout.addWidget(self.pages, 1)
         layout.addWidget(self.status)
@@ -582,6 +599,7 @@ class ResultsView(QWidget):
         focus = QApplication.focusWidget()
         had = focus is not None and self.nothing.isAncestorOf(focus)
         self._stack.setCurrentWidget(self.nothing if self.results is None else self.work)
+        self._enable()
         if had and self.results is not None:
             self.field_box.setEnabled(bool(self.results.fields))
             box = self.field_box if self.results.fields else self.open_button
@@ -622,6 +640,7 @@ class ResultsView(QWidget):
         self.play_button.setChecked(False)
         self._timer.stop()
         self.video_row.shutdown()
+        self.report_row.shutdown()
         self._loader.shutdown()
         self._finder.shutdown()
         self._scan.shutdown()
@@ -875,6 +894,7 @@ class ResultsView(QWidget):
         self.play_button.setEnabled(several or swings)
         self.speed_box.setEnabled(several or swings)
         self.video_button.setEnabled((several or swings) and not self.video_row.busy)
+        self.report_button.setEnabled(self.results is not None and not self.report_row.busy)
         directed = shown and field is not None and field.vector
         self.arrows_box.setEnabled(directed)
         self.streamlines_box.setEnabled(directed and axes > 1)

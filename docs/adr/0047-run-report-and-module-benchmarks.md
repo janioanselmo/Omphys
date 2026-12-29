@@ -3,6 +3,8 @@
 - **Status:** Accepted (pre-approved, 2026-12-09)
 - **Date:** 2026-12-11
 - **Ticket:** `CLI_REPORT_BENCH` (RF-28, mandatory for v1.0; RF-11; RF-27)
+- **Amended:** 2026-12-29 (`GUI_REPORT`): HTML in one file, the model kept in the manifest, and
+  a report written from the interface; see [the amendment](#amendment-of-2026-12-29-the-report-of-the-interface)
 
 ## Context
 
@@ -147,6 +149,33 @@ logic is tested with fakes.
   the reference's own mesh spread, from its README) and `petri_electrodes_reference`
   (requires `petri.msh` and
   the author's `reference.local.yaml`: skipped until they are there).
+
+## Amendment of 2026-12-29: the report of the interface
+
+The interface writes a report for a reader who does not have Omphys: a client, a class, a paper. It
+uses the same `ReportDocument` and the same writer as `omphys report`, which stays the technical
+record of a run. What changed:
+
+- **HTML is one file.** The plots and pictures are inside it (`data:` URIs), so it can be sent by
+  mail; `<stem>_plots/` is written for Markdown only. The page is always light, has rules for A4
+  paper, escapes all it is given, and carries a policy that forbids it to load anything.
+- **`ReportDocument` grew** pictures, paragraphs, parts of a section, warnings of a section and of
+  the document, colours of a table's rows and a language. All are optional.
+- **The manifest keeps the model as it was run**, under `model.content`: parameters replaced by
+  their values, without `views`. Its fingerprint is `model.sha256`. A report can then tell what was
+  solved after the model file has changed. For an older manifest the interface describes the model
+  that is open only if its fingerprint is the one of the run; else the report says that it cannot.
+- **The model's file is named without its folder**, in both reports.
+- The interface's report has the pictures of the saved views (ADR 0076), in their order. It leaves
+  out the folders, the machine, its system and the version of Python. Folders are taken out of each
+  message and again out of the whole document, with more taken out than needed when in doubt: a
+  path without quotes goes up to its last separator, and only the name of a known kind of file stays.
+- It is drawn by another process, as the videos are: the window stays free, *Cancel* stops it, and
+  the file appears only when it is complete.
+
+**No PDF is written.** The browser prints the page to PDF. The text engine of Qt, already
+installed with the interface, was tried: it leaves headings alone at the foot of a page and cuts
+lines of text. Its web engine would add hundreds of megabytes to the installer.
 
 ## Alternatives considered
 

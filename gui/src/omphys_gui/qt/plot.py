@@ -32,24 +32,11 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.plots import MAX_CURVES, Plot, Table, write_table
-from omphys_gui.model.units import display_unit
 from omphys_gui.qt.panels import dark, letter_points
-
-LIGHT = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
-DARK = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
-"""The curves' colours, in a fixed order that colour-blind readers can follow."""
-
-MARKERS = ("o", "s", "^", "D", "v", "P", "X", "*")
-"""The curves' marks, in the same order: each is told from the others without its colour."""
+from omphys_gui.view3d.curves import Look, clean_axes, draw_curves
 
 USUAL_LETTERS = 9.0
 """The size of the system's letters, in points, for which those of the drawings were chosen."""
-
-MARKED = 30
-"""Curves of at most this many points show each of them."""
-
-LONGEST_LABEL = 32
-"""A longer name of the vertical axis would be cut: its unit stays there, its name in the title."""
 
 _Index = QModelIndex | QPersistentModelIndex
 _TOP = QModelIndex()
@@ -366,70 +353,29 @@ class PlotPanel(TablePanel):
             self.stack.addWidget(self._canvas)
         return self._canvas is not None
 
-    def _clean_axes(self) -> tuple[Any, tuple[str, ...], str, str, str]:
-        """Start a drawing: the axes, the series' colours, and those of text, notes and paper."""
+    def _look(self) -> Look:
+        """Return the colours of the drawing: those of the palette."""
         palette = self.palette()
-        base = palette.color(QPalette.ColorRole.Base)
-        night = dark(palette)
-        ink = palette.color(QPalette.ColorRole.Text).name()
-        soft = soft_colour(palette)
-        figure = self._canvas.figure
-        figure.clear()
-        figure.set_facecolor(base.name())
-        axes = self.axes = figure.add_subplot()
-        self._cursor = None
-        axes.set_facecolor(base.name())
-        axes.tick_params(colors=soft, labelsize=self.letters())
-        axes.grid(visible=True, color="#303030" if night else "#e7e7e7", linewidth=0.8)
-        axes.set_axisbelow(True)
-        for side, spine in axes.spines.items():
-            spine.set_visible(side in ("left", "bottom"))
-            spine.set_color("#474747" if night else "#c2c2c2")
-        return axes, DARK if night else LIGHT, ink, soft, base.name()
+        return Look(
+            ink=palette.color(QPalette.ColorRole.Text).name(),
+            soft=soft_colour(palette),
+            paper=palette.color(QPalette.ColorRole.Base).name(),
+            night=dark(palette),
+            scale=letter_scale(self),
+        )
 
-    def letters(self, points: float = 10.0) -> float:
-        """Return a size of letters, in points, at the scale of the system's."""
-        return points * letter_scale(self)
+    def _clean_axes(self) -> tuple[Any, Look]:
+        """Start a drawing: its axes, and the colours and the size of letters to draw with."""
+        look = self._look()
+        self._cursor = None
+        self.axes = clean_axes(self._canvas.figure, look)
+        return self.axes, look
 
     def _draw(self) -> None:
-        plot = self.plot
-        assert plot is not None
-        axes, colours, ink, soft, paper = self._clean_axes()
-        few = len(plot.x) <= MARKED
-        several = len(plot.curves) > 1
-        for curve, colour, marker in zip(plot.curves, colours, MARKERS, strict=False):
-            axes.plot(
-                plot.x,
-                curve.y,
-                color=colour,
-                linewidth=1.8 if plot.joined else 0.0,
-                marker=marker if few or several or not plot.joined else None,
-                markevery=1 if few or not plot.joined else len(plot.x) // 10,
-                markersize=5 if few or (several and plot.joined) else 3,
-                label=curve.label,
-            )
-        axes.set_title(plot.title, color=ink, fontsize=self.letters())
-        axes.set_xlabel(plot.x_label, color=soft, fontsize=self.letters())
-        long = len(plot.y_label) > LONGEST_LABEL and plot.y_name in plot.title
-        unit = f"({display_unit(plot.y_unit)})" if plot.y_unit else ""
-        axes.set_ylabel(unit if long else plot.y_label, color=soft, fontsize=self.letters())
-        axes.ticklabel_format(useOffset=False)
-        low, high = self.limits or self._ends(plot)
-        margin = 0.05 * (high - low)
-        axes.set_ylim(low - margin, high + margin)
-        if several:
-            axes.legend(
-                fontsize=self.letters(8.5), labelcolor=ink, facecolor=paper, framealpha=0.8
-            )
+        assert self.plot is not None
+        axes, look = self._clean_axes()
+        draw_curves(axes, self.plot, look, self.limits)
         self._canvas.draw_idle()
-
-    @staticmethod
-    def _ends(plot: Plot) -> tuple[float, float]:
-        """Return the curves' range; round-off of a constant one is not stretched."""
-        from omphys_gui.view3d.results import colour_limits
-
-        numbers = [v for c in plot.curves[:MAX_CURVES] for v in c.y if math.isfinite(v)]
-        return colour_limits(min(numbers, default=0.0), max(numbers, default=1.0))
 
     def _hover(self, event: Any) -> None:
         plot = self.plot
