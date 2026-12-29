@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
 - Material library: 64 new materials (80 in all): metals and alloys, silicon, FR-4, glasses and ceramics, building materials,
   plastics, fluids and tissues, each value with its source and validity range. *From the library...* now lists them by
   subject, with a search in English and in the language of the window, and says what each one has the properties for (#694).
+- Named views of the results: *Save view...* (Ctrl+D) keeps a picture, a line plot, the probes or a table in the model file
+  (optional block `views`, ADR 0076), and it is drawn again after each run. Omphys 1.5.0 and older do not open a model that
+  has them (#699).
+- Streamlines of a vector field, and lines or surfaces of equal value, in the results, the saved views and the videos (#701).
 
 ### Changed
 
