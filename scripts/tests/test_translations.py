@@ -16,8 +16,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 TERMS = ROOT / "docs" / "reference" / "portuguese-terms.md"
-APART = {("gui", "Log"), ("gui", "Stop")}
-"""Said of other things in the model file: a logarithmic scale and where a range ends."""
+APART = {("gui", "Cut"), ("gui", "Log"), ("gui", "Stop")}
+"""Said of other things in the model file: the plane that cuts a view of the results (the tool of
+the geometry is a verb), a logarithmic scale and where a range ends."""
 
 pytest.importorskip("omphys_gui")
 
