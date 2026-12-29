@@ -77,3 +77,16 @@ def test_the_names_are_seen_on_the_background(paint: Paint) -> None:
     for colour in (*paint.names, UNNAMED_COLOR):
         low, high = sorted((light(colour), light(paint.paper)))
         assert high / low >= 3, colour
+
+
+@pytest.mark.parametrize("paint", [LIGHT, DARK], ids=["light", "dark"])
+def test_the_z_handle_is_seen_over_a_body_as_blue(paint: Paint) -> None:
+    from omphys_gui.view3d.handles import CASING_COLOUR, COLOURS
+
+    def contrast(one: str, other: str) -> float:
+        low, high = sorted(float(_linear(c) @ [0.2126, 0.7152, 0.0722]) for c in (one, other))
+        return (high + 0.05) / (low + 0.05)
+
+    assert contrast(CASING_COLOUR, COLOURS["z"]) > 3
+    for behind in (paint.paper, paint.names[0]):
+        assert max(contrast(c, behind) for c in (CASING_COLOUR, COLOURS["z"])) > 2

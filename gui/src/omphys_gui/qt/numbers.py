@@ -1,9 +1,13 @@
-"""Number boxes that read a number as the model file does, in every language of the system.
+"""Numbers as the model file has them, read and shown, in every language of the system.
 
 Qt's own follow the system: there "1,5" may be 15 (a comma between thousands, which it drops)
 and "1.5" too, where the comma is the decimal sign. Here the point is the decimal sign and
 nothing goes between thousands. Any other text stays while it is typed, and is never made a
 number: when the box is left, the value before comes back and a tip says what to write.
+
+What is only shown has the point too: beside a field with ``2.5``, a ``2,5`` would look like
+another kind of number. A large count has spaces between its thousands (:func:`counted`), which
+nobody can take for a decimal sign.
 """
 
 from __future__ import annotations
@@ -58,6 +62,17 @@ class WholeBox(QSpinBox):
             tell(self, self.tr("Write a whole number, with nothing between thousands."))
             return text
         return super().fixup(text)
+
+
+def counted(count: int) -> str:
+    """Write how many there are of something: ``12 500``, and ``1250`` as it is.
+
+    Examples
+    --------
+    >>> counted(1250), counted(1234567).split()
+    ('1250', ['1', '234', '567'])
+    """
+    return f"{count:,}".replace(",", "\N{NO-BREAK SPACE}") if abs(count) >= 10_000 else str(count)
 
 
 def tell(box: QWidget, text: str) -> None:

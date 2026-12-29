@@ -15,6 +15,7 @@ from omphys_gui.model.meshing import BY_HAND, LEVELS, MeshChoice, MeshFacts
 from omphys_gui.model.steps import Step
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.mesh_bar import MeshBar
+from omphys_gui.qt.numbers import counted
 
 PLATE = """\
 schema_version: 1
@@ -84,7 +85,7 @@ def test_the_mesh_is_seen_with_its_cells_and_made_again_at_another_level(
     _seen(window, qtbot)
     cells = window.meshing.facts.cells
     assert cells is not None and cells > 500
-    assert QLocale().toString(cells) in bar.facts.text()
+    assert counted(cells) in bar.facts.text()
     assert "Good" in bar.facts.text()
     assert window.view.preview is not None and window.view.preview.is_mesh
 
@@ -130,6 +131,19 @@ def test_a_level_that_cannot_be_made_says_why(window: MainWindow) -> None:
     window.meshing._made(number, PreviewOutcome(None, (PreviewProblem("no room"),)))
     assert "no room" in window.view.status.text()
     assert not window.meshing.bar.busy
+
+
+@pytest.mark.parametrize("system", ["pt_BR", "en_US"])
+def test_the_numbers_of_the_bar_are_the_same_on_every_system(qtbot: QtBot, system: str) -> None:
+    before = QLocale()
+    QLocale.setDefault(QLocale(system))
+    try:
+        bar = MeshBar()
+        qtbot.addWidget(bar)
+        bar.show_state(MeshChoice("fine"), MeshFacts(12345, worst=0.05, poor_cells=7))
+    finally:
+        QLocale.setDefault(before)
+    assert "12\N{NO-BREAK SPACE}345" in bar.facts.text() and "0.05" in bar.facts.text()
 
 
 def test_what_the_bar_says(qtbot: QtBot) -> None:

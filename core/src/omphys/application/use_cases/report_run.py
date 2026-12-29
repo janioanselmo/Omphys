@@ -13,6 +13,9 @@ run``) and the CSV series next to it (``<stem>_probes.csv``, ADR 0019, and
    the region series (in time), when the series have more than one instant;
 7. warnings, notes and the files written.
 
+The folders of the computer are taken out of all of it (:mod:`omphys.application.private`), as a
+report may go to somebody else; the manifest keeps them.
+
 The document is plain data (:mod:`omphys.application.ports.report`); a
 :class:`~omphys.application.ports.report.ReportWriter` renders it.
 """
@@ -38,6 +41,7 @@ from omphys.application.ports.report import (
     TableReader,
     WrittenReport,
 )
+from omphys.application.private import Private
 from omphys.application.use_cases.elements import element_lines
 from omphys.application.use_cases.mesh_quality import quality_lines
 from omphys.application.use_cases.package_versions import package_label
@@ -86,6 +90,7 @@ def report_run(
     output: Path | None = None,
     html: bool = False,
     plots: bool = True,
+    folders: Iterable[object] = (),
 ) -> ReportOutcome:
     """Write the report of a run from its manifest.
 
@@ -106,6 +111,8 @@ def report_run(
         Default to HTML instead of Markdown.
     plots : bool, optional
         Draw the plots (needs matplotlib in the writer; skipped cleanly otherwise).
+    folders : iterable of str or Path, optional
+        Folders known to be the user's: the report never names them, however they are written.
 
     Returns
     -------
@@ -118,16 +125,26 @@ def report_run(
         problem = Problem(f"{path}: no run manifest (give a results folder of omphys run)")
         return ReportOutcome(path, problems=(problem,))
     folder = path.parent
-    document = build_report(manifest, folder, tables)
+    document = build_report(manifest, folder, tables, folders)
     destination = (
         output if output is not None else folder / ("report.html" if html else "report.md")
     )
     return ReportOutcome(path, writer.write(document, destination, plots=plots))
 
 
-def build_report(manifest: Mapping[str, Any], folder: Path, tables: TableReader) -> ReportDocument:
-    """Build the report document of a manifest; the series are looked for in ``folder``."""
+def build_report(
+    manifest: Mapping[str, Any],
+    folder: Path,
+    tables: TableReader,
+    folders: Iterable[object] = (),
+) -> ReportDocument:
+    """Build the report document of a manifest; the series are looked for in ``folder``.
+
+    ``folders`` are known to be the user's, besides that of the model, and are not told.
+    """
     model = manifest.get("model", {})
+    there = str(model.get("file") or "").replace("\\", "/").rpartition("/")[0]
+    private = Private((there, *folders))
     name = str(model.get("name", "?"))
     sections = [
         _run_section(manifest),
@@ -139,10 +156,12 @@ def build_report(manifest: Mapping[str, Any], folder: Path, tables: TableReader)
         _solver_section(manifest.get("engine", {})),
         _results_section(manifest),
         *_series_sections(manifest, folder, tables),
-        *_notes_section(manifest),
+        *_notes_section(manifest, private),
         _files_section(manifest.get("files", [])),
     ]
-    return ReportDocument(f"Run report: {name}", tuple(s for s in sections if s is not None))
+    document = ReportDocument(f"Run report: {name}", tuple(s for s in sections if s is not None))
+    cleaned: ReportDocument = private.everywhere(document)
+    return cleaned
 
 
 # --------------------------------------------------------------------------- cells
@@ -271,7 +290,7 @@ def _physics_section(
         for body, regions in entry.get("bodies", {}).items():
             lines.append(f"{label}: body {body}, regions {', '.join(regions)}")
         if "equation" in entry:
-            text = json.dumps(entry["equation"], sort_keys=True, default=str)
+            text = json.dumps(entry["equation"], sort_keys=True, default=str, ensure_ascii=False)
             lines.append(f"{label}: equation {text}")
     table = Table(("physics", "type", "degree", "options", "parameters"), tuple(rows))
 
@@ -419,11 +438,20 @@ def _matrix_table(entry: Mapping[str, Any]) -> Table:
     return Table(header, rows, title)
 
 
-def _notes_section(manifest: Mapping[str, Any]) -> list[Section]:
+def _notes_section(manifest: Mapping[str, Any], private: Private) -> list[Section]:
+    """Return the notes of the engine; one that may still name a folder is left out and counted."""
     engine = manifest.get("engine", {})
-    lines = [f"note: {n}" for n in engine.get("notes", ())]
+    lines = []
     if warning := engine.get("adaptive", {}).get("warning"):  # ADR 0062
-        lines.insert(0, f"warning: {warning}")
+        lines.append(f"warning: {warning}")
+    lines += [f"note: {n}" for n in engine.get("notes", ())]
+    every = [private(line) for line in lines]
+    lines = [line for line in every if not private.doubtful(line)]
+    if left := len(every) - len(lines):
+        lines.append(
+            f"{left} note(s) or warning(s) left out, because they seem to name folders of a "
+            f"computer: {MANIFEST_FILE} has them"
+        )
     tables = []
     warnings = [w for w in manifest.get("warnings", ()) if isinstance(w, Mapping)]
     if warnings:

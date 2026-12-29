@@ -142,6 +142,7 @@ from omphys_gui.qt.language import install as install_language
 from omphys_gui.qt.materials import MaterialDialog
 from omphys_gui.qt.meshing import Meshing
 from omphys_gui.qt.nodes import AddMenus, ModelPanel
+from omphys_gui.qt.numbers import counted
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
     BESIDE_ROLE,
@@ -392,7 +393,9 @@ class MainWindow(QMainWindow):
             lambda: self.view_tabs.setCurrentWidget(self.results_view),
             self,
         )
-        self.report_maker = ReportMaker(self.results_view, lambda: self._document)
+        self.report_maker = ReportMaker(
+            self.results_view, lambda: self._document, log=lambda line: self.log.write(line)
+        )
         self.sweep_panel = SweepPanel(self)
         self.sweep_panel.point_requested.connect(self.open_results)
         self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))
@@ -1109,7 +1112,7 @@ class MainWindow(QMainWindow):
             and self._document.data is not None
         ):
             spec = form_at(self._index, self._document.data, node.path, self._report)
-            help_text = plain(spec.description)
+            help_text = plain(spec.description, names=False)
             form = FormWidget(
                 spec,
                 lambda path: self._document.value(path),
@@ -2267,11 +2270,13 @@ class MainWindow(QMainWindow):
             self._graphics_logged = True  # the OpenGL found, once (for problem reports)
             self.log.write(self.view.graphics.message())
         self.view.show_message(
-            self.tr("{0} regions, {1} boundaries, {2} interfaces; {3} cells ({4:.1f} s)").format(
+            self.tr(
+                "Regions: {0}, boundaries: {1}, interfaces: {2}, cells: {3} ({4:.1f} s)"
+            ).format(
                 len(preview.region_tags),
                 len(preview.boundary_tags),
                 len(preview.interface_tags),
-                len(preview.cells),
+                counted(len(preview.cells)),
                 outcome.seconds,
             )
             + (
@@ -3020,7 +3025,7 @@ def _in_geometry(path: KeyPath) -> bool:
 
 def _shape_text(name: str, spaces: Sequence[str]) -> str:
     """Return a shape for a menu, with the spaces it fits."""
-    return f"{shape_title(name)} ({', '.join(map(choice_text, spaces))})"
+    return f"{shape_title(name)} ({', '.join(tr(choice_text(space)) for space in spaces)})"
 
 
 def _units(text: str) -> int:

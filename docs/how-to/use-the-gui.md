@@ -249,7 +249,7 @@ give, to regions, materials or a physics, are shown as you wrote them.
 Values that the modules give a default for come filled in, with their unit. The others are left
 empty and listed in *Problems*: the interface does not make up a physical value.
 
-Numbers take a point for decimals, `1.5`, in every language of the system. One typed with a comma
+Numbers take a point for decimals, `1.5`, and show it too, in every language of the system. One typed with a comma
 stays as it is and its field is marked, because `1,500` could be two different numbers.
 Between values on one line goes a comma, best with a space after it: `10 cm, 2.5 cm`. Without spaces, `1,1,0` and `0.5,1.5` are
 lists too, but `0,5` could be one number or two: it stays as typed, and the message asks for `0.5` or `0, 5`.
@@ -424,8 +424,8 @@ region, boundaries and comments.
 **Drawing an outline with the mouse.** Press *Draw* and the view becomes a squared sheet, with the
 geometry that there is under it. Click the corners one after the other, and the first one again to close:
 the outline is a new shape, in one *Undo*. The mouse goes to the grid, to the corners that exist
-and in line with them. The length and the place of the next point are beside it, as in `6 cm (6; 1)`,
-with the decimal sign of the system and at most three decimals or so: the model keeps the exact value.
+and in line with them. The length and the place of the next point are beside it, as in `6 cm (6, 1)`,
+with at most three decimals or so: the model keeps the exact value.
 
 - **An exact size:** just type, the field over the sheet has the keyboard. `6` and Enter is a line of 6 the
   way the mouse points, in steps of 15 degrees; `6, 1` and Enter is the point x = 6, y = 1. `25 mm` and `2,5` are read too.

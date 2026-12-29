@@ -147,7 +147,7 @@ def _mark_fields(schema: dict[str, Any]) -> None:
 
 
 class ShapeSource(BaseModel):
-    """A primitive shape in ``geometry.source.shapes``; lengths carry their unit.
+    """A primitive shape; lengths carry their unit.
 
     - ``interval``, ``rectangle``, ``box``: ``size`` (one length per axis) and
       ``origin`` (the lowest corner; default the origin).

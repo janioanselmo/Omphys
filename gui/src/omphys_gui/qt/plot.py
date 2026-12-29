@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model.plots import MAX_CURVES, Plot, Table, write_table
 from omphys_gui.qt.panels import dark, letter_points
-from omphys_gui.view3d.curves import Look, clean_axes, draw_curves
+from omphys_gui.view3d.curves import Look, clean_axes, draw_curves, name_height
 
 USUAL_LETTERS = 9.0
 """The size of the system's letters, in points, for which those of the drawings were chosen."""
@@ -350,6 +350,7 @@ class PlotPanel(TablePanel):
             self._canvas.mpl_connect("motion_notify_event", self._hover)
             self._canvas.mpl_connect("axes_leave_event", self._leave)
             self._canvas.mpl_connect("button_press_event", self._pressed)
+            self._canvas.mpl_connect("resize_event", self._resized)
             self.stack.addWidget(self._canvas)
         return self._canvas is not None
 
@@ -376,6 +377,10 @@ class PlotPanel(TablePanel):
         axes, look = self._clean_axes()
         draw_curves(axes, self.plot, look, self.limits)
         self._canvas.draw_idle()
+
+    def _resized(self, _event: Any) -> None:
+        if self.plot is not None:
+            name_height(self.axes, self.plot)
 
     def _hover(self, event: Any) -> None:
         plot = self.plot

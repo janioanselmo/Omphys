@@ -765,6 +765,8 @@ def report(
 ) -> ReportOutcome:
     """Write the report of a run from its manifest, without solving again (ADR 0047).
 
+    It names files without their folders, so it does not tell whose computer made the run.
+
     Parameters
     ----------
     target : str or Path
@@ -792,6 +794,7 @@ def report(
         output=Path(output) if output is not None else None,
         html=html,
         plots=plots,
+        folders=(Path(target).resolve(), Path.home()),
     )
 
 

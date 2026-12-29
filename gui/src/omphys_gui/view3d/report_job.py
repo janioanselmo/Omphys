@@ -18,12 +18,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from omphys.interfaces.private import Private
 from omphys_gui.model import messages
 from omphys_gui.model.geometry import Preview, run_preview
 from omphys_gui.model.language import current, tr, use
 from omphys_gui.model.library import LibraryMaterial, library_materials
 from omphys_gui.model.plots import quantity_tables
-from omphys_gui.model.private import Private
 from omphys_gui.model.report import (
     ReportJob,
     RunModel,

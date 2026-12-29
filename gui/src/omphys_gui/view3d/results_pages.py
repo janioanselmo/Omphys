@@ -356,7 +356,9 @@ class ProbePage(QWidget):
         self.time_box.setEnabled(False)
         if results is not None:
             self.panel.folder = results.folder
-        self.panel.show_message(self.tr("The run has no probes: the model's probes section asks."))
+        self.panel.show_message(
+            self.tr("The run has no probes. Add one to the model, in Results.")
+        )
         if self.isVisible():
             self.refresh()
 
