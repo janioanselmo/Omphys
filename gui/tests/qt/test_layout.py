@@ -78,12 +78,15 @@ def test_a_description_of_more_lines_is_whole_at_once_and_without_marks(
     window.show()
     assert window.open_file(examples / "electric" / "busbar" / "model.yaml")
     detail = window.settings.detail
+    lines = []
     for path in (("name",), ("mesh",), ("studies",), ("probes",), ("mesh",)):
         window.select_path(path)
         assert detail.height() >= detail.heightForWidth(detail.width()), path
         assert "`" not in detail.text() and "ADR" not in detail.text()
-    assert "refinements" in detail.text()
-    assert detail.heightForWidth(detail.width()) > 1.5 * detail.fontMetrics().height()
+        lines.append(detail.heightForWidth(detail.width()) / detail.fontMetrics().height())
+    assert "smaller cells" in detail.text()
+    assert "refinements" not in detail.text()  # a name of the file beside its own words
+    assert max(lines) > 1.5  # one of them does take more than a line
 
 
 def test_no_form_shows_the_marks_of_the_descriptions(

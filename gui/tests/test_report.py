@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
+from omphys.interfaces.private import Private
 from omphys_gui.model import language, report
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.plots import Table, quantity_tables
-from omphys_gui.model.private import Private
 from omphys_gui.model.report import (
     MOST_FIELDS,
     ReportJob,
@@ -278,62 +278,6 @@ def test_no_more_than_a_few_fields_are_chosen() -> None:
 
 
 # ---------------------------------------------------------------------- texts
-def test_no_folder_of_the_user_is_told() -> None:
-    private = Private([r"F:\My Clients\Ana & Co\part", "/home/ana/models"])
-    assert private(r"cannot read F:\My Clients\Ana & Co\part\mesh.msh: gone") == (
-        "cannot read mesh.msh: gone"
-    )
-    assert private("in /mnt/f/My Clients/Ana & Co/part/a.csv, line 3") == "in a.csv, line 3"
-    assert private("C:/Users/ana/x.vtu is missing") == "x.vtu is missing"
-    assert private("/home/bob/other/y.vtu") == "y.vtu"
-    assert private("rho c_p |u| h / 2k, W/m, 1/2") == "rho c_p |u| h / 2k, W/m, 1/2"
-
-
-@pytest.mark.parametrize(
-    ("text", "told"),
-    [
-        ("read F:/Meus Clientes/Cliente Secreto/peca.step now", "read peca.step now"),
-        (r"read 'F:\Meus Clientes\Cliente Secreto\a b.step' now", "read 'a b.step' now"),
-        (
-            r'cannot read "C:\\Users\\Ana Conceição\\peça.msh": gone',
-            'cannot read "peça.msh": gone',
-        ),
-        ("read /mnt/f/Meus Clientes/Cliente Secreto/peca.step now", "read peca.step now"),
-        (r"read \\servidor\Cliente Secreto\peca.step, line 3", "read peca.step, line 3"),
-        ("read //servidor/Cliente Secreto/peca.step", "read peca.step"),
-        ("cannot write in /home/fulano", "cannot write in …"),
-        ("cannot write in C:/Users/Fulano", "cannot write in …"),
-        ("cannot write in 'C:/Users/Fulano da Silva': full", "cannot write in '…': full"),
-        ("cannot write in C:/Users/Fulano da Silva: full", "cannot write in …"),
-        ("cannot write in C:/Users/Fulano da Silva/", "cannot write in …"),
-        ("in C:/Users/fulano.silva", "in …"),
-        ("in '/home/fulano.silva' and \"/home/ana\"", "in '…' and \"…\""),
-        ("read 'C:/Users/D'Avila/Secreto/x.csv' now", "read 'x.csv' now"),
-        ("from F:/Meus Clientes/Um/a.step to /home/fulano/b.msh", "from b.msh"),
-        ("read ~/Cliente Secreto/x.csv", "read x.csv"),
-        (r"read %USERPROFILE%\Cliente Secreto\x.csv", "read x.csv"),
-        ("read ../Cliente Secreto/x.csv", "read x.csv"),
-        ("read Cliente Secreto/x.csv", "x.csv"),
-        ("file:///C:/Cliente Secreto/x.csv", "x.csv"),
-        ("mesh=F:/Cliente Secreto (1)/x.msh)", "mesh=x.msh)"),
-        ("one\nF:/Cliente Secreto/x.msh\nthree", "one\nx.msh\nthree"),
-        ("rho c_p |u| h / 2k, W/m, 1/2", "rho c_p |u| h / 2k, W/m, 1/2"),
-        ("rho*g*beta*(T - T0)/(2.5*mu), 5 kg/m/s", "rho*g*beta*(T - T0)/(2.5*mu), 5 kg/m/s"),
-        ("https://site.org/home/a/table.html, p. 2", "https://site.org/home/a/table.html, p. 2"),
-    ],
-)
-def test_a_path_leaves_no_folder_even_with_spaces(text: str, told: str) -> None:
-    for private in (Private(), Private(["F:/Meus Clientes/C", "C:/Users/Fulano"])):
-        assert private(text) == told
-        assert not private.doubtful(told)
-
-
-def test_a_folder_beside_a_known_one_is_not_cut_in_the_middle() -> None:
-    private = Private(["F:/Meus Programas/M"])
-    assert private("read F:/Meus Programas/Marcia Silva/x.step") == "read x.step"
-    assert private("read F:/Meus Programas/M Silva/x.step") == "read x.step"
-
-
 def test_a_note_that_may_still_name_a_folder_is_left_out_and_counted() -> None:
     notes = ["fine, 2 W/m", r"see Cliente\partes", "see Clientes/Ana Souza/partes", "F:/A b/x.msh"]
     told = solver_notes({"engine": {"notes": notes}}, Private())
@@ -478,7 +422,11 @@ def test_a_machine_that_cannot_draw_gets_the_report_without_pictures(
     outcome = write_report(_job(tmp_path / "r.html"))
     assert outcome.ok, outcome.problem
     assert "could not draw" in outcome.notes[0] and outcome.notes[1:] == ("one",)
-    assert "cannot draw pictures" in outcome.target.read_text(encoding="utf-8")
+    page = outcome.target.read_text(encoding="utf-8")
+    assert "cannot draw pictures" in page
+    cause = "osmesa" if ok else "no OpenGL"
+    assert len(outcome.log) == 1 and cause in outcome.log[0]  # for the log, not for the report
+    assert cause not in page and not any(cause in note for note in outcome.notes)
 
 
 def test_the_noise_of_a_library_is_never_the_reason(
@@ -488,6 +436,7 @@ def test_the_noise_of_a_library_is_never_the_reason(
     _checked(monkeypatch, ok=True)
     outcome = write_report(_job(tmp_path / "r.html"))
     assert outcome.problem == "the program that writes the report stopped before the end"
+    assert len(outcome.log) == 2 and all("osmesa" in line for line in outcome.log)
 
 
 def test_a_report_cancelled_while_the_check_goes_on_stops(

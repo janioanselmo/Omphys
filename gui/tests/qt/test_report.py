@@ -262,8 +262,11 @@ def maker(qtbot: QtBot, model: tuple[Path, str], tmp_path: Path) -> ReportMaker:
     path = folder.parent / "model.yaml"
     path.write_text(text, encoding="utf-8")
     opened: list[Path] = []
-    made = ReportMaker(view, lambda: ModelDocument.open(path), lambda p: not opened.append(p))
-    made.opened = opened  # type: ignore[attr-defined]
+    logged: list[str] = []
+    made = ReportMaker(
+        view, lambda: ModelDocument.open(path), lambda p: not opened.append(p), logged.append
+    )
+    made.opened, made.logged = opened, logged  # type: ignore[attr-defined]
     assert not view.report_button.isEnabled()  # nothing to report yet
     view.open(folder)
     return made
@@ -307,6 +310,8 @@ def test_results_never_drawn_on_a_machine_that_cannot_draw_still_give_a_report(
     assert "Not shown. The computer that wrote this report cannot draw pictures" in page
     assert "Heat transfer" in page and "Boundary quantities" in page
     assert "could not draw" in row.label.text() and maker.opened == [target]  # type: ignore[attr-defined]
+    (line,) = maker.logged  # type: ignore[attr-defined]
+    assert line.startswith("Report: the pictures could not be drawn: ") and line not in page
 
 
 def test_nothing_is_written_when_no_file_is_chosen(

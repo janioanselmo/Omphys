@@ -6,7 +6,7 @@ import subprocess
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QLocale, QObject
+from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QMessageBox
 
 from omphys_gui.model.geometry import PreviewOutcome, run_preview
@@ -14,6 +14,7 @@ from omphys_gui.model.meshing import BY_HAND, MeshFacts, choice, choose, first_s
 from omphys_gui.model.messages import in_language
 from omphys_gui.model.steps import Step
 from omphys_gui.qt.mesh_bar import MeshBar
+from omphys_gui.qt.numbers import counted
 from omphys_gui.qt.workers import LatestTask
 
 if TYPE_CHECKING:
@@ -200,7 +201,7 @@ class Meshing(QObject):
             self.tr(
                 "The sizes of the mesh ask for about {0} cells. This may take very long, or more "
                 "memory than the computer has.\n\nGo on?"
-            ).format(QLocale().toString(cells)),
+            ).format(counted(cells)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

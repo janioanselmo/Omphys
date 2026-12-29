@@ -268,7 +268,7 @@ class SettingsPanel(QWidget):
             self.scroll_area.setVisible(False)
             return
         self.title.setText(node.label)
-        self.detail.setText(" - ".join(text for text in (node.detail, help_text) if text))
+        self.detail.setText(help_text or node.detail)  # the tree has the detail too
         if form is not None:
             self.scroll_area.setWidget(form)
             follow_reading_order(self)

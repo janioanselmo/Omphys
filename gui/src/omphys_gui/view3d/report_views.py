@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from omphys.interfaces.private import Private
 from omphys_gui.model import views
 from omphys_gui.model.geometry import Preview
 from omphys_gui.model.language import tr
@@ -22,7 +23,6 @@ from omphys_gui.model.plots import (
     quantity_tables,
     read_probes,
 )
-from omphys_gui.model.private import Private
 from omphys_gui.model.report import (
     Shown,
     field_warnings,

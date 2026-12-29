@@ -25,6 +25,9 @@ notes, and the files written.
   as PNG files in `report_plots/` next to it. Without matplotlib the report is written all the same,
   with a note; `--no-plots` skips them on purpose.
 - `omphys run model.yaml --report` writes the report right after the run.
+- The report names files without their folders, so that your name and those of your clients do not
+  go with it. A note that may still name a folder is left out and counted; `manifest.json` keeps
+  every note as it was, folders included.
 - From Python: `omphys.interfaces.api.report("examples/thermal/steel_wall/results/steel_wall")`.
 
 This report is a technical record for who runs the model. For a report to give to someone else,

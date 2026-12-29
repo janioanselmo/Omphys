@@ -8,7 +8,7 @@ what needs neither a toolkit nor VTK: what to report (:class:`ReportJob`), which
 The report describes the model *as it was run*, which the manifest keeps (``model.content``), and
 says so at the top when the model open in the window is not that one any more. It may go to
 someone else, so it holds only what is asked for: no folder, no name of a user or of a machine
-(:class:`~omphys_gui.model.private.Private`).
+(:class:`~omphys.interfaces.private.Private`).
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from omphys.interfaces.private import Private, without_library
 from omphys_gui.model import views
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.graphics import PROBE_TIMEOUT_S, start_graphics_check
@@ -31,7 +32,6 @@ from omphys_gui.model.language import ENGLISH, current, tr
 from omphys_gui.model.library import property_title
 from omphys_gui.model.messages import field_words, in_language
 from omphys_gui.model.plots import Table
-from omphys_gui.model.private import Private, without_library
 from omphys_gui.model.report_words import as_written, number_words, unit_words
 from omphys_gui.model.results import ResultField, RunResults, TypeTitles
 from omphys_gui.model.video import Ended, python_job, remove_folder, run_job
@@ -96,12 +96,16 @@ class ReportOutcome:
         Whether it was cancelled.
     notes : tuple of str, optional
         What the user should know, and the report does not say.
+    log : tuple of str, optional
+        What went wrong while drawing or writing, as the program said it: for the log of the
+        window, never for the report.
     """
 
     target: Path
     problem: str = ""
     cancelled: bool = False
     notes: tuple[str, ...] = ()
+    log: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -127,7 +131,7 @@ def write_report(
 
     A machine that cannot draw gets the report without the pictures of the fields: the OpenGL
     check is asked first, and if the process fails with pictures all the same, it runs once more
-    without them.
+    without them. Why it could not draw is in the outcome's ``log``.
 
     Parameters
     ----------
@@ -146,14 +150,17 @@ def write_report(
     """
     target = Path(job.target)
     work = Path(tempfile.mkdtemp(prefix="omphys-report-"))
+    log: list[str] = []
     try:
         job_file, output = work / "job.json", work / "report.html"
         command = python_job("omphys_gui.view3d.report_job", job_file, output)
-        if not job.no_pictures and not _can_draw(cancellation):
+        if not job.no_pictures and (why := _cannot_draw(cancellation)):
+            log.append(not_drawn(why))
             job = replace(job, no_pictures=no_drawing())
         job_file.write_text(job.to_json(), encoding="utf-8")
         ended = run_job(command, on_progress, cancellation)
         if ended.problem and not ended.cancelled and not job.no_pictures:
+            log.append(not_drawn(ended.problem))
             job = replace(job, no_pictures=no_drawing())
             job_file.write_text(job.to_json(), encoding="utf-8")
             output.unlink(missing_ok=True)
@@ -161,7 +168,9 @@ def write_report(
         if ended.cancelled:
             return ReportOutcome(target, cancelled=True)
         if ended.problem or not output.is_file():
-            return ReportOutcome(target, problem=_reason(ended))
+            if ended.problem:
+                log.append(tr("not written: {0}").format(ended.problem))
+            return ReportOutcome(target, problem=_reason(ended), log=tuple(log))
         waiting = target.with_name(f".{target.name}.part")
         try:
             shutil.copyfile(output, waiting)
@@ -174,10 +183,11 @@ def write_report(
                 tr("This computer could not draw the pictures of the fields: it has no pictures."),
                 *notes,
             )
-        return ReportOutcome(target, notes=notes)
+        return ReportOutcome(target, notes=notes, log=tuple(log))
     except OSError as error:
         why = error.strerror or str(error)
-        return ReportOutcome(target, problem=tr("cannot write {0}: {1}").format(target.name, why))
+        problem = tr("cannot write {0}: {1}").format(target.name, why)
+        return ReportOutcome(target, problem=problem, log=tuple(log))
     finally:
         remove_folder(work)
 
@@ -187,18 +197,24 @@ def no_drawing() -> str:
     return tr("The computer that wrote this report cannot draw pictures of the fields.")
 
 
-def _can_draw(cancellation: Cancellation | None) -> bool:
-    """Ask the OpenGL check of this process, and wait for it unless the user cancels."""
+def not_drawn(why: str) -> str:
+    """Return what the log says of a report that got no pictures."""
+    return tr("the pictures could not be drawn: {0}").format(why)
+
+
+def _cannot_draw(cancellation: Cancellation | None) -> str:
+    """Ask the OpenGL check of this process, waiting unless the user cancels; empty if it can."""
     answer = start_graphics_check()
     give_up = time.monotonic() + PROBE_TIMEOUT_S
     while time.monotonic() < give_up:
         if cancellation is not None and cancellation.cancelled:
-            return True  # nothing is drawn: the job stops at once
+            return ""  # nothing is drawn: the job stops at once
         try:
-            return answer.result(timeout=0.1).ok
+            check = answer.result(timeout=0.1)
         except TimeoutError:
             continue
-    return False
+        return "" if check.ok else check.reason or tr("OpenGL not reported")
+    return tr("the OpenGL test did not answer")
 
 
 def _reason(ended: Ended) -> str:

@@ -22,6 +22,10 @@ NEAR_PX = 8
 
 COLOURS = {"x": "#d62728", "y": "#2ca02c", "z": "#3b7dd8", TURN: "#e08a00"}
 LOCKED_COLOUR = "#8c8c8c"
+CASING_COLOUR = "#ffffff"
+CASING = 0.026
+"""How wide the light edge of a handle is, of an arrow: it parts the handle from a body as dark."""
+
 CONTOUR_COLOUR = "#e08a00"
 CONTOUR_PX = 1.5
 _GAP = 0.18  # of an arrow, from the middle of the shape, where a click still takes a face
@@ -44,6 +48,7 @@ class Handles:
         self._places: dict[str, Point] = {}
         self._lines: dict[str, Any] = {}  # points of each handle, an arrow being 1 long
         self._actors: dict[str, Any] = {}
+        self._casings: dict[str, Any] = {}  # the light edge of each
         self._outline: Any = None  # the lines of the shape, and the actor that draws them as tubes
         self._contour: Any = None
         self._thick = 0.0
@@ -75,10 +80,13 @@ class Handles:
         """
         self.hide()
         self._middle = middle
+        bodies = {}
         for handle in handles:
             place = centre if handle.name == TURN else middle
             if place is not None and not handle.hidden and any(handle.axis):
-                self._draw(handle, place)
+                bodies[handle.name] = self._draw(handle, place)
+        for name, (body, colour) in bodies.items():  # what is in front of all is seen in order
+            self._actors[name] = self._add(body, colour, f"omphys-handle-{name}")
         self.shown = tuple(h for h in handles if h.name in self._actors)
         self._outline = contour
         self.carry(None)
@@ -86,9 +94,10 @@ class Handles:
     def hide(self) -> None:
         """Take the handles and the outline away."""
         self.drop()
-        for name in (*(f"omphys-handle-{n}" for n in self._actors), "omphys-placing"):
+        drawn = [f"omphys-{part}-{n}" for n in self._actors for part in ("handle", "casing")]
+        for name in (*drawn, "omphys-placing"):
             self.plotter.remove_actor(name, reset_camera=False, render=False)
-        self._actors, self._lines, self._places = {}, {}, {}
+        self._actors, self._casings, self._lines, self._places = {}, {}, {}, {}
         self._outline = self._contour = None
         self.shown = ()
 
@@ -131,7 +140,8 @@ class Handles:
         _in_front(actor)
         return actor
 
-    def _draw(self, handle: Handle, place: Point) -> None:
+    def _draw(self, handle: Handle, place: Point) -> tuple[Any, str]:
+        """Draw the light edge of a handle; return its body and colour, to be drawn over it."""
         import numpy as np
         import pyvista as pv
 
@@ -145,19 +155,23 @@ class Handles:
                 np.outer(np.cos(angles), side) + np.outer(np.sin(angles), np.cross(axis, side))
             )
             tip = np.cross(axis, points[-1])
-            body = pv.lines_from_points(points).tube(radius=0.022)
+            shaft = pv.lines_from_points(points)
         else:
             points = np.outer(np.linspace(_GAP, 1.0, 9), axis)
             tip = axis
-            body = pv.lines_from_points(points[:-1]).tube(radius=0.022)
+            shaft = pv.lines_from_points(points[:-1])
         tip = tip / np.linalg.norm(tip)
-        cone = pv.Cone(center=points[-1], direction=tip, height=0.2, radius=0.075, resolution=20)
         colour = LOCKED_COLOUR if handle.locked else COLOURS[handle.name]
-        self._actors[handle.name] = self._add(
-            body.merge(cone), colour, f"omphys-handle-{handle.name}"
+        self._casings[handle.name] = casing = self._add(
+            _arrow(pv, shaft, points[-1], tip, CASING),
+            CASING_COLOUR,
+            f"omphys-casing-{handle.name}",
         )
+        casing.GetProperty().SetAmbient(1.0)
+        casing.GetProperty().SetDiffuse(0.0)
         self._lines[handle.name] = points
         self._places[handle.name] = place
+        return _arrow(pv, shaft, points[-1], tip, 0.0), colour
 
     def follow(self, by: float) -> None:
         """Take the handles along with the arrow held, ``by`` metres from where it was."""
@@ -172,7 +186,9 @@ class Handles:
             place = (a, b, c)
             size = SIZE_PX * self.per_pixel(place)
             rows = ((size, 0.0, 0.0), (0.0, size, 0.0), (0.0, 0.0, size))
-            actor.SetUserMatrix(_matrix(rows, place))
+            matrix = _matrix(rows, place)
+            actor.SetUserMatrix(matrix)
+            self._casings[name].SetUserMatrix(matrix)
             self._reach(place, size)
 
     def _reach(self, place: Point, size: float) -> None:
@@ -237,7 +253,7 @@ class Handles:
 
     def set_visible(self, on: bool) -> None:
         """Show the handles, or keep them out of the way."""
-        for actor in self._actors.values():
+        for actor in (*self._actors.values(), *self._casings.values()):
             actor.SetVisibility(on)
 
     def drop(self) -> None:
@@ -321,6 +337,21 @@ class Handles:
         length = math.hypot(*chord)
         along = ((x - line[0][0]) * chord[0] + (y - line[0][1]) * chord[1]) / length
         return along / length * (_ARC[2] - _ARC[1])
+
+
+def _arrow(pv: Any, shaft: Any, end: Any, way: Any, wider: float) -> Any:
+    """Return a shaft with its point, all of it ``wider`` on every side."""
+    slope = math.atan2(0.075, 0.2)
+    before, after = wider, wider / math.sin(slope)  # of the base and of the tip of the cone
+    height = 0.2 + before + after
+    cone = pv.Cone(
+        center=end + way * (after - before) / 2,
+        direction=way,
+        height=height,
+        radius=height * math.tan(slope),
+        resolution=20,
+    )
+    return shaft.tube(radius=0.022 + wider, capping=True).merge(cone)
 
 
 def _matrix(rows: Sequence[Sequence[float]], offset: Sequence[float]) -> Any:

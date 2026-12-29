@@ -196,7 +196,10 @@ def matches(condition: Mapping[str, Any], value: Any) -> bool:
 
 
 def merge(base: Mapping[str, Any], extra: Mapping[str, Any]) -> Schema:
-    """Merge two schemas: properties key by key, ``required`` united, the rest from ``extra``."""
+    """Merge two schemas: properties key by key, ``required`` and the titles of choices united.
+
+    The rest is from ``extra``.
+    """
     result = dict(base)
     for key, value in extra.items():
         if key == "properties" and isinstance(result.get(key), Mapping):
@@ -210,6 +213,8 @@ def merge(base: Mapping[str, Any], extra: Mapping[str, Any]) -> Schema:
             result[key] = properties
         elif key == "required" and isinstance(result.get(key), list):
             result[key] = list(dict.fromkeys([*result[key], *value]))
+        elif key == TITLES and isinstance(result.get(key), Mapping):
+            result[key] = {**result[key], **value}  # one names some choices, the other the rest
         else:
             result[key] = value
     return result

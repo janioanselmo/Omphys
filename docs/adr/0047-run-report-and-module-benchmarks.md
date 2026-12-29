@@ -170,6 +170,9 @@ record of a run. What changed:
   out the folders, the machine, its system and the version of Python. Folders are taken out of each
   message and again out of the whole document, with more taken out than needed when in doubt: a
   path without quotes goes up to its last separator, and only the name of a known kind of file stays.
+- `omphys report` takes the folders out in the same way, of the messages and of the whole document
+  (`omphys.application.private`, which the interface uses through `omphys.interfaces.private`). It
+  still tells the system and the version of Python, and `manifest.json` keeps the paths.
 - It is drawn by another process, as the videos are: the window stays free, *Cancel* stops it, and
   the file appears only when it is complete.
 

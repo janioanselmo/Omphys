@@ -16,11 +16,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from omphys.interfaces.private import base_name, is_path, without_library
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.geometry import shape_title
 from omphys_gui.model.language import tr
 from omphys_gui.model.library import LibraryMaterial, property_title
-from omphys_gui.model.private import base_name, is_path, without_library
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.titles import TITLES, choice_text, field_title, in_words
 from omphys_gui.model.units import convert, split_quantity

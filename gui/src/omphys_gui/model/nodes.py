@@ -294,8 +294,11 @@ class Catalog:
         if block == VERIFICATION:
             why = there if _written_in(data, block) else tr("needs a physics in the model")
             new = self.parts(data, block)
-            return () if new else ((Offer(block, _line(schema)), why),)
-        every = tuple(Offer(key, _sentence(schema, key)) for key in schema.get("properties", {}))
+            return () if new else ((Offer(block, _line(schema), label=tr("Verification")), why),)
+        every = tuple(
+            Offer(key, _sentence(schema, key), label=_label(rule))
+            for key, rule in schema.get("properties", {}).items()
+        )
         return tuple((offer, there) for offer in _without(every, self.parts(data, block)))
 
     def _only_in(self, physics: Mapping[str, Any]) -> str:
@@ -378,12 +381,17 @@ class Catalog:
             found = [(name, self._entry_schema(section, name)) for name in types]
             titles = schema["properties"]["type"].get(TITLES, {})
             return tuple(
-                Offer(name, _line(each), label=titles.get(name, ""), synonyms=_words(kind, name))
+                Offer(
+                    name,
+                    _line(each),
+                    label=titles.get(name) or _label(each) or _label(each["properties"]["type"]),
+                    synonyms=_words(kind, name),
+                )
                 for name, each in found
                 if not self._roles(each) or self._bindings(data, section, each)
             )
         sample = self._sample(schema)
-        plain = (Offer(_one_of(section), _line(schema), written=False),)
+        plain = (_named(section, schema),)
         if self._complete(data, section, sample):
             return plain
         chosen = tuple(
@@ -436,11 +444,16 @@ class Catalog:
         if block == VERIFICATION:
             needs = tuple(schema.get("required", ()))
             new = _part(data, "physics") and not _written_in(data, block)
-            return (Offer(block, _line(schema), needs),) if new else ()
+            return (Offer(block, _line(schema), needs, label=tr("Verification")),) if new else ()
         present = _part(data, block)
         return tuple(
-            Offer(key, _sentence(schema, key), () if key in BLOCK_GROUPS[block] else (key,))
-            for key in schema.get("properties", {})
+            Offer(
+                key,
+                _sentence(schema, key),
+                () if key in BLOCK_GROUPS[block] else (key,),
+                label=_label(rule),
+            )
+            for key, rule in schema.get("properties", {}).items()
             if key in BLOCK_GROUPS[block] or key not in present
         )
 
@@ -549,7 +562,7 @@ class Catalog:
         schema = self._index.at({}, (*INTERFACES, "n"))
         kind = str(_part(data, CO_SIMULATION).get("type"))
         needs = ("physics", *self.shared_needs(kind)[1])
-        offers = [Offer(_one_of(str(INTERFACES[-1])), _line(schema), needs, written=False)]
+        offers = [_named(str(INTERFACES[-1]), schema, needs)]
         if not self._declares(kind):
             for problem in self._check(data, keep=False).problems:
                 offers.extend(
@@ -1183,6 +1196,12 @@ def _without(every: Iterable[Offer], offered: Iterable[Offer]) -> tuple[Offer, .
 def _one_of(section: str) -> str:
     """Return the name of one entry of a section: ``probe`` of ``probes``."""
     return section.removesuffix("s")
+
+
+def _named(section: str, schema: Schema, needs: tuple[str, ...] = ()) -> Offer:
+    """Return the offer of an entry without a type: ``probe``, of ``probes``."""
+    one = _one_of(section)
+    return Offer(one, _line(schema), needs, written=False, label=tr(choice_text(one)))
 
 
 def _written(value: Any) -> Any:

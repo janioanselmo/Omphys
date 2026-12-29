@@ -50,6 +50,22 @@ def _write_results(folder: Path) -> None:
     (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
+def test_the_report_of_the_command_names_no_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "Ana Souza" / "wall"
+    _write_results(folder)
+    file = folder / "manifest.json"
+    manifest = json.loads(file.read_text(encoding="utf-8"))
+    manifest["engine"]["notes"] = [f"read {folder.parent / 'mesh.msh'}", f"wrote in {folder}"]
+    file.write_text(json.dumps(manifest), encoding="utf-8")
+    for option in ([], ["--html"]):
+        assert runner.invoke(app, ["report", str(folder), *option]).exit_code == 0
+    for name in ("report.md", "report.html"):
+        text = (folder / name).read_text(encoding="utf-8")
+        assert "read mesh.msh" in text
+        for told in ("Ana Souza", str(tmp_path), str(Path.home())):
+            assert told not in text, (name, told)
+
+
 def test_report_writes_markdown_next_to_the_manifest(tmp_path: Path) -> None:
     _write_results(tmp_path / "wall")
     result = runner.invoke(app, ["report", str(tmp_path / "wall"), "--no-plots"])

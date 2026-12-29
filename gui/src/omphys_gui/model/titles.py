@@ -27,6 +27,7 @@ SYNONYMS = "x-omphys-synonyms"
 """Other words that find something in a search."""
 
 _DECISION = re.compile(r" \(ADR \d+[^()]*\)")
+_NAME = re.compile(r" \(``\w+(?:\.\w+)*``\)")
 _AXIS = re.compile(r"(.+)_([xyzr])")
 _VOWELS = frozenset("aeiouy")
 _SHORT_WORD = re.compile(r"[^aeiouy][aeiouy][^aeiouy]")
@@ -97,6 +98,15 @@ def _word(word: str) -> str:
     return word
 
 
-def plain(text: str) -> str:
-    """Return a description without the marks and the decision numbers meant for developers."""
-    return _DECISION.sub("", text).replace("``", "")
+def plain(text: str, *, names: bool = True) -> str:
+    """Return a description without the marks and the decision numbers meant for developers.
+
+    Without ``names``, a name of the file that only repeats what the text says goes too.
+
+    Examples
+    --------
+    >>> plain("A probe (ADR 0019): a point (``point``) or a line.", names=False)
+    'A probe: a point or a line.'
+    """
+    text = _DECISION.sub("", text)
+    return (text if names else _NAME.sub("", text)).replace("``", "")
