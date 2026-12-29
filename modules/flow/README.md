@@ -3,8 +3,8 @@
 Physics module of [Omphys](https://github.com/janioanselmo/Omphys): **laminar incompressible
 flow** of a Newtonian fluid. Type `PHYSICS`; depends on no module. Decision: ADR 0033.
 
-**Limits:** laminar flow only, without a turbulence model; in 3D the direct solver bounds the size of
-the mesh by the memory of the computer; no events or state variables in a step that solves the flow
+**Limits:** laminar flow only, without a turbulence model; in 3D the memory of the direct solver
+bounds the size of the mesh, except for a flow on its own, which may use the iterative one; no events or state variables in a step that solves the flow
 alone.
 
 Status: `laminar_flow`, fields `velocity` (m/s) and `pressure` (Pa), stationary and transient (backward Euler, BDF2), plane 2D,
@@ -26,8 +26,10 @@ pressure P1; the default) or 3.
 - Periodic sides (`constraints:`, ADR 0052), by a translation or a rotation, for a flow solved on its
   own: a representative cell of a porous medium, a repeated section, a sector.
 
-Not yet (each refused by `omphys validate`, with what to do instead): iterative solvers,
-periodic sides in a coupled group, events, state variables, co-simulation and eigenvalue steps.
+- Large 3D flows: `solver: {linear_solver: iterative}`, for a flow on its own (ADR 0077).
+
+Not yet (each refused by `omphys validate`, with what to do instead): the iterative solver in a
+coupled group or with periodic sides, periodic sides in a coupled group, events, state variables, co-simulation and eigenvalue steps.
 
 ## Install
 

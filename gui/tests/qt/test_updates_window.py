@@ -136,6 +136,12 @@ def test_the_program_starts_them_in_this_order(monkeypatch: pytest.MonkeyPatch) 
                 done.append("update left")
                 then()
 
+        class engine_setup:  # noqa: N801 (the name of the attribute)
+            @staticmethod
+            def start(then: Callable[[], None]) -> None:
+                done.append("engine")
+                then()
+
         def show_start(self) -> None:
             done.append("page")
 
@@ -153,7 +159,7 @@ def test_the_program_starts_them_in_this_order(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(main_window, "application", Program)
     monkeypatch.setattr(old_versions, "offer_at_start", offer)
     assert app.main([]) == 0
-    assert done == ["page", "window", "update left", "older versions", "notice"]
+    assert done == ["page", "window", "update left", "engine", "older versions", "notice"]
 
 
 # ------------------------------------------------------------------ the menu, the keyboard

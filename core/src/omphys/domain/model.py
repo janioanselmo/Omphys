@@ -1389,11 +1389,15 @@ class SimulationModel:
 
         Of the step (its type, scheme and linear solver) and of what the model gives the
         physics (events, state variables); periodic constraints, co-simulation and what a
-        coupled group does not take (:meth:`coupled_fields_refusal`) are refused apart.
-        Empty for a physics with one field. The validation
-        reports the same messages, located.
+        coupled group does not take (:meth:`coupled_fields_refusal`) are refused apart, and
+        what its iterative solver does not take is refused here too. Empty for a physics with one
+        field. The validation reports the same messages, located.
         """
-        found = (*_several_fields_in_step(setup, step), *self._several_fields_data(setup))
+        found = (
+            *_several_fields_in_step(setup, step),
+            *self._iterative_refusals(setup, step),
+            *self._several_fields_data(setup),
+        )
         return tuple(message for message, _ in found)
 
     def coupled_fields_refusal(
@@ -1515,6 +1519,49 @@ class SimulationModel:
 
     # ------------------------------------------------------------ checks
 
+    def _iterative_refusals(self, setup: PhysicsSetup, step: Step) -> list[Located]:
+        """Say what the iterative solver of a physics with several fields does not take (ADR 0077).
+
+        Periodic sides, and other physics of the step that read its fields or whose fields it
+        reads: it solves the physics on its own.
+        """
+        if (
+            not setup.interface.iterative_fields
+            or isinstance(step, EigenStep)
+            or step.solver.linear_solver is not LinearSolver.ITERATIVE
+        ):
+            return []
+        said = f"physics {setup.label}: linear_solver iterative"
+        where: ProblemPath = ("solver", "linear_solver")
+        found: list[Located] = []
+        if periodic := self.constraints_of(setup.label):
+            names = _listing(c.name for c in periodic)
+            found.append(
+                (
+                    f"{said} is not available with periodic sides ({names}) yet; use direct "
+                    "(ADR 0077)",
+                    where,
+                )
+            )
+        others = {
+            str(solver if need.physics == setup.label else need.physics)
+            for need in self.field_needs()
+            for solver in self.solvers_of(need.field)
+            if (need.physics == setup.label) != (solver == setup.label)
+        }
+        if step.physics:
+            others &= set(map(str, step.physics))
+        if others:
+            found.append(
+                (
+                    f"{said} solves it on its own only, and the same step solves "
+                    f"{', '.join(sorted(others))}, which it reads or is read by; use direct, or, "
+                    "if it reads none of them, give it a step of its own before theirs (ADR 0077)",
+                    where,
+                )
+            )
+        return found
+
     def _several_fields_data(self, setup: PhysicsSetup) -> list[Located]:
         """Refuse the events and state variables of a physics with several fields."""
         found: list[Located] = []
@@ -1555,7 +1602,10 @@ class SimulationModel:
                     path: ProblemPath = ("studies", str(study.name), "steps", number - 1)
                     problems.extend(
                         (f"study {study.name}, step {number}: {message}", (*path, *where))
-                        for message, where in _several_fields_in_step(setup, step)
+                        for message, where in (
+                            *_several_fields_in_step(setup, step),
+                            *self._iterative_refusals(setup, step),
+                        )
                     )
             if solving:
                 problems.extend(self._several_fields_data(setup))
@@ -3841,10 +3891,12 @@ def _several_fields_in_step(setup: PhysicsSetup, step: Step) -> list[Located]:
         return [(refusal, ())] if refusal else []
     found: list[Located] = []
     chosen = step.solver.linear_solver
-    if chosen is not LinearSolver.DIRECT:
+    iterative = chosen is LinearSolver.ITERATIVE and setup.interface.iterative_fields
+    if chosen is not LinearSolver.DIRECT and not iterative:
+        others = "direct or iterative" if setup.interface.iterative_fields else "direct"
         message = (
             f"physics {setup.label}: linear_solver {chosen.value} is not available "
-            "for a physics with several fields yet (its matrix is indefinite); use direct, in "
+            f"for a physics with several fields yet (its matrix is indefinite); use {others}, in "
             "a step of its own if other physics need another solver (ADR 0033)"
         )
         found.append((message, ("solver", "linear_solver")))
