@@ -2,7 +2,8 @@
 
 Each physics gets a page with the strong form, the weak form, the assumptions,
 the validity limits, the verification and the references. This is what a paper
-reviewer or a thesis committee reads.
+reviewer or a thesis committee reads. The headline numbers of every module, and where not to use it, are in
+[Accuracy and limits](../reference/accuracy.md).
 
 ```{toctree}
 :maxdepth: 1

@@ -12,9 +12,9 @@ Omphys is equation-based, verified and reproducible multiphysics simulation, in 
 You choose the physics in a model description, type equations of your own and couple them,
 rather than pick from a fixed set of solvers.
 
-- **Your own PDE in the model file**, in coefficient or general form, unit-checked and
-  translated to UFL ([`pde` reference](reference/pde.md), [theory](theory/pde.md)); a
-  restricted weak form is planned ([ADR 0026](adr/0026-generic-pde.md)).
+- **Your own PDE in the model file**, in coefficient, general or weak form,
+  unit-checked and translated to UFL ([`pde` reference](reference/pde.md),
+  [theory](theory/pde.md), [ADR 0026](adr/0026-generic-pde.md)).
 - **Bioheat transfer**: Pennes' equation with Arrhenius thermal damage, lesion volume and
   SAR ([theory](theory/bioheat.md)).
 - **Species transport with reactions**: several species, nonlinear kinetics with an
@@ -25,7 +25,8 @@ rather than pick from a fixed set of solvers.
   independent reference solution are run internally; the repository publishes only
   relative differences, in
   [`benchmarks/validation`](https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation)
-  ([how-to](how-to/compare-with-another-code.md)).
+  ([how-to](how-to/compare-with-another-code.md)). How accurate each module is, and where not to use
+  it: [Accuracy and limits](reference/accuracy.md).
 - **Reproducible runs**: every run writes a manifest with the inputs' SHA-256, versions,
   mesh, element degrees, parameters in SI units and field summaries
   ([command line](reference/cli.md)).

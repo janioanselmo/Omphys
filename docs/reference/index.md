@@ -11,6 +11,7 @@ progress
 model-file
 pde
 materials
+accuracy
 portuguese-terms
 ```
 
