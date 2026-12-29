@@ -1598,5 +1598,7 @@
   "Very many cells": "Muitas células",
   "The sizes of the mesh ask for about {0} cells. This may take very long, or more memory than the computer has.\n\nGo on?": "Os tamanhos da malha pedem cerca de {0} células. Isso pode demorar muito, ou precisar de mais memória do que o computador tem.\n\nContinuar?",
   "Mesh changed": "Malha alterada",
-  "The solid has elements of degree 1, too stiff where it bends: in Physics, Discretization, set the degree to 2.": "O sólido tem elementos de grau 1, rígidos demais onde ele se dobra: em Física, Discretização, ponha o grau 2."
+  "The solid has elements of degree 1, too stiff where it bends: in Physics, Discretization, set the degree to 2.": "O sólido tem elementos de grau 1, rígidos demais onde ele se dobra: em Física, Discretização, ponha o grau 2.",
+  "Unit of the values": "Unidade dos valores",
+  "Unit of the values shown; the files stay in SI units": "Unidade dos valores mostrados; os arquivos continuam em unidades do SI"
 }

@@ -496,8 +496,9 @@ class ProbePage(QWidget):
         self.panel.file_name = f"{series.file.stem if series.file else 'probes'}_plot.csv"
         try:
             plot = probe_plot(series, data, self.time_box.currentIndex())
-            field = (str(series.entries[0].get(key)) for key in ("physics", "field"))
-            self.panel.show_plot(in_units(plot, self.units.of(*field, series.unit)))
+            entry = series.entries[0]
+            shown = self.units.of(str(entry.get("physics")), str(entry.get("field")), series.unit)
+            self.panel.show_plot(in_units(plot, shown))
         except ResultsError as error:
             self.panel.show_message(str(error))
         self.shown.emit(note)

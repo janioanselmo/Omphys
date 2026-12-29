@@ -71,7 +71,7 @@ def test_a_run_from_the_window_to_its_results(
     assert window.view_tabs.currentWidget() is view
     qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
     # The field's range, read from the files the engine wrote: the solution is linear.
-    assert f"{_wall(14.9, 0.1):.6g} to 473.15 K" in view.status.text()
+    assert f"{_wall(14.9, 0.1) - 273.15:.6g} to 200 \N{DEGREE SIGN}C" in view.status.text()
 
 
 def test_a_sweep_from_the_window_with_two_points_at_once(

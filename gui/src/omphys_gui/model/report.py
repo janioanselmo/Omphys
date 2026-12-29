@@ -63,7 +63,7 @@ class ReportJob:
         What the window shows now, as a view: used when the model has no saved view.
     no_pictures : str, optional
         Why this machine cannot draw; empty when it can.
-    units : sequence of (str, str, str), optional
+    units : tuple of (str, str, str), optional
         The units chosen in the window, as :attr:`.ShownUnits.chosen` gives them.
     """
 
@@ -73,7 +73,7 @@ class ReportJob:
     folder: str
     shown: Mapping[str, Any] | None = None
     no_pictures: str = ""
-    units: Sequence[Sequence[str]] = ()
+    units: tuple[tuple[str, str, str], ...] = ()
 
     def to_json(self) -> str:
         """Return the job as JSON."""
@@ -83,6 +83,7 @@ class ReportJob:
     def from_json(cls, text: str) -> ReportJob:
         """Read a job written by :meth:`to_json`."""
         data = json.loads(text)
+        data["units"] = tuple(map(tuple, data["units"]))
         return cls(**{item.name: data[item.name] for item in fields(cls)})
 
 
