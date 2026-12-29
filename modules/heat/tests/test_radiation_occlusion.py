@@ -17,9 +17,12 @@ from omphys_heat.infrastructure.radiation import (
     compute_view_factors,
     correct_view_factors,
     revolve,
+    view_factor_key,
 )
+from omphys_heat.infrastructure.radiation.canonical import cache_key, canonicalize
 from omphys_heat.infrastructure.radiation.occlusion import (
     BoundingVolumeHierarchy,
+    flat_ray_ends,
     potential_blockers,
 )
 from omphys_heat.infrastructure.radiation.shapes import merge, polyline, rectangle, sphere
@@ -233,3 +236,94 @@ def test_only_facets_with_something_behind_them_can_block() -> None:
     blockers = potential_blockers(coords, facet_normals(coords), 1e-9)
     np.testing.assert_array_equal(blockers, np.arange(inner.n_facets))  # the inner sphere
     assert potential_blockers(outer.facet_coordinates, outer.facet_normals, 1e-9).size == 0
+
+
+def _circle(radius: float, n: int, outward: bool) -> np.ndarray:
+    """Points of a closed polygon, ordered so the radiating side is outward or inward."""
+    ang = 2 * np.pi * np.arange(n + 1) / n
+    pts = np.stack([radius * np.cos(ang), radius * np.sin(ang)], axis=1)
+    return pts[::-1] if outward else pts
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_the_ends_of_the_rays_fill_the_pair_of_facets(dim: int) -> None:
+    # The mean of a product of one function on each facet tends to the product of the means.
+    # Two sequences that depend on one another keep a covariance whatever their length.
+    for n, tolerance in ((256, 1e-2), (4096, 1e-3)):
+        first, second = flat_ray_ends(n, dim)
+        for ends in (first, second):
+            np.testing.assert_allclose(ends.sum(axis=1), 1.0, atol=1e-14)
+            np.testing.assert_allclose(ends.mean(axis=0), 1 / dim, atol=tolerance)
+        covariance = first.T @ second / n - np.outer(first.mean(axis=0), second.mean(axis=0))
+        assert np.abs(covariance).max() < tolerance / 4
+
+
+def _facet_by_facet(mesh: SurfaceMesh) -> SurfaceMesh:
+    return SurfaceMesh(mesh.vertices, mesh.facets, np.arange(mesh.n_facets))
+
+
+def _closure_error(case: str, rays: int) -> float:
+    """Root mean square of ``Σ_b F_ab - 1`` over the outer facets, past a convex body inside.
+
+    The cavity is closed, so the exact sum is 1 for the polygons and polyhedra themselves.
+    """
+    settings = ViewFactorSettings(rays=rays)
+    if case == "3d":
+        mesh = _facet_by_facet(merge(sphere(0.5, 1), sphere(1.0, 1, inward=True)))
+        vf = compute_view_factors(mesh, settings)
+    elif case == "2d":
+        mesh = _facet_by_facet(_two_polylines(_circle(0.5, 16, True), _circle(1.0, 16, False)))
+        vf = compute_view_factors(mesh, settings)
+    else:
+        mesh = _facet_by_facet(
+            _two_polylines(_semicircle(0.5, 6, True), _semicircle(1.0, 6, False))
+        )
+        vf = compute_axisymmetric_view_factors(mesh, 16, settings)
+    outer = vf.row_sums[vf.row_sums.size // 2 :]  # as many facets as the inner one
+    return float(np.sqrt(np.mean((outer - 1.0) ** 2)))
+
+
+@pytest.mark.parametrize("case", ["2d", "3d", "axisymmetric"])
+def test_more_rays_converge_to_the_exact_view(case: str) -> None:
+    errors = [_closure_error(case, rays) for rays in (16, 256)]
+    assert errors[0] < 3e-3
+    assert errors[1] < 1.2e-3
+    assert errors[1] < errors[0] / 2
+
+
+def test_a_shield_between_two_strips_converges_to_the_exact_view() -> None:
+    # Strips y = 0 and y = 1, 0 < x < 1, and a double-sided shield at y = 1/2 between
+    # x = 0.33 and 0.71. From the point t, it hides the top between 0.66 - t and 1.42 - t.
+    t = (np.arange(200_000) + 0.5) / 200_000
+
+    def sine(x: np.ndarray | float) -> np.ndarray:
+        return np.asarray((x - t) / np.hypot(x - t, 1.0))
+
+    hidden = sine(np.clip(1.42 - t, 0.0, 1.0)) - sine(np.clip(0.66 - t, 0.0, 1.0))
+    exact = float(0.5 * (sine(1.0) - sine(0.0) - hidden).mean())
+    points = np.array(
+        [[0, 0], [0.5, 0], [1, 0], [1, 1], [0.5, 1], [0, 1], [0.33, 0.5], [0.71, 0.5]]
+    )
+    facets = np.array([[0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 6]])
+    mesh = SurfaceMesh(points, facets, np.array([0, 0, 1, 1, 2, 3]))
+    errors = [
+        abs(compute_view_factors(mesh, ViewFactorSettings(rays=n)).factors[0, 1] / exact - 1.0)
+        for n in (64, 1024, 16384)
+    ]
+    assert errors[1] < 1e-2
+    assert errors[2] < 1e-3
+
+
+def test_factors_cached_before_the_rays_were_corrected_are_not_read() -> None:
+    mesh = _two_polylines(_circle(0.5, 4, True), _circle(1.0, 4, False))
+    canon = canonicalize(mesh)
+
+    def old_key(settings: ViewFactorSettings, **extra: object) -> str:
+        return cache_key(canon, {**settings.as_dict(), "dimension": 2, **extra})
+
+    for method in ("auto", "hybrid"):
+        cast = ViewFactorSettings(method=method)
+        assert view_factor_key(mesh, cast) != old_key(cast, axisymmetric=False)
+        assert view_factor_key(mesh, cast, 64) != old_key(cast, axisymmetric=True, sectors=64)
+    blind = ViewFactorSettings(method="unobstructed")  # casts no rays: still valid
+    assert view_factor_key(mesh, blind) == old_key(blind, axisymmetric=False)

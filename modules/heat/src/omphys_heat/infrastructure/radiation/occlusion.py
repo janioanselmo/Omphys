@@ -3,8 +3,10 @@
 The hybrid method of ADR 0022 (§2 option d) multiplies the unobstructed exchange area of
 a pair of facets by the fraction of the pair's view that no other facet blocks. The
 fraction is estimated with ``rays`` segments between fixed quasi-random points of the
-two facets, each weighted by the point-to-point kernel ``cos θ_i cos θ_j / r²``. The
-points come from fixed low-discrepancy sequences, so the same pair always gets the same
+two facets, each weighted by the point-to-point kernel: ``cos θ_i cos θ_j / r²`` in 3D,
+``cos θ_i cos θ_j / r`` between the infinite strips of a planar 2D model. The two ends
+come from one fixed low-discrepancy sequence over the pair (:func:`flat_ray_ends`), so the
+fraction tends to the exact one as ``rays`` grows and the same pair always gets the same
 rays: no random seed, the same answer on any number of processes.
 
 The blocking facets are found with a bounding-volume hierarchy (BVH) of axis-aligned
@@ -24,6 +26,7 @@ _RAY_EPS = 1e-7
 _OWN_ARC_EPS = 1e-6
 """The same on the arc a ray starts or ends on, which it may leave almost along the tangent."""
 _RAYS_PER_CHUNK = 200_000
+_GOLDEN = 0.5 * (5.0**0.5 - 1.0)
 
 
 def van_der_corput(n: int, base: int) -> FloatArray:
@@ -38,31 +41,73 @@ def van_der_corput(n: int, base: int) -> FloatArray:
     return out
 
 
-def sample_points(n: int, dim: int, side: int) -> FloatArray:
-    """Return fixed barycentric sample points on a triangle (dim 3) or a segment (dim 2).
+_SOBOL = ((1,), (1,), (1, 3))
+"""First direction numbers of three Sobol' sequences; the others follow by recurrence."""
+
+
+def _sobol(n: int) -> FloatArray:
+    """First ``n`` points of the 3D Sobol' sequence (Gray code order), centred in their cells.
+
+    Direction numbers of Joe and Kuo (2008): primitive polynomials 1, ``x + 1`` and
+    ``x² + x + 1``.
+    """
+    bits = max(1, int(n - 1).bit_length())
+    k = np.arange(n, dtype=np.int64)
+    gray = k ^ (k >> 1)
+    out = np.empty((n, 3))
+    for axis, start in enumerate(_SOBOL):
+        m = list(start)
+        for _ in range(len(m), bits):
+            if axis == 0:
+                m.append(1)
+            elif axis == 1:
+                m.append((2 * m[-1]) ^ m[-1])
+            else:
+                m.append((2 * m[-1]) ^ (4 * m[-2]) ^ m[-2])
+        x = np.zeros(n, dtype=np.int64)
+        for bit in range(bits):
+            x ^= np.where((gray >> bit) & 1, m[bit] << (bits - 1 - bit), 0)
+        out[:, axis] = (x + 0.5) / 2**bits
+    return out
+
+
+def flat_ray_ends(n: int, dim: int) -> tuple[FloatArray, FloatArray]:
+    """Return fixed barycentric ends of ``n`` rays on the two flat facets of a pair.
+
+    The ends must fill the *product* of the two facets. Two sequences that are each uniform but
+    depend on one another fill only a part of it, and the fraction seen then tends to a wrong
+    value as ``n`` grows. Here one sequence covers the pair, its first coordinate
+    ``(k + 1/2) / n``:
+
+    - segments (2 coordinates): the other is ``(k + 1/2) φ mod 1``, with ``φ`` the golden
+      ratio. On evenly divided surfaces the edge of a shadow often joins corners of the
+      facets, a diagonal of the square of the two coordinates; sequences in base 2 put about
+      ``sqrt(n)`` of their points on it and converge slowly there.
+    - triangles (4 coordinates): the other three are a Sobol' sequence.
 
     Parameters
     ----------
     n : int
-        Number of points.
+        Number of rays.
     dim : int
         3 for triangles, 2 for segments.
-    side : int
-        0 or 1: the two facets of a pair use different sequences, so the rays between
-        them are not aligned.
 
     Returns
     -------
-    ndarray, shape (n, dim)
-        Barycentric coordinates (rows sum to one), uniformly spread over the facet.
+    tuple of ndarray, each of shape (n, dim)
+        Barycentric coordinates (rows sum to one) on the first and on the second facet.
     """
-    u = (np.arange(n) + 0.5) / n
-    u = (u + (0.0 if side == 0 else 0.5 * (np.sqrt(5.0) - 1.0))) % 1.0
+    middle = np.arange(n) + 0.5
+    first = middle / n
     if dim == 2:
-        return np.stack([1.0 - u, u], axis=-1)
-    v = van_der_corput(n, 2 if side == 0 else 3)
-    s = np.sqrt(u)
-    return np.stack([1.0 - s, s * (1.0 - v), s * v], axis=-1)
+        second = (middle * _GOLDEN) % 1.0
+        return np.stack([1.0 - first, first], axis=-1), np.stack([1.0 - second, second], axis=-1)
+    x = _sobol(n)
+    ends = []
+    for u, v in ((first, x[:, 0]), (x[:, 1], x[:, 2])):
+        s = np.sqrt(u)
+        ends.append(np.stack([1.0 - s, s * (1.0 - v), s * v], axis=-1))
+    return ends[0], ends[1]
 
 
 class BoundingVolumeHierarchy:
@@ -317,14 +362,15 @@ def visibility(
     """
     lo, hi = np.minimum(first, second), np.maximum(first, second)
     dim = coords.shape[-1]
-    pa, pb = sample_points(rays, dim, 0), sample_points(rays, dim, 1)
+    pa, pb = flat_ray_ends(rays, dim)
     origin = np.einsum("rk,nkd->nrd", pa, coords[lo])
     target = np.einsum("rk,nkd->nrd", pb, coords[hi])
     d = target - origin
-    r2 = np.einsum("nrd,nrd->nr", d, d)
+    r2 = np.maximum(np.einsum("nrd,nrd->nr", d, d), 1e-300)
     cos_a = np.einsum("nrd,nd->nr", d, normals[lo])
     cos_b = -np.einsum("nrd,nd->nr", d, normals[hi])
-    weight = np.maximum(cos_a, 0.0) * np.maximum(cos_b, 0.0) / np.maximum(r2, 1e-300) ** 2
+    weight = np.maximum(cos_a, 0.0) * np.maximum(cos_b, 0.0)
+    weight /= r2**2 if dim == 3 else r2**1.5  # the cosines above carry a factor r each
     blocked = bvh.blocked(
         origin.reshape(-1, dim),
         d.reshape(-1, dim),

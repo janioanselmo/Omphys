@@ -24,7 +24,9 @@ from omphys_heat.infrastructure.radiation import (
     correct_view_factors,
     load_view_factors,
     save_view_factors,
+    view_factor_key,
 )
+from omphys_heat.infrastructure.radiation.canonical import cache_key, canonicalize
 from omphys_heat.infrastructure.radiation.curved import CurvedFacets
 
 Part = tuple[np.ndarray, np.ndarray]
@@ -236,6 +238,13 @@ def test_numbering_and_cache(dim: int, tmp_path: Path) -> None:
     loaded = load_view_factors(path, other, raw.key)
     assert loaded is not None
     assert _same(raw, loaded)
+
+
+def test_the_cache_of_curved_facets_did_not_change_with_the_rays_of_flat_ones() -> None:
+    mesh = _surface([_arcs(0.5, 6, False), _arcs(1.0, 6, True)])
+    settings = ViewFactorSettings()
+    parts = {**settings.as_dict(), "dimension": 2, "axisymmetric": False, "curved": 1}
+    assert view_factor_key(mesh, settings) == cache_key(canonicalize(mesh), parts)
 
 
 def test_middle_nodes_are_checked() -> None:
