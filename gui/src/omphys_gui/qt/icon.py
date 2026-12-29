@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QPushButton, QWidget
 
 from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, icon_colours
 
@@ -78,6 +79,14 @@ def icon(name: str) -> QIcon:
     if not (ACTIONS / f"{name}.svg").is_file():
         raise ValueError(f"no icon {name!r}")
     return QIcon(_Drawing(name))
+
+
+def icon_button(parent: QWidget, drawing: str, name: str, tip: str) -> QPushButton:
+    """Return a button with an icon alone: its name goes to the tip, and to a screen reader."""
+    button = QPushButton(icon(drawing), "", parent)
+    button.setAccessibleName(name)
+    button.setToolTip(f"{name}: {tip}")
+    return button
 
 
 def identify_to_windows() -> None:

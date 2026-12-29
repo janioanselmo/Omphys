@@ -12,7 +12,6 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -23,6 +22,7 @@ from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.outline import OutlineNode
 from omphys_gui.model.validation import Finding, worst
+from omphys_gui.qt.icon import icon_button
 from omphys_gui.qt.panels import SEVERITY_MARKS
 
 PATH_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -66,12 +66,21 @@ class BuilderPanel(QWidget):
         self._order: list[KeyPath] = []
         self._shown: object = None
         self._hidden: tuple[str, ...] = ()
-        self.rename_button = QPushButton(self.tr("Rena&me..."), self)
-        self.rename_button.setToolTip(self.tr("Rename it, here and wherever the model names it"))
+        self.rename_button = icon_button(
+            self,
+            "rename",
+            self.tr("Rename (F2)"),
+            self.tr("Rename it, here and wherever the model names it"),
+        )
         self.rename_button.clicked.connect(
             lambda _checked=False: self.rename_requested.emit(self.selection[0])
         )
-        self.remove_button = QPushButton(self.tr("Remo&ve"), self)
+        self.remove_button = icon_button(
+            self,
+            "remove",
+            self.tr("Remove (Delete)"),
+            self.tr("Take it out, and out of the regions and boundaries that use it"),
+        )
         self.remove_button.clicked.connect(
             lambda _checked=False: self.remove_requested.emit(self.selection)
         )
@@ -79,6 +88,7 @@ class BuilderPanel(QWidget):
         buttons.setSpacing(3)
         buttons.addWidget(self.rename_button)
         buttons.addWidget(self.remove_button)
+        buttons.addStretch(1)
         self.list = QTreeWidget(self)
         self.list.setAccessibleName(self.tr("Shapes, regions and boundaries"))
         self.list.setHeaderLabels([self.tr("Name"), self.tr("Made of")])

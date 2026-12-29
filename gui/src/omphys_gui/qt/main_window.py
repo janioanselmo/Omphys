@@ -96,6 +96,7 @@ from omphys_gui.model.geometry import (
     shape_of,
     shape_title,
     shapes_for,
+    side_word,
     source_kind,
     unused_name,
 )
@@ -105,9 +106,9 @@ from omphys_gui.model.language import later, tr
 from omphys_gui.model.library import library_folders, library_materials
 from omphys_gui.model.messages import in_language, translated
 from omphys_gui.model.missing import explained
-from omphys_gui.model.names import names_it
+from omphys_gui.model.names import NAME_RULE, file_name, is_name, names_it
 from omphys_gui.model.nodes import Offer
-from omphys_gui.model.outline import OutlineNode, find, outline
+from omphys_gui.model.outline import OutlineNode, find, outline, words_of
 from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
@@ -115,7 +116,7 @@ from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
-from omphys_gui.model.titles import choice_text, in_words, plain
+from omphys_gui.model.titles import choice_text, field_title, in_words, plain
 from omphys_gui.model.units import with_carets
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
@@ -363,6 +364,7 @@ class MainWindow(QMainWindow):
         self.view = GeometryView(self, render=render_3d, graphics=graphics)
         self.view.picked.connect(self._picked)
         self.view.area_picked.connect(self._area_picked)
+        self.view.takes_regions = self._picks_regions
         self.view.preview_requested.connect(self.update_preview)
         self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
@@ -552,6 +554,18 @@ class MainWindow(QMainWindow):
         """The latest validation result, or ``None`` before the first."""
         return self._result
 
+    def _place(self, finding: Finding) -> str:
+        """Return where a problem is, in the words of the tree and of the forms."""
+
+        def label(path: KeyPath) -> str:
+            key = str(path[-1])
+            if self._index is None:
+                return in_words(key)
+            schema = self._index.at(self._document.data, path)
+            return str(field_title(key, schema))
+
+        return words_of(self._nodes, finding.path, label)
+
     def validate_now(self) -> None:
         """Check the model now, in the worker (results older than the text are dropped)."""
         self._validation_timer.stop()
@@ -616,7 +630,9 @@ class MainWindow(QMainWindow):
         findings = translated(findings)  # the last: the steps above read the English
         self._findings = findings
         rows = [
-            ProblemRow(i.severity.value, i.message, i.path, i.line, i.column, i.detail)
+            ProblemRow(
+                i.severity.value, i.message, i.path, i.line, i.column, i.detail, self._place(i)
+            )
             for i in findings
         ]
         self.problems.show_problems(rows)
@@ -868,11 +884,21 @@ class MainWindow(QMainWindow):
 
     def ask_save_path(self) -> Path | None:
         """Ask where to save the model (a dialog; tests replace it)."""
-        start = self._document.path or self._document.base_folder / "model.yaml"
+        start = self._document.path or self._document.base_folder / file_name(self._document)
         name, _ = QFileDialog.getSaveFileName(
             self, self.tr("Save model"), str(start), self.tr(MODEL_FILTER)
         )
-        return Path(name) if name else None
+        if not name or Path(name).suffix:
+            return Path(name) if name else None
+        path = Path(f"{name}.yaml")  # which the dialog did not see, nor ask about
+        return path if not path.exists() or self.ask_to_replace(path) else None
+
+    def ask_to_replace(self, path: Path) -> bool:
+        """Ask whether to write over a file (a dialog; tests replace it)."""
+        answer = QMessageBox.question(
+            self, self.tr("Save model"), self.tr("{0} exists already. Replace it?").format(path)
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def confirm_discard(self) -> bool:
         """Whether the model and its study may be replaced: saved, or the user says so."""
@@ -2117,9 +2143,10 @@ class MainWindow(QMainWindow):
             name, ok = QInputDialog.getItem(
                 self,
                 self.tr("Name the face"),
-                self.tr("{0}.\nA new boundary, or one to add the face to:").format(
-                    proposal.message
-                ),
+                self.tr(
+                    "{0}.\nA new boundary (letters without accents, digits, _, - and .), or one "
+                    "to add the face to:"
+                ).format(proposal.message),
                 [default, *existing],
                 0,
                 True,
@@ -2129,7 +2156,8 @@ class MainWindow(QMainWindow):
             self,
             self.tr("New boundary"),
             self.tr(
-                "The face has no boundary name. Selector: {0}.\nName of the new boundary:"
+                "The face has no boundary name. Selector: {0}.\nName of the new boundary "
+                "(letters without accents, digits, _, - and .):"
             ).format(proposal.message),
             text=default,
         )
@@ -2318,6 +2346,11 @@ class MainWindow(QMainWindow):
                     return editor
         return None
 
+    def _picks_regions(self) -> bool:
+        """Whether a click on a side would still give the form a region."""
+        editor = self._pick_target(Pick(0, 0, 1, facet=True))
+        return editor is not None and editor.spec.picks == "regions"
+
     def _picked(self, pick: Pick) -> None:
         """Put a picked name into the form's field (or declare a boundary for an unnamed face)."""
         with self._one_step():
@@ -2488,9 +2521,14 @@ class MainWindow(QMainWindow):
         if shapes:
             side = builder.side_names(proposal.selector)[0]
             base = re.sub(r"[^\w-]+", "_", side)  # hole[2].outer: hole_2_outer
+        last = self._last_preview.preview if self._last_preview is not None else None
+        base = (side_word(last, pick.entity) if last is not None else "") or base
         default = unused_name(declared(self._document, "boundaries"), str(base))
         name = self.ask_boundary_name(default, proposal)
         if not name:
+            return None
+        if not is_name(name):
+            self.report_error(tr(NAME_RULE).format(name))
             return None
         new = name not in declared(self._document, "boundaries")
         before = self._document.text

@@ -26,6 +26,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
+from math import inf
 from pathlib import Path
 from typing import Any
 
@@ -1308,6 +1309,45 @@ def declared(document: ModelDocument, kind: str) -> tuple[str, ...]:
     if isinstance(value, Sequence):
         return tuple(str(name) for name in value)
     return ()
+
+
+def side_word(preview: Preview, entity: int) -> str:
+    """Return the word for a side of a flat geometry, as it is drawn; empty where none is clear.
+
+    A side has one when it is straight, lies on an end of the whole geometry and is alone there:
+    the top of a plate, and not the tops of two. The word fits a name: it has letters without
+    accents.
+    """
+    if preview.dimension != 2:
+        return ""
+    ends: dict[int, tuple[list[float], list[float]]] = {}
+    for cell, points in enumerate(preview.cells):
+        if preview.cell_dimension[cell] == 1:
+            low, high = ends.setdefault(preview.entity[cell], ([inf] * 2, [-inf] * 2))
+            for a in range(2):
+                here = [preview.points[p][a] for p in points]
+                low[a], high[a] = min(low[a], *here), max(high[a], *here)
+    if entity not in ends:
+        return ""
+    whole_low = [min(low[a] for low, _ in ends.values()) for a in range(2)]
+    whole_high = [max(high[a] for _, high in ends.values()) for a in range(2)]
+    slack = 1e-6 * max(h - lo for lo, h in zip(whole_low, whole_high, strict=True))
+    words = (
+        (0, whole_low, later("left_side")),
+        (0, whole_high, later("right_side")),
+        (1, whole_low, later("bottom_side")),
+        (1, whole_high, later("top_side")),
+    )
+    for axis, end, word in words:
+        there = [
+            tag
+            for tag, (low, high) in ends.items()
+            if abs(low[axis] - end[axis]) <= slack and abs(high[axis] - end[axis]) <= slack
+        ]
+        if there == [entity]:
+            said = tr(word)
+            return said if re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", said) else word
+    return ""
 
 
 def unused_name(existing: Iterable[str], base: str) -> str:

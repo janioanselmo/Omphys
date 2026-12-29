@@ -142,6 +142,8 @@ class GeometryView(QWidget):
         self._strayed = False
         """Whether the mouse went away since then: brought back, it is a drag and no click."""
         self._hovered = ""
+        self.takes_regions: Callable[[], bool] = lambda: False
+        """Whether a click is to give a region, so that the sides near it do not catch it."""
 
         self.update_button = QPushButton(self.tr("&Update preview"), self)
         self.update_button.setAccessibleName(self.tr("Update the geometry preview"))
@@ -347,8 +349,37 @@ class GeometryView(QWidget):
         """Pick the cell under a point of the VTK window (display coordinates)."""
         if self.scene is None:
             return None
-        cell = self.scene.pick_at(x, y)
+        cell = self._side_near(x, y)
+        if cell is None:
+            cell = self.scene.pick_at(x, y)
         return self.pick_cell(cell) if cell is not None else None
+
+    def _side_near(self, x: float, y: float) -> int | None:
+        """Return the cell of the side of a flat geometry that a click here takes."""
+        from omphys_gui.view3d.scene import CATCH_PX
+
+        if self.scene is None or self.preview is None or self.takes_regions():
+            return None
+        reach = CATCH_PX * self.devicePixelRatioF()
+        cell: int | None = self.scene.side_near(x, y, reach)
+        return cell
+
+    def _point_out(self, *_args: Any) -> None:
+        """Show, before the click, the side of a flat geometry that it would take."""
+        if self.scene is None or self.preview is None or self.preview.dimension > 2:
+            return
+        interactor = self.plotter.iren.interactor
+        busy = self._press is not None or interactor.GetInteractorStyle().GetState()
+        cell = None
+        if not (busy or self._on_handle or self._hovered or self.rectangle_button.isChecked()):
+            cell = self._side_near(*interactor.GetEventPosition())
+        self.scene.hint(
+            self.preview.cells_of_entity(
+                self.preview.entity[cell], self.preview.cell_dimension[cell]
+            )
+            if cell is not None
+            else ()
+        )
 
     def pick_area(self, x0: float, y0: float, x1: float, y1: float) -> tuple[Pick, ...]:
         """Pick the faces seen wholly inside a rectangle of the VTK window.
@@ -424,6 +455,8 @@ class GeometryView(QWidget):
         plotter.iren.add_observer("LeftButtonPressEvent", self._pressed)
         plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
         self._watch(plotter.iren.interactor)
+        plotter.iren.add_observer("MouseMoveEvent", self._point_out)
+        plotter.iren.add_observer("LeaveEvent", lambda *_: self.scene.hint(()))
         self.scene = Scene(plotter, paint_of(self.palette()))
         self.rectangle_button.setEnabled(True)
 

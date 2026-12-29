@@ -10,6 +10,7 @@ The names the user gives (regions, materials, a physics' own name) are never put
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
@@ -90,6 +91,12 @@ def field_title(key: str, schema: Mapping[str, Any]) -> str:
     if isinstance(title, str) and " " in title and title.lower() != key.replace("_", " "):
         return title
     return in_words(key)
+
+
+def plain_letters(text: str) -> str:
+    """Return a text in lowercase and without accents: ``condução`` is found by ``conducao``."""
+    apart = unicodedata.normalize("NFKD", text.lower())
+    return "".join(letter for letter in apart if not unicodedata.combining(letter))
 
 
 def _word(word: str) -> str:
