@@ -195,7 +195,10 @@ def _angular(
         for i, inside in enumerate(item):
             yield from _angular(inside, (*location, i), values, angles)
     elif isinstance(item, str) and (found := REFERENCE.match(item)) is not None:
-        value = _reference(item, values)
+        try:
+            value = _reference(item, values)
+        except DomainError:
+            return  # the text of an expression, which is not a reference and has its own check
         if value.si_unit == "1/s" and _angle_in(found, values, angles) == 1:
             yield location, value
 

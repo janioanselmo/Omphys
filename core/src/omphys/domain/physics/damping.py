@@ -79,7 +79,7 @@ class RayleighDamping:
         omegas = []
         for frequency, ratio in (first, second):
             if frequency.si_unit == ANGULAR_FREQUENCY:
-                raise InvariantViolationError(frequency.misfit("Hz", name="Rayleigh damping"))
+                raise InvariantViolationError(frequency.misfit("Hz", name="frequency"))
             if not frequency.has_dimension_of("Hz") or frequency.si_value <= 0:
                 msg = f"Rayleigh damping needs a positive frequency, got {frequency}"
                 raise InvariantViolationError(msg)

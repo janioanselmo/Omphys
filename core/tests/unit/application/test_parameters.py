@@ -302,3 +302,9 @@ def test_an_angle_over_a_time_is_remembered_and_its_value_stays(
     found = resolve_parameters(data)
     assert found.problems == () and found.data["place"]["value"] == value
     assert list(found.angular) == ([("place", "value")] if angular else [])
+
+
+def test_the_text_of_an_expression_is_no_reference() -> None:
+    for text in ("$(x)", "$gone"):
+        found = resolve_parameters({"place": {"expression": text}})
+        assert found.problems == () and found.angular == {}

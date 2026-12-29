@@ -393,8 +393,7 @@ def _angular_frequencies(model: SimulationModel, resolution: Resolution) -> Iter
     """
     for location, (written, value) in resolution.angular.items():
         if _asks_hertz(location, model, resolution.data):
-            name = "Rayleigh damping" if "ratios" in location else str(location[-1])
-            message = angular_frequency_message(name, value)
+            message = angular_frequency_message(str(location[-1]), value)
             yield Problem(f"{message}, or divide it by 2*pi", written)
 
 
