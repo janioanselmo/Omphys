@@ -143,7 +143,7 @@ def apply_refinements(
     far = diagonal / 10 if given is None else given.meters
     if base is not None:
         far = base.largest
-    zones = [_zone(gmsh, model, r, far, bounds) for r in refinements]
+    zones = refinement_zones(gmsh, model, far)
     _check_periodic(gmsh, model, zones)
     field = gmsh.model.mesh.field
     parts = [tag for zone in zones for tag in _fields(gmsh, model, zone, diagonal)]
@@ -159,6 +159,18 @@ def apply_refinements(
 
 
 # --------------------------------------------------------------------------- zones
+
+
+def refinement_zones(gmsh: Any, model: SimulationModel, far: float) -> list[Zone]:
+    """Read the refinements on a built geometry, where the rest of the mesh has the size ``far``.
+
+    Raises
+    ------
+    SimulationError
+        As :func:`apply_refinements`.
+    """
+    bounds = gmsh.model.getBoundingBox(-1, -1)
+    return [_zone(gmsh, model, r, far, bounds) for r in model.mesh.refinements]
 
 
 def _zone(

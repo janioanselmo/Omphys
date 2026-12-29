@@ -21,6 +21,7 @@ from omphys_gui.model.placing import (
     handles,
     rounded,
     step,
+    typed,
     write,
 )
 
@@ -144,3 +145,20 @@ def test_only_what_changes_is_written() -> None:
     wanted = text.replace("[1 cm, $d", "[2 cm, $d").replace("10 deg", "15 deg")
     assert ModelDocument(document.text).data == ModelDocument(wanted).data
     assert all(comment in document.text for comment in ("# as bought", "# to", "# tilted"))
+
+
+@pytest.mark.parametrize(
+    ("text", "written"),
+    [
+        ("2,5", "2.5 cm"),
+        ("2,5 mm", "2.5 mm"),
+        ("-0,125", "-0.125 cm"),
+        ("2,5e-3 m", "2.5e-3 m"),
+        ("1,500", "1,500"),  # 1.5 or 1500: the check of the model asks
+        ("1.000,5", "1.000,5"),
+        ("1,2,3", "1,2,3"),
+        ("$(max(a,2))", "$(max(a,2))"),
+    ],
+)
+def test_a_decimal_comma_is_read(text: str, written: str) -> None:
+    assert typed(Handle("x", "1 cm", 1.0, "cm"), text) == written

@@ -482,6 +482,7 @@ def preview(
     *,
     parameters: ParameterValues | None = None,
     geometry_only: bool = False,
+    full_mesh: bool = False,
 ) -> PreviewReport:
     """Build a model's geometry with the names the solver uses, without the FEM engine.
 
@@ -510,6 +511,11 @@ def preview(
         as while a model is being written (the GUI's 3D view). Problems in the
         geometry are still reported with their line. Periodic constraints are not
         applied (ADR 0036, addendum of 2026-12-13).
+    full_mesh : bool, optional
+        Mesh as :func:`run` does and give those cells (in 3D, their facets on the faces), with
+        their number and quality in ``report.preview.report["mesh"]`` (ADR 0075). Without it
+        ``report.preview.report["estimated_cells"]`` has about how many there would be, for
+        sizes given by hand.
 
     Returns
     -------
@@ -531,6 +537,7 @@ def preview(
         couplings=EntryPointCouplingCatalog(folder=model_file.parent),
         overrides=parameter_overrides(parameters),
         geometry_only=geometry_only,
+        full_mesh=full_mesh,
     )
 
 

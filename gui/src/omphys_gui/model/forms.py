@@ -427,6 +427,13 @@ def names_of(value: Any) -> tuple[str, ...]:
     return ()
 
 
+def _level_or_sizes(document: ModelDocument, key: str) -> tuple[str, ...]:
+    """Return the keys of the mesh that ``key`` replaces: a level or sizes by hand (ADR 0075)."""
+    sizes = ("max_size", "min_size")
+    others = {"level": sizes, **dict.fromkeys(sizes, ("level",))}.get(key, ())
+    return tuple(other for other in others if document.value(("mesh", other)) is not None)
+
+
 def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value: Any) -> bool:
     """Write a form's edit into the document.
 
@@ -467,6 +474,11 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
         else:
             document.remove(path)
         return switched or _names_in_document(document, path)
+    if path[:-1] == ("mesh",) and (replaced := _level_or_sizes(document, str(path[-1]))):
+        for key in replaced:
+            document.remove(("mesh", key))
+        document.set_value(path, value)
+        return True
     if path == ("geometry", "source", "primitive"):  # another shape has other fields
         document.set_value(path, value)
         return True

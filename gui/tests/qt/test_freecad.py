@@ -117,7 +117,7 @@ def test_the_view_shows_the_document(window: MainWindow, qtbot: QtBot, tmp_path:
         [("Heated", "Heated"), ("Cooled", "Cooled")],
     )
     _imported(window, qtbot, tmp_path)
-    window.document.set_value(("mesh", "max_size"), "5 mm")
+    window.document.set_value(("mesh",), {"max_size": "5 mm"})
     preview = _wait_preview(window, qtbot)
     assert preview.source_kind == "freecad"
     assert (set(preview.region_tags), set(preview.boundary_tags)) == (
@@ -147,7 +147,7 @@ def test_freecad_is_not_called_unasked(
     monkeypatch.setattr(MainWindow, "auto_preview", True)
     asked: list[bool] = []
     monkeypatch.setattr(window._previewer, "request", lambda *_a, **_k: asked.append(True))
-    window.document.set_value(("mesh", "max_size"), "5 mm")
+    window.document.set_value(("mesh",), {"max_size": "5 mm"})
     window.refresh()
     assert window._preview_timer.isActive()  # nothing to recompute: as any other file
     window.document.set_value((*SOURCE, "cells"), {"width": "50 mm"})

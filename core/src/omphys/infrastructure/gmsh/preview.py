@@ -21,24 +21,29 @@ dolfinx is needed.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import replace
+from collections.abc import Callable, Iterable, Mapping
 from itertools import combinations
 from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.preview import NO_TAG, GeometryPreview
 from omphys.application.ports.simulation import SimulationError
-from omphys.domain.geometry import MeshLevel
+from omphys.domain.geometry import MeshLevel, MeshSpec
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
+from omphys.infrastructure.gmsh.common import GmshPlan, build_mesh, model_tags
+from omphys.infrastructure.gmsh.estimate import estimate_cells, estimate_facets
 from omphys.infrastructure.gmsh.mesher import builder_for
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
+from omphys.infrastructure.gmsh.quality import mesh_quality
 from omphys.infrastructure.gmsh.session import start_gmsh
+from omphys.infrastructure.gmsh.stl import GmshStlMesher
 
 _NODES = {15: (1, 1), 1: (2, 2), 2: (3, 3), 4: (4, 4), 8: (3, 2), 9: (6, 3), 11: (10, 4)}
 """Nodes and vertices of Gmsh's simplex element types: point, line, triangle and tetrahedron,
 then the second-order line, triangle and tetrahedron (their vertices come first)."""
+
+MOST_FACETS = 300_000
+"""Most triangles that the shape is drawn with, estimated before they are made."""
 
 _Cell = tuple[tuple[int, ...], int, int, int, int, int]
 """Gmsh node tags, entity dimension, entity tag, region, boundary and interface tags."""
@@ -57,9 +62,17 @@ class GmshPreviewer:
     """Build a model's geometry as the solver does and tessellate it with its names."""
 
     def preview(
-        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+        self,
+        model: SimulationModel,
+        source: Mapping[str, Any] | None,
+        base_dir: Path,
+        *,
+        full_mesh: bool = False,
     ) -> GeometryPreview:
         """Tessellate the geometry of ``source`` with the solver's names.
+
+        With ``full_mesh`` the cells are those that a run would have (in 3D, their facets on the
+        faces), and the report has their number and quality.
 
         Raises
         ------
@@ -67,9 +80,6 @@ class GmshPreviewer:
             If the source is invalid or cannot be built (the same messages as
             a run), or Gmsh is missing.
         """
-        if model.mesh.level is not None:  # the shape is what matters here, not the cells
-            mesh = replace(model.mesh, level=MeshLevel.COARSE)
-            model = SimulationModel.geometry_only(model.name, model.geometry, mesh)
         builder = builder_for(source)
         plan = builder.plan(model, source, base_dir)
         try:
@@ -79,7 +89,19 @@ class GmshPreviewer:
         start_gmsh(gmsh)
         try:
             gmsh.option.setNumber("General.Terminal", 0)
-            report = plan.build(gmsh, min(plan.dimension, 2))
+            if full_mesh:
+                report = _full_mesh(gmsh, model, plan)
+            else:
+                light = SimulationModel.geometry_only(
+                    model.name, model.geometry, MeshSpec(level=MeshLevel.COARSE)
+                )
+                report = _tessellate(
+                    gmsh,
+                    model,
+                    plan,
+                    lambda: builder.plan(light, source, base_dir),
+                    again=isinstance(builder, GmshStlMesher),
+                )
             if isinstance(builder, GmshMeshFileReader):
                 cells = _mesh_cells(gmsh, model, plan)
             else:
@@ -87,6 +109,61 @@ class GmshPreviewer:
             return _preview(gmsh, model, plan, cells, report)
         finally:
             gmsh.finalize()
+
+
+def _full_mesh(gmsh: Any, model: SimulationModel, plan: GmshPlan) -> dict[str, Any]:
+    """Mesh the geometry as a run does; return its report with ``mesh``: the cells and quality."""
+    try:
+        report = build_mesh(gmsh, plan, model)
+    except SimulationError:
+        raise
+    except Exception as error:
+        msg = f"Gmsh failed: {error}"
+        raise SimulationError(msg) from error
+    region_tags, _, _ = model_tags(model)
+    regions = _groups(gmsh, plan.dimension, region_tags.values())
+    cells = sum(
+        len(tags)
+        for tag in regions
+        for tags in gmsh.model.mesh.getElements(plan.dimension, tag)[1]
+    )
+    quality = mesh_quality(gmsh, plan.dimension, region_tags, scale=plan.scale)
+    return {**report, "mesh": {"cells": cells, "quality": quality}}
+
+
+def _tessellate(
+    gmsh: Any,
+    model: SimulationModel,
+    plan: GmshPlan,
+    light: Callable[[], GmshPlan],
+    *,
+    again: bool,
+) -> dict[str, Any]:
+    """Mesh the faces (1D, 2D: the regions) and return the report of the source.
+
+    With the sizes of the model where they are given by hand, once the cells are estimated: a
+    size typed in the wrong unit would fill the memory. Above :data:`MOST_FACETS`, as with a
+    level, the ``light`` plan draws the shape. The report has ``estimated_cells``, about how
+    many cells a run would have. ``again`` builds the geometry anew to mesh it, which an STL
+    file needs for its own messages.
+    """
+    top = min(plan.dimension, 2)
+    level = model.mesh.level is not None
+    if plan.ready_made:
+        return plan.build(gmsh, top)
+    if level and not model.mesh.refinements:
+        return light().build(gmsh, top)
+    drawn = light() if level else plan
+    report = drawn.build(gmsh, 0)
+    cells = estimate_cells(gmsh, model)
+    if not level and estimate_facets(gmsh, model) > MOST_FACETS:
+        drawn, again = light(), True
+    if again or level:
+        gmsh.clear()
+        report = drawn.build(gmsh, top)
+    else:
+        gmsh.model.mesh.generate(top)
+    return {**report, "estimated_cells": cells}
 
 
 def _groups(gmsh: Any, dim: int, tags: Iterable[int]) -> dict[int, int]:

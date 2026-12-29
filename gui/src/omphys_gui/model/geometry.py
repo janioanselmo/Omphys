@@ -351,6 +351,8 @@ class Preview:
     faces: tuple[FaceSides, ...] = ()
     unused: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
     """The shapes that no region uses, each with the entities of its cells."""
+    is_mesh: bool = False
+    """Whether the cells are those that a run would have (ADR 0075)."""
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> Preview:
@@ -378,6 +380,7 @@ class Preview:
                 )
                 for e in data.get("inventory", ())
             ),
+            is_mesh=bool(data.get("is_mesh", False)),
             space=str(data.get("space", "")),
             source_kind=str(data.get("source_kind", "")),
             primitive=str(data.get("primitive", "")),
@@ -630,6 +633,8 @@ class PreviewOutcome:
     seconds: float = 0.0
     geometry_only: bool = False
     """Whether only ``geometry`` and ``mesh`` were checked (the whole model does not validate)."""
+    report: Mapping[str, Any] = field(default_factory=dict)
+    """The cells: ``estimated_cells``, ``level`` and, with the full mesh, ``mesh`` (ADR 0075)."""
 
     @property
     def ok(self) -> bool:
@@ -641,11 +646,12 @@ Runner = Callable[..., Any]
 """Runs a command (``subprocess.run``'s signature); tests replace it."""
 
 
-def preview_command(model: Path, output: Path) -> list[str]:
+def preview_command(model: Path, output: Path, options: Sequence[str] = ()) -> list[str]:
     """Return the command that previews ``model`` and writes JSON to ``output``."""
     return [
         *(sys.executable, "-m", "omphys_gui.model.preview_job", str(model), str(output)),
         current(),
+        *options,
     ]
 
 
@@ -657,6 +663,7 @@ def run_preview(
     saved: bool,
     timeout: float = PREVIEW_TIMEOUT_S,
     runner: Runner | None = None,
+    options: Sequence[str] = (),
 ) -> PreviewOutcome:
     """Build the preview of a model in a separate Python process.
 
@@ -678,6 +685,8 @@ def run_preview(
         Seconds after which the preview is given up.
     runner : callable, optional
         ``subprocess.run`` by default.
+    options : sequence of str, optional
+        ``--mesh`` for the mesh that a run would have, ``--many`` even with too many cells.
     """
     start = time.monotonic()
     run = subprocess.run if runner is None else runner
@@ -692,7 +701,7 @@ def run_preview(
     try:
         try:
             done = run(
-                preview_command(model, output),
+                preview_command(model, output, options),
                 cwd=str(base_folder),
                 capture_output=True,
                 text=True,
@@ -733,13 +742,19 @@ def outcome_from_json(data: Mapping[str, Any], start: float | None = None) -> Pr
     raw = data.get("preview")
     preview = Preview.from_json({**raw, **_extras(data)}) if isinstance(raw, Mapping) else None
     seconds = time.monotonic() - start if start is not None else 0.0
-    return PreviewOutcome(preview, problems, seconds, bool(data.get("geometry_only", False)))
+    return PreviewOutcome(
+        preview,
+        problems,
+        seconds,
+        bool(data.get("geometry_only", False)),
+        data.get("report") or {},
+    )
 
 
 def _extras(data: Mapping[str, Any]) -> dict[str, Any]:
     return {
         key: data[key]
-        for key in ("inventory", "space", "source_kind", "primitive", "touching")
+        for key in ("inventory", "is_mesh", "space", "source_kind", "primitive", "touching")
         if key in data
     }
 
@@ -881,6 +896,8 @@ def set_source(document: ModelDocument, source: Mapping[str, Any]) -> None:
     if "freecad" in source and not document.value(("geometry", "space")):
         document.set_value(("geometry", "space"), "3d")
     old = document.value(("geometry", "source"))
+    if source_kind(source) == "mesh" and document.value(("mesh", "level")) is not None:
+        document.remove(("mesh", "level"))  # the cells are those of the file
     files = ("freecad",) if source_kind(source) == "freecad" else ("cad", "stl")
     if (
         source_kind(old) in files
