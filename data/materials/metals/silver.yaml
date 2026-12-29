@@ -1,5 +1,6 @@
-# High-purity silver. The density is the nominal value of the NIST table and the elastic
-# constants come without a temperature: both are taken at 20 degC.
+# High-purity silver. The density is the nominal value of the NIST table, taken at 20 degC. The
+# elastic constants are those of a polycrystal without texture, from the measured constants of
+# the crystal.
 schema_version: 1
 id: metals/silver
 name: Silver (annealed, high purity)
@@ -37,13 +38,13 @@ properties:
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
   youngs_modulus:
-    value: "82.7 GPa"
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: "81.2 GPa"
+    valid_for: {temperature: ["298 K", "298 K"]}
+    reference: simmons1965
   poissons_ratio:
-    value: 0.367
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: 0.369
+    valid_for: {temperature: ["298 K", "298 K"]}
+    reference: simmons1965
 
 references:
   ho1972:
@@ -75,9 +76,13 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: silver, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  simmons1965:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): silver, Young's modulus 12.0e6 psi and Poisson's ratio 0.367. Read 29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, tables of
+      calculated aggregate constants, p. 220, entry "Silver 3" (at 298 K, from the review of
+      Hearmon, 1956): bounds of Voigt and Reuss 91.4 and 70.8 GPa for Young's modulus, 33.8 and
+      25.5 GPa for the shear modulus; bulk modulus 103.6 GPa. Here the mean of the two bounds of
+      the shear modulus, with the bulk modulus (Hill), gives Young's modulus and Poisson's ratio.
+      Read 29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

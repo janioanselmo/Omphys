@@ -1,5 +1,6 @@
-# High-purity molybdenum. The density is the nominal value of the NIST table and the elastic
-# constants come without a temperature: both are taken at 20 degC.
+# High-purity molybdenum. The density is the nominal value of the NIST table, taken at 20 degC.
+# The elastic constants are those of a polycrystal without texture, from the measured constants
+# of the crystal.
 schema_version: 1
 id: metals/molybdenum
 name: Molybdenum (annealed, high purity)
@@ -39,13 +40,13 @@ properties:
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
   youngs_modulus:
-    value: "324.7 GPa"
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: "319.5 GPa"
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
   poissons_ratio:
-    value: 0.293
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: 0.302
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
 
 references:
   ho1972:
@@ -78,10 +79,13 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: molybdenum, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  simmons1965:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): molybdenum, Young's modulus 47.1e6 psi and Poisson's ratio 0.293. Read
-      29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, tables of
+      calculated aggregate constants, p. 199, entry "Molybdenum 13" (measured at 300 K by Bolef
+      and de Klerk, 1962): bounds of Voigt and Reuss 323.4 and 315.5 GPa for Young's modulus,
+      124.5 and 121.0 GPa for the shear modulus; bulk modulus 268.3 GPa. Here the mean of the two
+      bounds of the shear modulus, with the bulk modulus (Hill), gives Young's modulus and
+      Poisson's ratio. Read 29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

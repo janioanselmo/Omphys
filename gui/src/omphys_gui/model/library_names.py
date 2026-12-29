@@ -68,6 +68,7 @@ MATERIALS = (
     later("Solder Sn63Pb37 (eutectic tin-lead)"),
     later("Stainless steel AISI 304 (annealed)"),
     later("Stainless steel AISI 316"),
+    later("Tantalum (annealed, high purity)"),
     later("Tin (white, high purity)"),
     later("Titanium (high purity)"),
     later("Titanium alloy Ti-6Al-4V (Grade 5, annealed)"),
