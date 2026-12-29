@@ -166,7 +166,8 @@ natural frequencies and buckling loads. More: [Time stepping](../reference/model
 ### Step 6: Results
 
 *Run model*, in the middle of the window, or F5, solves the model. If the button is off, the reason is
-under it, and *Go there*, at the foot of the window, leads to the first thing to correct. When the run ends, choose here the field, the instant and a cut, and read the plots and the tables. More:
+under it, and *Go there*, at the foot of the window, leads to the first thing to correct. When the run ends, choose here the field, the instant and a cut, and read the plots and the tables.
+*Save view...* keeps what is shown, to see it again after the next run. More:
 [The results](#the-results).
 
 ## Build the model
@@ -517,6 +518,22 @@ the manifest, reached between them. A mode shape has no unit: only its shape mea
 
 The mouse over a plot reads its values; *Table* lists them instead; *Export CSV...* writes that
 table with every digit and the units in its header. A single instant is shown as a table.
+
+(guide-saved-views)=
+**Saved views.** *Save view...*, at the right above the picture (Ctrl+D), keeps what is shown with a name:
+the field, the instant, the cut and the point of view, or the line plot, the probes or the table.
+The views are listed at the left, under *Saved views*. Choose one to draw it. After each run the
+one chosen, or the first, is drawn again with the new results.
+
+- Change anything, and the panel at the right says that it is no longer the saved view: *Update
+  the view* keeps the change, *Back to the saved view* drops it. *Duplicate* makes another to change.
+- Rename, remove and move a view as any other item of the tree (F2, Delete, Alt+Up, Alt+Down); Ctrl+Z undoes it.
+- A view of the last instant stays at the last instant, also when the next run is longer. If
+  the run has no result at the time of a view, the closest is shown and the time is said.
+- If the results no longer have the field, the probe or the table, the view says so and stays in the list.
+
+The views are part of the model file ([`views`](../reference/model-file.md#views)): save the model to
+keep them. Omphys 1.5.0 and older do not open a model that has them.
 
 **Animation.** The slider goes through the steps, and *Play* shows them one after another and
 starts again at the end. First it reads every step once to find the range of the field over all
@@ -910,7 +927,7 @@ Write down for each step: works, works with a remark, or fails (with the log lin
 
 The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2,
 Delete, Alt+Up and Alt+Down in the tree), Ctrl+1 to
-Ctrl+6 for the steps, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
+Ctrl+6 for the steps, Ctrl+D to save the view of the results, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
 the order it is read: the model tree, the view, the settings, the problems or the log. It also leaves
 tables and texts: inside them, use the arrows. In the YAML tab it leaves the editor too; indent with
 spaces. A tab bar takes the arrows.

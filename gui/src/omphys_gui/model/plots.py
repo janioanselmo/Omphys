@@ -12,7 +12,7 @@ from __future__ import annotations
 import csv
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -48,6 +48,9 @@ class Table:
     names : mapping, optional
         The same for the cells of one column, by its header: names of the model file, told in
         words. The tooltip has the name.
+    key : str, optional
+        Which table of a run it is, for a view kept in the model
+        (:data:`~omphys_gui.model.views.TABLE_TITLES`).
     """
 
     title: str
@@ -56,6 +59,7 @@ class Table:
     labels: tuple[str, ...] = ()
     words: Mapping[str, str] = field(default_factory=dict)
     names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    key: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -463,7 +467,8 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
             ),
         ),
     )
-    return tuple(t for t in tables if t.rows)
+    keys = ("boundary_quantities", "region_quantities", "modes", "modal_masses", "probes")
+    return tuple(replace(t, key=k) for k, t in zip(keys, tables, strict=True) if t.rows)
 
 
 MODES_TITLE = later("Modes")

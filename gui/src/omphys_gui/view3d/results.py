@@ -394,6 +394,9 @@ LABEL_WIDTH = 80
 LEAST_WINDOW = 50
 """Pixels under which a window is one that Qt has not laid out yet."""
 
+MOVED = 5e-3
+"""How far the point of view goes from that of the start to be one of its own, in diagonals."""
+
 FILLED = 0.88
 """The part of the free room that the geometry takes when a view starts."""
 
@@ -433,10 +436,20 @@ class ResultsScene:
         self._scale = 0.0
         self._outlined: dict[str, tuple[Any, Any]] = {}
         self._edges: tuple[Any, Any, Any] | None = None  # drawn, not moved, and their movement
+        self._middle: tuple[Any, float] | None = None
+        """The centre and the diagonal of the geometry shown."""
+        self._home: dict[str, list[float]] | None = None
+        """The point of view with which results open."""
         plotter.renderer.AddObserver("StartEvent", lambda *_: self._make_room())
 
     def show(
-        self, mesh: Any, field: ResultField, display: Display, *, keep_camera: bool = False
+        self,
+        mesh: Any,
+        field: ResultField,
+        display: Display,
+        *,
+        keep_camera: bool = False,
+        camera: Mapping[str, Any] | None = None,
     ) -> None:
         """Draw a loaded frame.
 
@@ -451,7 +464,11 @@ class ResultsScene:
             (``display.span``).
         keep_camera : bool, optional
             Whether to leave the point of view as it is.
+        camera : mapping, optional
+            Another point of view to start with, as :meth:`camera_moved` returned it.
         """
+        import numpy as np
+
         colours = values(mesh, field, display.component)
         ends = float(colours.min()), float(colours.max())
         if display.span is not None:
@@ -523,7 +540,47 @@ class ResultsScene:
             self.plotter.reset_camera()
             self._size = self._seen_size(mesh, shown)
             self._fit = 1.0
+            self._middle = np.asarray(mesh.center, dtype=float), float(mesh.length)
+            self._home = self._seen_from()
+            if camera is not None:
+                self._look(camera)
         self.plotter.render()
+
+    def _seen_from(self) -> dict[str, list[float]]:
+        """Return the point of view, from the centre of the geometry in its diagonals."""
+        import numpy as np
+
+        assert self._middle is not None
+        centre, size = self._middle
+        camera = self.plotter.camera
+        return {
+            "position": _rounded((np.asarray(camera.position) - centre) / size),
+            "target": _rounded((np.asarray(camera.focal_point) - centre) / size),
+            "up": _rounded(camera.up),
+        }
+
+    def _look(self, where: Mapping[str, Any]) -> None:
+        """Look from a point of view that :meth:`_seen_from` gave, on this geometry."""
+        import numpy as np
+
+        assert self._middle is not None
+        centre, size = self._middle
+        camera = self.plotter.camera
+        camera.position = tuple(centre + size * np.asarray(where["position"], dtype=float))
+        camera.focal_point = tuple(centre + size * np.asarray(where["target"], dtype=float))
+        camera.up = tuple(np.asarray(where["up"], dtype=float))
+        self.plotter.renderer.ResetCameraClippingRange()
+
+    def camera_moved(self) -> dict[str, list[float]] | None:
+        """Return the point of view, to be kept; ``None`` while it is that of the start.
+
+        In diagonals of the geometry from its centre: it fits a geometry of another size too.
+        """
+        if self._home is None:
+            return None
+        seen = self._seen_from()
+        far = max(math.dist(seen[key], self._home[key]) for key in seen)
+        return seen if far > MOVED else None
 
     def _pixels(self, length: float) -> float:
         """Return a length at the size of the letters, in pixels of this screen."""
@@ -672,6 +729,10 @@ class ResultsScene:
             show_scalar_bar=False,
             pickable=False,
         )
+
+
+def _rounded(values: Any) -> list[float]:
+    return [round(float(value), 4) + 0.0 for value in values]
 
 
 def outline(mesh: Any) -> Any:

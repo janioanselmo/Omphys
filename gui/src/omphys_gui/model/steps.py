@@ -35,7 +35,7 @@ SECTIONS: Mapping[Step, tuple[str, ...]] = {
     ),
     Step.MESH: ("mesh",),
     Step.STUDY: ("studies", "sweep", "co_simulation"),
-    Step.RESULTS: ("probes", "output", "verification"),
+    Step.RESULTS: ("views", "probes", "output", "verification"),
 }
 """The sections of each step, the main one first. The model as a whole is in the first step."""
 

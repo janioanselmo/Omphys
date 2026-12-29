@@ -80,5 +80,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0072-high-frequency-electromagnetics
 0073-titles-and-descriptions-in-other-languages
 0074-updates-of-the-installed-program
+0076-saved-views-of-the-results
 template
 ```

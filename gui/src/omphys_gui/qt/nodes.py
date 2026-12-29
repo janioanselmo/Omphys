@@ -470,9 +470,7 @@ class ModelPanel(QWidget):
         name = action.text().replace("&", "")
         button.setAccessibleName(name)
         button.setToolTip(
-            self.tr("{0} the selected condition, source or step ({1})").format(
-                name, action.shortcut().toString()
-            )
+            self.tr("{0} the selected item ({1})").format(name, action.shortcut().toString())
         )
         button.clicked.connect(action.trigger)
         return button
