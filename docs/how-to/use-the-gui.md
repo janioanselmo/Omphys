@@ -616,7 +616,7 @@ is always left alone, and so is a model with a `sweep:` block: write `output: {f
 in it to look at its points.
 
 **Without OpenGL** the picture is missing, but the plots, the tables, the steps and the values
-under the view still work.
+under the view still work. A report is written with a sentence in place of each picture of a field.
 
 ## Sweeps
 

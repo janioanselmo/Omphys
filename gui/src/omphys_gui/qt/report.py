@@ -12,7 +12,13 @@ from PySide6.QtWidgets import QFileDialog, QWidget
 
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.language import tr
-from omphys_gui.model.report import ReportJob, ReportOutcome, proposed_name, write_report
+from omphys_gui.model.report import (
+    ReportJob,
+    ReportOutcome,
+    no_drawing,
+    proposed_name,
+    write_report,
+)
 from omphys_gui.qt.following import JobRow
 
 if TYPE_CHECKING:
@@ -101,9 +107,7 @@ class ReportMaker(QObject):
             text=document.text,
             folder=str(document.base_folder.resolve()),
             shown=captured(self.view),
-            no_pictures=""
-            if drawing is None or drawing.ok
-            else tr("The computer that wrote this report cannot draw pictures of the fields."),
+            no_pictures="" if drawing is None or drawing.ok else no_drawing(),
         )
 
     def ask_target(self) -> Path | None:

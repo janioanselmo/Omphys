@@ -206,7 +206,7 @@ class Report:
         if parameters := self._parameters():
             told = (tr("Values with a name, that the model uses in its sizes and conditions."),)
             sections.append(Section(tr("Parameters"), text=told, tables=parameters))
-        text = (mesh_words(self.results.manifest),)
+        text = (mesh_words(self.results.manifest, words.mesh_level),)
         sections.append(Section(tr("Mesh"), text=text))
         return sections
 

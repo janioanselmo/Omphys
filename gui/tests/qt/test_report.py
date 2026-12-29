@@ -16,7 +16,7 @@ from PIL import Image
 from PySide6.QtWidgets import QFileDialog
 from pytestqt.qtbot import QtBot
 
-from omphys_gui.model import language
+from omphys_gui.model import graphics, language
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.report import ReportJob, ReportOutcome, write_report
 from omphys_gui.qt import report as report_module
@@ -289,6 +289,24 @@ def test_the_button_asks_where_writes_and_opens(
     assert maker.opened == [target]  # type: ignore[attr-defined]
     assert "Save view" in view.report_row.label.text()  # how to choose the pictures
     assert view.report_button.isEnabled()
+
+
+def test_results_never_drawn_on_a_machine_that_cannot_draw_still_give_a_report(
+    qtbot: QtBot, maker: ReportMaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The window has not asked for the OpenGL check yet: it does not know that it cannot."""
+    monkeypatch.setenv("OMPHYS_GUI_3D", "off")
+    monkeypatch.setattr(graphics, "_STARTED", None)
+    assert maker.view.canvas.graphics is None
+    target = tmp_path / "r.html"
+    monkeypatch.setattr(maker, "ask_target", lambda: target)
+    maker.view.report_button.click()
+    row = maker.view.report_row
+    qtbot.waitUntil(lambda: not row.busy, timeout=180_000)
+    page = target.read_text(encoding="utf-8")
+    assert "Not shown. The computer that wrote this report cannot draw pictures" in page
+    assert "Heat transfer" in page and "Boundary quantities" in page
+    assert "could not draw" in row.label.text() and maker.opened == [target]  # type: ignore[attr-defined]
 
 
 def test_nothing_is_written_when_no_file_is_chosen(

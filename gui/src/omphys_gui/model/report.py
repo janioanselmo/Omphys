@@ -17,14 +17,16 @@ import json
 import re
 import shutil
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from omphys_gui.model import views
 from omphys_gui.model.document import DocumentError, ModelDocument
+from omphys_gui.model.graphics import PROBE_TIMEOUT_S, start_graphics_check
 from omphys_gui.model.language import ENGLISH, current, tr
 from omphys_gui.model.library import property_title
 from omphys_gui.model.messages import field_words, in_language
@@ -32,7 +34,7 @@ from omphys_gui.model.plots import Table
 from omphys_gui.model.private import Private, without_library
 from omphys_gui.model.report_words import as_written, number_words, unit_words
 from omphys_gui.model.results import ResultField, RunResults, TypeTitles
-from omphys_gui.model.video import python_job, remove_folder, run_job
+from omphys_gui.model.video import Ended, python_job, remove_folder, run_job
 from omphys_runner.process import Cancellation
 
 MOST_FIELDS = 6
@@ -123,6 +125,10 @@ def write_report(
     The file is written in the temporary folder and put in its place when it is complete, so a
     report that is cancelled or fails leaves the one that was there before.
 
+    A machine that cannot draw gets the report without the pictures of the fields: the OpenGL
+    check is asked first, and if the process fails with pictures all the same, it runs once more
+    without them.
+
     Parameters
     ----------
     job : ReportJob
@@ -142,25 +148,66 @@ def write_report(
     work = Path(tempfile.mkdtemp(prefix="omphys-report-"))
     try:
         job_file, output = work / "job.json", work / "report.html"
-        job_file.write_text(job.to_json(), encoding="utf-8")
         command = python_job("omphys_gui.view3d.report_job", job_file, output)
+        if not job.no_pictures and not _can_draw(cancellation):
+            job = replace(job, no_pictures=no_drawing())
+        job_file.write_text(job.to_json(), encoding="utf-8")
         ended = run_job(command, on_progress, cancellation)
+        if ended.problem and not ended.cancelled and not job.no_pictures:
+            job = replace(job, no_pictures=no_drawing())
+            job_file.write_text(job.to_json(), encoding="utf-8")
+            output.unlink(missing_ok=True)
+            ended = run_job(command, on_progress, cancellation)
         if ended.cancelled:
             return ReportOutcome(target, cancelled=True)
         if ended.problem or not output.is_file():
-            return ReportOutcome(target, problem=ended.problem or tr("nothing was written"))
+            return ReportOutcome(target, problem=_reason(ended))
         waiting = target.with_name(f".{target.name}.part")
         try:
             shutil.copyfile(output, waiting)
             waiting.replace(target)  # at once: never half a report
         finally:
             waiting.unlink(missing_ok=True)
-        return ReportOutcome(target, notes=tuple(ended.said.get("notes", ())))
+        notes = tuple(ended.said.get("notes", ()))
+        if job.no_pictures:
+            notes = (
+                tr("This computer could not draw the pictures of the fields: it has no pictures."),
+                *notes,
+            )
+        return ReportOutcome(target, notes=notes)
     except OSError as error:
         why = error.strerror or str(error)
         return ReportOutcome(target, problem=tr("cannot write {0}: {1}").format(target.name, why))
     finally:
         remove_folder(work)
+
+
+def no_drawing() -> str:
+    """Return what the report says in place of a picture that this machine cannot draw."""
+    return tr("The computer that wrote this report cannot draw pictures of the fields.")
+
+
+def _can_draw(cancellation: Cancellation | None) -> bool:
+    """Ask the OpenGL check of this process, and wait for it unless the user cancels."""
+    answer = start_graphics_check()
+    give_up = time.monotonic() + PROBE_TIMEOUT_S
+    while time.monotonic() < give_up:
+        if cancellation is not None and cancellation.cancelled:
+            return True  # nothing is drawn: the job stops at once
+        try:
+            return answer.result(timeout=0.1).ok
+        except TimeoutError:
+            continue
+    return False
+
+
+def _reason(ended: Ended) -> str:
+    """Return why there is no report: what the job said, never the noise of a library."""
+    if "problem" in ended.said:
+        return str(ended.said["problem"])
+    if not ended.problem:
+        return tr("nothing was written")
+    return tr("the program that writes the report stopped before the end")
 
 
 # ---------------------------------------------------------------------- the model of the run
@@ -473,8 +520,8 @@ def _ends(value: Any) -> tuple[str, str]:
     return "?", "?"
 
 
-def mesh_words(manifest: Mapping[str, Any]) -> str:
-    """Say the size of the mesh and the degree of its elements."""
+def mesh_words(manifest: Mapping[str, Any], level: str = "") -> str:
+    """Say the size of the mesh, the degree of its elements and the level it was asked with."""
     mesh = _map(manifest.get("mesh"))
     physics = _map(manifest.get("physics")).values()
     given = (_map(_map(entry).get("discretization")).get("degree") for entry in physics)
@@ -482,6 +529,8 @@ def mesh_words(manifest: Mapping[str, Any]) -> str:
     text = tr("{0} cells and {1} vertices.").format(mesh.get("cells"), mesh.get("vertices"))
     if degrees:
         text += " " + tr("Elements of degree {0}.").format(", ".join(map(str, degrees)))
+    if level:
+        text += " " + tr("Level: {0}.").format(level)
     return text
 
 

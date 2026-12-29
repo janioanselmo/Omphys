@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from concurrent.futures import Future
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 
 from omphys_gui.model import language, report
+from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.plots import Table, quantity_tables
 from omphys_gui.model.private import Private
@@ -39,6 +41,7 @@ from omphys_gui.model.report_words import (
 from omphys_gui.model.results import open_results
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.video import python_job
+from omphys_runner.process import Cancellation
 
 DATA = Path(__file__).parent / "data"
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
@@ -415,6 +418,9 @@ def test_the_checks_say_what_is_poor() -> None:
     _, bad = checks(manifest, Private([]))
     assert len(bad) == 1 and "3 of the 308 cells" in bad[0]
     assert mesh_words(manifest).startswith("308 cells and 185 vertices.")
+    level = _words({"mesh": {"level": "very_fine"}}).mesh_level
+    assert mesh_words(manifest, level).endswith(" Level: Very fine.")
+    assert _words({"mesh": {"max_size": "1 mm"}}).mesh_level == ""
 
 
 # ---------------------------------------------------------------------- the process
@@ -438,6 +444,61 @@ def test_a_report_that_fails_leaves_the_one_that_was_there(
     assert not outcome.ok and outcome.problem == "no luck"
     assert target.read_text(encoding="utf-8") == "the old one"
     assert list(tmp_path.iterdir()) == [target]
+
+
+DIES = "print('vtkOSOpenGLRenderWindow: WARN| osmesa.dll not found', flush=True); os._exit(3)"
+"""What VTK leaves on a machine without OpenGL, when it is asked to draw all the same."""
+
+
+def _dying(monkeypatch: pytest.MonkeyPatch, *, always: bool) -> None:
+    """Have the job die where it draws, or always; without pictures it writes a file."""
+    code = (
+        "import json, os, sys; job = json.load(open(sys.argv[1], encoding='utf-8'))\n"
+        f"if {always} or not job['no_pictures']: {DIES}\n"
+        "open(sys.argv[2], 'w', encoding='utf-8').write(job['no_pictures'])\n"
+        'print(\'{"notes": ["one"]}\')'
+    )
+    monkeypatch.setattr(
+        report, "python_job", lambda _, job, out: [sys.executable, "-c", code, str(job), str(out)]
+    )
+
+
+def _checked(monkeypatch: pytest.MonkeyPatch, *, ok: bool) -> None:
+    answer: Future[GraphicsCheck] = Future()
+    answer.set_result(GraphicsCheck(ok=ok, reason="" if ok else "no OpenGL"))
+    monkeypatch.setattr(report, "start_graphics_check", lambda: answer)
+
+
+@pytest.mark.parametrize("ok", [True, False], ids=["the check was wrong", "it cannot draw"])
+def test_a_machine_that_cannot_draw_gets_the_report_without_pictures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ok: bool
+) -> None:
+    _dying(monkeypatch, always=False)
+    _checked(monkeypatch, ok=ok)
+    outcome = write_report(_job(tmp_path / "r.html"))
+    assert outcome.ok, outcome.problem
+    assert "could not draw" in outcome.notes[0] and outcome.notes[1:] == ("one",)
+    assert "cannot draw pictures" in outcome.target.read_text(encoding="utf-8")
+
+
+def test_the_noise_of_a_library_is_never_the_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dying(monkeypatch, always=True)
+    _checked(monkeypatch, ok=True)
+    outcome = write_report(_job(tmp_path / "r.html"))
+    assert outcome.problem == "the program that writes the report stopped before the end"
+
+
+def test_a_report_cancelled_while_the_check_goes_on_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(report, "start_graphics_check", Future)  # it never answers
+    cancellation = Cancellation()
+    cancellation.cancel()
+    _dying(monkeypatch, always=False)
+    outcome = write_report(_job(tmp_path / "r.html"), cancellation=cancellation)
+    assert outcome.cancelled and not list(tmp_path.iterdir())
 
 
 def test_a_folder_that_is_not_there_is_a_problem(

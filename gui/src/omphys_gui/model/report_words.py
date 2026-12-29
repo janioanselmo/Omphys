@@ -249,6 +249,11 @@ class ModelWords:
         files = [file_name(text) for text in _texts(source) if _FILE.search(f"/{text}")]
         return ", ".join(dict.fromkeys(files))
 
+    @property
+    def mesh_level(self) -> str:
+        """The level of the mesh (``Normal``); empty when the model gives sizes instead."""
+        return self.value(("mesh", "level"), _map(self.data.get("mesh")).get("level"))
+
     def physics(self) -> tuple[PhysicsWords, ...]:
         """Return each physics with its conditions and sources, then each coupling."""
         found = []
