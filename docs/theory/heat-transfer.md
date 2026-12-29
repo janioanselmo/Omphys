@@ -857,7 +857,7 @@ unless the whole interface is at fixed temperature.
 
 Confirmed by the code, as of this version:
 
-- **Isotropic properties.** $k$, $\rho$ and $c_p$ are scalars. Each may be
+- **Properties.** $\rho$ and $c_p$ are scalars; $k$ is a scalar or a [tensor](anisotropy.md). Each may be
   tabulated in temperature (with `extrapolation: constant`).
 - **Fixed mesh with $\rho(T)$.** The model conserves $\int_\Omega H \, dx$ as
   defined above; thermal expansion of the body (mass conservation, a moving
@@ -875,8 +875,8 @@ Confirmed by the code, as of this version:
   stationary and transient steps of a physics solved on its own. No
   participating medium, no spectral or
   specular surfaces.
-- **Pure conduction in a solid.** No advection by a moving medium, no phase
-  change, no contact resistance between regions.
+- **No phase change with a moving front.** Latent heat goes into the heat capacity, smeared over a
+  range of temperatures.
 - **Adaptive time step by step doubling.** Three solves per attempt; the
   error allowed is `absolute_tolerance + tolerance * max T` (ADR 0023).
 - **Physics on part of the regions.** `physics.heat.regions` solves heat on a
@@ -899,8 +899,7 @@ Confirmed by the code, as of this version:
 - **Boundary heat flow.** Exactly conservative only to the tolerance of the
   solver: with Newton's method or the iterative linear solver the residual of
   the free nodes is small but not zero, and the balance closes to that
-  tolerance. Flows through boundaries inside the domain (between regions) are
-  not reported. With Crank–Nicolson the value is the mean over the last step,
+  tolerance. With Crank–Nicolson the value is the mean over the last step,
   not the flow at the final instant.
 
 ## Verification

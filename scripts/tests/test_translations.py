@@ -1,6 +1,7 @@
 """The translations of the repository (ADR 0073).
 
-Orphans and broken translations fail. What is left is only reported (``-rP`` shows it).
+Orphans, broken translations and texts without one fail. What is out of ``tr()`` is only reported
+(``-rP`` shows it).
 """
 
 from __future__ import annotations
@@ -92,9 +93,25 @@ def test_one_translation_for_each_text_and_the_agreed_terms(
                 assert text.lower() == terms[english.lower()], f"{name}: {english}"
 
 
-def test_what_is_left_is_reported(said: dict[str, frozenset[str]]) -> None:
-    for name, texts in said.items():
-        print(f"{name}: {len(texts - translations.translated(name).keys())} of {len(texts)} left")
+def test_no_text_is_left(said: dict[str, frozenset[str]]) -> None:
+    """The window is in Portuguese by itself where the system is: no text of it in English."""
+    from omphys_gui.model.language import INCOMPLETE
+
+    assert translations.LANGUAGE not in INCOMPLETE
+    todo = [
+        f"{name}: {text!r}"
+        for name, texts in said.items()
+        for text in sorted(texts - translations.translated(name).keys())
+    ]
+    if todo:
+        pytest.fail(
+            "Texts without a translation (locales/pt_BR.json). To pass, translate:\n"
+            + "\n".join(todo),
+            pytrace=False,
+        )
+
+
+def test_what_is_out_of_tr_is_reported(said: dict[str, frozenset[str]]) -> None:
     outside = {file: len(texts) for file, texts in translations.outside_tr().items()}
     print(f"texts of the interface out of tr(): {sum(outside.values())}, {outside}")
     assert said["gui"]

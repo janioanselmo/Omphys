@@ -14,7 +14,12 @@ import pytest
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
-from omphys.domain.study import SEVERAL_FIELDS_SCHEMES
+from omphys.domain.study import (
+    SEVERAL_FIELDS_SCHEMES,
+    LinearSolver,
+    SolverSettings,
+    Stationary,
+)
 from omphys.infrastructure.fenicsx.fields import check_fields, refuse_several_fields
 from omphys.infrastructure.fenicsx.fields_transient import SCHEMES
 from omphys.interfaces.api import validate
@@ -127,13 +132,6 @@ def _step(folder: Path, text: str) -> Any:
 STEPS = [
     ("{type: eigenvalue, modes: 1}", f"{FIELDS} in an eigenvalue step yet; {ALONE}", ()),
     (
-        "{type: stationary, solver: {linear_solver: iterative}}",
-        "physics flow: linear_solver iterative is not available for a physics with several "
-        "fields yet (its matrix is indefinite); use direct, in a step of its own if other "
-        "physics need another solver (ADR 0033)",
-        ("solver", "linear_solver"),
-    ),
-    (
         f"{{type: transient, scheme: crank_nicolson, {SPAN}}}",
         "physics flow: scheme crank_nicolson is not available for a physics with several "
         "fields, as it makes a field without a time derivative oscillate; choose "
@@ -143,9 +141,7 @@ STEPS = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("step", "message", "where"), STEPS, ids=["eigenvalue", "iterative", "crank_nicolson"]
-)
+@pytest.mark.parametrize(("step", "message", "where"), STEPS, ids=["eigenvalue", "crank_nicolson"])
 def test_a_step_a_flow_does_not_take(
     step: str, message: str, where: tuple[str, ...], tmp_path: Path
 ) -> None:
@@ -337,6 +333,8 @@ def test_a_flow_that_no_step_solves_is_not_refused(extra: str, tmp_path: Path) -
     [
         ("{type: stationary}",),
         ("{type: stationary, solver: {linear_solver: direct}}",),
+        ("{type: stationary, solver: {linear_solver: iterative}}",),
+        (f"{{type: transient, {SPAN}, physics: [flow], solver: {{linear_solver: iterative}}}}",),
         (f"{{type: transient, {SPAN}, physics: [flow]}}",),
         (f"{{type: transient, scheme: bdf2, {SPAN}, physics: [flow]}}",),
         (
@@ -346,7 +344,15 @@ def test_a_flow_that_no_step_solves_is_not_refused(extra: str, tmp_path: Path) -
             "{type: eigenvalue, modes: 1, physics: [heat]}",
         ),
     ],
-    ids=["stationary", "direct", "backward_euler", "bdf2", "the_other_physics"],
+    ids=[
+        "stationary",
+        "direct",
+        "iterative",
+        "iterative_transient",
+        "backward_euler",
+        "bdf2",
+        "the_other_physics",
+    ],
 )
 def test_what_a_flow_takes_is_not_refused(steps: tuple[str, ...], tmp_path: Path) -> None:
     report = _validate(tmp_path, *steps)
@@ -356,11 +362,38 @@ def test_what_a_flow_takes_is_not_refused(steps: tuple[str, ...], tmp_path: Path
 
 
 def test_a_fieldsplit_flow_is_told_one_thing(tmp_path: Path) -> None:
-    """Direct, as the flow needs; not iterative, which the flow does not take either."""
+    """What the flow takes; not that nothing is coupled for the split."""
     step = "{type: stationary, solver: {linear_solver: fieldsplit}}"
     [problem] = _validate(tmp_path, step).problems
-    assert "linear_solver fieldsplit is not available for a physics with several" in str(problem)
-    assert "use direct" in problem.message
+    message = (
+        "physics flow: linear_solver fieldsplit is not available for a physics with several "
+        "fields yet (its matrix is indefinite); use direct or iterative, in a step of its own if "
+        "other physics need another solver (ADR 0033)"
+    )
+    assert problem.message == f"study main, step 1: {message}"
+    assert problem.location == ("studies", "main", "steps", 0, "solver", "linear_solver")
+    model = _validate(tmp_path, TRANSIENT).model
+    settings = SolverSettings(linear_solver=LinearSolver.FIELDSPLIT)
+    assert _refused_by_the_run(model, Stationary(solver=settings)) == message
+
+
+def test_an_iterative_flow_with_periodic_sides(tmp_path: Path) -> None:
+    """The rule of the validation, which the run calls too (ADR 0077)."""
+    head, tail = MODEL.split("      - {type: inlet_velocity", 1)
+    tail = tail.split("walls}\n", 1)[1]
+    walls = "      - {type: wall, boundaries: walls}\n"
+    force = "    sources: [{type: body_force, force_density_x: 1 N/m^3}]\n"
+    step = "{type: stationary, physics: [flow], solver: {linear_solver: iterative}}"
+    heat = tail.replace("    boundary_conditions: [{type: temperature, boundaries: inlet, ", "", 1)
+    heat = heat.replace("temperature: 300 K}]\n", "", 1)
+    path = tmp_path / "model.yaml"
+    studies = f"studies: {{main: {{steps: [{step}]}}}}\n"
+    path.write_text(head + walls + force + heat + PERIODIC + studies, encoding="utf-8")
+    [problem] = validate(path).problems
+    assert problem.message == (
+        "study main, step 1: physics flow: linear_solver iterative is not available with "
+        "periodic sides (sides) yet; use direct (ADR 0077)"
+    )
     assert problem.location == ("studies", "main", "steps", 0, "solver", "linear_solver")
 
 

@@ -122,6 +122,7 @@ def test_a_folder_without_uninstaller_is_deleted(pc: Windows, tmp_path: Path) ->
 def test_who_only_tells_does_not_take_the_installation() -> None:
     """ADR 0074 §7: no other part of the updates imports ``install``; none has Qt or Omphys."""
     installation = {"install", "install_files", "install_programs", "install_record"}
+    installation |= {"engine_setup"}  # it installs too: who tells must not take it either
     for path in (ROOT / "gui/src/omphys_gui/update").glob("*.py"):
         imported = set()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

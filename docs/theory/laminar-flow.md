@@ -120,6 +120,46 @@ that is not a number: $\sqrt{T}$ at 0 K, $1/T$, the exponential of a large numbe
 no number of iterations helps there. The run stops with the name of the equation that has it; keep
 the argument in range, as in `sqrt(max(temperature, 1[K])/1[K])`, or give initial values inside it.
 
+### Iterative solver
+
+`solver: {linear_solver: iterative}` solves the same linear systems without factorising them, for a
+3D flow that does not fit the memory (ADR 0077). Written by blocks,
+
+$$
+\begin{pmatrix} F & G \\ D & 0 \end{pmatrix}
+\begin{pmatrix} \mathbf{u} \\ p \end{pmatrix} =
+\begin{pmatrix} \mathbf{f} \\ g \end{pmatrix},
+\qquad S = -D F^{-1} G .
+$$
+
+Flexible GMRES iterates on the two fields together, preconditioned by the upper block triangle: a
+multigrid cycle for $F$, and for the Schur complement $S$ the pressure convection-diffusion
+approximation of Kay, Loghin and Wathen, with the time step as in Cahouet and Chabard:
+
+$$
+S^{-1} \approx M_{1/\mu}^{-1} + A^{-1} \left( \alpha + K M^{-1} \right),
+$$
+
+where $M$ is the mass matrix of the pressure ($M_{1/\mu}$ over the viscosity), $A$ the Laplacian
+over the density, $K$ the convection of the pressure by the velocity and $\alpha$ the coefficient of
+the time derivative (0 in a steady flow). Without inertia the first term is enough. The equation
+of continuity is scaled to the size of the momentum equations, so that one tolerance judges both,
+and the residual is computed again from the matrix before the answer is accepted.
+
+**Measured** in one process of at most 6 GB (29/12/2026; the tables, the times and the
+alternatives are in ADR 0077):
+
+| Flow, second-order velocity | Direct, largest that ran | Iterative, largest that ran | Iterations per linear system |
+| --- | --- | --- | --- |
+| Square duct, Stokes | 71 300 unknowns, 1.5 GB | 264 668 unknowns, 1.5 GB | 39 to 53, from 4 to 16 cells across |
+| Channel, Re 100 | 39 020 unknowns, 0.8 GB | 264 668 unknowns, 1.5 GB | 22 to 25, from 6 to 16 cells across |
+| Closed cavity, Re 100 | 63 414 unknowns, 1.6 GB | 292 015 unknowns, 1.7 GB | 32 to 40, from 6 to 24 cells per side |
+
+Up to about 40 000 unknowns the direct solver is as fast or faster. The iterations hardly depend on
+the mesh, and grow with the Reynolds number: in the cavity with 16 cells per side, 26 at Re 10, 37 at
+100, 46 at 200 and 128 at 400. A mesh too coarse for the convection makes it give up: the steady
+channel at Re 1000 with 12 cells across did. It stops then, and gives no result.
+
 ## Transient steps
 
 A transient step adds $\int_\Omega \rho \, \partial_t \mathbf{u} \cdot \mathbf{v} \, dx$,
@@ -598,7 +638,7 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   recurrence of the scheme to $10^{-8}$; the same fluid with a heat capacity that rises with the
   temperature stores the heat given to it, with `bdf2`, to $10^{-8}$.
 
-Three dimensions are not tested in a coupled group.
+No automatic test has a coupled group in three dimensions; `benchmarks/validation/heated_cube`, run by hand, has.
 
 **With periodic sides** (`test_flow_periodic.py`):
 
@@ -630,8 +670,8 @@ Three dimensions are not tested in a coupled group.
 
 ## Not yet
 
-Iterative solvers, eigenvalue studies and state variables: each is
-refused with a message.
+The iterative solver in a step with other coupled physics or with periodic sides, eigenvalue
+studies and state variables: each is refused with a message.
 
 ## References
 

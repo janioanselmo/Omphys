@@ -99,7 +99,7 @@ def test_the_choice_is_stored_and_said_to_need_a_restart(
     actions = {action.data(): action for action in menu.actions()}
     assert list(actions) == ["system", "en", "pt_BR"]
     assert actions["system"].isChecked()
-    assert actions["pt_BR"].text() == "Português (translation in progress)"
+    assert actions["pt_BR"].text() == "Português"
     actions["pt_BR"].trigger()
     assert qt_language.stored() == "pt_BR"
     assert said == ["The language changes the next time Omphys is opened."]

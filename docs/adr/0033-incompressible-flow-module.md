@@ -456,3 +456,7 @@ main: the cylinder against its published and converged values (#714), a clear er
 is not a number (#700) and the components of the velocity in 3D and on part of the regions (#707). Limits, written
 in the module's README: laminar flow only; the direct solver bounds the size in 3D by the memory; no
 events or state variables in a step that solves the flow alone.
+
+Addendum (2026-12-29): **a flow on its own may use `linear_solver: iterative`** (section 6), by the
+method, the limits and the measurements of ADR 0077. In a coupled group with a flow both `iterative`
+and `fieldsplit` stay refused.

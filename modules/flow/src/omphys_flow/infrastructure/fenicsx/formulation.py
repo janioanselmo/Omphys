@@ -90,7 +90,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.physics import BoundaryCondition, PhysicsSetup
 from omphys.domain.shared import Identifier, InvariantViolationError
-from omphys.domain.study import Transient
+from omphys.domain.study import LinearSolver, Transient
 from omphys.infrastructure.fenicsx import (
     BoundaryIntegrand,
     BoundaryReaction,
@@ -102,6 +102,7 @@ from omphys.infrastructure.fenicsx.elimination import block_elimination
 from omphys.infrastructure.fenicsx.fields import FieldForms
 from omphys.infrastructure.fenicsx.free_level import bodies, regions_of
 from omphys.infrastructure.fenicsx.nonlinear import MAX_PSEUDO_STEPS
+from omphys.infrastructure.fenicsx.saddle import SchurForms
 from omphys_flow.domain import components
 from omphys_flow.domain.laminar_flow import (
     drift_refusal,
@@ -124,6 +125,8 @@ FLAT = 1.0e-8
 """Deviation of a facet normal from an axis, or of a boundary from a plane, taken as none."""
 KERNEL = 1.0e-10
 """Free rows of the gradient of a constant pressure, relative to all, taken as zero."""
+HELD = 10.0
+"""Penalty of a zero pressure at the outlets, in the preconditioner of the iterative solver."""
 NET_FLOW_TOLERANCE = 1.0e-3
 """Largest net flow of the data of a closed domain, relative to the flow through its sides."""
 
@@ -231,6 +234,8 @@ class FlowFenicsxFormulation:
 
             forms.nonlinear = convection
             forms.advice = ADVICE
+        if context.step.solver.linear_solver is LinearSolver.ITERATIVE:
+            forms.schur = self._schur(context, setup, Q)
         balance = self._pressure_level(context, setup, forms, weak)
         self._describe_free_boundaries(context, setup)
         if isinstance(context.step, Transient):
@@ -297,6 +302,43 @@ class FlowFenicsxFormulation:
             for i, axis in enumerate(self.axes(context))
         )
         return items
+
+    def _schur(self, context: FenicsxContext, setup: PhysicsSetup, space: Any) -> SchurForms:
+        """Return what the iterative solver needs of the pressure (ADR 0077).
+
+        The velocity is free on the boundaries where nothing gives its normal component.
+        """
+        import ufl
+
+        p, q = ufl.TrialFunction(space), ufl.TestFunction(space)
+        dx = context.dx()
+        mu = context.material_expression("dynamic_viscosity", {})
+        inertia = setup.option("inertia") == "true"
+        timed = isinstance(context.step, Transient)
+        rho = context.material_field("density") if inertia or timed else 1.0
+
+        def transport(velocity: Any) -> Any:
+            entering = ufl.min_value(ufl.dot(velocity, ufl.FacetNormal(context.mesh)), 0)
+            inflow = entering * p * q * context.ds(context.outer_faces())
+            return ufl.dot(velocity, ufl.grad(p)) * q * dx - inflow
+
+        held = {
+            name
+            for condition in setup.boundary_conditions
+            if str(condition.type) in ("wall", "inlet_velocity", "symmetry", "slip")
+            for name in condition.boundaries
+        }
+        free = [name for name in context.outer_faces() if name not in held]
+        laplacian = 1 / rho * ufl.inner(ufl.grad(p), ufl.grad(q)) * dx
+        if free:
+            laplacian += HELD / (rho * context.cell_diameter) * p * q * context.ds(free)
+        return SchurForms(
+            laplacian=laplacian,
+            mass=p * q * dx,
+            viscous=1 / mu * p * q * dx,
+            transport=transport if inertia else None,
+            tolerance=context.step.solver.relative_tolerance,
+        )
 
     # -------------------------------------------------------------- operators
 

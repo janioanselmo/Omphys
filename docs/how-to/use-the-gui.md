@@ -795,7 +795,10 @@ kept; the YAML tab shows them.
 
 The GUI is a Python package (Python 3.12 or later) with the modules whose forms it shows; it
 imports Omphys and its modules but never the FEM engine: runs go to the engine as a separate
-process, through [`omphys-runner`](run-the-engine-from-python.md). So install the engine
+process, through [`omphys-runner`](run-the-engine-from-python.md).
+
+**On Windows, with the installer:** [install the interface](use-on-windows.md#install-omphys), open it, and press
+*Install the engine* in the bar at the top. The rest of this section is for the other ways: install the engine
 first ([Windows: WSL](use-on-windows.md), [Linux](install-on-linux.md), or Docker), then the
 GUI on the desktop, with pip in a virtual environment:
 
@@ -879,6 +882,13 @@ this one, tries it, opens it, and then removes this one.
 The bar shows the installer to download, and not the button, if the engine in use is not the one that `Install-Omphys.ps1`
 made, if you chose the engine by hand in *Run → Engine settings*, or if Omphys was installed for all the users of the computer.
 
+## Install the engine
+
+Where the Windows installer made this Omphys and there is no engine, a bar at the top offers it: *Install the engine* does it all,
+and says each step ([what it needs, and what to do if it stops](use-on-windows.md#install-omphys)). Without an engine you can build and
+check a model, and see its geometry and mesh; *Run* shows the bar again. It does not appear if you chose an engine by hand in *Run →
+Engine settings*.
+
 ## Known limitations
 
 What the preview does not do yet (ADR 0036, milestones M2 and M3):
@@ -905,9 +915,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
-- **Language:** *View > Language* chooses *System*, *English* or *Português*, from the next start.
-  The translation to Portuguese is in progress, so *System* does not choose it yet, and what is left
-  shows in English, as some messages of *Problems* do; the tooltip of a translated one has what
+- **Language:** the interface follows the language of the system, English or Portuguese; *View > Language* chooses
+  one, from the next start. In Portuguese, the guide and a few messages of *Problems* are still in English; the tooltip of a translated one has what
   the check said in English, the same as in `omphys validate`. The YAML text, the units and the way
   of writing numbers are the same in every language. The search finds a title in both.
 - **Installer:** the Windows `.exe` comes with 1.3.0, unsigned for now
