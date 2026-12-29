@@ -23,12 +23,14 @@ def portuguese() -> Iterator[None]:
 
 def test_choice(monkeypatch: pytest.MonkeyPatch) -> None:
     assert language.choose("pt_BR", ["en-US"]) == "pt_BR"
-    assert language.choose("en", ["pt-BR"]) == "en"
-    assert language.choose("system", ["pt-BR"]) == "en"  # not complete yet
-    monkeypatch.setattr(language, "INCOMPLETE", frozenset())
+    assert language.choose("en", ["pt-BR"]) == "en"  # an explicit choice wins
+    assert language.choose("system", ["pt-BR"]) == "pt_BR"
     assert language.choose("system", ["pt-PT", "en-US"]) == "pt_BR"
     assert language.choose("system", ["en-GB", "pt-BR"]) == "en"
     assert language.choose("klingon", ["de-DE"]) == "en"
+    monkeypatch.setattr(language, "INCOMPLETE", frozenset({"pt_BR"}))
+    assert language.choose("system", ["pt-BR"]) == "en"
+    assert language.choose("pt_BR", ["de-DE"]) == "pt_BR"
 
 
 def test_english_until_another_is_asked_for() -> None:

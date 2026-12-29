@@ -51,12 +51,12 @@ class UpdateBar(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setAccessibleName(self.tr("New versions"))
+        self.setAccessibleName(self.tr("Versions and engine"))
         self.message = self._label()
         self._buttons = QHBoxLayout()
         self._lines = QVBoxLayout()
         self.progress = QProgressBar(self)
-        self.progress.setAccessibleName(self.tr("Progress of the update"))
+        self.progress.setAccessibleName(self.tr("Progress"))
         self.progress.setTextVisible(False)
         self.progress.setMaximumHeight(8)
         self.progress.hide()
@@ -171,6 +171,7 @@ class UpdateBar(QFrame):
         waiting: bool = False,
         buttons: Sequence[Button] = (),
         closed: Callable[[], None] | None = None,
+        close: str = "",
     ) -> None:
         """Show a message.
 
@@ -184,13 +185,15 @@ class UpdateBar(QFrame):
             The buttons before *Close*: their texts and what they do.
         closed : callable, optional
             Called once, if the user closes the message.
+        close : str, optional
+            What the button that closes it says; *Close* by default.
         """
         self._show(_breakable(text))
         self._closed = closed
         for name, do in buttons:
             self._button(name, do)
         if not waiting:
-            self._button(self.tr("Close"), self.close_bar)
+            self._button(close or self.tr("Close"), self.close_bar)
 
     def close_bar(self) -> None:
         """Take the message away."""

@@ -238,6 +238,50 @@ and the real WSL. The answer to *To measure* is that the runner can do it all.
 - **Still to be seen with the next published version:** the download from GitHub, the author's key, SmartScreen, and the
   first update of a user, which can only be from the version after 1.4.0 to the one after that.
 
+### Addendum of 2026-12-29 (proposed): the button *Install the engine*
+
+- **Status of this addendum:** proposed; the four questions at its end are for the author.
+
+**Why.** Who installs the interface for the first time still had to download a second file, open PowerShell and paste a command.
+Most beginners would stop there. The interface already carries `Install-Omphys.ps1`, the keys and the code that downloads and checks.
+
+**What.** Where our Windows installer made the interface, there is no `engine.json`, and the user chose no engine by hand,
+the bar of the updates offers the engine: at the start, when a run needs it, and in the menu *Run*. One click does the rest. Seeing the geometry
+and the mesh needs no engine: the interface has its own Gmsh.
+
+1. **Look, by reading only:** version of Windows, processor, virtualization. What cannot be read stops nobody. `wsl.exe` is not run to
+   know whether WSL is there: the one that comes with Windows may offer to install it. The registry tells.
+2. **The signed list of the same version** as the interface, at `releases/download/vX.Y.Z/omphys-update.json`, with the keys and checks of section 3.
+   A list with a good signature and another version is refused: it would bring an older engine. No list: a development version, and the
+   bar points to the guide.
+3. **The room on the disk,** and only then a change: `Install-Omphys.ps1 -PrepareWsl` installs WSL if it is missing. Windows asks for its
+   permission right after the click, not after 1 GB.
+4. **Download and check** size and SHA-256, as in an update.
+5. **A restart,** if WSL needs one. A note in the folder of the updates says that it was asked for. The next opening offers *Continue*, and reads
+   the list again: the note and the kept file are never trusted, the file is compared with the signed list. Nothing starts with Windows.
+6. **Check again and install,** with the script of an update, and `-KeepOld`: nothing that is there is removed. The engine file is written only after
+   the engine solved a model.
+
+**What does not change:** nothing downloaded is run without the check; the lock is that of the updates, so the two never work at once; no
+setting of Windows is changed, but the installation of WSL that Windows itself asks about. *Cancel* counts until the script installs the engine.
+
+**The script** also learned that WSL can be there without the *Virtual Machine Platform* of Windows, or wait for the restart that brings it. WSL looks for
+its service `vmcompute`, and so does the script. Before, it went on and failed in the import.
+
+**Language.** The interface now follows the language of the system in Portuguese too (ADR 0073): the author used it and approved it. A test lets no
+text be without a translation.
+
+**Not proven until a clean Windows is used:** the question of Windows asked by a program without a window of its own, `wsl --install` started by it, the restart, the time, and the
+messages of `wsl.exe` where WSL never was. The procedure is in [how to maintain](../how-to/maintain-and-update.md#try-the-first-installation-on-a-clean-windows).
+
+**Questions for the author:**
+
+1. The offer comes at each opening until there is an engine. *Suggestion:* yes, with *Later*; without an engine nothing runs.
+2. No *Cancel* while the engine is installed, some minutes. *Suggestion:* yes; half of it would go on inside WSL.
+3. A complete download stays on the disk (1 GB) if the installation fails or the user chooses *Later* after a restart. *Suggestion:* yes; it saves the
+   second download, and *Cancel* deletes it.
+4. The engine goes to the disk of the user folder; another disk needs the command. *Suggestion:* yes for 1.6, and ask again after the first testers.
+
 ## Alternatives considered
 
 Read in the official documentation and repositories on 2026-12-28.
