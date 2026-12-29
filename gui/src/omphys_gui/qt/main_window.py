@@ -118,6 +118,7 @@ from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.footer import ProblemsFooter
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
+from omphys_gui.qt.gallery import GalleryPage
 from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.language import add_language_menu
@@ -378,7 +379,9 @@ class MainWindow(QMainWindow):
         self.start_page.open_requested.connect(lambda: self.open_file())
         self.start_page.example_requested.connect(self.open_example)
         self.start_page.recent_requested.connect(self.open_file)
+        self.start_page.gallery_requested.connect(self.show_gallery)
         self.start_page.back_requested.connect(self.leave_start)
+        self.gallery: GalleryPage | None = None
         self._work = scroll
         self._pages = QStackedWidget(self)
         self._pages.addWidget(scroll)
@@ -702,12 +705,13 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ start page
     @property
     def at_start(self) -> bool:
-        """Whether the start page is shown, in place of the model."""
-        return self._pages.currentWidget() is self.start_page
+        """Whether the start page or the gallery is shown, in place of the model."""
+        return self._pages.currentWidget() is not self._work
 
     def show_start(self) -> None:
         """Show the start page; the model being edited waits behind it."""
-        if self.at_start:
+        if self.at_start:  # perhaps the gallery
+            self._pages.setCurrentWidget(self.start_page)
             return
         self._flush_text()
         page = self.start_page
@@ -726,6 +730,16 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentWidget(page)
         self.setWindowTitle("Omphys")
         next(iter(page.cards.values())).setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def show_gallery(self) -> None:
+        """Show all the examples, in place of the start page; the page is made the first time."""
+        if self.gallery is None:
+            self.gallery = GalleryPage(self)
+            self.gallery.example_requested.connect(self.open_example)
+            self.gallery.back_requested.connect(self.show_start)
+            self._pages.addWidget(self.gallery)
+        self.show_start()
+        self._pages.setCurrentWidget(self.gallery)
 
     def leave_start(self) -> None:
         """Show the model in place of the start page."""
@@ -1257,6 +1271,10 @@ class MainWindow(QMainWindow):
         )
         self.start_action.triggered.connect(lambda _checked=False: self.show_start())
         file_menu.addAction(self.start_action)
+        self.gallery_action = QAction(self.tr("&Examples"), self)
+        self.gallery_action.setToolTip(self.tr("All the examples, with a picture of each"))
+        self.gallery_action.triggered.connect(lambda _checked=False: self.show_gallery())
+        file_menu.addAction(self.gallery_action)
         file_menu.addSeparator()
         quit_action = QAction(self.tr("&Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)

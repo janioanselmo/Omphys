@@ -41,7 +41,7 @@ class Card(QPushButton):
         picture.setPixmap(icon(drawing).pixmap(QSize(side, side), self.devicePixelRatio()))
         self._picture, self._drawing, self._side = picture, drawing, side
         name = QLabel(title, self)
-        name.setFont(_bold(name.font(), 1.0))
+        name.setFont(bold(name.font(), 1.0))
         text = QLabel(about, self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
@@ -114,6 +114,8 @@ class StartPage(QScrollArea):
         Open an example (:data:`omphys_gui.model.examples.EXAMPLES`).
     recent_requested(object)
         Open a model file of the list, a :class:`~pathlib.Path`.
+    gallery_requested()
+        Show all the examples.
     back_requested()
         Go back to the model being edited.
     """
@@ -122,6 +124,7 @@ class StartPage(QScrollArea):
     open_requested = Signal()
     example_requested = Signal(str)
     recent_requested = Signal(object)
+    gallery_requested = Signal()
     back_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -143,7 +146,7 @@ class StartPage(QScrollArea):
         side = logo.fontMetrics().height() * 3
         logo.setPixmap(app_icon().pixmap(QSize(side, side), self.devicePixelRatio()))
         name = QLabel("Omphys", body)
-        name.setFont(_bold(name.font(), 1.8))
+        name.setFont(bold(name.font(), 1.8))
         question = QLabel(self.tr("What do you want to simulate?"), body)
         words = QVBoxLayout()
         words.setSpacing(0)
@@ -196,6 +199,9 @@ class StartPage(QScrollArea):
             self._group(self.tr("Start a model"), starts),
             self._group(self.tr("Or open an example that runs"), examples),
         ]
+        self.gallery_button = QPushButton(self.tr("See all the examples"), body)
+        self.gallery_button.clicked.connect(lambda _checked=False: self.gallery_requested.emit())
+        self._layout.addWidget(self.gallery_button, 0, Qt.AlignmentFlag.AlignLeft)
         for key, card in self.cards.items():
             card.clicked.connect(lambda _checked=False, key=key: self._chosen(key))
         self.recent_title = self._title(self.tr("Recent"))
@@ -210,7 +216,7 @@ class StartPage(QScrollArea):
 
     def _title(self, text: str) -> QLabel:
         label = QLabel(text, self.body)
-        label.setFont(_bold(label.font(), 1.0))
+        label.setFont(bold(label.font(), 1.0))
         self._layout.addSpacing(GAP)
         self._layout.addWidget(label)
         return label
@@ -248,7 +254,7 @@ class StartPage(QScrollArea):
             self.recent_buttons.append(button)
         self.recent_title.setVisible(bool(models))
         previous: QWidget = self.back_button
-        for control in (*self.cards.values(), *self.recent_buttons):
+        for control in (*self.cards.values(), self.gallery_button, *self.recent_buttons):
             QWidget.setTabOrder(previous, control)
             previous = control
 
@@ -285,7 +291,8 @@ class StartPage(QScrollArea):
             card.draw_again()
 
 
-def _bold(font: QFont, times: float) -> QFont:
+def bold(font: QFont, times: float) -> QFont:
+    """Return a font in bold and larger by a factor."""
     font.setBold(True)
     font.setPointSizeF(font.pointSizeF() * times)
     return font
