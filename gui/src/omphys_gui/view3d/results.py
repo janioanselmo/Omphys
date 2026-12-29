@@ -365,13 +365,24 @@ def warp(mesh: Any, scale: float) -> Any:
     return moved
 
 
+NEGLIGIBLE = 1e-12
+"""An end of the colour bar this small beside the other is zero.
+
+The solver adds numbers of the size of the range, each with an error of 1e-16 of it, and what
+piles up in a large system stays under this. A real value is hidden only if it is smaller too:
+no colour tells it from zero, and the text under the picture has it with its digits.
+"""
+
+
 def colour_limits(low: float, high: float) -> tuple[float, float]:
     """Return the ends of the colour bar; a constant field gets a band around its value.
 
-    Without it the round-off of a uniform temperature would be stretched over all colours.
+    Without it the round-off of a uniform temperature would be stretched over all colours. An
+    end that is only round-off beside the other (:data:`NEGLIGIBLE`) is 0.
     """
     size = max(abs(low), abs(high))
     if high - low > 1e-9 * size:
+        low, high = (0.0 if abs(end) <= NEGLIGIBLE * size else end for end in (low, high))
         return low, high
     margin = 1e-3 * size or 1.0
     return low - margin, high + margin
