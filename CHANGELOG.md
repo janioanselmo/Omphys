@@ -14,11 +14,14 @@ All notable changes to this project are documented here. The format follows
   the primitive shows the fields of the new one at once (#690).
 - GUI: a toolbar above the geometry view creates, combines, moves, turns, mirrors and repeats shapes; a disabled button says
   what to select first (#691).
+- GUI: the shape selected can be moved and turned with the mouse, by an arrow for each axis and an arc, or by typing the values
+  above the view. One drag is one step to undo, Esc gives it up, and parameters are never overwritten (#693).
 
 ### Changed
 
 - GUI: the panel of the geometry keeps only the list, *Rename* and *Remove*; the buttons to add and combine shapes are in the
   toolbar. The kinds of shape are translated (#691).
+- GUI: the geometry view keeps its zoom when the outer size of the model does not change (#693).
 
 ## [1.5.0] - 2026-12-29
 
