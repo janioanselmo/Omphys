@@ -52,7 +52,14 @@ from PySide6.QtWidgets import (
 from omphys_gui.model import builder, exchange_edit, freecad, guide, nodes, recent
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.examples import open_example
-from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
+from omphys_gui.model.forms import (
+    SWEEP_PATH,
+    DocumentEdit,
+    apply_edit,
+    form_at,
+    known_names,
+    names_of,
+)
 from omphys_gui.model.freecad import Choice
 from omphys_gui.model.geometry import (
     IMPORT_FILTER,
@@ -338,7 +345,7 @@ class MainWindow(QMainWindow):
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
-        self.results_view.run_requested.connect(lambda: self.run_action.trigger())
+        self.results_view.run_requested.connect(self.run_model)
         if self._index is not None:
             self.results_view.set_titles(self._index.type_title)
         self.view_tabs = QTabWidget(self)
@@ -1102,6 +1109,9 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, lambda: self._reshape(path))
             return
         self._sync_text()
+        if isinstance(value, DocumentEdit) and self.form is not None:
+            for changed in value.changes:
+                self.form.show_again(changed)
         self._nodes = self._outline()
         self._fill_tree()
         self._update_title()

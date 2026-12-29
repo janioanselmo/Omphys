@@ -201,7 +201,7 @@ def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
     if not names(document, REGIONS):
         free = declared(document, "regions")
         if not free:
-            _declare(document, "regions", name)
+            declare(document, "regions", name)
         document.set_value((*REGIONS, free[0] if free else name), name)
     return name
 
@@ -272,7 +272,7 @@ def _start(document: ModelDocument) -> None:
     name = str(source["primitive"])
     regions = declared(document, "regions")
     if not regions:
-        _declare(document, "regions", name)
+        declare(document, "regions", name)
     sides = source.get("sides")
     new = CommentedMap()
     new["shapes"] = CommentedMap({name: flow(shape)})
@@ -361,7 +361,7 @@ def combine(
     expression = flow({operation: operands})
     if not taken:
         if name not in declared(document, "regions"):
-            _declare(document, "regions", name)
+            declare(document, "regions", name)
         document.set_value((*REGIONS, name), expression)
         return
     document.set_value((*REGIONS, taken[0]), expression)
@@ -406,7 +406,7 @@ def add_sides(document: ModelDocument, boundary: str, sides: Sequence[str]) -> N
     if gone is not None:
         raise DocumentError(tr("no shape has the side {0}: update the preview (F6)").format(gone))
     if boundary not in declared(document, "boundaries"):
-        _declare(document, "boundaries", boundary)
+        declare(document, "boundaries", boundary)
     old = side_names(document.value((*BOUNDARIES, boundary)))
     document.set_value((*BOUNDARIES, boundary), _names_value(list(dict.fromkeys((*old, *sides)))))
 
@@ -439,7 +439,7 @@ def take_out(current: Sequence[str], sides: Sequence[str], known: Sequence[str])
 
 # ---------------------------------------------------------------------- names
 def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str) -> None:
-    """Rename a shape, a region or a boundary, and everything in the model that names it.
+    """Rename a shape, a region, a boundary or an interface, and what in the model names it.
 
     Raises
     ------
@@ -462,15 +462,21 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
                 document, (*BOUNDARIES, boundary), lambda side: _side_of(side, old, name)
             )
         return
-    kind = str(block[-1])
+    kind = "boundaries" if block[-1] == "sides" else str(block[-1])  # those of a primitive
     if not name:
-        needs = tr("a region needs a name") if kind == "regions" else tr("a boundary needs a name")
-        raise DocumentError(needs)
+        needs = {
+            "regions": tr("a region needs a name"),
+            "interfaces": tr("an interface needs a name"),
+        }
+        raise DocumentError(needs.get(kind, tr("a boundary needs a name")))
     others = ("regions",) if kind == "regions" else ("boundaries", "interfaces")
     if any(name in declared(document, other) for other in others):
         raise DocumentError(tr("the name {0} is taken").format(name))
     document.rename(path, name)
-    _declared_as(document, kind, old, name)
+    if kind != "interfaces":
+        _declared_as(document, kind, old, name)
+    elif document.value((*SOURCE, kind, old)) is not None:  # its selector in a file
+        document.rename((*SOURCE, kind, old), name)
     refer(document, index, kind, old, name)
 
 
@@ -621,6 +627,11 @@ def _drop(document: ModelDocument, kind: str, name: str) -> None:
     """Take a region or a boundary out of the source and of the names declared."""
     if document.value((*SOURCE, kind, name)) is not None:
         document.cut((*SOURCE, kind, name))
+    undeclare(document, kind, name)
+
+
+def undeclare(document: ModelDocument, kind: str, name: str) -> None:
+    """Take a region or a boundary out of the names that the geometry declares."""
     value = document.value(("geometry", kind))
     if isinstance(value, str):
         if value == name:
@@ -629,7 +640,8 @@ def _drop(document: ModelDocument, kind: str, name: str) -> None:
         document.cut(("geometry", kind, known.index(name)))
 
 
-def _declare(document: ModelDocument, kind: str, name: str) -> None:
+def declare(document: ModelDocument, kind: str, name: str) -> None:
+    """Add a region or a boundary to the names that the geometry declares."""
     current = document.value(("geometry", kind))
     if isinstance(current, list):
         document.set_value(("geometry", kind, len(current)), name)

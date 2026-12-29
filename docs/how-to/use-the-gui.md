@@ -112,6 +112,7 @@ shapes to combine, or a file from a CAD program. Then give its size in the form,
 - A **region** is a part of the body, with a material. A simple shape has one.
 - A **boundary** is a face (in 2D, an edge) where something happens: heat enters, a support holds
   it. Name only those; the others are left alone.
+- The *Sides* table gives each face of a simple shape to a boundary, by lists.
 - An **interface** is the face between two regions. Name it only if something happens there, such as a
   contact resistance.
 
@@ -325,6 +326,24 @@ counts from the first region to the second. An interface is needed only for a co
 result there, such as a contact resistance: without one a field goes on through the shared
 faces. Regions that do not share their faces (a gap, or solids that only lie against each other
 in a mesh file) are not in the list.
+
+### Name the sides and the interfaces
+
+The form of the geometry has a table for each, so no YAML is needed.
+
+- **Sides** (of an interval, rectangle, box, disk, annulus, cylinder or sphere): each row has a boundary and the
+  side it takes, `ymin (bottom)`. The list of sides has those of that shape. *Add side* starts a row with the
+  first free side, for a boundary that still has none or for a new one. A boundary on two sides has two rows.
+- **Interfaces:** each row has a name and two regions. A flow counts from the first to the second;
+  choosing in one place the region of the other makes them change places. *Add interface* needs two regions
+  without one between them.
+
+In the column of the names, choose a boundary of the list or type another name. A new name renames the
+boundary, or the interface, everywhere in the model; if the boundary has other sides, only this one goes to the new
+name. The ✕ of a row takes it out; what still names it in the physics is listed in *Problems*. Each change is one
+*Undo*, and the comments of the file stay.
+
+What a table cannot hold, such as a YAML anchor, is shown as a text, as it is in the file.
 
 ### Use a FreeCAD document
 
@@ -598,6 +617,7 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
 | a transformation of a shape | a group with a box to turn it on and off |
 | names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels) |
+| the sides of a simple shape (`sides`), the interfaces | a table with lists: see [Name the sides and the interfaces](#name-the-sides-and-the-interfaces) |
 | a choice (`options`, degree, scheme) | a list; *default (x)* leaves the key out |
 | coordinates, instants | typed with commas: `10 mm, 0 mm, $h` |
 | `type` of a condition, source or study step | changing it changes the form; keys the new type does not know go away, the others (`boundaries`) stay |
