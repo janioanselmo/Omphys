@@ -28,7 +28,7 @@ workflow, refuses a tag whose ranges are older.
 | `modules/pde` | `omphys-pde` |
 | `modules/multiphysics` | `omphys-multiphysics` |
 | `modules/bio` | `omphys-bio` (from 1.0.0) |
-| `modules/flow` | `omphys-flow`, a preview (`Development Status :: 3 - Alpha`) (from 1.1.0) |
+| `modules/flow` | `omphys-flow` (from 1.1.0) |
 | `modules/battery` | `omphys-battery`, a preview (from 1.3.0) |
 | `modules/chemistry` | `omphys-chemistry`, a preview (from 1.3.0) |
 | `modules/cosim` | `omphys-cosim`, a preview (from 1.3.0) |

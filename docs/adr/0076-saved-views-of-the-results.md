@@ -1,6 +1,6 @@
 # ADR 0076: Named views of the results are kept in the model file, in an optional block `views`
 
-- **Status:** Proposed (the place of the views is the point for the author to confirm)
+- **Status:** Accepted (author, 2026-12-29: the views stay in the model file)
 - **Date:** 2026-12-29
 - **Ticket:** `GUI_SAVED_PLOTS`
 - **Relates to:** ADR 0004 (model file), ADR 0036 (interface, §7: results), ADR 0056 (versions of

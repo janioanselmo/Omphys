@@ -1,7 +1,7 @@
 # conda-forge recipe (rattler-build v1 format, CEP 13) for conda-forge/staged-recipes.
 # Kept in step with the package's pyproject.toml (scripts/tests/test_conda_forge.py); the
 # sha256 comes from PyPI: packaging/conda-forge/update_sha.py. How to submit:
-# packaging/conda-forge/README.md. A preview: submit it after its first PyPI release.
+# packaging/conda-forge/README.md.
 schema_version: 1
 
 context:
@@ -48,7 +48,7 @@ about:
   homepage: https://github.com/janioanselmo/Omphys
   repository: https://github.com/janioanselmo/Omphys
   documentation: https://janioanselmo.github.io/Omphys/
-  summary: "Omphys physics module (preview): laminar incompressible flow (Stokes and Navier-Stokes)."
+  summary: "Omphys physics module: laminar incompressible flow (Stokes and Navier-Stokes)."
   license: BSD-3-Clause
   license_file: LICENSE
 
