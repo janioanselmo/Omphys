@@ -644,6 +644,22 @@ Relative errors, nothing in between:
 What an obstacle hides is still estimated with `rays` rays per pair, and with
 `patches: facets` the irradiation is still constant on each facet.
 
+**Obstacles.** Where something can block the view, the exchange area of a pair of facets is
+multiplied by the fraction of `rays` segments that nothing blocks, each weighted by
+$\cos\theta_i \cos\theta_j / r^2$ (3D and axisymmetric) or $\cos\theta_i \cos\theta_j / r$ (planar
+2D, infinite strips). The ends of the segments come from one low-discrepancy sequence over the
+pair of facets, so the fraction tends to the exact one. Relative errors before any correction, flat
+facets:
+
+| View factor | `rays` 16 | 64 | 256 | 1024 |
+| --- | --- | --- | --- | --- |
+| Circle around another, to itself, 16 facets each | 2.3e-3 | 2.0e-3 | 2.1e-3 | 1.5e-4 |
+| Two strips with a shield between them, 4 facets each | 5.4e-3 | 1.2e-3 | 1.8e-3 | 2.7e-5 |
+| Two plates with a wall between them (3D) | 4.3e-3 | 3.4e-5 | 4.5e-4 | 2.8e-4 |
+
+Up to version 1.4.0 these errors did not fall with `rays` (9.1e-2, 2.6e-2 and 8e-3 to 1e-2 in the
+three cases).
+
 **Newton's method.** The irradiation enters the residual through one constant
 per patch (`NonlocalTerm`, a hook of the formulation contract). With
 `irradiation: exact` (the default, ADR 0022 option C) the backend updates the

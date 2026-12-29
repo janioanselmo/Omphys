@@ -1019,6 +1019,52 @@ circles and spheres; summation and reciprocity before the correction; the net ra
 shells in 2D, axisymmetric and 3D models; a heated rod in a cooled shell. Numbers in the
 [theory page](../theory/heat-transfer.md).
 
+### Note (2026-12-28): the rays between flat facets
+
+The defect found above is corrected (approved by the author on 2026-12-28). It is in every version
+from 0.1.0 to 1.4.0 and there were two causes:
+
+- *The ends of the rays.* The two ends took one coordinate from the same sequence, shifted by a
+  constant: on a pair of segments the rays filled a line of the square of the two coordinates, not
+  the square. One sequence now covers the pair (`flat_ray_ends`): `(k + 1/2) / n` with the
+  golden-ratio sequence on segments, with a 3D Sobol' sequence on triangles.
+- *The weight, planar 2D only.* The rays had the kernel of 3D, `1 / r⁴` with cosines that carry a
+  factor `r` each, instead of the one of infinite strips, `1 / r³`.
+
+**Alternative not taken:** the Hammersley sequence of the curved facets. With flat facets on evenly
+divided surfaces the edge of a shadow is often a diagonal of the pair, where base 2 puts about
+`sqrt(n)` of its points: at a corner that hides part of a cavity the error fell only from 1.7e-2 to
+4.0e-3 between 16 and 1024 rays, against 7.9e-3 to 1.3e-4. In 3D it was worse with 16 rays too. The
+curved facets keep it, and their numbers.
+
+**Cache.** The key of flat surfaces has a version of the rays (`flat_rays`), unless the method is
+`unobstructed`. Factors stored by earlier versions are computed again; those of curved facets stay.
+
+Relative errors of the raw factors, with 16 / 256 rays (exact: closure, crossed strings, Howell C-11):
+
+| Case | Before | After |
+| --- | --- | --- |
+| Concentric circles, 16 facets each, F22 | 9.1e-2 / 9.1e-2 | 2.3e-3 / 2.1e-3 |
+| Two strips, a shield between them, 4 facets each | 2.6e-2 / 2.6e-2 | 5.4e-3 / 1.8e-3 |
+| L-shaped cavity, 4 facets per side, past the corner | 5.2e-3 / 5.3e-3 | 7.9e-3 / 8.2e-5 |
+| L-shaped cavity, 16 facets per side | 3.1e-4 / 3.1e-4 | 2.1e-3 / 5.0e-6 |
+| Concentric spheres, 80 facets each, F22 | 1.8e-3 / 1.6e-3 | 1.1e-4 / 4.4e-4 |
+| Two plates, a wall between them (3D) | 9.4e-3 / 9.6e-3 | 4.3e-3 / 4.5e-4 |
+| Concentric spheres by revolution, F22 | 1.9e-3 / 2.3e-3 | 8.8e-4 / 3.4e-5 |
+
+The L-shaped cavity is worse with the default 16 rays: the constant error of before happened to be
+small there. In a closed cavity the correction of reciprocity and summation takes most of the error
+away: the heat flux on the outer of the two circles (emissivity 0.8, one patch per facet) was off by
+8.5e-3 and is now by 3.5e-3 with 16 rays, 1.2e-4 with 256. An open cavity has no such correction and keeps the whole
+error. The time per ray is the same.
+The radiant oven against the independent reference: largest temperature difference on the 2.5 mm mesh
+0.018 K before, 0.012 K after; on 10 mm 0.21 K before, 0.13 K after, with the heat flow of the bottom
+wall further away there (0.15 and 0.20 W/m, of 415).
+
+A closed cavity could also be refused as open (more than 2 % of the view missing): with 16 rays
+and 6 to 48 facets per circle (even numbers), 7 of 22 cases. Now 2 very coarse ones are, circles of 6
+(accepted before, by chance) and of 10 facets; the message now says that more `rays` help.
+
 ## References
 
 - CSC – IT Center for Science, *Elmer Models Manual*, version 26.1 (January

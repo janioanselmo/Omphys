@@ -205,10 +205,10 @@ some of them, from that run:
 |---|---|---|---|---|---|
 | 0 | 293.15 K | 293.15 K | 293.15 K | 293.15 K | 293.15 K |
 | 15 min | 405.51 K | 296.90 K | 293.74 K | 293.45 K | 297.09 K |
-| 30 min | 491.87 K | 306.73 K | 297.10 K | 295.45 K | 313.12 K |
-| 1 h | 577.95 K | 337.24 K | 315.17 K | 309.58 K | 373.33 K |
-| 1 h 30 min | 604.85 K | 369.49 K | 342.52 K | 334.39 K | 427.56 K |
-| 2 h | 616.45 K | 399.54 K | 371.66 K | 362.02 K | 459.16 K |
+| 30 min | 491.87 K | 306.73 K | 297.10 K | 295.45 K | 313.14 K |
+| 1 h | 577.96 K | 337.25 K | 315.17 K | 309.58 K | 373.39 K |
+| 1 h 30 min | 604.87 K | 369.50 K | 342.52 K | 334.39 K | 427.65 K |
+| 2 h | 616.47 K | 399.56 K | 371.65 K | 362.02 K | 459.26 K |
 
 The heater, light and holding the source, rises fastest: 578 K after an hour and 616 K
 after two (650 K at steady state). The load, heated only by what the heater and the
@@ -220,10 +220,10 @@ At the end the manifest gives, per boundary, `heat_flow` as the mean over the la
 (reported at its middle, 7185 s) and `net_radiation` at 7200 s:
 
 ```text
-heat.heat_flow through heater_surface: 1928.29 W/m at t = 7185 s
-heat.heat_flow through load_surface: -322.583 W/m at t = 7185 s
-heat.net_radiation through heater_surface: 1928.55 W/m at t = 7200 s
-heat.net_radiation through load_surface: -322.321 W/m at t = 7200 s
+heat.heat_flow through heater_surface: 1928.27 W/m at t = 7185 s
+heat.heat_flow through load_surface: -322.578 W/m at t = 7185 s
+heat.net_radiation through heater_surface: 1928.53 W/m at t = 7200 s
+heat.net_radiation through load_surface: -322.315 W/m at t = 7200 s
 ...
 net radiation sums to 4.38e-12
 ```
@@ -249,40 +249,40 @@ out. The net radiation of the closed cavity still sums to zero (4.4e-12 W/m).
 
 **Comparison with an independent reference solution** is in
 `benchmarks/validation/radiant_oven_reference`, on this same oven (quadratic elements in
-both codes; hemicube view factors in the reference, exact 2D factors in Omphys).
+both codes; hemicube view factors in the reference, crossed strings and rays in Omphys).
 Cross-checks against an independent reference solution are run internally; the
 repository publishes only relative differences. From its README and `comparison.md`,
-measured on 09/12/2026, the difference Omphys (2.5 mm) − reference (finest mesh) is:
+measured on 28/12/2026, the difference Omphys (2.5 mm) − reference (finest mesh) is:
 
 | quantity | Omphys − reference |
 |---|---|
-| heater centre temperature | +0.013 K |
+| heater centre temperature | +0.010 K |
 | load centre temperature | +0.012 K |
-| wall top, mid-point temperature | +0.018 K |
+| wall top, mid-point temperature | +0.007 K |
 | heat flow, heater surface | +0.01 W/m |
 | heat flow, load surface | 0.00 W/m |
 
-The temperatures differ by at most 0.02 K, while the reference itself moves by up to
-0.04 K between its 5 and 2.5 mm meshes; every boundary heat flow agrees within 0.07 W/m
+The temperatures differ by at most 0.012 K, while the reference itself moves by up to
+0.04 K between its 5 and 2.5 mm meshes; every boundary heat flow agrees within 0.05 W/m
 (0.01 %). Newton takes 7 to 8 iterations. The difference is inside the reference's
 own mesh dispersion.
 
 The warm-up of section 5 is compared too (`comparison_transient.md`, measured on
-09/12/2026; the reference with BDF steps at relative tolerance 1e-6, Omphys with
+28/12/2026; the reference with BDF steps at relative tolerance 1e-6, Omphys with
 Crank-Nicolson steps of 30 s), at 2 h, against the reference on its 2.5 mm mesh:
 
 | quantity | Omphys 2.5 mm − reference | Omphys 10 mm − reference |
 |---|---|---|
-| heater centre temperature | +0.004 K | −0.059 K |
-| load centre temperature | +0.006 K | +0.019 K |
-| wall top, mid-point temperature | +0.003 K | −0.233 K |
-| heat flow, heater surface (7185 s) | −0.06 W/m | +0.01 W/m |
+| heater centre temperature | +0.000 K | −0.040 K |
+| load centre temperature | +0.007 K | +0.017 K |
+| wall top, mid-point temperature | −0.009 K | −0.135 K |
+| heat flow, heater surface (7185 s) | −0.06 W/m | 0.00 W/m |
 | heat flow, load surface (7185 s) | 0.00 W/m | −0.01 W/m |
 
-On the 2.5 mm mesh the two codes agree within 0.012 K at six points every 15 minutes
+On the 2.5 mm mesh the two codes agree within 0.009 K at six points every 15 minutes
 and within 0.06 W/m on every boundary, while the reference itself moves by up to
 0.19 K and 1.3 W/m between time tolerances 1e-6 and 1e-4. The 10 mm mesh of the example
-is 0.23 K low at the middle of the top wall (its own mesh error there); the integration
+is 0.14 K low at the middle of the top wall (its own mesh error there); the integration
 test `test_heat_surface_to_surface_reference.py` runs the example on it against the
 reference table. The reference tables are private (not in git); with them in place, the
 comparisons are repeated with:

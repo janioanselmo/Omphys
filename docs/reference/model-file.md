@@ -522,7 +522,7 @@ physics:
       degree: 2
       surface_to_surface:             # optional; these are the defaults
         view_factors: auto            # auto | unobstructed | hybrid
-        rays: 16                      # per patch pair, for the visibility
+        rays: 16                      # per facet pair, for the visibility
         patches: facets               # facets | boundaries | {size: 5 mm}
         max_patches: 20000            # per enclosure; the run stops above it
         closure_tolerance: 0.02       # a closed surface must see at least 98 %
@@ -597,7 +597,8 @@ physics:
   named boundaries (area-weighted sums of the patch factors).
 - **`view_factors`.** `auto` (default): closed form and quadrature, times a
   visibility fraction from `rays` deterministic rays where something can block
-  the view (no rays on a convex enclosure); `unobstructed`: no occlusion test
+  the view (no rays on a convex enclosure). More `rays` bring what an obstacle hides
+  closer to the exact view, and take longer. `unobstructed`: no occlusion test
   (wrong where something blocks the view); `hybrid`: rays for every pair (a
   check of `auto`). `hemicube` is planned, not available.
 - **`cache`.** View factors are stored next to the results
