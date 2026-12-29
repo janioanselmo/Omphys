@@ -1,6 +1,7 @@
-# Titanium alloy Ti-6Al-4V (Grade 5), annealed: ASM Aerospace Specification Metals data sheet
-# (information provided by Allvac). Assumption: the sheet gives density, thermal conductivity,
-# specific heat, resistivity and elastic constants without a temperature; taken at 20 degC.
+# Titanium alloy Ti-6Al-4V (Grade 5), annealed. Assumption: the sources give density and elastic
+# constants for room temperature; taken at 20 degC. Conductivity, heat capacity, expansion and
+# resistivity are read from curves, to about 1 %. Young's modulus and Poisson's ratio are design
+# values of one table; NASA CR-123775 gives the same modulus and 0.342 for Poisson's ratio.
 # Cross-check: NIST cryogenic fit gives about 7.4 W/(m*K) at 293 K.
 schema_version: 1
 id: metals/titanium_ti6al4v
@@ -9,41 +10,47 @@ description: Alpha-beta titanium alloy Ti-6Al-4V, annealed; typical room-tempera
 
 properties:
   thermal_conductivity:
-    value: "6.7 W/(m*K)"
+    value: "7.26 W/(m*K)"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_ti6al4v
+    reference: mil_hdbk_5j
   density:
     value: "4430 kg/m^3"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_ti6al4v
+    reference: mil_hdbk_5j
   heat_capacity:
-    value: "526.3 J/(kg*K)"
+    value: "557 J/(kg*K)"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_ti6al4v
+    reference: mil_hdbk_5j
   electrical_conductivity:
-    value: "5.618e5 S/m"
+    value: "5.83e5 S/m"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_ti6al4v
+    reference: nasa_ti6al4v
   thermal_expansion_coefficient:
-    value: "8.6e-6 1/K"
+    value: "9.0e-6 1/K"
     valid_for: {temperature: ["20 degC", "100 degC"]}
-    reference: asm_ti6al4v
+    reference: mil_hdbk_5j
   youngs_modulus:
-    value: "113.8 GPa"
+    value: "110.3 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_ti6al4v
+    reference: mil_hdbk_5j
   poissons_ratio:
-    value: 0.342
+    value: 0.31
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_ti6al4v
+    reference: mil_hdbk_5j
 
 references:
-  asm_ti6al4v:
+  mil_hdbk_5j:
     citation: >-
-      ASM Aerospace Specification Metals, "Titanium Ti-6Al-4V (Grade 5), Annealed" material
-      data sheet (information provided by Allvac): density 4.43 g/cm^3; thermal conductivity
-      6.7 W/(m*K); specific heat 0.5263 J/(g*degC); electrical resistivity 178 microOhm*cm,
-      here as conductivity 1/(1.78 microOhm*m) = 5.618e5 S/m; mean thermal expansion
-      8.6e-6 1/degC (20-100 degC); modulus of elasticity 113.8 GPa; Poisson's ratio 0.342.
-      Copy read at the URL below.
-    url: "https://www.aerospacemetals.com/wp-content/uploads/2023/07/Titanium-Ti-6Al-4V-Grade-5-Annealed.pdf"
+      U.S. Department of Defense, "Metallic Materials and Elements for Aerospace Vehicle
+      Structures", MIL-HDBK-5J, 2003, Table 5.4.1.0(b), p. 5-53 (annealed sheet and plate):
+      density 0.160 lb/in^3, Young's modulus 16.0e3 ksi, Poisson's ratio 0.31; Figure 5.4.1.0, p.
+      5-60, read from the curves: thermal conductivity 4.195 Btu/(h*ft*degF) and specific heat
+      0.133 Btu/(lb*degF) at 68 degF, mean expansion 5.0e-6 1/degF from 70 to 212 degF. Read
+      29/12/2026.
+    url: "https://everyspec.com/MIL-HDBK/MIL-HDBK-0001-0099/MIL_HDBK_5J_139/"
+  nasa_ti6al4v:
+    citation: >-
+      R. F. Muraca, J. S. Whittick, "Materials Data Handbook, Titanium 6Al-4V", NASA CR-123775,
+      1972, Figure 9.31, p. 83: electrical resistivity of the annealed alloy, read from the curve
+      as 171.5 microOhm*cm at 68 degF, here as its inverse. Read 29/12/2026.
+    url: "https://ntrs.nasa.gov/api/citations/19720022814/downloads/19720022814.pdf"
