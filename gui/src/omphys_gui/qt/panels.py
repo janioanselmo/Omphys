@@ -5,15 +5,17 @@ from __future__ import annotations
 import io
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 from PySide6.QtCore import (
     QModelIndex,
     QPersistentModelIndex,
     QPoint,
     QRect,
+    QSignalBlocker,
     QSize,
     Qt,
+    QTimer,
     Signal,
 )
 from PySide6.QtGui import (
@@ -26,10 +28,12 @@ from PySide6.QtGui import (
     QPainter,
     QPalette,
     QPixmap,
+    QStandardItemModel,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QCompleter,
     QFrame,
     QLabel,
     QPlainTextEdit,
@@ -48,7 +52,8 @@ from ruamel.yaml import YAML
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.language import tr
 from omphys_gui.model.outline import OutlineNode
-from omphys_gui.model.units import unit_in_file, unit_sign
+from omphys_gui.model.unit_table import note
+from omphys_gui.model.units import Offer, unit_in_file, unit_sign
 from omphys_gui.model.validation import SEVERITY_WORDS
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.view3d.paint import DARK, LIGHT, Paint
@@ -148,13 +153,27 @@ class CompactBox(QComboBox):
         super().showPopup()
 
 
+BESIDE = " \N{MIDDLE DOT} "
+"""Between a unit of the list and what says which one it is."""
+
+
+def _listed(unit: str) -> str:
+    said = note(unit)
+    return f"{unit_sign(unit)}{BESIDE}{said}" if said else unit_sign(unit)
+
+
 class UnitBox(CompactBox):
     """An editable list of units, wide enough for the one in it, whatever the font.
 
     Beyond :attr:`LONGEST` letters it stays as it is, showing the start of the text.
+
+    It lists the everyday units, and the others after *More units...*. A name that means more than
+    one unit says which one it is. Any other unit can be typed; what is typed finds those of the
+    list that have it.
     """
 
     LONGEST = 16
+    MORE_ROLE = Qt.ItemDataRole.UserRole + 1
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent, 4)
@@ -162,13 +181,61 @@ class UnitBox(CompactBox):
         line = self.lineEdit()
         assert line is not None
         line.textChanged.connect(self._text_changed)
+        self._offer = Offer(("",))
+        self._before = ""
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.activated.connect(self._activated)
+
+    def offer(self, offer: Offer) -> None:
+        """List the units of a quantity."""
+        self._offer = offer
+        self._fill(whole=False)
+        found = QCompleter([_listed(unit) for unit in offer.units], self)
+        found.setFilterMode(Qt.MatchFlag.MatchContains)
+        found.setCaseSensitivity(Qt.CaseSensitivity.CaseSensitive)  # mPa is not MPa
+        found.activated.connect(self._found)
+        self.setCompleter(found)
+
+    def show_all(self) -> None:
+        """List every unit, under headings."""
+        self._fill(whole=True)
+
+    def _fill(self, *, whole: bool) -> None:
+        shown = self.currentText()
+        with QSignalBlocker(self):
+            self.clear()
+            for unit in self._offer.first:
+                self.addItem(_listed(unit), unit)
+            if self._offer.more and not whole:
+                self.insertSeparator(self.count())
+                self.addItem(self.tr("More units..."))
+                self.setItemData(self.count() - 1, True, self.MORE_ROLE)
+            for title, units in self._offer.more if whole else ():
+                self.addItem(tr(title))
+                heading = cast("QStandardItemModel", self.model()).item(self.count() - 1)
+                heading.setFlags(Qt.ItemFlag.NoItemFlags)
+                for unit in units:
+                    self.addItem(_listed(unit), unit)
+            self.setCurrentText(shown)
+
+    def _activated(self, index: int) -> None:
+        if self.itemData(index, self.MORE_ROLE):
+            self.set_unit(self._before)
+            self.show_all()
+            QTimer.singleShot(0, self, self.showPopup)
+        elif self.itemData(index):
+            self.set_unit(str(self.itemData(index)))
+
+    def _found(self, text: str) -> None:
+        self.set_unit(unit_in_file(text.split(BESIDE)[0]))
 
     def unit(self) -> str:
         """Return the unit, as a model file writes it: ``degC`` where the box reads °C."""
-        return unit_in_file(self.currentText().strip())
+        return unit_in_file(self.currentText().split(BESIDE)[0].strip())
 
     def set_unit(self, unit: str) -> None:
         """Show a unit of a model file."""
+        self._before = unit
         self.setCurrentText(unit_sign(unit))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
