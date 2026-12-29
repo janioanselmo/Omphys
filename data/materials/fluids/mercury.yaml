@@ -1,0 +1,49 @@
+# Liquid mercury. The viscosity is left out: its reference paper could not be opened, so this
+# file does not serve flow models. Mercury is toxic: it stays in the library for old instruments
+# and switches.
+schema_version: 1
+id: fluids/mercury
+name: Mercury (liquid)
+description: >-
+  Liquid mercury near room temperature, for heat conduction; the viscosity is not included.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "350 K", "400 K", "500 K", "600 K"]
+      value: ["7.82 W/(m*K)", "8.34 W/(m*K)", "9.15 W/(m*K)", "9.84 W/(m*K)", "11.0 W/(m*K)",
+              "12.0 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "600 K"]}
+    reference: ho1972
+  density:
+    table:
+      temperature: ["293.15 K", "298.15 K", "303.15 K", "313.15 K", "323.15 K"]
+      value: ["13545.8 kg/m^3", "13533.6 kg/m^3", "13521.4 kg/m^3", "13496.9 kg/m^3",
+              "13472.5 kg/m^3"]
+    valid_for: {temperature: ["293.15 K", "323.15 K"]}
+    reference: holman1994
+  heat_capacity:
+    table:
+      temperature: ["240 K", "260 K", "280 K", "300 K"]
+      value: ["142 J/(kg*K)", "141 J/(kg*K)", "140 J/(kg*K)", "139 J/(kg*K)"]
+    valid_for: {temperature: ["240 K", "300 K"]}
+    reference: nbs_mono21
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for liquid mercury, p. 364 (5 %
+      uncertainty).
+    doi: "10.1063/1.3253100"
+  holman1994:
+    citation: >-
+      G. J. F. Holman, C. A. ten Seldam, "A Critical Evaluation of the Thermophysical Properties
+      of Mercury", J. Phys. Chem. Ref. Data 23(5), 807-827, 1994, Table 7, p. 819: density at
+      zero applied pressure.
+    doi: "10.1063/1.555952"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 10: liquid mercury.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"

@@ -1,0 +1,42 @@
+# Soda-lime-silica float glass. Another maker's sheet gives a heat capacity of 720 J/(kg*K) and
+# Young's modulus of 70 GPa. Assumption: density, Young's modulus and Poisson's ratio come
+# without a temperature and are taken at 24 degC.
+schema_version: 1
+id: ceramics/float_glass
+name: Float glass (soda-lime)
+description: Soda-lime-silica float glass, the common window glass, near room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "0.937 W/(m*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: pilkington
+  density:
+    value: "2500 kg/m^3"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: pilkington
+  heat_capacity:
+    value: "880 J/(kg*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: pilkington
+  thermal_expansion_coefficient:
+    value: "8.3e-6 1/K"
+    valid_for: {temperature: ["24 degC", "302 degC"]}
+    reference: pilkington
+  youngs_modulus:
+    value: "72 GPa"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: pilkington
+  poissons_ratio:
+    value: 0.22
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: pilkington
+
+references:
+  pilkington:
+    citation: >-
+      Pilkington North America, "Properties of Soda-Lime Silica Float Glass", technical bulletin
+      ATS-129, 04/2025: density 2500 kg/m^3; thermal conductivity 0.937 W/(m*K) and specific heat
+      0.88 kJ/(kg*K) at 75 degF; expansion 8.3e-6 1/degC from 75 to 575 degF; Young's modulus 72
+      GPa; Poisson's ratio 0.22. Read 29/12/2026.
+    url: "https://www.pilkington.com/-/media/pilkington/site-content/usa/window-manufacturers/technical-bulletins/ats-129---properties-of-soda-lime-silica-float-glass.pdf"

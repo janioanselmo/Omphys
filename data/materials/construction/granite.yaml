@@ -1,0 +1,44 @@
+# Average granite, an estimate to start with: use measured values of the rock when they matter.
+# The linear expansion is a third of the volumetric one of the source (2.4e-5 1/K, which it gives
+# for granite and rhyolite). Assumption: density, conductivity and heat capacity come without a
+# temperature and are taken at 25 degC.
+schema_version: 1
+id: construction/granite
+name: Granite
+description: >-
+  Typical granite; the conductivity of real rocks changes with the quartz they hold and with
+  their pores.
+
+properties:
+  thermal_conductivity:
+    value: "3.0 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: decagon
+  density:
+    value: "2670 kg/m^3"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: usgs1988
+  heat_capacity:
+    value: "820 J/(kg*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: decagon
+  thermal_expansion_coefficient:
+    value: "8.0e-6 1/K"
+    valid_for: {temperature: ["20 degC", "100 degC"]}
+    reference: usgs1988
+
+references:
+  decagon:
+    citation: >-
+      Decagon Devices Inc., brochure of the KD2 Pro thermal properties analyzer, Table 1,
+      "Thermal properties of soil materials", modified from G. S. Campbell, J. M. Norman, "An
+      Introduction to Environmental Biophysics", 2nd ed., Springer, 1998 (the book was not read):
+      granite, 3.0 W/(m*K) and 0.82 J/(g*K). Read 29/12/2026.
+    url: "https://library.metergroup.com/Marketing/Thermal.pdf"
+  usgs1988:
+    citation: >-
+      E. C. Robertson, "Thermal Properties of Rocks", U.S. Geological Survey Open-File Report
+      88-441, 1988: Table 11, p. 70, average bulk density of granite 2.67 g/cm^3; Table 10, p.
+      69, volumetric expansion of granite and rhyolite 2.4e-5 1/degC from 20 to 100 degC. Read
+      29/12/2026.
+    url: "https://pubs.usgs.gov/of/1988/0441/report.pdf"

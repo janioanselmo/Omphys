@@ -1,0 +1,87 @@
+# High-purity zinc, polycrystalline. The density is the nominal value of the NIST table, taken at
+# 20 degC. Zinc crystals are very anisotropic, so a rolled sheet departs from these averages: the
+# source of the thermal expansion lists polycrystals that expand less than a third of this mean
+# value. The elastic constants are averages of single-crystal data (Hill), which the source
+# prefers to the scattered measurements on polycrystals.
+schema_version: 1
+id: metals/zinc
+name: Zinc (high purity)
+description: >-
+  Pure polycrystalline zinc; thermal and electrical conductivity tabulated up to 600 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K"]
+      value: ["117 W/(m*K)", "116 W/(m*K)", "111 W/(m*K)", "107 W/(m*K)", "103 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "600 K"]}
+    reference: ho1972
+  density:
+    value: "7133 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["367 J/(kg*K)", "382 J/(kg*K)", "390 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    table:
+      temperature: ["273 K", "293 K", "300 K", "350 K", "400 K", "450 K", "500 K", "550 K", "600 K"]
+      value: ["1.825e7 S/m", "1.677e7 S/m", "1.631e7 S/m", "1.357e7 S/m", "1.157e7 S/m",
+              "1.006e7 S/m", "8.873e6 S/m", "7.911e6 S/m", "7.117e6 S/m"]
+    valid_for: {temperature: ["273 K", "600 K"]}
+    reference: desai1984
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["29.7e-6 1/K", "29.9e-6 1/K", "30.0e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "99.0 GPa"
+    valid_for: {temperature: ["295 K", "295 K"]}
+    reference: ledbetter1977
+  poissons_ratio:
+    value: 0.242
+    valid_for: {temperature: ["295 K", "295 K"]}
+    reference: ledbetter1977
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline zinc, p. 416 (solid).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): zinc, 7.133 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 14: zinc.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  desai1984:
+    citation: >-
+      P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected
+      Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 4, p. 1089: recommended
+      resistivity of zinc of 99.99 % or higher purity, corrected for thermal expansion (3 %
+      uncertainty; 5.964e-8 Ohm*m at 293 K), here as its inverse.
+    doi: "10.1063/1.555723"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: zinc, linear expansion coefficient
+      (dL/dT)/L293, mean of the crystal directions.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  ledbetter1977:
+    citation: >-
+      H. M. Ledbetter, "Elastic Properties of Zinc: A Compilation and a Review", J. Phys. Chem.
+      Ref. Data 6(4), 1181-1203, 1977, Table 6, p. 1196: average values from room-temperature
+      single-crystal data by Hill's method, E = 0.990e11 N/m^2 and Poisson's ratio 0.242 (2 % and
+      5 % uncertainty).
+    doi: "10.1063/1.555564"

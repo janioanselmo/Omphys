@@ -1,4 +1,4 @@
-"""The packages of the GUI carry its icons and the examples of its start page (needs uv)."""
+"""The packages of the GUI carry its icons, the examples and their pictures (needs uv)."""
 
 import re
 import shutil
@@ -23,12 +23,14 @@ EXAMPLES = {
     f"{folder.partition('/')[2]}.yaml": (_ROOT / "examples" / folder / "model.yaml").read_bytes()
     for folder in OFFERED
 }
-ICONS = _ROOT / "gui" / "src" / "omphys_gui" / "icons"
+PACKAGE = _ROOT / "gui" / "src" / "omphys_gui"
 DRAWINGS = {
-    f"omphys_gui/icons/{file.relative_to(ICONS).as_posix()}": file.read_bytes()
-    for file in ICONS.rglob("*")
+    f"omphys_gui/{file.relative_to(PACKAGE).as_posix()}": file.read_bytes()
+    for folder in ("icons", "gallery")
+    for file in (PACKAGE / folder).rglob("*")
     if file.is_file()
 }
+"""The icons and the pictures of the examples."""
 
 
 def test_the_build_takes_the_examples_that_the_page_offers() -> None:

@@ -7,6 +7,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -56,6 +57,7 @@ from omphys_gui.model import (
     geometry_tools,
     guide,
     nodes,
+    placing,
     recent,
 )
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
@@ -127,12 +129,14 @@ from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.footer import ProblemsFooter
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
+from omphys_gui.qt.gallery import GalleryPage
 from omphys_gui.qt.geometry_bar import GeometryBar
 from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.language import add_language_menu
 from omphys_gui.qt.language import install as install_language
-from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
+from omphys_gui.qt.materials import MaterialDialog
+from omphys_gui.qt.nodes import AddMenus, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
     BESIDE_ROLE,
@@ -297,6 +301,9 @@ class MainWindow(QMainWindow):
         self._preview_key: str | None = None
         self._last_preview: PreviewOutcome | None = None
         self._requested_key: str | None = None
+        self._requested_shapes: Any = None
+        self._drawn_shapes: Any = None
+        """The shapes of the geometry that the view shows."""
         self._preview_problems: PreviewOutcome | None = None
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
@@ -356,6 +363,7 @@ class MainWindow(QMainWindow):
         self.geometry_bar.combine_requested.connect(self.combine_shapes)
         self.geometry_bar.transform_requested.connect(self.transform_shape)
         self.view.add_tools(self.geometry_bar)
+        self.view.placed.connect(self._place_shape)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -392,7 +400,9 @@ class MainWindow(QMainWindow):
         self.start_page.open_requested.connect(lambda: self.open_file())
         self.start_page.example_requested.connect(self.open_example)
         self.start_page.recent_requested.connect(self.open_file)
+        self.start_page.gallery_requested.connect(self.show_gallery)
         self.start_page.back_requested.connect(self.leave_start)
+        self.gallery: GalleryPage | None = None
         self._work = scroll
         self._pages = QStackedWidget(self)
         self._pages.addWidget(scroll)
@@ -716,12 +726,13 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ start page
     @property
     def at_start(self) -> bool:
-        """Whether the start page is shown, in place of the model."""
-        return self._pages.currentWidget() is self.start_page
+        """Whether the start page or the gallery is shown, in place of the model."""
+        return self._pages.currentWidget() is not self._work
 
     def show_start(self) -> None:
         """Show the start page; the model being edited waits behind it."""
-        if self.at_start:
+        if self.at_start:  # perhaps the gallery
+            self._pages.setCurrentWidget(self.start_page)
             return
         self._flush_text()
         page = self.start_page
@@ -740,6 +751,16 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentWidget(page)
         self.setWindowTitle("Omphys")
         next(iter(page.cards.values())).setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def show_gallery(self) -> None:
+        """Show all the examples, in place of the start page; the page is made the first time."""
+        if self.gallery is None:
+            self.gallery = GalleryPage(self)
+            self.gallery.example_requested.connect(self.open_example)
+            self.gallery.back_requested.connect(self.show_start)
+            self._pages.addWidget(self.gallery)
+        self.show_start()
+        self._pages.setCurrentWidget(self.gallery)
 
     def leave_start(self) -> None:
         """Show the model in place of the start page."""
@@ -1088,6 +1109,7 @@ class MainWindow(QMainWindow):
     def _hide_shapes(self, names: Sequence[str]) -> None:
         """Hide shapes in the view (nothing of it goes to the model file)."""
         self.view.hide_shapes(names)
+        self._show_tools()
         self.statusBar().showMessage(
             self.tr("Hidden in the view: {0}").format(", ".join(names))
             if names
@@ -1118,9 +1140,36 @@ class MainWindow(QMainWindow):
         """Show the tools of the geometry in its step, with what each can do now."""
         self.geometry_bar.setVisible(self._step is Step.GEOMETRY)
         if self._step is not Step.GEOMETRY:
+            self.view.place(None)
             return
         self.geometry_bar.show_primitives(shapes_for(self._document.value(("geometry", "space"))))
-        self.geometry_bar.show_tools(geometry_tools.tools(self._document, self.builder.selection))
+        tools = geometry_tools.tools(self._document, self.builder.selection)
+        self.geometry_bar.show_tools(tools)
+        self._show_handles(tools["move"])
+
+    def _show_handles(self, tool: geometry_tools.Tool) -> None:
+        """Give handles to the shape selected, where the view shows it."""
+        path = tool.targets[0] if tool.ready else ()
+        drawn = self._drawn_shapes.get(path[-1]) if path and self._drawn_shapes else None
+        if drawn is None or not isinstance(self._document.value(path), Mapping):
+            self.view.place(None)
+            return
+        shape, space = placing.of_document(self._document, path)
+        self.view.place(shape, drawn, space, str(path[-1]))
+
+    def _place_shape(self, new: Mapping[str, Any]) -> None:
+        """Write where a handle put the shape, one step to undo."""
+        tool = geometry_tools.tools(self._document, self.builder.selection)["move"]
+        if not tool.ready:
+            return
+        path = tool.targets[0]
+        selected = self._selected or path
+
+        def edit() -> KeyPath:
+            placing.write(self._document, path, new)
+            return selected
+
+        self._build(edit, f"{path[-1]}: {', '.join(new)}")
 
     def _form_edited(self, path: KeyPath, value: Any) -> None:
         if self._index is None:
@@ -1281,6 +1330,10 @@ class MainWindow(QMainWindow):
         )
         self.start_action.triggered.connect(lambda _checked=False: self.show_start())
         file_menu.addAction(self.start_action)
+        self.gallery_action = QAction(self.tr("&Examples"), self)
+        self.gallery_action.setToolTip(self.tr("All the examples, with a picture of each"))
+        self.gallery_action.triggered.connect(lambda _checked=False: self.show_gallery())
+        file_menu.addAction(self.gallery_action)
         file_menu.addSeparator()
         quit_action = QAction(self.tr("&Quit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
@@ -1501,6 +1554,7 @@ class MainWindow(QMainWindow):
         self._read_freecad()
         if not self._document.value(("geometry", "source")):
             self._preview_generation += 1
+            self._drawn_shapes = None
             self.view.clear()
             self.view.show_state(
                 self.tr(
@@ -1511,6 +1565,8 @@ class MainWindow(QMainWindow):
             return
         self._preview_generation += 1
         self._requested_key = self._preview_key
+        shapes = self._document.value(builder.SHAPES)
+        self._requested_shapes = deepcopy(shapes) if isinstance(shapes, Mapping) else None
         saved = self._document.path is not None and not self._document.modified
         self.view.prepare_graphics()  # the OpenGL check runs beside the preview
         self._previewer.request(
@@ -2089,6 +2145,9 @@ class MainWindow(QMainWindow):
     def _previewed(self, generation: int, outcome: PreviewOutcome) -> None:
         if generation != self._preview_generation:
             return
+        if self.view.dragging:  # the picture does not change under the mouse
+            QTimer.singleShot(100, self, lambda: self._previewed(generation, outcome))
+            return
         self._last_preview = outcome
         if self._requested_key == self._preview_key:  # else the geometry changed meanwhile
             self._preview_problems = outcome
@@ -2112,6 +2171,7 @@ class MainWindow(QMainWindow):
                 self.log.write(self.tr("Preview: {0}").format(text))
             return
         self.view.show_preview(preview)
+        self._drawn_shapes = self._requested_shapes
         if self.view.graphics is not None and not self._graphics_logged:
             self._graphics_logged = True  # the OpenGL found, once (for problem reports)
             self.log.write(self.view.graphics.message())
@@ -2137,6 +2197,7 @@ class MainWindow(QMainWindow):
         for problem in outcome.problems:
             self.log.write(self.tr("Preview: {0}").format(in_language(problem.message)))
         self._highlight_form_names()
+        self._show_tools()
 
     def _pick_editors(self) -> list[NamesEditor]:
         form = self.form

@@ -14,6 +14,11 @@ What it does now:
   and its indentation; a model nobody edited is saved byte for byte;
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
   the models opened last (*File → Start page* comes back to it);
+- has a **gallery of examples** (*See all the examples* on the start page, or *File → Examples*):
+  each with the picture of its result, its subject, its level and how long its first run took on the
+  computer where it was measured. A click opens it as a new model, so the example itself never
+  changes. The pictures of bodies of revolution show the whole body; the results view shows the
+  half section that is solved;
 - leads through the model in **six steps**, each with a sign of what it still lacks
   (see [The window](#the-window));
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
@@ -126,7 +131,9 @@ The view shows the geometry a second or two after each change. More:
 
 Say what each region is made of. *Add material → From the library...* has materials with their
 values and references ([list](../reference/materials.md)); *With its own properties* starts an empty
-one, whose form asks for the values that the physics reads. Every region needs one material.
+one, whose form asks for the values that the physics reads. The library is listed by subject; type
+in the box on top to find a material by its name, in English or in the language of the window. The
+line *For* says what each one has the properties for, such as heat or flow. Every region needs one material.
 
 (guide-physics)=
 ### Step 3: Physics
@@ -384,6 +391,22 @@ A tool that cannot be used is grey, and its tooltip says what is missing. A plat
 is moved and repeated: *Create → Box*, *Create → Cylinder*, *Move*, *Repeat*, *Cut*, typing each value where the
 cursor is. In a geometry that is one primitive, the first tool used turns it into a shape, with its
 region, boundaries and comments.
+
+**Moving and turning with the mouse.** The shape selected has handles in the view: an arrow for each
+axis of the model and an orange arc. Drag one and an outline of the shape follows, with the value beside the
+mouse; release the button and the value is written in `move` or `rotate`, in one *Undo*, and the
+geometry is built again. The values go in round steps, finer when the view is closer, in the unit that the shape
+has in the file. **Esc** gives the drag up. The row above the view has the same values, to type an exact one
+(`12.5`, or `12.5 mm`).
+
+- A click without dragging still takes the face, and a drag anywhere else still turns the view.
+- A shape that was not turned yet turns about its middle, which is written as `center`; one that
+  was, about the centre and the axis that it has. To turn about another axis, change *Axis* in *Rotate*, in the form.
+- The arrows follow the axes of the model, also for a shape turned or mirrored, since *Move* comes after both.
+- A value that is a parameter (`$d`) is not changed: its handle is grey and says so. A disk or a
+  sphere has no arc, as turning it changes nothing.
+- In a repeated shape the handles are of the first copy; the others follow when the geometry is built.
+- Without the mouse, use the row above the view or the form.
 
 With *Geometry* selected in the tree, a panel above the form lists the **shapes**, **regions**
 and **boundaries** of the geometry ([ADR 0066](../adr/0066-geometry-builder.md)); they are
@@ -752,7 +775,7 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   only them; otherwise each gets its own.
 - **FreeCAD documents:** a click on a face without a name proposes no selector: name it in the
   document, or write a plane or a box in the YAML tab. A label with a comma is edited as YAML.
-- **Building from shapes:** no fillets nor drawing with the mouse
+- **Building from shapes:** no fillets nor drawing outlines with the mouse
   yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
   geometry before it.
 - **Sensitivity studies:** *Undo* is for the model, not for the study's form.
@@ -848,6 +871,9 @@ problem to report.
     seconds later. Write `top` in *Side name* of the same row and click that face in the view: the
     name offered comes from `top`. Write `0 cm` in the *y* of row 3, on top of the first
     corner: the line under the drawing says what is wrong. Ctrl+Z takes back one change at a time.
+    **Handles:** in the model of item 14 select the cylinder and drag the red arrow: the outline follows and,
+    released, the holes move. Drag again and press Esc before releasing: nothing changes. Drag the arc
+    of the box. Ctrl+Z once for each.
 16. **Add without YAML:** do the tutorial
     [First model in the interface](../tutorials/first-model-in-the-gui.md) with the mouse. Then
     rename the physics (F2): the YAML tab has the new name, with the comments kept. Select a

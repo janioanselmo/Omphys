@@ -358,6 +358,26 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
 
   A plate with a hole moved and repeated took 11 clicks, and scrolling the form, and takes 7; the values typed are not counted.
 
+- **2026-12-29, handles to move and turn a shape.** The shape selected has an arrow for each axis and an arc
+  in the view (`omphys_gui.model.placing`, no Qt nor VTK; `omphys_gui.view3d.handles`), and a row above
+  the view has the same values, to be typed. The core did not change. This answers the first point of
+  *Not confirmed*: while dragging, the view moves an outline taken from the preview it already has, and Gmsh
+  runs once, after the button is released. Choices made here, to be confirmed by the author:
+  1. *The arrows write `move`, along the axes of the model,* since it comes after `rotate` and `mirror`; the arc
+     writes `rotate`, and in a mirrored shape its sign is reversed so that the shape turns with the mouse.
+  2. *A shape not turned yet turns about its middle:* `center` is written, as a number, read from the mesh and
+     rounded. If its sizes are then swept, the centre stays where it was.
+  3. *One arc, about the axis the shape has* (z when new; x for a cylinder or a revolved shape along z,
+     where z would change nothing). Another axis is chosen in the form.
+  4. *Steps of 1, 2 or 5 times a power of ten,* of some four pixels, and 5 deg for angles; the value itself is
+     rounded, not only the change.
+  5. *A parameter is never written over:* its handle is grey, with the reason. An arc whose place depends on a
+     parameter is not drawn, and the angle can still be typed.
+  6. *The zoom stays* when the new geometry has the same outer size as the one before.
+
+  Checked against the motions that a run uses (`read_motions`): the outline ends where the run puts the
+  shape, with rotation, mirror and move together, to 1e-12 m.
+
 ### Answers of the author on stage 1 (2026-12-24)
 
 Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":

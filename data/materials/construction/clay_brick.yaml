@@ -1,0 +1,35 @@
+# Dry solid brick, not a wall: mortar and hollow bricks change the result. The source lists dry
+# densities of 1100 to 2150 kg/m^3; a clay brick of 1676 kg/m^3 conducts 0.40 to 0.44 W/(m*K),
+# and 7 % of moisture raises the conductivity of this one to 1.55. Assumption: density and heat
+# capacity come without a temperature and are taken in the range of the conductivity.
+schema_version: 1
+id: construction/clay_brick
+name: Clay brick (dry, solid)
+description: >-
+  Dry solid brick of 1800 kg/m^3; lighter bricks in the same source conduct down to 0.40 W/(m*K).
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["5 degC", "10 degC", "20 degC", "30 degC", "40 degC", "50 degC"]
+      value: ["1.01 W/(m*K)", "1.01 W/(m*K)", "1.00 W/(m*K)", "0.99 W/(m*K)", "0.98 W/(m*K)",
+              "0.96 W/(m*K)"]
+    valid_for: {temperature: ["5 degC", "50 degC"]}
+    reference: iea_annex24
+  density:
+    value: "1800 kg/m^3"
+    valid_for: {temperature: ["5 degC", "50 degC"]}
+    reference: iea_annex24
+  heat_capacity:
+    value: "920 J/(kg*K)"
+    valid_for: {temperature: ["5 degC", "50 degC"]}
+    reference: iea_annex24
+
+references:
+  iea_annex24:
+    citation: >-
+      M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated
+      Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex
+      24, 1996, section 2.4, p. 30-31: brick, dry specimen of INSA Toulouse of 1800 kg/m^3,
+      thermal conductivity from 5 to 50 degC and heat capacity 920 J/(kg*K). Read 29/12/2026.
+    url: "https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf"

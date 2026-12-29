@@ -1,0 +1,35 @@
+# Dry mineral fibre insulation. The source lists densities of 30 to 190 kg/m^3. Assumption:
+# density and heat capacity come without a temperature and are taken in the range of the
+# conductivity.
+schema_version: 1
+id: construction/mineral_wool
+name: Mineral wool (36 kg/m^3)
+description: >-
+  Mineral fibre insulation of 35.9 kg/m^3; a dense board of 155 kg/m^3 conducts 0.036 to 0.039
+  W/(m*K).
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["-10.2 degC", "10.21 degC", "23.89 degC"]
+      value: ["0.0303 W/(m*K)", "0.0340 W/(m*K)", "0.0365 W/(m*K)"]
+    valid_for: {temperature: ["-10.2 degC", "23.89 degC"]}
+    reference: iea_annex24
+  density:
+    value: "35.9 kg/m^3"
+    valid_for: {temperature: ["-10.2 degC", "23.89 degC"]}
+    reference: iea_annex24
+  heat_capacity:
+    value: "840 J/(kg*K)"
+    valid_for: {temperature: ["-10.2 degC", "23.89 degC"]}
+    reference: iea_annex24
+
+references:
+  iea_annex24:
+    citation: >-
+      M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated
+      Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex
+      24, 1996, section 2.19, p. 82: mineral fibre insulation, specimen 1 of NRC Canada of 35.9
+      kg/m^3, thermal conductivity by mean temperature; heat capacity 840 J/(kg*K). Read
+      29/12/2026.
+    url: "https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf"
