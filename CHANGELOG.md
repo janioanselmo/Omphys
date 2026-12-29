@@ -10,7 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 **This version corrects results of earlier ones.** Look at *Fixed* if you used:
 
-- `surface_to_surface` radiation in which something hides one surface from another (0.1.0 to 1.4.0, small differences);
+- `surface_to_surface` radiation in which something hides part of the view, an obstacle or a cavity that is not convex
+  (0.1.0 to 1.4.0). In our tests a view factor was off by up to 14 % in planar 2D models and 1 % in 3D and axisymmetric
+  ones, and more `rays` did not help. In closed cavities a correction takes most of it away; open ones
+  (`ambient_temperature`) kept all of it. Run these models again;
 - a solid with `formulation: mixed` held on every side, with `poissons_ratio: 0.5` and a stiffness that follows a field
   solved with it (1.3.0 to 1.4.0, wrong pressure).
 
@@ -147,7 +150,7 @@ installers of this version.
 
 ### Fixed
 
-- **Radiation between surfaces with an obstacle in the way gives slightly different results** (`surface_to_surface`, flat
+- **Radiation between surfaces with an obstacle in the way gives different results** (`surface_to_surface`, flat
   facets; every version from 0.1.0 to 1.4.0). The two ends of the rays depended on one another, so more `rays` did not bring
   the visible fraction to the exact one, and planar 2D models weighted the rays with the kernel of 3D. Raw view factors with
   16 / 256 rays, one circle around another: 2.3e-3 / 2.1e-3 off, against 9.1e-2 with either. In closed cavities the correction
