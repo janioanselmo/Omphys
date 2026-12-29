@@ -28,7 +28,7 @@ The model of `examples/thermal/radiant_oven` (2D planar, per metre of depth):
 |---|---|---|
 | Element degree | quadratic | P2 |
 | Meshes | triangles, maximum size 10 / 5 / 2.5 mm (reference meshes 0–2, coarsest to finest) | Gmsh, `max_size` 10 / 5 / 2.5 mm |
-| View factors | its own approximation | `auto` (exact in 2D: crossed strings with occlusion) |
+| View factors | its own approximation | `auto` (crossed strings, exact in 2D, times the visibility of 16 rays per pair) |
 | Irradiation | per mesh node | one patch per boundary facet |
 | Solver | its default stationary solver | Newton, exact Jacobian |
 

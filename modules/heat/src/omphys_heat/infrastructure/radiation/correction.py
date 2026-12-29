@@ -111,9 +111,10 @@ def correct_view_factors(
     if short.size:
         listed = ", ".join(f"patch {int(a)} sees {1 - row[a]:.1%} outside" for a in short[:5])
         more = f" (and {short.size - 5} more)" if short.size > 5 else ""
+        rays = ", or more rays if an obstacle hides part of it" if view_factors.occluded else ""
         raise OpenEnclosureError(
             f"{listed}{more}: beyond the {tolerance:.0%} tolerance of a closed enclosure; "
-            "give the surface an ambient temperature or add the missing surfaces"
+            f"give the surface an ambient temperature or add the missing surfaces{rays}"
         )
     residual = float(np.abs(row[mask] - 1.0).max()) if mask.any() else 0.0
     d = np.ones(n)
