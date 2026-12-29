@@ -20,7 +20,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys_gui.model import views
 from omphys_gui.model.language import tr
+from omphys_gui.model.messages import field_words
 from omphys_gui.model.plots import (
     MASSES_TITLE,
     MODES_TITLE,
@@ -43,8 +45,14 @@ from omphys_gui.view3d.results import colour_limits, sample_line
 
 Point = tuple[float, float, float]
 
-LINE_POINTS = 201
+LINE_POINTS = views.LINE_POINTS
 """Points along a line, unless it is a probe's, which has its own number."""
+
+AXIS_ROLE = Qt.ItemDataRole.UserRole + 1
+"""The axis that a line of the list follows through the middle, if it does."""
+
+_PLACE = ("physics", "field", "study", "step")
+"""What tells the field of a probe in the run's manifest."""
 
 
 def _labelled(row: QHBoxLayout, text: str, widget: QWidget, stretch: int = 0) -> None:
@@ -117,13 +125,14 @@ class LinePage(QWidget):
         self._request: LineRequest | None = None
         self._typed = ("", "")
         self._limits: tuple[float, float] | None = None
+        self._asked: views.View | None = None
         self._task = LatestTask("omphys-line", self)
         self._task.finished.connect(self._sampled)
 
     def open(self, results: RunResults | None) -> None:
         """Start with another run (its lines are listed with its first frame)."""
         self._results = results
-        self._request = None
+        self._request = self._asked = None
         self._task.drop()
         with QSignalBlocker(self.line_box):
             self.line_box.clear()
@@ -138,8 +147,48 @@ class LinePage(QWidget):
         self._request = request
         if self.line_box.count() == 0:
             self._list_lines(request.mesh)
+        if self._asked is not None:
+            self._set_line(self._asked)
+            self._asked = None
         self.panel.file_name = f"{request.field.stem}_line.csv"
         self._sample()
+
+    def show_nothing(self) -> None:
+        """Take the plot away: no field is chosen."""
+        self._request = self._asked = None
+        self._task.drop()
+        self.panel.show_message(self.tr("No field to plot."))
+
+    def ask(self, view: views.View) -> None:
+        """Plot the next field over the line of a view."""
+        self._asked = view
+
+    def as_view(self) -> dict[str, Any] | None:
+        """Return the line as a view has it; ``None`` when its ends are not points."""
+        found: dict[str, Any] = {"points": self.points_box.value()}
+        found["as_table"] = self.panel.table_button.isChecked()
+        if (axis := self.line_box.currentData(AXIS_ROLE)) is not None:
+            return {"along": axis, **found}
+        try:
+            ends = parse_point(self.start_edit.text()), parse_point(self.end_edit.text())
+        except ResultsError:
+            return None
+        start, end = ([f"{v:.12g} m" for v in point] for point in ends)
+        return {"from": start, "to": end, **found}
+
+    def _set_line(self, view: views.View) -> None:
+        place = self.line_box.findData(view.get("along"), AXIS_ROLE) if view.get("along") else -1
+        last = self.line_box.count() - 1  # between two points
+        with QSignalBlocker(self.line_box):
+            self.line_box.setCurrentIndex(last if place < 0 else place)
+        self._fill()
+        if view.get("from") and view.get("to"):
+            self.start_edit.setText(", ".join(map(str, view["from"])))
+            self.end_edit.setText(", ".join(map(str, view["to"])))
+            self._typed = self.start_edit.text(), self.end_edit.text()
+        with QSignalBlocker(self.points_box):
+            self.points_box.setValue(int(view.get("points", LINE_POINTS)))
+        self.panel.table_button.setChecked(bool(view.get("as_table")))
 
     def shutdown(self) -> None:
         """Stop working (when the window closes)."""
@@ -150,11 +199,13 @@ class LinePage(QWidget):
         bounds = [round(float(b), 12) + 0.0 for b in mesh.bounds]
         middle = [(bounds[2 * a] + bounds[2 * a + 1]) / 2 for a in range(3)]
         lines: list[tuple[str, tuple[Point, Point, int] | None]] = []
+        followed: dict[str, str] = {}
         for axis in range(3):
             if bounds[2 * axis] < bounds[2 * axis + 1]:
                 ends = [list(middle), list(middle)]
                 ends[0][axis], ends[1][axis] = bounds[2 * axis], bounds[2 * axis + 1]
                 text = self.tr("Along {0}, through the middle").format("xyz"[axis])
+                followed[text] = "xyz"[axis]
                 lines.append((text, (_point(ends[0]), _point(ends[1]), LINE_POINTS)))
         # The longest one first: a beam is looked at along its axis.
         lines.sort(key=lambda line: -max(b - a for a, b in zip(*line[1][:2], strict=True)))  # type: ignore[index]
@@ -168,8 +219,9 @@ class LinePage(QWidget):
                 lines.append((text, (start, end, int(entry["points"]))))
         lines.append((self.tr("Between two points"), None))
         with QSignalBlocker(self.line_box):
-            for text, data in lines:
+            for place, (text, data) in enumerate(lines):
                 self.line_box.addItem(text, data)
+                self.line_box.setItemData(place, followed.get(text), AXIS_ROLE)
         self._fill()
 
     def _fill(self) -> None:
@@ -247,7 +299,15 @@ def _write(point: Point) -> str:
 
 
 class ProbePage(QWidget):
-    """The run's probes: the points over time, or a line at one instant."""
+    """The run's probes: the points over time, or a line at one instant.
+
+    Signals
+    -------
+    shown(str)
+        A plot is there; the text says where it is not at the time that a view asked for.
+    """
+
+    shown = Signal(str)
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -270,6 +330,7 @@ class ProbePage(QWidget):
         self._file: Path | None = None
         self._titles: TypeTitles | None = None
         self._results: RunResults | None = None
+        self._asked: views.View | None = None
         self._task = LatestTask("omphys-probes", self)
         self._task.finished.connect(self._loaded)
 
@@ -284,7 +345,7 @@ class ProbePage(QWidget):
     def open(self, results: RunResults | None) -> None:
         """List a run's probes; their file is read when the page is looked at."""
         self._task.drop()
-        self._data = self._file = None
+        self._data = self._file = self._asked = None
         self._results = results
         self._series = probe_series(results, self._titles) if results is not None else ()
         with QSignalBlocker(self.series_box):
@@ -308,6 +369,58 @@ class ProbePage(QWidget):
         """Read what the page shows, unless it is there already (when it is looked at)."""
         if self._series and self._data is None:
             self._read()
+
+    def choose(self, view: views.View) -> None:
+        """Plot the probes of a view.
+
+        Raises
+        ------
+        ViewGoneError
+            If the run does not have them.
+        """
+        place = views.component_of(view) or 0
+        found = [
+            index
+            for index, series in enumerate(self._series)
+            if series.component == place
+            and views.matches(view, *map(series.entries[0].get, _PLACE))
+            and view.get("probe") == (series.entries[0].get("probe") if series.line else None)
+        ]
+        if not found:
+            if (probe := view.get("probe")) is not None:
+                text = self.tr("These results do not have {0} along the probe {1}.")
+                raise views.ViewGoneError(text.format(field_words(str(view.get("field"))), probe))
+            raise views.ViewGoneError(self.tr("These results have no point probes of this field."))
+        self._asked = view
+        self.panel.table_button.setChecked(bool(view.get("as_table")))
+        with QSignalBlocker(self.series_box):
+            self.series_box.setCurrentIndex(found[0])
+        self._read()
+
+    def as_view(self) -> dict[str, Any] | None:
+        """Return the plot as a view has it; ``None`` when there is none."""
+        series, data = self.series, self._data
+        if series is None or data is None or self.panel.plot is None:
+            return None
+        entry = series.entries[0]
+        alike = [
+            s.entries[0]
+            for s in self._series
+            if all(s.entries[0].get(k) == entry.get(k) for k in ("physics", "field"))
+        ]
+        view: dict[str, Any] = {"type": views.PROBES, "field": entry.get("field")}
+        view["physics"] = entry.get("physics")
+        if len({e.get("study") for e in alike}) > 1:
+            view["study"] = entry.get("study")
+        if len({e.get("step") for e in alike if e.get("study") == entry.get("study")}) > 1:
+            view["step"] = entry.get("step")
+        if series.components > 1:
+            view["component"] = views.AXES[series.component]
+        if series.line:
+            view["probe"] = str(entry.get("probe"))
+            view |= views.time_of(data.times, self.time_box.currentIndex())
+        view["as_table"] = self.panel.table_button.isChecked()
+        return view
 
     def shutdown(self) -> None:
         """Stop working (when the window closes)."""
@@ -360,15 +473,30 @@ class ProbePage(QWidget):
         series = self.series
         self.time_box.setEnabled(series is not None and series.line and len(texts) > 1)
 
+    def _go_to_time(self) -> str:
+        """Go to the time that a view asked for; say what is not as it asked."""
+        view, self._asked = self._asked, None
+        if view is None or self._data is None or self.series is None or not self.series.line:
+            return ""
+        try:
+            instant = views.find_time(view, self._data.times)
+        except views.ViewGoneError as gone:
+            return str(gone)
+        with QSignalBlocker(self.time_box):
+            self.time_box.setCurrentIndex(instant.index)
+        return instant.note
+
     def _plot(self, _index: int = 0) -> None:
         series, data = self.series, self._data
         if series is None or data is None:
             return
+        note = self._go_to_time()
         self.panel.file_name = f"{series.file.stem if series.file else 'probes'}_plot.csv"
         try:
             self.panel.show_plot(probe_plot(series, data, self.time_box.currentIndex()))
         except ResultsError as error:
             self.panel.show_message(str(error))
+        self.shown.emit(note)
 
 
 class QuantityPage(QWidget):
@@ -408,6 +536,25 @@ class QuantityPage(QWidget):
             self.table_box.addItems([t.title for t in self._tables])
         self.table_box.setEnabled(bool(self._tables))
         self._show()
+
+    @property
+    def chosen(self) -> str:
+        """Which table is shown, by its name in the model file; empty for none."""
+        index = self.table_box.currentIndex()
+        return self._tables[index].key if index >= 0 else ""
+
+    def choose(self, key: str) -> None:
+        """Show a table by that name.
+
+        Raises
+        ------
+        ViewGoneError
+            If the run does not have it.
+        """
+        keys = [table.key for table in self._tables]
+        if key not in keys:
+            raise views.ViewGoneError(self.tr("These results do not have this table."))
+        self.table_box.setCurrentIndex(keys.index(key))
 
     def _show(self, _index: int = 0) -> None:
         index = self.table_box.currentIndex()

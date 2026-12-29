@@ -14,6 +14,14 @@ from omphys_gui.model.document import KeyPath
 GENERAL = "physics"
 """The drawing of a physics whose area has none of its own."""
 
+VIEW_ICONS: Mapping[str, str] = {
+    "line": "study",
+    "picture": "results",
+    "probes": "probe",
+    "table": "table",
+}
+"""The drawing of each kind of view of the results: a curve, a picture, a probe, a table."""
+
 AREA_ICONS: Mapping[str, str] = {
     "biology": "bio",
     "chemistry": "species",
@@ -45,6 +53,7 @@ BLOCK_ICONS: Mapping[str, str] = {
     "studies": "study",
     "sweep": "sweep",
     "verification": "check",
+    "views": "results",
 }
 """The drawing of each section of the model, and of the lists inside an entry."""
 
@@ -83,10 +92,12 @@ def node_icon(data: Any, path: KeyPath, areas: Mapping[str, str]) -> str:
     """
     if not path:
         return "model"
-    if path[0] == "physics" and len(path) == 2:
-        section = data.get("physics") if isinstance(data, Mapping) else None
+    if path[0] in ("physics", "views") and len(path) == 2:
+        section = data.get(path[0]) if isinstance(data, Mapping) else None
         entry = section.get(path[1]) if isinstance(section, Mapping) else None
         kind = entry.get("type") if isinstance(entry, Mapping) else None
+        if path[0] == "views":
+            return VIEW_ICONS.get(str(kind), "results")
         return area_icon(areas.get(kind, "") if isinstance(kind, str) else "")
     block = path[2] if len(path) > 2 and path[0] in ("physics", "studies") else path[0]
     return BLOCK_ICONS.get(str(block), GENERAL)
