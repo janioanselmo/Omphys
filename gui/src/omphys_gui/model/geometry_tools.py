@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from omphys_gui.model import transforms
+from omphys_gui.model import drawing, transforms
 from omphys_gui.model.builder import (
     BOUNDARIES,
     OPERATIONS,
@@ -28,6 +28,7 @@ from omphys_gui.model.geometry import flow, source_kind
 from omphys_gui.model.language import tr
 
 CREATE = "create"
+DRAW = "draw"
 TRANSFORMS = ("move", "rotate", "mirror", "repeat")
 """The tools that change one shape."""
 
@@ -67,19 +68,28 @@ def tools(document: ModelDocument, selection: Sequence[KeyPath]) -> dict[str, To
     Returns
     -------
     dict of str to Tool
-        One for :data:`CREATE`, each boolean operation and each of :data:`TRANSFORMS`.
+        One for :data:`CREATE` and :data:`DRAW`, each boolean operation and each of
+        :data:`TRANSFORMS`.
     """
-    every = (CREATE, *OPERATIONS, *TRANSFORMS)
+    every = (CREATE, DRAW, *OPERATIONS, *TRANSFORMS)
     if refusal := _refusal(document):
         return dict.fromkeys(every, Tool(refusal))
     there = tuple(p for p in selection if document.value(p) is not None)
-    found = {CREATE: Tool(ready=True)}
+    found = {CREATE: Tool(ready=True), DRAW: Tool(ready=True)}
+    if not drawing.kinds(document.value(("geometry", "space"))):
+        found[DRAW] = Tool(tr("A model of one dimension has no outline: create an interval"))
     found |= {operation: _combination(document, operation, there) for operation in OPERATIONS}
     shape = _one_shape(document, there)
     found |= dict.fromkeys(TRANSFORMS, shape)
     if shape.ready and transforms.dimension(document.value(("geometry", "space"))) == 1:
         found["rotate"] = Tool(tr("A model of one dimension has nothing to rotate"))
     return found
+
+
+def while_drawing() -> dict[str, Tool]:
+    """Return the tools while an outline is drawn: none works until it ends."""
+    wait = Tool(tr("Close the outline first, or give it up (Esc)"))
+    return dict.fromkeys((CREATE, DRAW, *OPERATIONS, *TRANSFORMS), wait)
 
 
 def _refusal(document: ModelDocument) -> str:

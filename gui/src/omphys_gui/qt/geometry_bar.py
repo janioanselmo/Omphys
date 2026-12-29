@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QToolButton, QWidget
 
 from omphys_gui.model.builder import OPERATIONS
 from omphys_gui.model.geometry import shape_title
-from omphys_gui.model.geometry_tools import CREATE, TRANSFORMS, Tool
+from omphys_gui.model.geometry_tools import CREATE, DRAW, TRANSFORMS, Tool
 from omphys_gui.qt.icon import icon
 
 SHAPE_ICONS: Mapping[str, str] = {
@@ -30,6 +30,7 @@ SHAPE_ICONS: Mapping[str, str] = {
 
 _ICONS: Mapping[str, str] = {
     CREATE: "add",
+    DRAW: "draw",
     "union": "union",
     "difference": "difference",
     "intersection": "intersection",
@@ -38,7 +39,7 @@ _ICONS: Mapping[str, str] = {
     "mirror": "mirror",
     "repeat": "repeat",
 }
-_GROUPS = ((CREATE,), OPERATIONS, TRANSFORMS)
+_GROUPS = ((CREATE, DRAW), OPERATIONS, TRANSFORMS)
 
 
 class GeometryBar(QWidget):
@@ -48,6 +49,8 @@ class GeometryBar(QWidget):
     -------
     create_requested(str)
         Create a shape: its primitive.
+    draw_requested(str)
+        Draw an outline with the mouse: the primitive it is to be.
     combine_requested(str, object)
         Combine shapes and regions: the operation and their key paths, in order.
     transform_requested(str, object)
@@ -55,6 +58,7 @@ class GeometryBar(QWidget):
     """
 
     create_requested = Signal(str)
+    draw_requested = Signal(str)
     combine_requested = Signal(str, object)
     transform_requested = Signal(str, object)
 
@@ -63,6 +67,7 @@ class GeometryBar(QWidget):
         self.setAccessibleName(self.tr("Tools of the geometry"))
         self._words = {
             CREATE: (self.tr("Create"), self.tr("Create a shape")),
+            DRAW: (self.tr("Draw"), self.tr("Draw an outline with the mouse")),
             "union": (self.tr("Join"), self.tr("Join into a single region")),
             "difference": (self.tr("Cut"), self.tr("Cut the others from the first one")),
             "intersection": (self.tr("Common"), self.tr("Keep only what they have in common")),
@@ -89,6 +94,9 @@ class GeometryBar(QWidget):
         self.create_menu.setAccessibleName(self._words[CREATE][1])
         self.buttons[CREATE].setMenu(self.create_menu)
         self.buttons[CREATE].setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.draw_menu = QMenu(self)
+        self.draw_menu.setAccessibleName(self._words[DRAW][1])
+        self._draws: tuple[str, ...] = ()
         self.show_tools({})
 
     def _button(self, name: str) -> QToolButton:
@@ -116,6 +124,28 @@ class GeometryBar(QWidget):
             action.triggered.connect(lambda _checked=False, n=name: self.create_requested.emit(n))
             self.create_menu.addAction(action)
 
+    def show_draws(self, primitives: Sequence[str]) -> None:
+        """Offer what a drawing can be: with one choice the button draws, with two it asks."""
+        if self._draws == tuple(primitives):
+            return
+        self._draws = tuple(primitives)
+        words = {
+            "extrude": self.tr("a base, to be given a height"),
+            "revolve": self.tr("half a section, to be turned about an axis"),
+        }
+        self.draw_menu.clear()
+        for name in self._draws:
+            text = f"{shape_title(name)}: {words[name]}" if name in words else shape_title(name)
+            action = QAction(icon(SHAPE_ICONS[name]), text, self.draw_menu)
+            action.setData(name)
+            action.triggered.connect(lambda _checked=False, n=name: self.draw_requested.emit(n))
+            self.draw_menu.addAction(action)
+        asks = len(self._draws) > 1
+        button = self.buttons[DRAW]
+        button.setMenu(self.draw_menu if asks else None)  # type: ignore[arg-type]
+        mode = QToolButton.ToolButtonPopupMode
+        button.setPopupMode(mode.InstantPopup if asks else mode.DelayedPopup)
+
     def show_tools(self, tools: Mapping[str, Tool]) -> None:
         """Turn each tool on or off, and say in its tip what it acts on or what is missing."""
         self._tools = dict(tools)
@@ -130,6 +160,10 @@ class GeometryBar(QWidget):
             button.setAccessibleDescription(tool.text)
 
     def _chosen(self, name: str) -> None:
+        if name == DRAW:
+            if len(self._draws) == 1:  # else the menu asks
+                self.draw_requested.emit(self._draws[0])
+            return
         tool = self._tools[name]
         if name in OPERATIONS:
             self.combine_requested.emit(name, tool.targets)
