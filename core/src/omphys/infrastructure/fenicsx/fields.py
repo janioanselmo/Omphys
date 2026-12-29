@@ -51,8 +51,16 @@ coupled group takes such a physics as a member
 **Periodic constraints** (ADR 0052). ``FieldForms.constraint`` eliminates the dependent degrees
 of freedom from the assembled system (:mod:`~omphys.infrastructure.fenicsx.elimination`).
 
-Not yet: eigenvalue steps, events, state variables, contact interfaces, co-simulation, iterative
-solvers, and periodic constraints in a monolithic group; each is refused with a message.
+**Iterative solver** (ADR 0077). ``FieldForms.schur`` puts
+:mod:`~omphys.infrastructure.fenicsx.saddle` in the place of the direct solver. The matrix then
+stays singular where the pressure is known up to a constant. The linear systems are solved to a
+tolerance, so the residuals do not reach round-off: a row is done when it is below the study's
+relative tolerance times the norm of its terms, and the algebraic rows are judged too. There is
+no pseudo-transient continuation, whose terms in the pressure the preconditioner does not have.
+
+Not yet: eigenvalue steps, events, state variables, contact interfaces, co-simulation, and
+periodic constraints in a monolithic group or with an iterative solver; each is refused with a
+message.
 dolfinx is imported inside the functions.
 """
 
@@ -99,6 +107,7 @@ from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
 from omphys.infrastructure.fenicsx.reaction import Reactions
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.regular import pin_newton
+from omphys.infrastructure.fenicsx.saddle import SaddleSolver, SchurForms, linear_options
 from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
 
 if TYPE_CHECKING:
@@ -125,6 +134,13 @@ ROUND_OFF = 1.0e-13
 
 MOVED = 1.0e-2
 """Relative change of the initial fields, made consistent, above which a note says so."""
+
+WITHOUT_CONTINUATION = (
+    "linear_solver: iterative has no continuation to help Newton's method: march to the steady "
+    "state with a transient step, use linear_solver: direct if the memory allows it, or try a "
+    "finer mesh or a lower Reynolds number"
+)
+"""What to do when Newton's method fails with the iterative solver in a stationary step."""
 
 LOOSE_STEP = 1.0e-6
 """Largest relative step of an evolving field accepted when a line search ends the solve."""
@@ -185,6 +201,11 @@ class FieldForms:
     symmetric : bool
         The block matrix is symmetric, definite or not: a direct solver factorises it as such
         (:mod:`~omphys.infrastructure.fenicsx.symmetric`). For a stationary linear system.
+    schur : SchurForms, optional
+        Given by the formulation of a velocity and a pressure when the step asks for
+        ``linear_solver: iterative``: the linear systems are then solved by
+        :class:`~omphys.infrastructure.fenicsx.saddle.SaddleSolver` (ADR 0077), and not by the
+        PETSc options of the step.
 
     Raises
     ------
@@ -206,6 +227,7 @@ class FieldForms:
     constraint: BlockElimination | None = None
     advice: str = STATIONARY_ADVICE
     symmetric: bool = False
+    schur: SchurForms | None = None
 
     def __post_init__(self) -> None:
         """Refuse what no test covers with a symmetric matrix."""
@@ -264,12 +286,21 @@ class FieldControl:
         The block system.
     scales : sequence of float
         Norm of the terms of each row at the start.
+    saddle : SaddleSolver, optional
+        The iterative solver of the linear systems, for forms with a ``schur``.
     """
 
-    def __init__(self, forms: FieldForms, scales: Sequence[float]) -> None:
+    def __init__(
+        self,
+        forms: FieldForms,
+        scales: Sequence[float],
+        saddle: SaddleSolver | None = None,
+    ) -> None:
         self.spaces = forms.spaces
+        self.saddle = saddle
+        self._floor = ROUND_OFF if forms.schur is None else forms.schur.tolerance
         self.evolving = [i for i, row in enumerate(forms.a) if row[i] is not None]
-        self.floors = [ROUND_OFF * s for s in scales]
+        self.floors = [self._floor * s for s in scales]
         self.constant = forms.constant
         self.constant_parts = forms.constant_parts
         self.constraint = forms.constraint
@@ -277,7 +308,7 @@ class FieldControl:
 
     def rescale(self, scales: Sequence[float]) -> None:
         """Take other norms of the terms of each row, for the solves to come."""
-        self.floors[:] = [ROUND_OFF * s for s in scales]
+        self.floors[:] = [self._floor * s for s in scales]
 
     def configure(self, problem: Any) -> None:
         """Set the convergence test of a ``NonlinearProblem`` and its matrix's null space.
@@ -287,12 +318,16 @@ class FieldControl:
         a solver that projects the constants out would never meet that row.
         """
         snes = problem.solver
-        snes.setConvergenceTest(_Test(self.spaces, self.evolving, self.floors))
+        snes.setConvergenceTest(_Test(self.spaces, self.evolving, self.floors, self.saddle))
+        if self.saddle is not None:
+            self.saddle.install(snes.getKSP())
         if self.constant is not None and not self._kept:
             kernel = attach_constant(
                 problem.A, self.spaces, self.constant, self.constant_parts, self.constraint
             )
             self._kept.append(kernel)
+            if self.saddle is not None:
+                return
             if self.constraint is not None:
                 problem.pin(kernel[1])
             else:
@@ -307,9 +342,14 @@ class _Test:
     """SNES convergence test by field; holds no PETSc object (no reference cycle)."""
 
     def __init__(
-        self, spaces: Sequence[Any], evolving: Sequence[int], floors: list[float]
+        self,
+        spaces: Sequence[Any],
+        evolving: Sequence[int],
+        floors: list[float],
+        saddle: SaddleSolver | None = None,
     ) -> None:
         self.spaces = list(spaces)
+        self.saddle = saddle
         self.evolving = list(evolving)
         self.floors = floors  # the control's own list: see FieldControl.rescale
         self.start = 0.0
@@ -329,7 +369,10 @@ class _Test:
         rows = block_norms(snes.getFunction()[0], self.spaces)
         if iteration == 0:
             self.start, self.rows = norm, rows
-        # The algebraic rows are linear, so they are solved (to round-off) with the others.
+        # The algebraic rows are linear, so a direct solver solves them (to round-off) with the
+        # others; an iterative one only to its tolerance.
+        if iteration > 0 and self.saddle is not None and not self.constraint_met(rows):
+            return 0
         if all(rows[i] <= self.floors[i] for i in self.evolving):
             return int(reasons.CONVERGED_FNORM_RELATIVE)
         if norm < atol:
@@ -343,6 +386,12 @@ class _Test:
         if self.largest_step(snes) <= STEP_TOLERANCE:
             return int(reasons.CONVERGED_FNORM_RELATIVE)
         return 0
+
+    def constraint_met(self, rows: Sequence[float]) -> bool:
+        """Whether the algebraic rows, on the scale of the first field's, are solved."""
+        assert self.saddle is not None
+        others = [r for i, r in enumerate(rows) if i not in self.evolving]
+        return self.saddle.scale * max(others) <= self.floors[0]
 
     def largest_step(self, snes: Any) -> float:
         """Largest Newton step of an evolving field, relative to the field."""
@@ -476,11 +525,18 @@ def _solve_newton(
     SimulationError
         If neither Newton's method nor its continuation converges.
     """
-    control = FieldControl(forms, term_scales(context, forms, u))
-    newton = stationary_newton(
-        context, forms, residuals, u, solver, newton_options(solver, options), prefix, control
-    )
-    newton.solve()
+    saddle = None if forms.schur is None else SaddleSolver(context, forms, u[0])
+    control = FieldControl(forms, term_scales(context, forms, u), saddle)
+    options = newton_options(solver, linear_options(forms.schur, options))
+    newton = stationary_newton(context, forms, residuals, u, solver, options, prefix, control)
+    if saddle is not None:
+        newton.continuation = False
+    try:
+        newton.solve()
+    except SimulationError as error:
+        if saddle is None or saddle.failed:  # it says why
+            raise
+        raise SimulationError(f"{error}; {WITHOUT_CONTINUATION}", error.location) from error
     accept_line_search_stop(newton, forms, control)
     return newton.statistics
 
@@ -737,6 +793,8 @@ def solve_fields(
                     record.write(now, stationary=True)
     except SimulationError as error:
         raise SimulationError(f"physics {label}: {error}", error.location) from error
+    if forms.schur is not None and notes is not None:
+        notes.append(forms.schur.work.note(label))
     results = [record.result(instant) for record in written]
     results[0].statistics = statistics
     results[0].quantities = values(None, instant, instant)

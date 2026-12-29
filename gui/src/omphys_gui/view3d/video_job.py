@@ -23,6 +23,7 @@ from typing import Any
 
 from omphys_gui.model.language import tr, use
 from omphys_gui.model.results import ResultField, ResultsError, RunResults, open_results
+from omphys_gui.model.shown_units import shown_in
 from omphys_gui.model.video import (
     SWING_PICTURES,
     VideoError,
@@ -143,6 +144,7 @@ class Drawing:
                 span,
                 streamlines=job.streamlines and not field.modes,
                 equal_values=0 if field.modes else job.equal_values,
+                shown=shown_in(field.unit, job.unit),
             )
             if job.camera is not None and not placed:
                 self._place_camera(scene.plotter, job.camera)

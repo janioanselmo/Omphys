@@ -16,7 +16,14 @@ from typing import Any
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, yaml_value
 from omphys_gui.model.language import tr
-from omphys_gui.model.units import SplitQuantity, convert, join_quantity, spacing, split_quantity
+from omphys_gui.model.units import (
+    SplitQuantity,
+    convert,
+    join_quantity,
+    pointed,
+    spacing,
+    split_quantity,
+)
 
 
 class AxisForm(StrEnum):
@@ -96,7 +103,7 @@ def declare(document: ModelDocument, text: str) -> str:
         raise DocumentError(tr("write a parameter as name = value, e.g. k = 14.9 W/(m*K)"))
     if document.value(("parameters", name)) is not None:
         raise DocumentError(tr("the parameter {0} exists already").format(name))
-    document.set_value(("parameters", name), _value(value))
+    document.set_value(("parameters", name), _value(pointed(value)))
     return name
 
 

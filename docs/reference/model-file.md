@@ -1298,7 +1298,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
@@ -1337,6 +1337,34 @@ it accepted without iterating (until 09/12/2026 the default was `1e-10`). Set
 it only knowing the residual's scale; if Newton stops by it after iterating
 while the residual fell by less than 1e-4, the run warns (`RuntimeWarning`)
 that it is loose for the problem.
+
+### Iterative solver of a flow
+
+The direct solver is the default and the right choice for every 2D flow and for small 3D ones. In
+3D its memory grows fast; `iterative` then solves the same equations in much less (ADR 0077):
+
+```yaml
+studies:
+  steady:
+    steps:
+      - type: stationary
+        physics: [flow]
+        solver: {linear_solver: iterative}
+```
+
+- It takes a `laminar_flow` on its own, stationary or transient. A step where other physics are
+  solved together with the flow, and a flow with periodic sides, are refused: use `direct`. Heat
+  or species that the flow carries go in a later step, with a solver of their own.
+- Each linear system is solved to `relative_tolerance`, and the answer is that of the direct solver
+  to about that. It never returns a field that did not reach it: the run stops and says what to do.
+- It is made for low and moderate Reynolds numbers. A mesh too coarse for the convection, or a
+  steady flow far from the Stokes flow it starts from, makes it stop; there is no continuation as
+  with `direct`. March to the steady state with a transient step, which it solves in few
+  iterations, or refine the mesh.
+- The notes of the run say how many iterations the linear systems took. Tens are normal.
+
+The [theory of the flow](../theory/laminar-flow.md#iterative-solver) explains the method and has
+the measured times, memory and limits.
 
 ### Field-split preconditioner
 

@@ -27,12 +27,13 @@ FLOW = "omphys_flow"
 """Point array with the direction to follow, its largest size 1."""
 
 
-def equal_levels(low: float, high: float, count: int) -> tuple[float, ...]:
+def equal_levels(low: float, high: float, count: int, shift: float = 0.0) -> tuple[float, ...]:
     """Return ``count`` values that part a range evenly, without its ends.
 
-    None for a field that is the same everywhere: its round-off would be drawn.
+    None for a field that is the same everywhere: its round-off would be drawn. ``shift`` is how
+    far the zero of the unit is from that of the quantity (273.15 in degC).
     """
-    if not high - low > 1e-9 * max(abs(low), abs(high)):
+    if not high - low > 1e-9 * max(abs(low + shift), abs(high + shift)):
         return ()
     step = (high - low) / (count + 1)
     return tuple(low + step * place for place in range(1, count + 1))

@@ -1,7 +1,8 @@
 """Numbers typed with a point or a comma, whatever the language of the system.
 
-A comma is never read (it may be a decimal sign or go between thousands): the text stays, the
-field is marked and the message says what to write.
+A field of one number reads ``1,5`` and writes ``1.5``. A comma that may be a decimal sign, go
+between thousands or part two values is never guessed: the text stays, the field is marked and the
+message says what to write.
 """
 
 from __future__ import annotations
@@ -48,12 +49,16 @@ def typed(qtbot: QtBot, line: QLineEdit, text: str) -> None:
         ("1.5", 1.5),
         ("1000.5", 1000.5),
         ("1e-6", 1e-6),
-        ("1,5", "1,5"),
+        ("1,5", 1.5),
+        ("0,125", 0.125),
+        ("-2,5e-3", -2.5e-3),
         ("1,500", "1,500"),
         ("1.000,5", "1.000,5"),
+        ("1,5,2", "1,5,2"),
+        ("1, 5", "1, 5"),
     ],
 )
-def test_a_number_goes_to_the_model_as_typed(
+def test_a_number_goes_to_the_model_with_a_point(
     qtbot: QtBot, kind: FieldKind, text: str, value: Any
 ) -> None:
     editor = (NumberEditor if kind is FieldKind.NUMBER else QuantityEditor)(
@@ -64,11 +69,11 @@ def test_a_number_goes_to_the_model_as_typed(
     typed(qtbot, line, text)
     assert editor.value == value
     assert type(editor.value) is type(value)
-    assert line.text() == text
+    assert line.text() == (text if isinstance(value, str) else text.replace(",", "."))
 
 
 @pytest.mark.parametrize(
-    ("text", "value"), [("15", 15), ("1e3", 1000), ("1.5", 1.5), ("1,5", "1,5")]
+    ("text", "value"), [("15", 15), ("1e3", 1000), ("1.5", 1.5), ("1,5", 1.5)]
 )
 def test_a_whole_number_never_loses_its_point(qtbot: QtBot, text: str, value: Any) -> None:
     editor = NumberEditor(FieldSpec("n", ("n",), FieldKind.INTEGER, "N"))
@@ -147,11 +152,10 @@ def test_a_list_read_in_two_ways_is_marked(
 @pytest.mark.parametrize(
     ("path", "text", "hint"),
     [
-        ((*STEP, "solver", "relative_tolerance"), "0,5", "0.5"),
-        ((*STEP, "solver", "absolute_tolerance"), "0,5", "0.5"),
-        ((*STEP, "solver", "max_iterations"), "1,5", "1.5"),
-        (CONDITION, "200,5", "200.5"),
-        (("mesh", "max_size"), "1,5 cm", "1.5 cm"),
+        ((*STEP, "solver", "relative_tolerance"), "1,500", "1.500"),
+        ((*STEP, "solver", "max_iterations"), "1,500", "1.500"),
+        (CONDITION, "1,200", "1.200"),
+        (("mesh", "max_size"), "1,500 cm", "1.500 cm"),
     ],
 )
 def test_the_field_is_marked_and_says_what_to_write(
@@ -177,7 +181,46 @@ def test_the_field_is_marked_and_says_what_to_write(
     qtbot.waitUntil(lambda: path in form.marked, timeout=20_000)
     assert window.document.value(path) == text
     assert line.text() == text
-    assert f"use a point for decimals: {hint}" in form.marked[path][0].message
+    assert f"use a point for decimals, {hint}, and nothing" in form.marked[path][0].message
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "value", "shown"),
+    [
+        ((*STEP, "solver", "relative_tolerance"), "0,5", 0.5, "0.5"),
+        (CONDITION, "200,5", "200.5 degC", "200.5"),
+        (("mesh", "max_size"), "1,5 cm", "1.5 cm", "1.5 cm"),
+    ],
+)
+def test_a_decimal_comma_is_a_point_in_the_model(
+    qtbot: QtBot,
+    complete_schema: dict[str, Any],
+    examples: Path,
+    path: KeyPath,
+    text: str,
+    value: Any,
+    shown: str,
+) -> None:
+    window = MainWindow(schema=complete_schema)
+    qtbot.addWidget(window)
+    window.confirm_discard = lambda: True  # type: ignore[method-assign]
+    assert window.open_file(examples / "thermal" / "steel_wall" / "model.yaml")
+    window.select_path(path[:4] if len(path) > 2 else path[:1])
+    assert window.form is not None
+    line = window.form.editor(path).main
+    assert isinstance(line, QLineEdit)
+    typed(qtbot, line, text)
+    assert window.document.value(path) == value
+    assert window.form.editor(path).main.text() == shown
+
+
+def test_the_unit_changes_after_a_comma(qtbot: QtBot) -> None:
+    spec = FieldSpec("size", ("size",), FieldKind.QUANTITY, "Size", unit="m")
+    editor = QuantityEditor(spec)
+    qtbot.addWidget(editor)
+    editor.number.setText("1,5")
+    editor.unit.set_unit("mm")
+    assert editor.value == "1500 mm" and editor.number.text() == "1500"
 
 
 @pytest.mark.parametrize(
@@ -185,7 +228,7 @@ def test_the_field_is_marked_and_says_what_to_write(
     [
         (NumberBox, "1.5", 1.5),
         (NumberBox, "1000.5", 1000.5),
-        (NumberBox, "1,5", 7),
+        (NumberBox, "1,5", 1.5),
         (NumberBox, "1,500", 7),
         (WholeBox, "15", 15),
         (WholeBox, "1.5", 7),
@@ -193,7 +236,7 @@ def test_the_field_is_marked_and_says_what_to_write(
         (WholeBox, "1.000", 7),
     ],
 )
-def test_a_box_keeps_its_value_when_the_text_is_no_number(
+def test_a_box_takes_a_decimal_comma_and_no_other_text(
     qtbot: QtBot, box_type: type[NumberBox | WholeBox], text: str, value: float
 ) -> None:
     box = box_type()

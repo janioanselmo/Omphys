@@ -14,6 +14,7 @@ from pathlib import Path
 from threading import Event
 
 from omphys_gui.update import old_versions as old
+from omphys_gui.update import this_pc
 from omphys_gui.update.install import Offer, Opened, Place, Ran
 from omphys_gui.update.install_files import File
 from omphys_gui.update.notice import Release
@@ -33,7 +34,10 @@ _MUTEX = "Local\\Omphys.Install"
 
 @dataclass(frozen=True, slots=True)
 class Windows:
-    """The programs of a Windows PC (:class:`~omphys_gui.update.install.Outside`).
+    """The programs of a Windows PC.
+
+    It is the :class:`~omphys_gui.update.install.Outside` of an update and the
+    :class:`~omphys_gui.update.engine_setup.Outside` of a first engine.
 
     Parameters
     ----------
@@ -66,6 +70,26 @@ class Windows:
     def install_engine(self, file: File, path: Path, version: str, engine_file: Path) -> Ran:
         """Run ``Install-Omphys.ps1``, which leaves the engine in use as it is."""
         command = engine_command(self.engine_script, file, path, version, engine_file)
+        if self.engine_location is not None:
+            command += ["-InstallLocation", str(self.engine_location)]
+        return self._run(command, "engine")
+
+    def look(self) -> this_pc.Pc:
+        """Read what the engine needs of the PC."""
+        return this_pc.look()
+
+    def seconds_running(self) -> float | None:
+        """Return how long ago Windows started."""
+        return this_pc.seconds_running()
+
+    def prepare_wsl(self) -> Ran:
+        """Install WSL if it is missing; Windows then asks for permission."""
+        return self._run([*script_command(self.engine_script), "-PrepareWsl"], "wsl")
+
+    def set_up_engine(self, file: File, path: Path, version: str) -> Ran:
+        """Install the engine, try it and use it. It asks nothing: another one stays."""
+        command = [*script_command(self.engine_script), "-WslFile", str(path)]
+        command += ["-Version", version, "-Sha256", file.sha256, "-KeepOld"]
         if self.engine_location is not None:
             command += ["-InstallLocation", str(self.engine_location)]
         return self._run(command, "engine")
@@ -168,11 +192,16 @@ def engine_command(
     script: Path, file: File, path: Path, version: str, engine_file: Path
 ) -> list[str]:
     """Return the command that installs and tries an engine, and leaves the present one in use."""
+    command = [*script_command(script), "-WslFile", str(path), "-Version", version]
+    return [*command, "-Sha256", file.sha256, "-EngineFile", str(engine_file)]
+
+
+def script_command(script: Path) -> list[str]:
+    """Return the command that runs ``Install-Omphys.ps1``, without its options."""
     system = os.environ.get("SYSTEMROOT", r"C:\Windows")
     shell = rf"{system}\System32\WindowsPowerShell\v1.0\powershell.exe"
-    command = [shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
-    command += ["-File", str(script), "-WslFile", str(path), "-Version", version]
-    return [*command, "-Sha256", file.sha256, "-EngineFile", str(engine_file)]
+    options = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+    return [shell, *options, "-File", str(script)]
 
 
 def interface_command(path: Path, folder: Path) -> str:

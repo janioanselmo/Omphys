@@ -15,9 +15,15 @@ Omphys has two layers, installed separately:
 
 ## 1. Install the FEM engine
 
-Choose one of the routes. On Windows, the one-step installer is the shortest.
+Choose one of the routes. On Windows, the interface is the shortest.
 
-### Windows: the one-step installer
+### Windows: the interface and its button
+
+Install the [interface](../how-to/use-on-windows.md#install-omphys), open it and press *Install the engine*. It installs all that is
+missing, and then you can build and run [your first model in the interface](first-model-in-the-gui.md), without the rest of this
+page.
+
+### Windows: with a command
 
 FEniCSx does not run natively on Windows; Omphys runs it inside WSL2. From
 release 0.1.0 on, the release page offers `Install-Omphys.ps1`, which installs

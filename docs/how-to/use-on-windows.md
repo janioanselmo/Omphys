@@ -4,17 +4,63 @@ FEniCSx does not run natively on Windows, so the solver runs inside WSL2
 (Windows Subsystem for Linux). The core (`omphys validate`, `omphys modules`)
 also runs natively on Windows with `uv`.
 
-The [desktop interface](use-the-gui.md) does run natively, and has an
-[installer of its own](#install-the-desktop-interface).
+The [desktop interface](use-the-gui.md) does run natively, and installs the solver, which it calls the
+*engine*, with a button.
 
-There are two ways to get the engine:
+## Install Omphys
 
-- **Install (one step)**, for users: the Omphys WSL distribution from a
-  release, with the FreeCAD add-on set up to find it (ADR 0030).
-- **Developer setup** (sections 1 to 3 below): your own Ubuntu in WSL with an
+1. **Install the interface:** download `Omphys-GUI-<version>-Windows-x86_64.exe` from the
+   [latest release](https://github.com/janioanselmo/Omphys/releases/latest) and open it
+   ([more about it, and about the warning of Windows](#install-the-desktop-interface)).
+2. **Open Omphys.** It is in the language of Windows, if that is English or Portuguese; *View → Language* changes it.
+3. **Press *Install the engine*,** in the bar at the top. You can go on building a model meanwhile.
+4. If Windows asks for permission, choose *Yes*. If Omphys asks for a restart, choose *Restart*, and not *Shut down*,
+   and open Omphys again: press *Continue*, and it goes on from there, without a new download.
+5. When the bar says *Ready*, models run.
+
+The button is there from the version after 1.5.0 on. It needs Windows 11, or Windows 10 version 2004 (build 19041) or later, a 64-bit
+Intel or AMD processor, 6 GB free on the disk, and downloads 1 GB (measured in version 1.5.0). If something is
+missing, it says so before the download.
+
+*Later* closes the bar. It comes back when you run a model, the next time Omphys opens, and with *Run → Install the
+engine...*. *Cancel* gives up until the installation itself begins, which takes some minutes and goes to its end.
+
+**What it does.** It reads the version of Windows, the processor, the virtualization, WSL and the free disk, and
+changes no setting. Then it reads the list of files of its own version, signed by the project, runs the `Install-Omphys.ps1`
+that came with the interface, first to install WSL if it is missing, and then, with the engine whose size and SHA-256 are those
+of the signed list, to install it ([ADR 0074](../adr/0074-updates-of-the-installed-program.md)). Nothing starts with Windows.
+
+Other ways to have an engine:
+
+- **[With a command](#install-one-step)**, for whom has no interface, or to choose the options.
+- **[Developer setup](#developer-setup)**: your own Ubuntu in WSL with an
   editable install from a checkout, to change Omphys and run its tests.
+- **Docker**: [Use Omphys in FreeCAD](use-omphys-in-freecad.md), section 1.
+
+## If the engine does not install
+
+The bar says what is in the way. *View → Log* has the details.
+
+- **Virtualization is turned off.** It lets the processor run a second system beside Windows, and WSL needs it. It is
+  turned on in the setup of the computer (BIOS or UEFI), not in Windows:
+  1. To see if it is on: Ctrl+Shift+Esc, *Performance*, *CPU*. Look for *Virtualization*.
+  2. To open the setup: *Settings → System → Recovery → Advanced startup → Restart now*, then *Troubleshoot → Advanced options → UEFI Firmware
+     Settings → Restart*.
+  3. Look for *Intel Virtualization Technology*, *VT-x*, *AMD-V* or *SVM Mode*, turn it on, save and leave. The place
+     changes with the maker: [Microsoft has a page with the links](https://support.microsoft.com/windows/enable-virtualization-on-windows-c5578302-6e43-4b4b-a449-8ced115f58e1).
+
+  Change nothing else there. If the computer is of a company or a school, ask its technical support.
+- **Windows did not install WSL.** It needs an administrator once. If Windows asks for a password that you do not have, call who takes
+  care of the computer: after `wsl --install --no-distribution` as administrator, and a restart, the button needs no permission.
+- **The question of Windows does not appear.** It may be waiting in the taskbar, as a shield that flashes.
+- **There is not enough room.** The engine goes to the disk of your user folder, usually `C:`. The command has
+  `-InstallLocation` for another disk.
+- **This is a development version.** Its engine was not published: use one of the other ways above.
+- **It still does not work.** [Open an issue](https://github.com/janioanselmo/Omphys/issues) with the text of the bar and of the log.
 
 ## Install (one step)
+
+This is the command that the button runs. You need it only without the interface, or for its options.
 
 Needs Windows 11, or Windows 10 build 19041 or later, on a 64-bit x86 PC with
 virtualization enabled in the firmware. Download `Install-Omphys.ps1` from the
@@ -33,7 +79,7 @@ tries it (`omphys --version` and a small model), and writes `%APPDATA%\Omphys\en
 through which the [interface](use-the-gui.md) and the [FreeCAD add-on](use-omphys-in-freecad.md)
 find the engine. Up to 1.4.0 the distribution was called `Omphys`, without a version.
 
-- **WSL missing:** the script runs `wsl --install --no-distribution`, which asks
+- **WSL missing, or the *Virtual Machine Platform* of Windows off:** the script runs `wsl --install --no-distribution`, which asks
   for administrator rights once. If Windows then needs a restart, the script says
   so (exit code 4): restart and run the same command again; it continues.
 - **WSL older than 2.4.4** (no `wsl --install --from-file`): it runs
@@ -42,6 +88,7 @@ find the engine. Up to 1.4.0 the distribution was called `Omphys`, without a ver
 - **Options:** `-Version 1.0.0` (default: the latest release), `-Force` (yes to every
   question), `-WhatIf` (dry run: check and resolve, change nothing),
   `-KeepOld` (do not remove the older engines), `-RemoveOld` (only remove them, install nothing),
+  `-PrepareWsl` (only check Windows and WSL, and install WSL if it is missing),
   `-EngineFile <file>` (install and try the engine but do not use it yet: its engine file goes there),
   `-InstallLocation D:\WSL` (where the virtual disks go, each in a folder with the name of its engine),
   `-KeepDownload`, `-WslFile <file>` with `-Sha256 <hex>` (a `.wsl` already on
@@ -119,8 +166,8 @@ modules), without a network connection. It is a
 4. **Open it** from the desktop or the Start menu: *Omphys*, in the folder *Omphys GUI* (up to 1.4.0,
    *Omphys \<version\>*, in the folder *Omphys*), with the icon of Omphys (an O
    crossed by a wave). To keep it in the taskbar, right-click the shortcut and choose *Pin to taskbar*.
-5. **Install the engine**, which solves the models, with `Install-Omphys.ps1` ([above](#install-one-step)),
-   in the same version. The interface finds it through `%APPDATA%\Omphys\engine.json`; *Check engine*, in
+5. **Install the engine**, which solves the models, with the button *Install the engine* ([above](#install-omphys)); in
+   1.5.0 and before, with `Install-Omphys.ps1` ([the command](#install-one-step)), in the same version. The interface finds it through `%APPDATA%\Omphys\engine.json`; *Check engine*, in
    its engine settings, tests it. Without the engine you can build and check a model, and see its geometry, but not run it.
 
 - **Command line:** `omphys validate` and the commands that need no engine are in

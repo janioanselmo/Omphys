@@ -216,6 +216,38 @@ A reader must:
 files are in `scripts/tests/data/update-list`: `cases.json` gives the test keys and the expected answer to each
 list, for a reader in any language. `scripts/update_list.py` is the implementation that writes and checks it.
 
+## Try the first installation on a clean Windows
+
+The button *Install the engine* ([ADR 0074](../adr/0074-updates-of-the-installed-program.md), addendum of 2026-12-29) is tested with a false Windows, WSL and
+script. The question of Windows, the installation of WSL and the restart are only seen in a Windows that never had WSL. Do it before a
+version that changes the button or `Install-Omphys.ps1`.
+
+**Where:**
+
+- **Not in Windows Sandbox:** [Microsoft says](https://learn.microsoft.com/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-faq)
+  that the optional features of Windows are not supported in it, and WSL 2 is made of them.
+- **In a virtual machine,** if the program that runs it passes the virtualization on:
+  [Microsoft documents it for Hyper-V](https://learn.microsoft.com/windows/wsl/faq#can-i-run-wsl-2-in-a-virtual-machine), with
+  `Set-VMProcessor -VMName <name> -ExposeVirtualizationExtensions $true`, the machine turned off. Hyper-V is not in the Home editions of Windows.
+- **Best, a spare computer** with Windows 11 just installed: it also shows virtualization turned off, which a virtual machine hides.
+
+Give the machine 8 GB of memory and 40 GB of disk, choose Portuguese, and keep a copy of it from before the first step.
+
+**What:** the installer of the interface from the *Windows installer* workflow. The engine must be published for the version it has: while
+`main` has the number of the last release, the button brings the engine of that one, with its real signed list.
+
+1. Install the interface and open it. *It is in Portuguese, and the bar offers the engine.*
+2. Open the example of the heated plate, see its mesh, and press *Run*. *The mesh appears; the run shows the bar.*
+3. Press *Install the engine*. *Windows asks for permission within a minute, in front of the window. If only the taskbar flashes, write it down.*
+4. Answer *No*. *The bar says so. Try again and answer Yes.*
+5. While it downloads, close Omphys and open it again. *It offers to continue.*
+6. When it asks for a restart, close and open Omphys **without** restarting. *It asks for the restart again.*
+7. Restart and open it. *Continue ends the installation without a new download; note the time.*
+8. Run the example. *There are results.* Look at the list of WSL (`wsl --list`): only `Omphys-<version>`.
+9. Go back to the copy of the machine. Turn off the network in the middle of the download, and on again. *Try again works.*
+10. In a machine without the virtualization passed on, or with it off in the BIOS, press the button. *The bar says so before the
+    download. A virtual machine may pass this check and fail at the end instead: that is known.*
+
 ## Yearly
 
 Review the runner image (`ubuntu-24.04` in the workflows), the Python minimum against
