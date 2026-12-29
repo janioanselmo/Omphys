@@ -33,7 +33,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | [Solid](#solid-omphys-solid) | Strong for small strains, fair for the rest | Large strains, buckling and motion have exact solutions only |
 | [Species](#species-omphys-species) | Fair | The only other program compared is of the same family |
 | [Your own equation](#your-own-equation-omphys-pde) | Strong | You must verify the equation that you write |
-| [Flow](#flow-omphys-flow) | Strong in 2D, fair in 3D | Laminar only; preview |
+| [Flow](#flow-omphys-flow) | Strong in 2D, fair in 3D | Laminar only |
 | [Tissue](#tissue-omphys-bio) | Weak | The equation is right; the comparison with an experiment misses by 20 % |
 | [Chemistry](#chemistry-omphys-chemistry) | Fair | Agrees with Cantera; diluted species only; preview |
 | [Battery](#battery-omphys-battery) | Fair | Compared with real cells: too warm at the end of the discharge; preview |
@@ -148,7 +148,7 @@ FESTIM and Omphys use the same library of finite elements, so their agreement sa
 
 ## Flow (`omphys-flow`)
 
-**Evidence: strong in 2D, fair in 3D.** Preview: options may still change. Theory and all the tests:
+**Evidence: strong in 2D, fair in 3D.** Theory and all the tests:
 [laminar flow](../theory/laminar-flow.md).
 
 | Case | Compared with | Difference | Proof |
