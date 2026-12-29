@@ -94,6 +94,28 @@ def number(metres: float, unit: str) -> str:
     return f"{round(metres / factor(unit), 12) + 0.0:.10g}"
 
 
+def shown(metres: float, unit: str, step: float) -> float:
+    """Round a length to what is worth reading: three decimals, or more where the grid is finer.
+
+    Parameters
+    ----------
+    metres : float
+        The length (m).
+    unit : str
+        The unit to show it in.
+    step : float
+        The step of the grid, in that unit.
+
+    Examples
+    --------
+    >>> shown(0.0538516, "cm", 0.5), shown(0.0123456789, "m", 0.0001), shown(4e-6, "m", 1)
+    (5.385, 0.01235, 4e-06)
+    """
+    value = float(number(metres, unit))
+    decimals = max(3, 1 - math.floor(math.log10(step)))
+    return round(value, decimals) or float(f"{value:.3g}")
+
+
 # ---------------------------------------------------------------------- the paper
 @dataclass(frozen=True, slots=True)
 class Paper:

@@ -423,7 +423,8 @@ region, boundaries and comments.
 **Drawing an outline with the mouse.** Press *Draw* and the view becomes a squared sheet, with the
 geometry that there is under it. Click the corners one after the other, and the first one again to close:
 the outline is a new shape, in one *Undo*. The mouse goes to the grid, to the corners that exist
-and in line with them, and the length and the place of the next point are beside it.
+and in line with them. The length and the place of the next point are beside it, as in `6 cm (6; 1)`,
+with the decimal sign of the system and at most three decimals or so: the model keeps the exact value.
 
 - **An exact size:** just type, the field over the sheet has the keyboard. `6` and Enter is a line of 6 the
   way the mouse points, in steps of 15 degrees; `6, 1` and Enter is the point x = 6, y = 1. `25 mm` and `2,5` are read too.

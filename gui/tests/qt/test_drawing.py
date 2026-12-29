@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QLocale, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QPalette, QWheelEvent
 from PySide6.QtWidgets import QApplication, QLineEdit
 from pytestqt.qtbot import QtBot
@@ -203,6 +203,8 @@ def test_a_point_is_taken_back_by_the_keys_and_the_buttons(
     qtbot.keyClicks(hand.panel.field, "12")
     hand.press(KEY.Key_Backspace)
     assert hand.panel.field.text() == "1" and hand.points == ELL[:2]
+    hand.press(KEY.Key_Z, with_=Qt.KeyboardModifier.ControlModifier)  # of the text
+    assert hand.panel.field.text() != "1" and hand.points == ELL[:2]
     assert not hand.panel.close_button.isEnabled()
     assert window.document.text == text
 
@@ -449,3 +451,28 @@ def test_gmsh_builds_the_outline_that_was_drawn(window: MainWindow, qtbot: QtBot
         a, b, c = (preview.points[i] for i in preview.cells[cell])
         area += abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
     assert area == pytest.approx(9 * CM**2, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("system", "read"),
+    [("pt_BR", "5,385 cm   (7,5; 3)"), ("en_US", "5.385 cm   (7.5; 3)")],
+)
+def test_what_is_shown_follows_the_system_and_the_file_takes_a_point(
+    window: MainWindow, qtbot: QtBot, system: str, read: str
+) -> None:
+    before = QLocale()
+    QLocale.setDefault(QLocale(system))
+    try:
+        hand = _draw(window, qtbot, _empty("2d"))
+        hand.type("2,5; 1")
+        hand.move(2.5, 1)  # the first event of a mouse only enters the sheet
+        hand.move(7.5, 3)
+        target = hand.sheet.target
+        assert target is not None and hand.sheet.said(target) == read
+        hand.type("7,5; 3")
+        hand.type("2,5; 3")
+        hand.press(KEY.Key_Return)
+        assert "7.5 cm" in window.document.text and "7,5" not in window.document.text
+        assert _corners(_shape(window)) == [(2.5, 1), (7.5, 3), (2.5, 3)]
+    finally:
+        QLocale.setDefault(before)

@@ -387,7 +387,8 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
      keyboard all the time. One number is the length of the next line, the way the pointer is, in
      steps of 15 degrees (exact when the pointer is on a corner); two are the place of the point.
      What was understood is drawn before Enter, and a value typed wins over a click.
-  2. *`2,5` is 2.5,* as in the row of the handles; two values need a space or a semicolon (`2, 5`, `2 5`, `2; 5`).
+  2. *`2,5` is 2.5,* as in the row of the handles; two values need a space or a semicolon (`2, 5`, `2 5`, `2; 5`). What is only
+     shown on the sheet has the decimal sign of the system, and a pair has a semicolon: `(2,5; 1)`.
   3. *The pointer goes* to a corner within 10 pixels, else in line with one within 6, else to the grid, whose
      lines are 1, 2 or 5 times a power of ten and 16 pixels apart or more. There is no way to turn it off:
      a closer view has a finer grid, and any value can be typed.

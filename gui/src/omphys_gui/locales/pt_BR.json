@@ -304,7 +304,7 @@
   "Click the next corner. For an exact size, point the way and type the length.": "Clique no próximo vértice. Para uma medida exata, aponte a direção e digite o comprimento.",
   "Axis of rotation": "Eixo de rotação",
   "6   or   6, 1": "6   ou   6, 1",
-  "{0} points, the last at {1}, {2}": "{0} pontos, o último em {1}, {2}",
+  "{0} points, the last at ({1}; {2})": "{0} pontos, o último em ({1}; {2})",
   "a base, to be given a height": "uma base, que ganha altura",
   "half a section, to be turned about an axis": "meia seção, girada em torno de um eixo",
   "Draw": "Desenhar",
