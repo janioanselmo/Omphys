@@ -112,6 +112,26 @@ def read_frame(field: ResultField, frame: Frame, moved: ResultField | None, mesh
     return Loaded(mesh)
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class Sought:
+    """What streamlines and equal values are looked for in, and how.
+
+    It holds the mesh itself: the ``id`` of one that is gone may be given to another.
+    """
+
+    mesh: Any
+    stem: str
+    display: Display
+
+    def same(self, other: Sought | None) -> bool:
+        """Whether the other is the same mesh, not only an equal one, seen in the same way."""
+        return (
+            other is not None
+            and other.mesh is self.mesh
+            and (other.stem, other.display) == (self.stem, self.display)
+        )
+
+
 class RangeScan(QObject):
     """Find a field's range over all its instants, in a worker thread.
 
@@ -223,9 +243,9 @@ class ResultsView(QWidget):
         self._cache: OrderedDict[Path, Any] = OrderedDict()
         self._finder = LatestTask("omphys-marks", self)
         self._finder.finished.connect(self._marks_found)
-        self._finding: object = None
+        self._finding: Sought | None = None
         """What is being looked for: the streamlines and equal values of what is shown."""
-        self._found: tuple[object, Marks] | None = None
+        self._found: tuple[Sought, Marks] | None = None
         self._phase = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -574,6 +594,7 @@ class ResultsView(QWidget):
         self.busy = False
         self._loader.drop()  # a frame still being read is no longer wanted
         self._find_nothing()
+        self._found = None
         self._stop_scan()
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
@@ -727,6 +748,7 @@ class ResultsView(QWidget):
         self.play_button.setChecked(False)
         self._loader.drop()
         self._find_nothing()
+        self._found = None
         self._stop_scan()
         self.mesh, self.busy = None, False
         for box in (self.field_box, self.frame_box, self.component_box):
@@ -788,6 +810,8 @@ class ResultsView(QWidget):
             return
         self.busy = False
         self.mesh = loaded.mesh
+        if self._found is not None and self._found[0].mesh is not self.mesh:
+            self._found = None  # so as not to keep that mesh in memory
         if self.mesh is not None:
             self._cache[frame.file] = self.mesh
             self._cache.move_to_end(frame.file)
@@ -1102,12 +1126,12 @@ class ResultsView(QWidget):
             return Marks()
         mesh = self.mesh
         # A scale of the displacement moves them, and does not change them.
-        key = (id(mesh), field.stem, replace(display, warp=None, arrows=False))
-        if self._found is not None and self._found[0] == key:
+        sought = Sought(mesh, field.stem, replace(display, warp=None, arrows=False))
+        if self._found is not None and sought.same(self._found[0]):
             self._find_nothing()
             return self._found[1]
-        if self._finding != key:
-            self._finding = key
+        if not sought.same(self._finding):
+            self._finding = sought
             self._finder.request(lambda: find_marks(mesh, field, display))
         self.status.setText(self.tr("Drawing the lines..."))
         return None
@@ -1117,13 +1141,13 @@ class ResultsView(QWidget):
         self._finder.drop()
 
     def _marks_found(self, number: int, answer: object) -> None:
-        if number != self._finder.number:
+        sought = self._finding
+        if number != self._finder.number or sought is None:
             return  # something else is shown by now
-        key, self._finding = self._finding, None
-        failed = not isinstance(answer, Marks)
-        self._found = key, Marks() if failed else answer  # type: ignore[assignment]
+        self._finding = None
+        self._found = sought, answer if isinstance(answer, Marks) else Marks()
         self._redraw()
-        if failed:
+        if not isinstance(answer, Marks):
             self.status.setText(f"{type(answer).__name__}: {answer}")
 
     def _draw(self, field: ResultField, display: Display) -> bool:

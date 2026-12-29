@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gc
+import weakref
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
@@ -16,6 +18,7 @@ from omphys_gui.model import views
 from omphys_gui.model.graphics import check_graphics
 from omphys_gui.model.results import Frame, ResultField
 from omphys_gui.model.video import VideoJob, export_video
+from omphys_gui.view3d import results_widget
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.results import (
     ARROWS_ACTOR,
@@ -265,6 +268,62 @@ def test_they_are_found_in_a_thread_and_kept_with_the_view(
     view.equal_box.setChecked(False)
     assert not view.finding and FIELD_ACTOR in plotter.actors
     view.close_view()
+
+
+def test_the_marks_of_a_mesh_are_never_given_for_another(
+    view: ResultsView, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python gives the number of an object that is gone to a new one: here to all of them."""
+    monkeypatch.setattr(results_widget, "id", lambda _mesh: 1, raising=False)
+    field, display = _field("temperature", 1), Display(equal_values=1)
+    first, second = _square(4), _square(4)
+    first.point_data["temperature"] = first.points[:, 0].copy()
+    second.point_data["temperature"] = second.points[:, 1].copy()
+
+    def marks_of(mesh: Any) -> Any:
+        view.mesh = mesh
+        if view._marks(field, display) is None:
+            qtbot.waitUntil(lambda: not view.finding, timeout=60_000)
+        return view._marks(field, display)
+
+    one = marks_of(first)
+    assert one.equal.points[:, 0] == pytest.approx(0.0)
+    assert marks_of(first) is one  # found once
+    assert marks_of(second).equal.points[:, 1] == pytest.approx(0.0)
+    # Nor while those of the first are still being found.
+    view.mesh = first
+    assert view._marks(field, display) is None
+    view.mesh = second.copy()
+    assert view._marks(field, display) is None
+    qtbot.waitUntil(lambda: not view.finding, timeout=60_000)
+    found = view._marks(field, display)
+    assert found is not None and found.equal.points[:, 1] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize("leave", ["clear", "show_gone", "open", "frame"])
+def test_what_is_no_longer_shown_leaves_the_memory(
+    view: ResultsView, qtbot: QtBot, leave: str
+) -> None:
+    view.open(DATA / "cantilever_modes")
+    _wait(qtbot, view)
+    assert view.field is not None and view.mesh is not None
+    view._marks(view.field, Display(equal_values=3))
+    qtbot.waitUntil(lambda: not view.finding, timeout=60_000)
+    old = weakref.ref(view.mesh)
+    if leave == "clear":
+        view.clear()
+    elif leave == "show_gone":
+        view.show_gone("gone")
+        view._cache.clear()  # the frames read, which it keeps on purpose
+    elif leave == "open":
+        view.open(DATA / "heated_plate")
+        _wait(qtbot, view)
+    else:
+        view.frame_box.setCurrentIndex(1)
+        _wait(qtbot, view)
+        view._cache.clear()
+    gc.collect()
+    assert old() is None
 
 
 @needs_opengl
