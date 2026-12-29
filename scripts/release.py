@@ -45,7 +45,7 @@ PACKAGES: tuple[str, ...] = (
     "modules/pde",
     "modules/multiphysics",
     "modules/bio",
-    # Laminar flow (ADR 0033), a preview: "Development Status :: 3 - Alpha".
+    # Laminar flow (ADR 0033).
     "modules/flow",
     # Previews too. Their partners are optional, never in the image or the installers: PyBaMM and
     # Cantera (extras, ADRs 0065 and 0064), preCICE (from conda-forge, ADR 0053).
