@@ -440,13 +440,25 @@ the final one, the pressure by 0.04 % of its drop, the force on the walls at the
 schemes. **A lid moved suddenly** over a fluid at rest reaches the stationary solution, and
 that solution does not change when a transient step starts from it.
 
-**Vortex shedding behind a cylinder** at Re 100, DFG case 2D-2, `bdf2` with steps of 5 ms and
-3282 curved cells, against FeatFlow's finest level: largest drag coefficient 3.2196 (-0.01 %),
-largest lift coefficient 0.975 (-1.1 %), Strouhal number 0.3004 (-0.5 %). Of the intervals of
-the 1996 benchmark, the Strouhal number and the pressure difference are inside; the drag is
-0.0004 below its interval (3.22 to 3.24) and the lift 1.5 % below (0.99 to 1.01). The model, the sources and the
-comparison are in `benchmarks/validation/cylinder_vortex_shedding`; it takes 45 min and no
-test runs it.
+**Flow past a cylinder in a channel**, DFG cases of Schäfer and Turek (1996), against the converged
+values of FeatFlow. *Steady, Re 20* (`test_flow_cylinder.py`): with P2 and cells of 3 mm at the
+cylinder, the drag, the lift, the recirculation length and the pressure difference are inside the
+published intervals; with P3 and 4 mm they agree with the reference to 0.002 %. *Vortex shedding,
+Re 100*, `bdf2`, P3 and 6 mm:
+
+| Step (ms) | Largest drag | Largest lift | Strouhal number |
+| --- | --- | --- | --- |
+| 10 | 3.2200 | 0.9603 | 0.2979 |
+| 5 | 3.2267 | 0.9836 | 0.3008 |
+| 2.5 | 3.2273 | 0.9861 | 0.3016 |
+| 1.25 | 3.2274 | 0.9866 | 0.3018 |
+| FeatFlow | 3.2273 | 0.9866 | 0.3018 |
+| Interval of 1996 | 3.22 to 3.24 | 0.99 to 1.01 | 0.295 to 0.305 |
+
+The interval of the largest lift leaves out the converged value, so the lift ends just below it. BDF2
+damps the oscillation when the steps are long: 10 ms, 33 for each period, take 2.7 % off the lift.
+The sources, the study of the mesh and the model are in
+`benchmarks/validation/cylinder_vortex_shedding`; the periodic case is too long for a test.
 
 The net volume flow of the cavity's sides is zero to round-off, and the flow through the
 channels and the pipe is conserved to $10^{-8}$ or better.
