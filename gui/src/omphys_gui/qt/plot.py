@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.plots import MAX_CURVES, Plot, Table, write_table
+from omphys_gui.model.units import unit_sign
 from omphys_gui.qt.panels import dark, letter_points
 from omphys_gui.view3d.curves import Look, clean_axes, draw_curves, name_height
 
@@ -412,14 +413,14 @@ class PlotPanel(TablePanel):
         if self._cursor is None:
             self._cursor = self.axes.axvline(x, color="#9c9c9c", linewidth=0.8)
         self._cursor.set_xdata([x, x])
-        unit = plot.y_unit.replace("**", "^")
+        unit = unit_sign(plot.y_unit)
         values = ", ".join(
             f"{c.label} {c.y[index]:.6g} {unit}".rstrip()
             if math.isfinite(c.y[index])
             else self.tr("{0} no value").format(c.label)
             for c in plot.curves[:MAX_CURVES]
         )
-        self.note.setText(f"{plot.x_name} {x:.6g} {plot.x_unit}: {values}")
+        self.note.setText(f"{plot.x_name} {x:.6g} {unit_sign(plot.x_unit)}: {values}")
         self._canvas.draw_idle()
 
     def _leave(self, _event: Any) -> None:

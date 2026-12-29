@@ -113,6 +113,7 @@ class ReportMaker(QObject):
             folder=str(document.base_folder.resolve()),
             shown=captured(self.view),
             no_pictures="" if drawing is None or drawing.ok else no_drawing(),
+            units=self.view.units.chosen,
         )
 
     def ask_target(self) -> Path | None:

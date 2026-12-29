@@ -93,6 +93,21 @@ def display_unit(unit: str) -> str:
     return unit.replace("**", "^")
 
 
+_SIGNS = {"degC": "\N{DEGREE SIGN}C", "degF": "\N{DEGREE SIGN}F", "um": "\N{MICRO SIGN}m"}
+_NAMED = re.compile(rf"\b(?:{'|'.join(_SIGNS)})\b")
+
+
+def unit_sign(unit: str) -> str:
+    """Return a unit as a person writes it; the model files keep :func:`display_unit`'s.
+
+    Examples
+    --------
+    >>> unit_sign("degC"), unit_sign("um"), unit_sign("W/(m**2*degC)")
+    ('\N{DEGREE SIGN}C', '\N{MICRO SIGN}m', 'W/(m^2*\N{DEGREE SIGN}C)')
+    """
+    return _NAMED.sub(lambda found: _SIGNS[found[0]], display_unit(unit))
+
+
 def with_carets(message: str) -> str:
     """Write the units inside a message of the core as the fields beside it do.
 

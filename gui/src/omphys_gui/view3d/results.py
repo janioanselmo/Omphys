@@ -19,6 +19,7 @@ from typing import Any, Literal
 from omphys_gui.model.language import tr
 from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
+from omphys_gui.model.shown_units import SI, Scale
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.paint import LIGHT, Paint
 
@@ -374,13 +375,16 @@ no colour tells it from zero, and the text under the picture has it with its dig
 """
 
 
-def colour_limits(low: float, high: float) -> tuple[float, float]:
+def colour_limits(low: float, high: float, shift: float = 0.0) -> tuple[float, float]:
     """Return the ends of the colour bar; a constant field gets a band around its value.
 
     Without it the round-off of a uniform temperature would be stretched over all colours. An
     end that is only round-off beside the other (:data:`NEGLIGIBLE`) is 0.
+
+    ``shift`` is how far the zero of the unit is from that of the quantity (273.15 in degC): the
+    round-off is that of the whole value, also where it reads 0.
     """
-    size = max(abs(low), abs(high))
+    size = max(abs(low + shift), abs(high + shift))
     if high - low > 1e-9 * size:
         low, high = (0.0 if abs(end) <= NEGLIGIBLE * size else end for end in (low, high))
         return low, high
@@ -410,6 +414,9 @@ class Display:
     equal_values : int
         At how many values, evenly spread over the range, to draw where the field has them:
         surfaces in a solid, lines in a flat geometry or in a slice. 0 for none.
+    shown : Scale
+        The unit of the colours, of their bar and of the equal values. Everything else here, the
+        range over all the instants too, is in SI.
     """
 
     component: int | None = None
@@ -419,6 +426,7 @@ class Display:
     span: FieldRange | None = None
     streamlines: bool = False
     equal_values: int = 0
+    shown: Scale = SI
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,11 +445,16 @@ class Marks:
 
 
 def value_range(mesh: Any, field: ResultField, display: Display) -> tuple[float, float]:
-    """Return the ends of what is coloured: the frame's, or those over all the instants."""
+    """Return the ends of what is coloured: the frame's, or those over all the instants.
+
+    In the unit of the display.
+    """
     if display.span is not None:
-        return display.span.limits[display.component]
-    colours = values(mesh, field, display.component)
-    return float(colours.min()), float(colours.max())
+        low, high = display.span.limits[display.component]
+    else:
+        colours = values(mesh, field, display.component)
+        low, high = float(colours.min()), float(colours.max())
+    return display.shown.value(low), display.shown.value(high)
 
 
 def find_marks(mesh: Any, field: ResultField, display: Display) -> Marks:
@@ -449,7 +462,7 @@ def find_marks(mesh: Any, field: ResultField, display: Display) -> Marks:
 
     It takes seconds in a large mesh, and needs no plotter: the window does it in a thread.
     """
-    whole, cut = _coloured(mesh, field, display.component), display.section
+    whole, cut = _coloured(mesh, field, display), display.section
     flat = mesh.bounds[4] == mesh.bounds[5]
     lines = equal = None
     if display.streamlines and field.vector:
@@ -458,15 +471,16 @@ def find_marks(mesh: Any, field: ResultField, display: Display) -> Marks:
         if cut.kind == "clip" and lines.n_cells:
             lines = lines.clip(**_plane(mesh, cut), invert=True)
     if display.equal_values and not (flat and cut.kind == "slice"):  # that is a line
-        levels = equal_levels(*value_range(mesh, field, display), display.equal_values)
+        ends = value_range(mesh, field, display)
+        levels = equal_levels(*ends, display.equal_values, display.shown.shift)
         equal = equal_values(section(whole, cut), COLOUR, levels)
     return Marks(*(one if one is not None and one.n_cells else None for one in (lines, equal)))
 
 
-def _coloured(mesh: Any, field: ResultField, component: int | None) -> Any:
+def _coloured(mesh: Any, field: ResultField, display: Display) -> Any:
     whole = mesh.copy(deep=False)
     target = whole.point_data if field.name in mesh.point_data else whole.cell_data
-    target[COLOUR] = values(mesh, field, component)
+    target[COLOUR] = display.shown.values(values(mesh, field, display.component))
     return whole
 
 
@@ -560,11 +574,11 @@ class ResultsScene:
         """
         import numpy as np
 
-        self.limits = colour_limits(*value_range(mesh, field, display))
-        self.title = field.title(display.component)
+        self.limits = colour_limits(*value_range(mesh, field, display), display.shown.shift)
+        self.title = field.title(display.component, display.shown.unit)
         if marks is None:
             marks = find_marks(mesh, field, display)
-        shown = section(_coloured(mesh, field, display.component), display.section)
+        shown = section(_coloured(mesh, field, display), display.section)
         self._still, self._scale, self._edges = None, 0.0, None
         cut = shown
         if display.warp is not None and shown.n_points:
