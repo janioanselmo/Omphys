@@ -1,0 +1,32 @@
+# Rigid polyurethane foam, aged 932 days: its blowing gas leaves with time, and the conductivity
+# of this specimen rose from 0.0175 W/(m*K) when new. The source lists densities of 20 to 55
+# kg/m^3. Assumption: density and heat capacity come without a temperature and are taken at that
+# of the conductivity.
+schema_version: 1
+id: construction/polyurethane_foam
+name: Polyurethane foam (rigid)
+description: Rigid polyurethane insulation of 32.7 kg/m^3 after 932 days; new foam conducts less.
+
+properties:
+  thermal_conductivity:
+    value: "0.0247 W/(m*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+  density:
+    value: "32.7 kg/m^3"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+  heat_capacity:
+    value: "1470 J/(kg*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+
+references:
+  iea_annex24:
+    citation: >-
+      M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated
+      Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex
+      24, 1996, section 2.23, p. 94: polyurethane foam insulation, specimen 1 of NRC Canada of
+      32.7 kg/m^3, thermal conductivity 0.0247 W/(m*K) at 24 degC and 932 days; heat capacity
+      1470 J/(kg*K). Read 29/12/2026.
+    url: "https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf"

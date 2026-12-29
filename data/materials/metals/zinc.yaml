@@ -1,8 +1,8 @@
 # High-purity zinc, polycrystalline. The density is the nominal value of the NIST table, taken at
 # 20 degC. Zinc crystals are very anisotropic, so a rolled sheet departs from these averages: the
-# thermal expansion measured on polycrystals goes from less than a third of this value upwards.
-# The elastic constants are averages of single-crystal data (Hill), which the source prefers to
-# the scattered measurements on polycrystals.
+# source of the thermal expansion lists polycrystals that expand less than a third of this mean
+# value. The elastic constants are averages of single-crystal data (Hill), which the source
+# prefers to the scattered measurements on polycrystals.
 schema_version: 1
 id: metals/zinc
 name: Zinc (high purity)

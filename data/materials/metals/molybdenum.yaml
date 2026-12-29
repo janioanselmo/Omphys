@@ -41,11 +41,11 @@ properties:
   youngs_modulus:
     value: "324.7 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
   poissons_ratio:
     value: 0.293
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
 
 references:
   ho1972:
@@ -78,10 +78,10 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: molybdenum, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  metals_handbook:
+  mst_notes:
     citation: >-
-      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
-      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
-      the Missouri University of Science and Technology (the handbook itself was not read):
-      molybdenum, Young's modulus 47.1e6 psi and Poisson's ratio 0.293. Read 29/12/2026.
+      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
+      Science and Technology, table "Elastic Constants" (the notes do not say where the table
+      comes from): molybdenum, Young's modulus 47.1e6 psi and Poisson's ratio 0.293. Read
+      29/12/2026.
     url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

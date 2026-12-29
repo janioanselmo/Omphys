@@ -35,18 +35,18 @@ properties:
   youngs_modulus:
     value: "16.1 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
   poissons_ratio:
     value: 0.44
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
 
 references:
   ho1972:
     citation: >-
       C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
-      Ref. Data 1(2), 279-421, 1972: recommended values for high-purity lead, p. 359
-      (polycrystalline metal).
+      Ref. Data 1(2), 279-421, 1972: recommended values for high-purity lead, p. 359 (solid
+      metal).
     doi: "10.1063/1.3253100"
   nist_xray:
     citation: >-
@@ -71,10 +71,9 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: lead, linear expansion coefficient
       (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  metals_handbook:
+  mst_notes:
     citation: >-
-      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
-      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
-      the Missouri University of Science and Technology (the handbook itself was not read): lead,
-      Young's modulus 2.34e6 psi and Poisson's ratio 0.44. Read 29/12/2026.
+      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
+      Science and Technology, table "Elastic Constants" (the notes do not say where the table
+      comes from): lead, Young's modulus 2.34e6 psi and Poisson's ratio 0.44. Read 29/12/2026.
     url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

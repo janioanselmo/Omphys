@@ -1,48 +1,48 @@
-# Aluminium 7075-T6 and 7075-T651, values of a supplier's data sheet. Assumption: the sheet gives
-# density, heat capacity, Young's modulus and Poisson's ratio without a temperature; they are
-# taken at 25 degC.
+# Aluminium 7075-T6, values of a NASA handbook, converted from its units (1 cal = 4.184 J; 1 ksi
+# = 6.894757 MPa). Assumption: the handbook gives Young's modulus and Poisson's ratio without a
+# temperature; they are taken at 20 degC.
 schema_version: 1
 id: metals/aluminium_7075_t6
 name: Aluminium 7075-T6
-description: >-
-  High-strength Al-Zn-Mg-Cu alloy 7075 in the T6 and T651 tempers, near room temperature.
+description: High-strength Al-Zn-Mg-Cu alloy 7075 in the T6 temper, near room temperature.
 
 properties:
   thermal_conductivity:
     value: "130 W/(m*K)"
     valid_for: {temperature: ["25 degC", "25 degC"]}
-    reference: asm
+    reference: nasa_7075
   density:
-    value: "2810 kg/m^3"
-    valid_for: {temperature: ["25 degC", "25 degC"]}
-    reference: asm
-  heat_capacity:
-    value: "960 J/(kg*K)"
-    valid_for: {temperature: ["25 degC", "25 degC"]}
-    reference: asm
-  electrical_conductivity:
-    value: "1.942e7 S/m"
+    value: "2800 kg/m^3"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm
+    reference: nasa_7075
+  heat_capacity:
+    value: "962 J/(kg*K)"
+    valid_for: {temperature: ["100 degC", "100 degC"]}
+    reference: nasa_7075
+  electrical_conductivity:
+    value: "1.92e7 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nasa_7075
   thermal_expansion_coefficient:
     value: "23.6e-6 1/K"
     valid_for: {temperature: ["20 degC", "100 degC"]}
-    reference: asm
+    reference: nasa_7075
   youngs_modulus:
     value: "71.7 GPa"
-    valid_for: {temperature: ["25 degC", "25 degC"]}
-    reference: asm
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nasa_7075
   poissons_ratio:
     value: 0.33
-    valid_for: {temperature: ["25 degC", "25 degC"]}
-    reference: asm
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nasa_7075
 
 references:
-  asm:
+  nasa_7075:
     citation: >-
-      ASM Aerospace Specification Metals Inc., data sheet "Aluminum 7075-T6; 7075-T651": density
-      2.81 g/cm^3; thermal conductivity 130 W/(m*K) at 77 degF; specific heat 0.96 J/(g*degC);
-      electrical resistivity 5.15e-6 Ohm*cm at 68 degF, here as its inverse; linear expansion
-      23.6e-6 1/degC from 68 to 212 degF; Young's modulus 71.7 GPa; Poisson's ratio 0.33. Read
-      29/12/2026.
-    url: "https://quickparts.com/wp-content/uploads/2024/05/Aluminum-7075.pdf"
+      R. F. Muraca, J. S. Whittick, "Materials Data Handbook, Aluminum Alloy 7075", 2nd ed., NASA
+      CR-123773, 1972, chapter 9, p. 105: density 2.80 g/cm^3 at 20 degC; thermal conductivity
+      (T6) 0.31 cal/(cm*s*degC) at 25 degC; expansion 23.6e-6 1/degC from 20 to 100 degC;
+      specific heat 0.23 cal/(g*degC) at 100 degC; electrical resistivity (T6) 5.2 microOhm*cm at
+      20 degC, here as its inverse; chapter 7, p. 45: typical Young's modulus 10.4e3 ksi and
+      Poisson's ratio 0.33. Read 29/12/2026.
+    url: "https://ntrs.nasa.gov/api/citations/19720022809/downloads/19720022809.pdf"

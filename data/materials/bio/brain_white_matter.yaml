@@ -1,0 +1,54 @@
+# Human brain white matter at body temperature. IT'IS averages and spread: density 1041
+# (1040-1043) kg/m^3; heat capacity 3583 (3452-3664) J/(kg*K); thermal conductivity 0.481
+# (0.460-0.502) W/(m*K); perfusion 212.3 (190-237) mL/(min*kg); metabolic heat 4.32 (3.87-4.82)
+# W/kg. Perfusion, from the value per mass and the density of this file: 212.3e-6 m^3/(min*kg) *
+# 1041 kg/m^3 / 60 s/min. Metabolic heat: 4.321 W/kg * 1041 kg/m^3. White matter is anisotropic
+# along its fibres; these are single average values. Assumption (not stated by the sources): the
+# values hold at body temperature, so the validity range is the single point 37 degC.
+schema_version: 1
+id: bio/brain_white_matter
+name: Brain, white matter (human)
+description: Human brain white matter at body temperature; electrical conductivity below 100 Hz.
+
+properties:
+  density:
+    value: "1041 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  heat_capacity:
+    value: "3583 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  thermal_conductivity:
+    value: "0.481 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  blood_perfusion_rate:
+    value: "3.683e-03 1/s"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  metabolic_heat:
+    value: "4498 W/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  electrical_conductivity:
+    value: "0.06 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
+
+references:
+  itis:
+    citation: >-
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D.
+      Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Brain
+      (White Matter)", average values (read 29/12/2026). Cited as the compilation: the primary
+      sources it lists were not read.
+    doi: "10.13099/VIP21000-05-0"
+  gabriel:
+    citation: >-
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, white matter, "this study" 0.06 S/m (Duck
+      1990 gives 0.1). Read 29/12/2026.
+    url: "https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf"

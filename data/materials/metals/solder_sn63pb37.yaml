@@ -1,7 +1,7 @@
 # Eutectic solder with 63 % tin and 37 % lead. The heat capacity is left out: no value was found
 # in the source. Solder creeps at room temperature and its measured Young's modulus depends on
-# the test speed: the same database lists 27 to 40 GPa. Assumption: values without a temperature
-# are taken at 25 degC.
+# the test speed: the same database lists other values from 27 to 40 GPa. The table is of
+# measurements at 20 degC, except the thermal conductivity (30 degC).
 schema_version: 1
 id: metals/solder_sn63pb37
 name: Solder Sn63Pb37 (eutectic tin-lead)
@@ -14,23 +14,23 @@ properties:
     reference: nist_csm
   density:
     value: "8360 kg/m^3"
-    valid_for: {temperature: ["25 degC", "25 degC"]}
+    valid_for: {temperature: ["20 degC", "20 degC"]}
     reference: nist_csm
   electrical_conductivity:
     value: "6.85e6 S/m"
-    valid_for: {temperature: ["25 degC", "25 degC"]}
+    valid_for: {temperature: ["20 degC", "20 degC"]}
     reference: nist_csm
   thermal_expansion_coefficient:
     value: "25e-6 1/K"
-    valid_for: {temperature: ["25 degC", "25 degC"]}
+    valid_for: {temperature: ["20 degC", "20 degC"]}
     reference: nist_csm
   youngs_modulus:
     value: "31.0 GPa"
-    valid_for: {temperature: ["25 degC", "25 degC"]}
+    valid_for: {temperature: ["20 degC", "20 degC"]}
     reference: nist_csm
   poissons_ratio:
     value: 0.40
-    valid_for: {temperature: ["25 degC", "25 degC"]}
+    valid_for: {temperature: ["20 degC", "20 degC"]}
     reference: nist_csm
 
 references:

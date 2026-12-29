@@ -1,0 +1,50 @@
+# Corning HPFS 7980 fused silica. The thermal conductivity is that of the sheet read, 1.30
+# W/(m*K); other sheets of fused silica and fused quartz give up to 1.4. The expansion
+# coefficient is the mean from 0 to 200 degC (0.52e-6 from 5 to 35 degC).
+schema_version: 1
+id: ceramics/fused_silica
+name: Fused silica (Corning HPFS 7980)
+description: >-
+  High-purity synthetic silica glass (often called fused quartz) near room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "1.30 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: corning
+  density:
+    value: "2201 kg/m^3"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: corning
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["544 J/(kg*K)", "668 J/(kg*K)", "738 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  thermal_expansion_coefficient:
+    value: "0.57e-6 1/K"
+    valid_for: {temperature: ["0 degC", "200 degC"]}
+    reference: corning
+  youngs_modulus:
+    value: "72.7 GPa"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: corning
+  poissons_ratio:
+    value: 0.16
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: corning
+
+references:
+  corning:
+    citation: >-
+      Corning Incorporated, "HPFS Fused Silica Standard Grade, Semiconductor Optics", data sheet
+      of code 7980 distributed by UQG Optics, p. 2, values at 25 degC: density 2.201 g/cm^3;
+      thermal conductivity 1.30 W/(m*K); Young's modulus 72.7 GPa; Poisson's ratio 0.16; mean
+      expansion 0.57e-6 1/K from 0 to 200 degC. Read 29/12/2026.
+    url: "https://www.uqgoptics.com/wp-content/uploads/2019/03/Corning-7980.pdf"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 17: silica glass.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"

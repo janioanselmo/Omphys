@@ -35,11 +35,11 @@ properties:
   youngs_modulus:
     value: "49.9 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
   poissons_ratio:
     value: 0.357
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
 
 references:
   ho1972:
@@ -71,10 +71,9 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: white tin, linear expansion
       coefficient (dL/dT)/L293, mean of the crystal directions.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  metals_handbook:
+  mst_notes:
     citation: >-
-      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
-      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
-      the Missouri University of Science and Technology (the handbook itself was not read): tin,
-      Young's modulus 7.24e6 psi and Poisson's ratio 0.357. Read 29/12/2026.
+      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
+      Science and Technology, table "Elastic Constants" (the notes do not say where the table
+      comes from): tin, Young's modulus 7.24e6 psi and Poisson's ratio 0.357. Read 29/12/2026.
     url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

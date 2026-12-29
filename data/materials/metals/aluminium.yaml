@@ -1,8 +1,8 @@
 # High-purity aluminium. The density is the nominal value of the NIST table and the elastic
 # constants come without a temperature: both are taken at 20 degC. Electrical conductivity:
 # inverse of the recommended resistivity, column not corrected for thermal expansion; the
-# corrected column of the source is not consistent above 500 K, and the difference is below 1 %
-# up to 800 K.
+# corrected column of the source falls below this one from 600 K up, against the text of the
+# source. The correction is about 0.5 % at 500 K and 1.6 % near the melting point.
 schema_version: 1
 id: metals/aluminium
 name: Aluminium (annealed, high purity)
@@ -42,11 +42,11 @@ properties:
   youngs_modulus:
     value: "70.3 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
   poissons_ratio:
     value: 0.345
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: metals_handbook
+    reference: mst_notes
 
 references:
   ho1972:
@@ -79,10 +79,10 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 3: aluminium, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  metals_handbook:
+  mst_notes:
     citation: >-
-      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
-      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
-      the Missouri University of Science and Technology (the handbook itself was not read):
-      aluminium, Young's modulus 10.2e6 psi and Poisson's ratio 0.345. Read 29/12/2026.
+      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
+      Science and Technology, table "Elastic Constants" (the notes do not say where the table
+      comes from): aluminium, Young's modulus 10.2e6 psi and Poisson's ratio 0.345. Read
+      29/12/2026.
     url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

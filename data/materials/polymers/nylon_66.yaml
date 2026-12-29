@@ -1,0 +1,38 @@
+# Values of a maker's data sheet, for the plain grade without fillers: colour, filler and
+# processing change them. Nylon takes water from the air, which softens it. Assumption: values
+# without a temperature are taken at 23 degC, that of the standard tests. Poisson's ratio is left
+# out: the sheet does not give it, so elasticity needs a value of your own.
+schema_version: 1
+id: polymers/nylon_66
+name: Nylon 66 (polyamide PA 66)
+description: Unfilled extruded polyamide 66, dry, near room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "0.36 W/(m*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+  density:
+    value: "1150 kg/m^3"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+  heat_capacity:
+    value: "1500 J/(kg*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+  thermal_expansion_coefficient:
+    value: "110e-6 1/K"
+    valid_for: {temperature: ["23 degC", "60 degC"]}
+    reference: ensinger
+  youngs_modulus:
+    value: "3.5 GPa"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+
+references:
+  ensinger:
+    citation: >-
+      Ensinger, product page and data of "TECAMID 66 natural": density 1.15 g/cm^3; tensile
+      modulus 3500 MPa; thermal conductivity 0.36 W/(m*K); specific heat 1.5 J/(g*K); linear
+      expansion 11e-5 1/K from 23 to 60 degC. Read 29/12/2026.
+    url: "https://www.ensingerplastics.com/en/shapes/pa66-tecamid-66-natural"
