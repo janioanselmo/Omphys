@@ -510,9 +510,9 @@ def test_the_temperature_leaves_the_range_of_the_constants(
         assert found == []
         return
     assert sorted((w["property"], w.get("material"), w.get("coupling")) for w in found) == [
-        ("poissons_ratio", "range/m", None),
+        ("poissons_ratio", "model/m", None),
         ("thermal_expansion_coefficient", None, "expansion"),
-        ("youngs_modulus", "range/m", None),
+        ("youngs_modulus", "model/m", None),
     ]
     for warning in found:
         assert (warning["kind"], warning["field"]) == ("outside_valid_for", "temperature")
