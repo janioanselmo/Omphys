@@ -136,6 +136,7 @@ from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.language import add_language_menu
 from omphys_gui.qt.language import install as install_language
 from omphys_gui.qt.materials import MaterialDialog
+from omphys_gui.qt.meshing import Meshing
 from omphys_gui.qt.nodes import AddMenus, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
@@ -364,6 +365,7 @@ class MainWindow(QMainWindow):
         self.geometry_bar.transform_requested.connect(self.transform_shape)
         self.view.add_tools(self.geometry_bar)
         self.view.placed.connect(self._place_shape)
+        self.meshing = Meshing(self)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -1139,6 +1141,7 @@ class MainWindow(QMainWindow):
     def _show_tools(self) -> None:
         """Show the tools of the geometry in its step, with what each can do now."""
         self.geometry_bar.setVisible(self._step is Step.GEOMETRY)
+        self.meshing.show(self._step)
         if self._step is not Step.GEOMETRY:
             self.view.place(None)
             return
@@ -1156,6 +1159,15 @@ class MainWindow(QMainWindow):
             return
         shape, space = placing.of_document(self._document, path)
         self.view.place(shape, drawn, space, str(path[-1]))
+
+    def edit_mesh(self, edit: Callable[[], None]) -> bool:
+        """Make an edit of the mesh settings, one step to undo."""
+
+        def do() -> KeyPath:
+            edit()
+            return ("mesh",)
+
+        return self._build(do, self.tr("Mesh changed"))
 
     def _place_shape(self, new: Mapping[str, Any]) -> None:
         """Write where a handle put the shape, one step to undo."""
@@ -1567,16 +1579,34 @@ class MainWindow(QMainWindow):
         self._requested_key = self._preview_key
         shapes = self._document.value(builder.SHAPES)
         self._requested_shapes = deepcopy(shapes) if isinstance(shapes, Mapping) else None
-        saved = self._document.path is not None and not self._document.modified
         self.view.prepare_graphics()  # the OpenGL check runs beside the preview
-        self._previewer.request(
-            self._preview_generation,
-            self._document.text,
-            self._document.path,
-            self._document.base_folder,
-            saved=saved,
-        )
+        self._previewer.request(self._preview_generation, **self._as_it_is())
         self.view.show_state(self.tr("Building the geometry preview..."))
+
+    def _as_it_is(self) -> dict[str, Any]:
+        """Return the model as the process of a preview takes it."""
+        document = self._document
+        return {
+            "text": document.text,
+            "path": document.path,
+            "base_folder": document.base_folder,
+            "saved": document.path is not None and not document.modified,
+        }
+
+    def model_to_preview(self) -> dict[str, Any] | None:
+        """Return the model to make its mesh from, or ``None``, and hold the preview due."""
+        self._flush_text()
+        if self._document.data is None or not self._document.value(("geometry", "source")):
+            self.update_preview()  # which says why
+            return None
+        self._preview_timer.stop()
+        self._preview_generation += 1  # one going on would take the place of the mesh
+        self._requested_key = self._preview_key
+        return self._as_it_is()
+
+    def show_mesh(self, outcome: PreviewOutcome) -> None:
+        """Show a mesh as the preview of the geometry it was made from."""
+        self._previewed(self._preview_generation, outcome)
 
     def import_geometry(self, path: str | Path | None = None) -> bool:
         """Make a CAD, FreeCAD, STL or mesh file the geometry source, asking for it if not given.
@@ -2127,6 +2157,7 @@ class MainWindow(QMainWindow):
             return
         self._preview_key = key
         self._preview_problems = None  # of the geometry before; the next preview tells anew
+        self.meshing.changed()
         if not self.auto_preview:
             return
         if freecad.sets_cells(self._document.value(("geometry", "source"))):
@@ -2171,6 +2202,7 @@ class MainWindow(QMainWindow):
                 self.log.write(self.tr("Preview: {0}").format(text))
             return
         self.view.show_preview(preview)
+        self.meshing.previewed(outcome)
         self._drawn_shapes = self._requested_shapes
         if self.view.graphics is not None and not self._graphics_logged:
             self._graphics_logged = True  # the OpenGL found, once (for problem reports)
@@ -2448,7 +2480,7 @@ class MainWindow(QMainWindow):
             Whether the run started.
         """
         result = self._ready_to_run()
-        if result is None:
+        if result is None or not self.meshing.may_run():
             return False
         sweep = self._document.value(("sweep",)) is not None
         if not sweep and self.vtk_action.isChecked():
@@ -2907,6 +2939,7 @@ class MainWindow(QMainWindow):
             if self._validator is not None:
                 self._validator.shutdown()
             self._previewer.shutdown()
+            self.meshing.shutdown()
             self._reader.shutdown()
             self.study_panel.shutdown()
             self.view.close_view()

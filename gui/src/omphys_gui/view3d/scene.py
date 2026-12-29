@@ -27,10 +27,13 @@ AMBIENT = 0.55
 """The light on a face turned away, so that its colour is still told; the rest shows the shape."""
 EDGE_OPACITY = 0.3
 """Of the lines of the mesh, so that the colour of a region shows also through a fine one."""
+MESH_EDGE_OPACITY = 0.6
+"""Of the same lines where the cells of a run are what is shown (ADR 0075)."""
 UNUSED_COLOR = "orange"
 UNUSED_OPACITY = 0.35
 MESH_ACTOR = "omphys-preview"
 UNUSED_ACTOR = "omphys-unused-shapes"
+CELLS_ACTOR = "omphys-cells"
 OUTLINE_ACTOR = "omphys-preview-outline"
 HIGHLIGHT_ACTOR = "omphys-highlight"
 
@@ -156,10 +159,13 @@ class Scene:
         self.plotter.remove_actor(MESH_ACTOR, render=False)
         self.plotter.remove_actor(UNUSED_ACTOR, render=False)
         self.plotter.remove_actor(OUTLINE_ACTOR, render=False)
+        self.plotter.remove_actor(CELLS_ACTOR, render=False)
         if self._cells:  # PyVista takes no empty mesh
             self._actor = self._draw_named(mesh, whole=not apart)
             if self.preview.dimension == 3:
                 self._draw_outline(mesh)
+            elif self.preview.is_mesh:
+                self._draw_cells(mesh)
         if self._unused_cells:
             self._unused = self.plotter.add_mesh(
                 mesh.extract_cells(list(self._unused_cells)),
@@ -188,7 +194,7 @@ class Scene:
             show_scalar_bar=False,
             show_edges=self.preview.dimension == 3,
             edge_color=self.paint.ink,
-            edge_opacity=EDGE_OPACITY,
+            edge_opacity=MESH_EDGE_OPACITY if self.preview.is_mesh else EDGE_OPACITY,
             line_width=1 if self.preview.dimension == 3 else 4,
             point_size=10,
             render_points_as_spheres=True,
@@ -208,6 +214,28 @@ class Scene:
                 name=OUTLINE_ACTOR,
                 reset_camera=False,
             )
+
+    def _draw_cells(self, mesh: Any) -> None:
+        """Draw the cells of a plane shape by their edges, and those of an interval by its nodes.
+
+        The edges of a surface without light, ``show_edges``, are not seen.
+        """
+        assert self.preview is not None
+        points = self.preview.dimension == 1
+        shapes = mesh.extract_cells(list(self._cells))
+        self.plotter.add_mesh(
+            shapes.extract_points(range(shapes.n_points), include_cells=False)
+            if points
+            else shapes.extract_all_edges(),
+            color=self.paint.ink,
+            opacity=1.0 if points else MESH_EDGE_OPACITY,
+            line_width=1,
+            point_size=7,
+            render_points_as_spheres=points,
+            pickable=False,
+            name=CELLS_ACTOR,
+            reset_camera=False,
+        )
 
     def highlight(self, cells: Sequence[int]) -> None:
         """Outline some cells (a picked face, the cells of a name); none to clear."""

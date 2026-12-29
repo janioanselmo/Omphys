@@ -65,6 +65,14 @@ geometries below the estimate was within 30 % of the cells made, from `normal` u
   and a test keeps it so.
 - Gmsh does not fall back to its second algorithm for faces, which did not end on long wires and cones.
 
+### In the interface
+
+The mesh step has the four levels and *By hand* above the view, and *See the mesh*, which makes the mesh of a run in
+a process of its own (`api.preview(..., full_mesh=True)`) and tells its cells and quality. Sizes given by
+hand are estimated in the same way before any mesh: a preview of a size in the wrong unit is drawn
+coarsely, and the interface asks before a mesh or a run of more than a million cells. A command
+line run is not stopped, because the size was written on purpose.
+
 ## Measurements
 
 Measured on 2026-12-29 with dolfinx 0.11 and Gmsh 4.15, in serial, one run at a time, on a PC with 8 cores that other

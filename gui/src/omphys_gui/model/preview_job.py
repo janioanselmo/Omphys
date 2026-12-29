@@ -4,10 +4,14 @@
 no FEM engine) and, for a CAD or STL source, ``api.cad_entities`` for the selector check, and
 writes one JSON object: ``version``, ``problems`` (message, location, line), ``preview`` (the
 fields of ``GeometryPreview``, or ``null``), ``geometry_only``, ``inventory``, ``space``,
-``source_kind``, ``primitive`` and ``touching`` (pairs of regions that touch and have no
-interface, each with its cells). A model that does not validate yet is previewed from its
-``geometry`` and ``mesh`` alone (``api.preview(..., geometry_only=True)``, ADR 0036 addendum of
-2026-12-13): ``geometry_only`` is then ``true`` and ``problems`` are those of the geometry.
+``source_kind``, ``primitive``, ``report`` (the cells) and ``touching`` (pairs of regions that
+touch and have no interface, each with its cells). A model that does not validate yet is
+previewed from its ``geometry`` and ``mesh`` alone (``api.preview(..., geometry_only=True)``,
+ADR 0036 addendum of 2026-12-13): ``geometry_only`` is then ``true`` and ``problems`` are those
+of the geometry.
+With ``--mesh`` after the language the preview is the mesh that a run would have (ADR 0075). If the
+sizes ask for more than ``MANY_CELLS`` it is not made, and only ``report`` tells how many;
+``--many`` makes it anyway.
 The GUI runs it as a separate process (:func:`omphys_gui.model.geometry.run_preview`): Gmsh
 starts only in a main thread, and its crashes stay out of the GUI.
 """
@@ -24,6 +28,7 @@ from typing import Any
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.geometry import add_interfaces, declared, source_kind, write_beside
 from omphys_gui.model.language import tr, use
+from omphys_gui.model.meshing import MeshFacts
 
 FORMAT_VERSION = 1
 
@@ -78,7 +83,7 @@ def touching(document: ModelDocument, folder: Path, cells: Sequence[Any]) -> lis
     return found
 
 
-def preview_data(model: Path) -> dict[str, Any]:
+def preview_data(model: Path, *, mesh: bool = False, many: bool = False) -> dict[str, Any]:
     """Return what the preview process writes for ``model``."""
     from omphys.interfaces import api
 
@@ -92,6 +97,7 @@ def preview_data(model: Path) -> dict[str, Any]:
         "geometry_only": False,
         "inventory": [],
         "touching": [],
+        "report": {},
         "space": str(document.value(("geometry", "space")) or ""),
         "source_kind": kind,
         "primitive": str(source.get("primitive", "")) if isinstance(source, Mapping) else "",
@@ -100,6 +106,15 @@ def preview_data(model: Path) -> dict[str, Any]:
     if report.preview is None and not report.validation.ok:  # a model being written
         report = api.preview(model, geometry_only=True)
         data["geometry_only"] = True
+    if report.preview is not None:
+        data["report"] = _cells(report.preview.report, "estimated_cells")
+        if mesh:
+            if MeshFacts.read(data["report"]).many and not many:
+                return data
+            report = api.preview(model, geometry_only=data["geometry_only"], full_mesh=True)
+            if report.preview is not None:
+                data["report"] |= _cells(report.preview.report, "level", "mesh")
+                data["is_mesh"] = True
     data["problems"] = [
         {"message": p.message, "location": list(p.location), "line": p.line}
         for p in report.problems
@@ -170,18 +185,28 @@ def preview_data(model: Path) -> dict[str, Any]:
     return data
 
 
+def _cells(report: Mapping[str, Any], *keys: str) -> dict[str, Any]:
+    """Return parts of a report: the level of the shape alone is not that of the model."""
+    return {key: report[key] for key in keys if key in report}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Write the preview of ``argv[0]`` to ``argv[1]``; return 0 (problems are in the file)."""
     arguments = list(sys.argv[1:] if argv is None else argv)
+    options = {argument for argument in arguments if argument in ("--mesh", "--many")}
+    arguments = [argument for argument in arguments if argument not in options]
     if len(arguments) not in (2, 3):
-        usage = "python -m omphys_gui.model.preview_job model.yaml out.json [language]"
+        usage = (
+            "python -m omphys_gui.model.preview_job model.yaml out.json [language] "
+            "[--mesh [--many]]"
+        )
         print(f"usage: {usage}", file=sys.stderr)
         return 2
     if arguments[2:]:
         use(arguments[2])
     model, output = Path(arguments[0]), Path(arguments[1])
     try:
-        data = preview_data(model)
+        data = preview_data(model, mesh="--mesh" in options, many="--many" in options)
     except Exception as error:  # noqa: BLE001 (reported to the GUI, not raised)
         data = {
             "version": FORMAT_VERSION,

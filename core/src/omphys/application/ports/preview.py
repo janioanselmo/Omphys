@@ -85,7 +85,9 @@ class GeometryPreview:
     region_tags, boundary_tags, interface_tags : Mapping of str to int
         Tag of each region, outer boundary and interface, by name.
     report : Mapping of str to Any, optional
-        How the source was mapped to regions and boundaries (RF-31), as in a run.
+        How the source was mapped to regions and boundaries (RF-31), as in a run. Also
+        ``estimated_cells``, about how many cells the sizes given by hand ask for; or, with the
+        full mesh, ``mesh``: its ``cells`` and their ``quality``.
     faces : tuple of FaceSides, optional
         For shapes combined by booleans (``geometry.source.shapes``), the sides that hold each
         face, by entity: every outer face, named by a boundary or not, and those between two
@@ -148,7 +150,12 @@ class GeometryPreviewer(Protocol):
     """Builds a model's geometry with the solver's names, without meshing it for the solver."""
 
     def preview(
-        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+        self,
+        model: SimulationModel,
+        source: Mapping[str, Any] | None,
+        base_dir: Path,
+        *,
+        full_mesh: bool = False,
     ) -> GeometryPreview:
         """Tessellate the geometry.
 
@@ -160,6 +167,8 @@ class GeometryPreviewer(Protocol):
             The ``geometry.source`` section of the model file.
         base_dir : Path
             Folder of the model file, for relative paths.
+        full_mesh : bool, optional
+            Give the cells that a run would have, in place of a coarse tessellation.
 
         Raises
         ------

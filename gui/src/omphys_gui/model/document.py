@@ -40,7 +40,8 @@ geometry:
   regions: []
   boundaries: []
 
-mesh: {}
+mesh:
+  level: normal
 
 materials: {}
 

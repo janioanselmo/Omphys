@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -750,3 +751,36 @@ def test_a_region_has_the_colour_of_its_place_in_the_list(dimension: int) -> Non
         assert np.abs(seen - named).max() <= 2
     else:
         assert seen[0] > 0.5 * named[0] and seen[1:].max() < 0.3 * seen[0]
+
+
+@pytest.mark.parametrize("dimension", [1, 2])
+def test_the_cells_of_a_mesh_are_seen_in_a_flat_model(dimension: int) -> None:
+    import numpy as np
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import CELLS_ACTOR, Scene
+
+    drawn = _square()
+    if dimension == 1:
+        drawn = replace(
+            drawn,
+            dimension=1,
+            points=((0, 0, 0), (1, 0, 0), (2, 0, 0)),
+            cells=((0, 1), (1, 2)),
+            cell_dimension=(1, 1),
+            entity=(1, 1),
+            region=(1, 1),
+            boundary=(0, 0),
+            interface=(0, 0),
+        )
+    plotter = pv.Plotter(off_screen=True, window_size=(120, 120))
+    scene = Scene(plotter, LIGHT)
+    scene.show(drawn)
+    assert CELLS_ACTOR not in plotter.actors  # the coarse triangles of a preview are not the mesh
+    scene.show(replace(drawn, is_mesh=True))
+    assert CELLS_ACTOR in plotter.actors
+    seen = np.asarray(plotter.screenshot(return_img=True))[..., :3]
+    assert (seen.max(axis=2) < 90).any()  # ink over the colour of the region
+    scene.show(drawn)
+    assert CELLS_ACTOR not in plotter.actors
+    plotter.close()

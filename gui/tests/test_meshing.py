@@ -1,0 +1,62 @@
+"""What the window says and writes of the mesh, without Qt (ADR 0075)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.geometry import set_source
+from omphys_gui.model.meshing import BY_HAND, MeshChoice, MeshFacts, choice, choose, first_size
+
+
+def test_a_new_model_begins_at_normal() -> None:
+    assert choice(ModelDocument()) == MeshChoice("normal")
+
+
+@pytest.mark.parametrize(
+    ("mesh", "chosen"),
+    [
+        ("{}", BY_HAND),
+        ("{max_size: 1 mm}", BY_HAND),
+        ("{level: fine}", "fine"),
+        ("{level: x}", ""),
+    ],
+)
+def test_the_choice_of_a_model(mesh: str, chosen: str) -> None:
+    assert choice(ModelDocument(f"mesh: {mesh}\n")) == MeshChoice(chosen)
+
+
+def test_a_mesh_file_leaves_nothing_to_choose() -> None:
+    document = ModelDocument()
+    set_source(document, {"mesh": "part.msh"})
+    assert document.value(("mesh", "level")) is None  # the check refuses both
+    assert choice(document).from_file
+
+
+def test_by_hand_keeps_a_size_that_is_there_and_the_rest() -> None:
+    document = ModelDocument("mesh:\n  max_size: 3 mm  # mine\n  optimize: true\n")
+    choose(document, BY_HAND, "1 mm")
+    assert "max_size: 3 mm  # mine" in document.text
+    choose(document, "coarse")
+    assert document.value(("mesh",)) == {"level": "coarse", "optimize": True}
+
+
+@pytest.mark.parametrize(
+    ("diagonal", "size"), [(3.0, "100 mm"), (0.09, "2 mm"), (3e-5, "1 um"), (60, "2 m"), (0, None)]
+)
+def test_the_first_size_by_hand_is_round(diagonal: float, size: str | None) -> None:
+    assert first_size([(0, 0, 0), (diagonal, 0, 0)]) == size
+
+
+def test_the_facts_of_a_mesh() -> None:
+    report: dict[str, Any] = {
+        "level": {"name": "fine", "size_m": 0.01, "smallest_size_m": 1e-4, "limited": {}},
+        "mesh": {"cells": 1200, "quality": {"sicn": {"min": 0.08}, "below_threshold": 3}},
+    }
+    facts = MeshFacts.read(report)
+    assert facts == MeshFacts(1200, None, 0.08, 3, limited=True, largest=0.01, smallest=1e-4)
+    assert not facts.many
+    assert MeshFacts.read({"estimated_cells": 2_000_000}).many
+    assert MeshFacts.read({}) == MeshFacts()

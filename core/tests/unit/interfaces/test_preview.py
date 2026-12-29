@@ -72,7 +72,12 @@ class Previewer:
         self.calls: list[tuple[Mapping[str, Any] | None, Path]] = []
 
     def preview(
-        self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
+        self,
+        model: SimulationModel,
+        source: Mapping[str, Any] | None,
+        base_dir: Path,
+        *,
+        full_mesh: bool = False,
     ) -> GeometryPreview:
         self.calls.append((source, base_dir))
         if self.error:

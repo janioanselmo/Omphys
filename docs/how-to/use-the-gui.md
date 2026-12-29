@@ -152,9 +152,19 @@ A boundary without a condition is insulated or free, as each physics says in its
 (guide-mesh)=
 ### Step 4: Mesh
 
-The body is cut into small cells, where the solution is calculated. *Max size* is the largest
-one: start with about a tenth of the smallest side of the body. Halve it and run again: if the result
-hardly changes, the mesh is fine enough. A smaller size takes longer. More:
+The body is cut into small cells, where the solution is calculated. Above the view, choose how
+fine: *Coarse*, *Normal*, *Fine* or *Very fine*. Omphys takes the sizes from the shape, smaller in thin parts
+and around small holes. A new model starts at *Normal*.
+
+*See the mesh* makes the mesh that a run would have and shows it, with the number of cells and
+their quality. Choose another level while you see it and it is made again; *See the shape* goes back.
+
+**A level is a starting point, not a promise of accuracy.** Omphys knows the shape, not what happens
+inside it. Run again one level finer: if the result hardly changes, the mesh is fine enough. A finer
+one takes longer.
+
+*By hand* gives the sizes to you: *Max size* is the largest cell. More:
+[Automatic levels](../reference/model-file.md#mesh-level) and
 [Mesh size](../reference/model-file.md#mesh-size).
 
 (guide-study)=
@@ -284,6 +294,18 @@ the view has every region, boundary and interface, and the outer faces (2D: edge
 boundary name: selecting a name outlines its cells, and Enter with several selected (Ctrl or
 Shift) adds them all to the form, as a rectangle on the view does.
 
+**The mesh.** In the *Mesh* step, *See the mesh* shows the cells of a run in place of the shape. It is
+made in a process of its own, and *Stop* gives it up. The line under the buttons tells:
+
+- how many cells there are;
+- the quality of the worst one, from 0 (flat) to 1 (ideal): good from 0.3, poor under 0.1. A few flat
+  cells may slow a run down or spoil the result near them;
+- whether the smallest details would need more cells than the level allows.
+
+With sizes by hand it tells about how many cells they ask for before any is made. Above a million,
+usually a wrong unit, the interface asks before it makes the mesh or runs. The view goes back to
+the shape when the model changes, or in the *Geometry* step.
+
 **Picking.** A click on the view (without dragging, which rotates) picks the face under the
 mouse; in the list, double-click or Enter does the same. When the form shown has a field of
 names (the `boundaries` of a condition, the `regions` of a material or a physics), the
@@ -397,7 +419,8 @@ axis of the model and an orange arc. Drag one and an outline of the shape follow
 mouse; release the button and the value is written in `move` or `rotate`, in one *Undo*, and the
 geometry is built again. The values go in round steps, finer when the view is closer, in the unit that the shape
 has in the file. **Esc** gives the drag up. The row above the view has the same values, to type an exact one
-(`12.5`, or `12.5 mm`).
+(`12.5`, or `12.5 mm`). There a decimal comma is read too: `2,5` is `2.5`. Only `1,500` stays as typed,
+because it could be two different numbers.
 
 - A click without dragging still takes the face, and a drag anywhere else still turns the view.
 - A shape that was not turned yet turns about its middle, which is written as `center`; one that
