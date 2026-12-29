@@ -380,7 +380,7 @@ class PlotPanel(TablePanel):
         self._canvas.draw_idle()
 
     def _resized(self, _event: Any) -> None:
-        if self.plot is not None:
+        if self.plot is not None and self.axes is not None:
             name_height(self.axes, self.plot)
 
     def _hover(self, event: Any) -> None:
