@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.builder import TWO_WAYS, split_values, two_ways
-from omphys_gui.model.language import later, tr
+from omphys_gui.model.language import later, tr, translation
 from omphys_gui.model.messages import field_words
 from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
 from omphys_gui.model.shown_units import Measured, Scale, ShownUnits, by_size, largest
@@ -539,7 +539,9 @@ def _to_choose(
     if units is None:
         return ()
     once = {(m.name, m.si_unit): m for m in measured if units.offer(m).units}
-    return tuple((_in_words(m.name), m) for m in once.values())
+    return tuple(
+        (translation(m.name.replace("_", " ")) or _in_words(m.name), m) for m in once.values()
+    )
 
 
 def _valued(
@@ -660,6 +662,13 @@ _MODE_UNITS = {
     "eigenvalue": "eigenvalue_unit",
 }
 """The unit of the columns of modes, or the column that has it."""
+_MODE_QUANTITIES = (
+    later("frequency"),
+    later("decay rate"),
+    later("time constant"),
+    later("eigenvalue error"),
+)
+"""The names of those columns as quantities, where their unit is chosen."""
 
 
 def _entries(manifest: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:

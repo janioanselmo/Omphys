@@ -1667,5 +1667,9 @@
   "Unit of the parameter": "Unidade do parâmetro",
   "What is offered first and shown; a unit chosen beside a value stays": "O que é oferecido primeiro e mostrado; a unidade escolhida ao lado de um valor continua",
   "°C, mm, MPa": "°C, mm, MPa",
-  "°F, in, psi": "°F, in, psi"
+  "°F, in, psi": "°F, in, psi",
+  "frequency": "frequência",
+  "decay rate": "taxa de decaimento",
+  "time constant": "constante de tempo",
+  "eigenvalue error": "erro do autovalor"
 }

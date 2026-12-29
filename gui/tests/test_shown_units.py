@@ -8,6 +8,7 @@ from collections.abc import Iterator
 import numpy as np
 import pytest
 
+from omphys_gui.model import language
 from omphys_gui.model.plots import Curve, Plot, in_units, quantity_tables
 from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits, by_size, shown_in
 from omphys_gui.model.unit_table import FAMILIES, System
@@ -240,3 +241,13 @@ def test_the_tables_of_quantities_and_modes_are_in_the_units_chosen() -> None:
     assert first["mass unit"] == "lb" and first["cumulative x [%]"] == 50.0
     plain = quantity_tables(manifest)
     assert plain[0].rows[0][-2:] == (1500.0, "W") and plain[0].quantities == ()
+
+
+def test_the_quantities_of_modes_have_a_name_in_the_language_of_the_window() -> None:
+    mode = {"study": "s", "step": 1, "physics": "solid", "mode": 1, "frequency": 40.0}
+    language.use("pt_BR")
+    try:
+        (modes,) = quantity_tables({"modes": [{**mode, "decay_rate": 2.0}]}, ShownUnits())
+    finally:
+        language.use("en")
+    assert [name for name, _ in modes.quantities] == ["frequência", "taxa de decaimento"]
