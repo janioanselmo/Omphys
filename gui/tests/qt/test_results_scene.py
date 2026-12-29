@@ -150,6 +150,42 @@ def test_a_constant_field_is_one_colour() -> None:
     assert colour_limits(0.0, 0.0) == (-1.0, 1.0)
 
 
+@pytest.mark.parametrize(
+    ("ends", "shown"),
+    [
+        ((7.8499e-22, 1.6e-4), (0.0, 1.6e-4)),  # the fixed end of a beam
+        ((-1.6e-4, -7.8499e-22), (-1.6e-4, 0.0)),
+        ((-3e-20, 5.0), (0.0, 5.0)),
+        ((1e-9, 1.0), (1e-9, 1.0)),  # small, and real
+        ((2e-12, 1.0), (2e-12, 1.0)),
+        ((1e-22, 3e-22), (1e-22, 3e-22)),  # what counts is the size of the range
+        ((-1e-22, 1e-22), (-1e-22, 1e-22)),
+    ],
+)
+def test_an_end_of_the_colour_bar_that_is_round_off_is_zero(
+    ends: tuple[float, float], shown: tuple[float, float]
+) -> None:
+    assert colour_limits(*ends) == shown
+
+
+def test_the_colour_bar_starts_at_zero_where_the_displacement_is_only_round_off() -> None:
+    pv = pytest.importorskip("pyvista")
+    field = _field("cantilever", "displacement")
+    mesh = load_frame(field, field.frames[-1])
+    held = mesh.points[:, 0] == 0.0
+    mesh[field.name][held] = [7.8499e-22, 0.0, 0.0]
+    plotter = pv.Plotter(off_screen=True, window_size=SIZE)
+    try:
+        scene = ResultsScene(plotter)
+        scene.show(mesh, field, Display())
+        assert scene.limits is not None
+        assert scene.limits[0] == 0.0
+        assert scene.limits[1] == values(mesh, field).max()
+        assert plotter.mapper.scalar_range[0] == 0.0
+    finally:
+        plotter.close()
+
+
 def test_a_line_equals_the_probe_the_solver_sampled() -> None:
     """Elements of degree 1 are linear between vertices: the same values, at every instant."""
     field = _field("ramped_wall", "temperature")
