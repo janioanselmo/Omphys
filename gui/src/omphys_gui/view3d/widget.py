@@ -12,25 +12,30 @@ PyVista is missing or OpenGL is not enough, the view says why and the list still
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
     QSplitter,
+    QToolTip,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from omphys_gui.model import placing
 from omphys_gui.model.geometry import Pick, Preview
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.language import later
 from omphys_gui.qt.panels import CompactBox, paint_of
+from omphys_gui.qt.placing import PlacingRow
 from omphys_gui.view3d.canvas import Canvas
 
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -45,6 +50,23 @@ _COLOR_CHOICES = (
     (later("Boundaries"), "boundaries"),
     (later("Interfaces"), "interfaces"),
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _Placing:
+    """The shape with handles: what the model has of it, and where the view has it."""
+
+    shape: dict[str, Any]
+    space: str
+    handles: tuple[placing.Handle, ...]
+    middle: placing.Point
+    pose: placing.Pose  # from where the preview has it to where the model has it now
+    contour: Any
+
+
+def _near(a: tuple[int, int], b: tuple[int, int]) -> bool:
+    """Whether two points of the window are as close as in a click."""
+    return abs(a[0] - b[0]) <= _DRAG_PX and abs(a[1] - b[1]) <= _DRAG_PX
 
 
 class GeometryView(QWidget):
@@ -75,6 +97,8 @@ class GeometryView(QWidget):
         The user asked to name faces without a name: a tuple of their tags.
     interface_requested(int)
         A pair of regions that touch was activated: its place in ``preview.touching``.
+    placed(object)
+        The shape with handles was moved or turned: its new ``move`` or ``rotate``, by key.
     """
 
     picked = Signal(object)
@@ -82,6 +106,7 @@ class GeometryView(QWidget):
     preview_requested = Signal()
     names_requested = Signal(object)
     interface_requested = Signal(int)
+    placed = Signal(object)
 
     def __init__(
         self,
@@ -97,6 +122,15 @@ class GeometryView(QWidget):
         self.highlighted: tuple[int, ...] = ()
         self.hidden_shapes: tuple[str, ...] = ()
         self._press: tuple[int, int] | None = None
+        self.handles: Any = None
+        """The handles of the shape selected (:class:`~omphys_gui.view3d.handles.Handles`)."""
+        self._placing: _Placing | None = None
+        self._placed_key: Any = None
+        self._on_handle = False
+        """Whether the button went down on a handle: the camera does not have the mouse."""
+        self._strayed = False
+        """Whether the mouse went away since then: brought back, it is a drag and no click."""
+        self._hovered = ""
 
         self.update_button = QPushButton(self.tr("&Update preview"), self)
         self.update_button.setAccessibleName(self.tr("Update the geometry preview"))
@@ -176,6 +210,9 @@ class GeometryView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(bar)
+        self.row = PlacingRow(self)
+        self.row.typed.connect(self._typed)
+        layout.addWidget(self.row)
         layout.addWidget(splitter, 1)
         below = QHBoxLayout()  # beside the list it names from; the bar above is wide enough
         below.addWidget(self.status, 1)
@@ -230,6 +267,7 @@ class GeometryView(QWidget):
     def show_preview(self, preview: Preview) -> None:
         """Show a new preview: draw it, and list its names."""
         self.canvas.say()
+        self.place(None)
         self.preview = preview
         self._keep_unnamed(())
         self._fill_names()
@@ -248,6 +286,7 @@ class GeometryView(QWidget):
 
     def clear(self) -> None:
         """Show no preview (the model has no geometry source)."""
+        self.place(None)
         self.preview = None
         self._keep_unnamed(())
         self.names.clear()
@@ -360,6 +399,7 @@ class GeometryView(QWidget):
 
         plotter.iren.add_observer("LeftButtonPressEvent", self._pressed)
         plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
+        self._watch(plotter.iren.interactor)
         self.scene = Scene(plotter, paint_of(self.palette()))
         self.rectangle_button.setEnabled(True)
 
@@ -368,6 +408,9 @@ class GeometryView(QWidget):
         if self.scene is None:
             return
         interactor = self.plotter.iren.interactor
+        if self.handles is not None:
+            self.handles.set_visible(not on)
+            self.plotter.render()
         if on:
             import vtk  # type: ignore[import-untyped]
 
@@ -384,6 +427,222 @@ class GeometryView(QWidget):
         if abs(x1 - x0) > _DRAG_PX or abs(y1 - y0) > _DRAG_PX:  # else a click, picked as one
             self.pick_area(x0, y0, x1, y1)
 
+    # ------------------------------------------------------------------ the handles
+    def place(
+        self,
+        shape: Mapping[str, Any] | None,
+        drawn: Mapping[str, Any] | None = None,
+        space: str = "3d",
+        name: str = "",
+    ) -> None:
+        """Give handles to a shape, to move and turn it with the mouse.
+
+        Parameters
+        ----------
+        shape : Mapping, optional
+            The shape as the model has it now; none, or one that is not seen, has no handles.
+        drawn : Mapping, optional
+            The same shape as it was when the preview was built.
+        space : str
+            The model's ``geometry.space``.
+        name : str
+            Its name.
+        """
+        key = (shape, drawn, space, name, self.hidden_shapes)
+        if shape is not None and self._placing is not None and key == self._placed_key:
+            return  # the same as shown, maybe being dragged
+        self._placing, self._placed_key = None, key
+        self._on_handle = False
+        found = None
+        if shape is not None and drawn is not None and self.scene is not None:
+            found = self._find(shape, drawn, space, name)
+        if found is None:
+            self.row.show_handles(())
+            if self.handles is not None and self._drawing is not None:
+                self.handles.hide()
+                self._drawing.render()
+            return
+        if self.handles is None:
+            from omphys_gui.view3d.handles import Handles
+
+            self.handles = Handles(self._drawing)
+        self._placing = found
+        self.row.show_handles(found.handles)
+        self.handles.show(
+            found.handles,
+            found.middle,
+            placing.centre(found.shape, space, found.middle),
+            found.contour,
+        )
+        self.handles.carry(found.pose if found.pose != placing.Pose() else None)
+        self.handles.set_visible(not self.rectangle_button.isChecked())
+        self._drawing.render()
+
+    @property
+    def dragging(self) -> bool:
+        """Whether a handle is being dragged."""
+        return self.handles is not None and self.handles.held is not None
+
+    @property
+    def _drawing(self) -> Any:
+        """What the scene draws in: the VTK window, or an off-screen one."""
+        return self.scene.plotter if self.scene is not None else None
+
+    def _find(
+        self, shape: Mapping[str, Any], drawn: Mapping[str, Any], space: str, name: str
+    ) -> _Placing | None:
+        """Find the shape in the preview, its first copy when it is repeated."""
+        assert self.preview is not None or self.scene is not None
+        pose = placing.between(drawn, shape, space)
+        if self.preview is None or pose is None or name in self.hidden_shapes:
+            return None
+        cells = self.preview.cells_unused(name) if name in self.preview.unused else ()
+        apart = bool(cells) and "repeat" in drawn  # its copies are not told apart there
+        cells = cells or self.preview.cells_of_copy(name)
+        if not cells:
+            return None
+        contour = self.scene.contour(cells)
+        low, high = self.preview.box(cells)
+        size = max(b - a for a, b in zip(low, high, strict=True))
+        x, y, z = ((a + b) / 2 for a, b in zip(low, high, strict=True))
+        middle = pose.of(placing.rounded((x, y, z), size))
+        found = placing.handles(shape, space)
+        if apart:
+            why = self.tr("Use the shape in a region first: its copies are not told apart yet")
+            found = tuple(
+                replace(h, hidden=why) if h.name == placing.TURN and not h.hidden else h
+                for h in found
+            )
+        return _Placing(dict(shape), space, found, middle, pose, contour)
+
+    def _watch(self, interactor: Any) -> None:
+        """Take the mouse before the camera does, where there is a handle under it."""
+
+        def first(event: str, take: Callable[[], bool]) -> None:
+            tags: list[int] = []
+
+            def call(*_args: Any) -> None:
+                if take():
+                    interactor.GetCommand(tags[0]).SetAbortFlag(1)
+
+            tags.append(interactor.AddObserver(event, call, 10.0))
+
+        first("LeftButtonPressEvent", self._handle_pressed)
+        first("MouseMoveEvent", self._handle_moved)
+        first("LeftButtonReleaseEvent", self._handle_released)
+        first("KeyPressEvent", self._handle_key)
+
+    def _mouse(self) -> tuple[int, int]:
+        x, y = self._drawing.iren.interactor.GetEventPosition()
+        return int(x), int(y)
+
+    def _handle_pressed(self) -> bool:
+        if self._placing is None or self.rectangle_button.isChecked():
+            return False
+        self._cancel()  # one whose release was lost
+        x, y = self._mouse()
+        handle = self.handles.hit(x, y)
+        if handle is None:
+            return False
+        self._press, self._on_handle, self._strayed = (x, y), True, False
+        if handle.drags:
+            self.handles.grab(handle, x, y)
+        return True
+
+    def _handle_moved(self) -> bool:
+        if self._placing is None or self.rectangle_button.isChecked():
+            return False
+        x, y = self._mouse()
+        if self._press is not None and not _near((x, y), self._press):
+            self._strayed = True
+        held = self.handles.held
+        if held is None:
+            self._hover(self.handles.hit(x, y) if self._press is None else None)
+            return self._on_handle
+        text, new = self._dragged(held, x, y)
+        now = self._placing
+        pose = placing.between(now.shape, {**now.shape, **new}, now.space)
+        self.row.follow(held.name, text)
+        self.handles.carry(pose @ now.pose if pose is not None else None)
+        moved = float(text.split(" ")[0]) - held.number
+        self.handles.follow(held.to_si(moved))
+        self.handles.say(text, x, y)
+        self._drawing.render()
+        return True
+
+    def _handle_released(self) -> bool:
+        if self._placing is None or self._press is None or not self._on_handle:
+            return False
+        x, y = self._mouse()
+        held, start = self.handles.held, self._press
+        still = not self._strayed and _near((x, y), start)
+        if held is None or still:  # a click takes the face behind the handle
+            self._cancel()
+            if still:
+                self.pick_at(x, y)
+            return True
+        text, new = self._dragged(held, x, y)
+        same = float(text.split(" ")[0]) == held.number
+        self._cancel()
+        if not same:
+            self.placed.emit(new)
+        return True
+
+    def _handle_key(self) -> bool:
+        key = self._drawing.iren.interactor.GetKeySym()
+        if key != "Escape" or self._placing is None or self.handles.held is None:
+            return False
+        self._cancel()
+        return True
+
+    def _dragged(self, held: placing.Handle, x: int, y: int) -> tuple[str, dict[str, Any]]:
+        """Return the value of the handle held, and what the model would have."""
+        assert self._placing is not None
+        now = self._placing
+        step = placing.step(held, self.handles.per_pixel(now.middle))
+        text = f"{placing.dragged(held, self.handles.by(x, y), step)} {held.unit}"
+        return text, placing.changed(now.shape, now.space, held.name, text, now.middle)
+
+    def _cancel(self) -> None:
+        """Put all back as it was before the drag."""
+        self._press, self._on_handle = None, False
+        if self._placing is None or self.handles.held is None:
+            return
+        held = self.handles.held
+        self.handles.drop()
+        self.row.follow(held.name, held.text)
+        pose = self._placing.pose
+        self.handles.carry(pose if pose != placing.Pose() else None)
+        self._drawing.render()
+
+    def _hover(self, handle: placing.Handle | None) -> None:
+        """Say with the mouse what is under it."""
+        name = handle.name if handle is not None else ""
+        if name == self._hovered:
+            return
+        self._hovered = name
+        import vtk
+
+        drags = handle is not None and handle.drags
+        self._drawing.render_window.SetCurrentCursor(
+            vtk.VTK_CURSOR_SIZEALL if drags else vtk.VTK_CURSOR_DEFAULT
+        )
+        if handle is None:
+            QToolTip.hideText()
+            return
+        said = self.row.fields[name].accessibleName()
+        text = handle.locked or self.tr("{0}: {1}. Drag to change it.").format(said, handle.text)
+        QToolTip.showText(QCursor.pos(), text, self.canvas)
+
+    def _typed(self, name: str, text: str) -> None:
+        now = self._placing
+        if now is None:
+            return
+        handle = next(h for h in now.handles if h.name == name)
+        text = placing.typed(handle, text)
+        if text != handle.text:
+            self.placed.emit(placing.changed(now.shape, now.space, name, text, now.middle))
+
     def _pressed(self, *_args: Any) -> None:
         x, y = self.plotter.iren.get_event_position()
         self._press = (int(x), int(y))
@@ -393,7 +652,7 @@ class GeometryView(QWidget):
             return
         x, y = self.plotter.iren.get_event_position()
         start, self._press = self._press, None
-        if abs(x - start[0]) <= _DRAG_PX and abs(y - start[1]) <= _DRAG_PX:
+        if _near((int(x), int(y)), start):
             self.pick_at(x, y)
 
     def _recolor(self, _index: int) -> None:
@@ -496,5 +755,9 @@ class GeometryView(QWidget):
 
     def close_view(self) -> None:
         """Free the VTK window (when the main window closes)."""
+        self._placing = None
+        if self.handles is not None:
+            self.handles.close()
+            self.handles = None
         self.canvas.shut()
         self.scene = None

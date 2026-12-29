@@ -387,6 +387,22 @@ is moved and repeated: *Create → Box*, *Create → Cylinder*, *Move*, *Repeat*
 cursor is. In a geometry that is one primitive, the first tool used turns it into a shape, with its
 region, boundaries and comments.
 
+**Moving and turning with the mouse.** The shape selected has handles in the view: an arrow for each
+axis of the model and an orange arc. Drag one and an outline of the shape follows, with the value beside the
+mouse; release the button and the value is written in `move` or `rotate`, in one *Undo*, and the
+geometry is built again. The values go in round steps, finer when the view is closer, in the unit that the shape
+has in the file. **Esc** gives the drag up. The row above the view has the same values, to type an exact one
+(`12.5`, or `12.5 mm`).
+
+- A click without dragging still takes the face, and a drag anywhere else still turns the view.
+- A shape that was not turned yet turns about its middle, which is written as `center`; one that
+  was, about the centre and the axis that it has. To turn about another axis, change *Axis* in *Rotate*, in the form.
+- The arrows follow the axes of the model, also for a shape turned or mirrored, since *Move* comes after both.
+- A value that is a parameter (`$d`) is not changed: its handle is grey and says so. A disk or a
+  sphere has no arc, as turning it changes nothing.
+- In a repeated shape the handles are of the first copy; the others follow when the geometry is built.
+- Without the mouse, use the row above the view or the form.
+
 With *Geometry* selected in the tree, a panel above the form lists the **shapes**, **regions**
 and **boundaries** of the geometry ([ADR 0066](../adr/0066-geometry-builder.md)); they are
 nodes of the tree too. All it does is written in `geometry` in the model file, which stays the
@@ -754,7 +770,7 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   only them; otherwise each gets its own.
 - **FreeCAD documents:** a click on a face without a name proposes no selector: name it in the
   document, or write a plane or a box in the YAML tab. A label with a comma is edited as YAML.
-- **Building from shapes:** no fillets nor drawing with the mouse
+- **Building from shapes:** no fillets nor drawing outlines with the mouse
   yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
   geometry before it.
 - **Sensitivity studies:** *Undo* is for the model, not for the study's form.
@@ -850,6 +866,9 @@ problem to report.
     seconds later. Write `top` in *Side name* of the same row and click that face in the view: the
     name offered comes from `top`. Write `0 cm` in the *y* of row 3, on top of the first
     corner: the line under the drawing says what is wrong. Ctrl+Z takes back one change at a time.
+    **Handles:** in the model of item 14 select the cylinder and drag the red arrow: the outline follows and,
+    released, the holes move. Drag again and press Esc before releasing: nothing changes. Drag the arc
+    of the box. Ctrl+Z once for each.
 16. **Add without YAML:** do the tutorial
     [First model in the interface](../tutorials/first-model-in-the-gui.md) with the mouse. Then
     rename the physics (F2): the YAML tab has the new name, with the comments kept. Select a
