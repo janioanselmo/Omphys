@@ -171,7 +171,8 @@ def verify_model(
     model = validation.model
     if model.mesh.max_size is None:
         problem = Problem(
-            "omphys verify halves the mesh sizes at each level: give mesh.max_size",
+            "omphys verify halves the mesh sizes at each level: give mesh.max_size"
+            + ("" if model.mesh.level is None else ", in place of mesh.level"),
             ("mesh", "max_size"),
         )
         return VerificationReport(validation, problems=(problem,))

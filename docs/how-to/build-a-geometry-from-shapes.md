@@ -231,7 +231,8 @@ geometry:
   along x.
 
 A sharp tip (a cone) needs a mesh finer than Gmsh's default size there: if the mesh fails with
-*overlapping facets*, set `mesh.max_size`.
+*overlapping facets*, set another `mesh.max_size` or `mesh.level`. If no size works, end the tip in a
+small flat.
 
 ## Make a periodic cell
 

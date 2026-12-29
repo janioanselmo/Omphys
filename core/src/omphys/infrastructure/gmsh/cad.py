@@ -274,7 +274,7 @@ class GmshCadMesher:
             report = map_entities(gmsh, cad, entities, region_tags, boundary_tags)
             map_interfaces(gmsh, cad, model, region_tags, interface_tags)
             report.update(match_sides(gmsh, model))
-            report.update(apply_mesh_settings(gmsh, model))
+            report.update(apply_mesh_settings(gmsh, model, generate))
             gmsh.model.mesh.generate(generate)
             return report
 

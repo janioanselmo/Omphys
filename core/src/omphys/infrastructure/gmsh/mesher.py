@@ -104,6 +104,8 @@ class GmshQualityInspector:
     ) -> Mapping[str, Any]:
         """Return the quality report of :func:`~omphys.infrastructure.gmsh.quality.mesh_quality`.
 
+        With ``mesh.level`` it also has ``level``, the sizes that the level became.
+
         Raises
         ------
         SimulationError
@@ -121,18 +123,19 @@ class GmshQualityInspector:
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             try:
-                build_mesh(gmsh, plan, model)
+                report = build_mesh(gmsh, plan, model)
             except SimulationError:
                 raise
             except Exception as error:
                 msg = f"Gmsh failed: {error}"
                 raise SimulationError(msg) from error
-            return mesh_quality(
+            quality = mesh_quality(
                 gmsh,
                 plan.dimension,
                 region_tags,
                 scale=plan.scale,
                 optimized=model.mesh.optimize if optimizable(plan) else None,
             )
+            return {**quality, "level": report["level"]} if "level" in report else quality
         finally:
             gmsh.finalize()

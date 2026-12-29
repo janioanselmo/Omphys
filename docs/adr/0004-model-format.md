@@ -39,3 +39,5 @@ from the previous `schema_version` (RNF-10). Pydantic stays out of the domain.
   `omphys/data/materials`, and an editable install reads them from the checkout. They are
   searched last, after the folders given, those of the model and those of the current folder: a
   user's file wins. The manifest names the file of each one (`library_materials`).
+- 2026-12-29 (ADR 0075): the optional key `mesh.level` is added to `schema_version: 1`; an
+  addition only, no migration.

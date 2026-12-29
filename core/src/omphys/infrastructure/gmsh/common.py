@@ -29,6 +29,7 @@ from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.curved import curved_sides, raise_order
 from omphys.infrastructure.gmsh.following import curved_shape
+from omphys.infrastructure.gmsh.levels import level_sizes
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.quality import safe_mesh_quality
 from omphys.infrastructure.gmsh.refinement import apply_refinements
@@ -209,7 +210,7 @@ def check_mesh_settings(model: SimulationModel) -> None:
         raise SimulationError(msg, ("mesh", "cell_shape"))
 
 
-def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
+def apply_mesh_settings(gmsh: Any, model: SimulationModel, generate: int = 3) -> dict[str, Any]:
     """Pass ``mesh.max_size``, ``mesh.min_size`` (in m) and ``mesh.refinements`` to Gmsh.
 
     OpenCASCADE points (primitives and imported CAD files) carry no mesh size,
@@ -221,13 +222,16 @@ def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
     diagonal) stays, and ``min_size`` raises any size below it. Meshes finer
     than the default are unchanged by this.
 
+    ``mesh.level`` (:mod:`~omphys.infrastructure.gmsh.levels`, ADR 0075) takes the place of
+    both sizes; ``generate`` is the dimension the mesh will go up to.
+
     The refinements (:mod:`~omphys.infrastructure.gmsh.refinement`) need the
     physical groups of the regions and boundaries.
 
     Returns
     -------
     dict
-        What to add to the source's report: ``refinements``, or nothing.
+        What to add to the source's report: ``level`` and ``refinements``, or nothing.
 
     Raises
     ------
@@ -239,8 +243,12 @@ def apply_mesh_settings(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", model.mesh.max_size.meters)
     if model.mesh.min_size is not None:
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", model.mesh.min_size.meters)
-    refined = apply_refinements(gmsh, model)
-    return {"refinements": refined} if refined else {}
+    level = level_sizes(gmsh, model, generate)
+    refined = apply_refinements(gmsh, model, level)
+    return {
+        **({"level": level.report} if level is not None else {}),
+        **({"refinements": refined} if refined else {}),
+    }
 
 
 def on_root[T](comm: Any, build: Callable[[], T]) -> T | None:
