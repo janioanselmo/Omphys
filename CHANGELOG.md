@@ -16,6 +16,14 @@ All notable changes to this project are documented here. The format follows
   what to select first (#691).
 - GUI: the shape selected can be moved and turned with the mouse, by an arrow for each axis and an arc, or by typing the values
   above the view. One drag is one step to undo, Esc gives it up, and parameters are never overwritten (#693).
+- GUI: a gallery of examples (*See all the examples* on the start page, *File > Examples*), each with the picture of its
+  result, a sentence, the subject, the level and the measured time of a first run; filter by subject and search; one click
+  opens it as a new model (#696).
+- Examples: a heat sink, a wall with and without insulation, a hot-water pipe, a copper trace on a board and a metal bracket
+  with a hole, each checked against a sum by hand in its README (#694).
+- Material library: 64 new materials (80 in all): metals and alloys, silicon, FR-4, glasses and ceramics, building materials,
+  plastics, fluids and tissues, each value with its source and validity range. *From the library...* now lists them by
+  subject, with a search in English and in the language of the window, and says what each one has the properties for (#694).
 
 ### Changed
 
