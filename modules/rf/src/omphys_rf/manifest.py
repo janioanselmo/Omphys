@@ -6,7 +6,7 @@ MANIFEST = ModuleManifest(
     name="rf",
     version="1.3.1",
     kind=ModuleKind.PHYSICS,
-    core_compatibility=">=1.4,<2",
+    core_compatibility=">=1.5,<2",
     summary="Time-harmonic electromagnetic waves and the modes of cavities",
     physics=("electromagnetic_waves", "cavity_modes"),
     locales="omphys_rf:locales",

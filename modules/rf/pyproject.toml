@@ -33,7 +33,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["omphys>=1.4,<2"]
+dependencies = ["omphys>=1.5,<2"]
 
 # This line is what makes the module visible to the core (ADR 0008).
 [project.entry-points."omphys.modules"]

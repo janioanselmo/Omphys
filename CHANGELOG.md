@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-29
+
+**This version corrects results of earlier ones.** Look at *Fixed* if you used:
+
+- `surface_to_surface` radiation in which something hides one surface from another (0.1.0 to 1.4.0, small differences);
+- a solid with `formulation: mixed` held on every side, with `poissons_ratio: 0.5` and a stiffness that follows a field
+  solved with it (1.3.0 to 1.4.0, wrong pressure).
+
+`omphys-rf` (electromagnetic waves and cavity modes) is in the repository, but is not in the packages, the image or the
+installers of this version.
+
 ### Added
 
 - Radiation between surfaces (`surface_to_surface`) on curved cells, `mesh.geometric_order: 2`, in 2D, axisymmetric and 3D
@@ -16,7 +27,7 @@ All notable changes to this project are documented here. The format follows
   same model and then removes the old one. If something fails, or the program closes in the middle, the next start finishes
   the update or undoes it (ADR 0074, part 5; #680).
 - The installation of a new version beside the old one, with a record that lets the next start finish or undo it (ADR 0074,
-  part 4); no button calls it yet. `Install-Omphys.ps1 -EngineFile` installs and tries an engine without using it (#677).
+  part 4). `Install-Omphys.ps1 -EngineFile` installs and tries an engine without using it (#677).
 - GUI: tells of a new version. It asks once, on the second opening, whether to check (once more if there is no answer), then
   checks at most once a day a list signed with the project's key, and shows a bar with what is new and how to update;
   *Help → Check for updates* checks at once. `OMPHYS_NO_UPDATE_CHECK=1` turns it off (ADR 0074, #674).
@@ -1960,7 +1971,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...v1.3.0
