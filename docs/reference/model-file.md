@@ -124,6 +124,9 @@ probes:                           # optional; every solved field is sampled on e
 
 output:                           # optional; file formats of the fields, see "Output"
   formats: [xdmf, vtk]            # xdmf (default) | vtk; one, both or none ([])
+
+views:                            # optional; what to look at in the results, see "Views"
+  Hot corner: {type: picture, field: temperature, cut: {type: clip, normal: y}}
 ```
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
@@ -1634,6 +1637,36 @@ outside the regions of a physics on part of them is left empty for that
 physics. The
 values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
 [Sample fields with probes](../how-to/sample-fields-with-probes.md).
+
+## Views
+
+`views` keeps, by name, what to look at in the results (ADR 0076). The interface writes them
+(*Save view...*) and draws them again after each run; the engine checks their shape and
+does not use them. They change no result, and a sweep does not compute its points again because of them.
+
+```yaml
+views:
+  Hot corner:                     # any text
+    type: picture                 # picture | line | probes | table
+    field: temperature
+    physics: heat                 # optional, as study and step: the first that has the field
+    time: 60 s                    # default: the last instant; mode: 2 in an eigenvalue step
+    cut: {type: slice, normal: y, position: 0.3}
+  Through the wall: {type: line, field: temperature, along: x}
+  Sensors: {type: probes, field: temperature}
+  Flows: {type: table, table: boundary_quantities}
+```
+
+| Type | Keys |
+| --- | --- |
+| all but `table` | `field`; optional `physics`, `study`, `step` (from 1), `component` (`x`, `y`, `z`; default: the magnitude), and `time` or `mode` |
+| `picture` | `cut` (`type: clip` or `slice`, `normal`, `position` from 0 to 1 along it), `deformed` (the scale of the displacement), `arrows`, `streamlines`, `equal_values` (how many, 1 to 50), `same_colours` (one range of colours for all the instants), `camera` (`position`, `target`, `up`, from the centre of the geometry, in lengths of its diagonal) |
+| `line` | `along: x` (through the middle), or `from` and `to`; `points` (201), `as_table` |
+| `probes` | `probe`, a line probe; without it, the point probes over time; `as_table` |
+| `table` | `table`: `boundary_quantities`, `region_quantities`, `modes`, `modal_masses` or `probes` |
+
+A name that the results do not have is not an error of the model: the interface says it when the view is
+opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them.
 
 ## Output
 

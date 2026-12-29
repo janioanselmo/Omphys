@@ -564,7 +564,8 @@ def test_the_sections_added_are_those_of_the_schema(index: SchemaIndex) -> None:
         for key, rule in index.root["properties"].items()
         if isinstance(rule.get("additionalProperties"), dict)
     }
-    assert named == {*ENTRIES, "materials", "physics", "studies", "parameters", "schemas"}
+    others = {"materials", "physics", "studies", "parameters", "schemas"}
+    assert named == {*ENTRIES, *others, "views"}  # a view is made where the results are
 
 
 def test_a_parameter_is_declared_and_removed() -> None:

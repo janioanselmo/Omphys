@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -46,6 +47,7 @@ from omphys_gui.model.results import (
 )
 from omphys_gui.model.units import display_unit
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
+from omphys_gui.model.views import Instant
 from omphys_gui.qt.no_results import NoResults
 from omphys_gui.qt.numbers import NumberBox, WholeBox
 from omphys_gui.qt.panels import CompactBox, paint_of, with_file_name
@@ -57,14 +59,17 @@ from omphys_gui.view3d.results import (
     DISPLACEMENT,
     Display,
     FieldRange,
+    Marks,
     ResultsScene,
     Section,
     SectionKind,
     automatic_scale,
+    find_marks,
     load_deformable,
     load_frame,
     plane_position,
     scan_range,
+    value_range,
     values,
 )
 from omphys_gui.view3d.results_pages import LinePage, LineRequest, ProbePage, QuantityPage
@@ -79,6 +84,9 @@ LIVE_CELLS = 200_000
 """Above this many cells the view follows the plane's slider only when it is released."""
 
 SLIDER_STEPS = 100
+
+EQUAL_VALUES = 10
+"""How many equal values are drawn, until another number is written."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +110,26 @@ def read_frame(field: ResultField, frame: Frame, moved: ResultField | None, mesh
     except ResultsError as error:
         return Loaded(mesh, str(error))
     return Loaded(mesh)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Sought:
+    """What streamlines and equal values are looked for in, and how.
+
+    It holds the mesh itself: the ``id`` of one that is gone may be given to another.
+    """
+
+    mesh: Any
+    stem: str
+    display: Display
+
+    def same(self, other: Sought | None) -> bool:
+        """Whether the other is the same mesh, not only an equal one, seen in the same way."""
+        return (
+            other is not None
+            and other.mesh is self.mesh
+            and (other.stem, other.display) == (self.stem, self.display)
+        )
 
 
 class RangeScan(QObject):
@@ -176,10 +204,16 @@ class ResultsView(QWidget):
         The user asked to open a run's results.
     run_requested()
         The user asked to run the model, where there are no results yet.
+    save_requested()
+        The user asked to save what is shown as a view of the model (ADR 0076).
+    changed()
+        What is shown may have changed: the field, how it is drawn, the point of view.
     """
 
     open_requested = Signal()
     run_requested = Signal()
+    save_requested = Signal()
+    changed = Signal()
 
     def __init__(
         self,
@@ -207,12 +241,19 @@ class ResultsView(QWidget):
         self._scan.finished.connect(self._range_found)
         self._scanning = ""
         self._cache: OrderedDict[Path, Any] = OrderedDict()
+        self._finder = LatestTask("omphys-marks", self)
+        self._finder.finished.connect(self._marks_found)
+        self._finding: Sought | None = None
+        """What is being looked for: the streamlines and equal values of what is shown."""
+        self._found: tuple[Sought, Marks] | None = None
         self._phase = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._advance)
         self._clock = QElapsedTimer()
         self._camera_set = False
+        self._camera_asked: Mapping[str, Any] | None = None
+        self._axis_asked: int | None = None
 
         self.open_button = QPushButton(self.tr("&Open results..."), self)
         self.open_button.clicked.connect(self.open_requested.emit)
@@ -225,6 +266,24 @@ class ResultsView(QWidget):
         self.frame_box.currentIndexChanged.connect(self._frame_chosen)
         self.arrows_box = QCheckBox(self.tr("&Arrows"), self)
         self.arrows_box.toggled.connect(self._redraw)
+        self.streamlines_box = QCheckBox(self.tr("Streamline&s"), self)
+        self.streamlines_box.setToolTip(
+            self.tr("Draw lines that follow the direction of the field")
+        )
+        self.streamlines_box.toggled.connect(self._redraw)
+        self.equal_box = QCheckBox(self.tr("Eq&ual values"), self)
+        self.equal_box.setToolTip(
+            self.tr(
+                "Draw where the field has the same value: surfaces in a solid, lines in a flat "
+                "geometry or in a slice"
+            )
+        )
+        self.equal_box.toggled.connect(self._equal_toggled)
+        self.count_box = WholeBox(self)
+        self.count_box.setRange(1, 50)
+        self.count_box.setValue(EQUAL_VALUES)
+        self.count_box.setToolTip(self.tr("How many values, evenly spread over the colours"))
+        self.count_box.valueChanged.connect(self._redraw)
         self.section_box = CompactBox(self)
         for text, kind in (
             (self.tr("Whole"), "none"),
@@ -281,7 +340,23 @@ class ResultsView(QWidget):
         self.video_row = VideoRow(self)
         self.video_row.finished.connect(self._video_saved)
 
+        self.save_view_button = QPushButton(self.tr("Save view..."), self)
+        self.save_view_button.setShortcut(QKeySequence("Ctrl+D"))
+        self.save_view_button.setToolTip(
+            self.tr(
+                "Save what is shown with a name, in the model: it is drawn again after each "
+                "run (Ctrl+D)"
+            )
+        )
+        self.save_view_button.clicked.connect(lambda _on=False: self.save_requested.emit())
+        self.notice = QLabel(self)
+        self.notice.setWordWrap(True)
+        self.notice.setTextFormat(Qt.TextFormat.PlainText)
+        self.notice.setAccessibleName(self.tr("About the view shown"))
+        self.notice.hide()
+
         for widget, name in (
+            (self.save_view_button, self.tr("Save what is shown as a view of the model")),
             (self.video_button, self.tr("Save the animation to a file")),
             (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
@@ -292,6 +367,9 @@ class ResultsView(QWidget):
             (self.component_box, self.tr("Component shown")),
             (self.frame_box, self.tr("Step shown")),
             (self.arrows_box, self.tr("Show the vector field as arrows")),
+            (self.streamlines_box, self.tr("Show lines that follow the vector field")),
+            (self.equal_box, self.tr("Show where the field has the same value")),
+            (self.count_box, self.tr("How many equal values")),
             (self.section_box, self.tr("Clip or slice")),
             (self.axis_box, self.tr("Normal of the plane")),
             (self.position_slider, self.tr("Position of the plane")),
@@ -314,15 +392,24 @@ class ResultsView(QWidget):
         self.line_page = LinePage(self)
         self.line_page.done.connect(self._shown)
         self.probe_page = ProbePage(self)
+        self.probe_page.shown.connect(self._probes_shown)
         self.quantity_page = QuantityPage(self)
         self.quantity_page.mode_chosen.connect(self._show_mode)
+        self.quantity_page.table_box.currentIndexChanged.connect(lambda _index: self._say())
+        for plotted in (self.line_page, self.probe_page):
+            plotted.panel.table_button.toggled.connect(lambda _on: self.changed.emit())
         self.pages = QTabWidget(self)
         self.pages.setAccessibleName(self.tr("Picture, plots and tables"))
         self.pages.addTab(self.canvas, self.tr("Pictu&re"))
         self.pages.addTab(self.line_page, self.tr("Li&ne plot"))
         self.pages.addTab(self.probe_page, self.tr("Pro&bes"))
         self.pages.addTab(self.quantity_page, self.tr("&Quantities"))
-        self.pages.setCornerWidget(self.video_button)
+        corner = QWidget(self)
+        saving = QHBoxLayout(corner)
+        saving.setContentsMargins(0, 0, 0, 0)
+        saving.addWidget(self.save_view_button)
+        saving.addWidget(self.video_button)
+        self.pages.setCornerWidget(corner)
         self.pages.currentChanged.connect(self._page_chosen)
         self.status = QLabel(self.tr("No results yet."), self)
         self.status.setWordWrap(True)
@@ -343,8 +430,13 @@ class ResultsView(QWidget):
         third.addWidget(self.warp_box)
         third.addWidget(self.scale_box)
         third.addWidget(self.auto_button)
-        third.addWidget(self.arrows_box)
         third.addStretch(1)
+        marks = QHBoxLayout()
+        marks.addWidget(self.arrows_box)
+        marks.addWidget(self.streamlines_box)
+        marks.addWidget(self.equal_box)
+        marks.addWidget(self.count_box)
+        marks.addStretch(1)
         fourth = QHBoxLayout()
         fourth.addWidget(self.play_button)
         fourth.addWidget(self.time_slider, 1)
@@ -356,8 +448,10 @@ class ResultsView(QWidget):
         layout.addLayout(first)
         layout.addLayout(second)
         layout.addLayout(third)
+        layout.addLayout(marks)
         layout.addLayout(fourth)
         layout.addWidget(self.video_row)
+        layout.addWidget(self.notice)
         layout.addWidget(self.pages, 1)
         layout.addWidget(self.status)
         self.nothing = NoResults(self)
@@ -406,7 +500,21 @@ class ResultsView(QWidget):
             warp=self.scale_box.value() if warped else None,
             arrows=self.arrows_box.isChecked() and self.arrows_box.isEnabled(),
             span=self.span,
+            streamlines=self.streamlines_box.isChecked() and self.streamlines_box.isEnabled(),
+            equal_values=self.count_box.value() if self.count_box.isEnabled() else 0,
         )
+
+    @property
+    def finding(self) -> bool:
+        """Whether the streamlines or the equal values of what is shown are being found."""
+        return self._finding is not None
+
+    @property
+    def camera(self) -> Mapping[str, Any] | None:
+        """The point of view, to be kept with a view; ``None`` for the one of the start."""
+        if self.scene is None or self._camera_asked is not None:
+            return self._camera_asked  # not drawn yet, or never on this machine
+        return self.scene.camera_moved()
 
     @property
     def span(self) -> FieldRange | None:
@@ -485,6 +593,8 @@ class ResultsView(QWidget):
         self.mesh = None
         self.busy = False
         self._loader.drop()  # a frame still being read is no longer wanted
+        self._find_nothing()
+        self._found = None
         self._stop_scan()
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
@@ -493,6 +603,8 @@ class ResultsView(QWidget):
         for page in (self.line_page, self.probe_page, self.quantity_page):
             page.open(None)
         self._camera_set = False
+        self._camera_asked = self._axis_asked = None
+        self._say()
         for box in (self.field_box, self.frame_box, self.component_box):
             with QSignalBlocker(box):
                 box.clear()
@@ -511,6 +623,7 @@ class ResultsView(QWidget):
         self._timer.stop()
         self.video_row.shutdown()
         self._loader.shutdown()
+        self._finder.shutdown()
         self._scan.shutdown()
         self.line_page.shutdown()
         self.probe_page.shutdown()
@@ -526,6 +639,14 @@ class ResultsView(QWidget):
         self.field_box.setToolTip(str(tip or ""))
         self.play_button.setChecked(False)
         self._stop_scan()
+        self._list_frames()
+        self._frame_chosen()
+        self._want_range()
+
+    def _list_frames(self, instant: int | None = None) -> None:
+        """List the steps and the components of the field; go to an instant, or stay in it."""
+        field = self.field
+        assert field is not None
         frame = self.frame_box.currentIndex()
         same = self.frame_box.count() == len(field.frames) and [
             self.frame_box.itemText(i) for i in range(self.frame_box.count())
@@ -534,7 +655,8 @@ class ResultsView(QWidget):
             self.frame_box.clear()
             self.frame_box.addItems([f.label for f in field.frames])
             last = 0 if field.modes else len(field.frames) - 1
-            self.frame_box.setCurrentIndex(frame if same else last)
+            now = frame if same else last
+            self.frame_box.setCurrentIndex(now if instant is None else instant)
         with QSignalBlocker(self.component_box):
             self.component_box.clear()
             if field.vector:
@@ -543,11 +665,121 @@ class ResultsView(QWidget):
                     self.component_box.addItem("xyz"[index], index)
         with QSignalBlocker(self.time_slider):
             self.time_slider.setRange(0, len(field.frames) - 1)
+
+    # ------------------------------------------------------------------ views of the model
+    def restore(
+        self,
+        place: int,
+        instant: Instant,
+        component: int | None,
+        look: Display | None,
+        *,
+        same_colours: bool,
+        camera: Mapping[str, Any] | None,
+        page: QWidget,
+    ) -> None:
+        """Set the controls as a view of the model has them, and draw once.
+
+        Parameters
+        ----------
+        place : int
+            The field, in ``results.fields``.
+        instant : Instant
+            Its instant or mode.
+        component : int or None
+            The component of a vector.
+        look : Display or None
+            How the picture is cut, deformed and marked; ``None`` leaves it as it is.
+        same_colours : bool
+            Whether the colours keep one range over all the instants.
+        camera : mapping or None
+            The point of view; ``None`` for the one of the start.
+        page : QWidget
+            The picture or the line plot.
+        """
+        self.play_button.setChecked(False)
+        self._stop_scan()
+        with QSignalBlocker(self.pages):
+            self.pages.setCurrentWidget(page)
+        with QSignalBlocker(self.field_box):
+            self.field_box.setCurrentIndex(place)
+        self._list_frames(instant.index)
+        with QSignalBlocker(self.component_box):
+            self.component_box.setCurrentIndex(max(self.component_box.findData(component), 0))
+        with QSignalBlocker(self.fixed_box):
+            self.fixed_box.setChecked(same_colours)
+        if look is not None:
+            self._set_display(look)
+            self._camera_asked, self._camera_set = camera, False
         self._frame_chosen()
         self._want_range()
+        self._say(instant.note)
+
+    def _set_display(self, look: Display) -> None:
+        cut = look.section
+        with QSignalBlocker(self.section_box):
+            self.section_box.setCurrentIndex(self.section_box.findData(cut.kind))
+        with QSignalBlocker(self.position_slider):
+            self.position_slider.setValue(round(cut.fraction * SLIDER_STEPS))
+        self._axis_asked = cut.axis if cut.kind != "none" else None  # offered once it is read
+        with QSignalBlocker(self.warp_box):
+            self.warp_box.setChecked(look.warp is not None)
+        if look.warp is not None:
+            with QSignalBlocker(self.scale_box):
+                self.scale_box.setValue(look.warp)
+        self._scale_wanted = False
+        with QSignalBlocker(self.arrows_box):
+            self.arrows_box.setChecked(look.arrows)
+        with QSignalBlocker(self.streamlines_box):
+            self.streamlines_box.setChecked(look.streamlines)
+        with QSignalBlocker(self.equal_box):
+            self.equal_box.setChecked(look.equal_values > 0)
+        if look.equal_values:
+            with QSignalBlocker(self.count_box):
+                self.count_box.setValue(look.equal_values)
+
+    def show_page(self, page: QWidget) -> None:
+        """Pass to a page that a view of the model has set."""
+        self.pages.setCurrentWidget(page)
+        self.changed.emit()
+
+    def show_gone(self, text: str) -> None:
+        """Say why a view cannot be drawn, and draw nothing that could be taken for it."""
+        self.play_button.setChecked(False)
+        self._loader.drop()
+        self._find_nothing()
+        self._found = None
+        self._stop_scan()
+        self.mesh, self.busy = None, False
+        for box in (self.field_box, self.frame_box, self.component_box):
+            with QSignalBlocker(box):
+                if box is self.field_box:
+                    box.setCurrentIndex(-1)
+                else:
+                    box.clear()
+        if self.scene is not None:
+            self.scene.clear()
+        self.line_page.show_nothing()
+        with QSignalBlocker(self.pages):
+            self.pages.setCurrentWidget(self.canvas)
+        self.position_label.clear()
+        self._enable()
+        self.status.setText(self.tr("Choose a field above to see what these results have."))
+        self._say(text)
+
+    def _say(self, text: str = "") -> None:
+        """Say something of the view shown, or nothing."""
+        self.notice.setText(f"\N{WARNING SIGN} {text}" if text else "")
+        self.notice.setVisible(bool(text))
+        self.changed.emit()
+
+    def _probes_shown(self, note: str) -> None:
+        if self.pages.currentWidget() is self.probe_page:
+            self._say(note)
 
     def _frame_chosen(self, _index: int = 0) -> None:
         """Show the frame chosen, reading what is not in memory yet."""
+        self.notice.hide()
         field, frame = self.field, self.frame
         if field is None or frame is None or self.results is None:
             return
@@ -556,6 +788,7 @@ class ResultsView(QWidget):
         moved = self.results.displacement_for(field) if self.warp_box.isChecked() else None
         mesh = self._cache.get(frame.file)
         self._loader.drop()
+        self._find_nothing()
         if mesh is not None and (moved is None or DISPLACEMENT in mesh.point_data):
             self._loaded(Loaded(mesh))
             return
@@ -577,6 +810,8 @@ class ResultsView(QWidget):
             return
         self.busy = False
         self.mesh = loaded.mesh
+        if self._found is not None and self._found[0].mesh is not self.mesh:
+            self._found = None  # so as not to keep that mesh in memory
         if self.mesh is not None:
             self._cache[frame.file] = self.mesh
             self._cache.move_to_end(frame.file)
@@ -616,8 +851,12 @@ class ResultsView(QWidget):
             with QSignalBlocker(self.axis_box):
                 self.axis_box.clear()
                 self.axis_box.addItems(list("xyz"[:axes]))
+        if axes and self._axis_asked is not None:
+            with QSignalBlocker(self.axis_box):
+                self.axis_box.setCurrentIndex(min(self._axis_asked, axes - 1))
+            self._axis_asked = None
         cut = shown and self.section_box.currentData() != "none"
-        self.field_box.setEnabled(field is not None)
+        self.field_box.setEnabled(self.results is not None and bool(self.results.fields))
         self.frame_box.setEnabled(field is not None)
         self.component_box.setVisible(field is not None and field.vector)
         self.section_box.setEnabled(shown)
@@ -636,7 +875,11 @@ class ResultsView(QWidget):
         self.play_button.setEnabled(several or swings)
         self.speed_box.setEnabled(several or swings)
         self.video_button.setEnabled((several or swings) and not self.video_row.busy)
-        self.arrows_box.setEnabled(shown and field is not None and field.vector)
+        directed = shown and field is not None and field.vector
+        self.arrows_box.setEnabled(directed)
+        self.streamlines_box.setEnabled(directed and axes > 1)
+        self.equal_box.setEnabled(shown and axes > 1)  # along a line they would be points
+        self.count_box.setEnabled(self.equal_box.isEnabled() and self.equal_box.isChecked())
         movable = (
             shown
             and field is not None
@@ -652,6 +895,10 @@ class ResultsView(QWidget):
         if not self.busy:  # else the frame does it once read
             self._enable()
             self._redraw()
+
+    def _equal_toggled(self, _on: bool) -> None:
+        self._enable()
+        self._redraw()
 
     def _warp_toggled(self, on: bool) -> None:
         self._scale_wanted = on
@@ -746,6 +993,8 @@ class ResultsView(QWidget):
                 section=(display.section.kind, display.section.axis, display.section.fraction),
                 warp=display.warp,
                 arrows=display.arrows,
+                streamlines=display.streamlines,
+                equal_values=display.equal_values,
                 camera=camera,
                 span=None
                 if span is None
@@ -816,6 +1065,7 @@ class ResultsView(QWidget):
 
     # ------------------------------------------------------------------ pages
     def _page_chosen(self, _index: int = 0) -> None:
+        self._say()
         if self.pages.currentWidget() is self.probe_page:
             self.probe_page.refresh()
         if not self.busy:
@@ -850,10 +1100,13 @@ class ResultsView(QWidget):
             self.line_page.show_field(
                 LineRequest(self.mesh, field, frame, display.component, limits)
             )
+            self.changed.emit()
             return  # it says when it is done
-        if page is self.canvas:
-            self._draw(field, display)
+        if page is self.canvas and not self._draw(field, display):
+            self.changed.emit()
+            return  # what is being found draws it
         self._shown()
+        self.changed.emit()
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
         """Draw again in the colours of a new palette (light or dark)."""
@@ -863,17 +1116,66 @@ class ResultsView(QWidget):
         if not self.busy:  # else the frame does it once read
             self._redraw()
 
-    def _draw(self, field: ResultField, display: Display) -> None:
+    def _marks(self, field: ResultField, display: Display) -> Marks | None:
+        """Return the streamlines and equal values to draw; ``None`` while they are found.
+
+        They are found in a thread: in a large mesh that takes seconds.
+        """
+        if not display.streamlines and not display.equal_values:
+            self._find_nothing()
+            return Marks()
+        mesh = self.mesh
+        # A scale of the displacement moves them, and does not change them.
+        sought = Sought(mesh, field.stem, replace(display, warp=None, arrows=False))
+        if self._found is not None and sought.same(self._found[0]):
+            self._find_nothing()
+            return self._found[1]
+        if not sought.same(self._finding):
+            self._finding = sought
+            self._finder.request(lambda: find_marks(mesh, field, display))
+        self.status.setText(self.tr("Drawing the lines..."))
+        return None
+
+    def _find_nothing(self) -> None:
+        self._finding = None
+        self._finder.drop()
+
+    def _marks_found(self, number: int, answer: object) -> None:
+        sought = self._finding
+        if number != self._finder.number or sought is None:
+            return  # something else is shown by now
+        self._finding = None
+        self._found = sought, answer if isinstance(answer, Marks) else Marks()
+        self._redraw()
+        if not isinstance(answer, Marks):
+            self.status.setText(f"{type(answer).__name__}: {answer}")
+
+    def _draw(self, field: ResultField, display: Display) -> bool:
+        """Draw the picture; ``False`` when it waits for what is being found."""
         if self.scene is None:
             plotter = self.canvas.open()
             if plotter is None:
-                return
+                return True
             self.scene = ResultsScene(plotter, max(letter_scale(self), 1.0))
+            if plotter.iren is not None:  # none in a plotter without a window
+                plotter.iren.add_observer("EndInteractionEvent", lambda *_: self.changed.emit())
         self.scene.paint = paint_of(self.palette())
         if self.playing and field.modes:
-            display = replace(display, arrows=False)  # they do not move with the shape
-        self.scene.show(self.mesh, field, display, keep_camera=self._camera_set)
-        self._camera_set = True
+            # They do not move with the shape.
+            display = replace(display, arrows=False, streamlines=False, equal_values=0)
+        marks = self._marks(field, display)
+        if marks is None:
+            return False
+        self.scene.show(
+            self.mesh,
+            field,
+            display,
+            keep_camera=self._camera_set,
+            camera=self._camera_asked,
+            marks=marks,
+        )
+        self._camera_set, self._camera_asked = True, None
+        return True
 
     def _say_values(self, field: ResultField, frame: Frame, display: Display) -> None:
         """Write the range shown and the manifest's, so the numbers need no picture."""
@@ -895,6 +1197,11 @@ class ResultsView(QWidget):
             which = self.tr("all components") if field.vector else self.tr("the field")
             text += self.tr(". Run manifest, last instant, {0}: {1:.6g} to {2:.6g}{3}").format(
                 which, field.minimum, field.maximum, unit
+            )
+        if display.equal_values:
+            low, high = value_range(self.mesh, field, display)
+            text += self.tr(". One equal value every {0:.4g}{1}").format(
+                (high - low) / (display.equal_values + 1), unit
             )
         if display.section.kind == "none":
             self.position_label.clear()

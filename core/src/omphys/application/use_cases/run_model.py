@@ -88,7 +88,13 @@ class RunReport:
 
 
 def model_fingerprint(data: Any) -> str:
-    """SHA-256 of the parsed model content, independent of comments and key order."""
+    """SHA-256 of the parsed model content, independent of comments and key order.
+
+    The ``views`` of its results are left out (ADR 0076): they change nothing in a run, and a
+    view kept after a sweep must not make its finished points stale.
+    """
+    if isinstance(data, dict):
+        data = {k: v for k, v in data.items() if k != "views"}
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
