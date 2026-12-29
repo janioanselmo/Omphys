@@ -99,18 +99,24 @@ class Scene:
         self, preview: Preview, color_by: str | None = None, hidden: Sequence[int] = ()
     ) -> None:
         """Draw a preview (replacing the one shown), coloured by ``color_by``."""
-        first = self.preview is None
+        before = self.mesh.bounds if self.preview is not None else None
+        flat = self.preview is not None and self.preview.dimension < 3
         self.preview = preview
         self._hidden = frozenset(hidden)
         self.mesh = grid(preview)
         if color_by is not None:
             self.color_by = color_by
         self._draw()
-        if preview.dimension < 3:
-            self.plotter.view_xy()
-        elif first:
-            self.plotter.view_isometric()
-        self.plotter.reset_camera()
+        bounds = self.mesh.bounds
+        size = max(b - a for a, b in zip(bounds[::2], bounds[1::2], strict=True))
+        if before is None or any(
+            abs(a - b) > 1e-3 * size for a, b in zip(before, bounds, strict=True)
+        ):  # else the zoom stays: something changed inside the body
+            if preview.dimension < 3:
+                self.plotter.view_xy()
+            elif before is None or flat:
+                self.plotter.view_isometric()
+            self.plotter.reset_camera()
         self.highlight(())
 
     def repaint(self, paint: Paint) -> None:
@@ -220,6 +226,16 @@ class Scene:
                 reset_camera=False,
             )
         self.plotter.render()
+
+    def contour(self, cells: Sequence[int]) -> Any:
+        """Return the lines that draw some cells: the edges of a body, or all of a round one."""
+        assert self.preview is not None
+        part = self.mesh.extract_cells(list(cells))
+        flat = self.preview.dimension < 3
+        lines = part.extract_all_edges() if flat else outline(part)
+        if not flat and not lines.n_cells:
+            lines = part.extract_all_edges()
+        return lines
 
     def pick_at(self, x: float, y: float) -> int | None:
         """Return the preview cell under a point of the window (VTK display coordinates)."""
