@@ -105,7 +105,7 @@ def test_a_drilled_plate_from_nothing_and_back(window: MainWindow, qtbot: QtBot)
     window.select_path(("geometry",))
     assert window.builder.isVisible()
     start = window.document.text
-    [box, cylinder, _sphere, _extrude, _revolve] = window.builder.add_menu.actions()
+    [box, cylinder, _sphere, _extrude, _revolve] = window.geometry_bar.create_menu.actions()
     box.trigger()
     assert window.selected_path == (*SHAPES, "box")
     assert window.form is not None
@@ -128,10 +128,10 @@ def test_a_drilled_plate_from_nothing_and_back(window: MainWindow, qtbot: QtBot)
     _click(window, qtbot, (*SHAPES, "box"))
     _click(window, qtbot, (*SHAPES, "cylinder"), more=True)
     assert window.builder.selection == ((*SHAPES, "box"), (*SHAPES, "cylinder"))
-    asked: list[str] = []
-    window.ask_region_name = lambda default, _op: asked.append(default) or "plate"  # type: ignore[method-assign,func-returns-value]
-    window.builder.operation_buttons["difference"].click()
-    assert asked == ["box"]
+    window.geometry_bar.buttons["difference"].click()
+    assert window.selected_path == (*REGIONS, "box")  # the result keeps the name
+    window.ask_new_name = lambda _old: "plate"  # type: ignore[method-assign]
+    window.builder.rename_button.click()
     assert _geometry(window)["source"]["regions"] == {"plate": {"difference": ["box", "cylinder"]}}
     assert window.selected_path == (*REGIONS, "plate")
 
@@ -279,19 +279,22 @@ def test_the_order_of_the_selection_is_that_of_the_operands(
     _click(window, qtbot, (*SHAPES, "disk"))
     _click(window, qtbot, (*SHAPES, "block"), more=True)
     assert window.builder.selection == ((*SHAPES, "disk"), (*SHAPES, "block"))
-    assert window.builder.operation_buttons["union"].isEnabled()
+    union = window.geometry_bar.buttons["union"]
+    assert union.isEnabled() and "disk + block" in union.toolTip()
     _click(window, qtbot, (*BOUNDARIES, "left"), more=True)
-    assert not window.builder.operation_buttons["union"].isEnabled()
+    assert not union.isEnabled() and "not boundaries" in union.toolTip()
 
 
 def test_a_refused_operation_changes_nothing(window: MainWindow) -> None:
-    window.set_document(ModelDocument(INCLUSION))
+    spare = "      spare: {primitive: disk, radius: 5 mm}\n    regions:\n"
+    text = INCLUSION.replace("    regions:\n", spare)
+    window.set_document(ModelDocument(text))
     window.ask_region_name = lambda _default, _op: "pin"  # type: ignore[method-assign]
-    assert not window.combine_shapes("difference", [(*REGIONS, "plate"), (*SHAPES, "disk")])
+    assert not window.combine_shapes("difference", [(*SHAPES, "spare"), (*SHAPES, "block")])
     assert "a region pin already" in window.errors[0]  # type: ignore[attr-defined]
     window.ask_new_name = lambda _old: "a.b"  # type: ignore[method-assign]
     assert not window.rename_in_geometry((*SHAPES, "disk"))
-    assert window.document.text == INCLUSION
+    assert window.document.text == text
     assert not window.undo_action.isEnabled()
 
 

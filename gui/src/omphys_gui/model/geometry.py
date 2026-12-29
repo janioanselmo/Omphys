@@ -33,6 +33,7 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.language import current, later, tr
+from omphys_gui.model.titles import choice_text
 
 NO_TAG = 0
 """Tag of a cell that has no region, boundary or interface (as ``omphys.api.preview``)."""
@@ -102,6 +103,20 @@ OUTLINED: Mapping[str, tuple[tuple[str, ...], Mapping[str, Any]]] = {
 
 SHAPE_KINDS: Mapping[str, tuple[tuple[str, ...], Mapping[str, Any]]] = {**PRIMITIVES, **OUTLINED}
 """Every kind of shape, as :data:`PRIMITIVES`."""
+
+_TITLES: Mapping[str, str] = {
+    "interval": later("Interval"),
+    "rectangle": later("Rectangle"),
+    "disk": later("Disk"),
+    "annulus": later("Annulus"),
+    "box": later("Box"),
+    "cylinder": later("Cylinder"),
+    "sphere": later("Sphere"),
+    "polygon": later("Polygon"),
+    "profile": later("Profile"),
+    "extrude": later("Extrude"),
+    "revolve": later("Revolve"),
+}
 
 OUTLINE_KEYS = ("points", "start", "segments")
 """The fields of a shape that hold its outline."""
@@ -430,6 +445,17 @@ class Preview:
             if any(s in wanted or every_copy(s) in wanted for s in (*f.sides, *f.partial))
         }
         return self._facets_of(held)
+
+    def cells_of_copy(self, shape: str) -> tuple[int, ...]:
+        """Return the cells of the faces on the sides of a shape: its first copy, if repeated."""
+        own = [side for side in self.sides() if shape_of(side) == shape]
+        return self.cells_on([s for s in own if not re.search(r"\[(?!1(,1)*\])", s)])
+
+    def box(self, cells: Iterable[int]) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        """Return the two corners of the box around some cells (m)."""
+        points = [self.points[place] for cell in cells for place in self.cells[cell]]
+        columns = list(zip(*points, strict=True))
+        return tuple(map(min, columns)), tuple(map(max, columns))
 
     def cells_only_of(self, shapes: Iterable[str]) -> tuple[int, ...]:
         """Return the cells that some shapes alone make: what the view hides with them.
@@ -795,6 +821,18 @@ def import_source(file: Path, base_folder: Path) -> dict[str, Any]:
         if suffix
         else tr("Omphys does not read files without a suffix; use {0}").format(known)
     )
+
+
+def shape_title(primitive: Any) -> str:
+    """Return the name of a kind of shape in the language in use.
+
+    Examples
+    --------
+    >>> shape_title("box"), shape_title("cone")
+    ('Box', 'Cone')
+    """
+    title = _TITLES.get(str(primitive))
+    return tr(title) if title else choice_text(primitive)
 
 
 def primitives_for(space: Any) -> tuple[str, ...]:

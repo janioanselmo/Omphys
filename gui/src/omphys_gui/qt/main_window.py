@@ -7,6 +7,7 @@ import re
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -49,7 +50,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model import builder, exchange_edit, freecad, guide, nodes, recent
+from omphys_gui.model import (
+    builder,
+    exchange_edit,
+    freecad,
+    geometry_tools,
+    guide,
+    nodes,
+    placing,
+    recent,
+)
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.examples import open_example
 from omphys_gui.model.forms import (
@@ -81,6 +91,7 @@ from omphys_gui.model.geometry import (
     propose,
     set_source,
     shape_of,
+    shape_title,
     shapes_for,
     source_kind,
     unused_name,
@@ -119,6 +130,7 @@ from omphys_gui.qt.footer import ProblemsFooter
 from omphys_gui.qt.forms import FormWidget, NamesEditor, TextEditor
 from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.gallery import GalleryPage
+from omphys_gui.qt.geometry_bar import GeometryBar
 from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.language import add_language_menu
@@ -288,6 +300,9 @@ class MainWindow(QMainWindow):
         self._preview_key: str | None = None
         self._last_preview: PreviewOutcome | None = None
         self._requested_key: str | None = None
+        self._requested_shapes: Any = None
+        self._drawn_shapes: Any = None
+        """The shapes of the geometry that the view shows."""
         self._preview_problems: PreviewOutcome | None = None
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
@@ -319,8 +334,7 @@ class MainWindow(QMainWindow):
 
         self.settings = SettingsPanel(self)
         self.builder = BuilderPanel(self)
-        self.builder.add_requested.connect(self.add_shape)
-        self.builder.combine_requested.connect(self.combine_shapes)
+        self.builder.selection_changed.connect(self._show_tools)
         self.builder.rename_requested.connect(self.rename_in_geometry)
         self.builder.remove_requested.connect(self.remove_from_geometry)
         self.builder.entry_selected.connect(self.select_path)
@@ -343,6 +357,12 @@ class MainWindow(QMainWindow):
         self.view.preview_requested.connect(self.update_preview)
         self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
+        self.geometry_bar = GeometryBar(self)
+        self.geometry_bar.create_requested.connect(self.create_shape)
+        self.geometry_bar.combine_requested.connect(self.combine_shapes)
+        self.geometry_bar.transform_requested.connect(self.transform_shape)
+        self.view.add_tools(self.geometry_bar)
+        self.view.placed.connect(self._place_shape)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -940,6 +960,7 @@ class MainWindow(QMainWindow):
         self.step_bar.show_step(step)
         whole = self.whole_tree_action.isChecked()
         self.model_panel.show_step(None if whole else step)
+        self._show_tools()
         for row, node in enumerate(self._nodes):
             hidden = not whole and step_of(node.path) is not step
             self.tree.setRowHidden(row, QModelIndex(), hidden)
@@ -1087,6 +1108,7 @@ class MainWindow(QMainWindow):
     def _hide_shapes(self, names: Sequence[str]) -> None:
         """Hide shapes in the view (nothing of it goes to the model file)."""
         self.view.hide_shapes(names)
+        self._show_tools()
         self.statusBar().showMessage(
             self.tr("Hidden in the view: {0}").format(", ".join(names))
             if names
@@ -1103,14 +1125,50 @@ class MainWindow(QMainWindow):
         )
         self.builder.setVisible(on)
         if not on:
+            self._show_tools()
             return
-        self.builder.show_primitives(shapes_for(self._document.value(("geometry", "space"))))
         geometry = find(self._nodes, ("geometry",))
         self.builder.show_geometry(
             geometry.children if geometry is not None else (), self._findings
         )
         if path not in self.builder.selection:
             self.builder.select([path])
+        self._show_tools()
+
+    def _show_tools(self) -> None:
+        """Show the tools of the geometry in its step, with what each can do now."""
+        self.geometry_bar.setVisible(self._step is Step.GEOMETRY)
+        if self._step is not Step.GEOMETRY:
+            self.view.place(None)
+            return
+        self.geometry_bar.show_primitives(shapes_for(self._document.value(("geometry", "space"))))
+        tools = geometry_tools.tools(self._document, self.builder.selection)
+        self.geometry_bar.show_tools(tools)
+        self._show_handles(tools["move"])
+
+    def _show_handles(self, tool: geometry_tools.Tool) -> None:
+        """Give handles to the shape selected, where the view shows it."""
+        path = tool.targets[0] if tool.ready else ()
+        drawn = self._drawn_shapes.get(path[-1]) if path and self._drawn_shapes else None
+        if drawn is None or not isinstance(self._document.value(path), Mapping):
+            self.view.place(None)
+            return
+        shape, space = placing.of_document(self._document, path)
+        self.view.place(shape, drawn, space, str(path[-1]))
+
+    def _place_shape(self, new: Mapping[str, Any]) -> None:
+        """Write where a handle put the shape, one step to undo."""
+        tool = geometry_tools.tools(self._document, self.builder.selection)["move"]
+        if not tool.ready:
+            return
+        path = tool.targets[0]
+        selected = self._selected or path
+
+        def edit() -> KeyPath:
+            placing.write(self._document, path, new)
+            return selected
+
+        self._build(edit, f"{path[-1]}: {', '.join(new)}")
 
     def _form_edited(self, path: KeyPath, value: Any) -> None:
         if self._index is None:
@@ -1495,6 +1553,7 @@ class MainWindow(QMainWindow):
         self._read_freecad()
         if not self._document.value(("geometry", "source")):
             self._preview_generation += 1
+            self._drawn_shapes = None
             self.view.clear()
             self.view.show_state(
                 self.tr(
@@ -1505,6 +1564,8 @@ class MainWindow(QMainWindow):
             return
         self._preview_generation += 1
         self._requested_key = self._preview_key
+        shapes = self._document.value(builder.SHAPES)
+        self._requested_shapes = deepcopy(shapes) if isinstance(shapes, Mapping) else None
         saved = self._document.path is not None and not self._document.modified
         self.view.prepare_graphics()  # the OpenGL check runs beside the preview
         self._previewer.request(
@@ -1653,14 +1714,53 @@ class MainWindow(QMainWindow):
             self.tr("New shape: {0}").format(primitive),
         )
 
+    def create_shape(self, primitive: str) -> bool:
+        """Add a shape and go to its first size, ready to be typed over."""
+        if not self.add_shape(primitive):
+            return False
+        path = self._selected or ()
+        self._fill_first((*path, geometry_tools.first_field(self._document.value(path))))
+        return True
+
+    def transform_shape(self, key: str, shape: KeyPath) -> bool:
+        """Turn a transformation of a shape on, if it is off, and go to its first value."""
+        field: list[KeyPath] = []
+
+        def edit() -> KeyPath:
+            field.append(geometry_tools.start(self._document, shape, key))
+            return shape
+
+        if not self._build(edit, f"{shape[-1]}: {key}"):
+            return False
+        self._fill_first(field[0])
+        return True
+
+    def _fill_first(self, path: KeyPath) -> None:
+        """Give a field of the form the keyboard, its first number selected."""
+        self.tabs.setCurrentWidget(self.settings)
+
+        def go() -> None:
+            widget = self.form.widget_of(path) if self.form is not None else None
+            if widget is None:
+                return
+            self.settings.keep_in_sight(widget)
+            if isinstance(widget, QLineEdit):
+                widget.setSelection(0, len(re.split(r"[ ,]", widget.text())[0]))
+
+        QTimer.singleShot(0, self.settings, go)  # the new form has its size by then
+
     def combine_shapes(self, operation: str, selection: Sequence[KeyPath]) -> bool:
-        """Combine shapes and regions into a region, asking its name."""
+        """Combine shapes and regions into a region, asking the name of a new one.
+
+        The result of combining a region keeps its name.
+        """
         index = self._index
         if index is None:
             self.report_error(self.tr("The modules are still being read: try again soon."))
             return False
         default = builder.default_region(self._document, operation, selection)
-        name = self.ask_region_name(default, operation)
+        there = default in builder.names(self._document, builder.REGIONS)
+        name = default if there else self.ask_region_name(default, operation)
         if not name:
             return False
 
@@ -2044,6 +2144,9 @@ class MainWindow(QMainWindow):
     def _previewed(self, generation: int, outcome: PreviewOutcome) -> None:
         if generation != self._preview_generation:
             return
+        if self.view.dragging:  # the picture does not change under the mouse
+            QTimer.singleShot(100, self, lambda: self._previewed(generation, outcome))
+            return
         self._last_preview = outcome
         if self._requested_key == self._preview_key:  # else the geometry changed meanwhile
             self._preview_problems = outcome
@@ -2067,6 +2170,7 @@ class MainWindow(QMainWindow):
                 self.log.write(self.tr("Preview: {0}").format(text))
             return
         self.view.show_preview(preview)
+        self._drawn_shapes = self._requested_shapes
         if self.view.graphics is not None and not self._graphics_logged:
             self._graphics_logged = True  # the OpenGL found, once (for problem reports)
             self.log.write(self.view.graphics.message())
@@ -2092,6 +2196,7 @@ class MainWindow(QMainWindow):
         for problem in outcome.problems:
             self.log.write(self.tr("Preview: {0}").format(in_language(problem.message)))
         self._highlight_form_names()
+        self._show_tools()
 
     def _pick_editors(self) -> list[NamesEditor]:
         form = self.form
@@ -2821,7 +2926,7 @@ def _in_geometry(path: KeyPath) -> bool:
 
 def _shape_text(name: str, spaces: Sequence[str]) -> str:
     """Return a shape for a menu, with the spaces it fits."""
-    return f"{choice_text(name)} ({', '.join(map(choice_text, spaces))})"
+    return f"{shape_title(name)} ({', '.join(map(choice_text, spaces))})"
 
 
 def _units(text: str) -> int:

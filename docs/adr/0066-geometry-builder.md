@@ -340,6 +340,44 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   Measured on a notebook with other work running: 0.2 s for the first drawing, then 0.04 s, 0.14 s
   and 0.3 s per key typed with 10, 50 and 100 corners, most of it reading the units.
 
+- **2026-12-29, the tools above the view.** Asked by Jânio on 2026-12-29 ("more tools to rotate, make,
+  create and edit the geometry", keeping it simple). Nothing new is written in the model: a bar above
+  the view, in the step *Geometry*, brings what was in menus and at the end of forms
+  (`omphys_gui.model.geometry_tools`, no Qt, says what each tool acts on or what is missing).
+  Choices made here, to be confirmed by the author:
+  1. *The buttons left the panel of the list,* which keeps *Rename* and *Remove*: one place for each
+     action.
+  2. *A shape selected alone, in no region yet, is combined with the only region* of the model:
+     what was just created is cut without selecting two rows.
+  3. *Only a new region asks for its name.* The result of combining a region keeps the name of that
+     region.
+  4. *A transformation is turned on with its starting value, and the keyboard goes to its first
+     number;* `move` starts at zero, in the unit of the shape.
+  5. *A geometry that is one primitive becomes a shape at the first tool used,* now with the comments of
+     its fields, which were lost before.
+
+  A plate with a hole moved and repeated took 11 clicks, and scrolling the form, and takes 7; the values typed are not counted.
+
+- **2026-12-29, handles to move and turn a shape.** The shape selected has an arrow for each axis and an arc
+  in the view (`omphys_gui.model.placing`, no Qt nor VTK; `omphys_gui.view3d.handles`), and a row above
+  the view has the same values, to be typed. The core did not change. This answers the first point of
+  *Not confirmed*: while dragging, the view moves an outline taken from the preview it already has, and Gmsh
+  runs once, after the button is released. Choices made here, to be confirmed by the author:
+  1. *The arrows write `move`, along the axes of the model,* since it comes after `rotate` and `mirror`; the arc
+     writes `rotate`, and in a mirrored shape its sign is reversed so that the shape turns with the mouse.
+  2. *A shape not turned yet turns about its middle:* `center` is written, as a number, read from the mesh and
+     rounded. If its sizes are then swept, the centre stays where it was.
+  3. *One arc, about the axis the shape has* (z when new; x for a cylinder or a revolved shape along z,
+     where z would change nothing). Another axis is chosen in the form.
+  4. *Steps of 1, 2 or 5 times a power of ten,* of some four pixels, and 5 deg for angles; the value itself is
+     rounded, not only the change.
+  5. *A parameter is never written over:* its handle is grey, with the reason. An arc whose place depends on a
+     parameter is not drawn, and the angle can still be typed.
+  6. *The zoom stays* when the new geometry has the same outer size as the one before.
+
+  Checked against the motions that a run uses (`read_motions`): the outline ends where the run puts the
+  shape, with rotation, mirror and move together, to 1e-12 m.
+
 ### Answers of the author on stage 1 (2026-12-24)
 
 Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":

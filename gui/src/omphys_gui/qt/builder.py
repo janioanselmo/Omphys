@@ -1,4 +1,7 @@
-"""The panel that builds the geometry from shapes: a list and the operations on it (ADR 0066)."""
+"""The panel with the shapes, regions and boundaries of the geometry (ADR 0066).
+
+What is selected here is what the tools above the view act on (:mod:`omphys_gui.qt.geometry_bar`).
+"""
 
 from __future__ import annotations
 
@@ -7,19 +10,16 @@ from collections.abc import Mapping, Sequence
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QGridLayout,
+    QHBoxLayout,
     QLabel,
-    QMenu,
     QPushButton,
-    QSizePolicy,
-    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from omphys_gui.model.builder import BOUNDARIES, OPERATIONS, REGIONS, SHAPES
+from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.outline import OutlineNode
 from omphys_gui.model.validation import Finding, worst
@@ -38,14 +38,12 @@ _MOST_ROWS = 8
 
 
 class BuilderPanel(QWidget):
-    """The shapes, regions and boundaries of the geometry, and what can be done with them.
+    """The shapes, regions and boundaries of the geometry: select, rename and remove them.
 
     Signals
     -------
-    add_requested(str)
-        Add a shape: its primitive.
-    combine_requested(str, object)
-        An operation on the selection: its name and the key paths, in the order selected.
+    selection_changed()
+        Other entries are selected (:attr:`selection`).
     rename_requested(object)
         Rename an entry: its key path.
     remove_requested(object)
@@ -56,8 +54,7 @@ class BuilderPanel(QWidget):
         Other shapes are hidden in the view: the names of all that are.
     """
 
-    add_requested = Signal(str)
-    combine_requested = Signal(str, object)
+    selection_changed = Signal()
     rename_requested = Signal(object)
     remove_requested = Signal(object)
     entry_selected = Signal(object)
@@ -69,30 +66,6 @@ class BuilderPanel(QWidget):
         self._order: list[KeyPath] = []
         self._shown: object = None
         self._hidden: tuple[str, ...] = ()
-        self.add_button = QToolButton(self)
-        self.add_button.setText(self.tr("&Add shape"))
-        self.add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.add_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.add_menu = QMenu(self)
-        self.add_button.setMenu(self.add_menu)
-        self.operation_buttons: dict[str, QPushButton] = {}
-        tips = {
-            "union": self.tr("One region with all that is selected"),
-            "difference": self.tr("The first one selected without the others"),
-            "intersection": self.tr("What the ones selected have in common"),
-        }
-        labels = {
-            "union": self.tr("&Union"),
-            "difference": self.tr("&Difference"),
-            "intersection": self.tr("Inte&rsection"),
-        }
-        for operation in OPERATIONS:
-            button = QPushButton(labels[operation], self)
-            button.setToolTip(tips[operation] + self.tr(" (Ctrl or Shift selects several)"))
-            button.clicked.connect(
-                lambda _checked=False, o=operation: self.combine_requested.emit(o, self.selection)
-            )
-            self.operation_buttons[operation] = button
         self.rename_button = QPushButton(self.tr("Rena&me..."), self)
         self.rename_button.setToolTip(self.tr("Rename it, here and wherever the model names it"))
         self.rename_button.clicked.connect(
@@ -102,17 +75,10 @@ class BuilderPanel(QWidget):
         self.remove_button.clicked.connect(
             lambda _checked=False: self.remove_requested.emit(self.selection)
         )
-        grid = QGridLayout()
-        grid.setSpacing(3)
-        rows: tuple[tuple[QWidget, ...], ...] = (
-            (self.add_button, self.rename_button, self.remove_button),
-            tuple(self.operation_buttons.values()),
-        )
-        for row, buttons in enumerate(rows):
-            for column, widget in enumerate(buttons):
-                widget.setMinimumWidth(40)
-                grid.addWidget(widget, row, column)
-                grid.setColumnStretch(column, 1)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(3)
+        buttons.addWidget(self.rename_button)
+        buttons.addWidget(self.remove_button)
         self.list = QTreeWidget(self)
         self.list.setAccessibleName(self.tr("Shapes, regions and boundaries"))
         self.list.setHeaderLabels([self.tr("Name"), self.tr("Made of")])
@@ -133,8 +99,8 @@ class BuilderPanel(QWidget):
         self.hint.setTextFormat(Qt.TextFormat.PlainText)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(grid)
         layout.addWidget(self.list)
+        layout.addLayout(buttons)
         layout.addWidget(self.hint)
         self._enable()
 
@@ -159,16 +125,6 @@ class BuilderPanel(QWidget):
                 if path[:-1] == SHAPES:
                     self._mark(item, str(path[-1]))
         self.hidden_changed.emit(self._hidden)
-
-    def show_primitives(self, primitives: Sequence[str]) -> None:
-        """Offer the shapes that fit the model's space."""
-        if [action.text() for action in self.add_menu.actions()] == list(primitives):
-            return  # one of them may be what is running now
-        self.add_menu.clear()
-        for name in primitives:
-            action = QAction(name, self.add_menu)
-            action.triggered.connect(lambda _checked=False, n=name: self.add_requested.emit(n))
-            self.add_menu.addAction(action)
 
     def show_geometry(self, groups: Sequence[OutlineNode], findings: Sequence[Finding]) -> None:
         """Show the entries of the geometry, with the problems of each; keep the selection."""
@@ -198,7 +154,7 @@ class BuilderPanel(QWidget):
         self.hint.setText(
             ""
             if there
-            else self.tr("Add a shape to start. Several make a region by union or difference.")
+            else self.tr("Create a shape with the tools above the view. Then join or cut.")
         )
         self.hint.setVisible(not there)
         self._enable()
@@ -258,13 +214,11 @@ class BuilderPanel(QWidget):
         self._order = [p for p in self._order if p in now]
         self._order += [p for p in now if p not in self._order]
         self._enable()
+        self.selection_changed.emit()
         if len(self._order) == 1:
             self.entry_selected.emit(self._order[0])
 
     def _enable(self) -> None:
-        combines = len(self._order) > 1 and all(p[:-1] != BOUNDARIES for p in self._order)
-        for button in self.operation_buttons.values():
-            button.setEnabled(combines)
         self.rename_button.setEnabled(len(self._order) == 1)
         self.remove_button.setEnabled(bool(self._order))
 
