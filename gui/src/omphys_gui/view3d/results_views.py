@@ -48,6 +48,7 @@ def captured(shown: ResultsView) -> dict[str, Any] | None:
     if cut.kind != "none":
         view["cut"] = {"type": cut.kind, "normal": AXES[cut.axis], "position": cut.fraction}
     view |= {"deformed": display.warp, "arrows": display.arrows}
+    view |= {"streamlines": display.streamlines, "equal_values": display.equal_values or None}
     view["camera"] = shown.camera
     return views.tidy(view)
 
@@ -114,4 +115,6 @@ def _display(view: View) -> Display:
         section=section,
         warp=None if scale is None else float(scale),
         arrows=bool(view.get("arrows")),
+        streamlines=bool(view.get("streamlines")),
+        equal_values=int(view.get("equal_values") or 0),
     )
