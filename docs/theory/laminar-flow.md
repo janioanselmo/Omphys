@@ -598,7 +598,7 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   recurrence of the scheme to $10^{-8}$; the same fluid with a heat capacity that rises with the
   temperature stores the heat given to it, with `bdf2`, to $10^{-8}$.
 
-Three dimensions are not tested in a coupled group.
+No automatic test has a coupled group in three dimensions; `benchmarks/validation/heated_cube`, run by hand, has.
 
 **With periodic sides** (`test_flow_periodic.py`):
 
