@@ -1,0 +1,85 @@
+# High-purity nickel. The density is the nominal value of the NIST table and the elastic
+# constants come without a temperature: both are taken at 20 degC. The thermal conductivity has
+# its minimum at the Curie point (about 630 K).
+schema_version: 1
+id: metals/nickel
+name: Nickel (annealed, high purity)
+description: >-
+  Pure annealed nickel; thermal conductivity tabulated up to 1000 K, with the minimum at the
+  Curie point.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "630 K", "700 K", "800 K",
+                    "1000 K"]
+      value: ["94.1 W/(m*K)", "90.7 W/(m*K)", "80.2 W/(m*K)", "72.2 W/(m*K)", "65.6 W/(m*K)",
+              "63.9 W/(m*K)", "65.4 W/(m*K)", "67.6 W/(m*K)", "71.8 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "1000 K"]}
+    reference: ho1972
+  density:
+    value: "8902 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["383 J/(kg*K)", "422 J/(kg*K)", "445 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    value: "1.605e7 S/m"
+    valid_for: {temperature: ["273 K", "273 K"]}
+    reference: nbs_tn365
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["12.3e-6 1/K", "12.6e-6 1/K", "12.6e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "199.3 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+  poissons_ratio:
+    value: 0.312
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity nickel, p.
+      370 (10 % uncertainty).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): nickel, 8.902 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 11: nickel.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  nbs_tn365:
+    citation: >-
+      L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the
+      Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 10: nickel,
+      selected resistivity 6.23 microOhm*cm at 273 K, here as its inverse.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: nickel, linear expansion
+      coefficient (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  metals_handbook:
+    citation: >-
+      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
+      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
+      the Missouri University of Science and Technology (the handbook itself was not read):
+      nickel (soft), Young's modulus 28.9e6 psi and Poisson's ratio 0.312. Read 29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

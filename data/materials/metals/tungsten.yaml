@@ -1,0 +1,86 @@
+# High-purity tungsten. The density is the nominal value of the NIST table and the elastic
+# constants come without a temperature: both are taken at 20 degC.
+schema_version: 1
+id: metals/tungsten
+name: Tungsten (annealed, high purity)
+description: Pure annealed tungsten; thermal and electrical conductivity tabulated up to 1200 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K", "1200 K"]
+      value: ["177 W/(m*K)", "174 W/(m*K)", "159 W/(m*K)", "146 W/(m*K)", "137 W/(m*K)",
+              "125 W/(m*K)", "118 W/(m*K)", "112 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "1200 K"]}
+    reference: ho1972
+  density:
+    value: "19300 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["125 J/(kg*K)", "132 J/(kg*K)", "136 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    table:
+      temperature: ["273 K", "293 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K",
+                    "1200 K"]
+      value: ["2.075e7 S/m", "1.894e7 S/m", "1.838e7 S/m", "1.277e7 S/m", "9.662e6 S/m",
+              "7.692e6 S/m", "5.373e6 S/m", "4.080e6 S/m", "3.259e6 S/m"]
+    valid_for: {temperature: ["273 K", "1200 K"]}
+    reference: desai1984
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["4.44e-6 1/K", "4.49e-6 1/K", "4.52e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "410.9 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+  poissons_ratio:
+    value: 0.280
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity tungsten,
+      p. 408 (3 % uncertainty from 300 to 1500 K).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): tungsten, 19.30 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 14: tungsten.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  desai1984:
+    citation: >-
+      P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected
+      Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 5, p. 1094: recommended
+      resistivity of tungsten of 99.99 % or higher purity, corrected for thermal expansion (2 to
+      3 % uncertainty; 5.28e-8 Ohm*m at 293 K), here as its inverse.
+    doi: "10.1063/1.555723"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: tungsten, linear expansion
+      coefficient (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  metals_handbook:
+    citation: >-
+      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
+      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
+      the Missouri University of Science and Technology (the handbook itself was not read):
+      tungsten, Young's modulus 59.6e6 psi and Poisson's ratio 0.280. Read 29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

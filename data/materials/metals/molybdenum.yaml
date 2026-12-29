@@ -1,0 +1,87 @@
+# High-purity molybdenum. The density is the nominal value of the NIST table and the elastic
+# constants come without a temperature: both are taken at 20 degC.
+schema_version: 1
+id: metals/molybdenum
+name: Molybdenum (annealed, high purity)
+description: >-
+  Pure annealed molybdenum; thermal and electrical conductivity tabulated up to 1200 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K", "1200 K"]
+      value: ["139 W/(m*K)", "138 W/(m*K)", "134 W/(m*K)", "130 W/(m*K)", "126 W/(m*K)",
+              "118 W/(m*K)", "112 W/(m*K)", "105 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "1200 K"]}
+    reference: ho1972
+  density:
+    value: "10220 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["222 J/(kg*K)", "240 J/(kg*K)", "246 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    table:
+      temperature: ["273 K", "293 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K",
+                    "1200 K"]
+      value: ["2.062e7 S/m", "1.873e7 S/m", "1.812e7 S/m", "1.247e7 S/m", "9.461e6 S/m",
+              "7.593e6 S/m", "5.405e6 S/m", "4.167e6 S/m", "3.372e6 S/m"]
+    valid_for: {temperature: ["273 K", "1200 K"]}
+    reference: desai1984
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["5.02e-6 1/K", "5.07e-6 1/K", "5.09e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "324.7 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+  poissons_ratio:
+    value: 0.293
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity molybdenum,
+      p. 365 (4 % uncertainty at moderate temperatures).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): molybdenum, 10.22 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 11: molybdenum.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  desai1984:
+    citation: >-
+      P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected
+      Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 3, p. 1084: recommended
+      resistivity of molybdenum of 99.99 % or higher purity, corrected for thermal expansion (3 %
+      uncertainty; 5.34e-8 Ohm*m at 293 K), here as its inverse.
+    doi: "10.1063/1.555723"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: molybdenum, linear expansion
+      coefficient (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  metals_handbook:
+    citation: >-
+      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
+      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
+      the Missouri University of Science and Technology (the handbook itself was not read):
+      molybdenum, Young's modulus 47.1e6 psi and Poisson's ratio 0.293. Read 29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

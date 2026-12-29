@@ -20,11 +20,24 @@ cure, check the source.
 | `ceramics/borosilicate_glass` | Borosilicate glass (SCHOTT BOROFLOAT 33) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio`, `electrical_conductivity` |
 | `fluids/air` | Dry air (1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `fluids/water` | Water (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `metals/aluminium` | Aluminium (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/aluminium_6061_t6` | Aluminium alloy 6061-T6 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/carbon_steel_aisi_1020` | Carbon steel AISI 1020 | `thermal_conductivity`, `electrical_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/copper` | Copper (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/gold` | Gold (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient` |
+| `metals/iron` | Iron (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/lead` | Lead (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/magnesium` | Magnesium (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/molybdenum` | Molybdenum (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/nickel` | Nickel (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/platinum` | Platinum (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient` |
+| `metals/silver` | Silver (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/stainless_steel_aisi_304` | Stainless steel AISI 304 (annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/tin` | Tin (white, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/titanium` | Titanium (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/titanium_ti6al4v` | Titanium alloy Ti-6Al-4V (Grade 5, annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/tungsten` | Tungsten (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/zinc` | Zinc (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `polymers/pdms_sylgard_184` | PDMS (Dow SYLGARD 184) | `thermal_conductivity`, `density`, `thermal_expansion_coefficient`, `electrical_conductivity`, `heat_capacity` |
 | `polymers/pmma` | PMMA (cast, PLEXIGLAS GS) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 
@@ -202,6 +215,29 @@ References:
 
 - `nist_webbook_water`: E. W. Lemmon, I. H. Bell, M. L. Huber, M. O. McLinden, "Thermophysical Properties of Fluid Systems", in NIST Chemistry WebBook, NIST Standard Reference Database Number 69, eds. P. J. Linstrom and W. G. Mallard, National Institute of Standards and Technology, Gaithersburg MD. Water, isobaric data at 0.101325 MPa, 280 K to 370 K in 10 K steps (read 09/12/2026; IAPWS-95 formulation, Wagner and Pruss, J. Phys. Chem. Ref. Data 31, 387 (2002), doi:10.1063/1.1461829). <https://webbook.nist.gov/cgi/fluid.cgi?Action=Load&ID=C7732185&Type=IsoBar&Digits=5&P=0.101325&THigh=370&TLow=280&TInc=10&RefState=DEF&TUnit=K&PUnit=MPa&DUnit=kg%2Fm3&HUnit=kJ%2Fkg&WUnit=m%2Fs&VisUnit=Pa*s&STUnit=N%2Fm>
 
+## Aluminium (annealed, high purity)
+
+`metals/aluminium`: Pure annealed aluminium; thermal and electrical conductivity tabulated up to 800 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 236 W/(m*K) at 273.2 K to 218 W/(m*K) at 800 K | temperature 273.2 K to 800 K | `ho1972` |
+| `density` | 2699 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 797 J/(kg*K) at 200 K to 902 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 8 points: 4.137e+07 S/m at 273 K to 1.149e+07 S/m at 800 K | temperature 273 K to 800 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.25e-05 1/K at 273 K to 2.32e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 70.3 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.345 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity aluminium, p. 305 (2 to 3 % uncertainty above room temperature). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): aluminium, 2.699 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 7: aluminium. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, H. M. James, C. Y. Ho, "Electrical Resistivity of Aluminum and Manganese", J. Phys. Chem. Ref. Data 13(4), 1131-1172, 1984, Table 1, p. 1133: recommended resistivity of well-annealed aluminium of 99.99 % or higher purity (2 to 5 % uncertainty; 2.650e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555725>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 3: aluminium, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): aluminium, Young's modulus 10.2e6 psi and Poisson's ratio 0.345. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
 ## Aluminium alloy 6061-T6
 
 `metals/aluminium_6061_t6`: Wrought Al-Mg-Si alloy 6061 in the T6 temper; typical room-temperature values.
@@ -259,6 +295,184 @@ References:
 - `nbs_hb100`: National Bureau of Standards, "Copper Wire Tables", NBS Handbook 100, 1966, section 1.2: International Annealed Copper Standard (IEC Publication 28): resistivity 1/58 ohm*mm^2/m (58 MS/m) and density 8.89 g/cm^3 at 20 degC. <https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook100.pdf>
 - `nist_mono177`: N. J. Simon, E. S. Drexler, R. P. Reed, "Properties of Copper and Copper Alloys at Cryogenic Temperatures", NIST Monograph 177, 1992: specific heat (Table 7.3, measured 385 J/(kg*K) at 293-300 K), linear thermal expansion coefficient (Table 7.6), Young's modulus and Poisson's ratio of annealed polycrystalline copper at 295 K (Tables 6.1 and 6.9). <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nistmonograph177.pdf>
 
+## Gold (annealed, high purity)
+
+`metals/gold`: Pure annealed gold; thermal and electrical conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 319 W/(m*K) at 273.2 K to 270 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 19320 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 123.5 J/(kg*K) at 200 K to 128.5 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 8 points: 4.876e+07 S/m at 273.15 K to 1.113e+07 S/m at 1000 K | temperature 273.15 K to 1000 K | `matula1979` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.4e-05 1/K at 273 K to 1.41e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity gold, p. 340 (2 % uncertainty near room temperature). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): gold, 19.32 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 8: gold. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `matula1979`: R. A. Matula, "Electrical Resistivity of Copper, Gold, Palladium, and Silver", J. Phys. Chem. Ref. Data 8(4), 1147-1298, 1979, Table 5, p. 1209: total resistivity of annealed gold of 99.999 % or higher purity (2.214e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555614>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 4: gold, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+
+## Iron (annealed, high purity)
+
+`metals/iron`: Pure annealed alpha iron; thermal conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 9 points: 83.5 W/(m*K) at 273.2 K to 32.3 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 7874 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 384 J/(kg*K) at 200 K to 447 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 1.149e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.14e-05 1/K at 273 K to 1.17e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 211.7 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.293 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity iron, p. 354 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): iron, 7.874 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 9: alpha iron. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 9: iron, selected resistivity 8.7 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: iron, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): iron (soft), Young's modulus 30.7e6 psi and Poisson's ratio 0.293. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Lead (high purity)
+
+`metals/lead`: Pure lead; thermal conductivity tabulated up to its melting point (600 K).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 5 points: 35.6 W/(m*K) at 273.2 K to 31.4 W/(m*K) at 600 K | temperature 273.2 K to 600 K | `ho1972` |
+| `density` | 11350 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 125 J/(kg*K) at 200 K to 130 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 5.208e+06 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.88e-05 1/K at 273 K to 2.9e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 16.1 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.44 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for high-purity lead, p. 359 (polycrystalline metal). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): lead, 11.35 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 9: lead. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 9: lead, selected resistivity 19.2 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: lead, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): lead, Young's modulus 2.34e6 psi and Poisson's ratio 0.44. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Magnesium (high purity)
+
+`metals/magnesium`: Pure polycrystalline magnesium; thermal conductivity tabulated up to 700 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 157 W/(m*K) at 273.2 K to 147 W/(m*K) at 700 K | temperature 273.2 K to 700 K | `ho1972` |
+| `density` | 1740 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 932 J/(kg*K) at 200 K to 1021 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 2.538e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.51e-05 1/K at 273 K to 2.55e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 44.7 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.291 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline magnesium, p. 362 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): magnesium, 1.740 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 10: magnesium. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 10: polycrystalline magnesium, selected resistivity 3.94 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: magnesium, linear expansion coefficient (dL/dT)/L293, mean of the crystal directions. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): magnesium, Young's modulus 6.48e6 psi and Poisson's ratio 0.291. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Molybdenum (annealed, high purity)
+
+`metals/molybdenum`: Pure annealed molybdenum; thermal and electrical conductivity tabulated up to 1200 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 8 points: 139 W/(m*K) at 273.2 K to 105 W/(m*K) at 1200 K | temperature 273.2 K to 1200 K | `ho1972` |
+| `density` | 10220 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 222 J/(kg*K) at 200 K to 246 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 9 points: 2.062e+07 S/m at 273 K to 3.372e+06 S/m at 1200 K | temperature 273 K to 1200 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 5.02e-06 1/K at 273 K to 5.09e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 324.7 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.293 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity molybdenum, p. 365 (4 % uncertainty at moderate temperatures). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): molybdenum, 10.22 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 11: molybdenum. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 3, p. 1084: recommended resistivity of molybdenum of 99.99 % or higher purity, corrected for thermal expansion (3 % uncertainty; 5.34e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555723>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: molybdenum, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): molybdenum, Young's modulus 47.1e6 psi and Poisson's ratio 0.293. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Nickel (annealed, high purity)
+
+`metals/nickel`: Pure annealed nickel; thermal conductivity tabulated up to 1000 K, with the minimum at the Curie point.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 9 points: 94.1 W/(m*K) at 273.2 K to 71.8 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 8902 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 383 J/(kg*K) at 200 K to 445 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 1.605e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.23e-05 1/K at 273 K to 1.26e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 199.3 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.312 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity nickel, p. 370 (10 % uncertainty). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): nickel, 8.902 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 11: nickel. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 10: nickel, selected resistivity 6.23 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: nickel, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): nickel (soft), Young's modulus 28.9e6 psi and Poisson's ratio 0.312. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Platinum (high purity)
+
+`metals/platinum`: Pure platinum; thermal conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 71.7 W/(m*K) at 273.2 K to 78.7 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 21450 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 127 J/(kg*K) at 200 K to 133 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 1.042e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 8.8e-06 1/K at 273 K to 8.9e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for high-purity platinum, p. 379 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): platinum, 21.45 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 12: platinum. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 11: platinum, selected resistivity 9.60 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: platinum, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+
+## Silver (annealed, high purity)
+
+`metals/silver`: Pure annealed silver; thermal and electrical conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 429 W/(m*K) at 273.2 K to 379 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 10500 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 225 J/(kg*K) at 200 K to 236 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 8 points: 6.817e+07 S/m at 273.15 K to 1.563e+07 S/m at 1000 K | temperature 273.15 K to 1000 K | `matula1979` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.9e-05 1/K at 273 K to 1.93e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 82.7 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.367 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity silver, p. 395 (polycrystalline metal). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): silver, 10.50 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 12: silver. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `matula1979`: R. A. Matula, "Electrical Resistivity of Copper, Gold, Palladium, and Silver", J. Phys. Chem. Ref. Data 8(4), 1147-1298, 1979, Table 11, p. 1260: total resistivity of annealed silver of 99.999 % or higher purity (1.587e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555614>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: silver, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): silver, Young's modulus 12.0e6 psi and Poisson's ratio 0.367. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
 ## Stainless steel AISI 304 (annealed)
 
 `metals/stainless_steel_aisi_304`: Austenitic 18Cr-8Ni stainless steel 304 in the annealed condition; typical values.
@@ -278,6 +492,50 @@ References:
 - `atlas_304`: Atlas Steels, "Stainless Steel 304, 304L, 304H Grade Data Sheet", revised 23/04/2021, typical physical properties (annealed): density 7900 kg/m^3; elastic modulus 193 GPa; mean thermal expansion 17.2e-6 1/K (0-100 degC); thermal conductivity 16.3 W/(m*K) at 100 degC and 21.5 W/(m*K) at 500 degC; specific heat 500 J/(kg*K) (0-100 degC); electrical resistivity 720 nOhm*m, here as conductivity 1/(720 nOhm*m) = 1.389e6 S/m. <https://atlassteels.com.au/stainless-steel-304-304l-304h-grade-data-sheet-23-04-21>
 - `asm_304`: ASM Aerospace Specification Metals, "AISI Type 304 Stainless Steel" material data sheet: Poisson's ratio 0.29. Copy read at the URL below. <https://www.aerospacemetals.com/wp-content/uploads/2023/07/AISI-Type-304-Stainless-Steel.pdf>
 
+## Tin (white, high purity)
+
+`metals/tin`: Pure white tin, polycrystalline; thermal conductivity tabulated up to 500 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 4 points: 68.2 W/(m*K) at 273.2 K to 59.6 W/(m*K) at 500 K | temperature 273.2 K to 500 K | `ho1972` |
+| `density` | 7310 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 214 J/(kg*K) at 200 K to 222 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 9.95e+06 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.01e-05 1/K at 273 K to 2.06e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 49.9 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.357 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline white tin, p. 406 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): tin, 7.310 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 13: white tin. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 11: polycrystalline tin, selected resistivity 10.05 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: white tin, linear expansion coefficient (dL/dT)/L293, mean of the crystal directions. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): tin, Young's modulus 7.24e6 psi and Poisson's ratio 0.357. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Titanium (high purity)
+
+`metals/titanium`: Pure polycrystalline titanium, not the alloy Ti-6Al-4V, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 22.4 W/(m*K) at 273.2 K to 19.7 W/(m*K) at 800 K | temperature 273.2 K to 800 K | `ho1972` |
+| `density` | 4540 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 465 J/(kg*K) at 200 K to 522 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 8.2e-06 1/K at 273 K to 8.4e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 120 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.361 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline titanium, p. 407 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): titanium, 4.540 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 13: titanium. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: titanium, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): titanium, Young's modulus 17.4e6 psi and Poisson's ratio 0.361. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
 ## Titanium alloy Ti-6Al-4V (Grade 5, annealed)
 
 `metals/titanium_ti6al4v`: Alpha-beta titanium alloy Ti-6Al-4V, annealed; typical room-temperature values.
@@ -295,6 +553,52 @@ References:
 References:
 
 - `asm_ti6al4v`: ASM Aerospace Specification Metals, "Titanium Ti-6Al-4V (Grade 5), Annealed" material data sheet (information provided by Allvac): density 4.43 g/cm^3; thermal conductivity 6.7 W/(m*K); specific heat 0.5263 J/(g*degC); electrical resistivity 178 microOhm*cm, here as conductivity 1/(1.78 microOhm*m) = 5.618e5 S/m; mean thermal expansion 8.6e-6 1/degC (20-100 degC); modulus of elasticity 113.8 GPa; Poisson's ratio 0.342. Copy read at the URL below. <https://www.aerospacemetals.com/wp-content/uploads/2023/07/Titanium-Ti-6Al-4V-Grade-5-Annealed.pdf>
+
+## Tungsten (annealed, high purity)
+
+`metals/tungsten`: Pure annealed tungsten; thermal and electrical conductivity tabulated up to 1200 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 8 points: 177 W/(m*K) at 273.2 K to 112 W/(m*K) at 1200 K | temperature 273.2 K to 1200 K | `ho1972` |
+| `density` | 19300 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 125 J/(kg*K) at 200 K to 136 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 9 points: 2.075e+07 S/m at 273 K to 3.259e+06 S/m at 1200 K | temperature 273 K to 1200 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 4.44e-06 1/K at 273 K to 4.52e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 410.9 GPa | temperature 293.15 K | `metals_handbook` |
+| `poissons_ratio` | 0.28 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity tungsten, p. 408 (3 % uncertainty from 300 to 1500 K). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): tungsten, 19.30 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 14: tungsten. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 5, p. 1094: recommended resistivity of tungsten of 99.99 % or higher purity, corrected for thermal expansion (2 to 3 % uncertainty; 5.28e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555723>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: tungsten, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): tungsten, Young's modulus 59.6e6 psi and Poisson's ratio 0.280. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Zinc (high purity)
+
+`metals/zinc`: Pure polycrystalline zinc; thermal and electrical conductivity tabulated up to 600 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 5 points: 117 W/(m*K) at 273.2 K to 103 W/(m*K) at 600 K | temperature 273.2 K to 600 K | `ho1972` |
+| `density` | 7133 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 367 J/(kg*K) at 200 K to 390 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 9 points: 1.825e+07 S/m at 273 K to 7.117e+06 S/m at 600 K | temperature 273 K to 600 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.97e-05 1/K at 273 K to 3e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 99 GPa | temperature 295 K | `ledbetter1977` |
+| `poissons_ratio` | 0.242 | temperature 295 K | `ledbetter1977` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline zinc, p. 416 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): zinc, 7.133 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 14: zinc. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 4, p. 1089: recommended resistivity of zinc of 99.99 % or higher purity, corrected for thermal expansion (3 % uncertainty; 5.964e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555723>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: zinc, linear expansion coefficient (dL/dT)/L293, mean of the crystal directions. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `ledbetter1977`: H. M. Ledbetter, "Elastic Properties of Zinc: A Compilation and a Review", J. Phys. Chem. Ref. Data 6(4), 1181-1203, 1977, Table 6, p. 1196: average values from room-temperature single-crystal data by Hill's method, E = 0.990e11 N/m^2 and Poisson's ratio 0.242 (2 % and 5 % uncertainty). <https://doi.org/10.1063/1.555564>
 
 ## PDMS (Dow SYLGARD 184)
 

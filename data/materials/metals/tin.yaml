@@ -1,0 +1,80 @@
+# High-purity white tin, polycrystalline. The density is the nominal value of the NIST table and
+# the elastic constants come without a temperature: both are taken at 20 degC.
+schema_version: 1
+id: metals/tin
+name: Tin (white, high purity)
+description: Pure white tin, polycrystalline; thermal conductivity tabulated up to 500 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K"]
+      value: ["68.2 W/(m*K)", "66.6 W/(m*K)", "62.2 W/(m*K)", "59.6 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "500 K"]}
+    reference: ho1972
+  density:
+    value: "7310 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["214 J/(kg*K)", "220 J/(kg*K)", "222 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    value: "9.950e6 S/m"
+    valid_for: {temperature: ["273 K", "273 K"]}
+    reference: nbs_tn365
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["20.1e-6 1/K", "20.5e-6 1/K", "20.6e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "49.9 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+  poissons_ratio:
+    value: 0.357
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline white tin, p. 406
+      (solid).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): tin, 7.310 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 13: white tin.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  nbs_tn365:
+    citation: >-
+      L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the
+      Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 11:
+      polycrystalline tin, selected resistivity 10.05 microOhm*cm at 273 K, here as its inverse.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: white tin, linear expansion
+      coefficient (dL/dT)/L293, mean of the crystal directions.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  metals_handbook:
+    citation: >-
+      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
+      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
+      the Missouri University of Science and Technology (the handbook itself was not read): tin,
+      Young's modulus 7.24e6 psi and Poisson's ratio 0.357. Read 29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
