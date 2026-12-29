@@ -83,6 +83,8 @@ class MeshChoice:
     """One of :data:`LEVELS` or :data:`BY_HAND`; empty for a level that does not exist."""
     from_file: bool = False
     """Whether the mesh comes ready from a file, and nothing is to choose."""
+    stiff_solid: bool = False
+    """Whether a level meshes a solid of degree 1, too stiff where it bends (ADR 0075)."""
 
 
 def _about(cells: int) -> int:
@@ -103,7 +105,18 @@ def choice(document: ModelDocument) -> MeshChoice:
         return MeshChoice("", from_file=True)
     if level is None:
         return MeshChoice()
-    return MeshChoice(level if level in LEVELS else "")
+    return MeshChoice(level if level in LEVELS else "", stiff_solid=_stiff_solid(document))
+
+
+def _stiff_solid(document: ModelDocument) -> bool:
+    """Whether a solid has elements of degree 1, the degree of one that gives none."""
+    physics = document.value(("physics",))
+    return any(
+        str(setup.get("type", "")).startswith("solid_mechanics")
+        and document.value(("physics", str(name), "discretization", "degree")) in (None, 1)
+        for name, setup in (physics.items() if isinstance(physics, Mapping) else ())
+        if isinstance(setup, Mapping)
+    )
 
 
 def choose(document: ModelDocument, chosen: str, size: str | None = None) -> None:

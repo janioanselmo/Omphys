@@ -129,7 +129,13 @@ class MeshBar(QWidget):
         self.see.setIcon(icon(drawing))
         self.see.setToolTip(tip)
         self.see.setAccessibleDescription(tip)
-        self.facts.setText(self._said(choice, facts, busy=busy))
+        said = self._said(choice, facts, busy=busy)
+        if choice.stiff_solid and not busy:
+            said += " " + self.tr(
+                "The solid has elements of degree 1, too stiff where it bends: in Physics, "
+                "Discretization, set the degree to 2."
+            )
+        self.facts.setText(said)
 
     def _said(self, choice: MeshChoice, facts: MeshFacts, *, busy: bool) -> str:
         if busy:
