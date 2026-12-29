@@ -1057,6 +1057,9 @@ small there. In a closed cavity the correction of reciprocity and summation take
 away: the heat flux on the outer of the two circles (emissivity 0.8, one patch per facet) was off by
 8.5e-3 and is now by 3.5e-3 with 16 rays, 1.2e-4 with 256. An open cavity has no such correction and keeps the whole
 error. The time per ray is the same.
+The radiant oven against the independent reference: largest temperature difference on the 2.5 mm mesh
+0.018 K before, 0.012 K after; on 10 mm 0.21 K before, 0.13 K after, with the heat flow of the bottom
+wall further away there (0.15 and 0.20 W/m, of 415).
 
 A closed cavity could also be refused as open (more than 2 % of the view missing): with 16 rays
 and 6 to 48 facets per circle (even numbers), 7 of 22 cases. Now 2 very coarse ones are, circles of 6

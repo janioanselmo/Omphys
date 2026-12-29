@@ -5,12 +5,12 @@ Crank-Nicolson with 30 s steps, two hours from 20 degC) and compares it with the
 reference table ``benchmarks/validation/radiant_oven_reference/reference/transient.local.csv``
 (git-ignored, not distributed: the test skips without it), read with the case's own
 ``compare_transient.py``. The reference is its finest mesh (2.5 mm, relative tolerance
-1e-6). Measured on 2026-12-09 (case README), Omphys on this 10 mm mesh - reference:
-temperatures within 0.06 K every 15 min, except the middle of the top wall, 0.23 K at
-7200 s (Omphys's own change from 10 to 5 mm there; on 2.5 mm the two differ by at most
-0.01 K); boundary flows and net radiation within 0.14 W/m (of up to 1929 W/m). The
+1e-6). Measured on 2026-12-28 (case README), Omphys on this 10 mm mesh - reference:
+temperatures within 0.04 K every 15 min, except the middle of the top wall, 0.14 K at
+7200 s (Omphys's own change from 10 to 2.5 mm there; on 2.5 mm the two differ by at most
+0.01 K); boundary flows and net radiation within 0.22 W/m (of up to 1929 W/m). The
 reference's own spread: 0.03 K and 0.14 W/m between its meshes, 0.19 K and 1.3 W/m between
-time tolerances 1e-6 and 1e-4. The tolerances below are about twice that.
+time tolerances 1e-6 and 1e-4. The tolerances are larger.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ CASE = ROOT / "benchmarks" / "validation" / "radiant_oven_reference"
 REFERENCE = CASE / "reference" / "transient.local.csv"  # private, git-ignored
 MODEL = ROOT / "examples" / "thermal" / "radiant_oven" / "warm_up.yaml"
 TEMPERATURE_TOLERANCE = 0.12  # K
-WALL_TOP_TOLERANCE = 0.45  # K, wall_top_mid on the 10 mm mesh (0.23 K measured)
+WALL_TOP_TOLERANCE = 0.3  # K, wall_top_mid on the 10 mm mesh (0.14 K measured)
 FLOW_TOLERANCE = 0.3  # W/m
 
 pytestmark = [
