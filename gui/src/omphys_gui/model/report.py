@@ -35,6 +35,7 @@ from omphys_gui.model.plots import Table
 from omphys_gui.model.report_words import as_written, number_words, unit_words
 from omphys_gui.model.results import ResultField, RunResults, TypeTitles
 from omphys_gui.model.shown_units import SI, Scale, ShownUnits
+from omphys_gui.model.unit_table import System
 from omphys_gui.model.video import Ended, python_job, remove_folder, run_job
 from omphys_runner.process import Cancellation
 
@@ -65,6 +66,8 @@ class ReportJob:
         Why this machine cannot draw; empty when it can.
     units : tuple of (str, str, str), optional
         The units chosen in the window, as :attr:`.ShownUnits.chosen` gives them.
+    system : str, optional
+        The :class:`.System` of the units that nobody chose.
     """
 
     results: str
@@ -74,6 +77,7 @@ class ReportJob:
     shown: Mapping[str, Any] | None = None
     no_pictures: str = ""
     units: tuple[tuple[str, str, str], ...] = ()
+    system: str = System.EVERYDAY.value
 
     def to_json(self) -> str:
         """Return the job as JSON."""

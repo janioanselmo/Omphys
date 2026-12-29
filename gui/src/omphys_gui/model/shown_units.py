@@ -1,5 +1,8 @@
 """The units that the results are shown in: a temperature in degC, a displacement in mm.
 
+The units of each quantity, and those that suit the size of its values, are in
+:mod:`~omphys_gui.model.unit_table`; pint has the conversions.
+
 The engine writes its results in SI units, and the files stay so. What the window, its CSV
 files and its report show goes through :class:`Scale`, which holds one unit and how to come to
 it; :class:`ShownUnits` says which one each field of a run has, so that the picture, the plots
@@ -16,10 +19,11 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
-ZERO_CELSIUS = 273.15
-"""0 degC, in K."""
+from omphys_gui.model.unit_table import System, family
+from omphys_gui.model.units import Offer, display_unit, from_si, offered, system
 
 DECIMALS = 9
 """Digits after the point kept of a shifted value: the subtraction leaves no more that mean
@@ -59,14 +63,14 @@ class Scale:
 
     def value(self, si: float) -> float:
         """Return an SI value in the unit; NaN stays NaN."""
-        return round(si - self.zero, DECIMALS) * self.factor if self.zero else si * self.factor
+        return round((si - self.zero) * self.factor, DECIMALS) if self.zero else si * self.factor
 
     def values(self, si: Any) -> Any:
         """Return a NumPy array of SI values in the unit."""
         import numpy as np
 
         if self.zero:
-            return np.round(si - self.zero, DECIMALS) * self.factor
+            return np.round((si - self.zero) * self.factor, DECIMALS)
         return si if self.factor == 1.0 else si * self.factor
 
     def difference(self, si: float) -> float:
@@ -81,101 +85,172 @@ class Scale:
 SI = Scale()
 """The values as the engine wrote them."""
 
-_DEGREES = {"degC": Scale("degC", zero=ZERO_CELSIUS), "K": Scale("K")}
-_BY_SIZE: Mapping[str, tuple[tuple[float, Scale], ...]] = {
-    "m": (
-        (1.0, Scale("m")),
-        (1e-4, Scale("mm", 1e3)),
-        (0.0, Scale("um", 1e6)),
-    ),
-    "Pa": (
-        (1e6, Scale("MPa", 1e-6)),
-        (1e3, Scale("kPa", 1e-3)),
-        (0.0, Scale("Pa")),
-    ),
-}
-"""For an SI unit, those to choose from, each with the least size it is chosen for by itself."""
+
+@cache
+def _scale(si_unit: str, unit: str, *, difference: bool = False) -> Scale:
+    found = from_si(si_unit, unit)
+    if found is None:
+        return SI
+    factor, zero = found
+    return Scale(unit, factor, 0.0 if difference else zero)
 
 
 def by_size(si_unit: str, size: float | None) -> Scale:
-    """Return the unit that suits values of a size, given in SI; the SI unit where none is known.
+    """Return the unit that suits values of a size, given in SI, in the units in use.
+
+    The SI unit where the quantity is not known, and for K: it may be a difference.
 
     Examples
     --------
     >>> [by_size("m", size).unit for size in (2.0, 0.1, 0.00016, 2e-5, 0.0)]
     ['m', 'mm', 'mm', 'um', 'm']
-    >>> [by_size("Pa", size).unit for size in (2.5e8, 101325.0, 12.0)], by_size("W", 3.0) == SI
+    >>> [by_size("Pa", size).unit for size in (2.5e8, 101325.0, 12.0)], by_size("", 3.0) == SI
     (['MPa', 'kPa', 'Pa'], True)
     """
-    known = _BY_SIZE.get(si_unit)
-    if known is None:
+    own = display_unit(si_unit)
+    if own == "K" or family(own) is None:
         return SI
+    return _scale(own, _suiting(own, size))
+
+
+def _suiting(own: str, size: float | None) -> str:
+    """Return the unit for a size, by the steps of the table."""
+    known, now = family(own), system()
+    if known is None or now is System.PURE:
+        return own
+    steps = known.everyday
+    if now is System.IMPERIAL:
+        steps = known.imperial or (((0, known.other[0]),) if known.other else steps)
+    if not steps:
+        return own
     if size is None or not math.isfinite(size) or size == 0.0:
-        return Scale(si_unit)
-    return next(shown for least, shown in known if abs(size) >= least)
+        units = [unit for _, unit in steps]
+        return own if own in units else units[-1]
+    return next(unit for least, unit in steps if abs(size) >= least)
 
 
 def shown_in(si_unit: str, unit: str) -> Scale:
     """Return a unit by its name, for a field in an SI unit; :data:`SI` where it is not one."""
-    known = _DEGREES.values() if si_unit == "K" else (s for _, s in _BY_SIZE.get(si_unit, ()))
-    return next((shown for shown in known if shown.unit == unit), SI)
+    own = display_unit(si_unit)
+    known = family(own)
+    return _scale(own, unit) if known is not None and unit in known.units else SI
+
+
+@dataclass(frozen=True, slots=True)
+class Measured:
+    """A quantity of the results, which can be shown in another unit.
+
+    Parameters
+    ----------
+    physics, name : str
+        Where it comes from and what it is, as the manifest calls them.
+    si_unit : str
+        Its SI unit.
+    size : float, optional
+        Its largest value, in SI, to choose a unit by; the range of the field when omitted.
+    difference : bool, optional
+        Whether the values are differences of the quantity: 5 K are 5 degC.
+    """
+
+    physics: str
+    name: str
+    si_unit: str
+    size: float | None = None
+    difference: bool = False
+
+
+def largest(values: Iterable[Any]) -> float | None:
+    """Return the largest size among some values that are numbers; ``None`` for none."""
+    sizes = [abs(float(v)) for v in values if _number(v)]
+    return max(sizes, default=None)
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
 class ShownUnits:
-    """The unit of each field of a run: the one chosen, or the one that suits its values.
+    """The unit of each quantity of a run: the one chosen, or the one that suits its values.
 
     The size of a field is that of its largest value in the manifest, over all the steps of the
-    run, so it has one unit in every picture, plot and table, and an animation keeps it.
+    run, so it has one unit in every picture, plot and table, and an animation keeps it. What was
+    chosen holds for the quantity of that name in every model, till it is left to the size again.
 
     Parameters
     ----------
     manifest : mapping, optional
         The run's.
     chosen : iterable of (str, str, str), optional
-        What was chosen: a physics, a field and its unit, as :attr:`chosen` gives them.
+        What was chosen: a name, its SI unit and the unit, as :attr:`chosen` gives them.
     """
 
     def __init__(
         self, manifest: Mapping[str, Any] | None = None, chosen: Iterable[Iterable[str]] = ()
     ) -> None:
         self._manifest: Mapping[str, Any] = manifest or {}
-        self._model = _model_name(self._manifest)
-        self._chosen = {(physics, name): unit for physics, name, unit in chosen}
+        self._chosen: dict[tuple[str, str], str] = {}
+        self.restore(chosen)
 
     def follow(self, manifest: Mapping[str, Any]) -> None:
-        """Pass to another run; what was chosen stays if it is of the same model."""
+        """Pass to another run; what was chosen stays."""
         self._manifest = manifest
-        before, self._model = self._model, _model_name(manifest)
-        if self._model != before:
-            self._chosen.clear()
+
+    def restore(self, chosen: Iterable[Iterable[str]]) -> None:
+        """Take what was chosen before, in the place of what is chosen now."""
+        self._chosen = {(name, si_unit): unit for name, si_unit, unit in chosen}
 
     @property
     def chosen(self) -> tuple[tuple[str, str, str], ...]:
-        """What was chosen, to give to another process."""
-        return tuple((physics, name, unit) for (physics, name), unit in self._chosen.items())
+        """What was chosen, to keep or to give to another process."""
+        return tuple((name, si_unit, unit) for (name, si_unit), unit in self._chosen.items())
 
-    def choices(self, physics: str, name: str, si_unit: str) -> tuple[str, ...]:
-        """Return the units that a field can be shown in; none where there is only its own."""
-        if self._absolute(physics, name, si_unit):
-            return tuple(_DEGREES)
-        return tuple(shown.unit for _, shown in reversed(_BY_SIZE.get(si_unit, ())))
+    def offer(self, what: Measured) -> Offer:
+        """Return the units that a quantity can be shown in; none where there is only its own."""
+        own = display_unit(what.si_unit)
+        if own == "K" and not (what.difference or self._absolute(what.physics, what.name, own)):
+            return Offer(())
+        known = family(own)
+        return offered(own) if known is not None and len(known.units) > 1 else Offer(())
 
-    def choose(self, physics: str, name: str, si_unit: str, unit: str) -> None:
-        """Show a field in a unit from now on; all the temperatures of a run go together."""
-        if unit in self.choices(physics, name, si_unit):
-            self._chosen[self._key(physics, name, si_unit)] = unit
+    def choose(self, what: Measured, unit: str) -> None:
+        """Show a quantity in a unit from now on; an empty one leaves it to the size again."""
+        if not unit:
+            self._chosen.pop(self._key(what), None)
+        elif unit in self.offer(what).units:
+            self._chosen[self._key(what)] = unit
+
+    def is_chosen(self, what: Measured) -> bool:
+        """Whether somebody chose the unit, and not the size of the values."""
+        return self._chosen.get(self._key(what)) in self.offer(what).units
+
+    def scale(self, what: Measured) -> Scale:
+        """Return the unit that a quantity is shown in."""
+        units = self.offer(what).units
+        if not units:
+            return SI
+        own = display_unit(what.si_unit)
+        unit = self._chosen.get(self._key(what), "")
+        if unit not in units:
+            size = self._size(what.physics, what.name) if what.size is None else what.size
+            unit = _suiting(own, size)
+            if what.difference and unit == "degC":
+                unit = "K"  # 5 degC would read as a temperature
+        return _scale(own, unit, difference=what.difference)
 
     def of(self, physics: str, name: str, si_unit: str) -> Scale:
         """Return the unit that a field is shown in."""
-        wanted = self._chosen.get(self._key(physics, name, si_unit))
-        if self._absolute(physics, name, si_unit):
-            return _DEGREES[wanted or "degC"]
-        if wanted is not None:
-            return shown_in(si_unit, wanted)
-        return by_size(si_unit, self._size(physics, name))
+        return self.scale(Measured(physics, name, si_unit))
 
-    def _key(self, physics: str, name: str, si_unit: str) -> tuple[str, str]:
-        return ("", TEMPERATURE) if self._absolute(physics, name, si_unit) else (physics, name)
+    @staticmethod
+    def _key(what: Measured) -> tuple[str, str]:
+        """Return what a choice holds for: a name, but one for all the frequencies of a mode."""
+        own = display_unit(what.si_unit)
+        name = "frequency" if own == "Hz" else what.name
+        if name.startswith("effective_mass_"):
+            name = "effective_mass"
+        if what.difference and own == "K":
+            name = f"difference of {name}"
+        return name, own
 
     def _absolute(self, physics: str, name: str, si_unit: str) -> bool:
         """Whether a field is known to be a temperature and not a difference of two."""
@@ -196,8 +271,3 @@ class ShownUnits:
             if isinstance(entry.get(key), int | float)
         ]
         return max(ends, default=None)
-
-
-def _model_name(manifest: Mapping[str, Any]) -> Any:
-    model = manifest.get("model")
-    return model.get("name") if isinstance(model, Mapping) else None

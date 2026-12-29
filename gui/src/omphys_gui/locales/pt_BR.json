@@ -1654,5 +1654,18 @@
   "milli, 0.001 ohm": "mili, 0.001 ohm",
   "thermochemical, 4.184 J": "termoquímica, 4.184 J",
   "thermochemical, 4184 J": "termoquímica, 4184 J",
-  "with the BTU of 1055.056 J": "com o BTU de 1055.056 J"
+  "with the BTU of 1055.056 J": "com o BTU de 1055.056 J",
+  "&Units": "&Unidades",
+  "Automatic": "Automática",
+  "Everyday": "Do dia a dia",
+  "Imperial": "Imperiais",
+  "K, m, Pa": "K, m, Pa",
+  "Quantity to choose the unit of": "Grandeza da qual escolher a unidade",
+  "SI only": "Só SI",
+  "The unit that suits the size of the values": "A unidade que combina com o tamanho dos valores",
+  "Unit of": "Unidade de",
+  "Unit of the parameter": "Unidade do parâmetro",
+  "What is offered first and shown; a unit chosen beside a value stays": "O que é oferecido primeiro e mostrado; a unidade escolhida ao lado de um valor continua",
+  "°C, mm, MPa": "°C, mm, MPa",
+  "°F, in, psi": "°F, in, psi"
 }

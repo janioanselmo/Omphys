@@ -12,8 +12,13 @@ from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.report import ReportJob, write_report
 from omphys_gui.model.results import open_results
-from omphys_gui.model.shown_units import ShownUnits, shown_in
+from omphys_gui.model.shown_units import Measured, ShownUnits, shown_in
+from omphys_gui.model.unit_table import System
+from omphys_gui.model.units import system
 from omphys_gui.model.video import VideoJob
+from omphys_gui.qt import unit_settings
+from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.qt.panels import ShownUnitBox
 from omphys_gui.view3d.results import COLOUR, Display, ResultsScene, find_marks, load_frame
 from omphys_gui.view3d.results_widget import ResultsView
 
@@ -172,9 +177,87 @@ def test_the_report_has_the_units_of_the_window(tmp_path: Path) -> None:
     text = page("ramped_wall", chosen)
     assert re.search(rf"Temperature\s+65\.5556\s+70\s+{CELSIUS}", text)
     assert "343.15" not in text
-    chosen.choose("heat", "temperature", "K", "K")
+    chosen.choose(Measured("heat", "temperature", "K"), "K")
     text = page("ramped_wall", chosen)
     assert re.search(r"Temperature\s+338\.706\s+343\.15\s+K", text)
     text = page("cantilever", ShownUnits())
     assert re.search(r"Displacement, components\s+-0\.160102\s+0\.00599653\s+mm", text)
     assert re.search(r"stress\s+0\.00612405\s+1\.1949\s+MPa", text, re.IGNORECASE)
+
+
+def _pick(box: ShownUnitBox, unit: str) -> None:
+    index = box.findData(unit)
+    assert index >= 0, unit
+    box.setCurrentIndex(index)
+    box.activated.emit(index)
+
+
+def test_any_unit_is_after_more_and_stays_for_the_next_run(
+    view: ResultsView, qtbot: QtBot
+) -> None:
+    _open(view, qtbot, "cantilever")
+    view.field_box.setCurrentIndex(1)
+    qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
+    box = view.unit_box
+    assert box.findData("psi") < 0
+    box.activated.emit(box.findText("More units..."))
+    _pick(box, "psi")
+    assert "to 173.305 psi" in view.status.text()  # 1.1949 MPa
+    again = ResultsView(render=False)  # another day
+    qtbot.addWidget(again)
+    _open(again, qtbot, "cantilever")
+    again.field_box.setCurrentIndex(1)
+    qtbot.waitUntil(lambda: not again.busy, timeout=60_000)
+    assert again.unit_box.currentText() == "psi"
+    again.unit_box.activated.emit(again.unit_box.findText("Automatic"))
+    assert again.unit_box.currentText() == "MPa"
+
+
+def test_a_table_has_a_unit_for_each_quantity(view: ResultsView, qtbot: QtBot) -> None:
+    _open(view, qtbot, "cantilever_modes")
+    page = view.quantity_page
+    view.pages.setCurrentWidget(page)
+    page.choose("modes")
+    assert page.quantity_box.currentText() == "frequency"
+
+    def first() -> float:
+        table = page.panel.table
+        assert table is not None
+        column = next(i for i, n in enumerate(table.header) if n.startswith("frequency ["))
+        return float(table.rows[0][column])
+
+    page.unit_box.activated.emit(page.unit_box.findText("Automatic"))
+    before, unit = first(), page.unit_box.currentText()
+    _pick(page.unit_box, "MHz")
+    assert first() == pytest.approx(before * {"Hz": 1e-6, "kHz": 1e-3}[unit])
+
+
+def test_a_system_of_units_shows_the_whole_window(qtbot: QtBot) -> None:
+    window = MainWindow(load_schema=False, live_validation=False, render_3d=False)
+    qtbot.addWidget(window)
+    _open(window.results_view, qtbot, "ramped_wall")
+    window.sweep_panel.open(DATA / "wall_sweep")
+    imperial = window.units_menu.actions()[2]
+    imperial.trigger()
+    assert "to 158 \N{DEGREE SIGN}F" in window.results_view.status.text()  # 70 degC
+    plot = window.sweep_panel.plot.plot
+    assert plot is not None and (plot.x_unit, plot.y_unit) == ("in", "degF")
+    _pick(window.sweep_panel.unit_box, "K")  # holds for the temperatures of every view
+    assert "to 343.15 K" in window.results_view.status.text()
+    window.units_menu.actions()[0].trigger()
+    assert "to 343.15 K" in window.results_view.status.text()
+    assert window.sweep_panel.against_unit_box.currentText() == "mm"
+    other = MainWindow(load_schema=False, live_validation=False, render_3d=False)
+    qtbot.addWidget(other)
+    assert other.units_menu.actions()[0].isChecked()
+
+
+def test_settings_that_cannot_be_read_are_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    for text in ("", "no", "{}", '[["a", "b"], [1, 2, 3], ["pressure", "Pa", "bar"]]'):
+        unit_settings.QSettings().setValue(unit_settings.CHOSEN_KEY, text)
+        assert unit_settings.chosen_units() == (
+            (("pressure", "Pa", "bar"),) if "bar" in text else ()
+        )
+    unit_settings.QSettings().setValue(unit_settings.SYSTEM_KEY, "of another version")
+    unit_settings.use_stored_system()
+    assert system() is System.EVERYDAY

@@ -184,6 +184,26 @@ def convert(number: str, source: str, target: str, *, difference: bool = False) 
     return f"{float(converted):.12g}"
 
 
+@cache
+def from_si(si_unit: str, unit: str) -> tuple[float, float] | None:
+    """Return how to come to a unit from SI: a factor, and the SI value that reads 0.
+
+    ``None`` where they do not fit.
+
+    Examples
+    --------
+    >>> from_si("K", "degF"), from_si("Pa", "MPa"), from_si("m", "s")
+    ((1.8, 255.372222222222), (1e-06, 0.0), None)
+    """
+    if convert("1", unit, si_unit) is None:
+        return None
+    registry = _registry()
+    step = {"degC": "delta_degC", "degF": "delta_degF"}.get(unit, unit)
+    size = registry.Quantity(1.0, step).to(si_unit).magnitude
+    zero = registry.Quantity(0.0, unit).to(si_unit).magnitude
+    return float(f"{1.0 / size:.15g}"), float(f"{zero:.15g}")
+
+
 def spacing(start: str, stop: str, parts: int) -> str | None:
     """Return the step that goes from ``start`` to ``stop`` in ``parts`` equal parts.
 
