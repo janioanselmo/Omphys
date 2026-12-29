@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from omphys.domain.geometry.geometry import Geometry
+from omphys.domain.geometry.mesh_level import MeshLevel
 from omphys.domain.shared import (
     Identifier,
     InvariantViolationError,
@@ -310,12 +311,17 @@ class MeshSpec:
         Improve the worst tetrahedra of the mesh once it is made, moving and
         reconnecting the nodes inside the regions; their surfaces are kept. With
         ``adaptive``, every refined mesh too.
+    level : MeshLevel or None, optional
+        Sizes taken from the geometry (ADR 0075), instead of ``max_size`` and
+        ``min_size``. With ``refinements`` the smallest size applies; with
+        ``adaptive`` it is the first mesh.
 
     Raises
     ------
     InvariantViolationError
-        If ``min_size`` exceeds ``max_size``, the order is not supported, two
-        refinements share a name, or ``adaptive`` comes with other cells.
+        If ``level`` comes with ``max_size`` or ``min_size``, ``min_size``
+        exceeds ``max_size``, the order is not supported, two refinements share
+        a name, or ``adaptive`` comes with other cells.
     """
 
     max_size: MeshSize | None = None
@@ -325,10 +331,18 @@ class MeshSpec:
     refinements: tuple[MeshRefinement, ...] = ()
     adaptive: AdaptiveRefinement | None = None
     optimize: bool = False
+    level: MeshLevel | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "refinements", tuple(self.refinements))
+        if self.level is not None and (self.max_size, self.min_size) != (None, None):
+            given = "max_size" if self.max_size is not None else "min_size"
+            msg = (
+                f"level ({self.level.value}) chooses the cell sizes from the geometry and "
+                f"{given} gives them by hand: keep one of the two (refinements work with both)"
+            )
+            raise InvariantViolationError(msg)
         names = [r.name for r in self.refinements]
         if len(set(names)) != len(names):
             msg = f"repeated mesh refinement names: {', '.join(map(str, names))}"
@@ -371,9 +385,13 @@ class MeshSpec:
         Raises
         ------
         InvariantViolationError
-            If ``factor`` is not positive, or a refinement has no
-            ``transition`` and there is no ``max_size`` to take one from.
+            If ``factor`` is not positive, a refinement has no
+            ``transition`` and there is no ``max_size`` to take one from, or
+            the sizes come from a ``level``.
         """
+        if self.level is not None:
+            msg = f"level ({self.level.value}) has no size to scale: give max_size instead"
+            raise InvariantViolationError(msg)
         refinements = []
         for refinement in self.refinements:
             if refinement.transition is None and self.max_size is None:

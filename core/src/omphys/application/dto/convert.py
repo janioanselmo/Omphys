@@ -90,6 +90,7 @@ from omphys.domain.geometry import (
     CellShape,
     Geometry,
     MeshBox,
+    MeshLevel,
     MeshRefinement,
     MeshSize,
     MeshSpec,
@@ -862,6 +863,12 @@ class _Converter:
                 "used as it is: refine it in the program that made it"
             )
             self.problems.append(Problem(msg, ("mesh", "refinements")))
+        if doc.level is not None and "mesh" in (geometry.source or {}):
+            msg = (
+                "level does not apply to a ready-made mesh (geometry.source.mesh), which is used "
+                "as it is: leave level out"
+            )
+            self.problems.append(Problem(msg, ("mesh", "level")))
         if doc.optimize and (why := _not_optimized(geometry)):
             self.problems.append(Problem(why, ("mesh", "optimize")))
         refinements = [
@@ -871,8 +878,10 @@ class _Converter:
         adaptive = (
             None if doc.adaptive is None else AdaptiveRefinement(**doc.adaptive.model_dump())
         )
+        by_hand = "max_size" if doc.max_size is not None else "min_size"
+        both = doc.level is not None and getattr(doc, by_hand) is not None
         return self.attempt(
-            ("mesh",),
+            ("mesh", by_hand) if both else ("mesh",),
             lambda: MeshSpec(
                 max_size,
                 min_size,
@@ -881,6 +890,7 @@ class _Converter:
                 tuple(r for r in refinements if r is not None),
                 adaptive,
                 doc.optimize,
+                None if doc.level is None else MeshLevel(doc.level),
             ),
         )
 

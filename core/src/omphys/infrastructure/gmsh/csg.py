@@ -1135,7 +1135,7 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
         gmsh.model.add(str(model.name))
         report = build_csg(gmsh, csg, region_tags, boundary_tags)
         report.update(match_sides(gmsh, model))
-        report.update(apply_mesh_settings(gmsh, model))
+        report.update(apply_mesh_settings(gmsh, model, generate))
         gmsh.model.mesh.generate(generate)
         return report
 

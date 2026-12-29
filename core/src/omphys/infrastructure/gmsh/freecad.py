@@ -375,7 +375,7 @@ class GmshFreeCadMesher:
             map_interfaces(gmsh, file.cad, model, region_tags, interface_tags, named)
             report.update(_origin(file, ready))
             report.update(match_sides(gmsh, model))
-            report.update(apply_mesh_settings(gmsh, model))
+            report.update(apply_mesh_settings(gmsh, model, generate))
             gmsh.model.mesh.generate(generate)
             return report
 

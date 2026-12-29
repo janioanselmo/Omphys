@@ -8,6 +8,7 @@ from omphys.domain.geometry.continuity import check_contact_separates, continuit
 from omphys.domain.geometry.contour import Contour, ContourError, Segment
 from omphys.domain.geometry.entities import Boundary, BoundaryTag, Region, RegionTag
 from omphys.domain.geometry.geometry import Geometry
+from omphys.domain.geometry.mesh_level import LevelRule, MeshLevel
 from omphys.domain.geometry.mesh_spec import (
     SUPPORTED_GEOMETRIC_ORDERS,
     AdaptiveRefinement,
@@ -29,7 +30,9 @@ __all__ = [
     "Contour",
     "ContourError",
     "Geometry",
+    "LevelRule",
     "MeshBox",
+    "MeshLevel",
     "MeshRefinement",
     "MeshSize",
     "MeshSpec",

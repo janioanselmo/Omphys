@@ -21,7 +21,7 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import SimulationError
@@ -36,6 +36,9 @@ from omphys.infrastructure.gmsh.periodic import (
     moved,
     with_points,
 )
+
+if TYPE_CHECKING:
+    from omphys.infrastructure.gmsh.levels import LevelSizes
 
 MAX_CURVE_SAMPLES = 100_000
 MAX_SURFACE_SAMPLES = 1000
@@ -107,8 +110,12 @@ class Zone:
         return entry
 
 
-def apply_refinements(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
+def apply_refinements(
+    gmsh: Any, model: SimulationModel, base: LevelSizes | None = None
+) -> dict[str, Any]:
     """Set the background size field of ``model.mesh.refinements``.
+
+    ``base`` has the sizes of ``mesh.level`` (ADR 0075): the smallest of the two applies.
 
     Call it before ``generate``, once the physical groups exist. The size then
     comes only from the field: Gmsh's sizes at points and their extension from
@@ -124,8 +131,8 @@ def apply_refinements(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
     ------
     SimulationError
         If a box lies outside the geometry, an interface has no facet, a size
-        is above Gmsh's default (no ``max_size`` given), or the two sides of a
-        periodic constraint would get different sizes.
+        is above Gmsh's default or the level's largest size (no ``max_size``
+        given), or the two sides of a periodic constraint would get different sizes.
     """
     refinements = model.mesh.refinements
     if not refinements:
@@ -134,10 +141,14 @@ def apply_refinements(gmsh: Any, model: SimulationModel) -> dict[str, Any]:
     diagonal = math.dist(bounds[:3], bounds[3:])
     given = model.mesh.max_size
     far = diagonal / 10 if given is None else given.meters
+    if base is not None:
+        far = base.largest
     zones = [_zone(gmsh, model, r, far, bounds) for r in refinements]
     _check_periodic(gmsh, model, zones)
     field = gmsh.model.mesh.field
     parts = [tag for zone in zones for tag in _fields(gmsh, model, zone, diagonal)]
+    if base is not None:
+        parts.append(base.field)
     smallest = field.add("Min")
     field.setNumbers(smallest, "FieldsList", parts)
     field.setAsBackgroundMesh(smallest)
@@ -159,6 +170,13 @@ def _zone(
 ) -> Zone:
     where: Location = ("mesh", "refinements", str(refinement.name))
     size = refinement.size.meters
+    if model.mesh.level is not None and size > far:
+        msg = (
+            f"mesh refinement {refinement.name}: its size ({size:g} m) is above the largest size "
+            f"of mesh.level {model.mesh.level.value} on this geometry ({far:.3g} m), so it would "
+            "refine nothing: give a smaller size, or a coarser level"
+        )
+        raise SimulationError(msg, (*where, "size"))
     if model.mesh.max_size is None and size > far:
         msg = (
             f"mesh refinement {refinement.name}: its size ({size:g} m) is above the default size "

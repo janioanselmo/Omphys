@@ -408,9 +408,14 @@ class AdaptiveMeshDoc(_Strict):
 class MeshDoc(_Strict):
     """Meshing settings: the cell size, and smaller cells in some zones (``refinements``).
 
+    ``level`` (``coarse``, ``normal``, ``fine`` or ``very_fine``) chooses the sizes from the
+    geometry, instead of ``max_size`` and ``min_size`` (ADR 0075). It is a starting point, not
+    a promise of accuracy: compare with a finer level.
+
     ``optimize: true`` improves the worst tetrahedra of a 3D mesh once it is made.
     """
 
+    level: Literal["coarse", "normal", "fine", "very_fine"] | None = None
     max_size: QuantityText | None = None
     min_size: QuantityText | None = Field(default=None, json_schema_extra=ADVANCED)
     geometric_order: int = Field(default=1, json_schema_extra=ADVANCED)
