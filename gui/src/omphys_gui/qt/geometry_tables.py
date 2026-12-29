@@ -177,7 +177,8 @@ class _RowsEditor(FieldEditor):
             if typed:
                 box.setEditable(True)
                 box.setInsertPolicy(CompactBox.InsertPolicy.NoInsert)
-                box.setCompleter(None)  # else "hot" would become the "hot_face" of the list
+                # With one, "hot" would become the "hot_face" of the list.
+                box.setCompleter(None)  # type: ignore[arg-type]
                 line = box.lineEdit()
                 assert line is not None
                 line.editingFinished.connect(partial(self._typed, box, cell[0], chosen))
