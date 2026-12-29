@@ -136,3 +136,39 @@ def test_the_count_and_the_words_of_the_problems_follow_the_language() -> None:
     found = ValidationResult((error, missing, missing))
     assert found.summary() == "1 erro, faltam 2 (0.00 s)"
     assert ValidationResult().summary() == "válido (0.00 s)"
+
+
+def test_the_menus_that_add_have_no_english_word_left() -> None:
+    from omphys.interfaces.api import model_schema
+    from omphys_gui.model.nodes import BLOCKS, ENTRIES, Catalog
+    from omphys_gui.model.schema import SchemaIndex
+
+    data: Any = {
+        "geometry": {"space": "2d", "regions": ["a"], "boundaries": ["l", "r"]},
+        "physics": {"heat": {"type": "heat_transfer"}},
+        "studies": {"s": {"steps": [{"type": "transient"}]}},
+    }
+
+    def titles(schema: Any) -> dict[str, str]:
+        catalog = Catalog(SchemaIndex(schema))
+        offers = [o for section in ENTRIES for o in catalog.entries(data, section)]
+        offers += [o for block in BLOCKS for o in catalog.parts(data, block)]
+        return {offer.name: offer.title for offer in offers}
+
+    english = titles(model_schema(modules=True))
+    language.use("pt_BR")
+    try:
+        said = titles(model_schema(modules=True, language="pt_BR"))
+    finally:
+        language.use("en")
+    assert said["periodic"] == "Periódica"
+    same = {name for name, title in said.items() if english[name] == title}
+    assert same <= {"precice"}, same  # the name of a program
+
+
+def test_every_choice_keeps_its_title_where_two_schemas_name_them() -> None:
+    from omphys_gui.model.schema import merge
+
+    key = "x-omphys-titles"
+    both = merge({key: {"a": "A", "b": "B"}}, {key: {"a": "One"}})
+    assert both[key] == {"a": "One", "b": "B"}

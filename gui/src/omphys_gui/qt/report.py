@@ -16,6 +16,7 @@ from omphys_gui.model.report import (
     ReportJob,
     ReportOutcome,
     no_drawing,
+    not_drawn,
     proposed_name,
     write_report,
 )
@@ -70,6 +71,8 @@ class ReportMaker(QObject):
         Returns the model open.
     open_file : callable, optional
         Opens the report once it is written, with the program that the system has for it.
+    log : callable, optional
+        Takes a line for the log of the window: why a report has no pictures, or was not written.
     """
 
     def __init__(
@@ -77,11 +80,13 @@ class ReportMaker(QObject):
         view: ResultsView,
         document: Callable[[], ModelDocument],
         open_file: Callable[[Path], bool] | None = None,
+        log: Callable[[str], None] = lambda _line: None,
     ) -> None:
         super().__init__(view)
         self.view = view
         self._document = document
         self.open_file = open_file or _open_file
+        self._log = log
         view.report_requested.connect(self.make)
         view.report_row.finished.connect(self._written)
 
@@ -128,6 +133,11 @@ class ReportMaker(QObject):
         return path if name else None
 
     def _written(self, outcome: ReportOutcome) -> None:
+        lines, drawing = list(outcome.log), self.view.canvas.graphics
+        if drawing is not None and not drawing.ok and not outcome.cancelled:
+            lines.insert(0, not_drawn(drawing.reason))  # known before: the job was not asked
+        for line in lines:
+            self._log(self.tr("Report: {0}").format(line))
         if outcome.ok and not self.open_file(outcome.target):
             text = self.view.report_row.label.text()
             self.view.report_row.label.setText(

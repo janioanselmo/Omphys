@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from PySide6.QtCore import QLocale, QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model.meshing import BY_HAND, GOOD, LEVELS, POOR, MeshChoice, MeshFacts
 from omphys_gui.qt.icon import icon
+from omphys_gui.qt.numbers import counted
 
 
 class MeshBar(QWidget):
@@ -140,9 +141,8 @@ class MeshBar(QWidget):
     def _said(self, choice: MeshChoice, facts: MeshFacts, *, busy: bool) -> str:
         if busy:
             return self.tr("Making the mesh...")
-        number = QLocale().toString
         if facts.cells is not None:
-            parts = [self.tr("{0} cells").format(number(facts.cells)) + self._quality(facts)]
+            parts = [self.tr("{0} cells").format(counted(facts.cells)) + self._quality(facts)]
             if facts.limited:
                 parts.append(
                     self.tr(
@@ -156,13 +156,13 @@ class MeshBar(QWidget):
             return self.tr(
                 "\N{WARNING SIGN} These sizes ask for about {0} cells. The computer may not take "
                 "them: check the size and its unit."
-            ).format(number(facts.estimated or 0))
+            ).format(counted(facts.estimated or 0))
         if choice.from_file:
             return self.tr("The mesh comes ready from the file.")
         if choice.chosen == BY_HAND:
             about = facts.estimated
             return (
-                self.tr("About {0} cells, with the sizes of the settings.").format(number(about))
+                self.tr("About {0} cells, with the sizes of the settings.").format(counted(about))
                 if about is not None
                 else self.tr("The cells have the sizes of the settings.")
             )
@@ -174,11 +174,11 @@ class MeshBar(QWidget):
     def _quality(self, facts: MeshFacts) -> str:
         if facts.worst is None:
             return "."
-        worst = QLocale().toString(facts.worst, "f", 2)
+        worst = f"{facts.worst:.2f}"
         if facts.worst < POOR:
             return self.tr(
                 ". \N{WARNING SIGN} Poor quality: {0} nearly flat (worst {1}, ideal 1)."
-            ).format(QLocale().toString(facts.poor_cells), worst)
+            ).format(counted(facts.poor_cells), worst)
         word = self.tr("Good") if facts.worst >= GOOD else self.tr("Fair")
         return self.tr(". {0} quality (worst cell {1}, ideal 1).").format(word, worst)
 

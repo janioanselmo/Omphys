@@ -352,7 +352,7 @@ class ModelPanel(QWidget):
         below.setSpacing(3)
         for button in (self.rename_button, self.remove_button):
             button.setMinimumWidth(30)
-            below.addWidget(button, 1)
+            below.addWidget(button, button.sizeHint().width())  # each what it needs
         self.up_button = self._mover(Qt.ArrowType.UpArrow, self.up_action)
         self.down_button = self._mover(Qt.ArrowType.DownArrow, self.down_action)
         below.addWidget(self.up_button)
@@ -400,7 +400,7 @@ class ModelPanel(QWidget):
             row.setSpacing(3)
             for block in blocks:
                 buttons[block] = self._adder(block, step, page)
-                row.addWidget(buttons[block], 1)
+                row.addWidget(buttons[block], buttons[block].sizeHint().width())
             rows.addLayout(row)
         return page, buttons
 

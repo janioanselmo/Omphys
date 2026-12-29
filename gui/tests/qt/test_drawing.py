@@ -453,12 +453,9 @@ def test_gmsh_builds_the_outline_that_was_drawn(window: MainWindow, qtbot: QtBot
     assert area == pytest.approx(9 * CM**2, rel=1e-9)
 
 
-@pytest.mark.parametrize(
-    ("system", "read"),
-    [("pt_BR", "5,385 cm   (7,5; 3)"), ("en_US", "5.385 cm   (7.5; 3)")],
-)
-def test_what_is_shown_follows_the_system_and_the_file_takes_a_point(
-    window: MainWindow, qtbot: QtBot, system: str, read: str
+@pytest.mark.parametrize("system", ["pt_BR", "en_US"])
+def test_a_comma_is_read_and_a_point_is_shown_as_in_the_file(
+    window: MainWindow, qtbot: QtBot, system: str
 ) -> None:
     before = QLocale()
     QLocale.setDefault(QLocale(system))
@@ -468,7 +465,7 @@ def test_what_is_shown_follows_the_system_and_the_file_takes_a_point(
         hand.move(2.5, 1)  # the first event of a mouse only enters the sheet
         hand.move(7.5, 3)
         target = hand.sheet.target
-        assert target is not None and hand.sheet.said(target) == read
+        assert target is not None and hand.sheet.said(target) == "5.385 cm   (7.5, 3)"
         hand.type("7,5; 3")
         hand.type("2,5; 3")
         hand.press(KEY.Key_Return)

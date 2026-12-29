@@ -78,9 +78,8 @@ def draw_curves(
         )
     axes.set_title(plot.title, color=look.ink, fontsize=look.letters())
     axes.set_xlabel(plot.x_label, color=look.soft, fontsize=look.letters())
-    long = len(plot.y_label) > LONGEST_LABEL and plot.y_name in plot.title
-    unit = f"({display_unit(plot.y_unit)})" if plot.y_unit else ""
-    axes.set_ylabel(unit if long else plot.y_label, color=look.soft, fontsize=look.letters())
+    axes.set_ylabel("", color=look.soft, fontsize=look.letters())
+    name_height(axes, plot)
     axes.ticklabel_format(useOffset=False)
     low, high = limits or ends(plot)
     margin = 0.05 * (high - low)
@@ -92,6 +91,18 @@ def draw_curves(
             facecolor=look.paper,
             framealpha=0.8,
         )
+
+
+def name_height(axes: Any, plot: Plot) -> None:
+    """Write what the vertical axis is: only the unit, where the name is too long for the height.
+
+    The name is in the title then. The axis has some three quarters of the height of the figure,
+    and a letter is about half as wide as its size.
+    """
+    room = 0.75 * 72 * axes.figure.get_figheight() / (0.55 * axes.yaxis.label.get_fontsize())
+    long = len(plot.y_label) > min(LONGEST_LABEL, room) and plot.y_name in plot.title
+    unit = f"({display_unit(plot.y_unit)})" if plot.y_unit else ""
+    axes.set_ylabel(unit if long else plot.y_label)
 
 
 def ends(plot: Plot) -> tuple[float, float]:

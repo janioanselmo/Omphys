@@ -447,7 +447,7 @@ class QuantityEditor(FieldEditor):
         self.yaml = YamlEditor(spec, self)
         self.yaml.committed.connect(self._yaml_committed)
         tip = _help(spec)
-        if spec.dimension:
+        if spec.dimension not in ("", "dimensionless"):
             tip = f"{tip}\n[{spec.dimension}]".strip()
         if spec.varies_in:
             tip += "\n" + self.tr("May vary in: {0}").format(", ".join(spec.varies_in))

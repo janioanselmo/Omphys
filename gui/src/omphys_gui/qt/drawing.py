@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from itertools import pairwise
 
-from PySide6.QtCore import QEvent, QLocale, QPointF, QRectF, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAccessible,
     QAccessibleAnnouncementEvent,
@@ -452,7 +452,7 @@ class Sheet(QWidget):
         return _written(shown(metres, unit, self.paper.step(unit)))
 
     def said(self, target: Target) -> str:
-        """Write the length of the next line and where it ends: ``6 cm  (6; 1)``."""
+        """Write the length of the next line and where it ends: ``6 cm  (6, 1)``."""
         drawing, unit = self.drawing, self.drawing.unit
         x, y = map(self.length, target.point)
         across, up = drawing.axes
@@ -462,7 +462,7 @@ class Sheet(QWidget):
         if not drawing.points:
             return place
         length = self.length(math.dist(drawing.points[-1], target.point))
-        return f"{length} {unit}   ({x}; {y})"
+        return f"{length} {unit}   ({x}, {y})"
 
 
 class DrawingPanel(QWidget):
@@ -671,7 +671,7 @@ class DrawingPanel(QWidget):
             self._tell(self.sheet.said(target))
         elif points:
             x, y = map(self.sheet.length, points[-1])
-            self._tell(self.tr("{0} points, the last at ({1}; {2})").format(len(points), x, y))
+            self._tell(self.tr("{0} points, the last at ({1}, {2})").format(len(points), x, y))
 
     def _tell(self, text: str) -> None:
         QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self.field, text))
@@ -723,13 +723,8 @@ class DrawingPanel(QWidget):
 
 
 def _written(value: float) -> str:
-    """Write a number as the system does (``2,5``), with nothing between the thousands.
-
-    Only for what is read on the sheet: the model file always takes a point.
-    """
-    locale = QLocale()
-    locale.setNumberOptions(QLocale.NumberOption.OmitGroupSeparator)
-    return locale.toString(value, "g", 10)
+    """Write a number of the sheet, with a point as in the fields and in the model file."""
+    return f"{value:.10g}"
 
 
 def _faint(colour: QColor, strength: float) -> QColor:

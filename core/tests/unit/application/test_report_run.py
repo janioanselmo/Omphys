@@ -389,6 +389,52 @@ def test_no_manifest_is_a_problem() -> None:
     assert "no run manifest" in outcome.problems[0].message
 
 
+FOLDERS = {
+    "windows": "F:\\Meus Clientes\\Cliente Secreto\\Ana Conceição",
+    "slashes": "C:/Users/Fulano da Silva/Cliente Secreto",
+    "share": "\\\\servidor\\Cliente Secreto\\Ana Conceição",
+    "wsl": "/mnt/c/Users/Fulano da Silva/Cliente Secreto",
+    "home": "/home/fulano/Cliente Secreto/Ana Conceição",
+    "own": "/Fulano da Silva/Cliente Secreto",
+}
+
+
+@pytest.mark.parametrize("folder", FOLDERS.values(), ids=FOLDERS)
+def test_the_report_does_not_tell_whose_computer_it_was(folder: str) -> None:
+    sep = "/" if "/" in folder else "\\"
+    file = f"{folder}{sep}peça um.step"
+    manifest = {
+        **MANIFEST,
+        "model": {**MANIFEST["model"], "file": f"{folder}{sep}model.yaml"},
+        "parameters": {"from": file},
+        "geometry": {"source": file, "regions": {"wall": {"file": file}}},
+        "physics": {"eq": {"type": "pde", "equation": {"about": file, "é": '"x" + "y"'}}},
+        "engine": {
+            **MANIFEST["engine"],
+            "adaptive": {"warning": f"stopped: read {file} now"},
+            "notes": [
+                "kept as it is, 50 W/m",
+                f"read '{file}' now",
+                f"cannot write in {folder}",
+                f"Cliente Secreto{sep}partes",
+            ],
+        },
+        "warnings": [{"material": file, "property": "density"}],
+        "files": [file],
+    }
+    document = build_report(manifest, FOLDER, _tables(), (folder,))
+    text = document.title + "".join(_text(section) for section in document.sections)
+    for secret in ("Cliente", "Secreto", "Ana", "Concei", "Fulano", "fulano", "Silva", "servidor"):
+        assert secret not in text, secret
+    assert text.count("um.step") >= 6  # the files are told, so the places were read
+    notes = _section(document, "Warnings and notes").lines
+    assert "note: kept as it is, 50 W/m" in notes
+    assert (
+        notes[-1].startswith("1 note(s) or warning(s) left out") and "manifest.json" in notes[-1]
+    )
+    assert '"é"' in text
+
+
 def test_a_minimal_manifest_still_gives_a_report() -> None:
     document = build_report({"model": {"name": "m"}}, FOLDER, FakeTables({}))
     assert [s.title for s in document.sections] == [

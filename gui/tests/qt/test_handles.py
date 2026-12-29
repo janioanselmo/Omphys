@@ -270,3 +270,23 @@ def test_the_handles_are_of_a_shape_selected_in_the_step(window: MainWindow, qtb
     window._hide_shapes([])
     window.select_path(("mesh",))
     assert not view.handles.shown and not view.row.isVisible()
+
+
+def test_a_handle_is_seen_in_its_colour_with_a_light_edge(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    import numpy as np
+    from matplotlib.colors import to_rgb
+
+    from omphys_gui.view3d.handles import COLOURS
+
+    _open(window, qtbot, PLATE, "hole")
+    window.select_path(HOLE)
+    picture = window.view.plotter.screenshot(return_img=True).astype(float) / 255
+    for name in ("x", "y"):
+        x, y = Mouse(window).on(name)
+        up, across = picture.shape[0] - round(y), round(x)
+        near = picture[up - 6 : up + 7, across - 6 : across + 7].reshape(-1, 3)
+        far = np.abs(near - to_rgb(COLOURS[name])).max(axis=1)
+        assert far.min() < 0.25, name  # its colour, a little shaded
+        assert near.min(axis=1).max() > 0.95, name  # and white beside it, over the body
