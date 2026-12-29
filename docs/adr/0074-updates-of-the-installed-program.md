@@ -238,9 +238,9 @@ and the real WSL. The answer to *To measure* is that the runner can do it all.
 - **Still to be seen with the next published version:** the download from GitHub, the author's key, SmartScreen, and the
   first update of a user, which can only be from the version after 1.4.0 to the one after that.
 
-### Addendum of 2026-12-29 (proposed): the button *Install the engine*
+### Addendum of 2026-12-29: the button *Install the engine*
 
-- **Status of this addendum:** proposed; the four questions at its end are for the author.
+- **Status of this addendum:** accepted (Jânio, 2026-12-29: *"Confirmo TUDO!"*), with the four suggestions at its end.
 
 **Why.** Who installs the interface for the first time still had to download a second file, open PowerShell and paste a command.
 Most beginners would stop there. The interface already carries `Install-Omphys.ps1`, the keys and the code that downloads and checks.
@@ -274,7 +274,7 @@ text be without a translation.
 **Not proven until a clean Windows is used:** the question of Windows asked by a program without a window of its own, `wsl --install` started by it, the restart, the time, and the
 messages of `wsl.exe` where WSL never was. The procedure is in [how to maintain](../how-to/maintain-and-update.md#try-the-first-installation-on-a-clean-windows).
 
-**Questions for the author:**
+**Questions for the author**, answered by Jânio on 2026-12-29: yes to the four, as suggested.
 
 1. The offer comes at each opening until there is an engine. *Suggestion:* yes, with *Later*; without an engine nothing runs.
 2. No *Cancel* while the engine is installed, some minutes. *Suggestion:* yes; half of it would go on inside WSL.
