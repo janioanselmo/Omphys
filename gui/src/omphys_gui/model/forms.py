@@ -20,6 +20,8 @@ Kinds, from the schema keywords:
 - an object with named keys: a group of fields;
 - the maps of a FreeCAD source: a group with a field for each region, boundary, interface and
   cell (:mod:`omphys_gui.model.freecad`);
+- the sides of a primitive and the interfaces: a table of names and lists
+  (:mod:`omphys_gui.model.geometry_tables`), where one can hold what is written;
 - what an interface of a co-simulation reads and writes: a group for each entry, with buttons
   that add and remove them (:mod:`omphys_gui.model.exchange_edit`);
 - one of some words that may be written as a map with its details (``exchange``): a group with
@@ -41,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from omphys_gui.model import exchange_edit, freecad
+from omphys_gui.model import exchange_edit, freecad, geometry_tables
 from omphys_gui.model.builder import (
     BOUNDARIES,
     PRIMITIVES_KEY,
@@ -115,10 +117,13 @@ class DocumentEdit:
         Makes the edit; the editor shows its outcome itself.
     reshapes : bool, optional
         Whether other fields of the form change with it, so that it has to be built again.
+    changes : tuple of KeyPath, optional
+        The other fields of the form that show what it changes.
     """
 
     run: Callable[[ModelDocument], None]
     reshapes: bool = False
+    changes: tuple[KeyPath, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +164,8 @@ class FieldKind(StrEnum):
     GROUP = "group"
     SWEEP = "sweep"
     OUTLINE = "outline"
+    SIDES = "sides"
+    INTERFACES = "interfaces"
     YAML = "yaml"
 
 
@@ -219,6 +226,8 @@ class FieldSpec:
         The keys of the model that such a field edits: their problems are shown at it.
     buttons : tuple of EntryButton, optional
         For a ``GROUP`` of entries, the one that adds one; for an entry, the one that removes it.
+    rename : callable, optional
+        For a table of names, what gives a row another name, wherever the model has it.
     """
 
     key: str
@@ -246,6 +255,7 @@ class FieldSpec:
     shown: Any = None
     holds: tuple[KeyPath, ...] = ()
     buttons: tuple[EntryButton, ...] = ()
+    rename: Callable[[ModelDocument, Any, str], None] | None = field(default=None, compare=False)
 
     def say(self, choice: Any) -> str:
         """Return a choice in words."""
@@ -349,6 +359,8 @@ def form_at(
             else spec
             for spec in specs
         )
+    if path == ("geometry",):
+        specs = tuple(_geometry_table(index, spec, value) for spec in specs)
     if path[:-1] == SHAPES:
         kinds = _kinds_in(data)
         specs = tuple(
@@ -455,6 +467,9 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
         else:
             document.remove(path)
         return switched or _names_in_document(document, path)
+    if path == ("geometry", "source", "primitive"):  # another shape has other fields
+        document.set_value(path, value)
+        return True
     if path[:-2] == SHAPES and path[-1] == "primitive":
         change_primitive(document, index, path[:-1], str(value))
         return True
@@ -477,7 +492,8 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
             _drop_unknown(document, index, path[:1])
         return True
     document.set_value(path, yaml_value(value))
-    return switched or _names_in_document(document, path)
+    a_table = path in (geometry_tables.SIDES, geometry_tables.INTERFACES)  # maybe one now
+    return switched or a_table or _names_in_document(document, path)
 
 
 def _apply_exchange(
@@ -637,6 +653,46 @@ def _document_fields(
         if inside:
             made.append(replace(spec, kind=FieldKind.GROUP, fields=tuple(inside)))
     return tuple(made)
+
+
+def _geometry_table(index: SchemaIndex, spec: FieldSpec, geometry: Any) -> FieldSpec:
+    """Make tables of the sides of a primitive and of the interfaces, where one can hold them."""
+    written = geometry if isinstance(geometry, Mapping) else {}
+    if spec.path == geometry_tables.INTERFACES:
+        if geometry_tables.read_interfaces(written.get("interfaces")) is None:
+            return spec
+        text = tr(
+            "The faces between two regions that have a name, for a condition or a result there. "
+            "A flow counts from the first region to the second."
+        )
+        rename = partial(_renamed, geometry_tables.name_interface, index)
+        return replace(spec, kind=FieldKind.INTERFACES, description=text, rename=rename)
+    source = written.get("source")
+    if spec.path != geometry_tables.SIDES[:-1] or source_kind(source) != "primitive":
+        return spec
+    if not isinstance(source, Mapping) or geometry_tables.read_sides(source.get("sides")) is None:
+        return spec
+    text = tr("Which boundary each side of the shape is. A side without a name is left alone.")
+    rename = partial(_renamed, geometry_tables.name_side, index)
+    return replace(
+        spec,
+        fields=tuple(
+            replace(each, kind=FieldKind.SIDES, description=text, rename=rename)
+            if each.path == geometry_tables.SIDES
+            else each
+            for each in spec.fields
+        ),
+    )
+
+
+def _renamed(
+    run: Callable[[ModelDocument, SchemaIndex, Any, str], None],
+    index: SchemaIndex,
+    document: ModelDocument,
+    row: Any,
+    name: str,
+) -> None:
+    run(document, index, row, name)
 
 
 def _space(data: Any) -> Any:

@@ -6,11 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QModelIndex, QSettings, Qt
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QModelIndex, QSettings, Qt, QUrl
+from PySide6.QtGui import QAction, QFont, QKeySequence
 from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
 
+from omphys_gui.model import guide
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.search import everything
 from omphys_gui.model.steps import Progress, Step, StepState
@@ -223,3 +224,48 @@ def test_a_step_without_items_says_what_to_do(window: MainWindow) -> None:
     assert window.selected_path is None and settings.fragment.isHidden()
     assert "add one" in settings.detail.text()
     assert settings.title.y() < 40, "at the top, not in the middle"
+
+
+# ------------------------------------------------------------------ the guide
+@pytest.fixture
+def visited(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The addresses given to the browser, which does not open."""
+    addresses: list[str] = []
+
+    def visit(address: QUrl) -> bool:
+        addresses.append(address.toString())
+        return True
+
+    monkeypatch.setattr(main_window.QDesktopServices, "openUrl", visit)
+    return addresses
+
+
+def test_f1_opens_the_guide_at_the_step(
+    qtbot: QtBot, window: MainWindow, visited: list[str]
+) -> None:
+    window.activateWindow()
+    for step in Step:
+        window.go_to_step(step)
+        assert not visited, "nothing by itself"
+        qtbot.keyClick(window, Qt.Key.Key_F1)
+        assert visited.pop() == guide.address(step)
+    window.show_start()
+    qtbot.keyClick(window, Qt.Key.Key_F1)
+    assert visited == [guide.address(None)]
+    assert window.at_start, "the guide leaves the page as it is"
+
+
+def test_the_key_of_the_guide_is_of_nothing_else(window: MainWindow) -> None:
+    keys = [a.shortcut() for a in window.findChildren(QAction) if not a.shortcut().isEmpty()]
+    assert keys.count(QKeySequence(Qt.Key.Key_F1)) == 1
+
+
+def test_without_a_browser_the_address_is_told(
+    window: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(main_window.QDesktopServices, "openUrl", lambda _address: False)
+    monkeypatch.setattr(window, "report_error", said.append)
+    window.go_to_step(Step.MESH)
+    window.guide_action.trigger()
+    assert guide.address(Step.MESH) in said[0]
