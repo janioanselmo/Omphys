@@ -10,6 +10,7 @@ it in place, before the mirror and the move. No Qt and no VTK.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -30,6 +31,9 @@ TURN_STEPS: Mapping[str, float] = {"deg": 5, "degree": 5, "degrees": 5, "rad": 0
 
 STEP_PX = 4
 """A move goes in steps of about this many pixels, or more: 1, 2 or 5 of a power of ten."""
+
+_DECIMAL_COMMA = re.compile(r"([+-]?\d+),(\d+)((?:[eE][+-]?\d+)?(?:\s*[^\d\s.,$][^,$]*)?)$")
+"""A number with one comma and no point, its decimals, and an exponent or a unit after it."""
 
 Point = tuple[float, float, float]
 _ORIGIN: Point = (0.0, 0.0, 0.0)
@@ -397,12 +401,20 @@ def dragged(handle: Handle, by: float, step: float) -> str:
 def typed(handle: Handle, text: str) -> str:
     """Return what to write for a text typed: a number takes the unit of the handle.
 
+    A decimal comma becomes a point. ``1,500``, which may be 1.5 or 1500, stays as it is typed,
+    and the check of the model asks for a number.
+
     Examples
     --------
     >>> typed(Handle("x", "1 cm", 1, "cm"), "2.5"), typed(Handle("x", "1 cm", 1, "cm"), "$d")
     ('2.5 cm', '$d')
+    >>> typed(Handle("x", "1 cm", 1, "cm"), "2,5"), typed(Handle("x", "1 cm", 1, "cm"), "2,5 mm")
+    ('2.5 cm', '2.5 mm')
     """
     text = text.strip()
+    comma = _DECIMAL_COMMA.match(text)
+    if comma is not None and (len(comma[2]) != 3 or not int(comma[1])):
+        text = f"{comma[1]}.{comma[2]}{comma[3]}"
     split = split_quantity(text)
     return f"{split.number} {handle.unit}" if split is not None and not split.unit else text
 

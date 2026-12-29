@@ -58,6 +58,7 @@ def preview_model(
     couplings: CouplingCatalog | None = None,
     overrides: Mapping[str, Quantity] | None = None,
     geometry_only: bool = False,
+    full_mesh: bool = False,
 ) -> PreviewReport:
     """Validate a model, build its geometry with the solver's names and optionally write it.
 
@@ -77,6 +78,8 @@ def preview_model(
         Check and build only ``geometry`` and ``mesh`` (with ``parameters``), so that
         a model whose materials, physics or studies are missing or wrong is previewed
         (ADR 0036, addendum of 2026-12-13); its periodic constraints are not applied.
+    full_mesh : bool, optional
+        Give the cells that a run would have, with their number and quality (ADR 0075).
 
     Returns
     -------
@@ -100,7 +103,7 @@ def preview_model(
     if not validation.ok or validation.model is None:
         return PreviewReport(validation, problems=validation.problems)
     try:
-        preview = previewer.preview(validation.model, source, path.parent)
+        preview = previewer.preview(validation.model, source, path.parent, full_mesh=full_mesh)
     except SimulationError as error:
         return PreviewReport(validation, problems=(validation.failure(error, "geometry"),))
     if output is None:
