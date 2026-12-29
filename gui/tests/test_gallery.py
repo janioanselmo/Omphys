@@ -53,7 +53,7 @@ def test_an_example_needs_no_file_beside_it(name: str) -> None:
 def test_found_by_subject_and_by_words() -> None:
     assert list(found()) == list(GALLERY)
     assert "joule_wire" in found(Subject.HEAT) and "joule_wire" in found(Subject.ELECTRICITY)
-    assert list(found(text="  PIPE insulation ")) == ["pipe_insulation"]
+    assert list(found(text="  PIPE insulation ")) == ["hot_water_pipe"]
     assert not list(found(Subject.CHEMISTRY, "beam"))
 
 

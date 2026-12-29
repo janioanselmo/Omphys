@@ -47,6 +47,8 @@ class View:
         The field that gives the colours; of a 1D model, that of the curve.
     turned : float, optional
         Degrees that an axisymmetric section is turned around its axis, to be seen as the body.
+    long : float, optional
+        Metres that a plane section is drawn long, to be seen as the body.
     along : tuple of float, optional
         Where the eye is, seen from the centre; that of a drawing in the plane by default.
     up : tuple of float, optional
@@ -67,6 +69,7 @@ class View:
 
     field: str
     turned: float = 0.0
+    long: float = 0.0
     along: tuple[float, float, float] | None = None
     up: tuple[float, float, float] = (0.0, 0.0, 1.0)
     streams: bool = False
@@ -82,7 +85,13 @@ VIEWS: dict[str, View] = {
     "steel_wall": View("temperature", along=_BESIDE),
     "hollow_sphere": View("temperature", along=(-0.35, 1.0, 0.5), halved=True),
     "circuit_board": View("temperature", along=(1.0, 1.0, 1.2)),
-    "pipe_insulation": View("temperature", turned=270.0, along=(1.0, 0.45, 0.8)),
+    "hot_water_pipe": View(
+        "temperature", turned=270.0, along=(1.0, 0.45, 0.8), up=(0.0, 1.0, 0.0)
+    ),
+    "heat_sink": View("temperature", along=(1.0, -1.3, 0.9)),
+    "insulated_wall": View("temperature", long=1.6, along=(-1.0, 0.45, 0.8), up=(0.0, 1.0, 0.0)),
+    "copper_trace": View("temperature", long=0.03, along=(0.7, 0.9, 1.0), up=(0.0, 1.0, 0.0)),
+    "bracket_with_hole": View("von_mises_stress"),
     "thermal_stress_pipe": View("von_mises_stress", turned=270.0, along=(1.0, 0.45, 0.8)),
     "joule_wire": View("temperature", turned=270.0, along=(1.0, 0.45, 0.8), part=0.04),
     "busbar": View("electric_potential", along=_BESIDE),
@@ -223,8 +232,13 @@ def _field(run: Any, view: View) -> Any:
         )
         if not view.turned:
             plotter.add_mesh(outline(still), color=LINE, line_width=2, lighting=False)
-    if view.turned:
-        surface = _turned(drawn.extract_surface(algorithm=None), view.turned)
+    if view.turned or view.long:
+        flat = drawn.extract_surface(algorithm=None)
+        surface = (
+            _turned(flat, view.turned)
+            if view.turned
+            else flat.extrude((0.0, 0.0, view.long), capping=True)
+        )
         plotter.add_mesh(surface, scalars="colour", cmap=COLOUR_MAP, clim=limits, lighting=False)
         edges = surface.extract_feature_edges(40.0)
     else:
