@@ -28,7 +28,7 @@ from omphys_gui.model import views
 from omphys_gui.model.builder import refer, replace_names
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, unused_name
-from omphys_gui.model.language import tr
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.names import SECTIONS as READ_BY_NAME
 from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
@@ -46,6 +46,9 @@ STEPS = "steps"
 
 ENTRIES = ("couplings", "constraints", "probes", "state_variables", "global_variables", "events")
 """The sections whose entries are added by :func:`add_entry`, as the schema describes them."""
+
+_ONE = {"event": later("Event")}
+"""An entry whose name is in no other text of the window, for the translations to have it."""
 
 PARAMETERS = "parameters"
 
@@ -1208,7 +1211,9 @@ def _one_of(section: str) -> str:
 def _named(section: str, schema: Schema, needs: tuple[str, ...] = ()) -> Offer:
     """Return the offer of an entry without a type: ``probe``, of ``probes``."""
     one = _one_of(section)
-    return Offer(one, _line(schema), needs, written=False, label=tr(choice_text(one)))
+    return Offer(
+        one, _line(schema), needs, written=False, label=tr(_ONE.get(one, choice_text(one)))
+    )
 
 
 def _written(value: Any) -> Any:
