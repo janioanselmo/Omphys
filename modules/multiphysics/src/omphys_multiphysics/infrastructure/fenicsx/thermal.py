@@ -28,7 +28,7 @@ formulation documents it), integrated with the measure the solid publishes under
 alpha is zero outside the coupling's regions; in each region it is the
 material's constant, or its table in the temperature (a secant coefficient
 about :math:`T_{ref}`), linearly interpolated and held constant outside the
-table; the run says when the temperature leaves it.
+table; the run says when the temperature leaves it, or the ``valid_for`` range of the constant.
 
 The integrand is evaluated cell by cell, so either field may jump on an interface (ADR
 0020): each side of a ``thermal_contact`` strains with its own temperature. A solid whose
@@ -43,7 +43,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
-from omphys.domain.materials import ConstantModel, TabulatedModel
+from omphys.domain.materials import ConstantModel, Property, TabulatedModel
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.coupling import (
     CoupledGroup,
@@ -61,6 +61,17 @@ MEASURE_KEY = EIGENSTRAIN_KEY + ".measure"
 EXPANSION = "thermal_expansion_coefficient"
 PLANE_STRESS = "solid_mechanics_plane_stress"
 """The solid interface in plane stress, whose restrained thermal strain stores less energy."""
+
+
+def _limits(alpha: Property) -> tuple[float, float] | None:
+    """Temperatures, in K, for which alpha is given: its table, or the range of a constant."""
+    if isinstance(alpha.model, TabulatedModel):
+        points = [point.si_value for point in alpha.model.points]
+        return min(points), max(points)
+    for valid in alpha.valid_for:
+        if str(valid.variable) == "temperature" and valid.minimum.si_unit == "K":
+            return valid.minimum.si_value, valid.maximum.si_value
+    return None
 
 
 class ThermalExpansionFenicsx:
@@ -141,21 +152,21 @@ class ThermalExpansionFenicsx:
         return [CouplingTerm("solid", -integrand * dx)]
 
     def tables(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTable]:
-        """Return the table of alpha in the temperature of each material that has one."""
+        """Return the table, or the range of the constant, of each material's alpha in T."""
         model = group["solid"].context.model
         found: dict[str, CouplingTable] = {}
         for region in model.coupling_regions(setup):
             material = model.material_of(region)
             if material is None:  # pragma: no cover - the model checks this
                 continue
-            alpha = material.get_property(EXPANSION).model
-            if not isinstance(alpha, TabulatedModel):
+            alpha = material.get_property(EXPANSION)
+            limits = _limits(alpha)
+            if limits is None:
                 continue
             earlier = found.get(str(material.id))
             regions = (region,) if earlier is None else (*earlier.regions, region)
-            points = [point.si_value for point in alpha.points]
-            limits = (min(points), max(points))
-            found[str(material.id)] = CouplingTable(EXPANSION, "heat", limits, regions)
+            constant = not isinstance(alpha.model, TabulatedModel)
+            found[str(material.id)] = CouplingTable(EXPANSION, "heat", limits, regions, constant)
         return list(found.values())
 
     def zero_field_energy(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingEnergy]:
