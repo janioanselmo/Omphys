@@ -256,6 +256,8 @@ class MainWindow(QMainWindow):
         self.run_progress = RunProgress()
         self.last_outcome: RunOutcome | None = None
         self._run_active = False
+        self._run_broke = False
+        """Whether the last run of this model ended with an error."""
         self._at_run: tuple[tuple[str, str], tuple[QWidget | None, str]] = (("", ""), (None, ""))
         """The texts of the model, and the field with the cursor, when the run began."""
         self._run_document: ModelDocument | None = None
@@ -336,6 +338,7 @@ class MainWindow(QMainWindow):
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
+        self.results_view.run_requested.connect(lambda: self.run_action.trigger())
         if self._index is not None:
             self.results_view.set_titles(self._index.type_title)
         self.view_tabs = QTabWidget(self)
@@ -571,6 +574,7 @@ class MainWindow(QMainWindow):
         if self.form is not None:
             self.form.mark(findings)
         self._show_builder()
+        self._show_run_state()
 
     def _show_sweep_size(self) -> None:
         """Tell the sweep's editor what the latest check found: its size and values."""
@@ -774,6 +778,7 @@ class MainWindow(QMainWindow):
     def set_document(self, document: ModelDocument) -> None:
         """Show another model (and no longer the results of the one before)."""
         self._document = document
+        self._run_broke = False
         self.results_view.clear()
         self.sweep_panel.clear()
         self.study_panel.clear()
@@ -1149,6 +1154,7 @@ class MainWindow(QMainWindow):
         self._findings = ()
         self._result = None
         self.refresh()
+        self._show_run_state()
         self.validate_now()
 
     def _sync_text(self) -> None:
@@ -2342,14 +2348,33 @@ class MainWindow(QMainWindow):
             self._validated(self._generation, result)
         if not result.ok:
             self._bring(self.problems_dock)
-            wrong = any(item.severity is Severity.ERROR for item in self._findings)
-            self.report_error(
-                self.tr("The model has errors: fix them before running it.")
-                if wrong or result.failure
-                else self.tr("The model is not complete: Problems lists what is still missing.")
-            )
+            self.report_error(self._refusal(result))
             return None
         return result
+
+    def _refusal(self, result: ValidationResult | None) -> str:
+        """Say why the model that a check was of cannot run, or nothing."""
+        if result is None or result.ok:
+            return ""
+        wrong = any(item.severity is Severity.ERROR for item in self._findings)
+        return (
+            self.tr("The model has errors: fix them before running it.")
+            if wrong or result.failure
+            else self.tr("The model is not complete: Problems lists what is still missing.")
+        )
+
+    def _show_run_state(self) -> None:
+        """Say in the empty view of the results whether the model runs, or why it cannot."""
+        ours = self._run_document is self._document
+        refusal = self._refusal(self._result)
+        if self.running and not ours:
+            refusal = self.tr("Another model is running: wait for it to end, or stop it.")
+        self.results_view.nothing.show_state(
+            running=self.running and ours,
+            progress=self.run_label.text(),
+            refusal=refusal,
+            failed=self._run_broke,
+        )
 
     def _start(
         self,
@@ -2395,6 +2420,8 @@ class MainWindow(QMainWindow):
         self.progress_bar.setValue(0)
         self.progress_bar.setVisible(True)
         self.run_label.setText(self.tr("starting the engine..."))
+        self._run_broke = False
+        self._show_run_state()
         return True
 
     # ------------------------------------------------------------------ sensitivity studies
@@ -2542,9 +2569,12 @@ class MainWindow(QMainWindow):
             self.log.write(f"{item.name}: {item.message}")
         self.progress_bar.setValue(round(self.run_progress.fraction * 1000))
         self.run_label.setText(self.run_progress.text)
+        self._show_run_state()
 
     def _run_finished(self, outcome: RunOutcome) -> None:
         self.last_outcome = outcome
+        cancelled = self._runner.cancelled or outcome.process.cancelled
+        self._run_broke = self._run_document is self._document and not outcome.ok and not cancelled
         busy = self._edited_since_the_run()  # before the results are shown: that moves the cursor
         self._run_ended()
         ours = self._run_document is self._document
@@ -2568,7 +2598,7 @@ class MainWindow(QMainWindow):
                 problem = self._show_results(Path(outcome.manifest))
             if ours and not problem and not self.at_start and not busy:
                 self._to_the_results()
-        elif self._runner.cancelled or outcome.process.cancelled:
+        elif cancelled:
             self.log.write(self.tr("Run aborted."))
             self.run_label.setText(self.tr("aborted"))
         else:
@@ -2712,6 +2742,7 @@ class MainWindow(QMainWindow):
         self.view_tabs.setTabVisible(self.view_tabs.indexOf(self.sweep_panel), on)
 
     def _run_failed(self, message: str) -> None:
+        self._run_broke = self._run_document is self._document
         self._run_ended()
         self.run_label.setText(self.tr("failed"))
         self.report_error(self.tr("The run could not be followed: {0}").format(message))
@@ -2721,6 +2752,7 @@ class MainWindow(QMainWindow):
         self.study_panel.set_busy(False)
         self.run_action.setEnabled(True)
         self.abort_action.setEnabled(False)
+        self._show_run_state()
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
         """Write the problems of the tree in the colours of a new palette (light or dark)."""

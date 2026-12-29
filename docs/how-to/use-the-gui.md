@@ -158,8 +158,8 @@ natural frequencies and buckling loads. More: [Time stepping](../reference/model
 (guide-results)=
 ### Step 6: Results
 
-*Run* (F5) solves the model; what it still lacks is counted at the foot of the window, with *Go
-there*. When it ends, choose here the field, the instant and a cut, and read the plots and the tables. More:
+*Run model*, in the middle of the window, or F5, solves the model. If the button is off, the reason is
+under it, and *Go there*, at the foot of the window, leads to the first thing to correct. When the run ends, choose here the field, the instant and a cut, and read the plots and the tables. More:
 [The results](#the-results).
 
 ## Build the model
@@ -431,6 +431,10 @@ nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run:
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
 another machine opens too, and so does the folder of one point of a sweep; a
 `sweep.json` opens the [sweep](#sweeps) as a whole.
+
+Before the first run there is only a message, with *Run model* (the same as F5) and *Open results...*. If
+the model cannot run yet, the button is off and the reason is under it. While the model runs, the message says
+how far it is; if the run fails, it says so, and the *Log* has the reason. The controls come with the results:
 
 | Control | What it does |
 | --- | --- |

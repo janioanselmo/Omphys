@@ -23,11 +23,13 @@ from typing import Any
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QSlider,
+    QStackedWidget,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -44,6 +46,7 @@ from omphys_gui.model.results import (
 )
 from omphys_gui.model.units import display_unit
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
+from omphys_gui.qt.no_results import NoResults
 from omphys_gui.qt.numbers import NumberBox, WholeBox
 from omphys_gui.qt.panels import CompactBox, paint_of, with_file_name
 from omphys_gui.qt.plot import letter_scale
@@ -171,9 +174,12 @@ class ResultsView(QWidget):
     -------
     open_requested()
         The user asked to open a run's results.
+    run_requested()
+        The user asked to run the model, where there are no results yet.
     """
 
     open_requested = Signal()
+    run_requested = Signal()
 
     def __init__(
         self,
@@ -344,7 +350,8 @@ class ResultsView(QWidget):
         fourth.addWidget(self.time_slider, 1)
         fourth.addWidget(self.speed_box)
         fourth.addWidget(self.fixed_box)
-        layout = QVBoxLayout(self)
+        self.work = QWidget(self)
+        layout = QVBoxLayout(self.work)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(first)
         layout.addLayout(second)
@@ -353,6 +360,15 @@ class ResultsView(QWidget):
         layout.addWidget(self.video_row)
         layout.addWidget(self.pages, 1)
         layout.addWidget(self.status)
+        self.nothing = NoResults(self)
+        self.nothing.run_requested.connect(self.run_requested)
+        self.nothing.open_requested.connect(self.open_requested)
+        self._stack = QStackedWidget(self)
+        self._stack.addWidget(self.nothing)
+        self._stack.addWidget(self.work)
+        whole = QVBoxLayout(self)
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.addWidget(self._stack)
         for page in (self.line_page, self.probe_page, self.quantity_page):
             page.open(None)
         self._enable()
@@ -429,8 +445,9 @@ class ResultsView(QWidget):
         """
         results = open_results(path)
         previous = self.field.stem if self.field is not None else ""
-        self.clear()
+        self._forget()
         self.results = results
+        self._show_controls()
         for page in (self.line_page, self.probe_page, self.quantity_page):
             page.open(results)
         with QSignalBlocker(self.field_box):
@@ -449,6 +466,20 @@ class ResultsView(QWidget):
 
     def clear(self) -> None:
         """Show no results."""
+        self._forget()
+        self._show_controls()
+
+    def _show_controls(self) -> None:
+        """Show the controls where there are results, else what to do to have them."""
+        focus = QApplication.focusWidget()
+        had = focus is not None and self.nothing.isAncestorOf(focus)
+        self._stack.setCurrentWidget(self.nothing if self.results is None else self.work)
+        if had and self.results is not None:
+            self.field_box.setEnabled(bool(self.results.fields))
+            box = self.field_box if self.results.fields else self.open_button
+            box.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _forget(self) -> None:
         self.play_button.setChecked(False)
         self.results = None
         self.mesh = None
