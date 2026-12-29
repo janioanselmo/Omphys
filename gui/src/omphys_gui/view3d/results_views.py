@@ -59,15 +59,15 @@ def show(shown: ResultsView, view: object) -> None:
         return
     try:
         if not isinstance(view, Mapping):
-            raise ViewGoneError(tr(_UNREADABLE))
+            raise ViewGoneError(tr(UNREADABLE))
         _show(shown, view)
     except ViewGoneError as gone:
         shown.show_gone(str(gone))
     except (KeyError, TypeError, ValueError, IndexError):  # written by hand, and not right
-        shown.show_gone(tr(_UNREADABLE))
+        shown.show_gone(tr(UNREADABLE))
 
 
-_UNREADABLE = later("This view cannot be read: the list of problems says why.")
+UNREADABLE = later("This view cannot be read: the list of problems says why.")
 
 
 def _show(shown: ResultsView, view: View) -> None:
@@ -82,10 +82,10 @@ def _show(shown: ResultsView, view: View) -> None:
         shown.show_page(shown.probe_page)
         return
     if kind not in (views.PICTURE, views.LINE):
-        raise ViewGoneError(tr(_UNREADABLE))
+        raise ViewGoneError(tr(UNREADABLE))
     place = views.find_field(view, shown.results)
     instant = views.find_frame(view, shown.results.fields[place])
-    look = _display(view) if kind == views.PICTURE else None
+    look = display_of(view) if kind == views.PICTURE else None
     if kind == views.LINE:
         shown.line_page.ask(view)
     shown.restore(
@@ -99,7 +99,7 @@ def _show(shown: ResultsView, view: View) -> None:
     )
 
 
-def _display(view: View) -> Display:
+def display_of(view: View) -> Display:
     """Return how a picture is drawn."""
     cut = view.get("cut")
     section = Section()

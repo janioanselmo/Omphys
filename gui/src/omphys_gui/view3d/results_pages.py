@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model import views
 from omphys_gui.model.language import tr
-from omphys_gui.model.messages import field_words
 from omphys_gui.model.plots import (
     MASSES_TITLE,
     MODES_TITLE,
@@ -196,17 +195,13 @@ class LinePage(QWidget):
 
     def _list_lines(self, mesh: Any) -> None:
         """Offer the axes through the middle of the geometry and the run's line probes."""
-        bounds = [round(float(b), 12) + 0.0 for b in mesh.bounds]
-        middle = [(bounds[2 * a] + bounds[2 * a + 1]) / 2 for a in range(3)]
         lines: list[tuple[str, tuple[Point, Point, int] | None]] = []
         followed: dict[str, str] = {}
         for axis in range(3):
-            if bounds[2 * axis] < bounds[2 * axis + 1]:
-                ends = [list(middle), list(middle)]
-                ends[0][axis], ends[1][axis] = bounds[2 * axis], bounds[2 * axis + 1]
+            if (ends := views.axis_ends(mesh.bounds, axis)) is not None:
                 text = self.tr("Along {0}, through the middle").format("xyz"[axis])
                 followed[text] = "xyz"[axis]
-                lines.append((text, (_point(ends[0]), _point(ends[1]), LINE_POINTS)))
+                lines.append((text, (*ends, LINE_POINTS)))
         # The longest one first: a beam is looked at along its axis.
         lines.sort(key=lambda line: -max(b - a for a, b in zip(*line[1][:2], strict=True)))  # type: ignore[index]
         assert self._results is not None
@@ -378,23 +373,11 @@ class ProbePage(QWidget):
         ViewGoneError
             If the run does not have them.
         """
-        place = views.component_of(view) or 0
-        found = [
-            index
-            for index, series in enumerate(self._series)
-            if series.component == place
-            and views.matches(view, *map(series.entries[0].get, _PLACE))
-            and view.get("probe") == (series.entries[0].get("probe") if series.line else None)
-        ]
-        if not found:
-            if (probe := view.get("probe")) is not None:
-                text = self.tr("These results do not have {0} along the probe {1}.")
-                raise views.ViewGoneError(text.format(field_words(str(view.get("field"))), probe))
-            raise views.ViewGoneError(self.tr("These results have no point probes of this field."))
+        found = views.find_probes(view, self._series)
         self._asked = view
         self.panel.table_button.setChecked(bool(view.get("as_table")))
         with QSignalBlocker(self.series_box):
-            self.series_box.setCurrentIndex(found[0])
+            self.series_box.setCurrentIndex(found)
         self._read()
 
     def as_view(self) -> dict[str, Any] | None:

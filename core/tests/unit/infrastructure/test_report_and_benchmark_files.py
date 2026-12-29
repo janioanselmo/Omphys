@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import base64
+import re
 import sys
 from pathlib import Path
 
 import pytest
 
 from omphys.application.ports.module_source import DiscoveredModule
-from omphys.application.ports.report import Curve, Plot, ReportDocument, Section, Table
+from omphys.application.ports.report import (
+    Curve,
+    Picture,
+    Plot,
+    ReportDocument,
+    Section,
+    Table,
+)
 from omphys.domain.modules import ModuleKind, ModuleManifest
 from omphys.infrastructure.io.report import CsvTableReader, ReportFileWriter
 from omphys.infrastructure.io.yaml_reader import YamlMappingReader
@@ -41,6 +50,73 @@ def test_html_report_escapes_text(tmp_path: Path) -> None:
     assert text.startswith("<!DOCTYPE html>")
     assert "<li>a | b &lt;i&gt;</li>" in text
     assert "<caption>Field ranges</caption>" in text
+
+
+PNG = b"\x89PNG picture"
+
+PICTURED = ReportDocument(
+    "A <b>plate</b>",
+    (
+        Section(
+            "Model",
+            text=("One.\nTwo.",),
+            tables=(Table(("part", "size"), (("a", "1.5"), ("b", "2e-3")), colours=("#ff0000",)),),
+            parts=(Section("Views", pictures=(Picture("v", 'it"s', PNG, "<under>", half=True),)),),
+        ),
+    ),
+    origin="Run today.",
+    warnings=("Changed & run",),
+    language="pt-BR",
+)
+
+
+def test_an_html_report_is_one_file_that_asks_nothing_of_the_network(tmp_path: Path) -> None:
+    written = ReportFileWriter().write(PICTURED, tmp_path / "r.html", plots=True)
+    text = written.path.read_text(encoding="utf-8")
+    assert written.plots == () and list(tmp_path.iterdir()) == [written.path]
+    assert '<html lang="pt-BR">' in text
+    assert f'src="data:image/png;base64,{base64.b64encode(PNG).decode()}"' in text
+    assert "default-src 'none'" in text and "<script" not in text
+    assert not re.search(r"(?:https?:)?//\w", text)
+
+
+def test_an_html_report_escapes_what_it_is_given(tmp_path: Path) -> None:
+    written = ReportFileWriter().write(PICTURED, tmp_path / "r.html", plots=True)
+    text = written.path.read_text(encoding="utf-8")
+    assert "<h1>A &lt;b&gt;plate&lt;/b&gt;</h1>" in text
+    assert 'alt="it&quot;s"' in text and "&lt;under&gt;" in text
+    assert "One.<br>Two." in text and "Changed &amp; run" in text
+    assert text.count("background:#ff0000") == 1
+    assert '<th class="n">size</th>' in text and "<th>part</th>" in text
+
+
+def test_a_colour_that_is_not_one_is_not_written(tmp_path: Path) -> None:
+    table = Table(("a",), (("1",),), colours=('red"><script>',))
+    document = ReportDocument("m", (Section("s", tables=(table,)),))
+    written = ReportFileWriter().write(document, tmp_path / "r.html", plots=True)
+    assert "<script" not in written.path.read_text(encoding="utf-8")
+
+
+def test_only_a_very_long_word_of_a_table_may_be_cut(tmp_path: Path) -> None:
+    table = Table(("a",), (("short words that fill a line",), ("x" * 40,)))
+    document = ReportDocument("m", (Section("s", tables=(table,)),))
+    text = ReportFileWriter().write(document, tmp_path / "r.html", plots=True).path.read_text()
+    assert text.count('<td class="long">') == 1
+
+
+def test_a_markdown_report_has_its_pictures_beside_it_and_its_parts(tmp_path: Path) -> None:
+    written = ReportFileWriter().write(PICTURED, tmp_path / "r.md", plots=True)
+    text = written.path.read_text(encoding="utf-8")
+    assert written.plots == (tmp_path / "r_plots" / "v.png",)
+    assert written.plots[0].read_bytes() == PNG
+    assert "### Views" in text and "(r_plots/v.png)" in text and "> Changed & run" in text
+
+
+def test_the_plots_of_an_html_report_are_inside_it(tmp_path: Path) -> None:
+    pytest.importorskip("matplotlib")
+    written = ReportFileWriter().write(DOCUMENT, tmp_path / "report.html", plots=True)
+    assert written.plots == () and list(tmp_path.iterdir()) == [written.path]
+    assert 'src="data:image/png;base64,iVBORw0KGgo' in written.path.read_text(encoding="utf-8")
 
 
 def test_plots_are_skipped_with_a_note_without_matplotlib(

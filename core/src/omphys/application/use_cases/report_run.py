@@ -23,7 +23,7 @@ import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 from omphys.application.dto.convert import Problem
@@ -193,7 +193,7 @@ def _run_section(manifest: Mapping[str, Any]) -> Section:
     model = manifest.get("model", {})
     engine = manifest.get("engine", {})
     lines = [
-        f"Model: {model.get('name', '?')} ({model.get('file', '?')})",
+        f"Model: {model.get('name', '?')} ({PureWindowsPath(str(model.get('file', '?'))).name})",
         f"Model fingerprint (SHA-256): {model.get('sha256', '?')}",
     ]
     if "source_sha256" in model:
@@ -429,7 +429,7 @@ def _notes_section(manifest: Mapping[str, Any]) -> list[Section]:
     if warnings:
         title = "Fields that left the range of material data"
         tables.append(records_table(warnings, title=title))
-    if not lines:
+    if not lines and not tables:
         return []
     return [Section("Warnings and notes", tuple(lines), tuple(tables))]
 
