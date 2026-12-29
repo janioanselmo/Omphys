@@ -74,11 +74,11 @@ be filled in has the keyboard. Press Enter after each value.
    the only one. Press *Rename...* and call it `steel`.
 3. **Physics.** In the step *Physics*, *Add physics → Heat transfer*. Its form needs nothing now.
 4. **The hot face.** *Condition → Temperature*. In *Boundaries*,
-   type `hot_face`, or click that face in the 3D view. In *Temperature*, choose
-   `degC` in the unit box, then type `200` (a unit chosen later converts the number).
+   type `hot_face`, or click that face in the 3D view. In *Temperature*, type
+   `200`: the unit box says °C (another unit chosen later converts the number).
 5. **The cooled face.** *Condition → Convection*, with
    `cooled_face` in *Boundaries*, `50` in *Heat transfer coefficient*, in `W/(m^2*K)`, and
-   `degC` and `20` in *External temperature*.
+   `20` in *External temperature*, in °C.
 6. **Study.** In the step *Study*, *Add study → Stationary*: a study with one steady step.
 7. **The conductivity.** Go back to the step *Materials*, where *steel* is selected. In *Thermal conductivity*, type `14.9`, with the
    unit `W/(m*K)`. Now that the model has a physics, the form lists only the properties it reads.

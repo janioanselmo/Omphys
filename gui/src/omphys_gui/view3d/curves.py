@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from omphys_gui.model.plots import MAX_CURVES, Plot
-from omphys_gui.model.units import display_unit
+from omphys_gui.model.units import unit_sign
 
 LIGHT = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 DARK = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
@@ -101,7 +101,7 @@ def name_height(axes: Any, plot: Plot) -> None:
     """
     room = 0.75 * 72 * axes.figure.get_figheight() / (0.55 * axes.yaxis.label.get_fontsize())
     long = len(plot.y_label) > min(LONGEST_LABEL, room) and plot.y_name in plot.title
-    unit = f"({display_unit(plot.y_unit)})" if plot.y_unit else ""
+    unit = f"({unit_sign(plot.y_unit)})" if plot.y_unit else ""
     axes.set_ylabel(unit if long else plot.y_label)
 
 
@@ -110,7 +110,7 @@ def ends(plot: Plot) -> tuple[float, float]:
     from omphys_gui.view3d.results import colour_limits
 
     numbers = [v for c in plot.curves[:MAX_CURVES] for v in c.y if math.isfinite(v)]
-    return colour_limits(min(numbers, default=0.0), max(numbers, default=1.0))
+    return colour_limits(min(numbers, default=0.0), max(numbers, default=1.0), plot.shift)
 
 
 def plot_png(plot: Plot, limits: tuple[float, float] | None = None) -> bytes:

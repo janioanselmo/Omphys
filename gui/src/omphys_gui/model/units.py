@@ -16,11 +16,11 @@ _NUMBER = re.compile(r"^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*
 _POWER = re.compile(r"(?<=[\w)]) ?\*\* ?(?=-?[\d.])")
 
 COMMON_UNITS = (
-    "K", "degC", "degF",
-    "m", "cm", "mm", "um", "km",
+    "degC", "K", "degF",
+    "mm", "cm", "m", "um", "km",
     "s", "ms", "min", "h",
     "kg", "g",
-    "Pa", "kPa", "MPa", "GPa", "bar",
+    "MPa", "kPa", "Pa", "GPa", "bar",
     "N", "kN", "N/m^2",
     "J", "kJ", "J/mol", "kJ/mol",
     "W", "mW", "kW", "W/m^2", "W/m^3", "kW/m^3", "MW/m^3",
@@ -30,7 +30,29 @@ COMMON_UNITS = (
     "1/s", "1/min", "Hz", "kHz", "MHz",
     "rad", "degree",
 )  # fmt: skip
-"""Units offered in a unit box when they fit the field's dimension."""
+"""Units offered in a unit box when they fit the field's dimension, the everyday ones first."""
+
+_DECIMAL_COMMA = re.compile(r"([+-]?\d+),(\d+)((?:[eE][+-]?\d+)?(?:\s*[^\d\s.,$][^,$]*)?)$")
+"""A number with one comma and no point, its decimals, and an exponent or a unit after it."""
+
+
+def pointed(text: str) -> str:
+    """Write the decimal comma of one number as a point, and leave any other text as it is.
+
+    ``1,500``, which may be 1.5 or 1500, stays as it is typed, and the check of the model asks for
+    a number. So does what has more than one comma, a point too, or is an expression.
+
+    Examples
+    --------
+    >>> pointed("1,5"), pointed("-0,125 mm"), pointed("2,5e-3")
+    ('1.5', '-0.125 mm', '2.5e-3')
+    >>> pointed("1,500"), pointed("1.000,5"), pointed("0 m, 50 mm"), pointed("$(max(1,5))")
+    ('1,500', '1.000,5', '0 m, 50 mm', '$(max(1,5))')
+    """
+    comma = _DECIMAL_COMMA.match(text.strip())
+    if comma is None or (len(comma[2]) == 3 and int(comma[1])):
+        return text
+    return f"{comma[1]}.{comma[2]}{comma[3]}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +113,38 @@ def join_quantity(number: str, unit: str) -> str | float | int:
 def display_unit(unit: str) -> str:
     """Write a pint unit the way model files do: ``m**2`` as ``m^2``."""
     return unit.replace("**", "^")
+
+
+_SIGNS = {"degC": "\N{DEGREE SIGN}C", "degF": "\N{DEGREE SIGN}F", "um": "\N{MICRO SIGN}m"}
+_NAMED = re.compile(rf"\b(?:{'|'.join(_SIGNS)})\b")
+
+
+def unit_sign(unit: str) -> str:
+    """Return a unit as a person writes it; the model files keep :func:`display_unit`'s.
+
+    Examples
+    --------
+    >>> unit_sign("degC"), unit_sign("um"), unit_sign("W/(m**2*degC)")
+    ('\N{DEGREE SIGN}C', '\N{MICRO SIGN}m', 'W/(m^2*\N{DEGREE SIGN}C)')
+    """
+    return _NAMED.sub(lambda found: _SIGNS[found[0]], display_unit(unit))
+
+
+def unit_in_file(sign: str) -> str:
+    """Return a unit as a model file writes it, from the way a person does.
+
+    Examples
+    --------
+    >>> unit_in_file("\N{DEGREE SIGN}C"), unit_in_file("\N{MASCULINE ORDINAL INDICATOR}C")
+    ('degC', 'degC')
+    >>> unit_in_file("\N{GREEK SMALL LETTER MU}m"), unit_in_file("W/(m^2*K)")
+    ('um', 'W/(m^2*K)')
+    """
+    found = sign.replace("\N{MASCULINE ORDINAL INDICATOR}", "\N{DEGREE SIGN}")
+    found = found.replace("\N{GREEK SMALL LETTER MU}", "\N{MICRO SIGN}")
+    for name, written in _SIGNS.items():
+        found = found.replace(written, name)
+    return found
 
 
 def with_carets(message: str) -> str:
@@ -185,24 +239,48 @@ def moved(value: str, difference: str, times: float) -> str | None:
     return f"{number:.12g} {first.unit}".strip()
 
 
-def unit_choices(unit: str) -> tuple[str, ...]:
-    """Return the units offered for a field whose SI unit is ``unit``, that one first."""
-    first = display_unit(unit)
+def is_temperature(key: str) -> bool:
+    """Whether a key of a model file holds a temperature, and not a difference of two.
+
+    The schema says that both are in K. The name tells them apart: what is not called a
+    temperature, such as the tolerance of an exchange, may be a difference.
+
+    Examples
+    --------
+    >>> [is_temperature(key) for key in ("temperature", "external_temperature", "tolerance")]
+    [True, True, False]
+    """
+    return key == "temperature" or key.endswith("_temperature")
+
+
+def starting_unit(key: str, unit: str) -> str:
+    """Return the unit that an empty field starts with: degC for a temperature, else its own."""
+    return "degC" if unit == "K" and is_temperature(key) else display_unit(unit)
+
+
+def unit_choices(key: str, unit: str) -> tuple[str, ...]:
+    """Return the units offered for a field whose SI unit is ``unit``, the everyday ones first.
+
+    A field in K that may be a difference is offered K alone: 5 K are not -268.15 degC.
+    """
+    own = display_unit(unit)
     if not unit:
         return ("",)
+    if unit == "K" and not is_temperature(key):
+        return (own,)
     registry = _registry()
     try:
         dimensionality = registry.Unit(unit).dimensionality
     except Exception:  # noqa: BLE001 (an unknown unit: offer only its own)
-        return (first,)
-    found = [first]
+        return (own,)
+    found = []
     for candidate in COMMON_UNITS:
         try:
             if registry.Unit(candidate).dimensionality == dimensionality:
                 found.append(candidate)
         except Exception:  # noqa: BLE001 (a unit this pint does not know)
             continue
-    return tuple(dict.fromkeys(found))
+    return tuple(found) if own in found else (own, *found)
 
 
 @cache

@@ -32,7 +32,7 @@ from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import field_words
 from omphys_gui.model.outline import entry_label
 from omphys_gui.model.titles import in_words
-from omphys_gui.model.units import display_unit
+from omphys_gui.model.units import unit_sign
 
 MANIFEST_FILE = "manifest.json"
 SWEEP_FILE = "sweep.json"
@@ -130,12 +130,16 @@ class ResultField:
             )
         return text
 
-    def title(self, component: int | None = None) -> str:
-        """Return the title of the colour bar: the field, the component and the unit."""
+    def title(self, component: int | None = None, unit: str = "") -> str:
+        """Return the title of the colour bar: the field, the component and the unit.
+
+        ``unit`` is the one the values are shown in, where it is not that of the field.
+        """
         text = self.quantity(component)
         if self.modes:
             return tr("{0} (mode shape, any scale)").format(text)
-        return f"{text} ({display_unit(self.unit)})" if self.unit else text
+        unit = unit_sign(unit or self.unit)
+        return f"{text} ({unit})" if unit else text
 
 
 @dataclass(frozen=True, slots=True)

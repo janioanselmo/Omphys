@@ -42,10 +42,12 @@ from omphys_gui.model.language import tr
 from omphys_gui.model.titles import plain
 from omphys_gui.model.units import (
     convert,
-    display_unit,
     join_quantity,
+    pointed,
     split_quantity,
+    starting_unit,
     unit_choices,
+    unit_sign,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
 from omphys_gui.qt.numbers import tell
@@ -149,6 +151,8 @@ class TextEditor(FieldEditor):
         if not text:
             self._commit(REMOVE)
         elif self.spec.allows_number:
+            text = pointed(text)
+            self.line.setText(text)
             self._commit(join_quantity(text, "") if _is_number(text) else text)
         else:
             self._commit(text)
@@ -239,8 +243,9 @@ class SuggestionEditor(FieldEditor):
 class NumberEditor(FieldEditor):
     """An integer or a real number.
 
-    What is not one goes to the model as typed, for the check to refuse at this field. There is
-    no validator of Qt: it follows the language of the system, and made 15 of "1,5".
+    A decimal comma becomes a point. What is not a number goes to the model as typed, for the
+    check to refuse at this field. There is no validator of Qt: it follows the language of the
+    system, and made 15 of "1,5".
     """
 
     def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
@@ -257,7 +262,8 @@ class NumberEditor(FieldEditor):
         self.line.setText("" if value is None else str(value))
 
     def _finished(self) -> None:
-        text = self.line.text().strip()
+        text = pointed(self.line.text().strip())
+        self.line.setText(text)
         if not text:
             self._commit(REMOVE)
             return
@@ -436,9 +442,10 @@ class QuantityEditor(FieldEditor):
         self.number.editingFinished.connect(self._finished)
         self.unit = UnitBox(self)
         self.unit.setAccessibleName(self.tr("{0}: unit").format(spec.title))
-        for choice in unit_choices(spec.unit):
-            self.unit.addItem(choice)
-        self._unit = self.unit.currentText()
+        for choice in unit_choices(spec.key, spec.unit):
+            self.unit.addItem(unit_sign(choice))
+        self.unit.set_unit(starting_unit(spec.key, spec.unit))
+        self._unit = self.unit.unit()
         self.unit.currentTextChanged.connect(self._unit_changed)
         self.expression = QLineEdit(self)
         self.expression.setAccessibleName(self.tr("{0}: expression").format(spec.title))
@@ -479,14 +486,14 @@ class QuantityEditor(FieldEditor):
             split = split_quantity(value)
             if split is None:
                 self.number.setText("" if value is None else str(value))
-                self.unit.setCurrentText("")
+                self.unit.set_unit("")
             else:
                 self.number.setText(split.number)
-                self.unit.setCurrentText(split.unit)
+                self.unit.set_unit(split.unit)
             if value is None:
-                self.unit.setCurrentText(display_unit(self.spec.unit))
+                self.unit.set_unit(starting_unit(self.spec.key, self.spec.unit))
             self._show_mode(self.VALUE)
-        self._unit = self.unit.currentText()
+        self._unit = self.unit.unit()
         self.unit.blockSignals(False)
 
     def current_mode(self) -> str:
@@ -505,7 +512,9 @@ class QuantityEditor(FieldEditor):
     def _mode_changed(self, _index: int) -> None:
         self._show_mode(self.current_mode())
 
-    def _unit_changed(self, unit: str) -> None:
+    def _unit_changed(self, _text: str) -> None:
+        unit = self.unit.unit()
+        self.number.setText(pointed(self.number.text()))
         converted = convert(self.number.text(), self._unit, unit) if self.number.text() else None
         if converted is not None:
             self.number.setText(converted)
@@ -518,13 +527,14 @@ class QuantityEditor(FieldEditor):
             text = self.expression.text().strip()
             self._commit({"expression": text} if text else REMOVE)
             return
-        number = self.number.text().strip()
+        number = pointed(self.number.text().strip())
+        self.number.setText(number)
         if not number:
             self._commit(REMOVE)
         elif split_quantity(number) is None or not _is_number(number):
             self._commit(number)  # a parameter ($k), an expression in $(...) or a full text
         else:
-            self._commit(join_quantity(number, self.unit.currentText()))
+            self._commit(join_quantity(number, self.unit.unit()))
 
     def _yaml_committed(self, value: Any) -> None:
         self._commit(value)

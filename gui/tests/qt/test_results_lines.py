@@ -229,7 +229,7 @@ def test_the_controls_offer_what_the_field_can_show(view: ResultsView, qtbot: Qt
     assert not view.count_box.isEnabled()
     view.equal_box.setChecked(True)
     assert view.count_box.isEnabled() and view.display.equal_values == 10
-    assert "One equal value every 2.623 K" in view.status.text()
+    assert "One equal value every 2.623 \N{DEGREE SIGN}C" in view.status.text()
     view.open(DATA / "ramped_wall")  # a line: they would be points
     _wait(qtbot, view)
     assert not view.equal_box.isEnabled() and view.display.equal_values == 0

@@ -152,7 +152,7 @@ def test_a_line_and_its_table_come_back(view: ResultsView, qtbot: QtBot) -> None
     assert now is not None and now["as_table"]
     assert now["from"] == ["0 m", "0.005 m", "0 m"] and now["to"] == ["0.05 m", "0.005 m", "0 m"]
     qtbot.waitUntil(lambda: line.panel.plot is not None and len(line.panel.plot.x) == 201)
-    assert line.panel.plot is not None and line.panel.plot.x[-1] == pytest.approx(0.05)
+    assert line.panel.plot is not None and line.panel.plot.x[-1] == pytest.approx(50.0)  # mm
     assert not line.panel.drawn  # the table
 
 

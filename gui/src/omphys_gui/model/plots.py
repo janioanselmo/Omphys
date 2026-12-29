@@ -4,13 +4,15 @@
 numbers. The probe tables come from the ``*_probes.csv`` files the engine wrote, which hold the
 solution itself at each probe point (every digit, also for elements of degree 2), and the
 tables of boundary and region quantities and of modes from the run's ``manifest.json``.
-Everything is in SI units, as the engine writes it.
+Everything is read in SI units, as the engine writes it; :func:`in_units` and ``units`` of
+:func:`quantity_tables` pass it to those that the results are shown in.
 """
 
 from __future__ import annotations
 
 import csv
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import groupby
@@ -21,7 +23,8 @@ from omphys_gui.model.builder import TWO_WAYS, split_values, two_ways
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import field_words
 from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
-from omphys_gui.model.units import convert, display_unit, split_quantity
+from omphys_gui.model.shown_units import Scale, ShownUnits, by_size
+from omphys_gui.model.units import convert, display_unit, split_quantity, unit_sign
 
 MAX_CURVES = 8
 """Curves drawn at most: as many colours as stay easy to tell apart. The table has them all."""
@@ -92,6 +95,8 @@ class Plot:
         What the reader should know about the values.
     joined : bool, optional
         Whether a line goes through the points; not for random samples.
+    shift : float, optional
+        How far the zero of the vertical unit is from that of the quantity (273.15 in degC).
     """
 
     title: str
@@ -104,6 +109,7 @@ class Plot:
     places: tuple[tuple[str, tuple[float, ...]], ...] = ()
     note: str = ""
     joined: bool = True
+    shift: float = 0.0
 
     @property
     def x_label(self) -> str:
@@ -125,11 +131,36 @@ class Plot:
             *((self.y_name if alone else f"{self.y_name}, {c.label}") + unit for c in self.curves),
         )
         columns = (self.x, *(v for _, v in self.places), *(c.y for c in self.curves))
-        return Table(self.title, header, tuple(zip(*columns, strict=True)))
+        labels = tuple(_BRACKETS.sub(lambda unit: unit_sign(unit[0]), name) for name in header)
+        return Table(self.title, header, tuple(zip(*columns, strict=True)), labels=labels)
+
+
+_BRACKETS = re.compile(r"\[[^\[\]]*\]$")
 
 
 def _with_unit(name: str, unit: str) -> str:
-    return f"{name} ({display_unit(unit)})" if unit else name
+    return f"{name} ({unit_sign(unit)})" if unit else name
+
+
+def in_units(plot: Plot, shown: Scale) -> Plot:
+    """Return a plot read in SI with its curves in the unit that their field is shown in.
+
+    The distance along a line, and the coordinates of its points, get the unit that suits the
+    length of the line.
+    """
+    curves = tuple(replace(c, y=tuple(map(shown.value, c.y))) for c in plot.curves)
+    plot = replace(plot, y_unit=shown.label(plot.y_unit), curves=curves, shift=shown.shift)
+    if plot.x_unit != "m":
+        return plot
+    length = by_size("m", max(map(abs, plot.x), default=0.0))
+    places = tuple(
+        (name.replace("[m]", f"[{length.unit}]"), tuple(map(length.value, column)))
+        if name.endswith("[m]")
+        else (name, column)
+        for name, column in plot.places
+    )
+    x = tuple(map(length.value, plot.x))
+    return replace(plot, x_unit=length.unit, x=x, places=places)
 
 
 def write_table(table: Table, path: str | Path) -> None:
@@ -408,11 +439,14 @@ EXACT = later("The solver's own values at the probe points.")
 # ------------------------------------------------------------------ manifest tables
 
 
-def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
+def quantity_tables(
+    manifest: Mapping[str, Any], units: ShownUnits | None = None
+) -> tuple[Table, ...]:
     """Return the manifest's tables: boundary and region quantities, modes, probe ranges.
 
     Only those the run has, with the columns some row fills. A flow of a transient step has the
-    instant it holds for, which may be within the last time step.
+    instant it holds for, which may be within the last time step. The values of the probes are in
+    the units that ``units`` gives their fields, the rest as the run wrote it.
     """
     place = (("study", later("study")), ("step", later("step")), ("physics", later("physics")))
     value = (("value", later("value")), ("unit", later("unit")), ("time", later("time [s]")))
@@ -457,7 +491,7 @@ def quantity_tables(manifest: Mapping[str, Any]) -> tuple[Table, ...]:
         ),
         _table(
             tr("Probes, last instant"),
-            [row for e in _entries(manifest, "probes") for row in _probe_rows(e)],
+            [row for e in _entries(manifest, "probes") for row in _probe_rows(e, units)],
             (*place, ("field", later("field")), ("probe", later("probe"))),
             (
                 ("min", later("minimum")),
@@ -551,10 +585,21 @@ def _mass_rows(modes: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-def _probe_rows(entry: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _shown_ends(value: Any, shown: Scale) -> Any:
+    if isinstance(value, list):
+        return [_shown_ends(one, shown) for one in value]
+    return shown.value(value) if isinstance(value, int | float) else value
+
+
+def _probe_rows(entry: Mapping[str, Any], units: ShownUnits | None) -> list[dict[str, Any]]:
     """Return a row per component, with the range over the probe's points."""
     point = entry.get("kind") == "point"
     low, high = (entry.get("value"),) * 2 if point else (entry.get("min"), entry.get("max"))
+    if units is not None:
+        unit = str(entry.get("unit") or "")
+        shown = units.of(str(entry.get("physics")), str(entry.get("field")), unit)
+        low, high = _shown_ends(low, shown), _shown_ends(high, shown)
+        entry = {**entry, "unit": shown.label(unit)}
     parts = entry.get("components")
     if not parts or not isinstance(low, list) or not isinstance(high, list):
         return [{**entry, "min": low, "max": high}]
@@ -589,7 +634,10 @@ def _table(
         header,
         rows,
         labels=tuple((labels or {}).get(key) or tr(name) for key, name in columns),
-        words={word: tr(word) for word in (EVERY_REGION, NOT_AVAILABLE)},
+        words={
+            **{word: tr(word) for word in (EVERY_REGION, NOT_AVAILABLE)},
+            **{unit: unit_sign(unit) for unit in ("degC", "um")},
+        },
         names={
             name: {str(e[key]): _in_words(str(e[key])) for e in entries if e.get(key)}
             for key, name in columns
