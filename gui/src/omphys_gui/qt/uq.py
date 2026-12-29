@@ -377,7 +377,8 @@ class BarsPanel(PlotPanel):
     def _draw(self) -> None:
         bars = self.bars
         assert bars is not None
-        axes, colours, ink, soft, paper = self._clean_axes()
+        axes, look = self._clean_axes()
+        colours, ink, soft, paper = look.colours, look.ink, look.soft, look.paper
         names = bars.parameters[:MOST_GROUPS]
         height = 0.8 / len(bars.series)
         for place, ((label, values, halves), colour, hatch) in enumerate(
@@ -411,12 +412,12 @@ class BarsPanel(PlotPanel):
         axes.invert_yaxis()  # the most important on top
         axes.grid(visible=False, axis="y")
         axes.axvline(0.0, color=soft, linewidth=0.8)
-        axes.set_title(bars.title, color=ink, fontsize=self.letters())
-        axes.set_xlabel(bars.axis, color=soft, fontsize=self.letters())
+        axes.set_title(bars.title, color=ink, fontsize=look.letters())
+        axes.set_xlabel(bars.axis, color=soft, fontsize=look.letters())
         self._canvas.figure.legend(
             loc="outside lower center",
             ncols=len(bars.series),
-            fontsize=self.letters(8.5),
+            fontsize=look.letters(8.5),
             labelcolor=ink,
             facecolor=paper,
             frameon=False,

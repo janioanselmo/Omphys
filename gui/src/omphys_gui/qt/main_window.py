@@ -150,6 +150,7 @@ from omphys_gui.qt.panels import (
     severity_colour,
     with_file_name,
 )
+from omphys_gui.qt.report import ReportMaker
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.saved_views import SavedViews
 from omphys_gui.qt.search import SearchDialog
@@ -382,6 +383,7 @@ class MainWindow(QMainWindow):
             lambda: self.view_tabs.setCurrentWidget(self.results_view),
             self,
         )
+        self.report_maker = ReportMaker(self.results_view, lambda: self._document)
         self.sweep_panel = SweepPanel(self)
         self.sweep_panel.point_requested.connect(self.open_results)
         self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))

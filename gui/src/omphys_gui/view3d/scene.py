@@ -79,11 +79,24 @@ class Scene:
         Where to draw: ``pyvista.Plotter(off_screen=True)`` or a ``QtInteractor``.
     paint : Paint, optional
         The colours; those of a light background when omitted.
+    mesh_lines : bool, optional
+        Whether to draw the lines of the cells of a 3D body.
+    side_width : float, optional
+        Width, in pixels, of the sides of a flat geometry.
     """
 
-    def __init__(self, plotter: Any, paint: Paint = LIGHT) -> None:
+    def __init__(
+        self,
+        plotter: Any,
+        paint: Paint = LIGHT,
+        *,
+        mesh_lines: bool = True,
+        side_width: float = 4,
+    ) -> None:
         self.plotter = plotter
         self.paint = paint
+        self.mesh_lines = mesh_lines
+        self.side_width = side_width
         plotter.set_background(paint.paper)
         self.preview: Preview | None = None
         self.mesh: Any = None
@@ -186,10 +199,10 @@ class Scene:
             ambient=AMBIENT,
             diffuse=1 - AMBIENT,
             show_scalar_bar=False,
-            show_edges=self.preview.dimension == 3,
+            show_edges=self.mesh_lines and self.preview.dimension == 3,
             edge_color=self.paint.ink,
             edge_opacity=EDGE_OPACITY,
-            line_width=1 if self.preview.dimension == 3 else 4,
+            line_width=1 if self.preview.dimension == 3 else self.side_width,
             point_size=10,
             render_points_as_spheres=True,
             name=MESH_ACTOR,

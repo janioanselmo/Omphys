@@ -93,10 +93,23 @@ def model_fingerprint(data: Any) -> str:
     The ``views`` of its results are left out (ADR 0076): they change nothing in a run, and a
     view kept after a sweep must not make its finished points stale.
     """
-    if isinstance(data, dict):
-        data = {k: v for k, v in data.items() if k != "views"}
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
+    canonical = json.dumps(_solved(data), sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def model_content(data: Any) -> Any:
+    """Return the model as it is run, as plain JSON values: the file may change after the run.
+
+    It has the parameters resolved, and :func:`model_fingerprint` of it is that of the model.
+    """
+    return json.loads(json.dumps(_solved(data), default=str))
+
+
+def _solved(data: Any) -> Any:
+    """Return what a run depends on: the model without the ``views`` of its results."""
+    if isinstance(data, dict):
+        return {k: v for k, v in data.items() if k != "views"}
+    return data
 
 
 def source_fingerprint(data: Any) -> str:
@@ -717,6 +730,7 @@ def _run_model(
                 else {}
             ),
             **_schema_versions(validation),
+            "content": model_content(validation.data),
         },
         **(
             {"parameters": parameters_entry(validation.parameters)}

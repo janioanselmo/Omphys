@@ -25,6 +25,7 @@ from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import flow
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import field_words
+from omphys_gui.model.plots import ProbeSeries, parse_point
 from omphys_gui.model.results import ResultField, RunResults
 from omphys_gui.model.units import convert, split_quantity
 
@@ -32,6 +33,7 @@ VIEWS = "views"
 """The block of the model file."""
 
 View = Mapping[str, Any]
+Point = tuple[float, float, float]
 
 PICTURE, LINE, PROBES, TABLE = "picture", "line", "probes", "table"
 AXES = "xyz"
@@ -187,6 +189,64 @@ def time_of(times: Sequence[float], index: int) -> dict[str, Any]:
     return {} if index == len(times) - 1 else {"time": f"{times[index]:.12g} s"}
 
 
+def line_ends(view: View, bounds: Sequence[float]) -> tuple[Point, Point]:
+    """Return the ends of the line of a view, in m.
+
+    Parameters
+    ----------
+    view : mapping
+        A plot over a line: ``along`` an axis, or ``from`` a point ``to`` another.
+    bounds : sequence of float
+        The box of the geometry: least and greatest x, y and z, in m.
+
+    Raises
+    ------
+    ResultsError
+        If an end cannot be read.
+    """
+    if view.get("along"):
+        ends = axis_ends(bounds, AXES.index(view["along"]))
+        if ends is None:
+            raise ViewGoneError(tr("The geometry has no length along {0}.").format(view["along"]))
+        return ends
+    start, end = (parse_point(", ".join(map(str, view[key]))) for key in ("from", "to"))
+    return start, end
+
+
+def axis_ends(bounds: Sequence[float], axis: int) -> tuple[Point, Point] | None:
+    """Return the line along an axis through the middle of a box; ``None`` if it is flat there."""
+    box = [round(float(b), 12) + 0.0 for b in bounds]
+    if box[2 * axis] >= box[2 * axis + 1]:
+        return None
+    middle = [(box[2 * a] + box[2 * a + 1]) / 2 for a in range(3)]
+    start, end = list(middle), list(middle)
+    start[axis], end[axis] = box[2 * axis], box[2 * axis + 1]
+    return (start[0], start[1], start[2]), (end[0], end[1], end[2])
+
+
+def find_probes(view: View, series: Sequence[ProbeSeries]) -> int:
+    """Return the place of the probes that a view plots.
+
+    Raises
+    ------
+    ViewGoneError
+        If the run does not have them.
+    """
+    place = component_of(view) or 0
+    for index, one in enumerate(series):
+        entry = one.entries[0]
+        if (
+            one.component == place
+            and matches(view, *map(entry.get, ("physics", "field", "study", "step")))
+            and view.get("probe") == (entry.get("probe") if one.line else None)
+        ):
+            return index
+    if (probe := view.get("probe")) is not None:
+        text = tr("These results do not have {0} along the probe {1}.")
+        raise ViewGoneError(text.format(field_words(str(view.get("field"))), probe))
+    raise ViewGoneError(tr("These results have no point probes of this field."))
+
+
 # ---------------------------------------------------------------------- what a view says
 def tidy(view: View) -> dict[str, Any]:
     """Return a view without what is a default, to write it or to compare it."""
@@ -276,7 +336,7 @@ def suggested_name(view: View) -> str:
     elif kind == PROBES:
         name += ", " + (str(view["probe"]) if view.get("probe") else tr("point probes"))
     elif isinstance(cut := view.get("cut"), Mapping):
-        name += ", " + _cut_words(cut)
+        name += ", " + cut_words(cut)
     if view.get("streamlines"):
         name += ", " + tr("streamlines")
     if view.get("equal_values"):
@@ -288,7 +348,8 @@ def suggested_name(view: View) -> str:
     return name
 
 
-def _cut_words(cut: View) -> str:
+def cut_words(cut: View) -> str:
+    """Say how a cut is: ``clip in x``."""
     text = tr("clip in {0}") if cut.get("type") == "clip" else tr("slice in {0}")
     return text.format(cut.get("normal", "x"))
 
@@ -318,7 +379,7 @@ def described(view: View) -> tuple[str, ...]:
     if kind == PROBES:
         lines.append(str(view["probe"]) if view.get("probe") else tr("At the point probes"))
     if isinstance(cut := view.get("cut"), Mapping):
-        words = _cut_words(cut)
+        words = cut_words(cut)
         share = round(100 * float(cut.get("position", 0.5)))
         lines.append(f"{words[:1].upper()}{words[1:]}, {share} %")
     if view.get("deformed") is not None:

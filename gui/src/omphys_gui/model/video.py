@@ -267,10 +267,14 @@ def view_angle(angle: float, shown: tuple[int, int], wanted: tuple[int, int]) ->
     return math.degrees(2.0 * math.atan(math.tan(math.radians(angle) / 2.0) * narrower))
 
 
+def python_job(module: str, job_file: Path, output: Path) -> list[str]:
+    """Return the command that runs a module of the GUI on a job, in the language in use."""
+    return [sys.executable, "-m", module, str(job_file), str(output), current()]
+
+
 def job_command(job_file: Path, output: Path) -> list[str]:
     """Return the command that draws a job and writes ``output``."""
-    command = [sys.executable, "-m", "omphys_gui.view3d.video_job", str(job_file), str(output)]
-    return [*command, current()]
+    return python_job("omphys_gui.view3d.video_job", job_file, output)
 
 
 def _popen(command: list[str], **options: Any) -> subprocess.Popen[str]:
@@ -279,6 +283,60 @@ def _popen(command: list[str], **options: Any) -> subprocess.Popen[str]:
     if os.name == "posix":
         options["start_new_session"] = True  # so that ffmpeg stops with it
     return subprocess.Popen(command, **options)
+
+
+@dataclass(frozen=True, slots=True)
+class Ended:
+    """How the process of a job ended.
+
+    Parameters
+    ----------
+    said : mapping
+        Its last words: what it says of the result.
+    problem : str, optional
+        Why it failed; empty when it did not.
+    cancelled : bool, optional
+        Whether it was cancelled.
+    """
+
+    said: Mapping[str, Any]
+    problem: str = ""
+    cancelled: bool = False
+
+
+def run_job(
+    command: list[str],
+    on_progress: Callable[[str, int, int], None],
+    cancellation: Cancellation | None,
+) -> Ended:
+    """Run a job in its process and follow it, until it ends.
+
+    It writes one JSON object per line: ``phase``, ``done`` and ``of`` while it goes on, then
+    what it says of the result, or ``problem``.
+    """
+    said: dict[str, Any] = {}
+    last = ""
+
+    def line(text: str) -> None:
+        nonlocal last
+        try:
+            message = json.loads(text)
+        except ValueError:
+            message = None
+        if not isinstance(message, dict):
+            last = text.strip() or last
+        elif "phase" in message:
+            on_progress(message["phase"], message["done"], message["of"])
+        else:
+            said.update(message)
+
+    result = run_process(command, None, line, cancellation=cancellation, popen=_popen)
+    if result.cancelled:
+        return Ended(said, cancelled=True)
+    if not result.ok or "problem" in said:
+        why = said.get("problem") or last or tr("exit code {0}").format(result.code)
+        return Ended(said, str(why))
+    return Ended(said)
 
 
 def export_video(
@@ -318,50 +376,29 @@ def export_video(
         return VideoOutcome(
             target, problem=tr("cannot write in {0}: {1}").format(target.parent, error.strerror)
         )
-    said: dict[str, Any] = {}
-    last = ""
-
-    def line(text: str) -> None:
-        nonlocal last
-        try:
-            message = json.loads(text)
-        except ValueError:
-            message = None
-        if not isinstance(message, dict):
-            last = text.strip() or last
-        elif "phase" in message:
-            on_progress(message["phase"], message["done"], message["of"])
-        else:
-            said.update(message)
-
     try:
         job_file, output = work / "job.json", work / f"animation.{job.format}"
         job_file.write_text(job.to_json(), encoding="utf-8")
-        result = run_process(
-            job_command(job_file, output),
-            None,
-            line,
-            cancellation=cancellation,
-            popen=_popen,
-        )
-        if result.cancelled:
+        ended = run_job(job_command(job_file, output), on_progress, cancellation)
+        if ended.cancelled:
             return VideoOutcome(target, cancelled=True)
-        if not result.ok or not said.get("pictures"):
-            reason = said.get("problem") or last or tr("exit code {0}").format(result.code)
-            return VideoOutcome(target, problem=str(reason))
+        if ended.problem or not ended.said.get("pictures"):
+            return VideoOutcome(target, problem=ended.problem or tr("nothing was written"))
         if job.format == "png" and target.is_dir():
             target.rmdir()  # empty, else it was refused above
         output.replace(target)
-        return VideoOutcome(target, said["pictures"], notes=tuple(said.get("notes", ())))
+        return VideoOutcome(
+            target, ended.said["pictures"], notes=tuple(ended.said.get("notes", ()))
+        )
     except OSError as error:
         return VideoOutcome(
             target, problem=tr("cannot write {0}: {1}").format(target, error.strerror or error)
         )
     finally:
-        _remove(work)
+        remove_folder(work)
 
 
-def _remove(folder: Path) -> None:
+def remove_folder(folder: Path) -> None:
     """Remove the working folder; a program just stopped may hold its files a moment longer."""
     for _ in range(50):
         shutil.rmtree(folder, ignore_errors=True)

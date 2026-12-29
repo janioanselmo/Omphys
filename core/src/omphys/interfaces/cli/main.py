@@ -573,8 +573,8 @@ def report_command(
     times, parameters, mesh and geometry, each physics, the solver statistics
     (Newton, time steps, coupled solves), field ranges, modes, boundary and
     region quantities, probes, warnings and notes, and the files. With
-    matplotlib installed, the probe and region series are plotted next to it
-    (<report>_plots/).
+    matplotlib installed, the probe and region series are plotted: inside an HTML
+    report, which is a single file, or next to a Markdown one (<report>_plots/).
     """
     outcome = report(target, output, html=as_html, plots=plots)
     if outcome.written is None:

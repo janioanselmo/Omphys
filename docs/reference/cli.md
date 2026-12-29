@@ -167,7 +167,7 @@ omphys report [OPTIONS] {target}
 
 Write a report of a run from its manifest, without solving again (ADR 0047).
 
-The report says what was solved and what came out: the model, versions and times, parameters, mesh and geometry, each physics, the solver statistics (Newton, time steps, coupled solves), field ranges, modes, boundary and region quantities, probes, warnings and notes, and the files. With matplotlib installed, the probe and region series are plotted next to it (\<report\>\_plots/).
+The report says what was solved and what came out: the model, versions and times, parameters, mesh and geometry, each physics, the solver statistics (Newton, time steps, coupled solves), field ranges, modes, boundary and region quantities, probes, warnings and notes, and the files. With matplotlib installed, the probe and region series are plotted: inside an HTML report, which is a single file, or next to a Markdown one (\<report\>\_plots/).
 
 | Parameter | Type | Default | Help |
 | --- | --- | --- | --- |
