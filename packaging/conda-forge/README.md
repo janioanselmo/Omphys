@@ -13,7 +13,7 @@ PyPI (`PACKAGES` in `scripts/release.py`), one folder per package:
 | `omphys-pde/` | `omphys-pde` | `omphys` |
 | `omphys-multiphysics/` | `omphys-multiphysics` | `omphys`, `omphys-heat`, `omphys-electric`, `omphys-solid` |
 | `omphys-bio/` | `omphys-bio` | `omphys`, `omphys-heat` (on PyPI from 1.0.0) |
-| `omphys-flow/` | `omphys-flow` | `omphys` (a preview; submit after its first PyPI release) |
+| `omphys-flow/` | `omphys-flow` | `omphys` |
 | `omphys-battery/` | `omphys-battery` | `omphys`, `omphys-heat`; PyBaMM is optional and comes from PyPI, since conda-forge's is older than the range the module accepts (a preview; submit after its first PyPI release) |
 | `omphys-chemistry/` | `omphys-chemistry` | `omphys`, `omphys-heat`, `omphys-species`, `pyyaml`, `typer`; `cantera` is optional (a preview; submit after its first PyPI release) |
 | `omphys-cosim/` | `omphys-cosim` | `omphys`; `precice` and `pyprecice` are optional (a preview; submit after its first PyPI release) |

@@ -1145,12 +1145,12 @@ References:
 | `electrical_conductivity` | 1.389e+06 S/m | temperature 293.15 K | `atlas_304` |
 | `thermal_expansion_coefficient` | 1.72e-05 1/K | temperature 273.15 K to 373.15 K | `atlas_304` |
 | `youngs_modulus` | 193 GPa | temperature 293.15 K | `atlas_304` |
-| `poissons_ratio` | 0.29 | temperature 293.15 K | `asm_304` |
+| `poissons_ratio` | 0.29 | temperature 295 K | `ledbetter1980` |
 
 References:
 
 - `atlas_304`: Atlas Steels, "Stainless Steel 304, 304L, 304H Grade Data Sheet", revised 23/04/2021, typical physical properties (annealed): density 7900 kg/m^3; elastic modulus 193 GPa; mean thermal expansion 17.2e-6 1/K (0-100 degC); thermal conductivity 16.3 W/(m*K) at 100 degC and 21.5 W/(m*K) at 500 degC; specific heat 500 J/(kg*K) (0-100 degC); electrical resistivity 720 nOhm*m, here as conductivity 1/(720 nOhm*m) = 1.389e6 S/m. <https://atlassteels.com.au/stainless-steel-304-304l-304h-grade-data-sheet-23-04-21>
-- `asm_304`: ASM Aerospace Specification Metals, "AISI Type 304 Stainless Steel" material data sheet: Poisson's ratio 0.29. Copy read at the URL below. <https://www.aerospacemetals.com/wp-content/uploads/2023/07/AISI-Type-304-Stainless-Steel.pdf>
+- `ledbetter1980`: H. M. Ledbetter, "Sound velocities and elastic constants of austenitic stainless steels 304, 310, and 316", in "Materials Studies for Magnetic Fusion Energy Applications at Low Temperatures - III", National Bureau of Standards, NBSIR 80-1627, 1980, Table 4, p. 115: Poisson's ratio of steel 304 at 295 K, 0.290, mean of twenty samples (standard deviation 0.004). Read 29/12/2026. <https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir80-1627.pdf>
 
 ## Stainless steel AISI 316
 
@@ -1242,17 +1242,18 @@ References:
 
 | Property | Value | Valid for | Reference |
 | --- | --- | --- | --- |
-| `thermal_conductivity` | 6.7 W/(m*K) | temperature 293.15 K | `asm_ti6al4v` |
-| `density` | 4430 kg/m^3 | temperature 293.15 K | `asm_ti6al4v` |
-| `heat_capacity` | 526.3 J/(kg*K) | temperature 293.15 K | `asm_ti6al4v` |
-| `electrical_conductivity` | 5.618e+05 S/m | temperature 293.15 K | `asm_ti6al4v` |
-| `thermal_expansion_coefficient` | 8.6e-06 1/K | temperature 293.15 K to 373.15 K | `asm_ti6al4v` |
-| `youngs_modulus` | 113.8 GPa | temperature 293.15 K | `asm_ti6al4v` |
-| `poissons_ratio` | 0.342 | temperature 293.15 K | `asm_ti6al4v` |
+| `thermal_conductivity` | 7.26 W/(m*K) | temperature 293.15 K | `mil_hdbk_5j` |
+| `density` | 4430 kg/m^3 | temperature 293.15 K | `mil_hdbk_5j` |
+| `heat_capacity` | 557 J/(kg*K) | temperature 293.15 K | `mil_hdbk_5j` |
+| `electrical_conductivity` | 5.83e+05 S/m | temperature 293.15 K | `nasa_ti6al4v` |
+| `thermal_expansion_coefficient` | 9e-06 1/K | temperature 293.15 K to 373.15 K | `mil_hdbk_5j` |
+| `youngs_modulus` | 110.3 GPa | temperature 293.15 K | `mil_hdbk_5j` |
+| `poissons_ratio` | 0.31 | temperature 293.15 K | `mil_hdbk_5j` |
 
 References:
 
-- `asm_ti6al4v`: ASM Aerospace Specification Metals, "Titanium Ti-6Al-4V (Grade 5), Annealed" material data sheet (information provided by Allvac): density 4.43 g/cm^3; thermal conductivity 6.7 W/(m*K); specific heat 0.5263 J/(g*degC); electrical resistivity 178 microOhm*cm, here as conductivity 1/(1.78 microOhm*m) = 5.618e5 S/m; mean thermal expansion 8.6e-6 1/degC (20-100 degC); modulus of elasticity 113.8 GPa; Poisson's ratio 0.342. Copy read at the URL below. <https://www.aerospacemetals.com/wp-content/uploads/2023/07/Titanium-Ti-6Al-4V-Grade-5-Annealed.pdf>
+- `mil_hdbk_5j`: U.S. Department of Defense, "Metallic Materials and Elements for Aerospace Vehicle Structures", MIL-HDBK-5J, 2003, Table 5.4.1.0(b), p. 5-53 (annealed sheet and plate): density 0.160 lb/in^3, Young's modulus 16.0e3 ksi, Poisson's ratio 0.31; Figure 5.4.1.0, p. 5-60, read from the curves: thermal conductivity 4.195 Btu/(h*ft*degF) and specific heat 0.133 Btu/(lb*degF) at 68 degF, mean expansion 5.0e-6 1/degF from 70 to 212 degF. Read 29/12/2026. <https://everyspec.com/MIL-HDBK/MIL-HDBK-0001-0099/MIL_HDBK_5J_139/>
+- `nasa_ti6al4v`: R. F. Muraca, J. S. Whittick, "Materials Data Handbook, Titanium 6Al-4V", NASA CR-123775, 1972, Figure 9.31, p. 83: electrical resistivity of the annealed alloy, read from the curve as 171.5 microOhm*cm at 68 degF, here as its inverse. Read 29/12/2026. <https://ntrs.nasa.gov/api/citations/19720022814/downloads/19720022814.pdf>
 
 ## Tungsten (annealed, high purity)
 

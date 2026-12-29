@@ -133,7 +133,7 @@ Each part is its own package on PyPI, all released together with one version:
 | [`omphys-multiphysics`](https://pypi.org/project/omphys-multiphysics/) | Couplings (Joule heating) |
 | [`omphys-bio`](https://pypi.org/project/omphys-bio/) | Biomedical: Pennes bioheat, Arrhenius thermal damage (from 1.0.0) |
 | [`omphys-pde`](https://pypi.org/project/omphys-pde/) | Your own equation, in coefficient form |
-| [`omphys-flow`](https://pypi.org/project/omphys-flow/) | Laminar flow, a preview (from 1.1.0) |
+| [`omphys-flow`](https://pypi.org/project/omphys-flow/) | Laminar flow, stationary and transient (from 1.1.0) |
 | [`omphys-battery`](https://pypi.org/project/omphys-battery/) | Lithium-ion cells that heat a thermal model, a preview (from 1.3.0) |
 | [`omphys-chemistry`](https://pypi.org/project/omphys-chemistry/) | Reactions of a published mechanism, a preview (from 1.3.0) |
 | [`omphys-cosim`](https://pypi.org/project/omphys-cosim/) | Co-simulation with other programs, a preview (from 1.3.0) |

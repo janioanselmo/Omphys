@@ -1,7 +1,6 @@
 # Plain carbon steel AISI/SAE 1020 (UNS G10200; European equivalent C22E, 1.1151, EN 10083-2),
 # ferrite-pearlite, below the Ac1 transformation (730 degC per the Lucefin card).
-# Sources (the ASM Handbook and MatWeb pages were not reachable; the author accepted another
-# citable, openly available source on 11/12/2026):
+# Sources, citable and openly available:
 # - Lucefin technical card of C22E, which lists USA AISI/SAE 1020 as the equivalent grade:
 #   thermal conductivity (100-700 degC), electrical resistivity (100 and 200 degC) and density.
 # - Richter's "100 steels programme" (measured data): heat capacity, mean thermal expansion,
