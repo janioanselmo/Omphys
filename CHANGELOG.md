@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   what to select first (#691).
 - GUI: the shape selected can be moved and turned with the mouse, by an arrow for each axis and an arc, or by typing the values
   above the view. One drag is one step to undo, Esc gives it up, and parameters are never overwritten (#693).
+- GUI: *Draw* makes the outline of a shape with the mouse, on a squared sheet in the place of the view. Lengths and places can
+  be typed, a line that crosses another is refused with the reason, and in 3D the outline is extruded or revolved (ADR 0066,
+  #708).
 - GUI: a gallery of examples (*See all the examples* on the start page, *File > Examples*), each with the picture of its
   result, a sentence, the subject, the level and the measured time of a first run; filter by subject and search; one click
   opens it as a new model (#696).
