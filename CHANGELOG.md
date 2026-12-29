@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- GUI: easier for those who are starting. *Help > Guide in the browser* (F1) opens the page of the guide for the current step;
+  the results view says what to do while there are no results, with buttons to run the model and to open earlier results; the
+  sides of a primitive and the interfaces are tables with lists of names, sides and regions, in place of YAML texts. Changing
+  the primitive shows the fields of the new one at once (#690).
+
 ## [1.5.0] - 2026-12-29
 
 **This version corrects results of earlier ones.** Look at *Fixed* if you used:

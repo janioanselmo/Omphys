@@ -13,7 +13,7 @@ from omphys.interfaces.api import validate_text
 from omphys_gui.model import language
 from omphys_gui.model.document import NEW_MODEL, DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.library import in_groups, library_materials, search_materials
-from omphys_gui.model.library_names import GROUPS, MATERIALS, PROPERTIES
+from omphys_gui.model.library_names import GROUPS, MATERIALS, PROPERTIES, PROPERTY_TITLES
 from omphys_gui.model.nodes import (
     BLOCKS,
     CO_SIMULATION,
@@ -384,7 +384,11 @@ def test_every_shipped_material_is_in_the_lists_to_translate(examples: Path) -> 
     found = library_materials(examples.parent)
     assert sorted(material.name for material in found) == sorted(MATERIALS)
     assert {material.folder for material in found} == set(GROUPS)
-    names = {in_words(name) for material in found for name, _, _ in material.properties}
+    names = {
+        PROPERTY_TITLES.get(name, in_words(name))
+        for material in found
+        for name, _, _ in material.properties
+    }
     assert names <= set(PROPERTIES)
 
 
@@ -397,12 +401,16 @@ def test_the_library_is_searched_in_both_languages(examples: Path) -> None:
     assert ids("  ") == [material.id for material in materials]
     assert ids("TIN white") == ["metals/tin"]  # not titanium, nor what is melting
     assert ids("cobre") == []
+    assert ids("CO2") == ["fluids/carbon_dioxide"]
+    assert "fluids/steam" in ids("vapor") and "fluids/steam" in ids("steam")
     assert "polymers/nylon_66" in ids("plastic nylon")
     language.use("pt_BR")
     try:
         assert ids("cobre pureza") == ["metals/copper"]
         assert ids("ACO inox 316") == ["metals/stainless_steel_aisi_316"]
         assert "fluids/water" in ids("agua")
+        assert ids("vapor") == ["fluids/steam"]
+        assert ids("gás carbônico") == ids("CO2") == ["fluids/carbon_dioxide"]
         assert "metals/copper" in ids("copper")  # the English name still finds it
         assert "construction/eps_foam" in ids("isolamento")
     finally:
@@ -414,6 +422,8 @@ def test_a_material_says_what_it_serves_for_and_its_tables(examples: Path) -> No
     assert found["metals/copper"].uses.startswith("Heat")
     assert found["electronics/fr4_laminate"].uses == "Stationary heat, Stress"
     assert found["fluids/therminol_66"].uses == "Heat, Flow"
+    assert "Young's modulus: " in found["metals/iron"].details()
+    assert "Poisson's ratio: " in found["metals/iron"].details()
     text = found["metals/lead"].details()
     assert "35.6 W/(m*K) to 31.4 W/(m*K), from 273.2 K to 600 K" in text
 

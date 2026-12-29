@@ -9,10 +9,11 @@
 #   density: 9.79e-04 with 35 points
 #   heat_capacity: 9.61e-04 with 14 points
 #   dynamic_viscosity: 7.89e-04 with 14 points
+# The name and the description were edited by hand after the command.
 schema_version: 1
 id: fluids/carbon_dioxide
-name: "CarbonDioxide (gas, 101.325 kPa)"
-description: "CarbonDioxide, gas, at 101325 Pa, 220 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001."
+name: "Carbon dioxide (gas, 1 atm)"
+description: "Carbon dioxide (CO2), gas, at 101325 Pa, 220 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001."
 
 properties:
   thermal_conductivity:

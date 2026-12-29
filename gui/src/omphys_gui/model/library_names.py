@@ -36,13 +36,13 @@ MATERIALS = (
     later("Extruded polystyrene foam (XPS)"),
     later("FR-4 laminate (Isola 370HR)"),
     later("Dry air (1 atm)"),
-    later("Argon (gas, 101.325 kPa)"),
-    later("CarbonDioxide (gas, 101.325 kPa)"),
-    later("Ethanol (liquid, 101.325 kPa)"),
-    later("Helium (gas, 101.325 kPa)"),
+    later("Argon (gas, 1 atm)"),
+    later("Carbon dioxide (gas, 1 atm)"),
+    later("Ethanol (liquid, 1 atm)"),
+    later("Helium (gas, 1 atm)"),
     later("Mercury (liquid)"),
-    later("Nitrogen (gas, 101.325 kPa)"),
-    later("Water (gas, 101.325 kPa)"),
+    later("Nitrogen (gas, 1 atm)"),
+    later("Steam (water vapour, 1 atm)"),
     later("Thermal oil (Therminol 66)"),
     later("Water (liquid, 1 atm)"),
     later("Aluminium (annealed, high purity)"),
@@ -95,8 +95,8 @@ PROPERTIES = (
     later("Density"),
     later("Heat capacity"),
     later("Electrical conductivity"),
-    later("Youngs modulus"),
-    later("Poissons ratio"),
+    later("Young's modulus"),
+    later("Poisson's ratio"),
     later("Thermal expansion coefficient"),
     later("Diffusivity"),
     later("Dynamic viscosity"),
@@ -105,6 +105,12 @@ PROPERTIES = (
     later("Damage frequency factor"),
     later("Damage activation energy"),
 )
+
+PROPERTY_TITLES = {
+    "youngs_modulus": later("Young's modulus"),
+    "poissons_ratio": later("Poisson's ratio"),
+}
+"""The names that their words alone would write wrong."""
 
 GROUPS = {
     "metals": later("Metals and alloys"),

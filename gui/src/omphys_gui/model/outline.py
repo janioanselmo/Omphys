@@ -15,6 +15,7 @@ from typing import Any
 
 from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES, describe, side_names
 from omphys_gui.model.document import KeyPath
+from omphys_gui.model.geometry import shape_title
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.titles import choice_text
 from omphys_gui.model.transforms import repeats
@@ -248,7 +249,7 @@ def _made_of(block: KeyPath, value: Any) -> str:
             f" \N{MULTIPLICATION SIGN}{item.get('count', '?')}"
             for item in repeats(value.get("repeat")) or ()
         )
-        return f"{choice_text(value.get('primitive'))}{copies}"
+        return f"{shape_title(value.get('primitive'))}{copies}"
     return describe(value) if block == REGIONS else ", ".join(side_names(value))
 
 

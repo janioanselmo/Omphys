@@ -9,9 +9,10 @@
 #   density: 9.19e-04 with 37 points
 #   heat_capacity: 1.82e-05 with 5 points
 #   dynamic_viscosity: 7.94e-04 with 13 points
+# The name and the description were edited by hand after the command.
 schema_version: 1
 id: fluids/helium
-name: "Helium (gas, 101.325 kPa)"
+name: "Helium (gas, 1 atm)"
 description: "Helium, gas, at 101325 Pa, 200 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001."
 
 properties:

@@ -9,9 +9,10 @@
 #   density: 9.92e-04 with 29 points
 #   heat_capacity: 9.91e-04 with 5 points
 #   dynamic_viscosity: 9.12e-04 with 12 points
+# The name and the description were edited by hand after the command.
 schema_version: 1
 id: fluids/argon
-name: "Argon (gas, 101.325 kPa)"
+name: "Argon (gas, 1 atm)"
 description: "Argon, gas, at 101325 Pa, 200 K to 700 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001."
 
 properties:

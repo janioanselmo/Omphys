@@ -39,13 +39,13 @@ cure, check the source.
 | `construction/xps_foam` | Extruded polystyrene foam (XPS) | `thermal_conductivity`, `density`, `heat_capacity` |
 | `electronics/fr4_laminate` | FR-4 laminate (Isola 370HR) | `thermal_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `fluids/air` | Dry air (1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
-| `fluids/argon` | Argon (gas, 101.325 kPa) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
-| `fluids/carbon_dioxide` | CarbonDioxide (gas, 101.325 kPa) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
-| `fluids/ethanol` | Ethanol (liquid, 101.325 kPa) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
-| `fluids/helium` | Helium (gas, 101.325 kPa) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/argon` | Argon (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/carbon_dioxide` | Carbon dioxide (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/ethanol` | Ethanol (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/helium` | Helium (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `fluids/mercury` | Mercury (liquid) | `thermal_conductivity`, `density`, `heat_capacity` |
-| `fluids/nitrogen` | Nitrogen (gas, 101.325 kPa) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
-| `fluids/steam` | Water (gas, 101.325 kPa) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/nitrogen` | Nitrogen (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/steam` | Steam (water vapour, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `fluids/therminol_66` | Thermal oil (Therminol 66) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `fluids/water` | Water (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `metals/aluminium` | Aluminium (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
@@ -562,7 +562,7 @@ References:
 - `lemmon2000`: E. W. Lemmon, R. T. Jacobsen, S. G. Penoncello, D. G. Friend, "Thermodynamic Properties of Air and Mixtures of Nitrogen, Argon, and Oxygen from 60 to 2000 K at Pressures to 2000 MPa", J. Phys. Chem. Ref. Data 29(3), 331-385, 2000. Evaluated at 101.325 kPa with CoolProp 8.1.0 (I. H. Bell et al., Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.1285884>
 - `lemmon2004`: E. W. Lemmon, R. T. Jacobsen, "Viscosity and Thermal Conductivity Equations for Nitrogen, Oxygen, Argon, and Air", Int. J. Thermophys. 25(1), 21-69, 2004. Evaluated at 101.325 kPa with CoolProp 8.1.0 (I. H. Bell et al., Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1023/B:IJOT.0000022327.04529.f3>
 
-## Argon (gas, 101.325 kPa)
+## Argon (gas, 1 atm)
 
 `fluids/argon`: Argon, gas, at 101325 Pa, 200 K to 700 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
 
@@ -578,9 +578,9 @@ References:
 - `Lemmon-IJT-2004`: E. W. Lemmon, R. T Jacobsen, "Viscosity and Thermal Conductivity Equations for Nitrogen, Oxygen, Argon, and Air", Int. J. Thermophys. 25(1), 21-69, 2004. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1023/B:IJOT.0000022327.04529.f3>
 - `Tegeler-JPCRD-1999`: Ch. Tegeler, R. Span, W. Wagner, "A New Equation of State for Argon Covering the Fluid Region for Temperatures From the Melting Line to 700 K at Pressures up to 1000 MPa", J. Phys. Chem. Ref. Data 28, 779-850, 1999. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.556037>
 
-## CarbonDioxide (gas, 101.325 kPa)
+## Carbon dioxide (gas, 1 atm)
 
-`fluids/carbon_dioxide`: CarbonDioxide, gas, at 101325 Pa, 220 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+`fluids/carbon_dioxide`: Carbon dioxide (CO2), gas, at 101325 Pa, 220 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
 
 | Property | Value | Valid for | Reference |
 | --- | --- | --- | --- |
@@ -595,7 +595,7 @@ References:
 - `Span-JPCRD-1996`: R. Span, W. Wagner, "A New Equation of State for Carbon Dioxide Covering the Fluid Region from the Triple Point Temperature to 1100 K at Pressures up to 800 MPa", J. Phys. Chem. Ref. Data 25, 1509-1596, 1996. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.555991>
 - `Laesecke-JPCRD-2017-CO2`: A. Laesecke, C. D. Muzny, "Reference Correlation for the Viscosity of Carbon Dioxide", Journal of Physical and Chemical Reference Data 46(1), 2017. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.4977429>
 
-## Ethanol (liquid, 101.325 kPa)
+## Ethanol (liquid, 1 atm)
 
 `fluids/ethanol`: Ethanol, liquid, at 101325 Pa, 250 K to 350 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
 
@@ -612,7 +612,7 @@ References:
 - `Schroeder-JPCRD-2014`: Schroeder, J. A., Penoncello, S. G., Schroeder, J. S., "A Fundamental Equation of State for Ethanol", J. Phys. Chem. Ref. Data 43(4), 043102, 2014. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.4895394>
 - `Kiselev-IECR-2005`: S. B. Kiselev, J. F. Ely, I. M. Abdulagatov, M. L. Huber, "Generalized SAFT-DFT/DMT Model for the Thermodynamic, Interfacial, and Transport Properties of Associating Fluids: Application for n-Alkanols", Ind. Eng. Chem. Res. 44, 6916-6927, 2005. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1021/ie050010e>
 
-## Helium (gas, 101.325 kPa)
+## Helium (gas, 1 atm)
 
 `fluids/helium`: Helium, gas, at 101325 Pa, 200 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
 
@@ -645,7 +645,7 @@ References:
 - `holman1994`: G. J. F. Holman, C. A. ten Seldam, "A Critical Evaluation of the Thermophysical Properties of Mercury", J. Phys. Chem. Ref. Data 23(5), 807-827, 1994, Table 7, p. 819: density at zero applied pressure. <https://doi.org/10.1063/1.555952>
 - `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 10: liquid mercury. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
 
-## Nitrogen (gas, 101.325 kPa)
+## Nitrogen (gas, 1 atm)
 
 `fluids/nitrogen`: Nitrogen, gas, at 101325 Pa, 200 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
 
@@ -662,9 +662,9 @@ References:
 - `Span-JPCRD-2000`: Roland Span, Eric W. Lemmon, Richard T. Jacobsen, Wolfgang Wagner, Akimichi Yokozeki, "A Reference Equation of State for the Thermodynamic Properties of Nitrogen for Temperatures from 63.151 to 1000 K and Pressures to 2200 MPa", J. Phys. Chem. Ref. Data 29, 1361-1433, 2000. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.1349047>
 - `Huber-IJT-2024-nitrogen`: Marcia L. Huber, Richard A. Perkins, Eric W. Lemmon, "Reference Correlation for the Viscosity of Nitrogen from the Triple Point to 1000 K and Pressures up to 2200 MPa", Int. J. Thermophys. 45(10), 146, 2024. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1007/s10765-024-03440-1>
 
-## Water (gas, 101.325 kPa)
+## Steam (water vapour, 1 atm)
 
-`fluids/steam`: Water, gas, at 101325 Pa, 380 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+`fluids/steam`: Steam (water vapor), at 101325 Pa, 380 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
 
 | Property | Value | Valid for | Reference |
 | --- | --- | --- | --- |

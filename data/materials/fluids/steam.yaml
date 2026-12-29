@@ -9,10 +9,11 @@
 #   density: 9.62e-04 with 23 points
 #   heat_capacity: 9.03e-04 with 12 points
 #   dynamic_viscosity: 7.92e-04 with 7 points
+# The name and the description were edited by hand after the command.
 schema_version: 1
 id: fluids/steam
-name: "Water (gas, 101.325 kPa)"
-description: "Water, gas, at 101325 Pa, 380 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001."
+name: "Steam (water vapour, 1 atm)"
+description: "Steam (water vapor), at 101325 Pa, 380 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001."
 
 properties:
   thermal_conductivity:

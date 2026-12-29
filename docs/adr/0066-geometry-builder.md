@@ -340,6 +340,24 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   Measured on a notebook with other work running: 0.2 s for the first drawing, then 0.04 s, 0.14 s
   and 0.3 s per key typed with 10, 50 and 100 corners, most of it reading the units.
 
+- **2026-12-29, the tools above the view.** Asked by Jânio on 2026-12-29 ("more tools to rotate, make,
+  create and edit the geometry", keeping it simple). Nothing new is written in the model: a bar above
+  the view, in the step *Geometry*, brings what was in menus and at the end of forms
+  (`omphys_gui.model.geometry_tools`, no Qt, says what each tool acts on or what is missing).
+  Choices made here, to be confirmed by the author:
+  1. *The buttons left the panel of the list,* which keeps *Rename* and *Remove*: one place for each
+     action.
+  2. *A shape selected alone, in no region yet, is combined with the only region* of the model:
+     what was just created is cut without selecting two rows.
+  3. *Only a new region asks for its name.* The result of combining a region keeps the name of that
+     region.
+  4. *A transformation is turned on with its starting value, and the keyboard goes to its first
+     number;* `move` starts at zero, in the unit of the shape.
+  5. *A geometry that is one primitive becomes a shape at the first tool used,* now with the comments of
+     its fields, which were lost before.
+
+  A plate with a hole moved and repeated took 11 clicks, and scrolling the form, and takes 7; the values typed are not counted.
+
 ### Answers of the author on stage 1 (2026-12-24)
 
 Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":

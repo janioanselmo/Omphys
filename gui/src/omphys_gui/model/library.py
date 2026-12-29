@@ -16,7 +16,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
 from omphys_gui.model.language import later, tr
-from omphys_gui.model.library_names import GROUPS
+from omphys_gui.model.library_names import GROUPS, PROPERTY_TITLES
 from omphys_gui.model.search import matches, plain_letters
 from omphys_gui.model.titles import in_words
 
@@ -81,10 +81,16 @@ class LibraryMaterial:
         """Return what the file says of the material, as text."""
         uses = tr("For {0}").format(self.uses) if self.uses else ""
         values = [
-            f"{tr(in_words(name))}: {value}  [{source}]" for name, value, source in self.properties
+            f"{property_title(name)}: {value}  [{source}]"
+            for name, value, source in self.properties
         ]
         sources = [f"[{key}] {text}" for key, text in self.references]
         return "\n".join((self.description, uses, "", *values, "", *sources)).strip()
+
+
+def property_title(name: str) -> str:
+    """Return the name of a property in words, in the language of the window."""
+    return tr(PROPERTY_TITLES.get(name, in_words(name)))
 
 
 def in_groups(materials: Sequence[LibraryMaterial]) -> tuple[LibraryMaterial, ...]:

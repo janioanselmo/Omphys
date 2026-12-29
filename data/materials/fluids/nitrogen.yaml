@@ -9,9 +9,10 @@
 #   density: 9.40e-04 with 37 points
 #   heat_capacity: 9.84e-04 with 7 points
 #   dynamic_viscosity: 8.21e-04 with 16 points
+# The name and the description were edited by hand after the command.
 schema_version: 1
 id: fluids/nitrogen
-name: "Nitrogen (gas, 101.325 kPa)"
+name: "Nitrogen (gas, 1 atm)"
 description: "Nitrogen, gas, at 101325 Pa, 200 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001."
 
 properties:

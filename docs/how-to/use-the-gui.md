@@ -107,7 +107,8 @@ without that command.
 ### Step 1: Geometry
 
 Say what the body is. *Add geometry* offers a simple shape (rectangle, box, cylinder...), several
-shapes to combine, or a file from a CAD program. Then give its size in the form, on the right.
+shapes to combine, or a file from a CAD program. Then give its size in the form, on the right. The
+tools above the view create shapes too, join and cut them, and move, rotate, mirror and repeat them.
 
 - A **region** is a part of the body, with a material. A simple shape has one.
 - A **boundary** is a face (in 2D, an edge) where something happens: heat enters, a support holds
@@ -373,14 +374,27 @@ you trust. After saving the document again in FreeCAD, F6 reads it again.
 
 ### Build the geometry from shapes
 
+The **tools above the view**, in the step *Geometry*, work on what is selected:
+
+| Tool | What it does |
+| --- | --- |
+| *Create* | adds a shape that fits the model's `space`, with a starting size, and goes to its first size |
+| *Join*, *Cut*, *Common* | combine two or more shapes or regions (union, difference, intersection); a new shape selected alone is combined with the only region of the model |
+| *Move*, *Rotate*, *Mirror*, *Repeat* | turn that on for the shape selected and go to its first value in the form |
+
+A tool that cannot be used is grey, and its tooltip says what is missing. A plate with a hole that
+is moved and repeated: *Create → Box*, *Create → Cylinder*, *Move*, *Repeat*, *Cut*, typing each value where the
+cursor is. In a geometry that is one primitive, the first tool used turns it into a shape, with its
+region, boundaries and comments.
+
 With *Geometry* selected in the tree, a panel above the form lists the **shapes**, **regions**
 and **boundaries** of the geometry ([ADR 0066](../adr/0066-geometry-builder.md)); they are
 nodes of the tree too. All it does is written in `geometry` in the model file, which stays the
 only source: the same can be written by hand, as in
 [Build a geometry from shapes](build-a-geometry-from-shapes.md).
 
-- **Add shape** offers the primitives that fit the model's `space`, with a starting size to edit
-  in the form. Lengths take parameters (`$L`, `$(L/2)`); a size or a position is a line with
+- **Create** offers the shapes that fit the model's `space`, with a starting size to edit
+  in the form (*Add geometry → Add shape* does the same). Lengths take parameters (`$L`, `$(L/2)`); a size or a position is a line with
   commas: `4 cm, $w, 1 cm`. The first shape of a model is also its first region. The next ones
   are marked with a warning, *not used by any region*, until one uses them: the view shows them
   translucent, in orange, and the list under it as *Shapes in no region*. They have no faces to
@@ -397,8 +411,9 @@ only source: the same can be written by hand, as in
   boundary, a new name is changed there too, and no boundary comes to mean another face. An arc or a
   name in a `polygon` makes it a `profile`. What the kinds are is in
   [Draw an outline of lines and arcs](build-a-geometry-from-shapes.md#draw-an-outline-of-lines-and-arcs).
-- **Union, Difference, Intersection:** select two or more shapes or regions (Ctrl or Shift) and
-  give the region a name. The difference takes the others from the *first one selected*. A region
+- **Join, Cut, Common** (union, difference, intersection): select two or more shapes or regions
+  (Ctrl or Shift). A new region asks for a name; the result of combining a region keeps its name,
+  and *Rename* changes it. *Cut* takes the others from the *first one selected*. A region
   that takes part goes into the result, and the materials and physics that used it follow; the
   regions a difference takes away stay, so a plate minus a pin leaves both. The expression can be
   edited in the region's form (`{difference: [block, hole]}`).
@@ -739,8 +754,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   only them; otherwise each gets its own.
 - **FreeCAD documents:** a click on a face without a name proposes no selector: name it in the
   document, or write a plane or a box in the YAML tab. A label with a comma is edited as YAML.
-- **Building from shapes:** no polygons, extrusions or
-  fillets yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
+- **Building from shapes:** no fillets nor drawing with the mouse
+  yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
   geometry before it.
 - **Sensitivity studies:** *Undo* is for the model, not for the study's form.
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
@@ -825,12 +840,12 @@ problem to report.
 13. **Sensitivity study** (the engine needs SALib): open `examples/thermal/wall_sweep/model.yaml`,
     *Run → New sensitivity study*, *Add* `k` and `h`: 30 runs. Press *Run study*: the samples turn
     to *done*, then the bars show `h` above `k` for the temperature.
-14. **Copies of a shape:** *File → New*, select *Geometry*, *Add shape → Box*, then *Cylinder*; in its
+14. **Copies of a shape:** *File → New*, select *Geometry*, *Create → Box*, then *Cylinder*; in its
     form set the radius to 5 mm, the height to 1 cm and the origin to `2 cm, 2 cm, 0 cm`, tick *Repeat*
     and set the count to 4 and the step to `2 cm, 0 cm, 0 cm`. Select the box and the cylinder (Ctrl)
-    and press *Difference*: four holes. Click the wall of the second: the name offered is
+    and press *Cut*, above the view: four holes. Click the wall of the second: the name offered is
     `cylinder_2_outer`. Untick *box* in the list: only the walls of the holes stay. Tick it again.
-15. **Outline:** *File → New*, select *Geometry*, *Add shape → Extrude*. In the table write
+15. **Outline:** *File → New*, select *Geometry*, *Create → Extrude*. In the table write
     `12 cm, 3 cm` in *Arc through* of row 2: the drawing shows the arc at once, and the 3D view a few
     seconds later. Write `top` in *Side name* of the same row and click that face in the view: the
     name offered comes from `top`. Write `0 cm` in the *y* of row 3, on top of the first
