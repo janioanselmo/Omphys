@@ -18,6 +18,7 @@ from omphys_gui.model.geometry import Preview
 from omphys_gui.model.language import tr
 from omphys_gui.model.plots import (
     Plot,
+    in_units,
     probe_plot,
     probe_series,
     quantity_tables,
@@ -31,6 +32,7 @@ from omphys_gui.model.report import (
 )
 from omphys_gui.model.report_words import number_words, unit_words
 from omphys_gui.model.results import ResultField, ResultsError, RunResults, TypeTitles
+from omphys_gui.model.shown_units import Scale, ShownUnits
 from omphys_gui.model.views import View, ViewGoneError
 from omphys_gui.view3d.curves import plot_png
 from omphys_gui.view3d.paint import LIGHT
@@ -174,15 +176,23 @@ class ViewDrawing:
         Takes the folders out of a message.
     no_pictures : str
         Why this machine cannot draw; empty when it can.
+    units : ShownUnits, optional
+        The unit of each field; those that suit their values when omitted.
     """
 
     def __init__(
-        self, results: RunResults, titles: TypeTitles, private: Private, no_pictures: str
+        self,
+        results: RunResults,
+        titles: TypeTitles,
+        private: Private,
+        no_pictures: str,
+        units: ShownUnits | None = None,
     ) -> None:
         self.results = results
         self.titles = titles
         self.private = private
         self.no_pictures = no_pictures
+        self.units = units or ShownUnits(results.manifest)
         self._ranges: dict[str, FieldRange] = {}
         self._count = 0
 
@@ -218,6 +228,9 @@ class ViewDrawing:
         field = self.results.fields[views.find_field(view, self.results)]
         return field, views.find_frame(view, field)
 
+    def _unit(self, field: ResultField) -> Scale:
+        return self.units.of(field.physics, field.name, field.unit)
+
     def _picture(self, name: str, view: View, *, automatic: bool) -> Section:
         from omphys.interfaces.report import Picture, Section
 
@@ -239,20 +252,21 @@ class ViewDrawing:
         display = replace(
             display,
             component=views.component_of(view),
+            shown=self._unit(field),
             span=self._range(field) if view.get("same_colours") else None,
         )
         plotter = _plotter(SIZE if view.get("camera") else _fitting(SIZE, mesh.bounds))
         try:
             scene = ResultsScene(plotter, LETTERS, LIGHT)
-            printed_field = replace(field, unit=unit_words(field.unit))
-            scene.show(mesh, printed_field, display, camera=view.get("camera"))
+            unit = unit_words(display.shown.label(field.unit))
+            printed = replace(display, shown=replace(display.shown, unit=unit))
+            scene.show(mesh, field, printed, camera=view.get("camera"))
             png = _png(plotter)
         finally:
             plotter.close()
         low, high = value_range(mesh, field, display)
         said = [f"{_capital(field.quantity(display.component))}, {frame.label}"]
         if not field.modes:
-            unit = unit_words(field.unit)
             said.append(
                 tr("from {0} to {1} {2}")
                 .format(number_words(_clean(low, high)), number_words(_clean(high, low)), unit)
@@ -268,7 +282,7 @@ class ViewDrawing:
             pictures=(picture,),
             warnings=(
                 *filter(None, [instant.note]),
-                *field_warnings(self.results.manifest, field),
+                *field_warnings(self.results.manifest, field, self.units),
             ),
         )
 
@@ -292,8 +306,14 @@ class ViewDrawing:
         limits = None
         if view.get("same_colours") and (span := self._range(field)) is not None:
             limits = span.limits[component]
-        warnings = (*filter(None, [instant.note]), *field_warnings(self.results.manifest, field))
-        return self._plotted(name, view, plot, warnings, limits)
+        shown = self._unit(field)
+        warnings = (
+            *filter(None, [instant.note]),
+            *field_warnings(self.results.manifest, field, self.units),
+        )
+        if limits is not None:
+            limits = shown.value(limits[0]), shown.value(limits[1])
+        return self._plotted(name, view, in_units(plot, shown), warnings, limits)
 
     def _probes(self, name: str, view: View) -> Section:
         series = probe_series(self.results, self.titles)
@@ -301,7 +321,10 @@ class ViewDrawing:
         data = read_probes(chosen)
         instant = views.find_time(view, data.times) if chosen.line else views.Instant(-1)
         plot = probe_plot(chosen, data, instant.index)
-        return self._plotted(name, view, plot, tuple(filter(None, [instant.note])))
+        entry = chosen.entries[0]
+        shown = self.units.of(str(entry.get("physics")), str(entry.get("field")), chosen.unit)
+        warnings = tuple(filter(None, [instant.note]))
+        return self._plotted(name, view, in_units(plot, shown), warnings)
 
     def _plotted(
         self,
@@ -330,7 +353,7 @@ class ViewDrawing:
     def _table(self, name: str, view: View) -> Section:
         from omphys.interfaces.report import Section
 
-        found = {table.key: table for table in quantity_tables(self.results.manifest)}
+        found = {table.key: table for table in quantity_tables(self.results.manifest, self.units)}
         wanted = str(view.get("table"))
         if wanted not in found:
             raise ViewGoneError(tr("These results do not have this table."))

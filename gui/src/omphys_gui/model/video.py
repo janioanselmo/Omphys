@@ -87,6 +87,8 @@ class VideoJob:
         Whether to draw lines that follow a vector field.
     equal_values : int, optional
         At how many values to draw where the field has them; 0 for none.
+    unit : str, optional
+        The unit of the colour bar; the SI unit of the field when empty.
     camera : tuple or None, optional
         Position, focal point, up direction (9 numbers) and vertical view angle in degrees;
         ``None`` for the usual point of view.
@@ -111,6 +113,7 @@ class VideoJob:
     arrows: bool = False
     streamlines: bool = False
     equal_values: int = 0
+    unit: str = ""
     camera: tuple[float, ...] | None = None
     span: tuple[tuple[int | None, float, float], ...] | None = None
     ffmpeg: str = ""

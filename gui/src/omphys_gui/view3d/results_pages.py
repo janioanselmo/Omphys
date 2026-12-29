@@ -29,6 +29,7 @@ from omphys_gui.model.plots import (
     ProbeData,
     ProbeSeries,
     Table,
+    in_units,
     parse_point,
     probe_plot,
     probe_series,
@@ -36,6 +37,7 @@ from omphys_gui.model.plots import (
     read_probes,
 )
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, TypeTitles
+from omphys_gui.model.shown_units import SI, Scale, ShownUnits
 from omphys_gui.qt.numbers import WholeBox
 from omphys_gui.qt.panels import CompactBox, with_file_name
 from omphys_gui.qt.plot import PlotPanel, TablePanel, prepare_matplotlib
@@ -68,13 +70,17 @@ def _wide_box(parent: QWidget) -> QComboBox:
 
 @dataclass(frozen=True, slots=True)
 class LineRequest:
-    """What the line page plots: a frame, the component and the vertical axis' ends."""
+    """What the line page plots: a frame, the component and the vertical axis' ends, in SI.
+
+    ``shown`` is the unit of the plot.
+    """
 
     mesh: Any
     field: ResultField
     frame: Frame
     component: int | None
     limits: tuple[float, float] | None = None
+    shown: Scale = SI
 
 
 class LinePage(QWidget):
@@ -124,6 +130,7 @@ class LinePage(QWidget):
         self._request: LineRequest | None = None
         self._typed = ("", "")
         self._limits: tuple[float, float] | None = None
+        self._shown = SI
         self._asked: views.View | None = None
         self._task = LatestTask("omphys-line", self)
         self._task.finished.connect(self._sampled)
@@ -255,7 +262,7 @@ class LinePage(QWidget):
             self.panel.show_message(str(error))
             self.done.emit()
             return
-        self._limits = request.limits
+        self._limits, self._shown = request.limits, request.shown
         mesh = request.mesh.copy(deep=False)  # VTK keeps its search tables in the mesh
         points = self.points_box.value()
 
@@ -277,8 +284,11 @@ class LinePage(QWidget):
         if number != self._task.number:
             return
         if isinstance(answer, Plot):
-            limits = colour_limits(*self._limits) if self._limits is not None else None
-            self.panel.show_plot(answer, limits)
+            limits = None
+            if self._limits is not None:
+                low, high = map(self._shown.value, self._limits)
+                limits = colour_limits(low, high, self._shown.shift)
+            self.panel.show_plot(in_units(answer, self._shown), limits)
         else:
             self.panel.show_message(str(answer))
         self.done.emit()
@@ -324,6 +334,8 @@ class ProbePage(QWidget):
         self._data: ProbeData | None = None
         self._file: Path | None = None
         self._titles: TypeTitles | None = None
+        self.units = ShownUnits()
+        """The unit of each field, which the owner of the page sets."""
         self._results: RunResults | None = None
         self._asked: views.View | None = None
         self._task = LatestTask("omphys-probes", self)
@@ -361,6 +373,11 @@ class ProbePage(QWidget):
         )
         if self.isVisible():
             self.refresh()
+
+    def show_units(self) -> None:
+        """Plot again: a unit was chosen."""
+        if self._data is not None:
+            self._plot()
 
     def refresh(self) -> None:
         """Read what the page shows, unless it is there already (when it is looked at)."""
@@ -478,7 +495,10 @@ class ProbePage(QWidget):
         note = self._go_to_time()
         self.panel.file_name = f"{series.file.stem if series.file else 'probes'}_plot.csv"
         try:
-            self.panel.show_plot(probe_plot(series, data, self.time_box.currentIndex()))
+            plot = probe_plot(series, data, self.time_box.currentIndex())
+            entry = series.entries[0]
+            shown = self.units.of(str(entry.get("physics")), str(entry.get("field")), series.unit)
+            self.panel.show_plot(in_units(plot, shown))
         except ResultsError as error:
             self.panel.show_message(str(error))
         self.shown.emit(note)
@@ -510,16 +530,30 @@ class QuantityPage(QWidget):
         self.table_box.currentIndexChanged.connect(self._show)
         self.panel.table_view.activated.connect(self._activated)
         self._tables: tuple[Table, ...] = ()
+        self._results: RunResults | None = None
+        self.units = ShownUnits()
+        """The unit of each field, which the owner of the page sets."""
 
     def open(self, results: RunResults | None) -> None:
         """Show a run's tables."""
-        self._tables = quantity_tables(results.manifest) if results is not None else ()
+        self._results = results
+        self._tables = self._read()
         if results is not None:
             self.panel.folder = results.folder
         with QSignalBlocker(self.table_box):
             self.table_box.clear()
             self.table_box.addItems([t.title for t in self._tables])
         self.table_box.setEnabled(bool(self._tables))
+        self._show()
+
+    def _read(self) -> tuple[Table, ...]:
+        if self._results is None:
+            return ()
+        return quantity_tables(self._results.manifest, self.units)
+
+    def show_units(self) -> None:
+        """Show the tables again: a unit was chosen."""
+        self._tables = self._read()
         self._show()
 
     @property

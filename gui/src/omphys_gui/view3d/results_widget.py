@@ -45,7 +45,8 @@ from omphys_gui.model.results import (
     TypeTitles,
     open_results,
 )
-from omphys_gui.model.units import display_unit
+from omphys_gui.model.shown_units import SI, Scale, ShownUnits, by_size
+from omphys_gui.model.units import unit_sign
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
 from omphys_gui.model.views import Instant
 from omphys_gui.qt.no_results import NoResults
@@ -229,6 +230,8 @@ class ResultsView(QWidget):
         super().__init__(parent)
         self.setAccessibleName(self.tr("Results"))
         self._titles: TypeTitles | None = None
+        self.units = ShownUnits()
+        """The unit that each field is shown in, here and in the plots and tables."""
         self.results: RunResults | None = None
         self.scene: ResultsScene | None = None
         self.mesh: Any = None
@@ -266,6 +269,9 @@ class ResultsView(QWidget):
         self.field_box.currentIndexChanged.connect(self._field_chosen)
         self.component_box = CompactBox(self)
         self.component_box.currentIndexChanged.connect(self._redraw)
+        self.unit_box = CompactBox(self, 4)
+        self.unit_box.setToolTip(self.tr("Unit of the values shown; the files stay in SI units"))
+        self.unit_box.activated.connect(self._unit_chosen)
         self.frame_box = CompactBox(self)
         self.frame_box.currentIndexChanged.connect(self._frame_chosen)
         self.arrows_box = QCheckBox(self.tr("&Arrows"), self)
@@ -380,6 +386,7 @@ class ResultsView(QWidget):
             (self.open_button, self.tr("Open the results of a run")),
             (self.field_box, self.tr("Field shown")),
             (self.component_box, self.tr("Component shown")),
+            (self.unit_box, self.tr("Unit of the values")),
             (self.frame_box, self.tr("Step shown")),
             (self.arrows_box, self.tr("Show the vector field as arrows")),
             (self.streamlines_box, self.tr("Show lines that follow the vector field")),
@@ -409,6 +416,7 @@ class ResultsView(QWidget):
         self.probe_page = ProbePage(self)
         self.probe_page.shown.connect(self._probes_shown)
         self.quantity_page = QuantityPage(self)
+        self.probe_page.units = self.quantity_page.units = self.units
         self.quantity_page.mode_chosen.connect(self._show_mode)
         self.quantity_page.table_box.currentIndexChanged.connect(lambda _index: self._say())
         for plotted in (self.line_page, self.probe_page):
@@ -436,6 +444,7 @@ class ResultsView(QWidget):
         first.addWidget(self.open_button)
         self._labelled(first, self.tr("F&ield"), self.field_box, stretch=5)
         first.addWidget(self.component_box)
+        first.addWidget(self.unit_box)
         self._labelled(first, self.tr("Ste&p"), self.frame_box, stretch=4)
         second = QHBoxLayout()
         self._labelled(second, self.tr("Se&ction"), self.section_box)
@@ -519,7 +528,14 @@ class ResultsView(QWidget):
             span=self.span,
             streamlines=self.streamlines_box.isChecked() and self.streamlines_box.isEnabled(),
             equal_values=self.count_box.value() if self.count_box.isEnabled() else 0,
+            shown=self.shown_unit,
         )
+
+    @property
+    def shown_unit(self) -> Scale:
+        """The unit that the field chosen is shown in."""
+        field = self.field
+        return self.units.of(field.physics, field.name, field.unit) if field is not None else SI
 
     @property
     def finding(self) -> bool:
@@ -572,6 +588,7 @@ class ResultsView(QWidget):
         previous = self.field.stem if self.field is not None else ""
         self._forget()
         self.results = results
+        self.units.follow(results.manifest)
         self._show_controls()
         for page in (self.line_page, self.probe_page, self.quantity_page):
             page.open(results)
@@ -662,6 +679,30 @@ class ResultsView(QWidget):
         self._frame_chosen()
         self._want_range()
 
+    def _list_units(self) -> None:
+        """List the units of the field chosen; hidden where there is only its own."""
+        field = self.field
+        units: tuple[str, ...] = ()
+        if field is not None:
+            units = self.units.choices(field.physics, field.name, field.unit)
+        with QSignalBlocker(self.unit_box):
+            self.unit_box.clear()
+            for unit in units:
+                self.unit_box.addItem(unit_sign(unit), unit)
+            self.unit_box.setCurrentIndex(self.unit_box.findData(self.shown_unit.unit))
+        self.unit_box.setVisible(bool(units))
+
+    def _unit_chosen(self, _index: int = 0) -> None:
+        """Show the values in the unit chosen, in every page."""
+        field = self.field
+        if field is None:
+            return
+        self.units.choose(field.physics, field.name, field.unit, str(self.unit_box.currentData()))
+        self.probe_page.show_units()
+        self.quantity_page.show_units()
+        if not self.busy:  # else the frame does it once read
+            self._redraw()
+
     def _list_frames(self, instant: int | None = None) -> None:
         """List the steps and the components of the field; go to an instant, or stay in it."""
         field = self.field
@@ -676,6 +717,7 @@ class ResultsView(QWidget):
             last = 0 if field.modes else len(field.frames) - 1
             now = frame if same else last
             self.frame_box.setCurrentIndex(now if instant is None else instant)
+        self._list_units()
         with QSignalBlocker(self.component_box):
             self.component_box.clear()
             if field.vector:
@@ -878,6 +920,7 @@ class ResultsView(QWidget):
         self.field_box.setEnabled(self.results is not None and bool(self.results.fields))
         self.frame_box.setEnabled(field is not None)
         self.component_box.setVisible(field is not None and field.vector)
+        self.unit_box.setVisible(field is not None and self.unit_box.count() > 0)
         self.section_box.setEnabled(shown)
         self.axis_box.setEnabled(cut)
         self.position_slider.setEnabled(cut)
@@ -1015,6 +1058,7 @@ class ResultsView(QWidget):
                 arrows=display.arrows,
                 streamlines=display.streamlines,
                 equal_values=display.equal_values,
+                unit=display.shown.unit,
                 camera=camera,
                 span=None
                 if span is None
@@ -1118,7 +1162,7 @@ class ResultsView(QWidget):
             span = display.span
             limits = span.limits[display.component] if span is not None else None
             self.line_page.show_field(
-                LineRequest(self.mesh, field, frame, display.component, limits)
+                LineRequest(self.mesh, field, frame, display.component, limits, display.shown)
             )
             self.changed.emit()
             return  # it says when it is done
@@ -1200,23 +1244,25 @@ class ResultsView(QWidget):
     def _say_values(self, field: ResultField, frame: Frame, display: Display) -> None:
         """Write the range shown and the manifest's, so the numbers need no picture."""
         assert self.results is not None
-        shown = values(self.mesh, field, display.component)
-        unit = f" {display_unit(field.unit)}" if field.unit else ""
+        colours = values(self.mesh, field, display.component)
+        shown = display.shown
+        sign = unit_sign(shown.label(field.unit))
+        unit = f" {sign}" if sign else ""
         text = self.tr("{0}, {1}: {2}, {3:.6g} to {4:.6g}{5}").format(
             self.results.model,
             frame.label,
-            field.title(display.component),
-            float(shown.min()),
-            float(shown.max()),
+            field.title(display.component, shown.unit),
+            shown.value(float(colours.min())),
+            shown.value(float(colours.max())),
             unit,
         )
         if display.span is not None:
-            low, high = display.span.limits[display.component]
+            low, high = map(shown.value, display.span.limits[display.component])
             text += self.tr(". Over all steps: {0:.6g} to {1:.6g}{2}").format(low, high, unit)
         if field.minimum is not None and field.maximum is not None:
             which = self.tr("all components") if field.vector else self.tr("the field")
             text += self.tr(". Run manifest, last instant, {0}: {1:.6g} to {2:.6g}{3}").format(
-                which, field.minimum, field.maximum, unit
+                which, shown.value(field.minimum), shown.value(field.maximum), unit
             )
         if display.equal_values:
             low, high = value_range(self.mesh, field, display)
@@ -1226,8 +1272,11 @@ class ResultsView(QWidget):
         if display.section.kind == "none":
             self.position_label.clear()
         else:
-            where = plane_position(self.mesh, display.section)
-            self.position_label.setText(f"{'xyz'[display.section.axis]} = {where:.4g} m")
+            axis = display.section.axis
+            low, high = self.mesh.bounds[2 * axis], self.mesh.bounds[2 * axis + 1]
+            length = by_size("m", max(abs(low), abs(high)))
+            where = length.value(plane_position(self.mesh, display.section))
+            self.position_label.setText(f"{'xyz'[axis]} = {where:.4g} {unit_sign(length.unit)}")
         self.status.setText(text)
 
 

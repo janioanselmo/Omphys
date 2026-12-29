@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from omphys_gui.model import uq
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.results import SWEEP_FILE, ResultsError
+from omphys_gui.model.units import pointed
 from omphys_gui.model.uq import MORRIS, SOBOL, Bars, StudyResults, StudyState, Uncertain
 from omphys_gui.model.validation import Finding
 from omphys_gui.qt.numbers import WholeBox
@@ -314,9 +315,11 @@ class StudyEditor(QWidget):
         cell = self.table.item(row, column)
         if column < 2 or cell is None or row >= len(self._inputs):
             return
-        item, key, text = self._inputs[row], _COLUMNS[column - 2], cell.text().strip()
+        item, key, text = self._inputs[row], _COLUMNS[column - 2], pointed(cell.text().strip())
         if text != item.values.get(key, ""):
             self._edit(lambda study: uq.set_end(study, item, key, text))
+        elif text != cell.text():
+            self.refresh()  # 1,5 typed over 1.5: the point again
 
     def _edit(self, run: Callable[[ModelDocument], None]) -> None:
         if self.study is None:

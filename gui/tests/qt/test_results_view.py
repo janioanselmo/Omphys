@@ -51,12 +51,15 @@ def test_the_last_instant_first_then_each_one(view: ResultsView, qtbot: QtBot) -
     assert view.probe_page.series_box.itemText(0) == "heat: temperature at the point probes"
     assert view.field_box.currentText() == "heat: Temperature"  # the name the user gave
     assert view.frame_box.currentText() == "t = 600 s"
-    assert "338.706 to 343.15 K" in view.status.text()
-    assert "Run manifest, last instant, the field: 338.706 to 343.15 K" in view.status.text()
+    assert "65.5556 to 70 \N{DEGREE SIGN}C" in view.status.text()
+    assert (
+        "Run manifest, last instant, the field: 65.5556 to 70 \N{DEGREE SIGN}C"
+        in view.status.text()
+    )
     view.frame_box.setCurrentIndex(0)
     wait(qtbot, view)
     assert "t = 0 s" in view.status.text()
-    assert "293.15 to 293.15 K" in view.status.text()
+    assert "20 to 20 \N{DEGREE SIGN}C" in view.status.text()
     assert view.component_box.isHidden()
     assert not view.warp_box.isEnabled() and not view.arrows_box.isEnabled()
     assert view.axis_box.count() == 1  # a 1D model: only x can be cut
@@ -67,10 +70,10 @@ def test_vectors_sections_and_warp(view: ResultsView, qtbot: QtBot) -> None:
     view.open(DATA / "cantilever")
     wait(qtbot, view)
     assert not view.component_box.isHidden()
-    assert "displacement magnitude (m)" in view.status.text()
+    assert "displacement magnitude (mm)" in view.status.text()
     view.component_box.setCurrentIndex(2)
-    assert "displacement y (m)" in view.status.text()
-    assert "-0.000160102 to" in view.status.text()
+    assert "displacement y (mm)" in view.status.text()
+    assert "-0.160102 to" in view.status.text()
     assert view.display.warp is None and not view.scale_box.isEnabled()
     view.warp_box.setChecked(True)
     wait(qtbot, view)
@@ -82,7 +85,7 @@ def test_vectors_sections_and_warp(view: ResultsView, qtbot: QtBot) -> None:
     assert view.display.warp == 1000.0
     view.field_box.setCurrentIndex(1)  # the stress, deformed by the same displacement
     wait(qtbot, view)
-    assert "von mises stress (Pa)" in view.status.text()
+    assert "von mises stress (MPa)" in view.status.text()
     assert view.display.warp == 1000.0
     assert not view.position_slider.isEnabled()
     view.section_box.setCurrentIndex(1)
@@ -137,7 +140,7 @@ def test_too_old_an_opengl_leaves_the_values(qtbot: QtBot) -> None:
     assert view.scene is None
     assert "OpenGL 1.1" in view.canvas.placeholder.text()
     assert "values below" in view.canvas.placeholder.text()
-    assert "293.15 to 322.003 K" in view.status.text()
+    assert "20 to 48.853 \N{DEGREE SIGN}C" in view.status.text()
 
 
 @pytest.fixture
@@ -212,7 +215,7 @@ def test_a_run_ends_with_its_results(window: MainWindow, qtbot: QtBot) -> None:
     qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
     assert window.view_tabs.currentWidget() is window.results_view
     wait(qtbot, window.results_view)
-    assert "293.15 to 322.003 K" in window.results_view.status.text()
+    assert "20 to 48.853 \N{DEGREE SIGN}C" in window.results_view.status.text()
     assert "Results of heated_plate" in window.log.toPlainText()
     window.new_model()  # another model: these are not its results
     assert window.results_view.results is None
@@ -386,7 +389,7 @@ def test_the_view_draws_in_the_window(qtbot: QtBot) -> None:
     wait(qtbot, view)
     if view.scene is None:
         pytest.skip(view.canvas.placeholder.text())
-    assert view.scene.title == "displacement magnitude (m)"
+    assert view.scene.title == "displacement magnitude (mm)"
     view.warp_box.setChecked(True)
     wait(qtbot, view)
     view.arrows_box.setChecked(True)
@@ -398,7 +401,7 @@ def test_the_view_draws_in_the_window(qtbot: QtBot) -> None:
     assert 0.0 < np.ptp(drawn[:, 0]) < 0.02
     view.field_box.setCurrentIndex(1)
     wait(qtbot, view)
-    assert view.scene.title == "von mises stress (Pa)"
+    assert view.scene.title == "von mises stress (MPa)"
     view.clear()
     assert list(view.canvas.plotter.scalar_bars.keys()) == []
     view.close_view()

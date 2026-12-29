@@ -34,6 +34,7 @@ from omphys_gui.model.messages import field_words, in_language
 from omphys_gui.model.plots import Table
 from omphys_gui.model.report_words import as_written, number_words, unit_words
 from omphys_gui.model.results import ResultField, RunResults, TypeTitles
+from omphys_gui.model.shown_units import SI, Scale, ShownUnits
 from omphys_gui.model.video import Ended, python_job, remove_folder, run_job
 from omphys_runner.process import Cancellation
 
@@ -62,6 +63,8 @@ class ReportJob:
         What the window shows now, as a view: used when the model has no saved view.
     no_pictures : str, optional
         Why this machine cannot draw; empty when it can.
+    units : tuple of (str, str, str), optional
+        The units chosen in the window, as :attr:`.ShownUnits.chosen` gives them.
     """
 
     results: str
@@ -70,6 +73,7 @@ class ReportJob:
     folder: str
     shown: Mapping[str, Any] | None = None
     no_pictures: str = ""
+    units: tuple[tuple[str, str, str], ...] = ()
 
     def to_json(self) -> str:
         """Return the job as JSON."""
@@ -79,6 +83,7 @@ class ReportJob:
     def from_json(cls, text: str) -> ReportJob:
         """Read a job written by :meth:`to_json`."""
         data = json.loads(text)
+        data["units"] = tuple(map(tuple, data["units"]))
         return cls(**{item.name: data[item.name] for item in fields(cls)})
 
 
@@ -443,8 +448,13 @@ def shortened(rows: Sequence[Any], most: int = MOST_ROWS) -> tuple[tuple[Any, ..
     return chosen, tr("{0} of the {1} rows, evenly chosen.").format(most, len(rows))
 
 
-def ranges_table(results: RunResults, titles: TypeTitles) -> Table | None:
-    """Return the least and the greatest value of each field, at the last instant of its step."""
+def ranges_table(
+    results: RunResults, titles: TypeTitles, units: ShownUnits | None = None
+) -> Table | None:
+    """Return the least and the greatest value of each field, at the last instant of its step.
+
+    In the units that ``units`` gives the fields, else in SI.
+    """
     entries = [e for e in results.manifest.get("fields") or () if isinstance(e, Mapping)]
     if not entries:
         return None
@@ -459,9 +469,13 @@ def ranges_table(results: RunResults, titles: TypeTitles) -> Table | None:
             row.append(physics_title(results, str(entry.get("physics")), titles))
         if len(steps) > 1:
             row.append(f"{entry.get('study')}, {entry.get('step')}")
+        unit = str(entry.get("unit") or "")
+        place = str(entry.get("physics")), str(entry.get("name"))
+        shown = units.of(*place, unit) if units is not None else SI
         for value in _range(entry.get("min"), entry.get("max")):
-            row.append(number_words(value) if isinstance(value, int | float) else "")
-        rows.append((*row, unit_words(str(entry.get("unit") or ""))))
+            known = isinstance(value, int | float)
+            row.append(number_words(shown.value(value)) if known else "")
+        rows.append((*row, unit_words(shown.label(unit))))
     header = [tr("Field")]
     header += [tr("Physics")] if several else []
     header += [tr("Study, step")] if len(steps) > 1 else []
@@ -477,7 +491,9 @@ def _range(low: Any, high: Any) -> tuple[Any, Any]:
     return tuple(0.0 if abs(end) <= 1e-12 * size else end for end in (low, high))  # type: ignore[return-value]
 
 
-def field_warnings(manifest: Mapping[str, Any], field: ResultField | None) -> tuple[str, ...]:
+def field_warnings(
+    manifest: Mapping[str, Any], field: ResultField | None, units: ShownUnits | None = None
+) -> tuple[str, ...]:
     """Say where a field left the range in which the data of a material is known.
 
     Parameters
@@ -486,6 +502,8 @@ def field_warnings(manifest: Mapping[str, Any], field: ResultField | None) -> tu
         The run's.
     field : ResultField or None
         The field; ``None`` for all of them.
+    units : ShownUnits, optional
+        The units to say it in; SI when omitted.
     """
     found = []
     for entry in manifest.get("warnings") or ():
@@ -502,9 +520,12 @@ def field_warnings(manifest: Mapping[str, Any], field: ResultField | None) -> tu
         )
         if not ours:
             continue
-        unit = unit_words(str(entry.get("unit") or ""))
-        reached = _ends(entry.get("range_of_field"))
-        known = _ends(entry.get("range_of_table") or entry.get("valid_for"))
+        unit = str(entry.get("unit") or "")
+        place = str(entry.get("physics")), str(entry.get("field"))
+        shown = units.of(*place, unit) if units is not None else SI
+        unit = unit_words(shown.label(unit))
+        reached = _ends(entry.get("range_of_field"), shown)
+        known = _ends(entry.get("range_of_table") or entry.get("valid_for"), shown)
         one = tr("{0} goes from {1} to {2} {3} in {4}, but {5} of {6} is known only at {7} {3}.")
         many = tr(
             "{0} goes from {1} to {2} {3} in {4}, outside the range where {5} of {6} is known "
@@ -530,9 +551,9 @@ def _inside(title: str) -> str:
     return title if "'" in title.split(" ")[0] else title[:1].lower() + title[1:]
 
 
-def _ends(value: Any) -> tuple[str, str]:
+def _ends(value: Any, shown: Scale) -> tuple[str, str]:
     if isinstance(value, Sequence) and len(value) == 2 and None not in value:
-        return number_words(value[0]), number_words(value[1])
+        return number_words(shown.value(value[0])), number_words(shown.value(value[1]))
     return "?", "?"
 
 
@@ -550,7 +571,9 @@ def mesh_words(manifest: Mapping[str, Any], level: str = "") -> str:
     return text
 
 
-def checks(manifest: Mapping[str, Any], private: Private) -> tuple[tuple[str, ...], list[str]]:
+def checks(
+    manifest: Mapping[str, Any], private: Private, units: ShownUnits | None = None
+) -> tuple[tuple[str, ...], list[str]]:
     """Return what the run checked and found right, and what the reader should be warned of."""
     engine = _map(manifest.get("engine"))
     good = [tr("The model was checked before the run and had no error.")]
@@ -580,7 +603,7 @@ def checks(manifest: Mapping[str, Any], private: Private) -> tuple[tuple[str, ..
         )
     if engine.get("time_steps"):
         good.append(tr("{0} time steps were solved.").format(engine["time_steps"]))
-    outside = field_warnings(manifest, None)
+    outside = field_warnings(manifest, None, units)
     if outside:
         bad += outside
     else:

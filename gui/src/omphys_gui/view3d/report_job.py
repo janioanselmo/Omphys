@@ -41,6 +41,7 @@ from omphys_gui.model.report import (
 from omphys_gui.model.report_words import ModelWords, quantity_words
 from omphys_gui.model.results import ResultsError, RunResults, open_results
 from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.shown_units import ShownUnits
 from omphys_gui.model.titles import in_words
 from omphys_gui.view3d.report_views import (
     ViewDrawing,
@@ -86,6 +87,7 @@ class Report:
         self.index = SchemaIndex(schema)
         self.run: RunModel = model_of_run(manifest, job.text, self.folder)
         self.words = ModelWords(self.run.told, self.index) if self.run.told else None
+        self.units = ShownUnits(manifest, job.units)
         self.notes: list[str] = []
         self._mesh: Any = None
 
@@ -108,7 +110,7 @@ class Report:
                 )
             )
         drawing = ViewDrawing(
-            self.results, self.index.type_title, self.private, self.job.no_pictures
+            self.results, self.index.type_title, self.private, self.job.no_pictures, self.units
         )
         parts = []
         for count, one in enumerate(shown):
@@ -358,9 +360,11 @@ class Report:
         from omphys.interfaces.report import Section
 
         tables, text = [], []
-        ranges = ranges_table(self.results, self.index.type_title)
+        ranges = ranges_table(self.results, self.index.type_title, self.units)
         found = [ranges] if ranges is not None else []
-        found += [t for t in quantity_tables(self.results.manifest) if t.key not in shown]
+        found += [
+            t for t in quantity_tables(self.results.manifest, self.units) if t.key not in shown
+        ]
         for table in found:
             told, note = report_table(table, self.results, self.index.type_title)
             tables.append(told)
@@ -373,7 +377,7 @@ class Report:
     def _checks(self) -> Section:
         from omphys.interfaces.report import Section
 
-        good, bad = checks(self.results.manifest, self.private)
+        good, bad = checks(self.results.manifest, self.private, self.units)
         text = tr(
             "These checks are of the calculation. How well the model stands for the real object "
             "depends on its geometry, materials and conditions, told above."
