@@ -71,6 +71,11 @@ _PAIRS_PER_BLOCK = 500_000
 CURVED_VERSION = 1
 """Version of the algorithms for curved facets, in the cache key of those surfaces only."""
 
+FLAT_RAYS_VERSION = 2
+"""Version of the visibility of flat facets, in the cache key of the methods that may cast rays.
+
+2 (2026-12-28): the ends of the rays from one sequence, and the kernel of strips in planar 2D."""
+
 AXISYMMETRIC_SECTORS = 64
 """Azimuthal sectors of the revolved surface of an axisymmetric model, by default."""
 
@@ -198,6 +203,8 @@ def view_factor_key(
         extra = {"dimension": 2, "axisymmetric": True, "sectors": sectors}
     if canon.midpoints is not None:
         extra["curved"] = CURVED_VERSION
+    elif settings.method != "unobstructed":
+        extra["flat_rays"] = FLAT_RAYS_VERSION
     return cache_key(canon, {**settings.as_dict(), **extra})
 
 
