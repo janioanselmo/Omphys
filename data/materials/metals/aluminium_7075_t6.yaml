@@ -1,0 +1,48 @@
+# Aluminium 7075-T6 and 7075-T651, values of a supplier's data sheet. Assumption: the sheet gives
+# density, heat capacity, Young's modulus and Poisson's ratio without a temperature; they are
+# taken at 25 degC.
+schema_version: 1
+id: metals/aluminium_7075_t6
+name: Aluminium 7075-T6
+description: >-
+  High-strength Al-Zn-Mg-Cu alloy 7075 in the T6 and T651 tempers, near room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "130 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: asm
+  density:
+    value: "2810 kg/m^3"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: asm
+  heat_capacity:
+    value: "960 J/(kg*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: asm
+  electrical_conductivity:
+    value: "1.942e7 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: asm
+  thermal_expansion_coefficient:
+    value: "23.6e-6 1/K"
+    valid_for: {temperature: ["20 degC", "100 degC"]}
+    reference: asm
+  youngs_modulus:
+    value: "71.7 GPa"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: asm
+  poissons_ratio:
+    value: 0.33
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: asm
+
+references:
+  asm:
+    citation: >-
+      ASM Aerospace Specification Metals Inc., data sheet "Aluminum 7075-T6; 7075-T651": density
+      2.81 g/cm^3; thermal conductivity 130 W/(m*K) at 77 degF; specific heat 0.96 J/(g*degC);
+      electrical resistivity 5.15e-6 Ohm*cm at 68 degF, here as its inverse; linear expansion
+      23.6e-6 1/degC from 68 to 212 degF; Young's modulus 71.7 GPa; Poisson's ratio 0.33. Read
+      29/12/2026.
+    url: "https://quickparts.com/wp-content/uploads/2024/05/Aluminum-7075.pdf"

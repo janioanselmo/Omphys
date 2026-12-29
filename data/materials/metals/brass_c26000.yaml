@@ -1,0 +1,55 @@
+# Alloy C26000; values of the industry database, given at 68 degF (20 degC) and converted from
+# its units (100 % IACS = 5.80e7 S/m; 1 Btu/(ft*h*degF) = 1.730735 W/(m*K); 1 lb/in^3 = 27679.9
+# kg/m^3; 1 Btu/(lb*degF) = 4186.8 J/(kg*K); 1 ksi = 6.894757 MPa). The source rounds the
+# specific heat to 0.09, so it is good to about 5 %. Poisson's ratio comes from a second source.
+schema_version: 1
+id: metals/brass_c26000
+name: Cartridge brass C26000 (70Cu-30Zn)
+description: Cartridge brass, 70 % copper and 30 % zinc, at room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "121.2 W/(m*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  density:
+    value: "8525 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  heat_capacity:
+    value: "377 J/(kg*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  electrical_conductivity:
+    value: "16.2e6 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  thermal_expansion_coefficient:
+    value: "20.0e-6 1/K"
+    valid_for: {temperature: ["20 degC", "300 degC"]}
+    reference: cda
+  youngs_modulus:
+    value: "110.3 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  poissons_ratio:
+    value: 0.350
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: metals_handbook
+
+references:
+  cda:
+    citation: >-
+      Copper Development Association Inc., "Copper Alloys" database, page of alloy C26000:
+      density 0.308 lb/in^3; electrical conductivity 28 % IACS; thermal conductivity 70
+      Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion
+      11.1e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 16000 ksi. Read
+      29/12/2026.
+    url: "https://alloys.copper.org/alloy/C26000"
+  metals_handbook:
+    citation: >-
+      American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants,
+      as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of
+      the Missouri University of Science and Technology (the handbook itself was not read): 70-30
+      brass, Poisson's ratio 0.350. Read 29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

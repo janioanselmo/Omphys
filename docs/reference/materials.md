@@ -22,17 +22,27 @@ cure, check the source.
 | `fluids/water` | Water (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `metals/aluminium` | Aluminium (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/aluminium_6061_t6` | Aluminium alloy 6061-T6 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/aluminium_7075_t6` | Aluminium 7075-T6 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/aluminium_bronze_c95400` | Aluminium bronze C95400 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `metals/bearing_bronze_c93200` | Bearing bronze C93200 (SAE 660) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `metals/brass_c26000` | Cartridge brass C26000 (70Cu-30Zn) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/brass_c36000` | Free-cutting brass C36000 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
 | `metals/carbon_steel_aisi_1020` | Carbon steel AISI 1020 | `thermal_conductivity`, `electrical_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/copper` | Copper (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/gold` | Gold (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient` |
+| `metals/inconel_625` | Inconel 625 (annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/inconel_718` | Inconel 718 (annealed and aged) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/iron` | Iron (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/lead` | Lead (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/magnesium` | Magnesium (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/molybdenum` | Molybdenum (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/nickel` | Nickel (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/phosphor_bronze_c51000` | Phosphor bronze C51000 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
 | `metals/platinum` | Platinum (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient` |
 | `metals/silver` | Silver (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/solder_sn63pb37` | Solder Sn63Pb37 (eutectic tin-lead) | `thermal_conductivity`, `density`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/stainless_steel_aisi_304` | Stainless steel AISI 304 (annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/stainless_steel_aisi_316` | Stainless steel AISI 316 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
 | `metals/tin` | Tin (white, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/titanium` | Titanium (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/titanium_ti6al4v` | Titanium alloy Ti-6Al-4V (Grade 5, annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
@@ -256,6 +266,94 @@ References:
 
 - `asm_6061_t6`: ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet (asm.matweb.com, bassnum=ma6061t6; Aluminum Association typical values): density 2.70 g/cm^3; thermal conductivity 167 W/(m*K) at 77 degF; specific heat 0.896 J/(g*degC); electrical resistivity 3.99 microOhm*cm at 68 degF, here as conductivity 1/(39.9 nOhm*m) = 2.506e7 S/m; mean thermal expansion 23.6e-6 1/degC (68-212 degF); modulus of elasticity 68.9 GPa; Poisson's ratio 0.33 (estimated by ASM from similar Al alloys). Printout of 12/05/2023 read at the URL below. <https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf>
 
+## Aluminium 7075-T6
+
+`metals/aluminium_7075_t6`: High-strength Al-Zn-Mg-Cu alloy 7075 in the T6 and T651 tempers, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 130 W/(m*K) | temperature 298.15 K | `asm` |
+| `density` | 2810 kg/m^3 | temperature 298.15 K | `asm` |
+| `heat_capacity` | 960 J/(kg*K) | temperature 298.15 K | `asm` |
+| `electrical_conductivity` | 1.942e+07 S/m | temperature 293.15 K | `asm` |
+| `thermal_expansion_coefficient` | 2.36e-05 1/K | temperature 293.15 K to 373.15 K | `asm` |
+| `youngs_modulus` | 71.7 GPa | temperature 298.15 K | `asm` |
+| `poissons_ratio` | 0.33 | temperature 298.15 K | `asm` |
+
+References:
+
+- `asm`: ASM Aerospace Specification Metals Inc., data sheet "Aluminum 7075-T6; 7075-T651": density 2.81 g/cm^3; thermal conductivity 130 W/(m*K) at 77 degF; specific heat 0.96 J/(g*degC); electrical resistivity 5.15e-6 Ohm*cm at 68 degF, here as its inverse; linear expansion 23.6e-6 1/degC from 68 to 212 degF; Young's modulus 71.7 GPa; Poisson's ratio 0.33. Read 29/12/2026. <https://quickparts.com/wp-content/uploads/2024/05/Aluminum-7075.pdf>
+
+## Aluminium bronze C95400
+
+`metals/aluminium_bronze_c95400`: Cast aluminium bronze, used in bushings and marine parts, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 58.7 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 7446 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 419 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 7.54e+06 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 1.62e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 106.9 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C95400: density 0.269 lb/in^3; electrical conductivity 13 % IACS; thermal conductivity 33.9 Btu/(ft*h*degF); specific heat 0.1 Btu/(lb*degF), all at 68 degF; thermal expansion 9e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 15500 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C95400>
+
+## Bearing bronze C93200 (SAE 660)
+
+`metals/bearing_bronze_c93200`: Cast tin bronze with lead, the usual alloy of plain bearings, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 58.2 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8913 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 6.96e+06 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 1.8e-05 1/K | temperature 293.15 K to 373.15 K | `cda` |
+| `youngs_modulus` | 100 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C93200: density 0.322 lb/in^3; electrical conductivity 12 % IACS; thermal conductivity 33.6 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 10e-6 1/degF from 68 to 212 degF; modulus of elasticity in tension 14500 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C93200>
+
+## Cartridge brass C26000 (70Cu-30Zn)
+
+`metals/brass_c26000`: Cartridge brass, 70 % copper and 30 % zinc, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 121.2 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8525 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 1.62e+07 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 2e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 110.3 GPa | temperature 293.15 K | `cda` |
+| `poissons_ratio` | 0.35 | temperature 293.15 K | `metals_handbook` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C26000: density 0.308 lb/in^3; electrical conductivity 28 % IACS; thermal conductivity 70 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 11.1e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 16000 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C26000>
+- `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): 70-30 brass, Poisson's ratio 0.350. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Free-cutting brass C36000
+
+`metals/brass_c36000`: Leaded free-cutting brass, the usual alloy of machined parts, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 116 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8498 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 1.51e+07 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 2.05e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 96.5 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C36000: density 0.307 lb/in^3; electrical conductivity 26 % IACS; thermal conductivity 67 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 11.4e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 14000 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C36000>
+
 ## Carbon steel AISI 1020
 
 `metals/carbon_steel_aisi_1020`: Plain carbon steel AISI/SAE 1020 (C22E), ferrite-pearlite; properties tabulated in temperature up to 600 degC (thermal conductivity up to 700 degC).
@@ -314,6 +412,42 @@ References:
 - `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 8: gold. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
 - `matula1979`: R. A. Matula, "Electrical Resistivity of Copper, Gold, Palladium, and Silver", J. Phys. Chem. Ref. Data 8(4), 1147-1298, 1979, Table 5, p. 1209: total resistivity of annealed gold of 99.999 % or higher purity (2.214e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555614>
 - `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 4: gold, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+
+## Inconel 625 (annealed)
+
+`metals/inconel_625`: Annealed nickel-chromium-molybdenum superalloy 625 (UNS N06625), tabulated up to 871 degC.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 9 points: 9.8 W/(m*K) at 294.15 K to 22.8 W/(m*K) at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `density` | 8440 kg/m^3 | temperature 294.15 K | `special_metals` |
+| `heat_capacity` | table in temperature, 9 points: 410 J/(kg*K) at 294.15 K to 620 J/(kg*K) at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `electrical_conductivity` | table in temperature, 9 points: 7.752e+05 S/m at 294.15 K to 7.353e+05 S/m at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `thermal_expansion_coefficient` | table in temperature, 8 points: 1.28e-05 1/K at 366.15 K to 1.58e-05 1/K at 1144.2 K | temperature 366.15 K to 1144.2 K | `special_metals` |
+| `youngs_modulus` | table in temperature, 9 points: 207.5 GPa at 294.15 K to 147.5 GPa at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `poissons_ratio` | table in temperature, 9 points: 0.278 at 294.15 K to 0.336 at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+
+References:
+
+- `special_metals`: Special Metals Corporation, "INCONEL alloy 625", technical bulletin: density 8.44 g/cm^3 and specific heat (calculated) in Table 2; mean expansion from 21 degC, thermal conductivity and electrical resistivity (129 to 138 microOhm*cm, here as its inverse), material annealed at 2100 degF, in Table 3; modulus of elasticity in tension and Poisson's ratio, annealed, in Table 4. Read 29/12/2026. <https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-625.pdf>
+
+## Inconel 718 (annealed and aged)
+
+`metals/inconel_718`: Age-hardened nickel-chromium-iron superalloy 718 (UNS N07718), tabulated up to 760 degC.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 8 points: 11.4 W/(m*K) at 294.25 K to 23.2 W/(m*K) at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+| `density` | 8221 kg/m^3 | temperature 294.15 K | `special_metals` |
+| `heat_capacity` | 435 J/(kg*K) | temperature 294.15 K | `special_metals` |
+| `electrical_conductivity` | table in temperature, 8 points: 8.297e+05 S/m at 294.25 K to 7.547e+05 S/m at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+| `thermal_expansion_coefficient` | table in temperature, 7 points: 1.32e-05 1/K at 366.45 K to 1.6e-05 1/K at 1033.2 K | temperature 366.45 K to 1033.2 K | `special_metals` |
+| `youngs_modulus` | table in temperature, 8 points: 199.9 GPa at 294.25 K to 153.8 GPa at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+| `poissons_ratio` | table in temperature, 8 points: 0.294 at 294.25 K to 0.306 at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+
+References:
+
+- `special_metals`: Special Metals Corporation, "INCONEL alloy 718", technical bulletin SMC-045, 2007: density 0.297 lb/in^3 (annealed and aged) and specific heat 435 J/(kg*degC) at 21 degC in Table 2; Young's modulus and Poisson's ratio in Table 4; thermal conductivity, electrical resistivity (here as its inverse) and mean expansion from 70 degF, annealed and aged, in Table 5. Read 29/12/2026. <https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-718.pdf>
 
 ## Iron (annealed, high purity)
 
@@ -430,6 +564,23 @@ References:
 - `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: nickel, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
 - `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): nickel (soft), Young's modulus 28.9e6 psi and Poisson's ratio 0.312. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
 
+## Phosphor bronze C51000
+
+`metals/phosphor_bronze_c51000`: Phosphor bronze with 5 % tin, used in springs and contacts, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 69.2 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8858 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 8.7e+06 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 1.78e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 110.3 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C51000: density 0.32 lb/in^3; electrical conductivity 15 % IACS; thermal conductivity 40 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 9.9e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 16000 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C51000>
+
 ## Platinum (high purity)
 
 `metals/platinum`: Pure platinum; thermal conductivity tabulated up to 1000 K.
@@ -473,6 +624,23 @@ References:
 - `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: silver, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
 - `metals_handbook`: American Society for Metals, "Metals Handbook, Desk Edition", table of elastic constants, as reproduced in the lecture notes "Material Property References for Aluminum Alloys" of the Missouri University of Science and Technology (the handbook itself was not read): silver, Young's modulus 12.0e6 psi and Poisson's ratio 0.367. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
 
+## Solder Sn63Pb37 (eutectic tin-lead)
+
+`metals/solder_sn63pb37`: Eutectic tin-lead solder at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 50.9 W/(m*K) | temperature 303.15 K | `nist_csm` |
+| `density` | 8360 kg/m^3 | temperature 298.15 K | `nist_csm` |
+| `electrical_conductivity` | 6.85e+06 S/m | temperature 298.15 K | `nist_csm` |
+| `thermal_expansion_coefficient` | 2.5e-05 1/K | temperature 298.15 K | `nist_csm` |
+| `youngs_modulus` | 31 GPa | temperature 298.15 K | `nist_csm` |
+| `poissons_ratio` | 0.4 | temperature 298.15 K | `nist_csm` |
+
+References:
+
+- `nist_csm`: T. Siewert, S. Liu, D. R. Smith, J. C. Madeni, "Database for Solder Properties with Emphasis on New Lead-free Solders", Release 4.0, NIST and Colorado School of Mines, 2002, Table 2.2.3 (from Hwang, not read): Sn-37Pb, density 8.36 g/cm^3, resistivity 0.146e-6 Ohm*m (here as its inverse), thermal conductivity 50.9 W/(m*K) at 30 degC, expansion 25e-6 1/K, Poisson's ratio 0.40, elastic modulus 4500 kpsi. Read 29/12/2026. <https://www.msed.nist.gov/solder/NIST_LeadfreeSolder_v4.pdf>
+
 ## Stainless steel AISI 304 (annealed)
 
 `metals/stainless_steel_aisi_304`: Austenitic 18Cr-8Ni stainless steel 304 in the annealed condition; typical values.
@@ -491,6 +659,23 @@ References:
 
 - `atlas_304`: Atlas Steels, "Stainless Steel 304, 304L, 304H Grade Data Sheet", revised 23/04/2021, typical physical properties (annealed): density 7900 kg/m^3; elastic modulus 193 GPa; mean thermal expansion 17.2e-6 1/K (0-100 degC); thermal conductivity 16.3 W/(m*K) at 100 degC and 21.5 W/(m*K) at 500 degC; specific heat 500 J/(kg*K) (0-100 degC); electrical resistivity 720 nOhm*m, here as conductivity 1/(720 nOhm*m) = 1.389e6 S/m. <https://atlassteels.com.au/stainless-steel-304-304l-304h-grade-data-sheet-23-04-21>
 - `asm_304`: ASM Aerospace Specification Metals, "AISI Type 304 Stainless Steel" material data sheet: Poisson's ratio 0.29. Copy read at the URL below. <https://www.aerospacemetals.com/wp-content/uploads/2023/07/AISI-Type-304-Stainless-Steel.pdf>
+
+## Stainless steel AISI 316
+
+`metals/stainless_steel_aisi_316`: Annealed austenitic stainless steel 316 and 316L.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 2 points: 16.2 W/(m*K) at 373.15 K to 21.4 W/(m*K) at 773.15 K | temperature 373.15 K to 773.15 K | `cliffs` |
+| `density` | 8030 kg/m^3 | temperature 293.15 K | `cliffs` |
+| `heat_capacity` | 500 J/(kg*K) | temperature 273.15 K to 373.15 K | `cliffs` |
+| `electrical_conductivity` | 1.351e+06 S/m | temperature 293.15 K | `cliffs` |
+| `thermal_expansion_coefficient` | 1.6e-05 1/K | temperature 273.15 K to 373.15 K | `cliffs` |
+| `youngs_modulus` | 193 GPa | temperature 293.15 K | `cliffs` |
+
+References:
+
+- `cliffs`: Cleveland-Cliffs Inc., "316/316L Stainless Steel", product data bulletin, 05/2021, table of physical properties: density 8.03 g/cm^3; electrical resistivity 74 microOhm*cm at 20 degC, here as its inverse; specific heat 0.50 kJ/(kg*K) from 0 to 100 degC; thermal conductivity 16.2 W/(m*K) at 100 degC and 21.4 at 500 degC; mean expansion 16.0e-6 1/K from 0 to 100 degC; modulus of elasticity 193 GPa. Read 29/12/2026. <https://d1io3yog0oux5.cloudfront.net/_464c1f648dd1e0c96c45d68cdce1cf31/clevelandcliffs/db/1190/10513/file/CLF_ProductData_316-316LSS_052021.pdf>
 
 ## Tin (white, high purity)
 

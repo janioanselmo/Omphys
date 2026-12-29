@@ -1,0 +1,44 @@
+# Alloy C93200; values of the industry database, given at 68 degF (20 degC) and converted from
+# its units (100 % IACS = 5.80e7 S/m; 1 Btu/(ft*h*degF) = 1.730735 W/(m*K); 1 lb/in^3 = 27679.9
+# kg/m^3; 1 Btu/(lb*degF) = 4186.8 J/(kg*K); 1 ksi = 6.894757 MPa). The source rounds the
+# specific heat to 0.09, so it is good to about 5 %. Poisson's ratio is left out: the page does
+# not give it.
+schema_version: 1
+id: metals/bearing_bronze_c93200
+name: Bearing bronze C93200 (SAE 660)
+description: Cast tin bronze with lead, the usual alloy of plain bearings, at room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "58.2 W/(m*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  density:
+    value: "8913 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  heat_capacity:
+    value: "377 J/(kg*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  electrical_conductivity:
+    value: "6.96e6 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  thermal_expansion_coefficient:
+    value: "18.0e-6 1/K"
+    valid_for: {temperature: ["20 degC", "100 degC"]}
+    reference: cda
+  youngs_modulus:
+    value: "100.0 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+
+references:
+  cda:
+    citation: >-
+      Copper Development Association Inc., "Copper Alloys" database, page of alloy C93200:
+      density 0.322 lb/in^3; electrical conductivity 12 % IACS; thermal conductivity 33.6
+      Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 10e-6
+      1/degF from 68 to 212 degF; modulus of elasticity in tension 14500 ksi. Read 29/12/2026.
+    url: "https://alloys.copper.org/alloy/C93200"

@@ -1,0 +1,72 @@
+# INCONEL alloy 625, annealed; values of the maker's bulletin. The heat capacity is calculated by
+# the maker, not measured. The expansion coefficient is the mean from 21 degC to each temperature
+# (not the tangent one). Assumption: the density comes without a temperature and is taken at 21
+# degC.
+schema_version: 1
+id: metals/inconel_625
+name: Inconel 625 (annealed)
+description: >-
+  Annealed nickel-chromium-molybdenum superalloy 625 (UNS N06625), tabulated up to 871 degC.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["21 degC", "93 degC", "204 degC", "316 degC", "427 degC", "538 degC",
+                    "649 degC", "760 degC", "871 degC"]
+      value: ["9.8 W/(m*K)", "10.8 W/(m*K)", "12.5 W/(m*K)", "14.1 W/(m*K)", "15.7 W/(m*K)",
+              "17.5 W/(m*K)", "19.0 W/(m*K)", "20.8 W/(m*K)", "22.8 W/(m*K)"]
+    valid_for: {temperature: ["21 degC", "871 degC"]}
+    reference: special_metals
+  density:
+    value: "8440 kg/m^3"
+    valid_for: {temperature: ["21 degC", "21 degC"]}
+    reference: special_metals
+  heat_capacity:
+    table:
+      temperature: ["21 degC", "93 degC", "204 degC", "316 degC", "427 degC", "538 degC",
+                    "649 degC", "760 degC", "871 degC"]
+      value: ["410 J/(kg*K)", "427 J/(kg*K)", "456 J/(kg*K)", "481 J/(kg*K)", "511 J/(kg*K)",
+              "536 J/(kg*K)", "565 J/(kg*K)", "590 J/(kg*K)", "620 J/(kg*K)"]
+    valid_for: {temperature: ["21 degC", "871 degC"]}
+    reference: special_metals
+  electrical_conductivity:
+    table:
+      temperature: ["21 degC", "93 degC", "204 degC", "316 degC", "427 degC", "538 degC",
+                    "649 degC", "760 degC", "871 degC"]
+      value: ["7.752e5 S/m", "7.576e5 S/m", "7.463e5 S/m", "7.407e5 S/m", "7.353e5 S/m",
+              "7.246e5 S/m", "7.246e5 S/m", "7.299e5 S/m", "7.353e5 S/m"]
+    valid_for: {temperature: ["21 degC", "871 degC"]}
+    reference: special_metals
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["93 degC", "204 degC", "316 degC", "427 degC", "538 degC", "649 degC",
+                    "760 degC", "871 degC"]
+      value: ["12.8e-6 1/K", "13.1e-6 1/K", "13.3e-6 1/K", "13.7e-6 1/K", "14.0e-6 1/K",
+              "14.8e-6 1/K", "15.3e-6 1/K", "15.8e-6 1/K"]
+    valid_for: {temperature: ["93 degC", "871 degC"]}
+    reference: special_metals
+  youngs_modulus:
+    table:
+      temperature: ["21 degC", "93 degC", "204 degC", "316 degC", "427 degC", "538 degC",
+                    "649 degC", "760 degC", "871 degC"]
+      value: ["207.5 GPa", "204.1 GPa", "197.9 GPa", "191.7 GPa", "185.5 GPa", "178.6 GPa",
+              "170.3 GPa", "160.6 GPa", "147.5 GPa"]
+    valid_for: {temperature: ["21 degC", "871 degC"]}
+    reference: special_metals
+  poissons_ratio:
+    table:
+      temperature: ["21 degC", "93 degC", "204 degC", "316 degC", "427 degC", "538 degC",
+                    "649 degC", "760 degC", "871 degC"]
+      value: [0.278, 0.280, 0.286, 0.290, 0.295, 0.305, 0.321, 0.340, 0.336]
+    valid_for: {temperature: ["21 degC", "871 degC"]}
+    reference: special_metals
+
+references:
+  special_metals:
+    citation: >-
+      Special Metals Corporation, "INCONEL alloy 625", technical bulletin: density 8.44 g/cm^3
+      and specific heat (calculated) in Table 2; mean expansion from 21 degC, thermal
+      conductivity and electrical resistivity (129 to 138 microOhm*cm, here as its inverse),
+      material annealed at 2100 degF, in Table 3; modulus of elasticity in tension and Poisson's
+      ratio, annealed, in Table 4. Read 29/12/2026.
+    url: "https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-625.pdf"
