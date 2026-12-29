@@ -16,7 +16,7 @@ from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPalette
 from PySide6.QtWidgets import QStyleFactory
 
-from omphys_gui.model.icons import AREA_ICONS, BLOCK_ICONS
+from omphys_gui.model.icons import AREA_ICONS, BLOCK_ICONS, VIEW_ICONS
 from omphys_gui.qt import icon
 from omphys_gui.qt.panels import ICON_ACCENT, ICON_INK, contrast, icon_colours
 
@@ -100,7 +100,7 @@ def themes(qapp: object) -> Iterator[Callable[[bool], None]]:
 
 
 def test_every_name_has_a_drawing_and_every_drawing_a_use() -> None:
-    parts = {"model", *AREA_ICONS.values(), *BLOCK_ICONS.values()}
+    parts = {"model", *AREA_ICONS.values(), *BLOCK_ICONS.values(), *VIEW_ICONS.values()}
     assert parts <= set(DRAWINGS)
     source = Path(icon.__file__).parent
     code = "".join(file.read_text(encoding="utf-8") for file in source.glob("*.py"))
