@@ -163,3 +163,16 @@ def test_a_size_typed_in_the_form_takes_the_place_of_the_level(window: MainWindo
     assert bar.buttons["coarse"].isChecked()
     window.undo()
     assert window.document.value(("mesh",)) == {"max_size": "4 mm"}
+
+
+def test_the_bar_says_to_use_degree_2_in_a_solid(window: MainWindow) -> None:
+    said = window.meshing.bar.facts.text
+    assert "degree" not in said()
+    window.go_to_step(Step.PHYSICS)
+    window.document.set_value(("physics",), {"solid": {"type": "solid_mechanics_plane_stress"}})
+    window.go_to_step(Step.MESH)
+    assert "set the degree to 2" in said()
+    window.document.set_value(("physics", "solid", "discretization"), {"degree": 2})
+    window.go_to_step(Step.PHYSICS)
+    window.go_to_step(Step.MESH)
+    assert "degree" not in said()

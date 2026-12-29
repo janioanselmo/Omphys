@@ -753,9 +753,10 @@ def test_a_region_has_the_colour_of_its_place_in_the_list(dimension: int) -> Non
         assert seen[0] > 0.5 * named[0] and seen[1:].max() < 0.3 * seen[0]
 
 
-@pytest.mark.skipif(not vtk_renders(), reason="VTK cannot draw in Qt here (no OpenGL)")
 @pytest.mark.parametrize("dimension", [1, 2])
 def test_the_cells_of_a_mesh_are_seen_in_a_flat_model(dimension: int) -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
     import numpy as np
     import pyvista as pv
 

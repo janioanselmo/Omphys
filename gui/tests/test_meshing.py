@@ -60,3 +60,19 @@ def test_the_facts_of_a_mesh() -> None:
     assert not facts.many
     assert MeshFacts.read({"estimated_cells": 2_000_000}).many
     assert MeshFacts.read({}) == MeshFacts()
+
+
+@pytest.mark.parametrize(
+    ("mesh", "physics", "told"),
+    [
+        ("{level: normal}", "{s: {type: solid_mechanics}}", True),
+        ("{level: normal}", "{s: {type: solid_mechanics, discretization: {degree: 1}}}", True),
+        ("{level: normal}", "{s: {type: solid_mechanics, discretization: {degree: 2}}}", False),
+        ("{level: normal}", "{h: {type: heat_transfer}}", False),
+        ("{level: normal}", "[]", False),
+        ("{max_size: 1 mm}", "{s: {type: solid_mechanics}}", False),
+    ],
+)
+def test_a_solid_of_degree_1_is_told_with_a_level(mesh: str, physics: str, told: bool) -> None:
+    document = ModelDocument(f"mesh: {mesh}\nphysics: {physics}\n")
+    assert choice(document).stiff_solid is told
