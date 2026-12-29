@@ -27,7 +27,8 @@ The numbers of :math:`D` are those of the first matrix that needed them. A later
 finds singular with them is factorised as given, and so are those after it.
 
 PETSc keeps a factor that failed until the pattern of the matrix changes, so the retry also needs a
-new factor. A singular matrix and a machine without memory are not retried. MUMPS gives its error
+new factor. A singular matrix, one with a NaN (which MUMPS may answer with an error of this kind)
+and a machine without memory are not retried. MUMPS gives its error
 to every process, so all of them decide the same.
 
 :func:`direct_solves` is around a whole run: it notes the retries and adds what the solver said to
@@ -43,6 +44,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError, SolveResult
+from omphys.infrastructure.fenicsx.not_finite import finite_matrix
 
 __all__ = [
     "RETRIES",
@@ -292,6 +294,13 @@ class _Retry:
             self._give_back(solver)
             error, first = _state(pc)
         met = _RUN.get()
+        if error in _TOO_SMALL and not finite_matrix(solver.getOperators()[1]):
+            self._failed = True  # not for want of memory
+            if met is not None:
+                met.failure = ""
+            if self._scaled is not None:
+                self._scaled.before(b)
+            return
         scaled = 0
         if error in _TOO_SMALL and self._scaled is None and self._scale(solver):
             error, first = _state(pc)
