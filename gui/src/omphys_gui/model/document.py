@@ -25,6 +25,7 @@ from ruamel.yaml.nodes import MappingNode, ScalarNode, SequenceNode
 from ruamel.yaml.tokens import CommentToken
 
 from omphys_gui.model.language import tr
+from omphys_gui.model.safe_write import write_whole
 
 KeyPath = tuple[str | int, ...]
 """Where a value is in the model: keys of maps and indices of lists, as ``Problem.location``."""
@@ -162,7 +163,7 @@ class ModelDocument:
             return cls(stream.read(), file)
 
     def save(self, path: str | Path | None = None) -> Path:
-        """Write the text to ``path``, or to the file it came from.
+        """Write the text to ``path``, or to the file it came from: whole, or not at all.
 
         Returns
         -------
@@ -174,12 +175,12 @@ class ModelDocument:
         DocumentError
             If the document has no file and no ``path`` is given.
         OSError
-            If the file cannot be written.
+            If the file cannot be written; it is as it was.
         """
         target = Path(path) if path is not None else self.path
         if target is None:
             raise DocumentError(tr("the model has no file yet: choose where to save it"))
-        target.write_text(self._text, encoding="utf-8", newline="")
+        write_whole(target, self._text.encode("utf-8"))
         self.path = target
         self._saved_text = self._text
         return target

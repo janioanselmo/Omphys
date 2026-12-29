@@ -10,6 +10,7 @@ Everything is in SI units, as the engine writes it.
 from __future__ import annotations
 
 import csv
+import io
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -21,6 +22,7 @@ from omphys_gui.model.builder import TWO_WAYS, split_values, two_ways
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import field_words
 from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
+from omphys_gui.model.safe_write import write_whole
 from omphys_gui.model.units import convert, display_unit, split_quantity
 
 MAX_CURVES = 8
@@ -140,12 +142,13 @@ def write_table(table: Table, path: str | Path) -> None:
     Raises
     ------
     OSError
-        If the file cannot be written.
+        If the file cannot be written; one that was there is as it was.
     """
-    with Path(path).open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream)
-        writer.writerow(table.header)
-        writer.writerows([_cell(value) for value in row] for row in table.rows)
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream)
+    writer.writerow(table.header)
+    writer.writerows([_cell(value) for value in row] for row in table.rows)
+    write_whole(path, stream.getvalue().encode("utf-8"))
 
 
 def _cell(value: Any) -> Any:
