@@ -249,8 +249,11 @@ give, to regions, materials or a physics, are shown as you wrote them.
 Values that the modules give a default for come filled in, with their unit. The others are left
 empty and listed in *Problems*: the interface does not make up a physical value.
 
-Numbers take a point for decimals, `1.5`, and show it too, in every language of the system. One typed with a comma
-stays as it is and its field is marked, because `1,500` could be two different numbers.
+A temperature starts in °C, which the model file writes `degC`; the unit box offers K too.
+Other quantities start in their SI unit, with the everyday units first in the list.
+
+A field of one number takes a decimal comma: `1,5` becomes `1.5`, as the model file writes it, in every language
+of the system. `1,500` could be two different numbers: it stays as typed and its field is marked.
 Between values on one line goes a comma, best with a space after it: `10 cm, 2.5 cm`. Without spaces, `1,1,0` and `0.5,1.5` are
 lists too, but `0,5` could be one number or two: it stays as typed, and the message asks for `0.5` or `0, 5`.
 

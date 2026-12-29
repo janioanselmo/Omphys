@@ -32,6 +32,7 @@ from omphys_gui.model import outline_edit
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import DocumentEdit, FieldSpec
 from omphys_gui.model.outline_edit import COLUMNS, CornerTable
+from omphys_gui.model.units import pointed
 from omphys_gui.model.validation import Finding, worst
 from omphys_gui.qt.forms import FieldEditor
 from omphys_gui.qt.panels import SEVERITY_MARKS
@@ -395,6 +396,7 @@ class OutlineEditor(FieldEditor):
         if table is None or item is None or row >= len(table.corners):
             return
         key, text = COLUMNS[column], item.text().strip()
+        text = pointed(text) if key in ("x", "y") else text
         if text == getattr(table.corners[row], key) or (not text and key in ("x", "y")):
             self._fill()  # an empty coordinate is not one: the one before comes back
             return

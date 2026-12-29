@@ -33,6 +33,7 @@ from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.forms import SWEEP_PATH, DocumentEdit, FieldSpec
 from omphys_gui.model.language import tr
 from omphys_gui.model.sweep_edit import Axis, AxisForm
+from omphys_gui.model.units import pointed
 from omphys_gui.model.validation import Finding, worst
 from omphys_gui.qt.forms import FieldEditor
 from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
@@ -363,15 +364,18 @@ class SweepEditor(FieldEditor):
         axis, item = self.axis, self.items.item(row, 0)
         if axis is None or item is None or row >= len(axis.values):
             return
-        text = item.text().strip()
+        text = pointed(item.text().strip())
         if not text or text == axis.values[row]:
             self._show_axis()  # an empty cell is not a value: the one before comes back
             return
         self._edit(lambda document: sweep_edit.set_item(document, axis.name, row, text))
 
     def _end_edited(self, key: str, text: str) -> None:
-        axis = self.axis
-        if axis is None or axis.form is AxisForm.LIST or text == getattr(axis, key):
+        axis, text = self.axis, pointed(text)
+        if axis is None or axis.form is AxisForm.LIST:
+            return
+        if text == getattr(axis, key):
+            self._show_axis()  # 1,5 typed over 1.5: the point again
             return
         if not text:
             self._show_axis()

@@ -160,6 +160,29 @@ def test_unit_box_converts_the_number(qtbot: QtBot) -> None:
     assert editor.current_mode() == "yaml"
 
 
+def test_a_temperature_starts_in_degrees_celsius(qtbot: QtBot) -> None:
+    spec = FieldSpec("temperature", ("t",), FieldKind.QUANTITY, "T", unit="K")
+    editor = QuantityEditor(spec)
+    qtbot.addWidget(editor)
+    editor.set_value(None)
+    assert editor.unit.currentText() == "\N{DEGREE SIGN}C"
+    editor.number.setText("36,5")
+    editor.number.editingFinished.emit()
+    assert editor.value == "36.5 degC"  # as the model file writes it
+    editor.unit.setCurrentText("K")
+    assert editor.value == "309.65 K"
+    editor.set_value("300 K")  # a model that has kelvins keeps them
+    assert (editor.number.text(), editor.unit.currentText()) == ("300", "K")
+
+
+def test_a_difference_of_temperature_keeps_its_kelvins(qtbot: QtBot) -> None:
+    spec = FieldSpec("tolerance", ("t",), FieldKind.QUANTITY, "Tolerance", unit="K")
+    editor = QuantityEditor(spec)
+    qtbot.addWidget(editor)
+    editor.set_value("5 K")
+    assert [editor.unit.itemText(i) for i in range(editor.unit.count())] == ["K"]
+
+
 def test_names_editor_picks_from_the_geometry(qtbot: QtBot) -> None:
     spec = FieldSpec("boundaries", ("b",), FieldKind.NAMES, "Boundaries", picks="boundaries")
     editor = NamesEditor(spec, lambda picks: ("left", "right"))
