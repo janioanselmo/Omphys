@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from omphys.application.dto.convert import Problem, to_geometry_model, to_model, to_verification
 from omphys.application.dto.keys import described_errors, is_label
 from omphys.application.dto.migration import MigrationResult
-from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
+from omphys.application.dto.parameters import PARAMETERS_KEY, Resolution, resolve_parameters
 from omphys.application.dto.schema import (
     GEOMETRY_ONLY_KEYS,
     ExternalFieldDoc,
@@ -35,7 +35,7 @@ from omphys.application.ports.documents import (
 from omphys.application.ports.simulation import SimulationError
 from omphys.application.use_cases.migrating_reader import migration_warnings
 from omphys.domain.model import SimulationModel
-from omphys.domain.shared import Quantity
+from omphys.domain.shared import Quantity, angular_frequency_message
 from omphys.domain.sweep import ModelParameter, Sweep
 from omphys.domain.verification import ManufacturedSolution
 
@@ -294,7 +294,11 @@ def _validate_document(
         verification, wrong = to_verification(doc.verification, model)
         problems = (*problems, *wrong)
     if model is not None:
-        problems = (*problems, *_shadowed_fields(model, resolution.parameters))
+        problems = (
+            *problems,
+            *_shadowed_fields(model, resolution.parameters),
+            *_angular_frequencies(model, resolution),
+        )
 
     def locate(problem: Problem) -> Problem:
         line = document.line_of(problem.location) if problem.location else None
@@ -380,6 +384,41 @@ def _validate_geometry(
         lines=document.lines,
     )
     return report, doc if model is not None else None
+
+
+def _angular_frequencies(model: SimulationModel, resolution: Resolution) -> Iterator[Problem]:
+    """Refuse a calculated value in rad/s where a frequency in Hz is asked, as a typed one is.
+
+    Everywhere else it goes on: a rate in 1/s and a speed, ``w*r``, have no angle to tell.
+    """
+    for location, (written, value) in resolution.angular.items():
+        if _asks_hertz(location, model, resolution.data):
+            message = angular_frequency_message(str(location[-1]), value)
+            yield Problem(f"{message}, or divide it by 2*pi", written)
+
+
+def _asks_hertz(location: Location, model: SimulationModel, data: Any) -> bool:
+    """Whether the value at a place of the document is a frequency in Hz."""
+    if location[0] == "studies":
+        step = data
+        for key in location[:-1]:
+            step = step[key]
+        return location[-1] == "around" and step.get("type") == "eigenfrequency"
+    if "ratios" in location:
+        return location[-1] == "frequency"
+    if location[0] != "physics":
+        return False
+    kinds = (setup.interface for setup in model.physics if str(setup.label) == location[1])
+    return any(
+        str(spec.name) == location[-1] and spec.unit == "Hz"
+        for kind in kinds
+        for specs in (
+            kind.parameters,
+            *(condition.parameters for condition in kind.boundary_condition_types),
+            *(source.parameters for source in kind.source_types),
+        )
+        for spec in specs
+    )
 
 
 def _shadowed_fields(

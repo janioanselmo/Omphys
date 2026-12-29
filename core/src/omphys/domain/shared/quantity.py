@@ -128,6 +128,24 @@ def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]
     return quantity
 
 
+ANGULAR_FREQUENCY = "rad/s"
+"""The SI unit of an angular frequency, also of one given in rpm or in turns per second."""
+
+
+def angular_frequency_message(name: str, value: float) -> str:
+    """Say that an angular frequency, in rad/s, was given for a frequency, and what to write.
+
+    Examples
+    --------
+    >>> angular_frequency_message("frequency", 1000)
+    'frequency is asked in Hz, but 1000 rad/s is an angular frequency: write 159.155 Hz'
+    """
+    return (
+        f"{name} is asked in Hz, but {value:g} rad/s is an angular frequency: "
+        f"write {value / (2 * math.pi):g} Hz"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Quantity:
     """Immutable physical quantity, stored as an SI value and its SI base unit.
@@ -317,9 +335,18 @@ class Quantity:
             If the dimensions differ or ``unit`` is unknown.
         """
         if not self.has_dimension_of(unit):
-            msg = f"{name} must have the dimension of {unit!r}, got {self}"
-            raise UnitError(msg)
+            raise UnitError(self.misfit(unit, name=name))
         return self
+
+    def misfit(self, unit: str, *, name: str) -> str:
+        """Return why this quantity, of another unit, does not do where ``unit`` is asked.
+
+        An angular frequency in the place of one in Hz is told by its name, with the value to
+        write: 2 pi times smaller.
+        """
+        if unit == "Hz" and self.si_unit == ANGULAR_FREQUENCY:
+            return angular_frequency_message(name, self.si_value)
+        return f"{name} must have the dimension of {unit!r}, got {self}"
 
     def __str__(self) -> str:
         """Return ``"<value> <SI unit>"`` for messages, e.g. ``"0.005 m"`` or ``"50 W/m^2"``.
@@ -333,6 +360,22 @@ class Quantity:
         from omphys.domain.shared.units import si_symbol
 
         return f"{self.si_value:g} {si_symbol(self.si_unit)}".rstrip()
+
+
+@lru_cache(maxsize=1024)
+def angle_power(unit: str) -> float:
+    """Return the power of the angle in a unit: 1 for ``rpm`` and ``rad/s``, 0 for ``Hz``.
+
+    An angle has no dimension, so :class:`~omphys.domain.shared.Dimension` does not tell it.
+
+    Raises
+    ------
+    UnitError
+        If the unit is unknown or malformed.
+    """
+    base = _as_pint(1, unit, difference=True).to_base_units()
+    powers: dict[str, Any] = dict(base.unit_items())
+    return float(powers.get("radian", 0))
 
 
 @lru_cache(maxsize=1024)
