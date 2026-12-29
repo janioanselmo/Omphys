@@ -95,7 +95,73 @@ Up to version 1.4 the window had other menus. Where each command is now:
 | *Geometry → Update preview* | above the view, or *Edit → Geometry* (F6) |
 | the whole tree | *View → Whole model tree* |
 | the *Problems* and *Log* panels, always open | the count at the foot, or *View → Problems*, *View → Log* |
-| *File*, *Run* and *Help* | the same places |
+| *File*, *Run* and *Help* | the same places; *Help* has this guide too |
+
+## Step by step
+
+What to do in each step, in short. *Help → Guide in the browser* (F1) opens this page at the step
+where the window is, and the first tutorial from the start page. Nothing is opened, or looked for on the network,
+without that command.
+
+(guide-geometry)=
+### Step 1: Geometry
+
+Say what the body is. *Add geometry* offers a simple shape (rectangle, box, cylinder...), several
+shapes to combine, or a file from a CAD program. Then give its size in the form, on the right.
+
+- A **region** is a part of the body, with a material. A simple shape has one.
+- A **boundary** is a face (in 2D, an edge) where something happens: heat enters, a support holds
+  it. Name only those; the others are left alone.
+- The *Sides* table gives each face of a simple shape to a boundary, by lists.
+- An **interface** is the face between two regions. Name it only if something happens there, such as a
+  contact resistance.
+
+The view shows the geometry a second or two after each change. More:
+[The geometry and the 3D view](#the-geometry-and-the-3d-view) and
+[Build the geometry from shapes](#build-the-geometry-from-shapes).
+
+(guide-materials)=
+### Step 2: Materials
+
+Say what each region is made of. *Add material → From the library...* has materials with their
+values and references ([list](../reference/materials.md)); *With its own properties* starts an empty
+one, whose form asks for the values that the physics reads. Every region needs one material.
+
+(guide-physics)=
+### Step 3: Physics
+
+Choose what is to be calculated: heat transfer, solid mechanics, electric currents and others. Then
+add what acts on it:
+
+- a **boundary condition** says what happens on a named boundary: a temperature, a heat flux, a fixed
+  support. Click on the face in the view to put its name in the form;
+- a **source** acts inside a region: heat generated, a body force;
+- a **coupling** joins two physics, such as the heat of an electric current. Add the physics first.
+
+A boundary without a condition is insulated or free, as each physics says in its
+[theory page](../theory/index.md). More: [Build the model](#build-the-model).
+
+(guide-mesh)=
+### Step 4: Mesh
+
+The body is cut into small cells, where the solution is calculated. *Max size* is the largest
+one: start with about a tenth of the smallest side of the body. Halve it and run again: if the result
+hardly changes, the mesh is fine enough. A smaller size takes longer. More:
+[Mesh size](../reference/model-file.md#mesh-size).
+
+(guide-study)=
+### Step 5: Study
+
+Say what kind of answer you want. *Stationary* is the final state, when nothing changes any more.
+*Transient* follows the changes in time, and asks for the end and the time step. *Eigenvalue* gives
+natural frequencies and buckling loads. More: [Time stepping](../reference/model-file.md#time-stepping).
+
+(guide-results)=
+### Step 6: Results
+
+*Run model*, in the middle of the window, or F5, solves the model. If the button is off, the reason is
+under it, and *Go there*, at the foot of the window, leads to the first thing to correct. When the run ends, choose here the field, the instant and a cut, and read the plots and the tables. More:
+[The results](#the-results).
 
 ## Build the model
 
@@ -261,6 +327,24 @@ result there, such as a contact resistance: without one a field goes on through 
 faces. Regions that do not share their faces (a gap, or solids that only lie against each other
 in a mesh file) are not in the list.
 
+### Name the sides and the interfaces
+
+The form of the geometry has a table for each, so no YAML is needed.
+
+- **Sides** (of an interval, rectangle, box, disk, annulus, cylinder or sphere): each row has a boundary and the
+  side it takes, `ymin (bottom)`. The list of sides has those of that shape. *Add side* starts a row with the
+  first free side, for a boundary that still has none or for a new one. A boundary on two sides has two rows.
+- **Interfaces:** each row has a name and two regions. A flow counts from the first to the second;
+  choosing in one place the region of the other makes them change places. *Add interface* needs two regions
+  without one between them.
+
+In the column of the names, choose a boundary of the list or type another name. A new name renames the
+boundary, or the interface, everywhere in the model; if the boundary has other sides, only this one goes to the new
+name. The ✕ of a row takes it out; what still names it in the physics is listed in *Problems*. Each change is one
+*Undo*, and the comments of the file stay.
+
+What a table cannot hold, such as a YAML anchor, is shown as a text, as it is in the file.
+
 ### Use a FreeCAD document
 
 *Edit → Geometry → Import geometry file...* also takes a `.FCStd`. FreeCAD is not needed to read it.
@@ -366,6 +450,10 @@ nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run:
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
 another machine opens too, and so does the folder of one point of a sweep; a
 `sweep.json` opens the [sweep](#sweeps) as a whole.
+
+Before the first run there is only a message, with *Run model* (the same as F5) and *Open results...*. If
+the model cannot run yet, the button is off and the reason is under it. While the model runs, the message says
+how far it is; if the run fails, it says so, and the *Log* has the reason. The controls come with the results:
 
 | Control | What it does |
 | --- | --- |
@@ -529,6 +617,7 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
 | a transformation of a shape | a group with a box to turn it on and off |
 | names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels) |
+| the sides of a simple shape (`sides`), the interfaces | a table with lists: see [Name the sides and the interfaces](#name-the-sides-and-the-interfaces) |
 | a choice (`options`, degree, scheme) | a list; *default (x)* leaves the key out |
 | coordinates, instants | typed with commas: `10 mm, 0 mm, $h` |
 | `type` of a condition, source or study step | changing it changes the form; keys the new type does not know go away, the others (`boundaries`) stay |
@@ -782,7 +871,7 @@ Write down for each step: works, works with a remark, or fails (with the log lin
 
 The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2,
 Delete, Alt+Up and Alt+Down in the tree), Ctrl+1 to
-Ctrl+6 for the steps, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
+Ctrl+6 for the steps, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
 the order it is read: the model tree, the view, the settings, the problems or the log. It also leaves
 tables and texts: inside them, use the arrows. In the YAML tab it leaves the editor too; indent with
 spaces. A tab bar takes the arrows.

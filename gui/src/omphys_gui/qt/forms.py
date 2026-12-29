@@ -61,6 +61,8 @@ NamesProvider = Callable[[str], tuple[str, ...]]
 
 PROBLEM_MARK = "✖ "
 
+_TABLES = (FieldKind.SWEEP, FieldKind.OUTLINE, FieldKind.SIDES, FieldKind.INTERFACES)
+
 
 class FieldEditor(QWidget):
     """The editor of one field.
@@ -697,6 +699,12 @@ class FormWidget(QWidget):
         """Return the editor of the field at ``path``."""
         return self.editors.get(path)
 
+    def show_again(self, path: KeyPath) -> None:
+        """Show the value that a field has now: another one of the form changed it."""
+        editor = self.editors.get(path)
+        if editor is not None:
+            editor.set_value(self._values(path))
+
     def label(self, path: KeyPath) -> QLabel | None:
         """Return the label of the field at ``path``."""
         return self._labels.get(path)
@@ -818,10 +826,7 @@ class FormWidget(QWidget):
             editor.set_label(label)
             self.editors[spec.path] = editor
             self._labels[spec.path] = label
-            if spec.kind in (
-                FieldKind.SWEEP,
-                FieldKind.OUTLINE,
-            ):  # a table: it takes the whole width
+            if spec.kind in _TABLES:  # they take the whole width
                 form.addRow(label)
                 form.addRow(editor)
             else:
@@ -874,6 +879,11 @@ class FormWidget(QWidget):
             from omphys_gui.qt.outline_form import OutlineEditor
 
             return OutlineEditor(spec, self._values, self)
+        if spec.kind in (FieldKind.SIDES, FieldKind.INTERFACES):
+            from omphys_gui.qt.geometry_tables import InterfacesEditor, SidesEditor
+
+            table = SidesEditor if spec.kind is FieldKind.SIDES else InterfacesEditor
+            return table(spec, self._values, self)
         return YamlEditor(spec, self)
 
 

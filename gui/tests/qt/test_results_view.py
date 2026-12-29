@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QComboBox, QLineEdit
 from pytestqt.qtbot import QtBot
 from shiboken6 import isValid
 
+from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.model.results import ResultsError
 from omphys_gui.model.run import EngineSettings
@@ -401,3 +402,77 @@ def test_the_view_draws_in_the_window(qtbot: QtBot) -> None:
     view.clear()
     assert list(view.canvas.plotter.scalar_bars.keys()) == []
     view.close_view()
+
+
+# ------------------------------------------------------------------ before the first run
+def test_without_results_the_view_offers_to_run_the_model(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    folder = window.document.base_folder
+    shutil.copytree(DATA / "heated_plate", folder / "results" / "heated_plate")
+    window.show()
+    window.activateWindow()
+    window.go_to_step(Step.RESULTS)
+    view, nothing = window.results_view, window.results_view.nothing
+    assert nothing.isVisible() and not view.field_box.isVisible()
+    assert nothing.title.text() == "No results yet"
+    assert nothing.run_button.isEnabled() and not nothing.reason.isVisible()
+    window.run_popen = _engine_that_solved("results/heated_plate/manifest.json", when_told=True)
+    nothing.run_button.setFocus()
+    qtbot.waitUntil(nothing.run_button.hasFocus, timeout=5_000)
+    qtbot.keyClick(nothing.run_button, Qt.Key.Key_Space)
+    assert window.running
+    assert nothing.title.text() == "The model is running"
+    assert not nothing.run_button.isVisible() and nothing.open_button.isVisible()
+    assert nothing.title.hasFocus(), "not on a field of the form"
+    window.run_popen.finish(qtbot)
+    _run_to_its_end(window, qtbot)
+    assert not nothing.isVisible() and view.field_box.isVisible()
+    window.new_model()
+    window.go_to_step(Step.RESULTS)
+    assert nothing.isVisible() and nothing.title.text() == "No results yet"
+
+
+def test_a_model_that_cannot_run_says_why_in_the_results(window: MainWindow, qtbot: QtBot) -> None:
+    window.show()
+    window.go_to_step(Step.RESULTS)
+    nothing = window.results_view.nothing
+    text = window.document.text
+    window.yaml_editor.setPlainText(text.replace("max_size: 2 mm", "max_size: 2 K"))
+    qtbot.waitUntil(lambda: not nothing.run_button.isEnabled(), timeout=30_000)
+    assert nothing.reason.isVisible() and "errors" in nothing.reason.text()
+    assert nothing.run_button.toolTip() == nothing.reason.text()
+    window.yaml_editor.setPlainText(text)
+    qtbot.waitUntil(nothing.run_button.isEnabled, timeout=30_000)
+    assert not nothing.reason.isVisible()
+    window.set_document(ModelDocument())
+    qtbot.waitUntil(lambda: not nothing.run_button.isEnabled(), timeout=30_000)
+    assert "not complete" in nothing.reason.text()
+
+
+def test_a_run_that_fails_is_told_in_the_results(window: MainWindow, qtbot: QtBot) -> None:
+    def popen(_command: list[str], **options: Any) -> Any:
+        return subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"], **options)
+
+    window.run_popen = popen
+    nothing = window.results_view.nothing
+    assert window.run_model()
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    assert nothing.title.text() == "The last run failed" and nothing.run_button.isEnabled()
+    window.new_model()
+    assert nothing.title.text() == "No results yet"
+
+
+def test_opening_results_shows_the_controls_and_keeps_the_keyboard(
+    window: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(window, "ask_results_path", lambda: DATA / "heated_plate")
+    window.show()
+    window.activateWindow()
+    window.go_to_step(Step.RESULTS)
+    view = window.results_view
+    view.nothing.open_button.setFocus()
+    qtbot.waitUntil(view.nothing.open_button.hasFocus, timeout=5_000)
+    qtbot.keyClick(view.nothing.open_button, Qt.Key.Key_Space)
+    wait(qtbot, view)
+    assert view.work.isVisible() and view.field_box.hasFocus()
