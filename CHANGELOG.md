@@ -54,9 +54,16 @@ All notable changes to this project are documented here. The format follows
 - `Install-Omphys.ps1 -PrepareWsl` only checks Windows and WSL, and installs WSL if it is missing (#722).
 - Documentation: *Accuracy and limits*, what each module was compared with, the difference, the file that proves it and where
   not to use it (#717).
+- GUI: results in °C, mm and MPa, with a box to choose the unit: the same in the picture, the plots, the tables, the CSV files,
+  the videos and the report. The files of the run stay in SI (#723).
+- GUI: the side of a flat geometry under the mouse is outlined before the click, and names by place, such as *top side*, are
+  offered for it (#724).
 
 ### Changed
 
+- GUI: a new temperature starts in °C, and number fields read a decimal comma (#723).
+- GUI: *Rename* and *Remove* are icons; *Problems* say where in words; the name offered for a file comes from that of the
+  model (#724).
 - The interface follows the language of the system in Portuguese too (#722).
 - `omphys-flow`, laminar flow, is no longer a preview. Its limits are in its README (#718).
 - GUI: the panel of the geometry keeps only the list, *Rename* and *Remove*; the buttons to add and combine shapes are in the
@@ -72,6 +79,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A frequency calculated from an angular one, as `$(2*w)` with `w` in rad/s, was taken as Hz, 2 pi too high and without a
+  warning, in 0.1.0 to 1.5.0 (`around` of an eigenfrequency step, Rayleigh damping, the RF frequency). It is now refused, with
+  the value to write (#728).
+- GUI: a full disk or a crash while saving no longer cuts a model, a study, a table or a report short: the file is replaced
+  whole or stays as it was (#726).
+- GUI: changing the unit of a tolerance from K to °C turned 5 K into -268.15 °C (#723).
 - `omphys report` no longer writes the folders of the computer in the report (#720).
 - GUI: numbers have a point everywhere, as in the fields and in the model file; the handles that move a shape are seen over a
   body of any colour; untranslated words, names of the file and cut texts (#720).
