@@ -7,7 +7,6 @@ model lacks to take the rest: what does not fit stays in the list, with the reas
 from __future__ import annotations
 
 import re
-import unicodedata
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -30,7 +29,7 @@ from omphys_gui.model.nodes import (
     Offer,
     names_in,
 )
-from omphys_gui.model.titles import in_words, plain
+from omphys_gui.model.titles import in_words, plain, plain_letters
 
 _KINDS = {
     CONDITIONS: later("Boundary condition"),
@@ -132,12 +131,6 @@ class Entry:
             if any(part.startswith(start) for part in (synonym, *_APART.split(synonym))):
                 return synonym
         return ""
-
-
-def plain_letters(text: str) -> str:
-    """Return a text in lowercase and without accents: ``condução`` is found by ``conducao``."""
-    apart = unicodedata.normalize("NFKD", text.lower())
-    return "".join(letter for letter in apart if not unicodedata.combining(letter))
 
 
 def matches(text: str, typed: str) -> bool:

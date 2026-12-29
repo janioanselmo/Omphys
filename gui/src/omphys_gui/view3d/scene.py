@@ -36,6 +36,9 @@ UNUSED_ACTOR = "omphys-unused-shapes"
 CELLS_ACTOR = "omphys-cells"
 OUTLINE_ACTOR = "omphys-preview-outline"
 HIGHLIGHT_ACTOR = "omphys-highlight"
+HINT_ACTOR = "omphys-hint"
+CATCH_PX = 10
+"""A click this near a side of a flat geometry takes the side: a line is hard to hit."""
 
 _VTK_CELL = {1: 1, 2: 3, 3: 5}  # points of a cell -> VTK_VERTEX, VTK_LINE, VTK_TRIANGLE
 
@@ -110,6 +113,8 @@ class Scene:
         self._cells: tuple[int, ...] = ()  # the preview's cell of each cell of _actor
         self._unused_cells: tuple[int, ...] = ()
         self._hidden: frozenset[int] = frozenset()
+        self.hinted: tuple[int, ...] = ()
+        self._sides: Any = None  # of the cells drawn: their places, and the ends of each
 
     def show(
         self, preview: Preview, color_by: str | None = None, hidden: Sequence[int] = ()
@@ -168,7 +173,9 @@ class Scene:
         self._unused_cells = tuple(sorted(unused - self._hidden))
         apart = unused | self._hidden
         self._cells = tuple(i for i in range(len(self.preview.cells)) if i not in apart)
-        self._actor = self._unused = None
+        self._actor = self._unused = self._sides = None
+        self.hinted = ()
+        self.plotter.remove_actor(HINT_ACTOR, render=False)
         self.plotter.remove_actor(MESH_ACTOR, render=False)
         self.plotter.remove_actor(UNUSED_ACTOR, render=False)
         self.plotter.remove_actor(OUTLINE_ACTOR, render=False)
@@ -268,6 +275,26 @@ class Scene:
             )
         self.plotter.render()
 
+    def hint(self, cells: Sequence[int]) -> None:
+        """Show with a wide pale line what a click would take; none to clear."""
+        cells = tuple(cells)
+        if cells == self.hinted or self.mesh is None:
+            return
+        self.hinted = cells
+        self.plotter.remove_actor(HINT_ACTOR, render=False)
+        if cells:
+            self.plotter.add_mesh(
+                self.mesh.extract_cells(list(cells)),
+                color=HIGHLIGHT_COLOR,
+                opacity=0.45,
+                line_width=2.5 * self.side_width,
+                point_size=20,
+                pickable=False,
+                name=HINT_ACTOR,
+                reset_camera=False,
+            )
+        self.plotter.render()
+
     def contour(self, cells: Sequence[int]) -> Any:
         """Return the lines that draw some cells: the edges of a body, or all of a round one."""
         assert self.preview is not None
@@ -277,6 +304,33 @@ class Scene:
         if not flat and not lines.n_cells:
             lines = part.extract_all_edges()
         return lines
+
+    def side_near(self, x: float, y: float, reach: float = CATCH_PX) -> int | None:
+        """Return the cell of the side nearest to a point of the window, within ``reach`` pixels.
+
+        Only a flat geometry has one: in 3D a face is not hard to hit, and may be hidden.
+        """
+        import numpy as np
+
+        preview = self.preview
+        if preview is None or preview.dimension > 2 or self._actor is None:
+            return None
+        if self._sides is None:
+            cells = [i for i in self._cells if preview.cell_dimension[i] == preview.dimension - 1]
+            ends = [(preview.cells[i][0], preview.cells[i][-1]) for i in cells]
+            self._sides = (cells, np.array(ends, dtype=int).reshape(-1, 2))
+        cells, ends = self._sides
+        if not cells:
+            return None
+        screen = self._on_screen()
+        if screen is None:
+            return None
+        start, along = screen[ends[:, 0]], screen[ends[:, 1]] - screen[ends[:, 0]]
+        length = np.maximum((along**2).sum(axis=1), 1e-12)
+        there = np.clip((((x, y) - start) * along).sum(axis=1) / length, 0, 1)
+        away = np.hypot(*(start + there[:, None] * along - (x, y)).T)
+        nearest = int(away.argmin())
+        return cells[nearest] if away[nearest] <= reach else None
 
     def pick_at(self, x: float, y: float) -> int | None:
         """Return the preview cell under a point of the window (VTK display coordinates)."""
@@ -306,25 +360,13 @@ class Scene:
         coordinates; the answer is the entities, sorted. Shapes that no region uses and hidden
         cells are left out and hide nothing.
         """
-        import numpy as np
-
         preview = self.preview
         if preview is None or self._actor is None:
             return ()
-        renderer = self.plotter.renderer
-        width, height = renderer.GetSize()
-        if width < 1 or height < 1:  # nothing on the screen, and VTK cannot select there
+        screen = self._on_screen()
+        if screen is None:  # nothing on the screen, and VTK cannot select there
             return ()
-        camera = renderer.GetActiveCamera()
-        matrix = camera.GetCompositeProjectionTransformMatrix(
-            renderer.GetTiledAspectRatio(), -1, 1
-        )
-        projection = np.array([[matrix.GetElement(i, j) for j in range(4)] for i in range(4)])
-        points = np.column_stack([np.array(preview.points, float), np.ones(len(preview.points))])
-        clip = points @ projection.T
-        left, bottom = renderer.GetOrigin()
-        x = left + (clip[:, 0] / clip[:, 3] + 1) / 2 * width
-        y = bottom + (clip[:, 1] / clip[:, 3] + 1) / 2 * height
+        x, y = screen.T
         inside = (x >= min(x0, x1)) & (x <= max(x0, x1)) & (y >= min(y0, y1)) & (y <= max(y0, y1))
         facets: dict[int, list[int]] = {}
         drawn = set(self._cells)
@@ -340,6 +382,26 @@ class Scene:
             seen = self._cells_seen(x0, y0, x1, y1)
             whole = {entity: cells for entity, cells in whole.items() if seen & set(cells)}
         return tuple(sorted(whole))
+
+    def _on_screen(self) -> Any:
+        """Return where the points of the preview show in the window; ``None`` without pixels."""
+        import numpy as np
+
+        assert self.preview is not None
+        renderer = self.plotter.renderer
+        width, height = renderer.GetSize()
+        if width < 1 or height < 1:
+            return None
+        matrix = renderer.GetActiveCamera().GetCompositeProjectionTransformMatrix(
+            renderer.GetTiledAspectRatio(), -1, 1
+        )
+        projection = np.array([[matrix.GetElement(i, j) for j in range(4)] for i in range(4)])
+        points = np.array(self.preview.points, float)
+        clip = np.column_stack([points, np.ones(len(points))]) @ projection.T
+        left, bottom = renderer.GetOrigin()
+        x = left + (clip[:, 0] / clip[:, 3] + 1) / 2 * width
+        y = bottom + (clip[:, 1] / clip[:, 3] + 1) / 2 * height
+        return np.column_stack([x, y])
 
     def _cells_seen(self, x0: float, y0: float, x1: float, y1: float) -> set[int]:
         """Return the cells with a pixel in a rectangle of the window."""

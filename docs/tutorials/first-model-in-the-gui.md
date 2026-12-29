@@ -71,7 +71,7 @@ be filled in has the keyboard. Press Enter after each value.
 
 1. **Mesh.** Open the step *Mesh*. In *Max size*, type `2 cm`.
 2. **Material.** In the step *Materials*, *Add material → With its own properties*. It is already in the region `wall`,
-   the only one. Press *Rename...* and call it `steel`.
+   the only one. Press the pencil above the tree (F2) and call it `steel`.
 3. **Physics.** In the step *Physics*, *Add physics → Heat transfer*. Its form needs nothing now.
 4. **The hot face.** *Condition → Temperature*. In *Boundaries*,
    type `hot_face`, or click that face in the 3D view. In *Temperature*, type

@@ -290,3 +290,77 @@ def test_a_handle_is_seen_in_its_colour_with_a_light_edge(
         far = np.abs(near - to_rgb(COLOURS[name])).max(axis=1)
         assert far.min() < 0.25, name  # its colour, a little shaded
         assert near.min(axis=1).max() > 0.95, name  # and white beside it, over the body
+
+
+def _at(window: MainWindow, x: float, y: float) -> tuple[float, float]:
+    place: tuple[float, float] = window.view.scene.display_point((x, y, 0.0))
+    return place
+
+
+def test_a_click_near_a_side_takes_it_and_it_shows_before(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    window.set_document(ModelDocument(FLAT))
+    window.select_path(("geometry",))
+    preview = _preview(window, qtbot)
+    mouse = Mouse(window)
+    asked: list[str] = []
+
+    def name_it(default: str, _proposal: Any) -> None:
+        asked.append(default)
+
+    window.ask_boundary_name = name_it  # type: ignore[method-assign,assignment]
+    right, top = _at(window, 0.08, 0.02), _at(window, 0.05, 0.04)
+    for place, name in (
+        ((right[0] - 8, right[1]), "right_side"),  # 8 pixels inside, over the region
+        ((right[0] + 8, right[1]), "right_side"),  # and outside, over nothing
+        ((top[0], top[1] - 8), "top_side"),
+    ):
+        mouse.move(*place)
+        hinted = window.view.scene.hinted
+        assert hinted
+        assert {preview.cell_dimension[cell] for cell in hinted} == {1}
+        pick = window.view.pick_at(*place)
+        assert pick is not None and pick.facet
+        assert set(hinted) == set(preview.cells_of_entity(pick.entity, 1))
+        assert asked[-1] == name
+    asked.clear()
+    slot = _at(window, 0.04, 0.02)  # the top of the slot is at no end of the plate
+    window.view.pick_at(*slot)
+    assert asked == ["slot_ymax"]
+
+    mouse.move(*_at(window, 0.01, 0.01))  # far from every side
+    assert window.view.scene.hinted == ()
+    inside = window.view.pick_at(*_at(window, 0.01, 0.01))
+    assert inside is not None and not inside.facet
+    mouse.move(right[0] - 8, right[1])
+    window.view.plotter.iren.interactor.InvokeEvent("LeaveEvent")
+    assert window.view.scene.hinted == ()
+
+
+def test_a_form_that_wants_a_region_gets_it_beside_a_side(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    material = "materials:\n  steel: {properties: {density: 7800 kg/m^3}, regions: []}\n"
+    window.set_document(ModelDocument(FLAT + material))
+    window.select_path(("materials", "steel"))
+    _preview(window, qtbot)
+    x, y = _at(window, 0.08, 0.02)
+    Mouse(window).move(x - 8, y)
+    assert window.view.scene.hinted == ()
+    window.view.pick_at(x - 8, y)
+    assert window.document.value(("materials", "steel", "regions")) in ("plate", ["plate"])
+
+
+def test_a_name_that_a_model_file_does_not_take_is_refused(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    window.set_document(ModelDocument(FLAT))
+    window.select_path(("geometry",))
+    _preview(window, qtbot)
+    told: list[str] = []
+    window.report_error = told.append  # type: ignore[method-assign]
+    window.ask_boundary_name = lambda *_: "saída de água"  # type: ignore[method-assign]
+    before = window.document.text
+    window.view.pick_at(*_at(window, 0.08, 0.02))
+    assert "letters, digits" in told[0] and window.document.text == before

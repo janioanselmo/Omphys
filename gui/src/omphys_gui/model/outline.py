@@ -191,6 +191,39 @@ def find(nodes: Sequence[OutlineNode], path: KeyPath) -> OutlineNode | None:
     return best
 
 
+def words_of(nodes: Sequence[OutlineNode], path: KeyPath, field: Callable[[KeyPath], str]) -> str:
+    """Return a key path in words: the nodes of the tree that hold it, then its fields.
+
+    Parameters
+    ----------
+    nodes : sequence of OutlineNode
+        The tree.
+    path : KeyPath
+        Where, in the model.
+    field : callable
+        Gives the label of the key at a path that has no node of its own.
+
+    Examples
+    --------
+    >>> tree = outline({"physics": {"heat": {"type": "heat_transfer"}}})
+    >>> words_of(tree, ("physics", "heat", "region"), lambda path: "Region").split()[::2]
+    ['Physics', 'heat', 'Region']
+    """
+    if not path:
+        return tr("Model")
+    named = {node.path: node.label for root in nodes for node in root.walk()}
+    words = []
+    for end in range(1, len(path) + 1):
+        here = path[:end]
+        if here in named:
+            words.append(named[here])
+        elif isinstance(here[-1], int):
+            words.append(str(here[-1] + 1))
+        else:
+            words.append(field(here))
+    return " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} ".join(words)
+
+
 def _section(section: _Section, value: Any, titles: Titles) -> OutlineNode:
     path: KeyPath = (section.key,)
     if section.key == "geometry":

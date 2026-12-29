@@ -336,6 +336,8 @@ class ProblemRow:
         1-based column, when known.
     detail : str, optional
         What the check said, where ``message`` says it otherwise.
+    place : str, optional
+        ``path`` in words, for the list.
     """
 
     severity: str
@@ -344,6 +346,7 @@ class ProblemRow:
     line: int | None = None
     column: int | None = None
     detail: str = ""
+    place: str = ""
 
     @property
     def where(self) -> str:
@@ -393,11 +396,12 @@ class ProblemsPanel(QTreeWidget):
             item = QTreeWidgetItem(
                 [
                     f"{icon} {tr(SEVERITY_WORDS.get(row.severity, row.severity))}".strip(),
-                    row.where,
+                    row.place or row.where,
                     "" if row.line is None else str(row.line),
                     row.message,
                 ]
             )
+            item.setToolTip(1, row.where)
             item.setToolTip(3, "\n".join(filter(None, (row.message, row.detail))))
             self.addTopLevelItem(item)
         for column in range(3):

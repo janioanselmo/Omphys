@@ -261,7 +261,7 @@ lists too, but `0,5` could be one number or two: it stays as typed, and the mess
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows above the tree) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
-- **Rename...** (F2) renames a material, a physics, a study, a coupling, a constraint, an event, a
+- **Rename** (F2, or the pencil above the tree) renames a material, a physics, a study, a coupling, a constraint, an event, a
   region integral or an interface of a co-simulation, and the steps, couplings, events and
   other places that name it, but not the patterns in
   `sweep.results`. It also renames a **parameter**, a **state** or **global variable** and a
@@ -273,7 +273,7 @@ lists too, but `0,5` could be one number or two: it stays as typed, and the mess
   What stays as it is: comments and descriptions, a pattern that holds only part of a name
   (`probe.ti*`), and other files, such as a sensitivity study (the log says if the open one names
   it) or a material of the library.
-- **Remove** (Delete) takes out any of these. What names a removed physics or parameter stays, and
+- **Remove** (Delete, or the bin above the tree) takes out any of these. What names a removed physics or parameter stays, and
   *Problems* says where.
 
 The buttons work on the shapes, regions and boundaries of the geometry too. Each action is one
@@ -321,6 +321,8 @@ names (the `boundaries` of a condition, the `regions` of a material or a physics
 picked name is added to it, or taken out if it was there; a face gives its boundary (or its
 interface), a region cell or a face of a region gives the region. The field that has the
 keyboard focus is filled first. The names a form holds are outlined in the view.
+In a flat geometry a click near a side is enough, and a wide pale line shows, under the mouse, the side it would
+take. With a field of regions alone, the click gives the region and no side shows.
 
 **Several faces.** With *Select rectangle* pressed, a drag draws a rectangle instead of turning
 the view. The faces (2D: edges) that lie wholly inside and are not hidden behind others are
@@ -328,7 +330,10 @@ added to the field; none is taken out. For a field of regions, the regions of th
 again to turn the view.
 
 **A face without a name.** Picking an outer face that has no boundary name, with a
-condition's form open, proposes a new boundary:
+condition's form open, proposes a new boundary. Its name has letters without accents, digits, `_`, `-` and
+`.`, and starts with a letter. For a straight side of a flat geometry that is alone at one of its ends, the name offered
+is that of the place, in the language of the window (`top_side`, `right_side`...); the others get
+the side of the shape or a number. What is written with it:
 
 - in a CAD or STL file, a `plane` (3D; `line` in 2D) through the face when no other outer
   face lies in it, else a `box` around it; the GUI checks the selector against the file's
