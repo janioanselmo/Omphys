@@ -59,7 +59,7 @@
   "Prescribed displacement, y component.": "Deslocamento prescrito, componente y.",
   "Prescribed displacement, z component.": "Deslocamento prescrito, componente z.",
   "Pressure": "Pressão",
-  "Pressure on the boundary; positive pushes on the body.": "Pressão no contorno; positiva empurra o corpo.",
+  "Pressure on the boundary, above that on the free faces; positive pushes on the body.": "Pressão no contorno, acima da que há nas faces livres; positiva empurra o corpo.",
   "Saint Venant-Kirchhoff": "Saint Venant-Kirchhoff",
   "Solid mechanics": "Mecânica dos sólidos",
   "Solid mechanics plane stress": "Mecânica dos sólidos, estado plano de tensão",

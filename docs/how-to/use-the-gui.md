@@ -249,8 +249,20 @@ give, to regions, materials or a physics, are shown as you wrote them.
 Values that the modules give a default for come filled in, with their unit. The others are left
 empty and listed in *Problems*: the interface does not make up a physical value.
 
-A temperature starts in °C, which the model file writes `degC`; the unit box offers K too.
-Other quantities start in their SI unit, with the everyday units first in the list.
+A temperature starts in °C, which the model file writes `degC`; other quantities start in their SI unit.
+
+**The unit box** lists the few units of everyday use. *More units...* shows the others, metric and then
+imperial and technical (bar, psi, atm, mmHg, kgf/cm², in, lbf, kWh, BTU, hp...), and typing finds one in the
+list: `Hg` gives mmHg and inHg. A name that means more than one unit says which one it is: `hp · mechanical, 745.7 W`.
+Any other unit that Omphys understands can be typed; one of another quantity is marked in *Problems*.
+
+- Changing the unit converts the number, also while a unit is typed: 1 kPa becomes 0.001 MPa.
+- A tolerance is a difference of temperature: 5 K is 5 °C or 9 °F, never -268.15 °C.
+- A frequency takes no rpm nor rad/s, which are 2π apart from Hz.
+- Gauge and absolute pressures are not converted: the field says which one it takes, where it matters.
+
+*View > Units* chooses what is offered first and shown: *Everyday* (°C, mm, MPa), *SI only* (K, m, Pa) or
+*Imperial* (°F, in, psi). It changes no model, and a unit chosen beside a value stays.
 
 A field of one number takes a decimal comma: `1,5` becomes `1.5`, as the model file writes it, in every language
 of the system. `1,500` could be two different numbers: it stays as typed and its field is marked.
@@ -557,7 +569,7 @@ how far it is; if the run fails, it says so, and the *Log* has the reason. The c
 | --- | --- |
 | *Field* | the fields each physics wrote, derived ones included (a stress, a current density) |
 | magnitude, x, y, z | the component of a vector to colour by |
-| the unit | the one the values are shown in: °C or K for a temperature; m, mm or µm for a displacement; Pa, kPa or MPa for a stress or a pressure. See [Units](#units-of-the-results) |
+| the unit | the one the values are shown in: any unit of its quantity, or *Automatic*. See [Units](#units-of-the-results) |
 | the colours | exactly those of the scale beside the picture: no light shades them. The edges, in a line, show the shape |
 | *Step* | the instant of a transient step, or the mode of an eigenvalue step, with its frequency |
 | *Section* | *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
@@ -578,15 +590,18 @@ the manifest, reached between them. A mode shape has no unit: only its shape mea
 
 (units-of-the-results)=
 **Units.** Results are shown in everyday units, always written beside the values: a temperature in °C, a
-displacement and a stress in the unit that suits the largest value of the run (0.16 mm, not 0.00016 m).
+displacement, a stress or a flow in the unit that suits the largest value of the run (0.16 mm, not 0.00016 m).
 The box beside the field changes it, and the picture, the line under it, the plots, the tables, their CSV files, the
-videos and the report follow. In a CSV file °C is written `degC` and µm is `um`, as in a model file. The unit stays
-while the window is open and shows this model; a saved view does not keep it.
+videos and the report follow. In a CSV file °C is written `degC` and µm is `um`, as in a model file. The unit chosen
+is kept on this computer, for the quantity of that name in every model, until *Automatic* is chosen; a saved view does
+not keep it.
 
 - The files of the run stay in SI units, and so does what `omphys report` writes.
 - Only what is known to be a temperature is shown in °C. A field in K that may be a difference, such as one with another
   name or the unknown of an equation of your own, stays in K.
-- The tables of flows, reactions and modes, and those of sweeps and sensitivity studies, keep the units that the run wrote.
+- *Quantities* has a box for the quantity and one for its unit; the *Sweep* page has one for the result and one for
+  the parameter, and a screening study one for the effects, which are differences: 5 K are 9 °F.
+- The files that the engine writes (`sweep.csv`, `uq.csv`) stay in SI units; *Export CSV...* writes what the window shows.
 
 **Pages.** Beside the *Picture* there are three more pages, which need no OpenGL:
 
@@ -714,7 +729,7 @@ each point takes its own memory. When MPI processes are set and the points are l
 skipped because solved before, failed), and a solved point opens while the others run. With
 several points at once, a point shows only when it ends. At the end:
 
-- **the table** has the columns and values of the engine's `sweep.csv`, in SI units (points
+- **the table** has the columns of the engine's `sweep.csv`, in the units that the page shows (points
   count from 0, as in their folders and in the status bar). A failed point stays, with its message in the last
   column; click on it to read it below the table. *Export CSV...* writes the table.
 - **the plot** shows one result against one parameter, with a curve for each value of another.
@@ -773,7 +788,7 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 
 | Field | Widget |
 | --- | --- |
-| a value with a unit | the number and a unit box; changing the unit converts the number (25 degC → 298.15 K) |
+| a value with a unit | the number and a unit box; changing the unit converts the number (25 °C → 298.15 K) |
 | a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *YAML* (a table) |
 | an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
 | a transformation of a shape | a group with a box to turn it on and off |

@@ -202,7 +202,7 @@ def test_any_unit_is_after_more_and_stays_for_the_next_run(
     assert box.findData("psi") < 0
     box.activated.emit(box.findText("More units..."))
     _pick(box, "psi")
-    assert "to 173.305 psi" in view.status.text()  # 1.1949 MPa
+    assert "to 173.306 psi" in view.status.text()  # 1.194903 MPa
     again = ResultsView(render=False)  # another day
     qtbot.addWidget(again)
     _open(again, qtbot, "cantilever")
@@ -242,7 +242,9 @@ def test_a_system_of_units_shows_the_whole_window(qtbot: QtBot) -> None:
     assert "to 158 \N{DEGREE SIGN}F" in window.results_view.status.text()  # 70 degC
     plot = window.sweep_panel.plot.plot
     assert plot is not None and (plot.x_unit, plot.y_unit) == ("in", "degF")
-    _pick(window.sweep_panel.unit_box, "K")  # holds for the temperatures of every view
+    box = window.sweep_panel.unit_box
+    box.activated.emit(box.findText("More units..."))
+    _pick(box, "K")  # holds for the temperatures of every view
     assert "to 343.15 K" in window.results_view.status.text()
     window.units_menu.actions()[0].trigger()
     assert "to 343.15 K" in window.results_view.status.text()
