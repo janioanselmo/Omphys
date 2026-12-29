@@ -182,6 +182,12 @@ class GeometryView(QWidget):
         below.addWidget(self.name_button)
         layout.addLayout(below)
 
+    def add_tools(self, tools: QWidget) -> None:
+        """Put a bar of tools above the view."""
+        layout = self.layout()
+        assert isinstance(layout, QVBoxLayout)
+        layout.insertWidget(0, tools)
+
     # ------------------------------------------------------------------ state
     @property
     def rendering(self) -> bool:

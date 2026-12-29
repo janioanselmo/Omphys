@@ -14,6 +14,7 @@ from typing import Any
 from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.geometry import flow
 from omphys_gui.model.language import later
+from omphys_gui.model.units import convert, split_quantity
 
 SWITCHED = ("rotate", "mirror", "repeat")
 """The transformations with fields of their own, turned on and off (``move`` is one line)."""
@@ -110,6 +111,26 @@ def change_directions(document: ModelDocument, path: KeyPath, number: int) -> No
 def document_space(document: ModelDocument) -> Any:
     """Return the model's ``geometry.space``."""
     return document.value(("geometry", "space"))
+
+
+def length_unit(value: Any) -> str:
+    """Return the unit of the first length written in a shape; ``cm`` when it has none.
+
+    Examples
+    --------
+    >>> length_unit({"primitive": "box", "size": ["$L", "20 mm", "1 cm"]}), length_unit({})
+    ('mm', 'cm')
+    """
+    pending = [value]
+    while pending:
+        item = pending.pop(0)
+        if isinstance(item, Mapping):
+            pending = [*item.values(), *pending]
+        elif isinstance(item, list | tuple):
+            pending = [*item, *pending]
+        elif (split := split_quantity(item)) and split.unit and convert("1", split.unit, "m"):
+            return split.unit
+    return "cm"
 
 
 def _axisymmetric(space: Any) -> bool:

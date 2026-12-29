@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from copy import deepcopy
 from itertools import pairwise
 from typing import Any
 
@@ -194,7 +195,7 @@ def add_shape(document: ModelDocument, primitive: str, name: str = "") -> str:
         )
     name = name or unused_name(names(document, SHAPES), primitive)
     _check_shape_name(document, name)
-    _start(document)
+    to_shapes(document)
     if not space:
         document.set_value(("geometry", "space"), SHAPE_KINDS[primitive][0][0])
     document.set_value((*SHAPES, name), _starting(primitive))
@@ -242,8 +243,17 @@ def change_primitive(
             document.set_value((*path, key), _starting_field(key, value))
 
 
-def _start(document: ModelDocument) -> None:
-    """Make sure that the source is one of shapes."""
+def to_shapes(document: ModelDocument) -> None:
+    """Make sure that the source is one of shapes.
+
+    A source that is one primitive becomes a shape, with its region, its sides as boundaries
+    and its comments.
+
+    Raises
+    ------
+    DocumentError
+        If the geometry comes from a file or has layers.
+    """
     source = document.value(SOURCE)
     kind = source_kind(source)
     if kind == "shapes":
@@ -268,22 +278,30 @@ def _start(document: ModelDocument) -> None:
                 "geometry of their own (remove geometry.source to start one)"
             )
         )
-    shape = {str(k): _plain(v) for k, v in source.items() if k != "sides"}
     name = str(source["primitive"])
     regions = declared(document, "regions")
     if not regions:
         declare(document, "regions", name)
     sides = source.get("sides")
     new = CommentedMap()
-    new["shapes"] = CommentedMap({name: flow(shape)})
+    new["shapes"] = CommentedMap({name: _shape_from(source)})
     new["regions"] = CommentedMap({region: name for region in regions[:1] or (name,)})
-    new["boundaries"] = CommentedMap(
-        {
-            str(boundary): _names_value([f"{name}.{side}" for side in side_names(value)])
-            for boundary, value in (sides.items() if isinstance(sides, Mapping) else ())
-        }
-    )
+    boundaries: Any = deepcopy(sides) if isinstance(sides, Mapping) else CommentedMap()
+    for boundary, value in list(boundaries.items()):
+        boundaries[boundary] = _names_value([f"{name}.{side}" for side in side_names(value)])
+    new["boundaries"] = boundaries
     document.set_value(SOURCE, new)
+
+
+def _shape_from(source: Mapping[str, Any]) -> Any:
+    """Return a primitive as a shape: on a line, or on one for each field to keep comments."""
+    comments = getattr(source, "ca", None)
+    if comments is None or not any(key != "sides" for key in comments.items):
+        return flow({str(k): _plain(v) for k, v in source.items() if k != "sides"})
+    shape = deepcopy(source)
+    if "sides" in shape:
+        del shape["sides"]  # type: ignore[attr-defined]
+    return shape
 
 
 def _check_shape_name(document: ModelDocument, name: str) -> None:
