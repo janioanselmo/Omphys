@@ -58,10 +58,10 @@ class MeshFacts:
     def read(cls, report: Mapping[str, Any]) -> MeshFacts:
         """Read the report of a preview, with or without the full mesh."""
         mesh, level = report.get("mesh") or {}, report.get("level") or {}
-        quality = mesh.get("quality") or {}
+        quality, estimate = mesh.get("quality") or {}, report.get("estimated_cells")
         return cls(
             cells=mesh.get("cells"),
-            estimated=report.get("estimated_cells"),
+            estimated=None if estimate is None else _about(estimate),
             worst=(quality.get("sicn") or {}).get("min"),
             poor_cells=int(quality.get("below_threshold", 0)),
             limited="limited" in level,
@@ -83,6 +83,17 @@ class MeshChoice:
     """One of :data:`LEVELS` or :data:`BY_HAND`; empty for a level that does not exist."""
     from_file: bool = False
     """Whether the mesh comes ready from a file, and nothing is to choose."""
+
+
+def _about(cells: int) -> int:
+    """Return an estimate with the two digits that it is good for.
+
+    Examples
+    --------
+    >>> _about(78_586_283_306), _about(4_321), _about(7)
+    (79000000000, 4300, 7)
+    """
+    return round(cells, 2 - len(str(cells))) if cells > 99 else cells
 
 
 def choice(document: ModelDocument) -> MeshChoice:

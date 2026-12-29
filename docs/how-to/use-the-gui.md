@@ -163,7 +163,7 @@ their quality. Choose another level while you see it and it is made again; *See 
 inside it. Run again one level finer: if the result hardly changes, the mesh is fine enough. A finer
 one takes longer.
 
-*By hand* gives the sizes to you: *Max size* is the largest cell. More:
+*By hand* gives the sizes to you: *Max size* is the largest cell. Typing one in the settings does the same. More:
 [Automatic levels](../reference/model-file.md#mesh-level) and
 [Mesh size](../reference/model-file.md#mesh-size).
 

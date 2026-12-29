@@ -110,6 +110,7 @@ def test_a_size_in_the_wrong_unit_asks_before_the_mesh_and_the_run(
     assert not window.meshing.seen
     assert "check the size and its unit" in window.meshing.bar.facts.text()
     assert not window.meshing.may_run()
+    assert window.view.status.text() == "The mesh was given up."
 
 
 def test_a_mesh_being_made_can_be_stopped(window: MainWindow, qtbot: QtBot) -> None:
@@ -150,3 +151,15 @@ def test_an_example_keeps_its_sizes(window: MainWindow, examples: Path) -> None:
     window.go_to_step(Step.MESH)
     assert window.meshing.bar.buttons[BY_HAND].isChecked()
     assert window.document.text == text
+
+
+def test_a_size_typed_in_the_form_takes_the_place_of_the_level(window: MainWindow) -> None:
+    bar = window.meshing.bar
+    window._form_edited(("mesh", "max_size"), "4 mm")
+    assert window.document.value(("mesh",)) == {"max_size": "4 mm"}
+    assert bar.buttons[BY_HAND].isChecked()
+    window._form_edited(("mesh", "level"), "coarse")
+    assert window.document.value(("mesh",)) == {"level": "coarse"}
+    assert bar.buttons["coarse"].isChecked()
+    window.undo()
+    assert window.document.value(("mesh",)) == {"max_size": "4 mm"}

@@ -178,6 +178,7 @@ class Meshing(QObject):
             if self.confirm_many(facts.estimated or 0):
                 self.see(many=True)
                 return
+            window.view.show_message(self.tr("The mesh was given up."))
         else:
             texts = (
                 [in_language(p.message) for p in outcome.problems] if outcome else [str(answer)]
