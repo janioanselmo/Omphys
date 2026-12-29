@@ -531,6 +531,7 @@ jobs:
           }
           wsl.exe --update
       - name: Update
+        timeout-minutes: 25 # it takes 4 to 11; a step that hangs must leave its log
         env:
           PYTHONUTF8: "1"
         run: |
