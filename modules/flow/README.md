@@ -1,10 +1,11 @@
-# omphys-flow (preview)
+# omphys-flow
 
 Physics module of [Omphys](https://github.com/janioanselmo/Omphys): **laminar incompressible
 flow** of a Newtonian fluid. Type `PHYSICS`; depends on no module. Decision: ADR 0033.
 
-**This is a preview:** the physics below is verified, but options and defaults may still change
-between minor versions.
+**Limits:** laminar flow only, without a turbulence model; in 3D the direct solver bounds the size of
+the mesh by the memory of the computer; no events or state variables in a step that solves the flow
+alone.
 
 Status: `laminar_flow`, fields `velocity` (m/s) and `pressure` (Pa), stationary and transient (backward Euler, BDF2), plane 2D,
 3D and `2d_axisymmetric` without swirl. Navier-Stokes by default; `options: {inertia:

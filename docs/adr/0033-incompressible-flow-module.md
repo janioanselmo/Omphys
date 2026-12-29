@@ -450,3 +450,9 @@ no evolving unknown and may be known up to a constant only.
 Verified in `modules/flow/tests/integration/test_flow_species_group.py`. One refusal is new for every
 group, with or without a flow: a rate that reads a field solved on other regions passed the
 validation, and the run then stopped with an error of the finite element library.
+
+Addendum (2026-12-29): **the module leaves the preview** (author's decision). What was missing is on
+main: the cylinder against its published and converged values (#714), a clear error for a value that
+is not a number (#700) and the components of the velocity in 3D and on part of the regions (#707). Limits, written
+in the module's README: laminar flow only; the direct solver bounds the size in 3D by the memory; no
+events or state variables in a step that solves the flow alone.

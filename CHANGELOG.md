@@ -49,6 +49,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys-flow`, laminar flow, is no longer a preview. Its limits are in its README (#718).
 - GUI: the panel of the geometry keeps only the list, *Rename* and *Remove*; the buttons to add and combine shapes are in the
   toolbar. The kinds of shape are translated (#691).
 - GUI: the geometry view keeps its zoom when the outer size of the model does not change (#693).
