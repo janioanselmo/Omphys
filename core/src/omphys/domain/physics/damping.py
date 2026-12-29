@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from omphys.domain.shared import InvariantViolationError, Quantity
+from omphys.domain.shared import ANGULAR_FREQUENCY, InvariantViolationError, Quantity
 
 __all__ = ["RayleighDamping"]
 
@@ -78,6 +78,8 @@ class RayleighDamping:
         """
         omegas = []
         for frequency, ratio in (first, second):
+            if frequency.si_unit == ANGULAR_FREQUENCY:
+                raise InvariantViolationError(frequency.misfit("Hz", name="Rayleigh damping"))
             if not frequency.has_dimension_of("Hz") or frequency.si_value <= 0:
                 msg = f"Rayleigh damping needs a positive frequency, got {frequency}"
                 raise InvariantViolationError(msg)

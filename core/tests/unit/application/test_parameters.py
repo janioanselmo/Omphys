@@ -275,3 +275,30 @@ def test_a_parameter_cannot_hide_a_field(tmp_path: Path) -> None:
     report = validate(path)
     assert any("name of a field" in p.message for p in report.problems)
     assert any(p.line == 6 for p in report.problems)
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "angular"),
+    [
+        ("$(2*w)", "2000.0 1/s", True),
+        ("$(w + 1[1/s])", "1001.0 1/s", True),
+        ("$(sqrt(w^2))", "1000.0 1/s", True),
+        ("$(1[rad]/(2[s]))", "0.5 1/s", True),
+        ("$(w/(2*pi))", "159.15494309189535 1/s", False),
+        ("$(2*pi*f)", "314.1592653589793 1/s", False),  # in rad/s, and typed without it
+        ("$(w*arm)", "500.0 m/s", False),
+        ("$(w^2*arm)", "500000.0 m/s**2", False),
+        ("$(torque*1[rad])", "3.0 J", False),
+        ("$(torque*w)", "3000.0 W", False),
+        ("$(f*sin(1[rad]))", "42.073549240394826 1/s", False),
+        ("$(w*arm/(1[m]))", "500.0 1/s", True),
+    ],
+)
+def test_an_angle_over_a_time_is_remembered_and_its_value_stays(
+    text: str, value: str, angular: bool
+) -> None:
+    parameters = {"w": "1000 rad/s", "f": "50 Hz", "arm": "50 cm"}
+    data = {"parameters": {**parameters, "torque": "3 N*m"}, "place": {"value": text}}
+    found = resolve_parameters(data)
+    assert found.problems == () and found.data["place"]["value"] == value
+    assert list(found.angular) == ([("place", "value")] if angular else [])
