@@ -46,9 +46,18 @@ All notable changes to this project are documented here. The format follows
   coefficient of `thermal_expansion`. Results do not change (#711).
 - Benchmark of the steady flow past a cylinder at Re 20 (DFG 2D-1), run in the integration tests, and a study of the mesh and
   the time step at Re 100 (2D-2): the largest lift is 0.003 % from the converged reference (#714).
+- `solver: {linear_solver: iterative}` solves a laminar flow on its own, stationary or transient, without factorising the
+  matrix: a 3D model of 292 000 unknowns took 1.7 GB, where the direct solver did not fit 119 000 in 6 GB. The direct solver
+  stays the default (ADR 0077, #719).
+- Windows: the button *Install the engine* downloads, checks and installs the engine of the same version, WSL included, and goes
+  on after a restart (ADR 0074, #722).
+- `Install-Omphys.ps1 -PrepareWsl` only checks Windows and WSL, and installs WSL if it is missing (#722).
+- Documentation: *Accuracy and limits*, what each module was compared with, the difference, the file that proves it and where
+  not to use it (#717).
 
 ### Changed
 
+- The interface follows the language of the system in Portuguese too (#722).
 - `omphys-flow`, laminar flow, is no longer a preview. Its limits are in its README (#718).
 - GUI: the panel of the geometry keeps only the list, *Rename* and *Remove*; the buttons to add and combine shapes are in the
   toolbar. The kinds of shape are translated (#691).
@@ -63,6 +72,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `omphys report` no longer writes the folders of the computer in the report (#720).
+- GUI: numbers have a point everywhere, as in the fields and in the model file; the handles that move a shape are seen over a
+  body of any colour; untranslated words, names of the file and cut texts (#720).
+- GUI: why a report has no pictures is written in the log (#720).
+- `Install-Omphys.ps1` sees that the *Virtual Machine Platform* is off or waits for a restart, instead of failing in the
+  import (#722).
 - `omphys report` lost the table of fields out of range when the run had no other note (#706).
 - Material library: the elastic constants of ten pure metals and of brass C26000, aluminium 6061-T6, Ti-6Al-4V and Poisson's
   ratio of stainless steel 304 come from public sources that can be opened. What changes most: titanium, 120.0 to 116.0 GPa and

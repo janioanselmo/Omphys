@@ -169,8 +169,9 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was
   Reynolds number first.
 - *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
-- *Weak:* large 3D models. The solver is direct; the largest case here, the cube with 82 392 unknowns, took 1.5 GB
-  and 6 minutes.
+- *Weak:* large 3D models coupled with heat or species. Their solver is direct; the largest case here, the cube with 82 392
+  unknowns, took 1.5 GB and 6 minutes. A flow on its own can use the
+  [iterative solver](model-file.md#iterative-solver-of-a-flow), for low and moderate Reynolds numbers.
 - *Not verified:* against an experiment; 3D past an obstacle.
 
 ## Tissue (`omphys-bio`)
