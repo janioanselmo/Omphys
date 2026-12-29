@@ -22,6 +22,7 @@ on:
       - "gui/src/omphys_gui/icons/**"
       - "gui/src/omphys_gui/update/**"
       - "gui/src/omphys_gui/qt/updat*.py"
+      - "gui/src/omphys_gui/qt/engine_setup.py"
       - "gui/tests/release_server.py"
       - "docker/licence_inventory.py"
       - "docker/export-requirements.sh"
@@ -477,6 +478,38 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File installer\windows\Install-Omphys.ps1 -Uninstall -Force
           if ($LASTEXITCODE -ne 0) { throw "with no distribution: exit code $LASTEXITCODE" }
           exit 0
+
+  # The first engine of a PC, as the button of the interface installs it: the signed list and the .wsl
+  # of the latest release, from GitHub, with the script of this checkout and the real WSL.
+  first-engine:
+    name: Install the first engine
+    if: ${{ !inputs.release }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: WSL of this machine
+        shell: powershell
+        run: |
+          $env:WSL_UTF8 = '1'
+          wsl.exe --update
+          wsl.exe --version
+          exit 0
+      - name: Install it with the button's code
+        shell: powershell
+        env:
+          PYTHONPATH: gui/src
+          PYTHONUTF8: "1"
+        run: |
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          uv run --no-project --python 3.12 --with cryptography==51.0.1 python installer\windows\tests\smoke_first_engine.py
+          if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+          "| First engine, download included | $([int]$clock.Elapsed.TotalSeconds) s |" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
   # From one version to the next, as the user does it: the window of the installed version, its
   # notice and its button, the real installers and WSL. The server and the key are of the test.

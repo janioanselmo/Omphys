@@ -51,6 +51,7 @@ __all__ = [
     "DirectSolves",
     "block_scales",
     "direct_solves",
+    "note_failure",
     "out_of_memory",
     "retry_with_more_memory",
     "set_up_eigensolver",
@@ -100,7 +101,8 @@ class DirectSolves:
     delayed : int
         Factorisations that worked as they were, but better so scaled: with fewer delayed pivots.
     failure : str
-        Why the last factorisation failed; empty if it did not.
+        Why the last factorisation, or the last system of another solver
+        (:func:`note_failure`), failed; empty if it did not.
     """
 
     retried: int = 0
@@ -158,6 +160,13 @@ def direct_solves(solve: Callable[[], SolveResult]) -> SolveResult:
         return result
     notes = [*result.info.get("notes", ()), *lines]
     return replace(result, info={**result.info, "notes": notes})
+
+
+def note_failure(reason: str) -> None:
+    """Keep why the last linear solve failed, for the error of the run; empty if it did not."""
+    met = _RUN.get()
+    if met is not None:
+        met.failure = reason
 
 
 def out_of_memory(solver: Any) -> bool:

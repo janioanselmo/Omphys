@@ -53,5 +53,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     def tell_the_rest() -> None:
         offer_at_start(window, window.engine_settings, then=window.updates.start)
 
-    window.updating.start(then=tell_the_rest)
+    window.updating.start(then=lambda: window.engine_setup.start(then=tell_the_rest))
     return app.exec()

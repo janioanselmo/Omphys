@@ -62,6 +62,8 @@ class Updates(QObject):
         Returns how the engine is reached now, to say how to update it too.
     updating : Updating, optional
         What installs a new version when asked; without it only the commands are shown.
+    busy : callable, optional
+        Whether something else has the bar, as the installation of the engine.
     source : Source, optional
         Where the list is; that of Omphys by default.
     installed : Installed, optional
@@ -80,6 +82,7 @@ class Updates(QObject):
         engine: Callable[[], RunnerConfig] | None = None,
         *,
         updating: Updating | None = None,
+        busy: Callable[[], bool] = lambda: False,
         source: notice.Source | None = None,
         installed: Installed | None = None,
         running: str = __version__,
@@ -89,6 +92,7 @@ class Updates(QObject):
         self._bar = bar
         self._engine = engine
         self._updating = updating
+        self._busy = busy
         self._source = omphys_source() if source is None else source
         self._given = installed
         self._running = running
@@ -158,7 +162,7 @@ class Updates(QObject):
 
     @property
     def _working(self) -> bool:
-        return self._updating is not None and self._updating.working
+        return self._busy() or (self._updating is not None and self._updating.working)
 
     def _refusal(self) -> str:
         """Say why no version can be looked for here, or nothing."""

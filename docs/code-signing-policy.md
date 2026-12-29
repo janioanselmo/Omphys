@@ -118,7 +118,8 @@ release, at most once a day, only if the user answered yes to its question or tu
 the user or the models; GitHub sees the network address, as in any visit. *Help* turns it off again, and the environment
 variable `OMPHYS_NO_UPDATE_CHECK=1` turns it off for everyone on a computer
 ([New versions](how-to/use-the-gui.md#new-versions)). On Windows, the button *Update* then downloads the installers of that
-list from GitHub, with the same fixed name, and only when the user presses it. `Install-Omphys.ps1` reads the release list from
+list from GitHub, with the same fixed name, and only when the user presses it. So does the button *Install the engine*, with the
+list of the version of the interface. `Install-Omphys.ps1` reads the release list from
 the GitHub API and downloads the release files from GitHub (covered by the
 [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)),
 and `wsl --install` / `wsl --update`, when the script has to run them, contact Microsoft's
@@ -136,6 +137,8 @@ engines, after asking and after copying the files kept inside them to *Documents
 
 The button *Update* of the interface runs these two installers, after checking them against the signed list, and
 then removes the version it replaces ([what it does](how-to/use-the-gui.md#update-with-the-button)).
+The button *Install the engine* runs only the second, after the same checks, and says before that Windows may ask for permission, to
+install WSL, and for a restart ([what it does](how-to/use-on-windows.md#install-omphys)).
 
 The installer of the interface writes its own folder, a Start menu entry, a desktop shortcut and the entry in the list of
 installed programs of Windows; its uninstaller removes them.
