@@ -24,6 +24,7 @@ from typing import Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from omphys_gui.model import views
 from omphys_gui.model.builder import refer, replace_names
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.geometry import declared, flow, unused_name
@@ -66,7 +67,7 @@ MOST_BINDINGS = 200
 
 RENAMED = (
     *(MATERIALS, PHYSICS, STUDIES, ("couplings",), ("constraints",), ("events",)),
-    *(INTEGRALS, INTERFACES),
+    *(INTEGRALS, INTERFACES, (views.VIEWS,)),
     *((section,) for section in READ_BY_NAME),
 )
 """The sections whose entries can have another name: nothing in a model names a coupling, a
@@ -84,6 +85,7 @@ NAMED = (
     "state_variables",
     "global_variables",
     "events",
+    views.VIEWS,
 )
 """The sections that hold entries by name: any of these can be removed."""
 
@@ -1086,7 +1088,10 @@ def can_remove(path: KeyPath) -> bool:
 
 
 def can_move(data: Any, path: KeyPath, offset: int) -> bool:
-    """Whether a condition, a source or a step has a place that many places down (or up)."""
+    """Whether a condition, a source, a step or a view has a place that far down (or up)."""
+    if views.is_view(path):
+        order = views.names(data)
+        return path[1] in order and 0 <= order.index(str(path[1])) + offset < len(order)
     if len(path) != 4 or not can_remove(path) or not isinstance(path[3], int):
         return False
     items = _entry(data, path[:1], str(path[1])).get(str(path[2]))
@@ -1094,8 +1099,10 @@ def can_move(data: Any, path: KeyPath, offset: int) -> bool:
 
 
 def move(document: ModelDocument, path: KeyPath, offset: int) -> KeyPath:
-    """Move a condition, a source or a step among the others; return its new place."""
+    """Move a condition, a source, a step or a view among the others; return its new place."""
     if not can_move(document.data, path, offset) or not document.move(path, offset):
+        return path
+    if views.is_view(path):  # it is known by its name
         return path
     return (*path[:-1], int(path[-1]) + offset)
 
@@ -1115,8 +1122,13 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
     name, old, section = name.strip(), str(path[-1]), path[:-1]
     if name == old:
         return path
+    if views.is_view(path):
+        return views.rename(document, path, name)
     if section[0] in READ_BY_NAME:
-        return rename_read(document, path, name)
+        renamed = rename_read(document, path, name)
+        if section[0] == "probes":
+            views.follow(document, "probe", old, name)
+        return renamed
     if not _NAME.fullmatch(name):
         raise DocumentError(
             tr("a name has letters, digits, _, - and ., and starts with a letter: {0!r}").format(
@@ -1132,6 +1144,8 @@ def rename(document: ModelDocument, index: SchemaIndex, path: KeyPath, name: str
     document.rename(path, name)
     if section == PHYSICS:
         refer(document, index, "physics", old, name)
+    if section == STUDIES:
+        views.follow(document, "study", old, name)
     for place in _ALSO_NAMED.get(section, ()):
         if document.value(place) is not None:
             replace_names(document, place, lambda text: name if text == old else text)

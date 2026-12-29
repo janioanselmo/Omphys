@@ -1084,6 +1084,122 @@ class VerificationDoc(_Strict):
     levels: int = 3
 
 
+# --------------------------------------------------------------------------- views
+
+
+AxisName = Literal["x", "y", "z"]
+
+
+class _FieldViewDoc(_Strict):
+    """What every view of a field says: which field, of which step, and when."""
+
+    field: str
+    physics: str | None = Field(default=None, json_schema_extra=picks("physics"))
+    study: str | None = None
+    step: int | None = Field(default=None, ge=1, strict=True)
+    component: AxisName | None = None
+    time: QuantityText | None = None
+    mode: int | None = Field(default=None, ge=1, strict=True)
+
+
+class CutDoc(_Strict):
+    """A plane through the geometry: ``slice`` shows what lies in it, ``clip`` the part below.
+
+    ``normal`` is the axis it is perpendicular to and ``position`` where it crosses the
+    geometry, from 0 (its start along that axis) to 1 (its end).
+    """
+
+    type: Literal["clip", "slice"]
+    normal: AxisName = "x"
+    position: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+Direction = Annotated[list[float], Field(min_length=3, max_length=3)]
+
+
+class CameraDoc(_Strict):
+    """Where a picture is looked at from.
+
+    ``position`` and ``target`` (the point looked at) are measured from the centre of the
+    geometry, in lengths of its diagonal, so they still fit when its size changes; ``up`` is
+    the direction that points up.
+    """
+
+    position: Direction
+    target: Direction
+    up: Direction
+
+
+class PictureViewDoc(_FieldViewDoc):
+    """The geometry coloured by a field.
+
+    ``cut`` clips or slices it, ``deformed`` moves it by the displacement times that factor,
+    ``arrows`` draws a vector field's arrows and ``same_colours`` keeps one range of colours
+    over all the instants. Without a ``camera`` it is seen as when results are opened.
+    """
+
+    type: Literal["picture"]
+    cut: CutDoc | None = None
+    deformed: float | None = None
+    arrows: bool = False
+    same_colours: bool = False
+    camera: CameraDoc | None = None
+
+
+class LineViewDoc(_FieldViewDoc):
+    """A field plotted over a straight line.
+
+    The line goes ``along`` an axis through the middle of the geometry, or ``from`` a point
+    ``to`` another. ``as_table`` shows its values as a table.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
+
+    type: Literal["line"]
+    along: AxisName | None = None
+    start: list[QuantityText] | None = Field(default=None, alias="from")
+    end: list[QuantityText] | None = Field(default=None, alias="to")
+    points: int = Field(default=201, ge=2, strict=True)
+    as_table: bool = False
+
+    @model_validator(mode="after")
+    def _one_line(self) -> LineViewDoc:
+        ends = self.start is not None and self.end is not None
+        if (self.start is None) != (self.end is None) or ends == (self.along is not None):
+            msg = "give either 'along' or both 'from' and 'to'"
+            raise ValueError(msg)
+        return self
+
+
+class ProbesViewDoc(_FieldViewDoc):
+    """A plot of the run's probes: a line ``probe``, or every point probe over time without it.
+
+    ``as_table`` shows its values as a table.
+    """
+
+    type: Literal["probes"]
+    probe: str | None = None
+    as_table: bool = False
+
+
+class TableViewDoc(_Strict):
+    """A table of numbers of the run."""
+
+    type: Literal["table"]
+    table: Literal["boundary_quantities", "region_quantities", "modes", "modal_masses", "probes"]
+
+
+ViewDoc = Annotated[
+    PictureViewDoc | LineViewDoc | ProbesViewDoc | TableViewDoc, Field(discriminator="type")
+]
+"""A view of the results with a name (ADR 0076); the engine does not use it.
+
+``study`` and ``step`` may be left out: the first that has the field. Without ``time`` or
+``mode`` a view shows the last instant or the first mode; without ``component``, the magnitude
+of a vector.
+"""
+
+
 # --------------------------------------------------------------------------- parameters and sweep
 
 
@@ -1177,6 +1293,7 @@ class ModelDoc(_Strict):
     events: dict[str, EventDoc] = Field(default_factory=dict)
     co_simulation: CoSimulationDoc | None = None
     verification: VerificationDoc | None = None
+    views: dict[str, ViewDoc] = Field(default_factory=dict)
 
 
 GEOMETRY_ONLY_KEYS = ("schema_version", "name", "description", "parameters", "geometry", "mesh")

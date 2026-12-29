@@ -151,6 +151,7 @@ from omphys_gui.qt.panels import (
     with_file_name,
 )
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.saved_views import SavedViews
 from omphys_gui.qt.search import SearchDialog
 from omphys_gui.qt.start import StartPage
 from omphys_gui.qt.steps import StepBar
@@ -374,6 +375,13 @@ class MainWindow(QMainWindow):
         self.view_tabs.setAccessibleName(self.tr("Geometry, results, sweep and study"))
         self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
         self.view_tabs.addTab(self.results_view, self.tr("Resu&lts"))
+        self.saved_views = SavedViews(
+            self.results_view,
+            lambda: self._document,
+            self._build,
+            lambda: self.view_tabs.setCurrentWidget(self.results_view),
+            self,
+        )
         self.sweep_panel = SweepPanel(self)
         self.sweep_panel.point_requested.connect(self.open_results)
         self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))
@@ -1080,9 +1088,14 @@ class MainWindow(QMainWindow):
                 (n for root in self._nodes for n in root.walk() if n.path == self._selected), None
             )
         value = self._document.value(node.path) if node is not None else None
-        form = None
+        form: QWidget | None = self.saved_views.panel(self._selected)
         help_text = ""
-        if node is not None and self._index is not None and self._document.data is not None:
+        if (
+            form is None
+            and node is not None
+            and self._index is not None
+            and self._document.data is not None
+        ):
             spec = form_at(self._index, self._document.data, node.path, self._report)
             help_text = plain(spec.description)
             form = FormWidget(
@@ -1949,15 +1962,17 @@ class MainWindow(QMainWindow):
         return done
 
     def move_selected(self, offset: int) -> bool:
-        """Move the selected condition, source or step up or down among the others."""
+        """Move the selected condition, source, step or view up or down among the others."""
         path = self._selected or ()
         if not nodes.can_move(self._document.data, path, offset):
             return False
         way = self.tr("down") if offset > 0 else self.tr("up")
-        return self._build(
-            lambda: nodes.move(self._document, path, offset),
-            self.tr("Moved {0} of {1} {2}").format(path[2], path[1], way),
+        said = (
+            self.tr("Moved {0} of {1} {2}").format(path[2], path[1], way)
+            if len(path) > 2
+            else self.tr("Moved the view {0} {1}").format(path[1], way)
         )
+        return self._build(lambda: nodes.move(self._document, path, offset), said)
 
     def remove_selected(self) -> bool:
         """Remove the selected node; what names it stays, and the check marks it."""
@@ -2840,6 +2855,7 @@ class MainWindow(QMainWindow):
         self.log.write(self.tr("Results of {0}: {1}").format(results.model, results.folder))
         for note in results.notes:
             self.log.write(self.tr("Results: {0}").format(note))
+        self.saved_views.results_opened()
         self._show_states()
         return ""
 

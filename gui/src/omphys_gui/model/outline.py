@@ -130,6 +130,7 @@ _SECTIONS = (
         groups=(("region_integrals", later("Region integrals")),),
     ),
     _Section("verification", later("Verification"), always=False, named=False),
+    _Section("views", later("Saved views"), always=False, named=True),
 )
 """The sections in the order of a model file; ``always``: shown even when the file has none."""
 
@@ -263,6 +264,8 @@ def _entry(section: _Section, name: str, value: Any, titles: Titles) -> OutlineN
         for key, label in section.groups
         if isinstance(entry.get(key), Sequence) and not isinstance(entry.get(key), str)
     )
+    if section.key == "views":  # its icon says of which kind it is
+        return OutlineNode(name, path, NodeKind.ENTRY)
     title = titles(path)
     label = entry_label(name, entry, title)
     detail = title or _entry_detail(entry)
