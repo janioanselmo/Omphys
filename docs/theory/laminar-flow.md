@@ -120,6 +120,34 @@ that is not a number: $\sqrt{T}$ at 0 K, $1/T$, the exponential of a large numbe
 no number of iterations helps there. The run stops with the name of the equation that has it; keep
 the argument in range, as in `sqrt(max(temperature, 1[K])/1[K])`, or give initial values inside it.
 
+### Iterative solver
+
+`solver: {linear_solver: iterative}` solves the same linear systems without factorising them, for a
+3D flow that does not fit the memory (ADR 0077). Written by blocks,
+
+$$
+\begin{pmatrix} F & G \\ D & 0 \end{pmatrix}
+\begin{pmatrix} \mathbf{u} \\ p \end{pmatrix} =
+\begin{pmatrix} \mathbf{f} \\ g \end{pmatrix},
+\qquad S = -D F^{-1} G .
+$$
+
+Flexible GMRES iterates on the two fields together, preconditioned by the upper block triangle: a
+multigrid cycle for $F$, and for the Schur complement $S$ the pressure convection-diffusion
+approximation of Kay, Loghin and Wathen, with the time step as in Cahouet and Chabard:
+
+$$
+S^{-1} \approx M_{1/\mu}^{-1} + A^{-1} \left( \alpha + K M^{-1} \right),
+$$
+
+where $M$ is the mass matrix of the pressure ($M_{1/\mu}$ over the viscosity), $A$ the Laplacian
+over the density, $K$ the convection of the pressure by the velocity and $\alpha$ the coefficient of
+the time derivative (0 in a steady flow). Without inertia the first term is enough. The equation
+of continuity is scaled to the size of the momentum equations, so that one tolerance judges both,
+and the residual is computed again from the matrix before the answer is accepted.
+
+MEASURETHEORY
+
 ## Transient steps
 
 A transient step adds $\int_\Omega \rho \, \partial_t \mathbf{u} \cdot \mathbf{v} \, dx$,
@@ -618,8 +646,8 @@ Three dimensions are not tested in a coupled group.
 
 ## Not yet
 
-Iterative solvers, eigenvalue studies and state variables: each is
-refused with a message.
+The iterative solver in a step with other coupled physics or with periodic sides, eigenvalue
+studies and state variables: each is refused with a message.
 
 ## References
 

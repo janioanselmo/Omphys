@@ -370,10 +370,10 @@ REFUSED = {
         },
         "flat boundary",
     ),
-    "iterative": (
+    "fieldsplit": (
         {
             "conditions": [INLET, WALLS, OUTLET],
-            "step": "{type: stationary, solver: {linear_solver: iterative}}",
+            "step": "{type: stationary, solver: {linear_solver: fieldsplit}}",
         },
         "linear_solver",
     ),
