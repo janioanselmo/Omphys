@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   the results view says what to do while there are no results, with buttons to run the model and to open earlier results; the
   sides of a primitive and the interfaces are tables with lists of names, sides and regions, in place of YAML texts. Changing
   the primitive shows the fields of the new one at once (#690).
+- GUI: a toolbar above the geometry view creates, combines, moves, turns, mirrors and repeats shapes; a disabled button says
+  what to select first (#691).
+
+### Changed
+
+- GUI: the panel of the geometry keeps only the list, *Rename* and *Remove*; the buttons to add and combine shapes are in the
+  toolbar. The kinds of shape are translated (#691).
 
 ## [1.5.0] - 2026-12-29
 
