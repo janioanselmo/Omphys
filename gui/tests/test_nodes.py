@@ -10,8 +10,10 @@ import pytest
 import yaml
 
 from omphys.interfaces.api import validate_text
+from omphys_gui.model import language
 from omphys_gui.model.document import NEW_MODEL, DocumentError, KeyPath, ModelDocument
-from omphys_gui.model.library import library_materials
+from omphys_gui.model.library import in_groups, library_materials, search_materials
+from omphys_gui.model.library_names import GROUPS, MATERIALS, PROPERTIES
 from omphys_gui.model.nodes import (
     BLOCKS,
     CO_SIMULATION,
@@ -41,6 +43,7 @@ from omphys_gui.model.nodes import (
 )
 from omphys_gui.model.outline import BLOCK_GROUPS, find, outline
 from omphys_gui.model.schema import SchemaIndex
+from omphys_gui.model.titles import in_words
 from omphys_gui.model.validation import validate
 
 COUPLED = """\
@@ -350,7 +353,7 @@ def test_the_library_is_read_with_its_references(tmp_path: Path) -> None:
     assert [name for name in found if name.startswith("own/")] == ["own/clay"]
     clay = found["own/clay"]
     assert clay.name == "Clay"
-    assert "density: 2000 kg/m^3  [book]" in clay.details()
+    assert "Density: 2000 kg/m^3  [book]" in clay.details()
     assert "[book] A book of clays." in clay.details()
 
 
@@ -375,6 +378,44 @@ def test_the_shipped_library_can_be_used(examples: Path) -> None:
     found = library_materials(examples.parent)
     assert "metals/copper" in [material.id for material in found]
     assert all(m.properties and m.references for m in found)
+
+
+def test_every_shipped_material_is_in_the_lists_to_translate(examples: Path) -> None:
+    found = library_materials(examples.parent)
+    assert sorted(material.name for material in found) == sorted(MATERIALS)
+    assert {material.folder for material in found} == set(GROUPS)
+    names = {in_words(name) for material in found for name, _, _ in material.properties}
+    assert names <= set(PROPERTIES)
+
+
+def test_the_library_is_searched_in_both_languages(examples: Path) -> None:
+    materials = in_groups(library_materials(examples.parent))
+
+    def ids(text: str) -> list[str]:
+        return [material.id for material in search_materials(materials, text)]
+
+    assert ids("  ") == [material.id for material in materials]
+    assert ids("TIN white") == ["metals/tin"]  # not titanium, nor what is melting
+    assert ids("cobre") == []
+    assert "polymers/nylon_66" in ids("plastic nylon")
+    language.use("pt_BR")
+    try:
+        assert ids("cobre pureza") == ["metals/copper"]
+        assert ids("ACO inox 316") == ["metals/stainless_steel_aisi_316"]
+        assert "fluids/water" in ids("agua")
+        assert "metals/copper" in ids("copper")  # the English name still finds it
+        assert "construction/eps_foam" in ids("isolamento")
+    finally:
+        language.use(language.ENGLISH)
+
+
+def test_a_material_says_what_it_serves_for_and_its_tables(examples: Path) -> None:
+    found = {material.id: material for material in library_materials(examples.parent)}
+    assert found["metals/copper"].uses.startswith("Heat")
+    assert found["electronics/fr4_laminate"].uses == "Stationary heat, Stress"
+    assert found["fluids/therminol_66"].uses == "Heat, Flow"
+    text = found["metals/lead"].details()
+    assert "35.6 W/(m*K) to 31.4 W/(m*K), from 273.2 K to 600 K" in text
 
 
 # ---------------------------------------------------------------------- couplings, probes...

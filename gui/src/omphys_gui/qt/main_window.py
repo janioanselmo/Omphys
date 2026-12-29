@@ -122,7 +122,8 @@ from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.language import add_language_menu
 from omphys_gui.qt.language import install as install_language
-from omphys_gui.qt.nodes import AddMenus, MaterialDialog, ModelPanel
+from omphys_gui.qt.materials import MaterialDialog
+from omphys_gui.qt.nodes import AddMenus, ModelPanel
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
     BESIDE_ROLE,

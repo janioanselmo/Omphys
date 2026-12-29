@@ -6,9 +6,12 @@ One YAML file per material, grouped by field:
 data/materials/
 ├── metals/
 ├── ceramics/         # glasses and technical ceramics
+├── semiconductors/
+├── electronics/      # laminates of circuit boards
+├── construction/     # building materials, insulation, rock and sand
 ├── polymers/
 ├── fluids/
-├── bio/              # soft tissues
+├── bio/              # tissues of the body
 └── ...
 ```
 
@@ -22,7 +25,8 @@ Write assumptions (e.g. a temperature the source does not state) as comments at
 the top of the file.
 
 After adding or changing a file, regenerate the reference page
-(`docs/reference/materials.md`):
+(`docs/reference/materials.md`), and add the name to the list that the graphical interface
+translates (`gui/src/omphys_gui/model/library_names.py`):
 
 ```bash
 uv run python scripts/materials_doc.py
@@ -32,5 +36,6 @@ For a real fluid, `omphys fluid` writes the file from CoolProp, with its referen
 (ADR 0059, `docs/how-to/use-real-fluid-properties.md`).
 
 `core/tests/unit/infrastructure/test_material_data.py` loads every file and checks
-units, ranges and references; property names must be those the physics read (the
+units, ranges and references, that each value is physical for its class, that the thermal
+diffusivity is coherent and that metals follow the Wiedemann-Franz law; property names must be those the physics read (the
 list is in the test).

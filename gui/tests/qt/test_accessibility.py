@@ -64,7 +64,7 @@ from omphys_gui.qt.forms import FieldEditor
 from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
-from omphys_gui.qt.nodes import MaterialDialog
+from omphys_gui.qt.materials import MaterialDialog
 from omphys_gui.qt.old_versions import Actions, OldVersionsDialog
 from omphys_gui.qt.panels import SEVERITY_MARKS, letter_points, paint_of, severity_colour
 from omphys_gui.qt.plot import PlotPanel, soft_colour
