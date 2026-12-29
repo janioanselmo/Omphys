@@ -11,7 +11,8 @@ collect problems; M2, the first full release of the GUI, is nearly complete. See
 What it does now:
 
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
-  and its indentation; a model nobody edited is saved byte for byte;
+  and its indentation; a model nobody edited is saved byte for byte. A file is saved whole or not at
+  all: if the disk is full or the computer stops in the middle, the one you had is still there;
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
   the models opened last (*File → Start page* comes back to it);
 - has a **gallery of examples** (*See all the examples* on the start page, or *File → Examples*):
