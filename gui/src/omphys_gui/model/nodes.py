@@ -913,8 +913,15 @@ def add_material(document: ModelDocument, library: str = "") -> KeyPath:
 
 
 def add_physics(document: ModelDocument, kind: str) -> KeyPath:
-    """Add a physics, named after its type, on every region."""
-    return _add(document, PHYSICS, kind, CommentedMap({"type": kind}))
+    """Add a physics, named after its type, on every region.
+
+    A solid gets elements of degree 2, written in the model: those of degree 1, the default of
+    the file, are too stiff where it bends (ADR 0075).
+    """
+    entry = CommentedMap({"type": kind})
+    if kind.startswith("solid_mechanics"):
+        entry["discretization"] = CommentedMap({"degree": 2})
+    return _add(document, PHYSICS, kind, entry)
 
 
 def add_item(
