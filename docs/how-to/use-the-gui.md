@@ -113,7 +113,7 @@ without that command.
 
 Say what the body is. *Add geometry* offers a simple shape (rectangle, box, cylinder...), several
 shapes to combine, or a file from a CAD program. Then give its size in the form, on the right. The
-tools above the view create shapes too, join and cut them, and move, rotate, mirror and repeat them.
+tools above the view create and draw shapes too, join and cut them, and move, rotate, mirror and repeat them.
 
 - A **region** is a part of the body, with a material. A simple shape has one.
 - A **boundary** is a face (in 2D, an edge) where something happens: heat enters, a support holds
@@ -411,6 +411,7 @@ The **tools above the view**, in the step *Geometry*, work on what is selected:
 | Tool | What it does |
 | --- | --- |
 | *Create* | adds a shape that fits the model's `space`, with a starting size, and goes to its first size |
+| *Draw* | draws the outline of a new shape with the mouse: [see below](#draw-an-outline-with-the-mouse) |
 | *Join*, *Cut*, *Common* | combine two or more shapes or regions (union, difference, intersection); a new shape selected alone is combined with the only region of the model |
 | *Move*, *Rotate*, *Mirror*, *Repeat* | turn that on for the shape selected and go to its first value in the form |
 
@@ -418,6 +419,29 @@ A tool that cannot be used is grey, and its tooltip says what is missing. A plat
 is moved and repeated: *Create → Box*, *Create → Cylinder*, *Move*, *Repeat*, *Cut*, typing each value where the
 cursor is. In a geometry that is one primitive, the first tool used turns it into a shape, with its
 region, boundaries and comments.
+
+(draw-an-outline-with-the-mouse)=
+**Drawing an outline with the mouse.** Press *Draw* and the view becomes a squared sheet, with the
+geometry that there is under it. Click the corners one after the other, and the first one again to close:
+the outline is a new shape, in one *Undo*. The mouse goes to the grid, to the corners that exist
+and in line with them. The length and the place of the next point are beside it, as in `6 cm (6; 1)`,
+with the decimal sign of the system and at most three decimals or so: the model keeps the exact value.
+
+- **An exact size:** just type, the field over the sheet has the keyboard. `6` and Enter is a line of 6 the
+  way the mouse points, in steps of 15 degrees; `6, 1` and Enter is the point x = 6, y = 1. `25 mm` and `2,5` are read too.
+  Two values need a space between them (`2, 5`), since `2,5` is one number.
+- **Backspace** (or *Back*) takes the last point back; **Esc** clears what is typed and then gives the
+  drawing up; **Enter** with nothing typed closes the outline.
+- The wheel looks closer, with a finer grid; the right button drags the sheet.
+- A line that would cross another is red and is not accepted; the text over the sheet says why.
+- In a `2d_axisymmetric` model the axis is drawn, and nothing goes to r < 0.
+- In 3D *Draw* asks which solid: *Extrude* (the base, seen from above; its height comes next) or
+  *Revolve* (half a section, turned about the axis).
+- Without the mouse: the arrows move the point on the grid (Shift: five steps), Space puts it, and an
+  arrow also gives the way of a length.
+
+The sides are straight. To correct a corner or make a side an arc, use the table in the form of the shape.
+To make a hole, draw it over the plate and press *Cut*.
 
 **Moving and turning with the mouse.** The shape selected has handles in the view: an arrow for each
 axis of the model and an orange arc. Drag one and an outline of the shape follows, with the value beside the

@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QToolTip,
     QTreeWidget,
     QTreeWidgetItem,
@@ -31,9 +32,11 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model import placing
+from omphys_gui.model.drawing import Drawing, ground_of
 from omphys_gui.model.geometry import Pick, Preview
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.language import later
+from omphys_gui.qt.drawing import DrawingPanel
 from omphys_gui.qt.panels import CompactBox, paint_of
 from omphys_gui.qt.placing import PlacingRow
 from omphys_gui.view3d.canvas import Canvas
@@ -97,6 +100,12 @@ class GeometryView(QWidget):
         The user asked to name faces without a name: a tuple of their tags.
     interface_requested(int)
         A pair of regions that touch was activated: its place in ``preview.touching``.
+    drawn(object)
+        An outline was closed on the drawing sheet: its
+        :class:`~omphys_gui.model.drawing.Drawing`. It stays there until the next preview, or
+        :meth:`stop_drawing`.
+    drawing_given_up()
+        The user left the drawing sheet without an outline.
     placed(object)
         The shape with handles was moved or turned: its new ``move`` or ``rotate``, by key.
     """
@@ -106,6 +115,8 @@ class GeometryView(QWidget):
     preview_requested = Signal()
     names_requested = Signal(object)
     interface_requested = Signal(int)
+    drawn = Signal(object)
+    drawing_given_up = Signal()
     placed = Signal(object)
 
     def __init__(
@@ -171,7 +182,10 @@ class GeometryView(QWidget):
         self.unnamed: tuple[int, ...] = ()
         """The faces without a name in the last selection."""
         self._turning: Any = None
-        bar = QHBoxLayout()
+        self._ground_from: Preview | None = None
+        self.bar = QWidget(self)
+        bar = QHBoxLayout(self.bar)
+        bar.setContentsMargins(0, 0, 0, 0)
         bar.addWidget(self.update_button)
         bar.addWidget(colour_label)
         bar.addWidget(self.color_box)
@@ -201,15 +215,22 @@ class GeometryView(QWidget):
         self.names.itemSelectionChanged.connect(self._names_selected)
         self.names.itemActivated.connect(self._name_activated)
 
+        self.sheet = DrawingPanel(self)
+        """Where an outline is drawn, in the place of the canvas."""
+        self.sheet.finished.connect(self.drawn.emit)
+        self.sheet.given_up.connect(self._give_up_drawing)
+        self._pages = QStackedWidget(self)
+        self._pages.addWidget(self.canvas)
+        self._pages.addWidget(self.sheet)
         splitter = QSplitter(Qt.Orientation.Vertical, self)
-        splitter.addWidget(self.canvas)
+        splitter.addWidget(self._pages)
         splitter.addWidget(self.names)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([300, 100])
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(bar)
+        layout.addWidget(self.bar)
         self.row = PlacingRow(self)
         self.row.typed.connect(self._typed)
         layout.addWidget(self.row)
@@ -266,6 +287,7 @@ class GeometryView(QWidget):
 
     def show_preview(self, preview: Preview) -> None:
         """Show a new preview: draw it, and list its names."""
+        self.stop_drawing()
         self.canvas.say()
         self.place(None)
         self.preview = preview
@@ -286,6 +308,8 @@ class GeometryView(QWidget):
 
     def clear(self) -> None:
         """Show no preview (the model has no geometry source)."""
+        if self.drawing is None:
+            self.stop_drawing()  # what it has is not in the model any more
         self.place(None)
         self.preview = None
         self._keep_unnamed(())
@@ -427,6 +451,50 @@ class GeometryView(QWidget):
         if abs(x1 - x0) > _DRAG_PX or abs(y1 - y0) > _DRAG_PX:  # else a click, picked as one
             self.pick_area(x0, y0, x1, y1)
 
+    # ------------------------------------------------------------------ the drawing sheet
+    @property
+    def drawing(self) -> Drawing | None:
+        """The outline being drawn; ``None`` before, and once it is closed."""
+        on = self._pages.currentWidget() is self.sheet and not self.sheet.drawing.closed
+        return self.sheet.drawing if on else None
+
+    def start_drawing(self, drawing: Drawing) -> None:
+        """Show the drawing sheet in the place of the view, over the geometry there is."""
+        self.place(None)
+        self._show_sheet(on=True)
+        self.sheet.start(drawing, ground_of(None))
+        self.show_ground(self.preview)
+
+    def show_ground(self, preview: Preview | None) -> None:
+        """Show the geometry of a preview under the outline that is being drawn.
+
+        Not under a section to be turned: seen from above, a body does not say where its own
+        section is.
+        """
+        drawing = self.drawing
+        if drawing is None or preview is None or drawing.primitive == "revolve":
+            return
+        if preview is not self._ground_from:
+            self._ground_from = preview
+            self.sheet.sheet.show_ground(
+                ground_of(preview, preview.cells_only_of(self.hidden_shapes))
+            )
+
+    def stop_drawing(self) -> None:
+        """Show the view again, whatever is on the sheet."""
+        if self._pages.currentWidget() is self.sheet:
+            self._show_sheet(on=False)
+
+    def _show_sheet(self, *, on: bool) -> None:
+        self._ground_from = None
+        self._pages.setCurrentWidget(self.sheet if on else self.canvas)
+        for widget in (self.bar, self.names, self.status, self.name_button):
+            widget.setVisible(not on)
+
+    def _give_up_drawing(self) -> None:
+        self.stop_drawing()
+        self.drawing_given_up.emit()
+
     # ------------------------------------------------------------------ the handles
     def place(
         self,
@@ -448,6 +516,8 @@ class GeometryView(QWidget):
         name : str
             Its name.
         """
+        if self.drawing is not None:
+            shape = None
         key = (shape, drawn, space, name, self.hidden_shapes)
         if shape is not None and self._placing is not None and key == self._placed_key:
             return  # the same as shown, maybe being dragged
@@ -480,7 +550,9 @@ class GeometryView(QWidget):
 
     @property
     def dragging(self) -> bool:
-        """Whether a handle is being dragged."""
+        """Whether a handle is being dragged, or an outline drawn: the view is to stay."""
+        if self.drawing is not None:
+            return True
         return self.handles is not None and self.handles.held is not None
 
     @property

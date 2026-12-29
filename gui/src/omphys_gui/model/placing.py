@@ -380,7 +380,17 @@ def step(handle: Handle, per_pixel: float) -> float:
     """
     if handle.name == TURN:
         return TURN_STEPS.get(handle.unit, 5 * _factor("deg", handle.unit))
-    least = STEP_PX * per_pixel / _factor(handle.unit, "m")
+    return round_step(STEP_PX * per_pixel / _factor(handle.unit, "m"))
+
+
+def round_step(least: float) -> float:
+    """Return the first of 1, 2 or 5 times a power of ten that is not below ``least``.
+
+    Examples
+    --------
+    >>> round_step(0.013), round_step(3), round_step(5)
+    (0.02, 5.0, 5.0)
+    """
     power = 10.0 ** math.floor(math.log10(least))
     size = next(n * power for n in (1, 2, 5, 10) if n * power >= least * (1 - 1e-9))
     return float(f"{size:.1g}")

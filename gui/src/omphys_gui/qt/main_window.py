@@ -61,6 +61,9 @@ from omphys_gui.model import (
     recent,
 )
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
+from omphys_gui.model.drawing import Drawing, is_turned, unit_of
+from omphys_gui.model.drawing import kinds as drawing_kinds
+from omphys_gui.model.drawing import write as write_drawing
 from omphys_gui.model.examples import open_example
 from omphys_gui.model.forms import (
     SWEEP_PATH,
@@ -105,6 +108,7 @@ from omphys_gui.model.missing import explained
 from omphys_gui.model.names import names_it
 from omphys_gui.model.nodes import Offer
 from omphys_gui.model.outline import OutlineNode, find, outline
+from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
 from omphys_gui.model.schema import SchemaIndex
@@ -363,10 +367,13 @@ class MainWindow(QMainWindow):
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         self.geometry_bar = GeometryBar(self)
         self.geometry_bar.create_requested.connect(self.create_shape)
+        self.geometry_bar.draw_requested.connect(self.draw_outline)
         self.geometry_bar.combine_requested.connect(self.combine_shapes)
         self.geometry_bar.transform_requested.connect(self.transform_shape)
         self.view.add_tools(self.geometry_bar)
         self.view.placed.connect(self._place_shape)
+        self.view.drawn.connect(self._outline_drawn)
+        self.view.drawing_given_up.connect(self._show_tools)
         self.meshing = Meshing(self)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
@@ -832,6 +839,7 @@ class MainWindow(QMainWindow):
     def set_document(self, document: ModelDocument) -> None:
         """Show another model (and no longer the results of the one before)."""
         self._document = document
+        self.view.stop_drawing()
         self._run_broke = False
         self.results_view.clear()
         self.sweep_panel.clear()
@@ -1158,9 +1166,15 @@ class MainWindow(QMainWindow):
         self.geometry_bar.setVisible(self._step is Step.GEOMETRY)
         self.meshing.show(self._step)
         if self._step is not Step.GEOMETRY:
+            self.view.stop_drawing()
             self.view.place(None)
             return
-        self.geometry_bar.show_primitives(shapes_for(self._document.value(("geometry", "space"))))
+        space = self._document.value(("geometry", "space"))
+        self.geometry_bar.show_primitives(shapes_for(space))
+        self.geometry_bar.show_draws(drawing_kinds(space))
+        if self.view.drawing is not None:
+            self.geometry_bar.show_tools(geometry_tools.while_drawing())
+            return
         tools = geometry_tools.tools(self._document, self.builder.selection)
         self.geometry_bar.show_tools(tools)
         self._show_handles(tools["move"])
@@ -1313,6 +1327,9 @@ class MainWindow(QMainWindow):
 
     def undo(self) -> None:
         """Take back the last change of the model, made in a form, the view or the YAML tab."""
+        if self.view.drawing is not None:
+            self.view.sheet.back()
+            return
         self.yaml_editor.undo()
         self._flush_text()
 
@@ -1768,6 +1785,29 @@ class MainWindow(QMainWindow):
         self._fill_first((*path, geometry_tools.first_field(self._document.value(path))))
         return True
 
+    def draw_outline(self, primitive: str) -> None:
+        """Show the sheet to draw the outline of a new shape with the mouse (ADR 0066)."""
+        document = self._document
+        turned = is_turned(primitive, document.value(("geometry", "space")))
+        self.view.start_drawing(Drawing(primitive, unit_of(document), turned=turned))
+        self._show_tools()
+
+    def _outline_drawn(self, outline: Drawing) -> None:
+        """Add the shape drawn to the model, one step to undo, and show it at once."""
+        done = self._build(
+            lambda: write_drawing(self._document, outline),
+            self.tr("New shape: {0}").format(outline.primitive),
+        )
+        if not (done and self.auto_preview):
+            self.view.stop_drawing()
+            self._show_tools()
+        if not done:
+            return
+        if self.auto_preview:
+            self.update_preview()
+        key = "height" if outline.primitive == "extrude" else OUTLINE
+        self._fill_first((*(self._selected or ()), key))
+
     def transform_shape(self, key: str, shape: KeyPath) -> bool:
         """Turn a transformation of a shape on, if it is off, and go to its first value."""
         field: list[KeyPath] = []
@@ -2194,8 +2234,10 @@ class MainWindow(QMainWindow):
         if generation != self._preview_generation:
             return
         if self.view.dragging:  # the picture does not change under the mouse
+            self.view.show_ground(outcome.preview)
             QTimer.singleShot(100, self, lambda: self._previewed(generation, outcome))
             return
+        self.view.stop_drawing()  # the shape drawn is in the picture now, or cannot be
         self._last_preview = outcome
         if self._requested_key == self._preview_key:  # else the geometry changed meanwhile
             self._preview_problems = outcome
