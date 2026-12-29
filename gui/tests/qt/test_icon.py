@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPalette
-from PySide6.QtWidgets import QStyleFactory
+from PySide6.QtWidgets import QStyleFactory, QWidget
+from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.icons import AREA_ICONS, BLOCK_ICONS, VIEW_ICONS
 from omphys_gui.qt import icon
@@ -178,3 +179,16 @@ def test_an_icon_is_seen_on_what_the_style_paints(style: str, theme: str) -> Non
     found = {what: float(value) for what, value in lines}
     assert len(found) == 8
     assert {what: value for what, value in found.items() if value < 3} == {}
+
+
+def test_a_button_with_an_icon_alone_grows_with_the_letters(qtbot: QtBot) -> None:
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    button = icon.icon_button(parent, "remove", "Remove", "Take it out")
+    font = button.font()
+    font.setPointSizeF(3 * font.pointSizeF())
+    button.setFont(font)
+    letters = button.fontMetrics().height()
+    assert button.sizeHint().height() > letters
+    assert button.iconSize().height() == letters
+    assert button.accessibleName() == "Remove"

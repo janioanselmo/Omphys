@@ -6,7 +6,7 @@ import sys
 from functools import cache
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QIconEngine, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QPushButton, QWidget
@@ -81,9 +81,27 @@ def icon(name: str) -> QIcon:
     return QIcon(_Drawing(name))
 
 
+class _IconButton(QPushButton):
+    """A button as high as one with words, in the letters of the system."""
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        hint = super().sizeHint()
+        return QSize(hint.width(), max(hint.height(), self.fontMetrics().height() + 8))
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            self._fit()
+
+    def _fit(self) -> None:
+        side = max(16, self.fontMetrics().height())
+        self.setIconSize(QSize(side, side))
+
+
 def icon_button(parent: QWidget, drawing: str, name: str, tip: str) -> QPushButton:
     """Return a button with an icon alone: its name goes to the tip, and to a screen reader."""
-    button = QPushButton(icon(drawing), "", parent)
+    button = _IconButton(icon(drawing), "", parent)
+    button._fit()
     button.setAccessibleName(name)
     button.setToolTip(f"{name}: {tip}")
     return button

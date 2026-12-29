@@ -1333,10 +1333,10 @@ def side_word(preview: Preview, entity: int) -> str:
     whole_high = [max(high[a] for _, high in ends.values()) for a in range(2)]
     slack = 1e-6 * max(h - lo for lo, h in zip(whole_low, whole_high, strict=True))
     words = (
-        (0, whole_low, later("left_side")),
-        (0, whole_high, later("right_side")),
-        (1, whole_low, later("bottom_side")),
-        (1, whole_high, later("top_side")),
+        (0, whole_low, later("left side")),
+        (0, whole_high, later("right side")),
+        (1, whole_low, later("bottom side")),
+        (1, whole_high, later("top side")),
     )
     for axis, end, word in words:
         there = [
@@ -1345,8 +1345,10 @@ def side_word(preview: Preview, entity: int) -> str:
             if abs(low[axis] - end[axis]) <= slack and abs(high[axis] - end[axis]) <= slack
         ]
         if there == [entity]:
-            said = tr(word)
-            return said if re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", said) else word
+            said = tr(word).replace(" ", "_")
+            return (
+                said if re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", said) else word.replace(" ", "_")
+            )
     return ""
 
 
