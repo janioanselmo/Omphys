@@ -6,7 +6,7 @@
 
 ``gui`` is the interface, ``core`` the model file, and the others are the installed modules. A
 translation whose English text is not in the program any more is an orphan: the text was changed
-or taken out, so translate the new one and delete it. The tests refuse orphans, not what is left.
+or taken out, so translate the new one and delete it. The tests refuse orphans and what is left.
 """
 
 from __future__ import annotations

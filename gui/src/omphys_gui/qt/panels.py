@@ -48,6 +48,7 @@ from ruamel.yaml import YAML
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.language import tr
 from omphys_gui.model.outline import OutlineNode
+from omphys_gui.model.units import unit_in_file, unit_sign
 from omphys_gui.model.validation import SEVERITY_WORDS
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.view3d.paint import DARK, LIGHT, Paint
@@ -161,6 +162,14 @@ class UnitBox(CompactBox):
         line = self.lineEdit()
         assert line is not None
         line.textChanged.connect(self._text_changed)
+
+    def unit(self) -> str:
+        """Return the unit, as a model file writes it: ``degC`` where the box reads °C."""
+        return unit_in_file(self.currentText().strip())
+
+    def set_unit(self, unit: str) -> None:
+        """Show a unit of a model file."""
+        self.setCurrentText(unit_sign(unit))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
         """Return the smallest size, which shows the whole unit."""

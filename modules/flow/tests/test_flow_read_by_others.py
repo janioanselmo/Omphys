@@ -412,11 +412,31 @@ def test_a_monolithic_group_needs_the_direct_solver(
         assert not report.warnings
         return
     [problem] = report.problems
+    if solver == "iterative":
+        assert problem.message == (
+            "study main, step 1: physics flow: linear_solver iterative solves it on its own "
+            "only, and the same step solves heat, species, which it reads or is read by; use "
+            "direct, or, if it reads none of them, give it a step of its own before theirs "
+            "(ADR 0077)"
+        )
+        return
     assert problem.message == (
         f"study main, step 1: physics flow: linear_solver {solver} is not available for a "
-        "physics with several fields yet (its matrix is indefinite); use direct, in a step of "
-        "its own if other physics need another solver (ADR 0033)"
+        "physics with several fields yet (its matrix is indefinite); use direct or iterative, in "
+        "a step of its own if other physics need another solver (ADR 0033)"
     )
+
+
+def test_an_iterative_flow_has_a_step_of_its_own(tmp_path: Path) -> None:
+    """Also apart from what only reads it, whose matrix needs another solver (ADR 0077)."""
+    solver = "solver: {linear_solver: iterative}"
+    [problem] = _validate(tmp_path, step=f"{{type: stationary, {solver}}}").problems
+    assert "the same step solves" in problem.message
+    apart = (
+        f"{{type: stationary, physics: [flow], {solver}}}, {{type: stationary, physics: [heat]}}"
+    )
+    report = _validate(tmp_path, step=apart)
+    assert report.ok, report.problems
 
 
 READING = (

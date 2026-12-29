@@ -9,9 +9,9 @@
     new one has solved a model. In order, the script:
 
       1. checks Windows (64-bit x86, build 19041 or later) and WSL (`wsl --version` 2.4.4 or
-         later). If WSL is missing it runs `wsl --install --no-distribution` once, as
-         administrator (Windows asks); Windows may then need a restart, after which you run
-         this script again. An older WSL is updated with `wsl --update`;
+         later). If WSL, or the part of Windows that runs it (Virtual Machine Platform), is
+         missing it runs `wsl --install --no-distribution` once, as administrator (Windows
+         asks); Windows may then need a restart, after which you run this script again. An older WSL is updated with `wsl --update`;
       2. finds the release (the latest GitHub release of janioanselmo/Omphys, or -Version);
       3. asks once, if older Omphys engines are installed, whether to go on: they are removed at
          the end (-Force skips the question, -KeepOld keeps them);
@@ -69,6 +69,10 @@
 .PARAMETER RemoveOld
     Install nothing: remove the Omphys engines that are not the one in use (after asking).
 
+.PARAMETER PrepareWsl
+    Only step 1: check Windows and WSL, and install or update WSL if needed. For the interface,
+    which asks for the permission of Windows before the long download, and not after it.
+
 .PARAMETER Uninstall
     Remove every Omphys engine, or the one of -Version (after asking), copying your files as
     above, and the engine file that points to it.
@@ -106,6 +110,7 @@ param(
     [switch]$KeepOld,
     [string]$EngineFile = '',
     [switch]$RemoveOld,
+    [switch]$PrepareWsl,
     [switch]$Uninstall,
     [string]$InstallLocation = '',
     [switch]$KeepDownload
@@ -450,6 +455,15 @@ function Test-WslCommand {
     return $null -ne (Get-Command wsl.exe -ErrorAction SilentlyContinue)
 }
 
+function Test-VirtualMachinePlatform {
+    <#
+    Whether Windows can start the virtual machine of WSL 2. WSL can be there without this part of
+    Windows, or be waiting for the restart that brings it; `wsl --version` and `--status` end well
+    all the same. WSL itself looks for this service.
+    #>
+    return $null -ne (Get-Service -Name vmcompute -ErrorAction SilentlyContinue)
+}
+
 function Invoke-ElevatedWsl {
     <# Run wsl.exe as administrator (Windows shows its consent prompt); returns the exit code. #>
     param([string[]]$Arguments)
@@ -545,21 +559,25 @@ function Get-InstalledWslVersion {
 function Assert-Wsl {
     <# Make sure WSL >= 2.4.4 is there; returns an exit code (Ok to go on). #>
     $found = Get-InstalledWslVersion
-    if (Test-WslVersionSupported $found) {
+    $platform = Test-VirtualMachinePlatform
+    if ((Test-WslVersionSupported $found) -and $platform) {
         Write-Info "WSL ${found}: ok"
         return $script:Exit.Ok
     }
-    if ($null -ne $found) {
+    if ($null -ne $found -and -not (Test-WslVersionSupported $found)) {
         Write-Info "WSL $found is older than $script:MinimumWslVersion; updating it (wsl --update)."
         if (Test-DryRun) { Write-Info 'What if: wsl --update'; return $script:Exit.Ok }
         $null = Invoke-Wsl -Arguments @('--update') -Show
         $found = Get-InstalledWslVersion
-        if (Test-WslVersionSupported $found) { Write-Info "WSL ${found}: ok"; return $script:Exit.Ok }
-        Write-Fail ("WSL is still older than $script:MinimumWslVersion. Run 'wsl --update' in a " +
-            'terminal as administrator (or update "Windows Subsystem for Linux" in the Microsoft Store), then run this script again.')
-        return $script:Exit.WslMissing
+        if (-not (Test-WslVersionSupported $found)) {
+            Write-Fail ("WSL is still older than $script:MinimumWslVersion. Run 'wsl --update' in a " +
+                'terminal as administrator (or update "Windows Subsystem for Linux" in the Microsoft Store), then run this script again.')
+            return $script:Exit.WslMissing
+        }
+        if ($platform) { Write-Info "WSL ${found}: ok"; return $script:Exit.Ok }
     }
-    Write-Info 'WSL is not installed (or too old to report its version).'
+    if ($null -ne $found) { Write-Info "WSL $found is installed, but the Virtual Machine Platform of Windows is off." }
+    else { Write-Info 'WSL is not installed (or too old to report its version).' }
     Write-Info 'Installing it needs administrator rights once: Windows will ask for permission.'
     if (Test-DryRun) { Write-Info 'What if: wsl --install --no-distribution (as administrator)'; return $script:Exit.Ok }
     if (-not (Test-WslCommand)) {
@@ -575,7 +593,7 @@ function Assert-Wsl {
     $found = Get-InstalledWslVersion
     $status = $null
     if (Test-WslVersionSupported $found) { $status = Invoke-Wsl -Arguments @('--status') }
-    if ($code -eq 0 -and $null -ne $status -and $status.ExitCode -eq 0) {
+    if ($code -eq 0 -and $null -ne $status -and $status.ExitCode -eq 0 -and (Test-VirtualMachinePlatform)) {
         Write-Info "WSL $found installed: ok"
         return $script:Exit.Ok
     }
@@ -1060,7 +1078,14 @@ function Remove-EngineFile {
     Write-Info "Removed $enginePath"
 }
 
-# ---- The four things the script does ---------------------------------------------------------
+# ---- The things the script does --------------------------------------------------------------
+
+function Invoke-PrepareWsl {
+    if (Test-DryRun) { Write-Step 'Dry run (-WhatIf): nothing will be changed.' }
+    Write-Step 'Checking Windows and WSL'
+    if (-not (Test-Windows)) { return $script:Exit.Unsupported }
+    return Assert-Wsl
+}
 
 function Invoke-Uninstall {
     param([bool]$Yes, [string]$Only = '')
@@ -1162,11 +1187,7 @@ function Invoke-Install {
         [bool]$Yes, [string]$Location, [bool]$Keep, [bool]$KeepOldOnes = $false,
         [string]$OtherEngineFile = '')
     if ($OtherEngineFile) { $KeepOldOnes = $true }
-    if (Test-DryRun) { Write-Step 'Dry run (-WhatIf): nothing will be changed.' }
-
-    Write-Step 'Checking Windows and WSL'
-    if (-not (Test-Windows)) { return $script:Exit.Unsupported }
-    $code = Assert-Wsl
+    $code = Invoke-PrepareWsl
     if ($code -ne $script:Exit.Ok) { return $code }
 
     Write-Step 'Finding the Omphys distribution'
@@ -1280,6 +1301,7 @@ function Invoke-Main {
         try { $mine = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
         if (-not $mine) { throw 'Install-Omphys.ps1 is already running in another window.' }
         if ($Uninstall) { return Invoke-Uninstall -Yes ([bool]$Force) -Only $Version }
+        if ($PrepareWsl) { return Invoke-PrepareWsl }
         if ($RemoveOld) { return Invoke-RemoveOld -Yes ([bool]$Force) }
         $otherFile = ''
         if ($EngineFile) {

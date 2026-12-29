@@ -211,7 +211,8 @@ the stationary loop does not converge, marching to the steady state is another w
 `omphys validate` refuses, with what to do instead:
 
 - `coupling_strategy: monolithic` where another physics of the group reads the pressure, and
-  `linear_solver: fieldsplit` or `iterative` with a flow;
+  `linear_solver: fieldsplit` with a flow, or `iterative` where another physics is solved with it
+  (a flow that reads none of the others may have a step of its own, before theirs, and use it);
 - in a transient step, a solid with inertia in the group; state variables that keep a `maximum`; and
   state variables with `coupling: implicit` whose rate reads the pressure, or that belong to a
   physics without a time derivative (an electric potential). On the heat or on a species they are

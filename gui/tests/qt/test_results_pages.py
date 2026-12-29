@@ -48,7 +48,7 @@ def test_the_line_plot_follows_the_controls(view: ResultsView, qtbot: QtBot) -> 
     ]
     assert page.panel.drawn
     assert page.panel.axes.get_xlabel() == "distance along the line (m)"
-    assert page.panel.axes.get_ylabel() == "displacement magnitude (m)"
+    assert page.panel.axes.get_ylabel() == "displacement magnitude (mm)"
     page.line_box.setCurrentIndex(2)
     view.component_box.setCurrentIndex(2)
     qtbot.waitUntil(
@@ -59,7 +59,8 @@ def test_the_line_plot_follows_the_controls(view: ResultsView, qtbot: QtBot) -> 
     assert plot is not None and view.results is not None
     entry = view.results.manifest["probes"][0]
     assert len(plot.x) == entry["points"] == page.points_box.value()
-    assert min(plot.curves[0].y) == pytest.approx(entry["min"][1], rel=1e-9)
+    assert plot.y_unit == "mm"
+    assert min(plot.curves[0].y) == pytest.approx(1e3 * entry["min"][1], rel=1e-9)
     assert "Interpolated between" in page.panel.note.text()
 
 
@@ -78,7 +79,8 @@ def test_a_line_typed_and_one_that_is_wrong(view: ResultsView, qtbot: QtBot) -> 
     page.end_edit.editingFinished.emit()
     qtbot.waitUntil(lambda: page.panel.plot is not None, timeout=60_000)
     assert page.panel.plot is not None
-    assert page.panel.plot.x[-1] == pytest.approx(0.1)
+    assert page.panel.plot.x_unit == "mm"
+    assert page.panel.plot.x[-1] == pytest.approx(100.0)
 
 
 def test_the_probes_over_time_and_their_export(
@@ -89,11 +91,11 @@ def test_the_probes_over_time_and_their_export(
     view.pages.setCurrentWidget(page)
     qtbot.waitUntil(lambda: page.panel.plot is not None, timeout=60_000)
     assert page.panel.axes.get_xlabel() == "time (s)"
-    assert page.panel.axes.get_ylabel() == "temperature (K)"
+    assert page.panel.axes.get_ylabel() == "temperature (\N{DEGREE SIGN}C)"
     assert len(page.panel.axes.lines) == 2
     assert not page.time_box.isEnabled()
     page.panel.point_at(10)
-    assert "time 600 s: front 343.15 K, middle" in page.panel.note.text()
+    assert "time 600 s: front 70 \N{DEGREE SIGN}C, middle" in page.panel.note.text()
     target = tmp_path / "probes.csv"
     monkeypatch.setattr(page.panel, "ask_export_path", lambda: target)
     page.panel.export_button.click()
@@ -102,8 +104,8 @@ def test_the_probes_over_time_and_their_export(
     entries = {e["probe"]: e for e in results.manifest["probes"]}
     assert [float(v) for v in last] == [
         600.0,
-        entries["front"]["value"],
-        entries["middle"]["value"],
+        pytest.approx(entries["front"]["value"] - 273.15, abs=1e-9),
+        pytest.approx(entries["middle"]["value"] - 273.15, abs=1e-9),
     ]
     page.series_box.setCurrentIndex(1)
     assert page.time_box.isEnabled() and page.time_box.currentText() == "t = 600 s"
@@ -177,7 +179,7 @@ def test_the_steps_play_with_one_range(view: ResultsView, qtbot: QtBot) -> None:
     new = list(dict.fromkeys(steps[:11]))
     assert new == [10, *range(len(new) - 1)]  # after the last one, the first
     assert len(ends) == 1
-    assert "Over all steps: 293.15 to 343.15 K" in view.status.text()
+    assert "Over all steps: 20 to 70 \N{DEGREE SIGN}C" in view.status.text()
     view.time_slider.setValue(4)
     wait(qtbot, view)
     assert view.frame_box.currentText() == "t = 240 s"

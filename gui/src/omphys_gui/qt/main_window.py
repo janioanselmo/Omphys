@@ -128,6 +128,7 @@ from omphys_gui.model.validation import (
 )
 from omphys_gui.qt import old_versions
 from omphys_gui.qt.builder import BuilderPanel
+from omphys_gui.qt.engine_setup import EngineSetup, this_setup
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.footer import ProblemsFooter
@@ -431,7 +432,13 @@ class MainWindow(QMainWindow):
         self._pages.addWidget(self.start_page)
         self.update_bar = UpdateBar(self)
         self.updating = Updating(self, self.update_bar, this_program())
-        self.updates = Updates(self.update_bar, self._engine_in_use, updating=self.updating)
+        self.engine_setup = EngineSetup(self, self.update_bar, this_setup())
+        self.updates = Updates(
+            self.update_bar,
+            self._engine_in_use,
+            updating=self.updating,
+            busy=lambda: self.engine_setup.working,
+        )
         middle = QWidget(self)
         over = QVBoxLayout(middle)
         over.setContentsMargins(0, 0, 0, 0)
@@ -1501,6 +1508,7 @@ class MainWindow(QMainWindow):
         self._make_bar(in_bar)
 
         self._leave_start_with(edit_menu, geometry_menu, view_menu, run_menu)
+        self.engine_setup.add_to_menu(run_menu)  # after it: it is not about the model
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         self.guide_action = QAction(icon("help"), self.tr("&Guide in the browser"), self)
@@ -1513,7 +1521,11 @@ class MainWindow(QMainWindow):
             remove_old = QAction(self.tr("&Remove older versions..."), self)
             remove_old.triggered.connect(lambda: old_versions.show(self, self.engine_settings))
             help_menu.addAction(remove_old)
-            help_menu.aboutToShow.connect(lambda: remove_old.setEnabled(not self.updating.working))
+            help_menu.aboutToShow.connect(
+                lambda: remove_old.setEnabled(
+                    not self.updating.working and not self.engine_setup.working
+                )
+            )
         help_menu.addSeparator()
         about = QAction(self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
@@ -2544,7 +2556,7 @@ class MainWindow(QMainWindow):
             Whether the run started.
         """
         result = self._ready_to_run()
-        if result is None or not self.meshing.may_run():
+        if result is None or not self.engine_setup.require() or not self.meshing.may_run():
             return False
         sweep = self._document.value(("sweep",)) is not None
         if not sweep and self.vtk_action.isChecked():
@@ -2726,6 +2738,8 @@ class MainWindow(QMainWindow):
         if not self.study_panel.check_now():
             self.report_error(self.tr("The study has errors: fix them before running it."))
             return False
+        if not self.engine_setup.require():
+            return False
         if self._document.modified and not self.save():
             return False
         if study.modified and not self.save_study():
@@ -2771,6 +2785,13 @@ class MainWindow(QMainWindow):
         except engine_file.EngineFileError:
             engine = None
         return runner_config(self.engine_settings, engine)
+
+    def use_engine_file(self) -> None:
+        """Use the engine that was installed now, also if its box in the settings is off."""
+        if not self.engine_settings.use_engine_file:
+            self.engine_settings = replace(self.engine_settings, use_engine_file=True)
+            if self._save_settings:
+                _store_engine_settings(self.engine_settings)
 
     def edit_engine_settings(self) -> None:
         """Show the engine settings (and check the engine)."""
