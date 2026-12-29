@@ -1,0 +1,54 @@
+# Eastman Therminol 66. The viscosity falls very fast near room temperature: between 20 and 40
+# degC the straight line between two table points is up to about 10 % above the real curve.
+schema_version: 1
+id: fluids/therminol_66
+name: Thermal oil (Therminol 66)
+description: >-
+  Synthetic heat transfer oil, liquid from 20 to 340 degC; typical values of the maker.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["20 degC", "30 degC", "40 degC", "50 degC", "60 degC", "80 degC", "100 degC",
+                    "120 degC", "150 degC", "200 degC", "250 degC", "300 degC", "340 degC"]
+      value: ["0.1176 W/(m*K)", "0.1172 W/(m*K)", "0.1167 W/(m*K)", "0.1163 W/(m*K)",
+              "0.1158 W/(m*K)", "0.1147 W/(m*K)", "0.1135 W/(m*K)", "0.1121 W/(m*K)",
+              "0.1099 W/(m*K)", "0.1056 W/(m*K)", "0.1004 W/(m*K)", "0.0946 W/(m*K)",
+              "0.0893 W/(m*K)"]
+    valid_for: {temperature: ["20 degC", "340 degC"]}
+    reference: eastman
+  density:
+    table:
+      temperature: ["20 degC", "30 degC", "40 degC", "50 degC", "60 degC", "80 degC", "100 degC",
+                    "120 degC", "150 degC", "200 degC", "250 degC", "300 degC", "340 degC"]
+      value: ["1008 kg/m^3", "1002 kg/m^3", "995 kg/m^3", "989 kg/m^3", "982 kg/m^3", "969 kg/m^3",
+              "955 kg/m^3", "941 kg/m^3", "921 kg/m^3", "885 kg/m^3", "848 kg/m^3", "809 kg/m^3",
+              "775 kg/m^3"]
+    valid_for: {temperature: ["20 degC", "340 degC"]}
+    reference: eastman
+  heat_capacity:
+    table:
+      temperature: ["20 degC", "30 degC", "40 degC", "50 degC", "60 degC", "80 degC", "100 degC",
+                    "120 degC", "150 degC", "200 degC", "250 degC", "300 degC", "340 degC"]
+      value: ["1560 J/(kg*K)", "1600 J/(kg*K)", "1630 J/(kg*K)", "1660 J/(kg*K)", "1700 J/(kg*K)",
+              "1770 J/(kg*K)", "1840 J/(kg*K)", "1910 J/(kg*K)", "2010 J/(kg*K)", "2190 J/(kg*K)",
+              "2380 J/(kg*K)", "2570 J/(kg*K)", "2730 J/(kg*K)"]
+    valid_for: {temperature: ["20 degC", "340 degC"]}
+    reference: eastman
+  dynamic_viscosity:
+    table:
+      temperature: ["20 degC", "30 degC", "40 degC", "50 degC", "60 degC", "80 degC", "100 degC",
+                    "120 degC", "150 degC", "200 degC", "250 degC", "300 degC", "340 degC"]
+      value: ["0.123 Pa*s", "0.0556 Pa*s", "0.0295 Pa*s", "0.0176 Pa*s", "0.0115 Pa*s",
+              "5.93e-3 Pa*s", "3.60e-3 Pa*s", "2.42e-3 Pa*s", "1.52e-3 Pa*s", "0.860e-3 Pa*s",
+              "0.567e-3 Pa*s", "0.413e-3 Pa*s", "0.336e-3 Pa*s"]
+    valid_for: {temperature: ["20 degC", "340 degC"]}
+    reference: eastman
+
+references:
+  eastman:
+    citation: >-
+      Eastman Chemical Company, "Therminol 66 heat transfer fluid", publication TF8695A, table
+      "Liquid properties of Therminol 66 heat transfer fluid by temperature (SI units)", p. 4.
+      Read 29/12/2026.
+    url: "https://www.preview.eastman.com/content/dam/eastman/corporate/en/literature/t/tf8695a.pdf"

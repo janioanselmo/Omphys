@@ -1,0 +1,69 @@
+# INCONEL alloy 718, annealed and aged; values of the maker's bulletin, converted from its units
+# (1 BTU*in/(ft^2*h*degF) = 0.144228 W/(m*K); 1 Ohm*circ mil/ft = 1.662426e-9 Ohm*m; 1 ksi =
+# 6.894757 MPa; 1 lb/in^3 = 27679.9 kg/m^3). The maker calculated the thermal conductivity from
+# the resistivity. The expansion coefficient is the mean from 21 degC to each temperature.
+# Assumption: the density comes without a temperature and is taken at 21 degC.
+schema_version: 1
+id: metals/inconel_718
+name: Inconel 718 (annealed and aged)
+description: >-
+  Age-hardened nickel-chromium-iron superalloy 718 (UNS N07718), tabulated up to 760 degC.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["21.1 degC", "93.3 degC", "204.4 degC", "315.6 degC", "426.7 degC",
+                    "537.8 degC", "648.9 degC", "760.0 degC"]
+      value: ["11.4 W/(m*K)", "12.5 W/(m*K)", "14.4 W/(m*K)", "16.2 W/(m*K)", "17.9 W/(m*K)",
+              "19.6 W/(m*K)", "21.3 W/(m*K)", "23.2 W/(m*K)"]
+    valid_for: {temperature: ["21.1 degC", "760.0 degC"]}
+    reference: special_metals
+  density:
+    value: "8221 kg/m^3"
+    valid_for: {temperature: ["21 degC", "21 degC"]}
+    reference: special_metals
+  heat_capacity:
+    value: "435 J/(kg*K)"
+    valid_for: {temperature: ["21 degC", "21 degC"]}
+    reference: special_metals
+  electrical_conductivity:
+    table:
+      temperature: ["21.1 degC", "93.3 degC", "204.4 degC", "315.6 degC", "426.7 degC",
+                    "537.8 degC", "648.9 degC", "760.0 degC"]
+      value: ["8.297e5 S/m", "8.206e5 S/m", "7.967e5 S/m", "7.832e5 S/m", "7.762e5 S/m",
+              "7.634e5 S/m", "7.576e5 S/m", "7.547e5 S/m"]
+    valid_for: {temperature: ["21.1 degC", "760.0 degC"]}
+    reference: special_metals
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["93.3 degC", "204.4 degC", "315.6 degC", "426.7 degC", "537.8 degC",
+                    "648.9 degC", "760.0 degC"]
+      value: ["13.2e-6 1/K", "13.6e-6 1/K", "13.9e-6 1/K", "14.3e-6 1/K", "14.6e-6 1/K",
+              "15.1e-6 1/K", "16.0e-6 1/K"]
+    valid_for: {temperature: ["93.3 degC", "760.0 degC"]}
+    reference: special_metals
+  youngs_modulus:
+    table:
+      temperature: ["21.1 degC", "93.3 degC", "204.4 degC", "315.6 degC", "426.7 degC",
+                    "537.8 degC", "648.9 degC", "760.0 degC"]
+      value: ["199.9 GPa", "195.8 GPa", "190.3 GPa", "184.1 GPa", "177.9 GPa", "171.0 GPa",
+              "163.4 GPa", "153.8 GPa"]
+    valid_for: {temperature: ["21.1 degC", "760.0 degC"]}
+    reference: special_metals
+  poissons_ratio:
+    table:
+      temperature: ["21.1 degC", "93.3 degC", "204.4 degC", "315.6 degC", "426.7 degC",
+                    "537.8 degC", "648.9 degC", "760.0 degC"]
+      value: [0.294, 0.288, 0.280, 0.272, 0.271, 0.271, 0.283, 0.306]
+    valid_for: {temperature: ["21.1 degC", "760.0 degC"]}
+    reference: special_metals
+
+references:
+  special_metals:
+    citation: >-
+      Special Metals Corporation, "INCONEL alloy 718", technical bulletin SMC-045, 2007: density
+      0.297 lb/in^3 (annealed and aged) and specific heat 435 J/(kg*degC) at 21 degC in Table 2;
+      Young's modulus and Poisson's ratio in Table 4; thermal conductivity, electrical
+      resistivity (here as its inverse) and mean expansion from 70 degF, annealed and aged, in
+      Table 5. Read 29/12/2026.
+    url: "https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-718.pdf"

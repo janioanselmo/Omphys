@@ -1,0 +1,51 @@
+# Human lung filled with air at body temperature. IT'IS averages and spread: density 394
+# (255-604) kg/m^3; heat capacity 3886 J/(kg*K), one study; thermal conductivity 0.179
+# (0.161-0.198) W/(m*K); metabolic heat 6.21 (1.10-16.8) W/kg. Metabolic heat: 6.209 W/kg * 394
+# kg/m^3. The perfusion is left out on purpose: the 5688 mL/(min*kg) of IT'IS counts all the
+# blood that the heart pumps through the lung, which is not the arterial supply that a bioheat
+# model means. Assumption (not stated by the sources): the values hold at body temperature, so
+# the validity range is the single point 37 degC.
+schema_version: 1
+id: bio/lung_inflated
+name: Lung, inflated (human)
+description: >-
+  Human lung filled with air at body temperature; electrical conductivity below 100 Hz.
+
+properties:
+  density:
+    value: "394 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  heat_capacity:
+    value: "3886 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  thermal_conductivity:
+    value: "0.179 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  metabolic_heat:
+    value: "2446 W/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  electrical_conductivity:
+    value: "0.08 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
+
+references:
+  itis:
+    citation: >-
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D.
+      Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Lung
+      (Inflated)", average values (read 29/12/2026). Cited as the compilation: the primary
+      sources it lists were not read.
+    doi: "10.13099/VIP21000-05-0"
+  gabriel:
+    citation: >-
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, inflated lung, "this study" 0.08 S/m (Duck
+      1990 gives 0.05). Read 29/12/2026.
+    url: "https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf"

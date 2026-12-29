@@ -12,21 +12,85 @@ cure, check the source.
 | Id | Name | Properties |
 | --- | --- | --- |
 | `bio/blood` | Blood (human, whole) | `density`, `heat_capacity`, `thermal_conductivity`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
+| `bio/bone_cortical` | Bone, cortical (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/brain_grey_matter` | Brain, grey matter (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/brain_white_matter` | Brain, white matter (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
 | `bio/fat` | Fat (human adipose tissue) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
+| `bio/heart_muscle` | Heart muscle (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity` |
 | `bio/liver` | Liver (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
+| `bio/lung_inflated` | Lung, inflated (human) | `density`, `heat_capacity`, `thermal_conductivity`, `metabolic_heat`, `electrical_conductivity` |
 | `bio/muscle` | Skeletal muscle (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `bio/skin` | Skin (human) | `density`, `heat_capacity`, `thermal_conductivity`, `blood_perfusion_rate`, `metabolic_heat`, `electrical_conductivity`, `damage_frequency_factor`, `damage_activation_energy` |
 | `ceramics/alumina_995` | Alumina (sintered, 99.5 %) | `thermal_conductivity`, `density`, `heat_capacity`, `youngs_modulus`, `poissons_ratio`, `thermal_expansion_coefficient` |
+| `ceramics/aluminium_nitride` | Aluminium nitride (CeramTec Alunit HP) | `thermal_conductivity`, `density`, `heat_capacity`, `youngs_modulus` |
 | `ceramics/borosilicate_glass` | Borosilicate glass (SCHOTT BOROFLOAT 33) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio`, `electrical_conductivity` |
+| `ceramics/float_glass` | Float glass (soda-lime) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `ceramics/fused_silica` | Fused silica (Corning HPFS 7980) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `construction/clay_brick` | Clay brick (dry, solid) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/concrete` | Concrete (dry, siliceous) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/eps_foam` | Expanded polystyrene foam (EPS) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/granite` | Granite | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient` |
+| `construction/gypsum_board` | Gypsum board (drywall) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/mineral_wool` | Mineral wool (36 kg/m^3) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/pine_wood` | Pine wood (dry, across the grain) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/polyurethane_foam` | Polyurethane foam (rigid) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/sand_dry` | Quartz sand (oven-dry) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/sand_saturated` | Quartz sand (saturated with water) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `construction/xps_foam` | Extruded polystyrene foam (XPS) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `electronics/fr4_laminate` | FR-4 laminate (Isola 370HR) | `thermal_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `fluids/air` | Dry air (1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/argon` | Argon (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/carbon_dioxide` | Carbon dioxide (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/ethanol` | Ethanol (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/helium` | Helium (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/mercury` | Mercury (liquid) | `thermal_conductivity`, `density`, `heat_capacity` |
+| `fluids/nitrogen` | Nitrogen (gas, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/steam` | Steam (water vapour, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `fluids/therminol_66` | Thermal oil (Therminol 66) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
 | `fluids/water` | Water (liquid, 1 atm) | `thermal_conductivity`, `density`, `heat_capacity`, `dynamic_viscosity` |
+| `metals/aluminium` | Aluminium (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/aluminium_6061_t6` | Aluminium alloy 6061-T6 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/aluminium_7075_t6` | Aluminium 7075-T6 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/aluminium_bronze_c95400` | Aluminium bronze C95400 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `metals/bearing_bronze_c93200` | Bearing bronze C93200 (SAE 660) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `metals/brass_c26000` | Cartridge brass C26000 (70Cu-30Zn) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/brass_c36000` | Free-cutting brass C36000 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
 | `metals/carbon_steel_aisi_1020` | Carbon steel AISI 1020 | `thermal_conductivity`, `electrical_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/copper` | Copper (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/gold` | Gold (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient` |
+| `metals/inconel_625` | Inconel 625 (annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/inconel_718` | Inconel 718 (annealed and aged) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/iron` | Iron (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/lead` | Lead (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/magnesium` | Magnesium (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/molybdenum` | Molybdenum (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/nickel` | Nickel (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/phosphor_bronze_c51000` | Phosphor bronze C51000 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `metals/platinum` | Platinum (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient` |
+| `metals/silver` | Silver (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/solder_sn63pb37` | Solder Sn63Pb37 (eutectic tin-lead) | `thermal_conductivity`, `density`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/stainless_steel_aisi_304` | Stainless steel AISI 304 (annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/stainless_steel_aisi_316` | Stainless steel AISI 316 | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `metals/tin` | Tin (white, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/titanium` | Titanium (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
 | `metals/titanium_ti6al4v` | Titanium alloy Ti-6Al-4V (Grade 5, annealed) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/tungsten` | Tungsten (annealed, high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `metals/zinc` | Zinc (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `electrical_conductivity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `polymers/abs` | ABS (acrylonitrile butadiene styrene) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/acetal_pom_c` | Acetal (polyoxymethylene POM-C) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/nylon_66` | Nylon 66 (polyamide PA 66) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
 | `polymers/pdms_sylgard_184` | PDMS (Dow SYLGARD 184) | `thermal_conductivity`, `density`, `thermal_expansion_coefficient`, `electrical_conductivity`, `heat_capacity` |
+| `polymers/peek` | PEEK (polyether ether ketone) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/pet` | PET (polyethylene terephthalate) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
 | `polymers/pmma` | PMMA (cast, PLEXIGLAS GS) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus`, `poissons_ratio` |
+| `polymers/polycarbonate` | Polycarbonate (PC) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/polyethylene_hd` | Polyethylene, high density (HDPE) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/polypropylene` | Polypropylene (PP homopolymer) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/polystyrene` | Polystyrene (solid) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/ptfe` | PTFE (polytetrafluoroethylene) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/pvc_rigid` | PVC, rigid (PVC-U) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `polymers/pvdf` | PVDF (polyvinylidene fluoride) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient`, `youngs_modulus` |
+| `semiconductors/silicon` | Silicon (high purity) | `thermal_conductivity`, `density`, `heat_capacity`, `thermal_expansion_coefficient` |
 
 ## Blood (human, whole)
 
@@ -49,6 +113,61 @@ References:
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Blood", average heat capacity (read 10/12/2026). Cited as the compilation: the primary sources it lists (Bernardi 2003; McIntosh and Anderson 2010) could not be read online. <https://doi.org/10.13099/VIP21000-05-0>
 - `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, blood, "this study" 0.7 S/m (Duck 1990 gives 0.68). Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
 
+## Bone, cortical (human)
+
+`bio/bone_cortical`: Compact (cortical) human bone at body temperature; electrical conductivity below 100 Hz.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `density` | 1920 kg/m^3 | temperature 310.15 K | `icru44` |
+| `heat_capacity` | 1313 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.32 W/(m*K) | temperature 310.15 K | `itis` |
+| `blood_perfusion_rate` | 0.00032 1/s | temperature 310.15 K | `itis` |
+| `metabolic_heat` | 297.4 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.02 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+
+References:
+
+- `icru44`: ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989 (not read); density of "Bone, Cortical (ICRU-44)", 1.92 g/cm^3, as reproduced in J. H. Hubbell, S. M. Seltzer, NIST X-Ray Mass Attenuation Coefficients, Table 2. Read 29/12/2026. <https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html>
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Bone (Cortical)", average values (read 29/12/2026). Cited as the compilation: the primary sources it lists were not read. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, cortical bone, "this study" 0.02 S/m (Duck 1990 gives 0.02). Read 29/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
+
+## Brain, grey matter (human)
+
+`bio/brain_grey_matter`: Human brain grey matter at body temperature; electrical conductivity below 100 Hz.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `density` | 1045 kg/m^3 | temperature 310.15 K | `itis` |
+| `heat_capacity` | 3696 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.547 W/(m*K) | temperature 310.15 K | `itis` |
+| `blood_perfusion_rate` | 0.0133 1/s | temperature 310.15 K | `itis` |
+| `metabolic_heat` | 16240 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.1 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+
+References:
+
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Brain (Grey Matter)", average values (read 29/12/2026). Cited as the compilation: the primary sources it lists were not read. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, grey matter, "this study" 0.1 S/m (Duck 1990 gives 0.3). Read 29/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
+
+## Brain, white matter (human)
+
+`bio/brain_white_matter`: Human brain white matter at body temperature; electrical conductivity below 100 Hz.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `density` | 1041 kg/m^3 | temperature 310.15 K | `itis` |
+| `heat_capacity` | 3583 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.481 W/(m*K) | temperature 310.15 K | `itis` |
+| `blood_perfusion_rate` | 0.003683 1/s | temperature 310.15 K | `itis` |
+| `metabolic_heat` | 4498 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.06 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+
+References:
+
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Brain (White Matter)", average values (read 29/12/2026). Cited as the compilation: the primary sources it lists were not read. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, white matter, "this study" 0.06 S/m (Duck 1990 gives 0.1). Read 29/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
+
 ## Fat (human adipose tissue)
 
 `bio/fat`: Human adipose tissue at body temperature; electrical conductivity below 100 Hz.
@@ -68,6 +187,24 @@ References:
 - `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human fat 0.201-0.217 W/(m*K), which Holmes takes from M. L. Cohen, "Measurement of the thermal properties of human skin. A review", J. Invest. Dermatol. 69:333-338, 1977, and its references (not read). 0.21 W/(m*K) is within that range. Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Fat", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (McIntosh and Anderson 2010; Williams and Leggett 1989; Collins 2004; Van den Berg 1983; Van Leeuwen 1999) could not be read online, and it lists none for the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
 - `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, fat, "this study" 0.04 S/m. Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
+
+## Heart muscle (human)
+
+`bio/heart_muscle`: Human heart muscle (myocardium) at rest and body temperature; electrical conductivity below 100 Hz.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `density` | 1081 kg/m^3 | temperature 310.15 K | `itis` |
+| `heat_capacity` | 3686 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.558 W/(m*K) | temperature 310.15 K | `itis` |
+| `blood_perfusion_rate` | 0.01849 1/s | temperature 310.15 K | `itis` |
+| `metabolic_heat` | 42650 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.1 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+
+References:
+
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Heart Muscle", average values (read 29/12/2026). Cited as the compilation: the primary sources it lists were not read. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, heart, "this study" 0.1 S/m (Duck 1990 gives 0.2). Read 29/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
 
 ## Liver (human)
 
@@ -90,6 +227,23 @@ References:
 - `holmes_conductivity`: K. R. Holmes, "Thermal Properties", Appendix A (thermal conductivity), p. 2: human liver 0.469 W/(m*K), which Holmes takes from J. W. Valvano, J. R. Cochran, K. R. Diller, "Thermal conductivity and diffusivity of biomaterials measured with self-heated thermistors", Int. J. Thermophys. 6:301-311, 1985 (not read). Read 10/12/2026. <https://users.ece.utexas.edu/~valvano/research/Thermal.pdf>
 - `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Liver", average value (read 10/12/2026). Cited as the compilation: the primary sources it lists for these values (Duck 1990; McIntosh and Anderson 2010; Williams and Leggett 1989) could not be read online, and it lists none for the density or the metabolic heat. <https://doi.org/10.13099/VIP21000-05-0>
 - `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, liver, "this study" 0.07 S/m (Duck 1990 gives 0.12). Read 10/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
+
+## Lung, inflated (human)
+
+`bio/lung_inflated`: Human lung filled with air at body temperature; electrical conductivity below 100 Hz.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `density` | 394 kg/m^3 | temperature 310.15 K | `itis` |
+| `heat_capacity` | 3886 J/(kg*K) | temperature 310.15 K | `itis` |
+| `thermal_conductivity` | 0.179 W/(m*K) | temperature 310.15 K | `itis` |
+| `metabolic_heat` | 2446 W/m^3 | temperature 310.15 K | `itis` |
+| `electrical_conductivity` | 0.08 S/m | frequency 0 MHz to 0.0001 MHz | `gabriel` |
+
+References:
+
+- `itis`: P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D. Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Lung (Inflated)", average values (read 29/12/2026). Cited as the compilation: the primary sources it lists were not read. <https://doi.org/10.13099/VIP21000-05-0>
+- `gabriel`: C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14, conductivity below 100 Hz at body temperature, inflated lung, "this study" 0.08 S/m (Duck 1990 gives 0.05). Read 29/12/2026. <https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf>
 
 ## Skeletal muscle (human)
 
@@ -153,6 +307,21 @@ References:
 - `nist_alumina`: NIST Standard Reference Database 150, "NIST Property Data Summaries for Advanced Materials: Sintered Alumina (>= 99.5 % Al2O3)", read 09/12/2026 at https://srdata.nist.gov/CeramicDataPortal/Pds/Scdaos ; based on R. G. Munro, "Evaluated Material Properties for a Sintered alpha-Al2O3", J. Am. Ceram. Soc. 80, 1919-1928 (1997), doi:10.1111/j.1151-2916.1997.tb03074.x. <https://doi.org/10.18434/T42G62>
 - `coorstek_ad995`: CoorsTek, "Advanced Alumina" property sheet, document 01023 L, 2023, column AD-995 (99.5 % Al2O3): coefficient of linear thermal expansion 8.2e-6 1/degC, 25-1000 degC. <https://www.coorstek.com/media/4235/advanced-alumina.pdf>
 
+## Aluminium nitride (CeramTec Alunit HP)
+
+`ceramics/aluminium_nitride`: Aluminium nitride substrate for power electronics; typical values of the maker's data sheet.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 170 W/(m*K) | temperature 293.15 K | `ceramtec` |
+| `density` | 3340 kg/m^3 | temperature 293.15 K | `ceramtec` |
+| `heat_capacity` | 720 J/(kg*K) | temperature 293.15 K | `ceramtec` |
+| `youngs_modulus` | 300 GPa | temperature 293.15 K | `ceramtec` |
+
+References:
+
+- `ceramtec`: CeramTec GmbH, "Material properties of Alunit AlN HP", data sheet, 2025: density 3.34 g/cm^3; Young's modulus 300 GPa; thermal conductivity 170 W/(m*K) at room temperature; specific heat 0.72 J/(g*K) at 20 degC. Read 29/12/2026. <https://www.ceramtec-group.com/fileadmin/user_upload/Corporate/11_Downloads/12_Substrate/CeramTec_Material_Properties_Alunit_AlN_HP_-_Substrates.pdf>
+
 ## Borosilicate glass (SCHOTT BOROFLOAT 33)
 
 `ceramics/borosilicate_glass`: Float borosilicate glass of the BOROFLOAT 33 family (Pyrex-type); typical values of the maker's data sheet.
@@ -171,6 +340,212 @@ References:
 
 - `schott_borofloat33`: SCHOTT Technical Glass Solutions GmbH, "BOROFLOAT 33 - Technical Data" (data sheet 140827_schott_b33_opt_en, 2014): density at 25 degC; thermal conductivity at 90 degC; mean specific heat 20-100 degC; coefficient of linear thermal expansion 20-300 degC (ISO 7991); Young's modulus and Poisson's ratio (DIN 13316); specific volume resistance. Copy read at the URL below (maker's page: https://www.schott.com/en-us/products/borofloat/technical-details). <https://www.edmundoptics.com/ViewDocument/schott-borofloat-technical-data-sheet-english.pdf>
 
+## Float glass (soda-lime)
+
+`ceramics/float_glass`: Soda-lime-silica float glass, the common window glass, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.937 W/(m*K) | temperature 297.15 K | `pilkington` |
+| `density` | 2500 kg/m^3 | temperature 297.15 K | `pilkington` |
+| `heat_capacity` | 880 J/(kg*K) | temperature 297.15 K | `pilkington` |
+| `thermal_expansion_coefficient` | 8.3e-06 1/K | temperature 297.15 K to 575.15 K | `pilkington` |
+| `youngs_modulus` | 72 GPa | temperature 297.15 K | `pilkington` |
+| `poissons_ratio` | 0.22 | temperature 297.15 K | `pilkington` |
+
+References:
+
+- `pilkington`: Pilkington North America, "Properties of Soda-Lime Silica Float Glass", technical bulletin ATS-129, 04/2025: density 2500 kg/m^3; thermal conductivity 0.937 W/(m*K) and specific heat 0.88 kJ/(kg*K) at 75 degF; expansion 8.3e-6 1/degC from 75 to 575 degF; Young's modulus 72 GPa; Poisson's ratio 0.22. Read 29/12/2026. <https://www.pilkington.com/-/media/pilkington/site-content/usa/window-manufacturers/technical-bulletins/ats-129---properties-of-soda-lime-silica-float-glass.pdf>
+
+## Fused silica (Corning HPFS 7980)
+
+`ceramics/fused_silica`: High-purity synthetic silica glass (often called fused quartz) near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 1.3 W/(m*K) | temperature 298.15 K | `corning` |
+| `density` | 2201 kg/m^3 | temperature 298.15 K | `corning` |
+| `heat_capacity` | table in temperature, 3 points: 544 J/(kg*K) at 200 K to 738 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `thermal_expansion_coefficient` | 5.7e-07 1/K | temperature 273.15 K to 473.15 K | `corning` |
+| `youngs_modulus` | 72.7 GPa | temperature 298.15 K | `corning` |
+| `poissons_ratio` | 0.16 | temperature 298.15 K | `corning` |
+
+References:
+
+- `corning`: Corning Incorporated, "HPFS Fused Silica Standard Grade, Semiconductor Optics", data sheet of code 7980 distributed by UQG Optics, p. 2, values at 25 degC: density 2.201 g/cm^3; thermal conductivity 1.30 W/(m*K); Young's modulus 72.7 GPa; Poisson's ratio 0.16; mean expansion 0.57e-6 1/K from 0 to 200 degC. Read 29/12/2026. <https://www.uqgoptics.com/wp-content/uploads/2019/03/Corning-7980.pdf>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 17: silica glass. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+
+## Clay brick (dry, solid)
+
+`construction/clay_brick`: Dry solid brick of 1800 kg/m^3; lighter bricks in the same source conduct down to 0.40 W/(m*K).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 1.01 W/(m*K) at 278.15 K to 0.96 W/(m*K) at 323.15 K | temperature 278.15 K to 323.15 K | `iea_annex24` |
+| `density` | 1800 kg/m^3 | temperature 278.15 K to 323.15 K | `iea_annex24` |
+| `heat_capacity` | 920 J/(kg*K) | temperature 278.15 K to 323.15 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.4, p. 30-31: brick, dry specimen of INSA Toulouse of 1800 kg/m^3, thermal conductivity from 5 to 50 degC and heat capacity 920 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## Concrete (dry, siliceous)
+
+`construction/concrete`: Dry ordinary concrete of 2180 kg/m^3; other dry concretes in the same source conduct 1.16 to 1.7 W/(m*K).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 2 W/(m*K) | temperature 283.15 K to 303.15 K | `iea_annex24` |
+| `density` | 2180 kg/m^3 | temperature 283.15 K to 303.15 K | `iea_annex24` |
+| `heat_capacity` | 840 J/(kg*K) | temperature 283.15 K to 303.15 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.1, p. 14-15: concrete, dry specimen of KU Leuven of 2180 kg/m^3, thermal conductivity 2.0 W/(m*K) at mean temperatures of 10 to 31 degC; heat capacity 840 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## Expanded polystyrene foam (EPS)
+
+`construction/eps_foam`: Expanded polystyrene insulation of 23.2 kg/m^3; lighter boards conduct a little more.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 0.0324 W/(m*K) at 274.24 K to 0.0371 W/(m*K) at 315.04 K | temperature 274.24 K to 315.04 K | `iea_annex24` |
+| `density` | 23.2 kg/m^3 | temperature 274.24 K to 315.04 K | `iea_annex24` |
+| `heat_capacity` | 1470 J/(kg*K) | temperature 274.24 K to 315.04 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.20, p. 84: expanded polystyrene insulation, specimen 1 of NRC Canada of 23.2 kg/m^3, thermal conductivity by mean temperature; heat capacity 1470 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## Granite
+
+`construction/granite`: Typical granite; the conductivity of real rocks changes with the quartz they hold and with their pores.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 3 W/(m*K) | temperature 298.15 K | `decagon` |
+| `density` | 2670 kg/m^3 | temperature 298.15 K | `usgs1988` |
+| `heat_capacity` | 820 J/(kg*K) | temperature 298.15 K | `decagon` |
+| `thermal_expansion_coefficient` | 8e-06 1/K | temperature 293.15 K to 373.15 K | `usgs1988` |
+
+References:
+
+- `decagon`: Decagon Devices Inc., brochure of the KD2 Pro thermal properties analyzer, Table 1, "Thermal properties of soil materials", modified from G. S. Campbell, J. M. Norman, "An Introduction to Environmental Biophysics", 2nd ed., Springer, 1998 (the book was not read): granite, 3.0 W/(m*K) and 0.82 J/(g*K). Read 29/12/2026. <https://library.metergroup.com/Marketing/Thermal.pdf>
+- `usgs1988`: E. C. Robertson, "Thermal Properties of Rocks", U.S. Geological Survey Open-File Report 88-441, 1988: Table 11, p. 70, average bulk density of granite 2.67 g/cm^3; Table 10, p. 69, volumetric expansion of granite and rhyolite 2.4e-5 1/degC from 20 to 100 degC. Read 29/12/2026. <https://pubs.usgs.gov/of/1988/0441/report.pdf>
+
+## Gypsum board (drywall)
+
+`construction/gypsum_board`: Dry gypsum board of 669 kg/m^3; denser boards in the same source conduct 0.195 to 0.22 W/(m*K).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.164 W/(m*K) | temperature 297.15 K | `iea_annex24` |
+| `density` | 669 kg/m^3 | temperature 297.15 K | `iea_annex24` |
+| `heat_capacity` | 870 J/(kg*K) | temperature 297.15 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.6, p. 43-44: gypsum board, dry specimen of NRC Canada of 669 kg/m^3, thermal conductivity 0.164 W/(m*K) between 35 and 13 degC; heat capacity 870 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## Mineral wool (36 kg/m^3)
+
+`construction/mineral_wool`: Mineral fibre insulation of 35.9 kg/m^3; a dense board of 155 kg/m^3 conducts 0.036 to 0.039 W/(m*K).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 3 points: 0.0303 W/(m*K) at 262.95 K to 0.0365 W/(m*K) at 297.04 K | temperature 262.95 K to 297.04 K | `iea_annex24` |
+| `density` | 35.9 kg/m^3 | temperature 262.95 K to 297.04 K | `iea_annex24` |
+| `heat_capacity` | 840 J/(kg*K) | temperature 262.95 K to 297.04 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.19, p. 82: mineral fibre insulation, specimen 1 of NRC Canada of 35.9 kg/m^3, thermal conductivity by mean temperature; heat capacity 840 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## Pine wood (dry, across the grain)
+
+`construction/pine_wood`: Dry eastern white pine of 355.5 kg/m^3, across the grain; along the grain it conducts 0.229 W/(m*K).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 2 points: 0.0918 W/(m*K) at 276.15 K to 0.0944 W/(m*K) at 297.45 K | temperature 276.15 K to 297.45 K | `iea_annex24` |
+| `density` | 355.5 kg/m^3 | temperature 276.15 K to 297.45 K | `iea_annex24` |
+| `heat_capacity` | 1880 J/(kg*K) | temperature 276.15 K to 297.45 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.7, p. 48-49: eastern white pine, dry specimen of NRC Canada of 355.5 kg/m^3, transversal thermal conductivity 0.0918 W/(m*K) between 18.85 and -12.83 degC and 0.0944 between 34.78 and 13.85 degC; heat capacity 1880 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## Polyurethane foam (rigid)
+
+`construction/polyurethane_foam`: Rigid polyurethane insulation of 32.7 kg/m^3 after 932 days; new foam conducts less.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.0247 W/(m*K) | temperature 297.15 K | `iea_annex24` |
+| `density` | 32.7 kg/m^3 | temperature 297.15 K | `iea_annex24` |
+| `heat_capacity` | 1470 J/(kg*K) | temperature 297.15 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.23, p. 94: polyurethane foam insulation, specimen 1 of NRC Canada of 32.7 kg/m^3, thermal conductivity 0.0247 W/(m*K) at 24 degC and 932 days; heat capacity 1470 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## Quartz sand (oven-dry)
+
+`construction/sand_dry`: Oven-dry fine quartz sand, packed to 1829 kg/m^3; a little moisture raises the conductivity several times.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.39 W/(m*K) | temperature 298.15 K | `dixon2023` |
+| `density` | 1829 kg/m^3 | temperature 298.15 K | `dixon2023` |
+| `heat_capacity` | 761 J/(kg*K) | temperature 298.15 K | `dixon2023` |
+
+References:
+
+- `dixon2023`: C. Dixon, W. Sheng, R. Zhou, R. Horton, S. B. Jones, "Thermal property standards using granular media with air-pluviation and heat pulse probe measurements", Agricultural and Forest Meteorology 330, 109303, 2023, Tables 1, 4 and 5, fine sand ASTM C778: oven-dry thermal conductivity 0.39 W/(m*K), bulk density 1829 kg/m^3, heat capacity of the solid 761 J/(kg*K). Read 29/12/2026. <https://doi.org/10.1016/j.agrformet.2022.109303>
+
+## Quartz sand (saturated with water)
+
+`construction/sand_saturated`: Fine quartz sand of 1829 kg/m^3 (dry) with all its pores full of water.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 3.3 W/(m*K) | temperature 298.15 K | `dixon2023` |
+| `density` | 2138 kg/m^3 | temperature 298.15 K | `dixon2023` |
+| `heat_capacity` | 1263 J/(kg*K) | temperature 298.15 K | `dixon2023` |
+
+References:
+
+- `dixon2023`: C. Dixon, W. Sheng, R. Zhou, R. Horton, S. B. Jones, "Thermal property standards using granular media with air-pluviation and heat pulse probe measurements", Agricultural and Forest Meteorology 330, 109303, 2023, Tables 1, 4 and 5, fine sand ASTM C778: saturated at a water content of 0.31, thermal conductivity 3.3 W/(m*K) and volumetric heat capacity 2.7 MJ/(m^3*K); dry bulk density 1829 kg/m^3. Read 29/12/2026. <https://doi.org/10.1016/j.agrformet.2022.109303>
+
+## Extruded polystyrene foam (XPS)
+
+`construction/xps_foam`: Extruded polystyrene insulation of 25 kg/m^3 after 1040 days; new boards conduct less.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.0305 W/(m*K) | temperature 297.15 K | `iea_annex24` |
+| `density` | 25 kg/m^3 | temperature 297.15 K | `iea_annex24` |
+| `heat_capacity` | 1470 J/(kg*K) | temperature 297.15 K | `iea_annex24` |
+
+References:
+
+- `iea_annex24`: M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex 24, 1996, section 2.22, p. 90: extruded polystyrene insulation, specimen 1 of NRC Canada of 25.0 kg/m^3, thermal conductivity 0.0305 W/(m*K) at 24 degC and 1040 days; heat capacity 1470 J/(kg*K). Read 29/12/2026. <https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf>
+
+## FR-4 laminate (Isola 370HR)
+
+`electronics/fr4_laminate`: Glass-epoxy laminate of printed circuit boards, without copper; expansion and elasticity in the plane of the board.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.4 W/(m*K) | temperature 298.15 K | `isola` |
+| `thermal_expansion_coefficient` | 1.3e-05 1/K | temperature 298.15 K | `isola` |
+| `youngs_modulus` | 25.8 GPa | temperature 298.15 K | `isola` |
+| `poissons_ratio` | 0.177 | temperature 298.15 K | `isola` |
+
+References:
+
+- `isola`: Isola Group, "370HR Laminate and Prepreg", data sheet, Rev. C, 15/04/2021: thermal conductivity 0.4 W/(m*K) (ASTM E1952); expansion before the glass transition 13 ppm/degC (X axis); Young's modulus 3744 ksi and Poisson's ratio 0.177 lengthwise. Read 29/12/2026. <https://www.isola-group.com/wp-content/uploads/data-sheets/370hr.pdf>
+
 ## Dry air (1 atm)
 
 `fluids/air`: Dry air (pseudo-pure fluid) at 101.325 kPa, 200 K to 1000 K; properties tabulated in temperature.
@@ -187,6 +562,138 @@ References:
 - `lemmon2000`: E. W. Lemmon, R. T. Jacobsen, S. G. Penoncello, D. G. Friend, "Thermodynamic Properties of Air and Mixtures of Nitrogen, Argon, and Oxygen from 60 to 2000 K at Pressures to 2000 MPa", J. Phys. Chem. Ref. Data 29(3), 331-385, 2000. Evaluated at 101.325 kPa with CoolProp 8.1.0 (I. H. Bell et al., Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.1285884>
 - `lemmon2004`: E. W. Lemmon, R. T. Jacobsen, "Viscosity and Thermal Conductivity Equations for Nitrogen, Oxygen, Argon, and Air", Int. J. Thermophys. 25(1), 21-69, 2004. Evaluated at 101.325 kPa with CoolProp 8.1.0 (I. H. Bell et al., Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1023/B:IJOT.0000022327.04529.f3>
 
+## Argon (gas, 1 atm)
+
+`fluids/argon`: Argon, gas, at 101325 Pa, 200 K to 700 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 12 points: 0.01254 W/(m*K) at 200 K to 0.034134 W/(m*K) at 700 K | temperature 200 K to 700 K; pressure 101.33 kPa | `Lemmon-IJT-2004` |
+| `density` | table in temperature, 29 points: 2.4413 kg/m^3 at 200 K to 0.69528 kg/m^3 at 700 K | temperature 200 K to 700 K; pressure 101.33 kPa | `Tegeler-JPCRD-1999` |
+| `heat_capacity` | table in temperature, 5 points: 523.69 J/(kg*K) at 200 K to 520.5 J/(kg*K) at 700 K | temperature 200 K to 700 K; pressure 101.33 kPa | `Tegeler-JPCRD-1999` |
+| `dynamic_viscosity` | table in temperature, 12 points: 1.5998e-05 Pa*s at 200 K to 4.3556e-05 Pa*s at 700 K | temperature 200 K to 700 K; pressure 101.33 kPa | `Lemmon-IJT-2004` |
+
+References:
+
+- `Lemmon-IJT-2004`: E. W. Lemmon, R. T Jacobsen, "Viscosity and Thermal Conductivity Equations for Nitrogen, Oxygen, Argon, and Air", Int. J. Thermophys. 25(1), 21-69, 2004. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1023/B:IJOT.0000022327.04529.f3>
+- `Tegeler-JPCRD-1999`: Ch. Tegeler, R. Span, W. Wagner, "A New Equation of State for Argon Covering the Fluid Region for Temperatures From the Melting Line to 700 K at Pressures up to 1000 MPa", J. Phys. Chem. Ref. Data 28, 779-850, 1999. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.556037>
+
+## Carbon dioxide (gas, 1 atm)
+
+`fluids/carbon_dioxide`: Carbon dioxide (CO2), gas, at 101325 Pa, 220 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 13 points: 0.010965 W/(m*K) at 220 K to 0.07078 W/(m*K) at 1000 K | temperature 220 K to 1000 K; pressure 101.33 kPa | `Huber-JPCRD-2016-CO2` |
+| `density` | table in temperature, 35 points: 2.4722 kg/m^3 at 220 K to 0.53622 kg/m^3 at 1000 K | temperature 220 K to 1000 K; pressure 101.33 kPa | `Span-JPCRD-1996` |
+| `heat_capacity` | table in temperature, 14 points: 780.98 J/(kg*K) at 220 K to 1234.3 J/(kg*K) at 1000 K | temperature 220 K to 1000 K; pressure 101.33 kPa | `Span-JPCRD-1996` |
+| `dynamic_viscosity` | table in temperature, 14 points: 1.1106e-05 Pa*s at 220 K to 4.1182e-05 Pa*s at 1000 K | temperature 220 K to 1000 K; pressure 101.33 kPa | `Laesecke-JPCRD-2017-CO2` |
+
+References:
+
+- `Huber-JPCRD-2016-CO2`: M. L. Huber, E. A. Sykioti, M. J. Assael, R. A. Perkins, "Reference Correlation of the Thermal Conductivity of Carbon Dioxide from the Triple Point to 1100 K and up to 200 MPa", Journal of Physical and Chemical Reference Data 45(1), 2016. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.4940892>
+- `Span-JPCRD-1996`: R. Span, W. Wagner, "A New Equation of State for Carbon Dioxide Covering the Fluid Region from the Triple Point Temperature to 1100 K at Pressures up to 800 MPa", J. Phys. Chem. Ref. Data 25, 1509-1596, 1996. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.555991>
+- `Laesecke-JPCRD-2017-CO2`: A. Laesecke, C. D. Muzny, "Reference Correlation for the Viscosity of Carbon Dioxide", Journal of Physical and Chemical Reference Data 46(1), 2017. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.4977429>
+
+## Ethanol (liquid, 1 atm)
+
+`fluids/ethanol`: Ethanol, liquid, at 101325 Pa, 250 K to 350 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 0.17516 W/(m*K) at 250 K to 0.15458 W/(m*K) at 350 K | temperature 250 K to 350 K; pressure 101.33 kPa | `Assael-JPCRD-2013-Ethanol` |
+| `density` | table in temperature, 5 points: 826.03 kg/m^3 at 250 K to 737.97 kg/m^3 at 350 K | temperature 250 K to 350 K; pressure 101.33 kPa | `Schroeder-JPCRD-2014` |
+| `heat_capacity` | table in temperature, 9 points: 2125.1 J/(kg*K) at 250 K to 2914.6 J/(kg*K) at 350 K | temperature 250 K to 350 K; pressure 101.33 kPa | `Schroeder-JPCRD-2014` |
+| `dynamic_viscosity` | table in temperature, 33 points: 0.0031604 Pa*s at 250 K to 0.00045054 Pa*s at 350 K | temperature 250 K to 350 K; pressure 101.33 kPa | `Kiselev-IECR-2005` |
+
+References:
+
+- `Assael-JPCRD-2013-Ethanol`: M. J. Assael, E. A. Sykioti, M. L. Huber, R. A. Perkins, "Reference Correlation of the Thermal Conductivity of Ethanol from the Triple Point to 600 K and up to 245 MPa", J. Phys. Chem. Ref. Data 42(2), 023102-1:10, 2013. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.4797368>
+- `Schroeder-JPCRD-2014`: Schroeder, J. A., Penoncello, S. G., Schroeder, J. S., "A Fundamental Equation of State for Ethanol", J. Phys. Chem. Ref. Data 43(4), 043102, 2014. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.4895394>
+- `Kiselev-IECR-2005`: S. B. Kiselev, J. F. Ely, I. M. Abdulagatov, M. L. Huber, "Generalized SAFT-DFT/DMT Model for the Thermodynamic, Interfacial, and Transport Properties of Associating Fluids: Application for n-Alkanols", Ind. Eng. Chem. Res. 44, 6916-6927, 2005. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1021/ie050010e>
+
+## Helium (gas, 1 atm)
+
+`fluids/helium`: Helium, gas, at 101325 Pa, 200 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 13 points: 0.11798 W/(m*K) at 200 K to 0.3606 W/(m*K) at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `Hands-CRYO-1981` |
+| `density` | table in temperature, 37 points: 0.24371 kg/m^3 at 200 K to 0.048772 kg/m^3 at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `OrtizVega-NISTIR-2023` |
+| `heat_capacity` | table in temperature, 5 points: 5193.4 J/(kg*K) at 200 K to 5193.1 J/(kg*K) at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `OrtizVega-NISTIR-2023` |
+| `dynamic_viscosity` | table in temperature, 13 points: 1.5142e-05 Pa*s at 200 K to 4.616e-05 Pa*s at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `Arp-NIST-1998` |
+
+References:
+
+- `Hands-CRYO-1981`: B.A. Hands, V.D. Arp, "A Correlation of Thermal Conductivity Data for Helium", Cryogenics 21(12), 697-703, 1981. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1016/0011-2275(81)90211-3>
+- `OrtizVega-NISTIR-2023`: D. O. Ortiz-Vega, K. R. Hall, J. C. Holste, A. H. Harvey, E. W. Lemmon, "An Equation of State for the Thermodynamic Properties of Helium", 2023. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.6028/NIST.IR.8474>
+- `Arp-NIST-1998`: V.D. Arp, R.D. McCarty, D.G Friend, "Thermophysical Properties of Helium-4 from 0.8 to 1500 K with Pressures to 2000 MPa - NIST Technical Note 1334 (revised)", 1998. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <http://www.coolprop.org/fluid_properties/fluids/Helium.html>
+
+## Mercury (liquid)
+
+`fluids/mercury`: Liquid mercury near room temperature, for heat conduction; the viscosity is not included.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 7.82 W/(m*K) at 273.2 K to 12 W/(m*K) at 600 K | temperature 273.2 K to 600 K | `ho1972` |
+| `density` | table in temperature, 5 points: 13546 kg/m^3 at 293.15 K to 13472 kg/m^3 at 323.15 K | temperature 293.15 K to 323.15 K | `holman1994` |
+| `heat_capacity` | table in temperature, 4 points: 142 J/(kg*K) at 240 K to 139 J/(kg*K) at 300 K | temperature 240 K to 300 K | `nbs_mono21` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for liquid mercury, p. 364 (5 % uncertainty). <https://doi.org/10.1063/1.3253100>
+- `holman1994`: G. J. F. Holman, C. A. ten Seldam, "A Critical Evaluation of the Thermophysical Properties of Mercury", J. Phys. Chem. Ref. Data 23(5), 807-827, 1994, Table 7, p. 819: density at zero applied pressure. <https://doi.org/10.1063/1.555952>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 10: liquid mercury. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+
+## Nitrogen (gas, 1 atm)
+
+`fluids/nitrogen`: Nitrogen, gas, at 101325 Pa, 200 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 11 points: 0.018346 W/(m*K) at 200 K to 0.069407 W/(m*K) at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `Sotiriadou-IJT-2025-nitrogen` |
+| `density` | table in temperature, 37 points: 1.7107 kg/m^3 at 200 K to 0.34127 kg/m^3 at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `Span-JPCRD-2000` |
+| `heat_capacity` | table in temperature, 7 points: 1043.5 J/(kg*K) at 200 K to 1167.4 J/(kg*K) at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `Span-JPCRD-2000` |
+| `dynamic_viscosity` | table in temperature, 16 points: 1.2847e-05 Pa*s at 200 K to 4.1471e-05 Pa*s at 1000 K | temperature 200 K to 1000 K; pressure 101.33 kPa | `Huber-IJT-2024-nitrogen` |
+
+References:
+
+- `Sotiriadou-IJT-2025-nitrogen`: Sofia G. Sotiriadou, Marc J. Assael, Marcia L. Huber, "Reference Correlation of the Thermal Conductivity of Nitrogen from the Triple Point to High Temperatures and Pressures", Int. J. Thermophys. 46(3), 42, 2025. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1007/s10765-025-03516-6>
+- `Span-JPCRD-2000`: Roland Span, Eric W. Lemmon, Richard T. Jacobsen, Wolfgang Wagner, Akimichi Yokozeki, "A Reference Equation of State for the Thermodynamic Properties of Nitrogen for Temperatures from 63.151 to 1000 K and Pressures to 2200 MPa", J. Phys. Chem. Ref. Data 29, 1361-1433, 2000. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.1349047>
+- `Huber-IJT-2024-nitrogen`: Marcia L. Huber, Richard A. Perkins, Eric W. Lemmon, "Reference Correlation for the Viscosity of Nitrogen from the Triple Point to 1000 K and Pressures up to 2200 MPa", Int. J. Thermophys. 45(10), 146, 2024. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1007/s10765-024-03440-1>
+
+## Steam (water vapour, 1 atm)
+
+`fluids/steam`: Steam (water vapor), at 101325 Pa, 380 K to 1000 K; tables from CoolProp 8.1.0 with a relative interpolation error of at most 0.001.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 13 points: 0.025139 W/(m*K) at 380 K to 0.095878 W/(m*K) at 1000 K | temperature 380 K to 1000 K; pressure 101.33 kPa | `Huber-JPCRD-2012` |
+| `density` | table in temperature, 23 points: 0.58601 kg/m^3 at 380 K to 0.2196 kg/m^3 at 1000 K | temperature 380 K to 1000 K; pressure 101.33 kPa | `Wagner-JPCRD-2002` |
+| `heat_capacity` | table in temperature, 12 points: 2053.2 J/(kg*K) at 380 K to 2292.1 J/(kg*K) at 1000 K | temperature 380 K to 1000 K; pressure 101.33 kPa | `Wagner-JPCRD-2002` |
+| `dynamic_viscosity` | table in temperature, 7 points: 1.2497e-05 Pa*s at 380 K to 3.7615e-05 Pa*s at 1000 K | temperature 380 K to 1000 K; pressure 101.33 kPa | `Huber-JPCRD-2009` |
+
+References:
+
+- `Huber-JPCRD-2012`: M. L. Huber, R. A. Perkins, D. G. Friend, J. V. Sengers, M. J. Assael, I. N. Metaxa, K. Miyagawa, R. Hellmann, E. Vogel, "New International Formulation for the Thermal Conductivity of H2O", J. Phys. Chem. Ref. Data 41(3), 033102-1:23, 2012. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.4738955>
+- `Wagner-JPCRD-2002`: W. Wagner, A. Pruß, "The IAPWS Formulation 1995 for the Thermodynamic Properties of Ordinary Water Substance for General and Scientific Use", J. Phys. Chem. Ref. Data 31, 387-535, 2002. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.1461829>
+- `Huber-JPCRD-2009`: M.L. Huber, R.A. Perkins, A. Laesecke, D.G. Friend, J.V. Sengers, M.J Assael, I.M. Metaxa, E. Vogel, R. Mareš, K. Miyagawa, "New International Formulation for the Viscosity of H2O", J. Phys. Chem. Ref. Data 38(2), 101-125, 2009. Evaluated at 101325 Pa with CoolProp 8.1.0 (I. H. Bell, J. Wronski, S. Quoilin, V. Lemort, Ind. Eng. Chem. Res. 53(6), 2498-2508, 2014, doi:10.1021/ie4033999). <https://doi.org/10.1063/1.3088050>
+
+## Thermal oil (Therminol 66)
+
+`fluids/therminol_66`: Synthetic heat transfer oil, liquid from 20 to 340 degC; typical values of the maker.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 13 points: 0.1176 W/(m*K) at 293.15 K to 0.0893 W/(m*K) at 613.15 K | temperature 293.15 K to 613.15 K | `eastman` |
+| `density` | table in temperature, 13 points: 1008 kg/m^3 at 293.15 K to 775 kg/m^3 at 613.15 K | temperature 293.15 K to 613.15 K | `eastman` |
+| `heat_capacity` | table in temperature, 13 points: 1560 J/(kg*K) at 293.15 K to 2730 J/(kg*K) at 613.15 K | temperature 293.15 K to 613.15 K | `eastman` |
+| `dynamic_viscosity` | table in temperature, 13 points: 0.123 Pa*s at 293.15 K to 0.000336 Pa*s at 613.15 K | temperature 293.15 K to 613.15 K | `eastman` |
+
+References:
+
+- `eastman`: Eastman Chemical Company, "Therminol 66 heat transfer fluid", publication TF8695A, table "Liquid properties of Therminol 66 heat transfer fluid by temperature (SI units)", p. 4. Read 29/12/2026. <https://www.preview.eastman.com/content/dam/eastman/corporate/en/literature/t/tf8695a.pdf>
+
 ## Water (liquid, 1 atm)
 
 `fluids/water`: Pure liquid water at 101.325 kPa, 280 K to 370 K; properties tabulated in temperature.
@@ -201,6 +708,29 @@ References:
 References:
 
 - `nist_webbook_water`: E. W. Lemmon, I. H. Bell, M. L. Huber, M. O. McLinden, "Thermophysical Properties of Fluid Systems", in NIST Chemistry WebBook, NIST Standard Reference Database Number 69, eds. P. J. Linstrom and W. G. Mallard, National Institute of Standards and Technology, Gaithersburg MD. Water, isobaric data at 0.101325 MPa, 280 K to 370 K in 10 K steps (read 09/12/2026; IAPWS-95 formulation, Wagner and Pruss, J. Phys. Chem. Ref. Data 31, 387 (2002), doi:10.1063/1.1461829). <https://webbook.nist.gov/cgi/fluid.cgi?Action=Load&ID=C7732185&Type=IsoBar&Digits=5&P=0.101325&THigh=370&TLow=280&TInc=10&RefState=DEF&TUnit=K&PUnit=MPa&DUnit=kg%2Fm3&HUnit=kJ%2Fkg&WUnit=m%2Fs&VisUnit=Pa*s&STUnit=N%2Fm>
+
+## Aluminium (annealed, high purity)
+
+`metals/aluminium`: Pure annealed aluminium; thermal and electrical conductivity tabulated up to 800 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 236 W/(m*K) at 273.2 K to 218 W/(m*K) at 800 K | temperature 273.2 K to 800 K | `ho1972` |
+| `density` | 2699 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 797 J/(kg*K) at 200 K to 902 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 8 points: 4.137e+07 S/m at 273 K to 1.149e+07 S/m at 800 K | temperature 273 K to 800 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.25e-05 1/K at 273 K to 2.32e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 70.3 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.345 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity aluminium, p. 305 (2 to 3 % uncertainty above room temperature). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): aluminium, 2.699 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 7: aluminium. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, H. M. James, C. Y. Ho, "Electrical Resistivity of Aluminum and Manganese", J. Phys. Chem. Ref. Data 13(4), 1131-1172, 1984, Table 1, p. 1133: recommended resistivity of well-annealed aluminium of 99.99 % or higher purity (2 to 5 % uncertainty; 2.650e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555725>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 3: aluminium, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): aluminium, Young's modulus 10.2e6 psi and Poisson's ratio 0.345. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
 
 ## Aluminium alloy 6061-T6
 
@@ -219,6 +749,94 @@ References:
 References:
 
 - `asm_6061_t6`: ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet (asm.matweb.com, bassnum=ma6061t6; Aluminum Association typical values): density 2.70 g/cm^3; thermal conductivity 167 W/(m*K) at 77 degF; specific heat 0.896 J/(g*degC); electrical resistivity 3.99 microOhm*cm at 68 degF, here as conductivity 1/(39.9 nOhm*m) = 2.506e7 S/m; mean thermal expansion 23.6e-6 1/degC (68-212 degF); modulus of elasticity 68.9 GPa; Poisson's ratio 0.33 (estimated by ASM from similar Al alloys). Printout of 12/05/2023 read at the URL below. <https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf>
+
+## Aluminium 7075-T6
+
+`metals/aluminium_7075_t6`: High-strength Al-Zn-Mg-Cu alloy 7075 in the T6 temper, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 130 W/(m*K) | temperature 298.15 K | `nasa_7075` |
+| `density` | 2800 kg/m^3 | temperature 293.15 K | `nasa_7075` |
+| `heat_capacity` | 962 J/(kg*K) | temperature 373.15 K | `nasa_7075` |
+| `electrical_conductivity` | 1.92e+07 S/m | temperature 293.15 K | `nasa_7075` |
+| `thermal_expansion_coefficient` | 2.36e-05 1/K | temperature 293.15 K to 373.15 K | `nasa_7075` |
+| `youngs_modulus` | 71.7 GPa | temperature 293.15 K | `nasa_7075` |
+| `poissons_ratio` | 0.33 | temperature 293.15 K | `nasa_7075` |
+
+References:
+
+- `nasa_7075`: R. F. Muraca, J. S. Whittick, "Materials Data Handbook, Aluminum Alloy 7075", 2nd ed., NASA CR-123773, 1972, chapter 9, p. 105: density 2.80 g/cm^3 at 20 degC; thermal conductivity (T6) 0.31 cal/(cm*s*degC) at 25 degC; expansion 23.6e-6 1/degC from 20 to 100 degC; specific heat 0.23 cal/(g*degC) at 100 degC; electrical resistivity (T6) 5.2 microOhm*cm at 20 degC, here as its inverse; chapter 7, p. 45: typical Young's modulus 10.4e3 ksi and Poisson's ratio 0.33. Read 29/12/2026. <https://ntrs.nasa.gov/api/citations/19720022809/downloads/19720022809.pdf>
+
+## Aluminium bronze C95400
+
+`metals/aluminium_bronze_c95400`: Cast aluminium bronze, used in bushings and marine parts, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 58.7 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 7446 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 419 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 7.54e+06 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 1.62e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 106.9 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C95400: density 0.269 lb/in^3; electrical conductivity 13 % IACS; thermal conductivity 33.9 Btu/(ft*h*degF); specific heat 0.1 Btu/(lb*degF), all at 68 degF; thermal expansion 9e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 15500 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C95400>
+
+## Bearing bronze C93200 (SAE 660)
+
+`metals/bearing_bronze_c93200`: Cast tin bronze with lead, the usual alloy of plain bearings, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 58.2 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8913 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 6.96e+06 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 1.8e-05 1/K | temperature 293.15 K to 373.15 K | `cda` |
+| `youngs_modulus` | 100 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C93200: density 0.322 lb/in^3; electrical conductivity 12 % IACS; thermal conductivity 33.6 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 10e-6 1/degF from 68 to 212 degF; modulus of elasticity in tension 14500 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C93200>
+
+## Cartridge brass C26000 (70Cu-30Zn)
+
+`metals/brass_c26000`: Cartridge brass, 70 % copper and 30 % zinc, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 121.2 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8525 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 1.62e+07 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 2e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 110.3 GPa | temperature 293.15 K | `cda` |
+| `poissons_ratio` | 0.35 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C26000: density 0.308 lb/in^3; electrical conductivity 28 % IACS; thermal conductivity 70 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 11.1e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 16000 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C26000>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): 70-30 brass, Poisson's ratio 0.350. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Free-cutting brass C36000
+
+`metals/brass_c36000`: Leaded free-cutting brass, the usual alloy of machined parts, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 116 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8498 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 1.51e+07 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 2.05e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 96.5 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C36000: density 0.307 lb/in^3; electrical conductivity 26 % IACS; thermal conductivity 67 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 11.4e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 14000 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C36000>
 
 ## Carbon steel AISI 1020
 
@@ -259,6 +877,254 @@ References:
 - `nbs_hb100`: National Bureau of Standards, "Copper Wire Tables", NBS Handbook 100, 1966, section 1.2: International Annealed Copper Standard (IEC Publication 28): resistivity 1/58 ohm*mm^2/m (58 MS/m) and density 8.89 g/cm^3 at 20 degC. <https://nvlpubs.nist.gov/nistpubs/Legacy/hb/nbshandbook100.pdf>
 - `nist_mono177`: N. J. Simon, E. S. Drexler, R. P. Reed, "Properties of Copper and Copper Alloys at Cryogenic Temperatures", NIST Monograph 177, 1992: specific heat (Table 7.3, measured 385 J/(kg*K) at 293-300 K), linear thermal expansion coefficient (Table 7.6), Young's modulus and Poisson's ratio of annealed polycrystalline copper at 295 K (Tables 6.1 and 6.9). <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nistmonograph177.pdf>
 
+## Gold (annealed, high purity)
+
+`metals/gold`: Pure annealed gold; thermal and electrical conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 319 W/(m*K) at 273.2 K to 270 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 19320 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 123.5 J/(kg*K) at 200 K to 128.5 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 8 points: 4.876e+07 S/m at 273.15 K to 1.113e+07 S/m at 1000 K | temperature 273.15 K to 1000 K | `matula1979` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.4e-05 1/K at 273 K to 1.41e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity gold, p. 340 (2 % uncertainty near room temperature). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): gold, 19.32 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 8: gold. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `matula1979`: R. A. Matula, "Electrical Resistivity of Copper, Gold, Palladium, and Silver", J. Phys. Chem. Ref. Data 8(4), 1147-1298, 1979, Table 5, p. 1209: total resistivity of annealed gold of 99.999 % or higher purity (2.214e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555614>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 4: gold, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+
+## Inconel 625 (annealed)
+
+`metals/inconel_625`: Annealed nickel-chromium-molybdenum superalloy 625 (UNS N06625), tabulated up to 871 degC.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 9 points: 9.8 W/(m*K) at 294.15 K to 22.8 W/(m*K) at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `density` | 8440 kg/m^3 | temperature 294.15 K | `special_metals` |
+| `heat_capacity` | table in temperature, 9 points: 410 J/(kg*K) at 294.15 K to 620 J/(kg*K) at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `electrical_conductivity` | table in temperature, 9 points: 7.752e+05 S/m at 294.15 K to 7.353e+05 S/m at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `thermal_expansion_coefficient` | table in temperature, 8 points: 1.28e-05 1/K at 366.15 K to 1.58e-05 1/K at 1144.2 K | temperature 366.15 K to 1144.2 K | `special_metals` |
+| `youngs_modulus` | table in temperature, 9 points: 207.5 GPa at 294.15 K to 147.5 GPa at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+| `poissons_ratio` | table in temperature, 9 points: 0.278 at 294.15 K to 0.336 at 1144.2 K | temperature 294.15 K to 1144.2 K | `special_metals` |
+
+References:
+
+- `special_metals`: Special Metals Corporation, "INCONEL alloy 625", technical bulletin: density 8.44 g/cm^3 and specific heat (calculated) in Table 2; mean expansion from 21 degC, thermal conductivity and electrical resistivity (129 to 138 microOhm*cm, here as its inverse), material annealed at 2100 degF, in Table 3; modulus of elasticity in tension and Poisson's ratio, annealed, in Table 4. Read 29/12/2026. <https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-625.pdf>
+
+## Inconel 718 (annealed and aged)
+
+`metals/inconel_718`: Age-hardened nickel-chromium-iron superalloy 718 (UNS N07718), tabulated up to 760 degC.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 8 points: 11.4 W/(m*K) at 294.25 K to 23.2 W/(m*K) at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+| `density` | 8221 kg/m^3 | temperature 294.15 K | `special_metals` |
+| `heat_capacity` | 435 J/(kg*K) | temperature 294.15 K | `special_metals` |
+| `electrical_conductivity` | table in temperature, 8 points: 8.297e+05 S/m at 294.25 K to 7.547e+05 S/m at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+| `thermal_expansion_coefficient` | table in temperature, 7 points: 1.32e-05 1/K at 366.45 K to 1.6e-05 1/K at 1033.2 K | temperature 366.45 K to 1033.2 K | `special_metals` |
+| `youngs_modulus` | table in temperature, 8 points: 199.9 GPa at 294.25 K to 153.8 GPa at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+| `poissons_ratio` | table in temperature, 8 points: 0.294 at 294.25 K to 0.306 at 1033.2 K | temperature 294.25 K to 1033.2 K | `special_metals` |
+
+References:
+
+- `special_metals`: Special Metals Corporation, "INCONEL alloy 718", technical bulletin SMC-045, 2007: density 0.297 lb/in^3 (annealed and aged) and specific heat 435 J/(kg*degC) at 21 degC in Table 2; Young's modulus and Poisson's ratio in Table 4; thermal conductivity, electrical resistivity (here as its inverse) and mean expansion from 70 degF, annealed and aged, in Table 5. Read 29/12/2026. <https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-718.pdf>
+
+## Iron (annealed, high purity)
+
+`metals/iron`: Pure annealed alpha iron; thermal conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 9 points: 83.5 W/(m*K) at 273.2 K to 32.3 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 7874 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 384 J/(kg*K) at 200 K to 447 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 1.149e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.14e-05 1/K at 273 K to 1.17e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 211.7 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.293 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity iron, p. 354 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): iron, 7.874 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 9: alpha iron. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 9: iron, selected resistivity 8.7 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: iron, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): iron (soft), Young's modulus 30.7e6 psi and Poisson's ratio 0.293. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Lead (high purity)
+
+`metals/lead`: Pure lead; thermal conductivity tabulated up to its melting point (600 K).
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 5 points: 35.6 W/(m*K) at 273.2 K to 31.4 W/(m*K) at 600 K | temperature 273.2 K to 600 K | `ho1972` |
+| `density` | 11350 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 125 J/(kg*K) at 200 K to 130 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 5.208e+06 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.88e-05 1/K at 273 K to 2.9e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 16.1 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.44 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for high-purity lead, p. 359 (solid metal). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): lead, 11.35 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 9: lead. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 9: lead, selected resistivity 19.2 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: lead, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): lead, Young's modulus 2.34e6 psi and Poisson's ratio 0.44. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Magnesium (high purity)
+
+`metals/magnesium`: Pure polycrystalline magnesium; thermal conductivity tabulated up to 700 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 157 W/(m*K) at 273.2 K to 147 W/(m*K) at 700 K | temperature 273.2 K to 700 K | `ho1972` |
+| `density` | 1740 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 932 J/(kg*K) at 200 K to 1021 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 2.538e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.51e-05 1/K at 273 K to 2.55e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 44.7 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.291 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline magnesium, p. 362 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): magnesium, 1.740 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 10: magnesium. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 10: polycrystalline magnesium, selected resistivity 3.94 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: magnesium, linear expansion coefficient (dL/dT)/L293, mean of the crystal directions. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): magnesium, Young's modulus 6.48e6 psi and Poisson's ratio 0.291. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Molybdenum (annealed, high purity)
+
+`metals/molybdenum`: Pure annealed molybdenum; thermal and electrical conductivity tabulated up to 1200 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 8 points: 139 W/(m*K) at 273.2 K to 105 W/(m*K) at 1200 K | temperature 273.2 K to 1200 K | `ho1972` |
+| `density` | 10220 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 222 J/(kg*K) at 200 K to 246 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 9 points: 2.062e+07 S/m at 273 K to 3.372e+06 S/m at 1200 K | temperature 273 K to 1200 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 5.02e-06 1/K at 273 K to 5.09e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 324.7 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.293 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity molybdenum, p. 365 (4 % uncertainty at moderate temperatures). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): molybdenum, 10.22 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 11: molybdenum. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 3, p. 1084: recommended resistivity of molybdenum of 99.99 % or higher purity, corrected for thermal expansion (3 % uncertainty; 5.34e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555723>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: molybdenum, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): molybdenum, Young's modulus 47.1e6 psi and Poisson's ratio 0.293. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Nickel (annealed, high purity)
+
+`metals/nickel`: Pure annealed nickel; thermal conductivity tabulated up to 1000 K, with the minimum at the Curie point.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 9 points: 94.1 W/(m*K) at 273.2 K to 71.8 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 8902 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 383 J/(kg*K) at 200 K to 445 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 1.605e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.23e-05 1/K at 273 K to 1.26e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 199.3 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.312 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity nickel, p. 370 (10 % uncertainty). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): nickel, 8.902 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 11: nickel. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 10: nickel, selected resistivity 6.23 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: nickel, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): nickel (soft), Young's modulus 28.9e6 psi and Poisson's ratio 0.312. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Phosphor bronze C51000
+
+`metals/phosphor_bronze_c51000`: Phosphor bronze with 5 % tin, used in springs and contacts, at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 69.2 W/(m*K) | temperature 293.15 K | `cda` |
+| `density` | 8858 kg/m^3 | temperature 293.15 K | `cda` |
+| `heat_capacity` | 377 J/(kg*K) | temperature 293.15 K | `cda` |
+| `electrical_conductivity` | 8.7e+06 S/m | temperature 293.15 K | `cda` |
+| `thermal_expansion_coefficient` | 1.78e-05 1/K | temperature 293.15 K to 573.15 K | `cda` |
+| `youngs_modulus` | 110.3 GPa | temperature 293.15 K | `cda` |
+
+References:
+
+- `cda`: Copper Development Association Inc., "Copper Alloys" database, page of alloy C51000: density 0.32 lb/in^3; electrical conductivity 15 % IACS; thermal conductivity 40 Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion 9.9e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 16000 ksi. Read 29/12/2026. <https://alloys.copper.org/alloy/C51000>
+
+## Platinum (high purity)
+
+`metals/platinum`: Pure platinum; thermal conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 71.7 W/(m*K) at 273.2 K to 78.7 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 21450 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 127 J/(kg*K) at 200 K to 133 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 1.042e+07 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 8.8e-06 1/K at 273 K to 8.9e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for high-purity platinum, p. 379 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): platinum, 21.45 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 12: platinum. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 11: platinum, selected resistivity 9.60 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: platinum, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+
+## Silver (annealed, high purity)
+
+`metals/silver`: Pure annealed silver; thermal and electrical conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 7 points: 429 W/(m*K) at 273.2 K to 379 W/(m*K) at 1000 K | temperature 273.2 K to 1000 K | `ho1972` |
+| `density` | 10500 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 225 J/(kg*K) at 200 K to 236 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 8 points: 6.817e+07 S/m at 273.15 K to 1.563e+07 S/m at 1000 K | temperature 273.15 K to 1000 K | `matula1979` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 1.9e-05 1/K at 273 K to 1.93e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 82.7 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.367 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity silver, p. 395 (solid metal). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): silver, 10.50 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 12: silver. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `matula1979`: R. A. Matula, "Electrical Resistivity of Copper, Gold, Palladium, and Silver", J. Phys. Chem. Ref. Data 8(4), 1147-1298, 1979, Table 11, p. 1260: total resistivity of annealed silver of 99.999 % or higher purity (1.587e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555614>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: silver, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): silver, Young's modulus 12.0e6 psi and Poisson's ratio 0.367. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Solder Sn63Pb37 (eutectic tin-lead)
+
+`metals/solder_sn63pb37`: Eutectic tin-lead solder at room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 50.9 W/(m*K) | temperature 303.15 K | `nist_csm` |
+| `density` | 8360 kg/m^3 | temperature 293.15 K | `nist_csm` |
+| `electrical_conductivity` | 6.85e+06 S/m | temperature 293.15 K | `nist_csm` |
+| `thermal_expansion_coefficient` | 2.5e-05 1/K | temperature 293.15 K | `nist_csm` |
+| `youngs_modulus` | 31 GPa | temperature 293.15 K | `nist_csm` |
+| `poissons_ratio` | 0.4 | temperature 293.15 K | `nist_csm` |
+
+References:
+
+- `nist_csm`: T. Siewert, S. Liu, D. R. Smith, J. C. Madeni, "Database for Solder Properties with Emphasis on New Lead-free Solders", Release 4.0, NIST and Colorado School of Mines, 2002, Table 2.2.3 (from Hwang, not read): Sn-37Pb, density 8.36 g/cm^3, resistivity 0.146e-6 Ohm*m (here as its inverse), thermal conductivity 50.9 W/(m*K) at 30 degC, expansion 25e-6 1/K, Poisson's ratio 0.40, elastic modulus 4500 kpsi. Read 29/12/2026. <https://www.msed.nist.gov/solder/NIST_LeadfreeSolder_v4.pdf>
+
 ## Stainless steel AISI 304 (annealed)
 
 `metals/stainless_steel_aisi_304`: Austenitic 18Cr-8Ni stainless steel 304 in the annealed condition; typical values.
@@ -278,6 +1144,67 @@ References:
 - `atlas_304`: Atlas Steels, "Stainless Steel 304, 304L, 304H Grade Data Sheet", revised 23/04/2021, typical physical properties (annealed): density 7900 kg/m^3; elastic modulus 193 GPa; mean thermal expansion 17.2e-6 1/K (0-100 degC); thermal conductivity 16.3 W/(m*K) at 100 degC and 21.5 W/(m*K) at 500 degC; specific heat 500 J/(kg*K) (0-100 degC); electrical resistivity 720 nOhm*m, here as conductivity 1/(720 nOhm*m) = 1.389e6 S/m. <https://atlassteels.com.au/stainless-steel-304-304l-304h-grade-data-sheet-23-04-21>
 - `asm_304`: ASM Aerospace Specification Metals, "AISI Type 304 Stainless Steel" material data sheet: Poisson's ratio 0.29. Copy read at the URL below. <https://www.aerospacemetals.com/wp-content/uploads/2023/07/AISI-Type-304-Stainless-Steel.pdf>
 
+## Stainless steel AISI 316
+
+`metals/stainless_steel_aisi_316`: Annealed austenitic stainless steel 316 and 316L.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 2 points: 16.2 W/(m*K) at 373.15 K to 21.4 W/(m*K) at 773.15 K | temperature 373.15 K to 773.15 K | `cliffs` |
+| `density` | 8030 kg/m^3 | temperature 293.15 K | `cliffs` |
+| `heat_capacity` | 500 J/(kg*K) | temperature 273.15 K to 373.15 K | `cliffs` |
+| `electrical_conductivity` | 1.351e+06 S/m | temperature 293.15 K | `cliffs` |
+| `thermal_expansion_coefficient` | 1.6e-05 1/K | temperature 273.15 K to 373.15 K | `cliffs` |
+| `youngs_modulus` | 193 GPa | temperature 293.15 K | `cliffs` |
+
+References:
+
+- `cliffs`: Cleveland-Cliffs Inc., "316/316L Stainless Steel", product data bulletin, 05/2021, table of physical properties: density 8.03 g/cm^3; electrical resistivity 74 microOhm*cm at 20 degC, here as its inverse; specific heat 0.50 kJ/(kg*K) from 0 to 100 degC; thermal conductivity 16.2 W/(m*K) at 100 degC and 21.4 at 500 degC; mean expansion 16.0e-6 1/K from 0 to 100 degC; modulus of elasticity 193 GPa. Read 29/12/2026. <https://d1io3yog0oux5.cloudfront.net/_464c1f648dd1e0c96c45d68cdce1cf31/clevelandcliffs/db/1190/10513/file/CLF_ProductData_316-316LSS_052021.pdf>
+
+## Tin (white, high purity)
+
+`metals/tin`: Pure white tin, polycrystalline; thermal conductivity tabulated up to 500 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 4 points: 68.2 W/(m*K) at 273.2 K to 59.6 W/(m*K) at 500 K | temperature 273.2 K to 500 K | `ho1972` |
+| `density` | 7310 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 214 J/(kg*K) at 200 K to 222 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | 9.95e+06 S/m | temperature 273 K | `nbs_tn365` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.01e-05 1/K at 273 K to 2.06e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 49.9 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.357 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline white tin, p. 406 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): tin, 7.310 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 13: white tin. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_tn365`: L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 11: polycrystalline tin, selected resistivity 10.05 microOhm*cm at 273 K, here as its inverse. <https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: white tin, linear expansion coefficient (dL/dT)/L293, mean of the crystal directions. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): tin, Young's modulus 7.24e6 psi and Poisson's ratio 0.357. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Titanium (high purity)
+
+`metals/titanium`: Pure polycrystalline titanium, not the alloy Ti-6Al-4V, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 22.4 W/(m*K) at 273.2 K to 19.7 W/(m*K) at 800 K | temperature 273.2 K to 800 K | `ho1972` |
+| `density` | 4540 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 465 J/(kg*K) at 200 K to 522 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 8.2e-06 1/K at 273 K to 8.4e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 120 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.361 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline titanium, p. 407 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): titanium, 4.540 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 13: titanium. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: titanium, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): titanium, Young's modulus 17.4e6 psi and Poisson's ratio 0.361. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
 ## Titanium alloy Ti-6Al-4V (Grade 5, annealed)
 
 `metals/titanium_ti6al4v`: Alpha-beta titanium alloy Ti-6Al-4V, annealed; typical room-temperature values.
@@ -296,6 +1223,100 @@ References:
 
 - `asm_ti6al4v`: ASM Aerospace Specification Metals, "Titanium Ti-6Al-4V (Grade 5), Annealed" material data sheet (information provided by Allvac): density 4.43 g/cm^3; thermal conductivity 6.7 W/(m*K); specific heat 0.5263 J/(g*degC); electrical resistivity 178 microOhm*cm, here as conductivity 1/(1.78 microOhm*m) = 5.618e5 S/m; mean thermal expansion 8.6e-6 1/degC (20-100 degC); modulus of elasticity 113.8 GPa; Poisson's ratio 0.342. Copy read at the URL below. <https://www.aerospacemetals.com/wp-content/uploads/2023/07/Titanium-Ti-6Al-4V-Grade-5-Annealed.pdf>
 
+## Tungsten (annealed, high purity)
+
+`metals/tungsten`: Pure annealed tungsten; thermal and electrical conductivity tabulated up to 1200 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 8 points: 177 W/(m*K) at 273.2 K to 112 W/(m*K) at 1200 K | temperature 273.2 K to 1200 K | `ho1972` |
+| `density` | 19300 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 125 J/(kg*K) at 200 K to 136 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 9 points: 2.075e+07 S/m at 273 K to 3.259e+06 S/m at 1200 K | temperature 273 K to 1200 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 4.44e-06 1/K at 273 K to 4.52e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 410.9 GPa | temperature 293.15 K | `mst_notes` |
+| `poissons_ratio` | 0.28 | temperature 293.15 K | `mst_notes` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity tungsten, p. 408 (3 % uncertainty from 300 to 1500 K). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): tungsten, 19.30 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 14: tungsten. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 5, p. 1094: recommended resistivity of tungsten of 99.99 % or higher purity, corrected for thermal expansion (2 to 3 % uncertainty; 5.28e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555723>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: tungsten, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `mst_notes`: Lecture notes "Material Property References for Aluminum Alloys", Missouri University of Science and Technology, table "Elastic Constants" (the notes do not say where the table comes from): tungsten, Young's modulus 59.6e6 psi and Poisson's ratio 0.280. Read 29/12/2026. <https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html>
+
+## Zinc (high purity)
+
+`metals/zinc`: Pure polycrystalline zinc; thermal and electrical conductivity tabulated up to 600 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 5 points: 117 W/(m*K) at 273.2 K to 103 W/(m*K) at 600 K | temperature 273.2 K to 600 K | `ho1972` |
+| `density` | 7133 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 367 J/(kg*K) at 200 K to 390 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `electrical_conductivity` | table in temperature, 9 points: 1.825e+07 S/m at 273 K to 7.117e+06 S/m at 600 K | temperature 273 K to 600 K | `desai1984` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.97e-05 1/K at 273 K to 3e-05 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+| `youngs_modulus` | 99 GPa | temperature 295 K | `ledbetter1977` |
+| `poissons_ratio` | 0.242 | temperature 295 K | `ledbetter1977` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for polycrystalline zinc, p. 416 (solid). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): zinc, 7.133 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 14: zinc. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `desai1984`: P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 4, p. 1089: recommended resistivity of zinc of 99.99 % or higher purity, corrected for thermal expansion (3 % uncertainty; 5.964e-8 Ohm*m at 293 K), here as its inverse. <https://doi.org/10.1063/1.555723>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: zinc, linear expansion coefficient (dL/dT)/L293, mean of the crystal directions. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>
+- `ledbetter1977`: H. M. Ledbetter, "Elastic Properties of Zinc: A Compilation and a Review", J. Phys. Chem. Ref. Data 6(4), 1181-1203, 1977, Table 6, p. 1196: average values from room-temperature single-crystal data by Hill's method, E = 0.990e11 N/m^2 and Poisson's ratio 0.242 (2 % and 5 % uncertainty). <https://doi.org/10.1063/1.555564>
+
+## ABS (acrylonitrile butadiene styrene)
+
+`polymers/abs`: Unfilled ABS near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.17 W/(m*K) | temperature 296.15 K | `kern` |
+| `density` | 1040 kg/m^3 | temperature 296.15 K | `kern` |
+| `heat_capacity` | 1400 J/(kg*K) | temperature 296.15 K | `kern` |
+| `thermal_expansion_coefficient` | 9.5e-05 1/K | temperature 296.15 K | `kern` |
+| `youngs_modulus` | 2.3 GPa | temperature 296.15 K | `kern` |
+
+References:
+
+- `kern`: KERN GmbH, technical data sheet (RIWETA) of ABS: density 1.04 g/cm^3 (ISO 1183); tensile modulus 2300 MPa (ISO 527); thermal conductivity 0.17 W/(m*K) (ISO 22007); specific heat 1.40 J/(g*K) (IEC 1006); linear expansion 95e-6 1/K (ISO 11359). Read 29/12/2026. <https://kern.de/de/technical-datasheet/acrylonitrile-abs?n=2110_2>
+
+## Acetal (polyoxymethylene POM-C)
+
+`polymers/acetal_pom_c`: Unfilled acetal copolymer, usual in machined parts and gears, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.39 W/(m*K) | temperature 296.15 K | `ensinger` |
+| `density` | 1410 kg/m^3 | temperature 296.15 K | `ensinger` |
+| `heat_capacity` | 1400 J/(kg*K) | temperature 296.15 K | `ensinger` |
+| `thermal_expansion_coefficient` | 0.00013 1/K | temperature 296.15 K to 333.15 K | `ensinger` |
+| `youngs_modulus` | 2.8 GPa | temperature 296.15 K | `ensinger` |
+
+References:
+
+- `ensinger`: Ensinger, product page and data of "TECAFORM AH natural": density 1.41 g/cm^3; tensile modulus 2800 MPa; thermal conductivity 0.39 W/(m*K); specific heat 1.4 J/(g*K); linear expansion 13e-5 1/K from 23 to 60 degC. Read 29/12/2026. <https://www.ensingerplastics.com/en/shapes/acetal-tecaform-ah-natural>
+
+## Nylon 66 (polyamide PA 66)
+
+`polymers/nylon_66`: Unfilled extruded polyamide 66, dry, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.36 W/(m*K) | temperature 296.15 K | `ensinger` |
+| `density` | 1150 kg/m^3 | temperature 296.15 K | `ensinger` |
+| `heat_capacity` | 1500 J/(kg*K) | temperature 296.15 K | `ensinger` |
+| `thermal_expansion_coefficient` | 0.00011 1/K | temperature 296.15 K to 333.15 K | `ensinger` |
+| `youngs_modulus` | 3.5 GPa | temperature 296.15 K | `ensinger` |
+
+References:
+
+- `ensinger`: Ensinger, product page and data of "TECAMID 66 natural": density 1.15 g/cm^3; tensile modulus 3500 MPa; thermal conductivity 0.36 W/(m*K); specific heat 1.5 J/(g*K); linear expansion 11e-5 1/K from 23 to 60 degC. Read 29/12/2026. <https://www.ensingerplastics.com/en/shapes/pa66-tecamid-66-natural>
+
 ## PDMS (Dow SYLGARD 184)
 
 `polymers/pdms_sylgard_184`: Cured polydimethylsiloxane elastomer SYLGARD 184, base and curing agent 10:1.
@@ -313,6 +1334,38 @@ References:
 - `dow_sylgard184`: Dow, "SYLGARD 184 Silicone Elastomer, Technical Data Sheet", Form No. 11-3184-01-0224 S2D, 2024 (typical properties, not for specifications): specific gravity (cured) 1.03; thermal conductivity 0.27 W/(m*K); coefficient of thermal expansion 340 ppm/degC (DMA); volume resistivity 2.9e14 ohm*cm, here as conductivity 1/(2.9e12 ohm*m) = 3.4e-13 S/m. Copy read at the URL below; same values in form 11-3184-01 C (2017), https://www.farnell.com/datasheets/3154500.pdf. <https://storage.googleapis.com/eezee-technical-data/q_sRU8AQAChwjcsuePai5F.pdf>
 - `gaur1983`: U. Gaur, S.-F. Lau, B. Wunderlich, "Heat Capacity and Other Thermodynamic Properties of Linear Macromolecules. IX. Final Group of Aromatic and Inorganic Polymers", J. Phys. Chem. Ref. Data 12, 91-108, 1983, Table 8: poly(dimethyl siloxane), recommended Cp = 117.8 J/(mol*K) at 298.15 K; per repeat unit Si(CH3)2O of 74.15 g/mol, 1.59 J/(g*K). Linear (uncured, unfilled) PDMS: a proxy for the cured elastomer. <https://doi.org/10.1063/1.555679>
 
+## PEEK (polyether ether ketone)
+
+`polymers/peek`: Unfilled PEEK, a high-temperature engineering plastic, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.27 W/(m*K) | temperature 296.15 K | `ensinger` |
+| `density` | 1310 kg/m^3 | temperature 296.15 K | `ensinger` |
+| `heat_capacity` | 1100 J/(kg*K) | temperature 296.15 K | `ensinger` |
+| `thermal_expansion_coefficient` | 5e-05 1/K | temperature 296.15 K to 333.15 K | `ensinger` |
+| `youngs_modulus` | 4.2 GPa | temperature 296.15 K | `ensinger` |
+
+References:
+
+- `ensinger`: Ensinger, product page and data of "TECAPEEK natural": density 1.31 g/cm^3; tensile modulus 4200 MPa; thermal conductivity 0.27 W/(m*K); specific heat 1.1 J/(g*K); linear expansion 5e-5 1/K from 23 to 60 degC. Read 29/12/2026. <https://www.ensingerplastics.com/en/shapes/peek-tecapeek-natural>
+
+## PET (polyethylene terephthalate)
+
+`polymers/pet`: Semi-crystalline PET for machined parts near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.31 W/(m*K) | temperature 296.15 K | `ensinger` |
+| `density` | 1360 kg/m^3 | temperature 296.15 K | `ensinger` |
+| `heat_capacity` | 1200 J/(kg*K) | temperature 296.15 K | `ensinger` |
+| `thermal_expansion_coefficient` | 8e-05 1/K | temperature 296.15 K to 333.15 K | `ensinger` |
+| `youngs_modulus` | 3.1 GPa | temperature 296.15 K | `ensinger` |
+
+References:
+
+- `ensinger`: Ensinger, product page and data of "TECAPET white": density 1.36 g/cm^3; tensile modulus 3100 MPa; thermal conductivity 0.31 W/(m*K); specific heat 1.2 J/(g*K); linear expansion 8e-5 1/K from 23 to 60 degC. Read 29/12/2026. <https://www.ensingerplastics.com/en/shapes/tecapet-white>
+
 ## PMMA (cast, PLEXIGLAS GS)
 
 `polymers/pmma`: Poly(methyl methacrylate) cast sheet; typical values of the maker at 23 degC.
@@ -329,3 +1382,133 @@ References:
 References:
 
 - `evonik_plexiglas_gs`: Evonik Industries AG, "Technical Information PLEXIGLAS GS/XT", Ref. No. 222-1, September 2011, typical property values at 23 degC and 50 % RH: density (ISO 1183); thermal conductivity (DIN 52612); specific heat 1.47 J/(g*K); linear thermal expansion 0-50 degC (DIN 53752-A); short-term modulus of elasticity (ISO 527-2/1B/1); Poisson's ratio (5 %/min, up to 2 % strain). Cross-check of the specific heat: amorphous PMMA 1.37 J/(g*K) at 298.15 K (Gaur et al., J. Phys. Chem. Ref. Data 11, 1065 (1982), doi:10.1063/1.555671). <https://igepa.ee/wp-content/uploads/2017/06/211-1-PLEXIGLAS-GS-XT-en.pdf>
+
+## Polycarbonate (PC)
+
+`polymers/polycarbonate`: Unfilled polycarbonate near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.25 W/(m*K) | temperature 296.15 K | `ensinger` |
+| `density` | 1190 kg/m^3 | temperature 296.15 K | `ensinger` |
+| `heat_capacity` | 1300 J/(kg*K) | temperature 296.15 K | `ensinger` |
+| `thermal_expansion_coefficient` | 8e-05 1/K | temperature 296.15 K to 333.15 K | `ensinger` |
+| `youngs_modulus` | 2.2 GPa | temperature 296.15 K | `ensinger` |
+
+References:
+
+- `ensinger`: Ensinger, product page and data of "TECANAT natural": density 1.19 g/cm^3; tensile modulus 2200 MPa; thermal conductivity 0.25 W/(m*K); specific heat 1.3 J/(g*K); linear expansion 8e-5 1/K from 23 to 60 degC. Read 29/12/2026. <https://www.ensingerplastics.com/en/shapes/polycarbonate-tecanat-natural>
+
+## Polyethylene, high density (HDPE)
+
+`polymers/polyethylene_hd`: High-density polyethylene near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.42 W/(m*K) | temperature 296.15 K | `kern` |
+| `density` | 963 kg/m^3 | temperature 296.15 K | `kern` |
+| `heat_capacity` | 1900 J/(kg*K) | temperature 296.15 K | `kern` |
+| `thermal_expansion_coefficient` | 0.000135 1/K | temperature 296.15 K | `kern` |
+| `youngs_modulus` | 1.35 GPa | temperature 296.15 K | `kern` |
+
+References:
+
+- `kern`: KERN GmbH, technical data sheet (RIWETA) of PE-HD: density 0.963 g/cm^3 (ISO 1183); tensile modulus 1350 MPa (ISO 527); thermal conductivity 0.42 W/(m*K) (ISO 22007); specific heat 1.90 J/(g*K) (IEC 1006); linear expansion 120-150e-6 1/K (ISO 11359). Read 29/12/2026. <https://kern.de/de/technical-datasheet/polyethylene-pe-hd?n=1411_2>
+
+## Polypropylene (PP homopolymer)
+
+`polymers/polypropylene`: Unfilled polypropylene homopolymer near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.22 W/(m*K) | temperature 296.15 K | `kern` |
+| `density` | 903 kg/m^3 | temperature 296.15 K | `kern` |
+| `heat_capacity` | 1700 J/(kg*K) | temperature 296.15 K | `kern` |
+| `thermal_expansion_coefficient` | 0.00015 1/K | temperature 296.15 K | `kern` |
+| `youngs_modulus` | 1.45 GPa | temperature 296.15 K | `kern` |
+
+References:
+
+- `kern`: KERN GmbH, technical data sheet (RIWETA) of PP-H: density 0.903 g/cm^3 (ISO 1183); tensile modulus 1450 MPa (ISO 527); thermal conductivity 0.22 W/(m*K) (ISO 22007); specific heat 1.70 J/(g*K) (IEC 1006); linear expansion 100-200e-6 1/K (ISO 11359). Read 29/12/2026. <https://kern.de/de/technical-datasheet/polypropylene-pp-h?n=1502_2>
+
+## Polystyrene (solid)
+
+`polymers/polystyrene`: Solid general-purpose polystyrene, not the foam, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.17 W/(m*K) | temperature 296.15 K | `kern` |
+| `density` | 1050 kg/m^3 | temperature 296.15 K | `kern` |
+| `heat_capacity` | 1300 J/(kg*K) | temperature 296.15 K | `kern` |
+| `thermal_expansion_coefficient` | 8e-05 1/K | temperature 296.15 K | `kern` |
+| `youngs_modulus` | 3.2 GPa | temperature 296.15 K | `kern` |
+
+References:
+
+- `kern`: KERN GmbH, technical data sheet (RIWETA) of PS: density 1.05 g/cm^3 (ISO 1183); tensile modulus 3200 MPa (ISO 527); thermal conductivity 0.17 W/(m*K) (ISO 22007); specific heat 1.30 J/(g*K) (IEC 1006); linear expansion 80e-6 1/K (ISO 11359). Read 29/12/2026. <https://kern.de/de/technical-datasheet/polystyrene-ps?n=2101_2>
+
+## PTFE (polytetrafluoroethylene)
+
+`polymers/ptfe`: Unfilled PTFE near room temperature; it changes its crystal form near 19 degC.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.24 W/(m*K) | temperature 296.15 K | `kern` |
+| `density` | 2160 kg/m^3 | temperature 296.15 K | `kern` |
+| `heat_capacity` | 960 J/(kg*K) | temperature 296.15 K | `kern` |
+| `thermal_expansion_coefficient` | 0.000165 1/K | temperature 296.15 K | `kern` |
+| `youngs_modulus` | 0.42 GPa | temperature 296.15 K | `kern` |
+
+References:
+
+- `kern`: KERN GmbH, technical data sheet (RIWETA) of PTFE: density 2.16 g/cm^3 (ISO 1183); tensile modulus 420 MPa (ISO 527); thermal conductivity 0.24 W/(m*K) (ISO 22007); specific heat 0.96 J/(g*K) (IEC 1006); linear expansion 130-200e-6 1/K (ISO 11359). Read 29/12/2026. <https://kern.de/de/technical-datasheet/polytetrafluoroethylene-ptfe?n=1601_2>
+
+## PVC, rigid (PVC-U)
+
+`polymers/pvc_rigid`: Rigid (unplasticized) polyvinyl chloride, as in pipes and sheets, near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.15 W/(m*K) | temperature 296.15 K | `kern` |
+| `density` | 1380 kg/m^3 | temperature 296.15 K | `kern` |
+| `heat_capacity` | 850 J/(kg*K) | temperature 296.15 K | `kern` |
+| `thermal_expansion_coefficient` | 8e-05 1/K | temperature 296.15 K | `kern` |
+| `youngs_modulus` | 3 GPa | temperature 296.15 K | `kern` |
+
+References:
+
+- `kern`: KERN GmbH, technical data sheet (RIWETA) of PVC-U: density 1.38 g/cm^3 (ISO 1183); tensile modulus 3000 MPa (ISO 527); thermal conductivity 0.15 W/(m*K) (ISO 22007); specific heat 0.85 J/(g*K) (IEC 1006); linear expansion 80e-6 1/K (ISO 11359). Read 29/12/2026. <https://kern.de/de/technical-datasheet/polyvinyl-pvc-u?n=2690_2>
+
+## PVDF (polyvinylidene fluoride)
+
+`polymers/pvdf`: Unfilled polyvinylidene fluoride near room temperature.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | 0.19 W/(m*K) | temperature 296.15 K | `kern` |
+| `density` | 1780 kg/m^3 | temperature 296.15 K | `kern` |
+| `heat_capacity` | 1200 J/(kg*K) | temperature 296.15 K | `kern` |
+| `thermal_expansion_coefficient` | 0.00013 1/K | temperature 296.15 K | `kern` |
+| `youngs_modulus` | 2.5 GPa | temperature 296.15 K | `kern` |
+
+References:
+
+- `kern`: KERN GmbH, technical data sheet (RIWETA) of PVDF: density 1.78 g/cm^3 (ISO 1183); tensile modulus 2500 MPa (ISO 527); thermal conductivity 0.19 W/(m*K) (ISO 22007); specific heat 1.20 J/(g*K) (IEC 1006); linear expansion 130e-6 1/K (ISO 11359). Read 29/12/2026. <https://kern.de/de/technical-datasheet/polyvinylidene-pvdf?n=1651_2>
+
+## Silicon (high purity)
+
+`semiconductors/silicon`: Pure crystalline silicon; thermal conductivity tabulated up to 1000 K.
+
+| Property | Value | Valid for | Reference |
+| --- | --- | --- | --- |
+| `thermal_conductivity` | table in temperature, 6 points: 148 W/(m*K) at 300 K to 31.2 W/(m*K) at 1000 K | temperature 300 K to 1000 K | `ho1972` |
+| `density` | 2330 kg/m^3 | temperature 293.15 K | `nist_xray` |
+| `heat_capacity` | table in temperature, 3 points: 556 J/(kg*K) at 200 K to 714 J/(kg*K) at 300 K | temperature 200 K to 300 K | `nbs_mono21` |
+| `thermal_expansion_coefficient` | table in temperature, 3 points: 2.28e-06 1/K at 273 K to 2.33e-06 1/K at 300 K | temperature 273 K to 300 K | `nbs_mono29` |
+
+References:
+
+- `ho1972`: C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem. Ref. Data 1(2), 279-421, 1972: recommended values for high-purity silicon, p. 394 (5 % uncertainty from 300 to 1000 K). <https://doi.org/10.1063/1.3253100>
+- `nist_xray`: J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material constants of the elements): silicon, 2.330 g/cm^3. Read 29/12/2026. <https://doi.org/10.18434/T4D01F>
+- `nbs_mono21`: R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low Temperatures", NBS Monograph 21, 1960, Table 4, p. 12: silicon. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf>
+- `nbs_mono29`: R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: silicon, linear expansion coefficient (dL/dT)/L293. <https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf>

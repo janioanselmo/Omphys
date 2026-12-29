@@ -140,6 +140,13 @@ def plain_letters(text: str) -> str:
     return "".join(letter for letter in apart if not unicodedata.combining(letter))
 
 
+def matches(text: str, typed: str) -> bool:
+    """Whether every word typed starts a word of a text; capitals and accents do not count."""
+    parts = _APART.split(plain_letters(text))
+    words = filter(None, _APART.split(plain_letters(typed)))
+    return all(any(part.startswith(word) for part in parts) for word in words)
+
+
 def everything(catalog: Catalog, data: Any) -> tuple[Entry, ...]:
     """Return all that can be added to a model, and what it cannot take, with the reason.
 

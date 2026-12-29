@@ -1,0 +1,70 @@
+# High-purity gold. The density is the nominal value of the NIST table, taken at 20 degC. Young's
+# modulus and Poisson's ratio are left out: no open source that states them for the bulk metal
+# was found.
+schema_version: 1
+id: metals/gold
+name: Gold (annealed, high purity)
+description: Pure annealed gold; thermal and electrical conductivity tabulated up to 1000 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K"]
+      value: ["319 W/(m*K)", "317 W/(m*K)", "311 W/(m*K)", "304 W/(m*K)", "298 W/(m*K)",
+              "284 W/(m*K)", "270 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "1000 K"]}
+    reference: ho1972
+  density:
+    value: "19320 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["123.5 J/(kg*K)", "126.7 J/(kg*K)", "128.5 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    table:
+      temperature: ["273.15 K", "293 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K"]
+      value: ["4.876e7 S/m", "4.517e7 S/m", "4.403e7 S/m", "3.219e7 S/m", "2.516e7 S/m",
+              "2.051e7 S/m", "1.469e7 S/m", "1.113e7 S/m"]
+    valid_for: {temperature: ["273.15 K", "1000 K"]}
+    reference: matula1979
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["14.0e-6 1/K", "14.1e-6 1/K", "14.1e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity gold, p.
+      340 (2 % uncertainty near room temperature).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): gold, 19.32 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 8: gold.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  matula1979:
+    citation: >-
+      R. A. Matula, "Electrical Resistivity of Copper, Gold, Palladium, and Silver", J. Phys.
+      Chem. Ref. Data 8(4), 1147-1298, 1979, Table 5, p. 1209: total resistivity of annealed gold
+      of 99.999 % or higher purity (2.214e-8 Ohm*m at 293 K), here as its inverse.
+    doi: "10.1063/1.555614"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 4: gold, linear expansion coefficient
+      (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"

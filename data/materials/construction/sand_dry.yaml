@@ -1,0 +1,33 @@
+# Fine graded quartz sand (ASTM C778, Ottawa), dense packing with porosity 0.31. The other two
+# quartz sands of the source give 0.36 and 0.40 W/(m*K) when dry. Assumption: the measurements
+# were made at room temperature, taken as 25 degC.
+schema_version: 1
+id: construction/sand_dry
+name: Quartz sand (oven-dry)
+description: >-
+  Oven-dry fine quartz sand, packed to 1829 kg/m^3; a little moisture raises the conductivity
+  several times.
+
+properties:
+  thermal_conductivity:
+    value: "0.39 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dixon2023
+  density:
+    value: "1829 kg/m^3"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dixon2023
+  heat_capacity:
+    value: "761 J/(kg*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dixon2023
+
+references:
+  dixon2023:
+    citation: >-
+      C. Dixon, W. Sheng, R. Zhou, R. Horton, S. B. Jones, "Thermal property standards using
+      granular media with air-pluviation and heat pulse probe measurements", Agricultural and
+      Forest Meteorology 330, 109303, 2023, Tables 1, 4 and 5, fine sand ASTM C778: oven-dry
+      thermal conductivity 0.39 W/(m*K), bulk density 1829 kg/m^3, heat capacity of the solid 761
+      J/(kg*K). Read 29/12/2026.
+    doi: "10.1016/j.agrformet.2022.109303"

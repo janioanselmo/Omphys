@@ -1,0 +1,38 @@
+# Values of a maker's data sheet, for the plain grade without fillers: colour, filler and
+# processing change them. Assumption: values without a temperature are taken at 23 degC, that of
+# the standard tests. Poisson's ratio is left out: the sheet does not give it, so elasticity
+# needs a value of your own.
+schema_version: 1
+id: polymers/abs
+name: ABS (acrylonitrile butadiene styrene)
+description: Unfilled ABS near room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "0.17 W/(m*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  density:
+    value: "1040 kg/m^3"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  heat_capacity:
+    value: "1400 J/(kg*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  thermal_expansion_coefficient:
+    value: "95e-6 1/K"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  youngs_modulus:
+    value: "2.3 GPa"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+
+references:
+  kern:
+    citation: >-
+      KERN GmbH, technical data sheet (RIWETA) of ABS: density 1.04 g/cm^3 (ISO 1183); tensile
+      modulus 2300 MPa (ISO 527); thermal conductivity 0.17 W/(m*K) (ISO 22007); specific heat
+      1.40 J/(g*K) (IEC 1006); linear expansion 95e-6 1/K (ISO 11359). Read 29/12/2026.
+    url: "https://kern.de/de/technical-datasheet/acrylonitrile-abs?n=2110_2"

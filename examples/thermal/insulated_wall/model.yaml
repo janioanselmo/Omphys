@@ -1,0 +1,82 @@
+# The same brick wall twice, on a cold day: bare, and with 10 cm of mineral wool on the inside.
+# Run it with:  omphys run examples/thermal/insulated_wall/model.yaml
+# README.md does the sum by hand: 65.98 W/m^2 through the bare wall, 7.13 W/m^2 through the other.
+schema_version: 1
+name: insulated_wall
+description: A brick wall without and with 10 cm of mineral wool, 20 degC inside and 0 degC outside.
+
+parameters:
+  brick: 102.5 mm            # thickness of the bricks
+  wool: 100 mm               # thickness of the insulation; try 50 mm
+  height: 50 cm              # of the piece of wall that is drawn; the heat is per m^2
+  T_in: 20 degC
+  T_out: 0 degC
+  R_in: 0.13 m^2*K/W         # what the air at each surface resists (BR 443: horizontal heat flow)
+  R_out: 0.04 m^2*K/W
+
+geometry:
+  space: 2d                  # x goes from the room to the street; per metre along the wall
+  regions: [bare_bricks, bricks, insulation]
+  boundaries: [bare_inside, bare_outside, insulated_inside, insulated_outside]
+  source:
+    shapes:
+      bare: {primitive: rectangle, size: [$brick, $height], origin: [0 mm, $(1.2*height)]}
+      outer: {primitive: rectangle, size: [$brick, $height]}
+      inner: {primitive: rectangle, size: [$wool, $height], origin: [$(-wool), 0 mm]}
+    regions:
+      bare_bricks: bare
+      bricks: outer
+      insulation: inner
+    boundaries:              # the cut edges at the top and at the bottom are insulated
+      bare_inside: bare.xmin
+      bare_outside: bare.xmax
+      insulated_inside: inner.xmin
+      insulated_outside: outer.xmax
+
+mesh:
+  max_size: 20 mm
+
+materials:
+  brick:
+    regions: [bare_bricks, bricks]
+    properties:
+      thermal_conductivity: {value: 0.77 W/(m*K), reference: br443}
+    references:
+      br443:
+        citation: >-
+          B. Anderson, L. Kosmina, "Conventions for U-value calculations", BR 443, 2019 edition,
+          BRE: brick of an outer leaf 0.77 W/(m*K); surface resistances of a wall, from BS EN ISO
+          6946, 0.13 m^2*K/W inside and 0.04 m^2*K/W outside.
+        url: "https://www.cibse.org/media/wzrjrf3l/conventions-for-u-value-calculations.pdf"
+  mineral_wool:
+    regions: insulation
+    properties:
+      thermal_conductivity: {value: 0.04 W/(m*K), reference: hyperphysics}
+    references:
+      hyperphysics:
+        citation: >-
+          HyperPhysics, Georgia State University, "Thermal Conductivity": rock wool 0.04 W/(m*K),
+          from H. D. Young, University Physics, 7th ed., Table 15-5.
+        url: "http://hyperphysics.phy-astr.gsu.edu/hbase/Tables/thrcn.html"
+
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - type: convection
+        boundaries: [bare_inside, insulated_inside]
+        heat_transfer_coefficient: $(1/R_in)
+        external_temperature: $T_in
+      - type: convection
+        boundaries: [bare_outside, insulated_outside]
+        heat_transfer_coefficient: $(1/R_out)
+        external_temperature: $T_out
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  bare_surface: {point: [0 mm, $(1.7*height)]}       # what a hand feels on the wall, in the room
+  insulated_surface: {point: [$(-wool), $(0.5*height)]}

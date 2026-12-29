@@ -1,0 +1,83 @@
+# High-purity silver. The density is the nominal value of the NIST table and the elastic
+# constants come without a temperature: both are taken at 20 degC.
+schema_version: 1
+id: metals/silver
+name: Silver (annealed, high purity)
+description: Pure annealed silver; thermal and electrical conductivity tabulated up to 1000 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K"]
+      value: ["429 W/(m*K)", "429 W/(m*K)", "425 W/(m*K)", "419 W/(m*K)", "412 W/(m*K)",
+              "396 W/(m*K)", "379 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "1000 K"]}
+    reference: ho1972
+  density:
+    value: "10500 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["225 J/(kg*K)", "234 J/(kg*K)", "236 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    table:
+      temperature: ["273.15 K", "293 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K"]
+      value: ["6.817e7 S/m", "6.301e7 S/m", "6.139e7 S/m", "4.462e7 S/m", "3.478e7 S/m",
+              "2.832e7 S/m", "2.036e7 S/m", "1.563e7 S/m"]
+    valid_for: {temperature: ["273.15 K", "1000 K"]}
+    reference: matula1979
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["19.0e-6 1/K", "19.2e-6 1/K", "19.3e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "82.7 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: mst_notes
+  poissons_ratio:
+    value: 0.367
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: mst_notes
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity silver, p.
+      395 (solid metal).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): silver, 10.50 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 12: silver.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  matula1979:
+    citation: >-
+      R. A. Matula, "Electrical Resistivity of Copper, Gold, Palladium, and Silver", J. Phys.
+      Chem. Ref. Data 8(4), 1147-1298, 1979, Table 11, p. 1260: total resistivity of annealed
+      silver of 99.999 % or higher purity (1.587e-8 Ohm*m at 293 K), here as its inverse.
+    doi: "10.1063/1.555614"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: silver, linear expansion
+      coefficient (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  mst_notes:
+    citation: >-
+      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
+      Science and Technology, table "Elastic Constants" (the notes do not say where the table
+      comes from): silver, Young's modulus 12.0e6 psi and Poisson's ratio 0.367. Read 29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
