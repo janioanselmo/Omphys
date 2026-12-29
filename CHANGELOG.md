@@ -41,6 +41,11 @@ All notable changes to this project are documented here. The format follows
 - GUI: *Report...*, in the step *Results*, writes one HTML file with the model in words, the saved views, the tables and the
   checks, ready to send or print. A computer without OpenGL gets it without the pictures of the fields (ADR 0047, #706).
 - `manifest.json` keeps the model as it was run, in `model.content` (#706).
+- Material library: tantalum, and Young's modulus and Poisson's ratio of gold and platinum (#710).
+- A constant property used outside its `valid_for` warns also when another physics solves the temperature, and in the
+  coefficient of `thermal_expansion`. Results do not change (#711).
+- Benchmark of the steady flow past a cylinder at Re 20 (DFG 2D-1), run in the integration tests, and a study of the mesh and
+  the time step at Re 100 (2D-2): the largest lift is 0.003 % from the converged reference (#714).
 
 ### Changed
 
@@ -48,6 +53,8 @@ All notable changes to this project are documented here. The format follows
   toolbar. The kinds of shape are translated (#691).
 - GUI: the geometry view keeps its zoom when the outer size of the model does not change (#693).
 - GUI: the values above the geometry view read a decimal comma, `2,5` (#705).
+- GUI: a solid added in the window has elements of degree 2, written in the model. The default of the model file does not
+  change (#715).
 - `omphys report --html` writes a single file with the plots inside, and both formats name the model file without its folder
   (#706).
 - A value that is not a number in the equations stops the run with the name of the equation and what to look for, not with the
@@ -56,6 +63,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `omphys report` lost the table of fields out of range when the run had no other note (#706).
+- Material library: the elastic constants of ten pure metals and of brass C26000, aluminium 6061-T6, Ti-6Al-4V and Poisson's
+  ratio of stainless steel 304 come from public sources that can be opened. What changes most: titanium, 120.0 to 116.0 GPa and
+  0.361 to 0.318; Ti-6Al-4V, 113.8 to 110.3 GPa, 0.342 to 0.31 and 6.7 to 7.26 W/(m K) (#710, #713).
 - GUI: the end of the colour bar shows 0 when it is only round-off beside the other end (#702).
 
 ## [1.5.0] - 2026-12-29

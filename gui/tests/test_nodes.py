@@ -14,6 +14,7 @@ from omphys_gui.model import language
 from omphys_gui.model.document import NEW_MODEL, DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.library import in_groups, library_materials, search_materials
 from omphys_gui.model.library_names import GROUPS, MATERIALS, PROPERTIES, PROPERTY_TITLES
+from omphys_gui.model.meshing import choice
 from omphys_gui.model.nodes import (
     BLOCKS,
     CO_SIMULATION,
@@ -245,6 +246,17 @@ def test_names_are_free_and_a_material_goes_to_the_region_without_one() -> None:
     assert add_physics(document, "heat_transfer") == ("physics", "heat_transfer_2")
     for comment in ("# from the library\n  copper_2:", "# together", "# How they meet.\ncoup"):
         assert comment in document.text
+
+
+@pytest.mark.parametrize("kind", ["solid_mechanics", "solid_mechanics_plane_stress"])
+def test_a_new_solid_has_elements_of_degree_2(kind: str) -> None:
+    pytest.importorskip("omphys_solid")
+    document = ModelDocument("physics: {}\nmesh: {level: normal}\n")
+    assert add_physics(document, kind) == ("physics", kind)
+    assert document.value(("physics", kind)) == {"type": kind, "discretization": {"degree": 2}}
+    assert not choice(document).stiff_solid
+    add_physics(document, "heat_transfer")
+    assert document.value(("physics", "heat_transfer")) == {"type": "heat_transfer"}
 
 
 def test_the_defaults_of_the_schema_come_with_their_unit(catalog: Catalog) -> None:
