@@ -1,3 +1,4 @@
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -8,6 +9,7 @@ from omphys.domain.geometry import (
     CellShape,
     Geometry,
     MeshBox,
+    MeshLevel,
     MeshRefinement,
     MeshSize,
     MeshSpec,
@@ -212,3 +214,29 @@ def test_adaptive_refines_simplices_only() -> None:
     with pytest.raises(InvariantViolationError, match="simplex"):
         MeshSpec(adaptive=AdaptiveRefinement(0.05), cell_shape=CellShape.HYPERCUBE)
     assert MeshSpec(adaptive=AdaptiveRefinement(0.05), geometric_order=2).geometric_order == 2
+
+
+def test_a_level_takes_the_place_of_the_sizes() -> None:
+    spec = MeshSpec(level=MeshLevel.FINE)
+    assert spec.level is MeshLevel.FINE
+    assert MeshSpec().level is None
+    for by_hand in ({"max_size": MeshSize.parse("1 mm")}, {"min_size": MeshSize.parse("1 mm")}):
+        [name] = by_hand
+        with pytest.raises(InvariantViolationError, match=rf"level \(fine\).*{name}.*keep one"):
+            MeshSpec(level=MeshLevel.FINE, **by_hand)
+
+
+def test_a_level_has_no_size_to_scale() -> None:
+    with pytest.raises(InvariantViolationError, match="give max_size instead"):
+        MeshSpec(level=MeshLevel.FINE).scaled(0.5)
+
+
+@pytest.mark.parametrize("dimension", [1, 2, 3])
+def test_each_level_asks_for_more_than_the_one_before(dimension: int) -> None:
+    rules = [level.rule(dimension) for level in MeshLevel]
+    for coarser, finer in pairwise(rules):
+        assert finer.along > coarser.along
+        assert finer.across > coarser.across
+        assert finer.around >= coarser.around
+        assert finer.growth <= coarser.growth
+        assert finer.max_cells >= coarser.max_cells

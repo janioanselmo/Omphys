@@ -266,6 +266,9 @@ class GmshMeshFileReader:
         if model.mesh.refinements:
             msg = "mesh.refinements do not apply to a ready-made mesh, which is used as it is"
             raise SimulationError(msg, ("mesh", "refinements"))
+        if model.mesh.level is not None:
+            msg = "mesh.level does not apply to a ready-made mesh, which is used as it is"
+            raise SimulationError(msg, ("mesh", "level"))
         dimension = model.geometry.space.dimension
         region_tags, boundary_tags, interface_tags = model_tags(model)
         restricted = {name: interface_tags[name] for name in spec.spec.interfaces}

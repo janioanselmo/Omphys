@@ -31,6 +31,7 @@ from omphys.application.use_cases.bench_modules import (
 )
 from omphys.application.use_cases.elements import element_lines
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
+from omphys.application.use_cases.mesh_levels import level_summary, level_warning
 from omphys.application.use_cases.mesh_quality import (
     quality_lines,
     quality_summary,
@@ -335,6 +336,10 @@ def run_command(
     mesh = report.mesh
     typer.echo(f"ok  {origin}: {mesh.cells} cells, {mesh.vertices} vertices")
     _echo_warnings(report.validation.warnings)
+    if sizes := level_summary(mesh.report):
+        typer.echo(f"    {sizes}")
+    if limited := level_warning(mesh.report):
+        typer.echo(f"    warning: {limited}")
     if summary := quality_summary(mesh.quality):
         typer.echo(f"    {summary}")
     if poor := quality_warning(mesh.quality):
@@ -1121,6 +1126,10 @@ def _echo_quality(model: Path, materials: list[Path] | None, settings: list[str]
         raise typer.Exit(code=1)
     lines = quality_lines(measured.quality)
     typer.echo(f"ok  {model}: " + ("mesh quality" if lines else "1D mesh: no quality measure"))
+    if sizes := level_summary(measured.quality):
+        typer.echo(f"    {sizes}")
+    if limited := level_warning(measured.quality):
+        typer.echo(f"    warning: {limited}")
     for line in lines:
         typer.echo(f"    {line}")
 

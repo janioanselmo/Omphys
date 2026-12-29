@@ -22,12 +22,14 @@ dolfinx is needed.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 from typing import Any
 
 from omphys.application.ports.preview import NO_TAG, GeometryPreview
 from omphys.application.ports.simulation import SimulationError
+from omphys.domain.geometry import MeshLevel
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.common import GmshPlan, model_tags
 from omphys.infrastructure.gmsh.mesher import builder_for
@@ -65,6 +67,9 @@ class GmshPreviewer:
             If the source is invalid or cannot be built (the same messages as
             a run), or Gmsh is missing.
         """
+        if model.mesh.level is not None:  # the shape is what matters here, not the cells
+            mesh = replace(model.mesh, level=MeshLevel.COARSE)
+            model = SimulationModel.geometry_only(model.name, model.geometry, mesh)
         builder = builder_for(source)
         plan = builder.plan(model, source, base_dir)
         try:

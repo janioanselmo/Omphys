@@ -49,6 +49,7 @@ geometry:
   interfaces: {}                  # optional; faces between two regions, see "Interfaces"
 
 mesh:                             # optional
+  # level: normal                 # sizes from the geometry, in place of the next two; see "Mesh size"
   max_size: 5 mm
   min_size: 1 mm
   geometric_order: 1              # 1 | 2; 2: curved cells, see "Curved cells"
@@ -653,6 +654,56 @@ physics:
   any number of processes.
 
 ## Mesh size
+
+Give the size of the cells in one of two ways: a level, or sizes by hand.
+
+(mesh-level)=
+### Automatic levels
+
+```yaml
+mesh:
+  level: normal                   # coarse | normal | fine | very_fine
+```
+
+Omphys measures the geometry and chooses the sizes (ADR 0075): larger cells in the bulk, smaller
+ones in thin parts, around holes and other curved sides, on short edges and on narrow faces.
+
+| Level | Largest cell, as a part of the body's diagonal (1D, 2D, 3D) | Cells across a thin part (1D, 2D, 3D) | Cells around a full circle (2D, 3D) | Most cells (2D, 3D) |
+| --- | --- | --- | --- | --- |
+| `coarse` | 1/20, 1/15, 1/10 | 5, 2, 1 | 12, 8 | 20 000, 30 000 |
+| `normal` | 1/50, 1/30, 1/18 | 10, 4, 2 | 24, 14 | 50 000, 100 000 |
+| `fine` | 1/100, 1/60, 1/30 | 20, 6, 3 | 48, 22 | 150 000, 300 000 |
+| `very_fine` | 1/200, 1/120, 1/48 | 40, 10, 4 | 96, 32 | 400 000, 800 000 |
+
+**A level is a starting point, not a promise of accuracy.** It sees the shape of the body, not
+what happens in it. It does not see a boundary layer of a flow, a front that moves, a wave shorter
+than the cells, or a corner where the field has no limit. Run the next level and compare the number
+you need: if it changes too much, the mesh is not fine enough. [ADR 0075](../adr/0075-automatic-mesh-levels.md)
+has the errors measured on examples with a known solution.
+
+- **Bending and thin layers need elements of degree 2** (`discretization: {degree: 2}` in the physics). With
+  degree 1, which is what a solid has without it, the deflection of a slender beam was 11 % too small at `normal`, against
+  0.1 % with degree 2.
+- `level` replaces `max_size` and `min_size`: a file with both is refused. Without `level` the mesh
+  is the same as before.
+- `refinements` work with it, and the smallest size applies. Use them for what a level cannot see.
+  A refinement larger than the level's largest size would do nothing, and is refused.
+- The first mesh of `adaptive` can come from a level.
+- The number of cells is estimated before meshing. Where the details ask for more cells than the
+  limit of the level, they get larger ones, and `omphys run` warns. It happens in large thin sheets
+  and in parts with many small holes. The limit is near, not exact, and does not count
+  `refinements`.
+- A curved side keeps at least 5 cells around it. Where that alone goes far above the limit, as for a
+  wire thousands of times longer than its radius, the run stops before meshing and says so.
+- The sharp tip of a cone often makes Gmsh fail, with a level as with a size by hand. End it in a small flat.
+- The mesh follows the geometry: a sweep that changes a thickness gets the cells of each thickness.
+- A mesh file (`source.mesh`) is used as it is, and refuses a level. `omphys verify` needs
+  `max_size`, because it halves it.
+- The geometry preview shows the shape with a few cells of its own, not those of the level.
+- `manifest.json` has the level under `geometry.level`: the largest and the smallest size (m), the
+  estimated cells and, if the details were left coarser, what they asked for (`limited`).
+
+### Sizes by hand
 
 `mesh.max_size` and `mesh.min_size` apply when Omphys meshes the geometry with
 Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):

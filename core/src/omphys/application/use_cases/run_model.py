@@ -37,6 +37,7 @@ from omphys.application.ports.simulation import (
     SolveResult,
 )
 from omphys.application.ports.sweep import TableWriter
+from omphys.application.use_cases.mesh_levels import level_warning
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.coupling import RecordedData
@@ -694,6 +695,8 @@ def _run_model(
         problem = validation.failure(error, "meshing")
         return RunReport(validation, output_dir, problems=(problem,))
     events.emit("mesh_end", {"cells": mesh.cells, "vertices": mesh.vertices})
+    if limited := level_warning(mesh.report):  # ADR 0075
+        events.emit("warning", {"message": limited})
     if poor := quality_warning(mesh.quality):
         events.emit("warning", {"message": poor})
     try:

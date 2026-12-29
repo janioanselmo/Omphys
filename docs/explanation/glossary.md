@@ -20,7 +20,7 @@ lists every one.
 | Interface | A boundary between two regions, where interface conditions apply (contact resistance, a surface source, a fixed value). | Interface |
 | Geometry source (`GeometrySource`) | Where the geometry comes from: a Gmsh primitive (`box`, `rectangle`...), a CAD file (STEP, IGES, BREP), an STL file, a Gmsh mesh file, or FreeCAD. | Fonte de geometria |
 | `sides` | For a primitive, which sides (`xmin`, `xmax`, ...) form each named boundary. | Lados |
-| Mesh, `max_size` | The cells (triangles, tetrahedra...) the geometry is divided into by Gmsh; `max_size` is the largest cell size. | Malha, tamanho máximo |
+| Mesh, `max_size` | The cells (triangles, tetrahedra...) the geometry is divided into by Gmsh; `max_size` is the largest cell size. A `level` (coarse to very fine) chooses the sizes from the geometry. | Malha, tamanho máximo, nível |
 | Material | The properties assigned to some regions (`thermal_conductivity`, `youngs_modulus`...), each with a unit and, optionally, a reference; written in the model or taken from a `library`. | Material |
 | Property model (`PropertyModel`) | How a property is given: a constant, a table in a field (linear interpolation) or an expression. | Modelo de propriedade |
 | `valid_for` | The range of a field over which a property is valid; the run warns when the solution leaves it. | Faixa de validade |

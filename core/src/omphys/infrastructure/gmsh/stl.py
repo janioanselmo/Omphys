@@ -1009,7 +1009,7 @@ class GmshStlMesher:
             report = _map(
                 gmsh, stl, geometry, faces, volumes, region_tags, boundary_tags, restricted
             )
-            report.update(apply_mesh_settings(gmsh, model))
+            report.update(apply_mesh_settings(gmsh, model, generate))
             try:
                 gmsh.model.mesh.generate(generate)
             except Exception as error:  # Gmsh raises a bare Exception
