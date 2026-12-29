@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-29
+
+**This version corrects results of earlier ones.** Look at *Fixed* if you used:
+
+- `surface_to_surface` radiation in which something hides part of the view, an obstacle or a cavity that is not convex
+  (0.1.0 to 1.4.0). In our tests a view factor was off by up to 14 % in planar 2D models and 1 % in 3D and axisymmetric
+  ones, and more `rays` did not help. In closed cavities a correction takes most of it away; open ones
+  (`ambient_temperature`) kept all of it. Run these models again;
+- a solid with `formulation: mixed` held on every side, with `poissons_ratio: 0.5` and a stiffness that follows a field
+  solved with it (1.3.0 to 1.4.0, wrong pressure).
+
+`omphys-rf` (electromagnetic waves and cavity modes) is in the repository, but is not in the packages, the image or the
+installers of this version.
+
 ### Added
 
 - Radiation between surfaces (`surface_to_surface`) on curved cells, `mesh.geometric_order: 2`, in 2D, axisymmetric and 3D
@@ -16,7 +30,7 @@ All notable changes to this project are documented here. The format follows
   same model and then removes the old one. If something fails, or the program closes in the middle, the next start finishes
   the update or undoes it (ADR 0074, part 5; #680).
 - The installation of a new version beside the old one, with a record that lets the next start finish or undo it (ADR 0074,
-  part 4); no button calls it yet. `Install-Omphys.ps1 -EngineFile` installs and tries an engine without using it (#677).
+  part 4). `Install-Omphys.ps1 -EngineFile` installs and tries an engine without using it (#677).
 - GUI: tells of a new version. It asks once, on the second opening, whether to check (once more if there is no answer), then
   checks at most once a day a list signed with the project's key, and shows a bar with what is new and how to update;
   *Help → Check for updates* checks at once. `OMPHYS_NO_UPDATE_CHECK=1` turns it off (ADR 0074, #674).
@@ -136,6 +150,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Radiation between surfaces with an obstacle in the way gives different results** (`surface_to_surface`, flat
+  facets; every version from 0.1.0 to 1.4.0). The two ends of the rays depended on one another, so more `rays` did not bring
+  the visible fraction to the exact one, and planar 2D models weighted the rays with the kernel of 3D. Raw view factors with
+  16 / 256 rays, one circle around another: 2.3e-3 / 2.1e-3 off, against 9.1e-2 with either. In closed cavities the correction
+  of the factors already took most of the error away; open ones kept it. In a few coarse cases the default 16 rays are now a
+  little further off: raise `rays`. Some closed cavities were also refused as open. Surfaces with nothing between them do not
+  change; stored view factors are computed again once (ADR 0022, #688).
 - On Windows, programs started by name are found again after Gmsh was used: Gmsh cut the `PATH` of the process (#683).
 - An older version that cannot be removed no longer keeps an update open for ever: after three starts Omphys says so once and
   leaves it to *Help → Remove older versions...* (#683).
@@ -1953,7 +1974,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/janioanselmo/Omphys/compare/v1.2.0...v1.3.0
