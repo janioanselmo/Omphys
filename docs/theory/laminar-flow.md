@@ -146,7 +146,19 @@ the time derivative (0 in a steady flow). Without inertia the first term is enou
 of continuity is scaled to the size of the momentum equations, so that one tolerance judges both,
 and the residual is computed again from the matrix before the answer is accepted.
 
-MEASURETHEORY
+**Measured** in one process of at most 6 GB (29/12/2026; the tables, the times and the
+alternatives are in ADR 0077):
+
+| Flow, second-order velocity | Direct, largest that ran | Iterative, largest that ran | Iterations per linear system |
+| --- | --- | --- | --- |
+| Square duct, Stokes | 71 300 unknowns, 1.5 GB | 264 668 unknowns, 1.5 GB | 39 to 53, from 4 to 16 cells across |
+| Channel, Re 100 | 39 020 unknowns, 0.8 GB | 264 668 unknowns, 1.5 GB | 22 to 25, from 6 to 16 cells across |
+| Closed cavity, Re 100 | 63 414 unknowns, 1.6 GB | 292 015 unknowns, 1.7 GB | 32 to 40, from 6 to 24 cells per side |
+
+Up to about 40 000 unknowns the direct solver is as fast or faster. The iterations hardly depend on
+the mesh, and grow with the Reynolds number: in the cavity with 16 cells per side, 26 at Re 10, 37 at
+100, 46 at 200 and 128 at 400. A mesh too coarse for the convection makes it give up: the steady
+channel at Re 1000 with 12 cells across did. It stops then, and gives no result.
 
 ## Transient steps
 

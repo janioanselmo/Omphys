@@ -9,9 +9,9 @@
 
 ADR 0033 solves the velocity and the pressure of a flow by a direct factorisation (MUMPS) and left
 the iterative solver for later. In 3D the factors grow much faster than the mesh. Measured on
-29/12/2026 with one process limited to 6 GB (developed flow in a square duct, table below), the
-direct solver takes DIRECTSMALL and no longer fits at DIRECTFAIL unknowns: a mesh of 12 cells across
-the duct. The matrix itself is a small part of that.
+29/12/2026 with one process limited to 6 GB of address space (developed flow in a square duct, table
+below), the direct solver takes 0.8 GB for 39 020 unknowns and 1.5 GB for 71 300, and no longer runs
+at 118 660: a mesh of 12 cells across the duct.
 
 The matrix is a saddle point, so the iterative solver of the other physics (conjugate gradients with
 algebraic multigrid) does not apply. The literature agrees on the frame, a Krylov method
@@ -54,12 +54,69 @@ iterative solver goes without, and says to march with a transient step instead.
 
 ## Measurements
 
-29/12/2026, dolfinx 0.11, PETSc 3.25, one machine shared with other work (times are indicative: the
-same run varied by up to a factor of two), at most 6 GB of address space per process, P2-P1 on
-tetrahedra. Time of the whole run without the compilation of the forms, and largest memory of the
-process (sum of the processes).
+29/12/2026, dolfinx 0.11, P2-P1 on tetrahedra, at most 6 GB of address space per process. Time of
+the whole run without the compilation of the forms, and largest memory of the processes together.
+**The machine was shared with other work: the same run varied by a factor of three, so the times are
+an indication only.** The memory and the iterations do not depend on that.
 
-MEASURETABLES
+Developed Stokes flow in a square duct, 3 sides long, between two pressures. One linear system, to
+10⁻⁸. The flow is 0.035143 m³/s on the finest mesh, 0.035144 exactly.
+
+| Cells across | Unknowns | Direct | Iterative | Iterations |
+| --- | --- | --- | --- | --- |
+| 4 | 6 680 | 0.4 s, 0.28 GB | 1.0 s, 0.24 GB | 39 |
+| 6 | 18 015 | 2.1 s, 0.45 GB | 3.9 s, 0.29 GB | 42 |
+| 8 | 39 020 | 5.7 s, 0.83 GB | 6.6 s, 0.39 GB | 44 |
+| 10 | 71 300 | 15 s, 1.54 GB | 13 s, 0.55 GB | 45 |
+| 13 | 146 349 | does not fit | 34 s, 0.92 GB | 49 |
+| 16 | 264 668 | does not fit | 63 s, 1.50 GB | 53 |
+| 20 | about 500 000 | does not fit | does not fit | |
+
+Closed cavity with a moving lid, Re 100, to 10⁻⁸ in 4 iterations of Newton's method (5 linear
+systems with the Stokes flow it starts from).
+
+| Cells per side | Unknowns | Direct | Iterative | Iterations per system |
+| --- | --- | --- | --- | --- |
+| 6 | 6 939 | 2.5 s, 0.29 GB | 5.6 s, 0.25 GB | 32 |
+| 8 | 14 824 | 7.5 s, 0.41 GB | 14 s, 0.28 GB | 33 |
+| 12 | 41 430 | 32 s, 0.97 GB | 32 s, 0.42 GB | 35 |
+| 14 | 63 414 | 69 s, 1.56 GB | 56 s, 0.53 GB | 35 |
+| 16 | 92 201 | does not fit | 164 s, 0.68 GB | 37 |
+| 20 | 172 272 | does not fit | 400 s, 1.09 GB | 38 |
+| 24 | 292 015 | does not fit | 352 s, 1.71 GB | 40 |
+
+Channel with a uniform inlet, Re 100 on its side, 4 iterations of Newton's method.
+
+| Cells across | Unknowns | Direct | Iterative | Iterations per system |
+| --- | --- | --- | --- | --- |
+| 6 | 18 015 | 10 s, 0.45 GB | 13 s, 0.30 GB | 23 |
+| 8 | 39 020 | 28 s, 0.83 GB | 14 s, 0.39 GB | 23 |
+| 12 | 118 660 | does not fit | 54 s, 0.78 GB | 22 |
+| 16 | 264 668 | does not fit | 166 s, 1.51 GB | 25 |
+
+**Reynolds number** (steady flow; average iterations per linear system, and the most):
+
+| Re | Channel | Cavity, 16 cells |
+| --- | --- | --- |
+| 10 | 12 cells: 26 (46) | 26 (38) |
+| 100 | 12 cells: 22 (46) | 37 (41) |
+| 200 | not run | 46 (52) |
+| 400 | 16 cells: 27 (49) | 128 (178) |
+| 1000 | 12 cells: gave up | not run |
+
+**Two processes** take the iterations of one, within two: duct, 13 cells, 50 (49 in one); cavity at
+Re 100, 16 cells, 38 (37); channel at Re 100, 12 cells, 24 (22). The memory of the two together was
+1.4, 1.7 and 2.0 GB, against 0.9, 0.7 and 0.8 GB. The gain in time was not measured: the machine was
+too busy.
+
+**Transient** (BDF2, five steps of 0.1 s from rest, side 1 m, 1 m/s):
+
+| Flow | Unknowns | Direct | Iterative | Iterations per system |
+| --- | --- | --- | --- | --- |
+| Channel, Re 400, 8 cells across | 39 020 | 290 s, 0.83 GB | 254 s, 0.40 GB | 13 (25) |
+
+The flow through the outlet and the force on the walls agree to 2·10⁻⁸ and 4·10⁻⁸. These two runs
+were made while the machine was busiest. Larger meshes and Re 1000 in time were not measured.
 
 ## Alternatives considered
 
@@ -86,7 +143,7 @@ MEASURETABLES
 ## Consequences
 
 - 3D flows several times larger fit the same computer.
-- For small meshes the direct solver stays faster and more robust: keep it below about THRESHOLD
+- For small meshes the direct solver stays faster and more robust: keep it below about 40 000
   unknowns, and always in 2D.
 - Not done: monolithic groups with a flow, where the velocity and the pressure of the flow would be
   blocks beside the temperature; it needs a preconditioner with the coupling between them, and the
