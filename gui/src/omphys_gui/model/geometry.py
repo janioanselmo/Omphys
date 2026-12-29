@@ -446,6 +446,17 @@ class Preview:
         }
         return self._facets_of(held)
 
+    def cells_of_copy(self, shape: str) -> tuple[int, ...]:
+        """Return the cells of the faces on the sides of a shape: its first copy, if repeated."""
+        own = [side for side in self.sides() if shape_of(side) == shape]
+        return self.cells_on([s for s in own if not re.search(r"\[(?!1(,1)*\])", s)])
+
+    def box(self, cells: Iterable[int]) -> tuple[tuple[float, ...], tuple[float, ...]]:
+        """Return the two corners of the box around some cells (m)."""
+        points = [self.points[place] for cell in cells for place in self.cells[cell]]
+        columns = list(zip(*points, strict=True))
+        return tuple(map(min, columns)), tuple(map(max, columns))
+
     def cells_only_of(self, shapes: Iterable[str]) -> tuple[int, ...]:
         """Return the cells that some shapes alone make: what the view hides with them.
 
