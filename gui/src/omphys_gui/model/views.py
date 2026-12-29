@@ -50,6 +50,7 @@ TABLE_TITLES: Mapping[str, str] = {
 
 _DEFAULTS: Mapping[str, Any] = {
     "arrows": False,
+    "streamlines": False,
     "same_colours": False,
     "as_table": False,
     "points": LINE_POINTS,
@@ -276,6 +277,10 @@ def suggested_name(view: View) -> str:
         name += ", " + (str(view["probe"]) if view.get("probe") else tr("point probes"))
     elif isinstance(cut := view.get("cut"), Mapping):
         name += ", " + _cut_words(cut)
+    if view.get("streamlines"):
+        name += ", " + tr("streamlines")
+    if view.get("equal_values"):
+        name += ", " + tr("equal values")
     if view.get("mode"):
         name += ", " + tr("mode {0}").format(view["mode"])
     if view.get("time"):
@@ -320,6 +325,10 @@ def described(view: View) -> tuple[str, ...]:
         lines.append(tr("Deformed, {0:g} times").format(view["deformed"]))
     if view.get("arrows"):
         lines.append(tr("With arrows"))
+    if view.get("streamlines"):
+        lines.append(tr("With streamlines"))
+    if view.get("equal_values"):
+        lines.append(tr("With {0} equal values").format(view["equal_values"]))
     if view.get("same_colours"):
         lines.append(tr("Same colours at all steps"))
     return tuple(lines)

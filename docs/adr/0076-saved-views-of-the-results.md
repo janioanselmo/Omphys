@@ -47,6 +47,9 @@ In the interface the views are entries of the model tree, in the step *Results*:
 renames, removes, moves and undoes. One button, *Save view...*, is new beside the results. A view
 that these results cannot show stays in the list and says what is missing.
 
+- A `picture` may also have `streamlines` and `equal_values` (how many): both are optional, so
+  a view without them is as before.
+
 ## Alternatives considered
 
 - **A file beside the model** (`model.views.yaml`). The model file would not change, and older

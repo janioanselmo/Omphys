@@ -141,6 +141,8 @@ class Drawing:
                 warp,
                 job.arrows and not field.modes,  # they do not swing with the shape
                 span,
+                streamlines=job.streamlines and not field.modes,
+                equal_values=0 if field.modes else job.equal_values,
             )
             if job.camera is not None and not placed:
                 self._place_camera(scene.plotter, job.camera)

@@ -83,6 +83,10 @@ class VideoJob:
         a scale of its own).
     arrows : bool, optional
         Whether to draw a vector field's arrows.
+    streamlines : bool, optional
+        Whether to draw lines that follow a vector field.
+    equal_values : int, optional
+        At how many values to draw where the field has them; 0 for none.
     camera : tuple or None, optional
         Position, focal point, up direction (9 numbers) and vertical view angle in degrees;
         ``None`` for the usual point of view.
@@ -105,6 +109,8 @@ class VideoJob:
     section: tuple[str, int, float] = ("none", 0, 0.5)
     warp: float | None = None
     arrows: bool = False
+    streamlines: bool = False
+    equal_values: int = 0
     camera: tuple[float, ...] | None = None
     span: tuple[tuple[int | None, float, float], ...] | None = None
     ffmpeg: str = ""

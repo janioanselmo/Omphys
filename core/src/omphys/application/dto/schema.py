@@ -1134,7 +1134,9 @@ class PictureViewDoc(_FieldViewDoc):
     """The geometry coloured by a field.
 
     ``cut`` clips or slices it, ``deformed`` moves it by the displacement times that factor,
-    ``arrows`` draws a vector field's arrows and ``same_colours`` keeps one range of colours
+    ``arrows`` draws a vector field's arrows, ``streamlines`` the lines that follow it, and
+    ``equal_values`` where the field has each of that many values, evenly spread: surfaces in a
+    solid, lines in a flat geometry or in a slice. ``same_colours`` keeps one range of colours
     over all the instants. Without a ``camera`` it is seen as when results are opened.
     """
 
@@ -1142,6 +1144,8 @@ class PictureViewDoc(_FieldViewDoc):
     cut: CutDoc | None = None
     deformed: float | None = None
     arrows: bool = False
+    streamlines: bool = False
+    equal_values: int | None = Field(default=None, ge=1, le=50, strict=True)
     same_colours: bool = False
     camera: CameraDoc | None = None
 
