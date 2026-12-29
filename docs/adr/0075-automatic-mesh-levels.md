@@ -55,7 +55,7 @@ does not reach the new code and has the mesh it had.
 The cells are estimated on the coarse mesh, before the final one: the integral of one over the size to
 the power of the dimension. Above the limit of the level the smallest sizes are raised until the estimate
 fits. The run then warns with the size the details asked for and the one they got. On the
-geometries below the estimate was within 25 % of the cells made, from `normal` up.
+geometries below the estimate was within 30 % of the cells made, from `normal` up.
 
 - A curved side keeps at least 5 cells around it: with fewer Gmsh cannot close a cylinder, and may
   never end. If the cells are then more than twice the limit, the run is refused before meshing.
@@ -67,7 +67,61 @@ geometries below the estimate was within 25 % of the cells made, from `normal` u
 
 ## Measurements
 
-@@TABLES@@
+Measured on 2026-12-29 with dolfinx 0.11 and Gmsh 4.15, in serial, one run at a time, on a PC with 8 cores that other
+work kept between 6 and 100 % busy: the times are only an order of magnitude, the cells and errors do not depend on it.
+Errors are relative (temperatures: of the rise) to an exact solution, except the ones marked: † published
+values, ‡ the same model with much finer cells. *By hand* is the size in the example's file.
+
+**Cells and error of each level**
+
+| Case | By hand | `coarse` | `normal` | `fine` | `very_fine` |
+| --- | --- | --- | --- | --- | --- |
+| Insulated pipe, axisymmetric, degree 1: temperature | 290: 0.13 % | 164: 0.05 % | 588: 0.03 % | 2 320: 0.01 % | 9 214: 0.005 % |
+| Thin fin, 2D, degree 1: temperature of the tip | 2 080: 0.004 % | 406: 0.004 % | 1 976: 0.004 % | 3 968: 0.004 % | 10 884: 0.004 % |
+| Slender cantilever, 2D, degree 2: deflection | 834: 0.10 % | 166: 0.13 % | 618: 0.10 % | 1 254: 0.09 % | 3 394: 0.09 % |
+| **The same, degree 1** | 834: 7.7 % | 166: **32 %** | 618: **11 %** | 1 254: **5.9 %** | 3 394: 2.2 % |
+| Small hole in a plate, 2D, degree 2: peak stress | 932: 34 % | 281: **17 %** | 1 035: **5.5 %** | 3 896: 1.4 % | 15 122: 0.4 % |
+| Plate capacitor, axisymmetric, degree 2: charge ‡ | 14 792: 0.23 % | 367: 0.97 % | 1 318: 0.29 % | 4 560: 0.16 % | 17 128: 0.07 % |
+| Driven cavity, 2D, degree 2 and 1: velocity † | 3 696: 0.01 % | 274: 0.09 % | 1 096: 0.04 % | 4 206: 0.01 % | 16 702: 0.004 % |
+| Re-entrant corner, 2D, degree 1: energy | 4 670: 0.05 % | 230: 1.2 % | 810: 0.5 % | 3 242: 0.2 % | 12 532: 0.08 % |
+| **Boundary layer of a flow (`pde`), 2D, degree 1: value inside it** | 36 844: 0.2 % | 86: **36 %** | 328: **18 %** | 846: **7.0 %** | 3 360: 1.3 % |
+| Hollow sphere, 3D, degree 2, flat facets: heat flow | 18 164: 0.7 % | 473: 5.8 % | 2 482: 2.5 % | 11 601: 1.0 % | 45 451: 0.4 % |
+| The same with `geometric_order: 2` | | 473: 0.6 % | 2 482: 0.1 % | 11 601: 0.02 % | 45 451: 0.003 % |
+| Small cavity in a block, 3D, degree 2: temperature rise | 7 126: 11 % | 2 964: 9.2 % | 9 989: 2.6 % | 34 090: 0.8 % | 113 582: 0.5 % |
+| Circuit board, thin layers, 3D, degree 2: temperature ‡ | 52 253: 0.07 % | 7 997: 0.5 % | 46 458: 0.1 % | 146 949: 0.2 % | 302 946: 0.01 % |
+| **The same, degree 1** | 52 253: 9.7 % | 7 997: **16 %** | 46 458: **8.5 %** | 146 949: **8.5 %** | 302 946: **7.0 %** |
+
+In the small hole and the small cavity the size by hand was a plain fraction of the body, what a beginner would write.
+The whole run took 3 to 20 s in most rows; the longest was the board at `very_fine`, 87 s.
+
+**What a level does not solve:**
+
+- **Bending and thin layers with elements of degree 1.** Two or three flat cells of degree 1 across a thin part are too
+  stiff, or conduct badly between the layers. In the board a finer level hardly helps. Write
+  `discretization: {degree: 2}`: without it a solid has degree 1.
+- **What the solution does inside the body.** A boundary layer, a hot spot or a front is not in the shape. Use
+  `refinements` or `adaptive`.
+- **Curved sides in 3D.** The facets cut the volume; `geometric_order: 2` gains more than a finer level.
+- **The peak at a small detail at `coarse`**, which is for trying a model out.
+
+**Making the mesh** (Gmsh only)
+
+| Geometry | `coarse` | `normal` | `fine` | `very_fine` |
+| --- | --- | --- | --- | --- |
+| Bracket with a hole, 2D | 222, 0.2 s, 0.80 | 774, 0.2 s, 0.78 | 2 775, 0.3 s, 0.78 | 10 455, 0.9 s, 0.72 |
+| Copper trace on a board, 2D | 1 511, 0.2 s, 0.58 | 5 361, 0.3 s, 0.69 | 9 947, 0.5 s, 0.68 | 23 928, 1.5 s, 0.70 |
+| Hollow sphere, 3D | 458, 1.1 s, 0.34 | 2 415, 0.9 s, 0.30 | 11 764, 1.2 s, 0.30 | 45 414, 2.3 s, 0.25 |
+| Two needles in a block, 3D | 2 921, 0.7 s, 0.20 | 10 120, 1.0 s, 0.30 | 33 107, 1.5 s, 0.22 | 102 354, 5.4 s, 0.21 |
+| Circuit board, 3D | 7 779, 1.1 s, 0.00 | 46 849, 2.8 s, 0.31 | 147 634, 9.4 s, 0.24 | 304 284, 22.4 s, 0.24 |
+| Part from an STL file, 3D | 581, 0.6 s, 0.23 | 2 368, 0.6 s, 0.30 | 7 176, 0.8 s, 0.30 | 25 683, 1.9 s, 0.30 |
+| Block with 36 holes, 3D | 46 857, 21.9 s, 0.28; limited | 114 746, 25.4 s, 0.28; limited | 330 834, 32.4 s, 0.18; limited | 888 675, 82.3 s, 0.26; limited |
+| Heat sink with thin fins, 3D | 33 191, 8.2 s, 0.03; limited | 106 737, 13.4 s, 0.00; limited | 314 925, 31.1 s, 0.00; limited | 972 847, 75.3 s, 0.16; limited |
+| Sheet, 1 m by 1 mm, 3D | 32 656, 5.3 s, 0.00; limited | 106 497, 17.8 s, 0.00; limited | 323 958, 76.0 s, 0.00; limited | not measured |
+
+Each cell has the number of cells, the time and the quality of the worst one (SICN; 1 is ideal). *Limited*: the
+details would need more cells than the level allows. The sheet at `very_fine` was stopped by the time limit of the
+measurement, 200 s. The heat sink and the sheet have flat cells at some levels (10 to 307 of them): where a
+part is that thin, one sharp cell in a corner is hard to avoid, and the run warns.
 
 ## Alternatives considered
 

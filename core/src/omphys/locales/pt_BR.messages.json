@@ -212,5 +212,7 @@
   "orientation axis {0} needs three components (x, y, z), got {1:value}": "o eixo {0} da orientação precisa de três componentes (x, y, z); recebidos {1}",
   "{0} must have the dimension of {1}, the expression gives {2:unit}": "{0} deve ter a dimensão de {1}; a expressão dá {2}",
   "{0} must have the dimension of {1}, its values have {2:unit}": "{0} deve ter a dimensão de {1}; os valores dela têm {2}",
-  "division by zero": "divisão por zero"
+  "division by zero": "divisão por zero",
+  "level ({0}) chooses the cell sizes from the geometry and {1} gives them by hand: keep one of the two (refinements work with both)": "level ({0}) escolhe os tamanhos das células a partir da geometria, e {1} os dá à mão: fique com um dos dois (refinements funciona com ambos)",
+  "level does not apply to a ready-made mesh (geometry.source.mesh), which is used as it is: leave level out": "level não vale para uma malha pronta (geometry.source.mesh), que é usada como está: retire level"
 }

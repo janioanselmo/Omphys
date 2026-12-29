@@ -20,7 +20,7 @@ from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.common import build_mesh
 from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector, builder_for
 from omphys.infrastructure.gmsh.preview import GmshPreviewer
-from omphys.interfaces.api import validate
+from omphys.interfaces.api import preview, validate
 
 pytestmark = pytest.mark.integration
 
@@ -367,3 +367,12 @@ def test_the_quality_of_a_mesh_comes_with_the_sizes_of_its_level(model: Any) -> 
     quality = GmshQualityInspector().quality(*model(HOLED_PLATE, {"level": "coarse"}), Path())
     assert quality["sicn"]["min"] > 0.3
     assert quality["level"]["smallest_size_m"] == pytest.approx(2 * math.pi * 1e-3 / 12, rel=0.02)
+
+
+def test_a_model_being_written_is_shown_with_its_level(tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    geometry = _rectangle("50 mm", "50 mm")
+    document = {"schema_version": 1, "name": "m", "geometry": geometry, "mesh": {"level": "fine"}}
+    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    report = preview(path, geometry_only=True)
+    assert report.ok, report.problems

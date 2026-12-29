@@ -68,7 +68,8 @@ class GmshPreviewer:
             a run), or Gmsh is missing.
         """
         if model.mesh.level is not None:  # the shape is what matters here, not the cells
-            model = replace(model, mesh=replace(model.mesh, level=MeshLevel.COARSE))
+            mesh = replace(model.mesh, level=MeshLevel.COARSE)
+            model = SimulationModel.geometry_only(model.name, model.geometry, mesh)
         builder = builder_for(source)
         plan = builder.plan(model, source, base_dir)
         try:
