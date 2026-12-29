@@ -1326,7 +1326,6 @@
   "How far does a steel beam bend with a load at its free end?": "Quanto uma viga de aço se curva com uma carga na ponta livre?",
   "How hot does a 2 W component get on a board cooled by air?": "Quanto esquenta um componente de 2 W numa placa resfriada pelo ar?",
   "How hot does a plate get when it is heated from below, more on one side?": "Quanto esquenta uma placa aquecida por baixo, mais de um lado que do outro?",
-  "Insulation of a steam pipe": "Isolamento de um tubo de vapor",
   "Intermediate": "Intermediário",
   "Living tissue": "Tecido vivo",
   "Mesh that adapts itself": "Malha que se adapta sozinha",
@@ -1347,7 +1346,6 @@
   "The electric field between two charged discs, and what spreads around the edges.": "O campo elétrico entre dois discos carregados, e o que se espalha pelas bordas.",
   "The frequencies at which a steel beam vibrates by itself, and its shapes.": "As frequências em que uma viga de aço vibra sozinha, e as formas que ela toma.",
   "The heat crowds at an inner corner, so the mesh is made finer there.": "O calor se concentra num canto interno, e por isso a malha é mais fina ali.",
-  "The heat that a layer of insulation around a hot pipe still lets out.": "O calor que ainda escapa pela camada de isolamento de um tubo quente.",
   "A wall warms and cools every 10 minutes, and the mesh is refined where it matters.": "Uma parede esquenta e esfria a cada 10 minutos, e a malha é refinada onde importa.",
   "Two reactions in a row": "Duas reações em sequência",
   "Vibration of a beam": "Vibração de uma viga",
@@ -1355,5 +1353,15 @@
   "Water flows through a pipe and gets warmer along the hot wall.": "A água passa por um tubo e esquenta ao longo da parede quente.",
   "Water heated in a pipe": "Água aquecida num tubo",
   "{0} min": "{0} min",
-  "{0} s": "{0} s"
+  "{0} s": "{0} s",
+  "A current of 4 A heats a trace, and the board spreads the heat.": "Uma corrente de 4 A aquece uma trilha de cobre, e a placa espalha o calor.",
+  "Copper trace on a board": "Placa com trilha elétrica",
+  "Heat sink": "Dissipador de calor",
+  "Hot-water pipe": "Tubo com água quente",
+  "How hot does a chip of 20 W get under an aluminium heat sink?": "Quanto esquenta um chip de 20 W sob um dissipador de alumínio?",
+  "How much heat does a copper pipe lose, bare and with insulation around it?": "Quanto calor perde um tubo de cobre, sem nada e com isolamento em volta?",
+  "Metal bracket with a hole": "Suporte metálico com furo",
+  "Pull a steel bracket and see how much the stress grows beside its hole.": "Puxe um suporte de aço e veja quanto a tensão mecânica cresce ao lado do furo.",
+  "The heat that a brick wall loses, bare and with 10 cm of mineral wool.": "O calor que uma parede de tijolos perde, sem nada e com 10 cm de lã mineral.",
+  "Wall with and without insulation": "Parede com e sem isolamento"
 }

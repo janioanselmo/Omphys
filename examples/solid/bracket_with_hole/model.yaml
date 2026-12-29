@@ -1,0 +1,58 @@
+# A flat steel bracket with a bolt hole, held at one end and pulled at the other.
+# Run it with:  omphys run examples/solid/bracket_with_hole/model.yaml
+# README.md: beside the hole the stress is 3.35 times that of the plain bar (83.7 MPa for 25 MPa).
+schema_version: 1
+name: bracket_with_hole
+description: Steel bracket 120 x 40 x 5 mm with a hole of 12 mm, pulled with 5 kN.
+
+parameters:
+  length: 120 mm
+  width: 40 mm
+  thickness: 5 mm
+  diameter: 12 mm            # of the hole; try 4 mm: the stress beside it hardly falls
+  force: 5 kN
+
+geometry:
+  space: 2d
+  regions: [bracket]
+  boundaries: [held, pulled, hole]
+  source:
+    shapes:
+      bar: {primitive: rectangle, size: [$length, $width]}
+      drill: {primitive: disk, radius: $(diameter/2), center: [$(length/2), $(width/2)]}
+    regions:
+      bracket: {difference: [bar, drill]}
+    boundaries:
+      held: bar.xmin
+      pulled: bar.xmax
+      hole: drill.outer
+
+mesh:
+  max_size: 3 mm
+  geometric_order: 2         # cells with curved sides follow the round hole
+  refinements:
+    around_the_hole: {boundaries: hole, size: 0.5 mm, transition: 10 mm}
+
+materials:
+  steel:
+    regions: bracket
+    properties:
+      youngs_modulus: 200 GPa       # structural steel, typical value
+      poissons_ratio: 0.3
+
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: held}
+      - {type: traction, boundaries: pulled, traction_x: $(force/(width*thickness))}
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  beside_the_hole: {point: [$(length/2), $(width/2+diameter/2)]}
+  plain_bar: {point: [$(0.85*length), $(width/2)]}   # away from the hole
