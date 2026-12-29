@@ -10,9 +10,9 @@ of each material's regions, for every property the formulation asked for
 a ``valid_for`` range in it. :func:`departures` compares a range with a
 property; it is pure Python. :class:`CouplingTableMonitor` does the same for the
 tables that a coupling declares (:class:`~.coupling.CouplingTable`). The monitor of a physics
-also follows the scalar fields of other physics in which its materials are tabulated (a
-stiffness in the temperature); their ``valid_for`` ranges are left alone. dolfinx is
-imported inside the methods.
+also follows the scalar fields of other physics in which its materials are tabulated or have a
+``valid_for`` range (a stiffness, constant or not, in the temperature), with one departure per
+property. dolfinx is imported inside the methods.
 """
 
 from __future__ import annotations
@@ -246,7 +246,7 @@ class TableRangeMonitor:
         return list(watches.values())
 
     def _build_read(self) -> list[_Watch]:
-        """One watch per (material, property) tabulated in a scalar field of another physics."""
+        """One watch per (material, property) with a table or range in another physics' field."""
         import numpy as np
 
         from omphys.infrastructure.fenicsx.field_conditions import cells_between
@@ -256,7 +256,7 @@ class TableRangeMonitor:
         for field, source in context.fields.items():
             space = getattr(source, "function_space", None)
             if space is None or source.ufl_shape != ():
-                continue  # a component or a vector: no table is in it
+                continue  # a component or a vector: no table or range is in it
             unit = next(
                 (
                     variable.si_unit
@@ -280,7 +280,7 @@ class TableRangeMonitor:
                     if material is None or not material.has_property(name):
                         continue
                     prop = material.get_property(name)
-                    if not tabulated_in(prop, field):
+                    if not watched(prop, field):
                         continue
                     cells = context.cell_tags.find(context.region_tag(region))
                     if pairs is not None:
@@ -323,9 +323,10 @@ class TableRangeMonitor:
             if low > high:  # pragma: no cover - a region always has nodes somewhere
                 continue
             variable, unit = watch.field or self.variable, watch.unit or self.unit
-            for kind, limits in departures(watch.prop, variable, unit, low, high):
-                if watch.field and kind != EXTRAPOLATED:
-                    continue
+            left = departures(watch.prop, variable, unit, low, high)
+            if watch.field:  # one per property: the table says more than its range
+                left = left[:1]
+            for kind, limits in left:
                 found.append(
                     TableDeparture(
                         watch.material,
@@ -443,7 +444,7 @@ class CouplingTableMonitor:
                 "",
                 watch.table.name,
                 watch.regions,
-                EXTRAPOLATED,
+                OUTSIDE_VALID_FOR if watch.table.constant else EXTRAPOLATED,
                 watch.table.limits,
                 low,
                 high,

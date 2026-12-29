@@ -187,13 +187,18 @@ def test_range_lines_name_valid_for_and_the_step_when_there_are_several() -> Non
     lines = _range_lines(
         [
             RangeWarning("s", 1, "heat", "m", *where, "outside_valid_for", (0, 1), 2, 3),
+            RangeWarning("s", 1, "heat", "m", *where, "outside_valid_for", (1, 1), 2, 3),
             RangeWarning("s", 2, "heat", "m", *where, "extrapolated", (0, 1), -1, 0.5),
             RangeWarning("s", 2, "heat", "", *where, "extrapolated", (0, 1), -1, 0.5, "c"),
         ]
     )
     assert lines == [
-        "heat.temperature 2 to 3 K in material m (regions a, b) left the valid_for range of "
-        "thermal_conductivity (0 to 1 K) (s, step 1)",
+        "heat.temperature 2 to 3 K in material m (regions a, b) left the range "
+        "thermal_conductivity is given for (0 to 1 K); its value is used all the same "
+        "(s, step 1)",
+        "heat.temperature 2 to 3 K in material m (regions a, b) left the range "
+        "thermal_conductivity is given for (1 K only); its value is used all the same "
+        "(s, step 1)",
         "heat.temperature -1 to 0.5 K in material m (regions a, b) left the table of "
         "thermal_conductivity (0 to 1 K); end values held (s, step 2)",
         "heat.temperature -1 to 0.5 K in coupling c (regions a, b) left the table of "

@@ -2968,11 +2968,15 @@ goes outside gives a warning, printed by `omphys run` and listed in
 ```
 
 `kind` is `extrapolated` (with `range_of_table`, the first and last points) or
-`outside_valid_for` (with `valid_for`, its bounds); values are in SI units. A
+`outside_valid_for` (with `valid_for`, its bounds: the same number twice for a value given at one
+temperature, as many in the material library are); values are in SI units. A
 table that a coupling reads, such as the rate constants of `reactions` or the
-coefficient of `thermal_expansion`, gives the same entry with `coupling`, its label, in place of `material`. A material table in the scalar field
-of another physics (a conductivity or a Young's modulus in the temperature) gives it with `physics`,
-the one that reads the table, and `field`, the other's field; `valid_for` is not compared there.
+coefficient of `thermal_expansion`, gives the same entry with `coupling`, its label, in place of `material`; so does a constant coefficient
+of `thermal_expansion` used outside its `valid_for`. A material property used by a physics that does not
+solve the field (a conductivity or a Young's modulus, a table or a constant with `valid_for`, where another
+physics solves the temperature) gives it with `physics`, the one that uses the property, and `field`, the
+other's field, once per property: `extrapolated` if both ranges are left. A constant in a model that
+solves no temperature gives no warning, because the temperature is not known.
 
 ### The expression language
 

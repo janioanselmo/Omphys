@@ -420,6 +420,11 @@ have a relative slack of 1e-9 against round-off. Code:
 `modules/heat/tests/integration/test_heat_table_range.py` (serial,
 `mpirun -n 2` and `-n 4`).
 
+Since 2026-12-29 the fields of other physics are compared too: the tables and `valid_for` ranges of
+a property that a physics uses where another one solves the field (Young's modulus where the heat
+solves the temperature), one warning per property, and the `valid_for` of a constant coefficient of
+`thermal_expansion`. A value given at one temperature warns at any other.
+
 ## Implementation plan (after `ADAPTIVE_TIME_STEP` lands)
 
 1. `expressions.py`: pure coefficient helper (exact cubic pieces of a product of

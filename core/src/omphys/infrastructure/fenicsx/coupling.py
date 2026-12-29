@@ -212,12 +212,15 @@ class CouplingTable:
         First and last points of the table, in the SI unit of that field.
     regions : tuple of Identifier, optional
         Where it is read, if not on every region of the coupling (a table of one material).
+    constant : bool, optional
+        The value is a constant and ``limits`` its ``valid_for`` range, not a table.
     """
 
     name: str
     role: str
     limits: tuple[float, float]
     regions: tuple[Identifier, ...] = ()
+    constant: bool = False
 
 
 class FenicsxCoupling(Protocol):
