@@ -182,7 +182,8 @@ natural frequencies and buckling loads. More: [Time stepping](../reference/model
 
 *Run model*, in the middle of the window, or F5, solves the model. If the button is off, the reason is
 under it, and *Go there*, at the foot of the window, leads to the first thing to correct. When the run ends, choose here the field, the instant and a cut, and read the plots and the tables.
-*Save view...* keeps what is shown, to see it again after the next run. More:
+*Save view...* keeps what is shown, to see it again after the next run, and *Report...* writes a
+report with the views you saved. More:
 [The results](#the-results).
 
 ## Build the model
@@ -593,6 +594,34 @@ one chosen, or the first, is drawn again with the new results.
 The views are part of the model file ([`views`](../reference/model-file.md#views)): save the model to
 keep them. Omphys 1.5.0 and older do not open a model that has them.
 
+(guide-report)=
+**Make a report.** *Report...*, at the right above the picture, asks where to save and writes one
+HTML file, then opens it in the browser. It has:
+
+- what was modelled: the geometry with its named regions and boundaries, the materials with the
+  sources of their values, the physics and conditions in words, the study and the mesh;
+- the saved views, in the order of the list, each with its name;
+- the range of each field, the tables of quantities, and the checks: quality of the mesh, and
+  fields that went outside the range where a material is known;
+- the version of Omphys, the date of the run and the fingerprint of the model.
+
+The pictures are inside the file, so it can be sent by mail. For a PDF, print it from the
+browser (Ctrl+P) and choose *Save as PDF*; the page is made for A4.
+
+- **Without saved views**, the report has what is on the screen and one picture of each main field,
+  six at most. To choose, save views first.
+- **A view that these results cannot show** keeps its place, with a sentence that says why.
+- **The report is of the model as it was run.** If the model was changed since, the report says so at the
+  top and describes the one that was run. Results of Omphys 1.5.0 and older did not keep the
+  model: if it has changed, the report says that it cannot describe it.
+- **The language** is that of the window. Numbers have a decimal point in every language.
+- **Your name, your folders and your computer are not in it.** Files are named without their
+  folder, and a solver note that may still name one is left out and counted. What you wrote yourself, such as the description of the model and the names of
+  the views, is there as you wrote it: read the report before you send it.
+
+It is made by another process, in about half a minute for a small model; a bar shows how far
+it is and *Cancel* stops it, leaving nothing.
+
 **Animation.** The slider goes through the steps, and *Play* shows them one after another and
 starts again at the end. First it reads every step once to find the range of the field over all
 of them, which the colours (and the vertical axis of a line plot) then keep, so a colour means
@@ -637,7 +666,7 @@ is always left alone, and so is a model with a `sweep:` block: write `output: {f
 in it to look at its points.
 
 **Without OpenGL** the picture is missing, but the plots, the tables, the steps and the values
-under the view still work.
+under the view still work. A report is written with a sentence in place of each picture of a field.
 
 ## Sweeps
 
@@ -920,7 +949,8 @@ problem to report.
    `examples/thermal/ramped_wall/model.yaml` and press *Play*: the wall warms up and the colour
    bar does not change. Press *Save video...*, then *Save*: a GIF of the same animation is in the
    results folder. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
-   beam swings.
+   beam swings. Save a view or two and press *Report...*: the browser opens a page with the
+   model in words and those pictures.
 10. **Sweep:** open `examples/thermal/wall_sweep/model.yaml` and select *Sweep*: two parameters,
     12 points. Change a value, move `L` above `k`: the YAML tab keeps the comments. Undo both
     and press F5: the points turn to *done*, two or more at a time, then the plot shows the temperature

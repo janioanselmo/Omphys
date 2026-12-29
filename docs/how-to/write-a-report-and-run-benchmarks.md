@@ -19,13 +19,17 @@ solves, events), the field ranges, boundary and region quantities, probes, warni
 notes, and the files written.
 
 - `--html` writes `report.html` instead; `--output path/name.html` chooses the file (its
-  suffix chooses the format).
+  suffix chooses the format). An HTML report is one file, with its plots inside.
 - With matplotlib installed (it is in the FEM environment), point probes are plotted against
-  time, line probes along their length and region series against time, as PNG files in
-  `report_plots/` next to the report. Without matplotlib the report is written all the same,
+  time, line probes along their length and region series against time. A Markdown report has them
+  as PNG files in `report_plots/` next to it. Without matplotlib the report is written all the same,
   with a note; `--no-plots` skips them on purpose.
 - `omphys run model.yaml --report` writes the report right after the run.
 - From Python: `omphys.interfaces.api.report("examples/thermal/steel_wall/results/steel_wall")`.
+
+This report is a technical record for who runs the model. For a report to give to someone else,
+with pictures of the fields and the model in words, use the button *Report...* of the interface:
+[Make a report](use-the-gui.md#guide-report).
 
 ## Run the benchmarks of a module
 

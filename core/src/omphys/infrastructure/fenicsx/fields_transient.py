@@ -91,6 +91,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonStatistics,
     newton_options,
 )
+from omphys.infrastructure.fenicsx.not_finite import WHAT_TO_CHECK, rows_not_finite, said_of
 from omphys.infrastructure.fenicsx.regular import LinearCheck, Pins
 from omphys.infrastructure.fenicsx.symmetric import SymmetricFactor
 
@@ -575,6 +576,13 @@ class _LinearSteps:
         finite = all(bool(np.isfinite(f.x.array).all()) for f in self.u)
         finite = self.context.mesh.comm.allreduce(finite, op=MPI.LAND)
         if reason < 0 or not finite:
+            matrix = problem.A if self._reduced is None else self._reduced.matrix
+            if found := rows_not_finite(self.forms.spaces, matrix, right):
+                msg = (
+                    "a value that is not a number (NaN) or is infinite in "
+                    f"{said_of([self.forms.names[i] for i in found])}; {WHAT_TO_CHECK}"
+                )
+                raise SimulationError(msg)
             msg = f"linear solver did not converge (PETSc reason {reason})"
             if not out_of_memory(problem.solver):
                 msg += "; the system may be singular: check the boundary conditions"

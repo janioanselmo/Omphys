@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -15,7 +14,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -34,9 +32,9 @@ from omphys_gui.model.video import (
     export_video,
     find_ffmpeg,
 )
+from omphys_gui.qt.following import JobRow
 from omphys_gui.qt.numbers import WholeBox
 from omphys_gui.qt.panels import CompactBox
-from omphys_runner.process import Cancellation
 
 
 class VideoDialog(QDialog):
@@ -270,128 +268,36 @@ class VideoDialog(QDialog):
         super().accept()
 
 
-class _Export(QObject):
-    """One export in a thread; the drawing is in a process of its own."""
-
-    progress = Signal(str, int, int)
-    finished = Signal(object)
-
-    def __init__(self, job: VideoJob, parent: QObject) -> None:
-        super().__init__(parent)
-        self._job = job
-        self.cancellation = Cancellation()
-        # Not a daemon: when the window closes, it still removes the unfinished file.
-        self._thread = threading.Thread(target=self._work, name="omphys-video")
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def _work(self) -> None:
-        def progress(phase: str, done: int, of: int) -> None:
-            try:
-                self.progress.emit(phase, done, of)
-            except RuntimeError:  # the window went away
-                self.cancellation.cancel()
-
-        try:
-            outcome = export_video(self._job, progress, self.cancellation)
-        except Exception as error:  # noqa: BLE001 (shown, not lost in a thread)
-            outcome = VideoOutcome(Path(self._job.target), problem=str(error))
-        try:
-            self.finished.emit(outcome)
-        except RuntimeError:
-            return
-
-
-class VideoRow(QWidget):
-    """A line with the state of the export, its bar and a button to cancel; hidden without one.
-
-    Signals
-    -------
-    finished(object)
-        The :class:`~omphys_gui.model.video.VideoOutcome`, also when cancelled.
-    """
-
-    finished = Signal(object)
+class VideoRow(JobRow):
+    """The line that follows a video being saved; its outcome is a ``VideoOutcome``."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._export: _Export | None = None
-        self.label = QLabel(self)
-        self.label.setWordWrap(True)
-        self.label.setTextFormat(Qt.TextFormat.PlainText)
-        self.label.setAccessibleName(self.tr("State of the video"))
-        self.bar = QProgressBar(self)
-        self.bar.setAccessibleName(self.tr("Progress of the video"))
-        self.button = QPushButton(self)
-        self.button.clicked.connect(self._pressed)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.label, 1)
-        layout.addWidget(self.bar)
-        layout.addWidget(self.button)
-        self.hide()
-
-    @property
-    def busy(self) -> bool:
-        """Whether an export is going on."""
-        return self._export is not None
+        super().__init__(parent, tr("State of the video"), tr("Progress of the video"))
 
     def start(self, job: VideoJob) -> None:
         """Start an export (one at a time)."""
-        if self._export is not None:
-            return
-        self._export = _Export(job, self)
-        self._export.progress.connect(self._progress)
-        self._export.finished.connect(self._ended)
-        self.label.setText(self.tr("Saving {0}...").format(Path(job.target).name))
-        self.bar.setRange(0, 0)
-        self.bar.show()
-        self.button.setText(self.tr("Cancel"))
-        self.button.setEnabled(True)
-        self.show()
-        self._export.start()
+        target = Path(job.target)
+        self.follow(
+            self.tr("Saving {0}...").format(target.name),
+            lambda progress, cancellation: export_video(job, progress, cancellation),
+            lambda why: VideoOutcome(target, problem=why),
+        )
 
-    def cancel(self) -> None:
-        """Stop the export; nothing of it stays."""
-        if self._export is not None:
-            self._export.cancellation.cancel()
-            self.button.setEnabled(False)
-
-    def shutdown(self) -> None:
-        """Stop for good (when the window closes)."""
-        self.cancel()
-
-    def _pressed(self) -> None:
-        if self.busy:
-            self.cancel()
-        else:
-            self.hide()
-
-    def _progress(self, phase: str, done: int, of: int) -> None:
-        self.bar.setRange(0, of)
-        self.bar.setValue(done)
+    def state(self, phase: str, done: int, of: int) -> str:
+        """Return what is said while it is drawn."""
         texts = {
             "range": self.tr("Reading the steps for their range: {0} of {1}"),
             "pictures": self.tr("Drawing the pictures: {0} of {1}"),
         }
-        text = texts.get(phase, self.tr("Writing the file: {0} of {1}"))
-        self.label.setText(text.format(done, of))
+        return texts.get(phase, self.tr("Writing the file: {0} of {1}")).format(done, of)
 
-    def _ended(self, outcome: VideoOutcome) -> None:
-        if self._export is not None:
-            self._export.deleteLater()
-        self._export = None
-        if outcome.ok:
-            text = self.tr("Saved {0}: {1} pictures.").format(outcome.target, outcome.pictures)
-            if outcome.notes:
-                text += " " + self.tr("Left out: {0}").format("; ".join(outcome.notes))
-        elif outcome.cancelled:
-            text = self.tr("Cancelled: nothing was written.")
-        else:
-            text = self.tr("Not saved: {0}").format(outcome.problem)
-        self.label.setText(text)
-        self.bar.hide()
-        self.button.setText(self.tr("Close"))
-        self.button.setEnabled(True)
-        self.finished.emit(outcome)
+    def ending(self, outcome: VideoOutcome) -> str:
+        """Return what is said when it ended."""
+        if outcome.cancelled:
+            return self.tr("Cancelled: nothing was written.")
+        if not outcome.ok:
+            return self.tr("Not saved: {0}").format(outcome.problem)
+        text = self.tr("Saved {0}: {1} pictures.").format(outcome.target, outcome.pictures)
+        if outcome.notes:
+            text += " " + self.tr("Left out: {0}").format("; ".join(outcome.notes))
+        return text
