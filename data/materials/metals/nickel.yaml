@@ -1,6 +1,7 @@
-# High-purity nickel. The density is the nominal value of the NIST table and the elastic
-# constants come without a temperature: both are taken at 20 degC. The thermal conductivity has
-# its minimum at the Curie point (about 630 K).
+# High-purity nickel. The density is the nominal value of the NIST table, taken at 20 degC. The
+# elastic constants are for nickel that is not magnetised (218 GPa for Young's modulus when
+# saturated); the source gives them for room temperature, taken as 20 degC. The thermal
+# conductivity has its minimum at the Curie point (about 630 K).
 schema_version: 1
 id: metals/nickel
 name: Nickel (annealed, high purity)
@@ -38,13 +39,13 @@ properties:
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
   youngs_modulus:
-    value: "199.3 GPa"
+    value: "197 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    reference: ledbetter1973
   poissons_ratio:
-    value: 0.312
+    value: 0.296
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    reference: ledbetter1973
 
 references:
   ho1972:
@@ -76,10 +77,11 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 6: nickel, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  ledbetter1973:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): nickel (soft), Young's modulus 28.9e6 psi and Poisson's ratio 0.312. Read
-      29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      H. M. Ledbetter, R. P. Reed, "Elastic Properties of Metals and Alloys, I. Iron, Nickel, and
+      Iron-Nickel Alloys", J. Phys. Chem. Ref. Data 2(3), 531-617, 1973: best values for
+      polycrystalline nickel, Table 9, p. 572 (Young's modulus without a magnetic field 1.97e12
+      dyn/cm^2, uncertainty 0.15e12) and Table 18, p. 583 (Poisson's ratio 0.296, uncertainty
+      0.029). Read 29/12/2026.
+    doi: "10.1063/1.3253127"

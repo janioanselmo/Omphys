@@ -1,0 +1,90 @@
+# High-purity tantalum. The density is the nominal value of the NIST table, taken at 20 degC.
+# The elastic constants are those of a polycrystal without texture, from the measured constants
+# of the crystal.
+schema_version: 1
+id: metals/tantalum
+name: Tantalum (annealed, high purity)
+description: Pure annealed tantalum; thermal and electrical conductivity tabulated up to 1200 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K", "1200 K"]
+      value: ["57.4 W/(m*K)", "57.5 W/(m*K)", "57.8 W/(m*K)", "58.2 W/(m*K)", "58.6 W/(m*K)",
+              "59.4 W/(m*K)", "60.2 W/(m*K)", "61.0 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "1200 K"]}
+    reference: ho1972
+  density:
+    value: "16650 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["134 J/(kg*K)", "138 J/(kg*K)", "140 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    table:
+      temperature: ["273 K", "293 K", "300 K", "400 K", "500 K", "600 K", "800 K", "1000 K",
+                    "1200 K"]
+      value: ["8.197e6 S/m", "7.605e6 S/m", "7.418e6 S/m", "5.488e6 S/m", "4.357e6 S/m",
+              "3.643e6 S/m", "2.775e6 S/m", "2.260e6 S/m", "1.926e6 S/m"]
+    valid_for: {temperature: ["273 K", "1200 K"]}
+    reference: desai1984
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["6.5e-6 1/K", "6.6e-6 1/K", "6.6e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "185.4 GPa"
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
+  poissons_ratio:
+    value: 0.342
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity tantalum,
+      p. 399 (5 % uncertainty at moderate temperatures).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): tantalum, 16.65 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 13: tantalum.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  desai1984:
+    citation: >-
+      P. D. Desai, T. K. Chu, H. M. James, C. Y. Ho, "Electrical Resistivity of Selected
+      Elements", J. Phys. Chem. Ref. Data 13(4), 1069-1096, 1984, Table 2, p. 1078: recommended
+      resistivity of tantalum of 99.9 % or higher purity, corrected for thermal expansion (2 %
+      uncertainty; 13.15e-8 Ohm*m at 293 K), here as its inverse.
+    doi: "10.1063/1.555723"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: tantalum, linear expansion
+      coefficient (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  simmons1965:
+    citation: >-
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, tables of
+      calculated aggregate constants, p. 231, entry "Tantalum 1" (measured at 300 K by Bolef,
+      1961): bounds of Voigt and Reuss 189.3 and 181.5 GPa for Young's modulus, 70.7 and 67.4 GPa
+      for the shear modulus; bulk modulus 196.1 GPa. Here the mean of the two bounds of the shear
+      modulus, with the bulk modulus (Hill), gives Young's modulus and Poisson's ratio. Read
+      29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

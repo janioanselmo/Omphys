@@ -1,5 +1,6 @@
-# High-purity magnesium, polycrystalline. The density is the nominal value of the NIST table and
-# the elastic constants come without a temperature: both are taken at 20 degC.
+# High-purity magnesium, polycrystalline. The density is the nominal value of the NIST table,
+# taken at 20 degC. The elastic constants are those of a polycrystal without texture, from the
+# measured constants of the crystal.
 schema_version: 1
 id: metals/magnesium
 name: Magnesium (high purity)
@@ -35,12 +36,12 @@ properties:
     reference: nbs_mono29
   youngs_modulus:
     value: "44.7 GPa"
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    valid_for: {temperature: ["298 K", "298 K"]}
+    reference: simmons1965
   poissons_ratio:
     value: 0.291
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    valid_for: {temperature: ["298 K", "298 K"]}
+    reference: simmons1965
 
 references:
   ho1972:
@@ -73,10 +74,13 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: magnesium, linear expansion
       coefficient (dL/dT)/L293, mean of the crystal directions.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  simmons1965:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): magnesium, Young's modulus 6.48e6 psi and Poisson's ratio 0.291. Read
-      29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, tables of
+      calculated aggregate constants, p. 258, entry "Magnesium 7" (at 298 K, from the review of
+      Huntington, 1958): bounds of Voigt and Reuss 44.8 and 44.5 GPa for Young's modulus, 17.4
+      and 17.2 GPa for the shear modulus; bulk modulus 35.6 GPa. Here the mean of the two bounds
+      of the shear modulus, with the bulk modulus (Hill), gives Young's modulus and Poisson's
+      ratio. Read 29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

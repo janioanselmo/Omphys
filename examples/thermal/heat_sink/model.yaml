@@ -67,13 +67,13 @@ materials:
     regions: sink
     properties:
       # At 25 degC, as in the material library (metals/aluminium_6061_t6).
-      thermal_conductivity: {value: 167 W/(m*K), reference: asm_6061_t6}
+      thermal_conductivity: {value: 167 W/(m*K), reference: nasa_6061}
     references:
-      asm_6061_t6:
+      nasa_6061:
         citation: >-
-          ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet:
-          thermal conductivity 167 W/(m*K) at 77 degF.
-        url: "https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf"
+          R. F. Muraca, J. S. Whittick, "Materials Data Handbook, Aluminum Alloy 6061", 2nd ed.,
+          NASA CR-123772, 1972, chapter 9, p. 75: thermal conductivity (T6) 0.40 cal/(cm*s*degC).
+        url: "https://ntrs.nasa.gov/api/citations/19720022808/downloads/19720022808.pdf"
 
 physics:
   heat:

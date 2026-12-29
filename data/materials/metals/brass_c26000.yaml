@@ -1,7 +1,8 @@
 # Alloy C26000; values of the industry database, given at 68 degF (20 degC) and converted from
 # its units (100 % IACS = 5.80e7 S/m; 1 Btu/(ft*h*degF) = 1.730735 W/(m*K); 1 lb/in^3 = 27679.9
 # kg/m^3; 1 Btu/(lb*degF) = 4186.8 J/(kg*K); 1 ksi = 6.894757 MPa). The source rounds the
-# specific heat to 0.09, so it is good to about 5 %. Poisson's ratio comes from a second source.
+# specific heat to 0.09, so it is good to about 5 %. Poisson's ratio is E/(2 G) - 1 with the two
+# moduli of the source, which are rounded: good to about 0.02.
 schema_version: 1
 id: metals/brass_c26000
 name: Cartridge brass C26000 (70Cu-30Zn)
@@ -33,9 +34,9 @@ properties:
     valid_for: {temperature: ["20 degC", "20 degC"]}
     reference: cda
   poissons_ratio:
-    value: 0.350
+    value: 0.333
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    reference: cda
 
 references:
   cda:
@@ -43,12 +44,6 @@ references:
       Copper Development Association Inc., "Copper Alloys" database, page of alloy C26000:
       density 0.308 lb/in^3; electrical conductivity 28 % IACS; thermal conductivity 70
       Btu/(ft*h*degF); specific heat 0.09 Btu/(lb*degF), all at 68 degF; thermal expansion
-      11.1e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 16000 ksi. Read
-      29/12/2026.
+      11.1e-6 1/degF from 68 to 572 degF; modulus of elasticity in tension 16000 ksi; modulus of
+      rigidity 6000 ksi. Read 29/12/2026.
     url: "https://alloys.copper.org/alloy/C26000"
-  mst_notes:
-    citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): 70-30 brass, Poisson's ratio 0.350. Read 29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

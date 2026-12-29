@@ -1,6 +1,7 @@
 # High-purity platinum. The density is the nominal value of the NIST table, taken at 20 degC.
-# Young's modulus and Poisson's ratio are left out: no open source that states them for the bulk
-# metal was found.
+# Young's modulus depends on how the metal was made: the source gives 155 GPa for recrystallised
+# platinum, 165 GPa as cast and 169 to 177 GPa for other samples without deformation, with the
+# purity.
 schema_version: 1
 id: metals/platinum
 name: Platinum (high purity)
@@ -34,6 +35,14 @@ properties:
       value: ["8.8e-6 1/K", "8.9e-6 1/K", "8.9e-6 1/K"]
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
+  youngs_modulus:
+    value: "164.6 GPa"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: merker2001
+  poissons_ratio:
+    value: 0.396
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: merker2001
 
 references:
   ho1972:
@@ -64,3 +73,11 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 7: platinum, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  merker2001:
+    citation: >-
+      J. Merker, D. Lupton, M. Töpfer, H. Knake, "High Temperature Mechanical Properties of the
+      Platinum Group Metals", Platinum Metals Rev. 45(2), 74-82, 2001, Table I, p. 76: as-cast
+      platinum at 25 degC, Young's modulus 164.6 GPa and Poisson's ratio 0.396 (from the
+      dispersion of the longitudinal frequencies); at 900 degC 132.7 GPa and 0.399. Read
+      29/12/2026.
+    doi: "10.1595/003214001X4527482"
