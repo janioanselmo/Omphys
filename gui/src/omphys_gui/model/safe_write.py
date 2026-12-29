@@ -183,19 +183,13 @@ def _to_disk(number: int) -> None:
 
 
 def _folder_to_disk(folder: Path) -> None:
-    """Have the new name on the disk too (Windows does it by itself)."""
-    if sys.platform == "win32":
-        return
-    try:
+    """Have the new name on the disk too (Windows does it by itself, and opens no folder)."""
+    with contextlib.suppress(OSError):  # the file is whole, with one name or the other
         number = os.open(folder, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(number)
-    except OSError:
-        pass  # the file is whole, with one name or the other
-    finally:
-        os.close(number)
+        try:
+            os.fsync(number)
+        finally:
+            os.close(number)
 
 
 def _about(error: OSError, target: Path) -> OSError:
@@ -204,23 +198,6 @@ def _about(error: OSError, target: Path) -> OSError:
 
 
 # ---------------------------------------------------------------------- permissions
-def _same_access(target: Path, there: os.stat_result, new: Path) -> bool:
-    """Give a new file the owner and the permissions of another; say if it has them now."""
-    if sys.platform == "win32":
-        wanted = _access_list(target)
-        if wanted != _access_list(new) and wanted is not None:
-            _set_access_list(new, wanted)
-        return wanted == _access_list(new)
-    now = new.stat()
-    try:
-        if (now.st_uid, now.st_gid) != (there.st_uid, there.st_gid):
-            os.chown(new, there.st_uid, there.st_gid)
-        shutil.copystat(target, new)  # the lists of access of Linux too
-    except OSError:
-        return False
-    return True
-
-
 if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
@@ -255,3 +232,23 @@ if sys.platform == "win32":
             control |= _KEEP_INHERITED
         text = wanted[:2] + control.to_bytes(2, "little") + wanted[4:]
         _security.SetFileSecurityW(str(file.absolute()), _ACCESS_LIST, text)
+
+    def _same_access(target: Path, _there: os.stat_result, new: Path) -> bool:
+        """Give a new file the permissions of another; say if it has them now."""
+        wanted = _access_list(target)
+        if wanted is not None and wanted != _access_list(new):
+            _set_access_list(new, wanted)
+        return wanted == _access_list(new)
+
+else:
+
+    def _same_access(target: Path, there: os.stat_result, new: Path) -> bool:
+        """Give a new file the owner and the permissions of another; say if it has them now."""
+        now = new.stat()
+        try:
+            if (now.st_uid, now.st_gid) != (there.st_uid, there.st_gid):
+                os.chown(new, there.st_uid, there.st_gid)
+            shutil.copystat(target, new)  # the lists of access of Linux too
+        except OSError:
+            return False
+        return True
