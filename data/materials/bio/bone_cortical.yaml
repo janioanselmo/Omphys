@@ -1,0 +1,60 @@
+# Compact (cortical) human bone at body temperature. IT'IS averages and spread: density 1908
+# (1800-2100) kg/m^3; heat capacity 1313 (826-1650) J/(kg*K); thermal conductivity 0.32
+# (0.30-0.36) W/(m*K); perfusion 10 mL/(min*kg), one study; metabolic heat 0.155 W/kg. Perfusion,
+# from the value per mass and the density of this file: 10e-6 m^3/(min*kg) * 1920 kg/m^3 / 60
+# s/min. Metabolic heat: 0.1549 W/kg * 1920 kg/m^3. Assumption (not stated by the sources): the
+# values hold at body temperature, so the validity range is the single point 37 degC.
+schema_version: 1
+id: bio/bone_cortical
+name: Bone, cortical (human)
+description: >-
+  Compact (cortical) human bone at body temperature; electrical conductivity below 100 Hz.
+
+properties:
+  density:
+    value: "1920 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: icru44
+  heat_capacity:
+    value: "1313 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  thermal_conductivity:
+    value: "0.32 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  blood_perfusion_rate:
+    value: "3.200e-04 1/s"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  metabolic_heat:
+    value: "297.4 W/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  electrical_conductivity:
+    value: "0.02 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
+
+references:
+  icru44:
+    citation: >-
+      ICRU, "Tissue Substitutes in Radiation Dosimetry and Measurement", ICRU Report 44, 1989
+      (not read); density of "Bone, Cortical (ICRU-44)", 1.92 g/cm^3, as reproduced in J. H.
+      Hubbell, S. M. Seltzer, NIST X-Ray Mass Attenuation Coefficients, Table 2. Read 29/12/2026.
+    url: "https://physics.nist.gov/PhysRefData/XrayMassCoef/tab2.html"
+  itis:
+    citation: >-
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D.
+      Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Bone
+      (Cortical)", average values (read 29/12/2026). Cited as the compilation: the primary
+      sources it lists were not read.
+    doi: "10.13099/VIP21000-05-0"
+  gabriel:
+    citation: >-
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, cortical bone, "this study" 0.02 S/m (Duck
+      1990 gives 0.02). Read 29/12/2026.
+    url: "https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf"

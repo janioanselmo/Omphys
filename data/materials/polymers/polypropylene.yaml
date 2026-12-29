@@ -1,0 +1,39 @@
+# Values of a maker's data sheet, for the plain grade without fillers: colour, filler and
+# processing change them. The sheet gives the expansion as a range, 100 to 200 e-6 1/K: the file
+# holds its middle. Assumption: values without a temperature are taken at 23 degC, that of the
+# standard tests. Poisson's ratio is left out: the sheet does not give it, so elasticity needs a
+# value of your own.
+schema_version: 1
+id: polymers/polypropylene
+name: Polypropylene (PP homopolymer)
+description: Unfilled polypropylene homopolymer near room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "0.22 W/(m*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  density:
+    value: "903 kg/m^3"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  heat_capacity:
+    value: "1700 J/(kg*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  thermal_expansion_coefficient:
+    value: "150e-6 1/K"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+  youngs_modulus:
+    value: "1.45 GPa"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: kern
+
+references:
+  kern:
+    citation: >-
+      KERN GmbH, technical data sheet (RIWETA) of PP-H: density 0.903 g/cm^3 (ISO 1183); tensile
+      modulus 1450 MPa (ISO 527); thermal conductivity 0.22 W/(m*K) (ISO 22007); specific heat
+      1.70 J/(g*K) (IEC 1006); linear expansion 100-200e-6 1/K (ISO 11359). Read 29/12/2026.
+    url: "https://kern.de/de/technical-datasheet/polypropylene-pp-h?n=1502_2"

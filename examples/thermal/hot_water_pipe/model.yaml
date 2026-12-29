@@ -1,0 +1,83 @@
+# Two lengths of the same copper pipe with hot water inside: one bare, one insulated.
+# Run it with:  omphys run examples/thermal/hot_water_pipe/model.yaml
+# README.md does the sum by hand: 27.34 W per metre of bare pipe, 8.81 W per metre with insulation.
+schema_version: 1
+name: hot_water_pipe
+description: A 22 mm copper pipe with water at 60 degC, bare and with 19 mm of mineral wool.
+
+parameters:
+  r_in: 10 mm                # a pipe of 22 mm with a wall of 1 mm
+  r_out: 11 mm
+  thickness: 19 mm           # of the insulation; try 9 mm
+  length: 60 mm              # of each piece; the heat is given per metre
+  T_water: 60 degC
+  T_air: 20 degC
+  h_water: 1000 W/(m^2*K)    # illustrative: water that flows takes so little part that it hardly counts
+  h_air: 10 W/(m^2*K)        # illustrative: still air and radiation together
+
+geometry:
+  space: 2d_axisymmetric     # x is the radius, y the height; the pipe is the body turned round y
+  regions: [bare_pipe, pipe, insulation]
+  boundaries: [bare_water, water, bare_surface, insulated_surface]
+  source:
+    shapes:
+      bare: {primitive: rectangle, size: [$(r_out-r_in), $length], origin: [$r_in, $(1.3*length)]}
+      copper: {primitive: rectangle, size: [$(r_out-r_in), $length], origin: [$r_in, 0 mm]}
+      wool: {primitive: rectangle, size: [$thickness, $length], origin: [$r_out, 0 mm]}
+    regions:
+      bare_pipe: bare
+      pipe: copper
+      insulation: wool
+    boundaries:              # the cut ends are insulated, as if the pipe went on
+      bare_water: bare.xmin
+      water: copper.xmin
+      bare_surface: bare.xmax
+      insulated_surface: wool.xmax
+
+mesh:
+  max_size: 2 mm
+
+materials:
+  copper:
+    regions: [bare_pipe, pipe]
+    properties:
+      thermal_conductivity: {value: 390 W/(m*K), reference: ec1998}
+    references:
+      ec1998:
+        citation: >-
+          Electronics Cooling Editors, "Conduction heat transfer in a printed circuit board",
+          Electronics Cooling, May 1998: copper 390 W/(m*K).
+        url: "https://www.electronics-cooling.com/1998/05/conduction-heat-transfer-in-a-printed-circuit-board/"
+  mineral_wool:
+    regions: insulation
+    properties:
+      thermal_conductivity: {value: 0.04 W/(m*K), reference: hyperphysics}
+    references:
+      hyperphysics:
+        citation: >-
+          HyperPhysics, Georgia State University, "Thermal Conductivity": rock wool 0.04 W/(m*K),
+          from H. D. Young, University Physics, 7th ed., Table 15-5.
+        url: "http://hyperphysics.phy-astr.gsu.edu/hbase/Tables/thrcn.html"
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - type: convection
+        boundaries: [bare_water, water]
+        heat_transfer_coefficient: $h_water
+        external_temperature: $T_water
+      - type: convection
+        boundaries: [bare_surface, insulated_surface]
+        heat_transfer_coefficient: $h_air
+        external_temperature: $T_air
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  bare: {point: [$r_out, $(1.8*length)]}             # what a hand feels
+  insulated: {point: [$(r_out+thickness), $(0.5*length)]}

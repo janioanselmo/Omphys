@@ -1,0 +1,38 @@
+# Isola 370HR laminate. The board is anisotropic: expansion and elasticity here are those of the
+# lengthwise direction, in the plane (crosswise 14e-6 1/K, 3178 ksi and 0.171; through the
+# thickness 45e-6 1/K below the glass transition), and the maker gives one thermal conductivity.
+# Density and heat capacity are left out: the sheet does not give them, so this file serves
+# stationary models only. Copper layers raise the conductivity of a real board a lot. Assumption:
+# values without a temperature are taken at 25 degC.
+schema_version: 1
+id: electronics/fr4_laminate
+name: FR-4 laminate (Isola 370HR)
+description: >-
+  Glass-epoxy laminate of printed circuit boards, without copper; expansion and elasticity in the
+  plane of the board.
+
+properties:
+  thermal_conductivity:
+    value: "0.4 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: isola
+  thermal_expansion_coefficient:
+    value: "13e-6 1/K"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: isola
+  youngs_modulus:
+    value: "25.8 GPa"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: isola
+  poissons_ratio:
+    value: 0.177
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: isola
+
+references:
+  isola:
+    citation: >-
+      Isola Group, "370HR Laminate and Prepreg", data sheet, Rev. C, 15/04/2021: thermal
+      conductivity 0.4 W/(m*K) (ASTM E1952); expansion before the glass transition 13 ppm/degC (X
+      axis); Young's modulus 3744 ksi and Poisson's ratio 0.177 lengthwise. Read 29/12/2026.
+    url: "https://www.isola-group.com/wp-content/uploads/data-sheets/370hr.pdf"

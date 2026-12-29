@@ -1,0 +1,96 @@
+# An aluminium heat sink that takes 20 W from a chip and gives it to the air of a small fan.
+# Run it with:  omphys run examples/thermal/heat_sink/model.yaml
+# README.md does the sum by hand, with the formula of an array of fins: 58.5 degC at the chip.
+schema_version: 1
+name: heat_sink
+description: Aluminium heat sink, 62 x 60 mm with 7 fins, under 20 W, cooled by air at 25 degC.
+
+parameters:
+  width: 62 mm
+  depth: 60 mm
+  base: 5 mm                 # thickness of the plate under the fins
+  fin: 2 mm                  # thickness of a fin
+  height: 25 mm              # of a fin; try 10 mm or 40 mm
+  pitch: 10 mm               # from one fin to the next
+  power: 20 W                # spread over the whole lower face
+  h: 25 W/(m^2*K)            # illustrative: air moved by a small fan
+  T_air: 25 degC
+
+geometry:
+  space: 3d
+  regions: [sink]
+  boundaries: [chip, cooled]
+  source:
+    shapes:
+      plate: {primitive: box, size: [$width, $depth, $base]}
+      fin1: {primitive: box, size: [$fin, $depth, $height], origin: [0 mm, 0 mm, $base]}
+      fin2: {primitive: box, size: [$fin, $depth, $height], origin: [$pitch, 0 mm, $base]}
+      fin3: {primitive: box, size: [$fin, $depth, $height], origin: [$(2*pitch), 0 mm, $base]}
+      fin4: {primitive: box, size: [$fin, $depth, $height], origin: [$(3*pitch), 0 mm, $base]}
+      fin5: {primitive: box, size: [$fin, $depth, $height], origin: [$(4*pitch), 0 mm, $base]}
+      fin6: {primitive: box, size: [$fin, $depth, $height], origin: [$(5*pitch), 0 mm, $base]}
+      fin7: {primitive: box, size: [$fin, $depth, $height], origin: [$(6*pitch), 0 mm, $base]}
+    regions:
+      sink: {union: [plate, fin1, fin2, fin3, fin4, fin5, fin6, fin7]}
+    boundaries:
+      chip: plate.zmin
+      cooled:                # the plate between the fins, and the sides and the top of each fin
+        - plate.zmax
+        - fin1.xmin
+        - fin1.xmax
+        - fin1.zmax
+        - fin2.xmin
+        - fin2.xmax
+        - fin2.zmax
+        - fin3.xmin
+        - fin3.xmax
+        - fin3.zmax
+        - fin4.xmin
+        - fin4.xmax
+        - fin4.zmax
+        - fin5.xmin
+        - fin5.xmax
+        - fin5.zmax
+        - fin6.xmin
+        - fin6.xmax
+        - fin6.zmax
+        - fin7.xmin
+        - fin7.xmax
+        - fin7.zmax
+    # The narrow faces all around, front, back and edges of the plate, are left insulated.
+
+mesh:
+  max_size: 2.5 mm
+
+materials:
+  aluminium:
+    regions: sink
+    properties:
+      # At 25 degC, as in the material library (metals/aluminium_6061_t6).
+      thermal_conductivity: {value: 167 W/(m*K), reference: asm_6061_t6}
+    references:
+      asm_6061_t6:
+        citation: >-
+          ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet:
+          thermal conductivity 167 W/(m*K) at 77 degF.
+        url: "https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf"
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: heat_flux, boundaries: chip, heat_flux: $(power/(width*depth))}
+      - type: convection
+        boundaries: cooled
+        heat_transfer_coefficient: $h
+        external_temperature: $T_air
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  chip: {point: [$(width/2), $(depth/2), 0 mm]}
+  tip: {point: [$(3*pitch+fin/2), $(depth/2), $(base+height)]}   # of the fin in the middle

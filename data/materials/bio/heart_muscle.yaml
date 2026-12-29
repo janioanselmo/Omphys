@@ -1,0 +1,56 @@
+# Human heart muscle (myocardium) at rest and body temperature. IT'IS averages and spread:
+# density 1081 (1059-1143) kg/m^3; heat capacity 3686 (3614-3724) J/(kg*K); thermal conductivity
+# 0.558 (0.497-0.600) W/(m*K); perfusion 1026 (609-1719) mL/(min*kg); metabolic heat 39.5
+# (23.4-66.1) W/kg. Perfusion, from the value per mass and the density of this file: 1026e-6
+# m^3/(min*kg) * 1081 kg/m^3 / 60 s/min. Metabolic heat: 39.45 W/kg * 1081 kg/m^3. Assumption
+# (not stated by the sources): the values hold at body temperature, so the validity range is the
+# single point 37 degC.
+schema_version: 1
+id: bio/heart_muscle
+name: Heart muscle (human)
+description: >-
+  Human heart muscle (myocardium) at rest and body temperature; electrical conductivity below 100
+  Hz.
+
+properties:
+  density:
+    value: "1081 kg/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  heat_capacity:
+    value: "3686 J/(kg*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  thermal_conductivity:
+    value: "0.558 W/(m*K)"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  blood_perfusion_rate:
+    value: "1.849e-02 1/s"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  metabolic_heat:
+    value: "4.265e+04 W/m^3"
+    valid_for: {temperature: ["37 degC", "37 degC"]}
+    reference: itis
+  electrical_conductivity:
+    value: "0.1 S/m"
+    valid_for: {frequency: ["0 Hz", "100 Hz"]}
+    reference: gabriel
+
+references:
+  itis:
+    citation: >-
+      P. A. Hasgall, F. Di Gennaro, C. Baumgartner, E. Neufeld, B. Lloyd, M. C. Gosselin, D.
+      Payne, A. Klingenboeck, N. Kuster, "IT'IS Database for thermal and electromagnetic
+      parameters of biological tissues", Version 5.0, IT'IS Foundation, 2025; tissue "Heart
+      Muscle", average values (read 29/12/2026). Cited as the compilation: the primary sources it
+      lists were not read.
+    doi: "10.13099/VIP21000-05-0"
+  gabriel:
+    citation: >-
+      C. Gabriel, "Compilation of the Dielectric Properties of Body Tissues at RF and Microwave
+      Frequencies", King's College London, report AL/OE-TR-1996-0037, 1996; Table 1, p. 14,
+      conductivity below 100 Hz at body temperature, heart, "this study" 0.1 S/m (Duck 1990 gives
+      0.2). Read 29/12/2026.
+    url: "https://webnir.eu/04-Dosimetry/05-Documents/02-link_report_gabriel.pdf"

@@ -9,16 +9,10 @@ from typing import Any
 from PySide6.QtCore import QObject, QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
     QHBoxLayout,
-    QListWidget,
-    QListWidgetItem,
     QMenu,
-    QPlainTextEdit,
     QPushButton,
     QSizePolicy,
-    QSplitter,
     QToolButton,
     QTreeView,
     QVBoxLayout,
@@ -27,7 +21,6 @@ from PySide6.QtWidgets import (
 
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.icons import BLOCK_ICONS, area_icon
-from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.nodes import (
     CO_SIMULATION,
     CONDITIONS,
@@ -45,11 +38,8 @@ from omphys_gui.model.nodes import (
 )
 from omphys_gui.model.steps import Step
 from omphys_gui.model.titles import plain
-from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.icon import icon
 from omphys_gui.qt.panels import with_file_name
-
-ID_ROLE = Qt.ItemDataRole.UserRole + 1
 
 
 class AddMenus(QObject):
@@ -509,56 +499,3 @@ class ModelPanel(QWidget):
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.fill_menu(menu)
         menu.popup(self._tree.viewport().mapToGlobal(place))
-
-
-class MaterialDialog(QDialog):
-    """Choose a material of the library, seeing its values and their references.
-
-    Parameters
-    ----------
-    materials : sequence of LibraryMaterial
-        What there is.
-    """
-
-    def __init__(
-        self, materials: Sequence[LibraryMaterial], parent: QWidget | None = None
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(self.tr("Material of the library"))
-        self._materials = {material.id: material for material in materials}
-        self.list = QListWidget(self)
-        self.list.setAccessibleName(self.tr("Materials"))
-        for material in materials:
-            item = QListWidgetItem(f"{material.name} ({material.id})")
-            item.setData(ID_ROLE, material.id)
-            self.list.addItem(item)
-        self.details = QPlainTextEdit(self)
-        self.details.setReadOnly(True)
-        self.details.setTabChangesFocus(True)
-        self.details.setAccessibleName(self.tr("Values and references"))
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
-        )
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        self.list.itemActivated.connect(lambda _item: self.accept())
-        self.list.currentItemChanged.connect(lambda _now, _before: self._show())
-        splitter = QSplitter(self)
-        splitter.addWidget(self.list)
-        splitter.addWidget(self.details)
-        splitter.setSizes([280, 440])
-        layout = QVBoxLayout(self)
-        layout.addWidget(splitter)
-        layout.addWidget(self.buttons)
-        follow_reading_order(self)
-        self.resize(720, 420)
-        self.list.setCurrentRow(0)
-
-    def chosen(self) -> str:
-        """Return the id of the material selected."""
-        item = self.list.currentItem()
-        return str(item.data(ID_ROLE)) if item is not None else ""
-
-    def _show(self) -> None:
-        material = self._materials.get(self.chosen())
-        self.details.setPlainText(material.details() if material is not None else "")

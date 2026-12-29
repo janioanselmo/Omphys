@@ -1,0 +1,34 @@
+# Fine graded quartz sand (ASTM C778, Ottawa), porosity 0.31, saturated. Density: that of the dry
+# sand plus the water in the pores, 1829 + 0.31 * 997 = 2138 kg/m^3. Heat capacity per mass: the
+# measured 2.7 MJ/(m^3*K) divided by that density, 1263 J/(kg*K). The other two quartz sands of
+# the source give 2.3 and 2.8 W/(m*K) when saturated. The water does not flow in this material:
+# it only conducts and stores heat. Assumption: the measurements were made at room temperature,
+# taken as 25 degC.
+schema_version: 1
+id: construction/sand_saturated
+name: Quartz sand (saturated with water)
+description: Fine quartz sand of 1829 kg/m^3 (dry) with all its pores full of water.
+
+properties:
+  thermal_conductivity:
+    value: "3.3 W/(m*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dixon2023
+  density:
+    value: "2138 kg/m^3"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dixon2023
+  heat_capacity:
+    value: "1263 J/(kg*K)"
+    valid_for: {temperature: ["25 degC", "25 degC"]}
+    reference: dixon2023
+
+references:
+  dixon2023:
+    citation: >-
+      C. Dixon, W. Sheng, R. Zhou, R. Horton, S. B. Jones, "Thermal property standards using
+      granular media with air-pluviation and heat pulse probe measurements", Agricultural and
+      Forest Meteorology 330, 109303, 2023, Tables 1, 4 and 5, fine sand ASTM C778: saturated at
+      a water content of 0.31, thermal conductivity 3.3 W/(m*K) and volumetric heat capacity 2.7
+      MJ/(m^3*K); dry bulk density 1829 kg/m^3. Read 29/12/2026.
+    doi: "10.1016/j.agrformet.2022.109303"

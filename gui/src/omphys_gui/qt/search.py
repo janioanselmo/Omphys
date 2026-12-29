@@ -24,7 +24,7 @@ from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.qt.icon import icon
 from omphys_gui.qt.panels import RowDelegate, with_file_name
 
-_LIST_KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown)
+LIST_KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown)
 
 
 class SearchDialog(QDialog):
@@ -88,7 +88,7 @@ class SearchDialog(QDialog):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt's name)
         """Give the list the keys that move in it, while the text has the keyboard."""
-        if watched is self.line and isinstance(event, QKeyEvent) and event.key() in _LIST_KEYS:
+        if watched is self.line and isinstance(event, QKeyEvent) and event.key() in LIST_KEYS:
             if event.type() == QEvent.Type.KeyPress:
                 QCoreApplication.sendEvent(self.list, event)
             return True

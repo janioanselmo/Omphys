@@ -1,0 +1,44 @@
+# Alloy C95400; values of the industry database, given at 68 degF (20 degC) and converted from
+# its units (100 % IACS = 5.80e7 S/m; 1 Btu/(ft*h*degF) = 1.730735 W/(m*K); 1 lb/in^3 = 27679.9
+# kg/m^3; 1 Btu/(lb*degF) = 4186.8 J/(kg*K); 1 ksi = 6.894757 MPa). The source rounds the
+# specific heat to 0.1, so it is good to about 5 %. Poisson's ratio is left out: the page does
+# not give it.
+schema_version: 1
+id: metals/aluminium_bronze_c95400
+name: Aluminium bronze C95400
+description: Cast aluminium bronze, used in bushings and marine parts, at room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "58.7 W/(m*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  density:
+    value: "7446 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  heat_capacity:
+    value: "419 J/(kg*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  electrical_conductivity:
+    value: "7.54e6 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+  thermal_expansion_coefficient:
+    value: "16.2e-6 1/K"
+    valid_for: {temperature: ["20 degC", "300 degC"]}
+    reference: cda
+  youngs_modulus:
+    value: "106.9 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cda
+
+references:
+  cda:
+    citation: >-
+      Copper Development Association Inc., "Copper Alloys" database, page of alloy C95400:
+      density 0.269 lb/in^3; electrical conductivity 13 % IACS; thermal conductivity 33.9
+      Btu/(ft*h*degF); specific heat 0.1 Btu/(lb*degF), all at 68 degF; thermal expansion 9e-6
+      1/degF from 68 to 572 degF; modulus of elasticity in tension 15500 ksi. Read 29/12/2026.
+    url: "https://alloys.copper.org/alloy/C95400"

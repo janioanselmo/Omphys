@@ -14,6 +14,11 @@ What it does now:
   and its indentation; a model nobody edited is saved byte for byte;
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
   the models opened last (*File → Start page* comes back to it);
+- has a **gallery of examples** (*See all the examples* on the start page, or *File → Examples*):
+  each with the picture of its result, its subject, its level and how long its first run took on the
+  computer where it was measured. A click opens it as a new model, so the example itself never
+  changes. The pictures of bodies of revolution show the whole body; the results view shows the
+  half section that is solved;
 - leads through the model in **six steps**, each with a sign of what it still lacks
   (see [The window](#the-window));
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
@@ -126,7 +131,9 @@ The view shows the geometry a second or two after each change. More:
 
 Say what each region is made of. *Add material → From the library...* has materials with their
 values and references ([list](../reference/materials.md)); *With its own properties* starts an empty
-one, whose form asks for the values that the physics reads. Every region needs one material.
+one, whose form asks for the values that the physics reads. The library is listed by subject; type
+in the box on top to find a material by its name, in English or in the language of the window. The
+line *For* says what each one has the properties for, such as heat or flow. Every region needs one material.
 
 (guide-physics)=
 ### Step 3: Physics

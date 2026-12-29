@@ -7,13 +7,26 @@ folder, then those that come with Omphys (``material_search_folders`` of
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
+
+from omphys_gui.model.language import later, tr
+from omphys_gui.model.library_names import GROUPS, PROPERTY_TITLES
+from omphys_gui.model.search import matches, plain_letters
+from omphys_gui.model.titles import in_words
+
+_USES = (
+    (later("Heat"), ("thermal_conductivity", "density", "heat_capacity")),
+    (later("Flow"), ("dynamic_viscosity", "density")),
+    (later("Stress"), ("youngs_modulus", "poissons_ratio")),
+    (later("Electricity"), ("electrical_conductivity",)),
+)
+"""What a material serves for, with the properties each use needs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,11 +53,83 @@ class LibraryMaterial:
     properties: tuple[tuple[str, str, str], ...]
     references: tuple[tuple[str, str], ...]
 
+    @property
+    def title(self) -> str:
+        """Its name in the language of the window; one of the user stays as it is written."""
+        return tr(self.name)
+
+    @property
+    def folder(self) -> str:
+        """The folder of the library it is in (``metals``)."""
+        return self.id.split("/")[0] if "/" in self.id else ""
+
+    @property
+    def group(self) -> str:
+        """The subject it is listed under."""
+        return tr(GROUPS.get(self.folder, in_words(self.folder)))
+
+    @property
+    def uses(self) -> str:
+        """What it has the properties for, in a few words (``Heat, Stress``)."""
+        has = {name for name, _, _ in self.properties}
+        found = [tr(use) for use, needs in _USES if has.issuperset(needs)]
+        if "thermal_conductivity" in has and not has.issuperset(_USES[0][1]):
+            found.insert(0, tr("Stationary heat"))
+        return ", ".join(found)
+
     def details(self) -> str:
         """Return what the file says of the material, as text."""
-        values = [f"{name}: {value}  [{source}]" for name, value, source in self.properties]
+        uses = tr("For {0}").format(self.uses) if self.uses else ""
+        values = [
+            f"{property_title(name)}: {value}  [{source}]"
+            for name, value, source in self.properties
+        ]
         sources = [f"[{key}] {text}" for key, text in self.references]
-        return "\n".join((self.description, "", *values, "", *sources)).strip()
+        return "\n".join((self.description, uses, "", *values, "", *sources)).strip()
+
+
+def property_title(name: str) -> str:
+    """Return the name of a property in words, in the language of the window."""
+    return tr(PROPERTY_TITLES.get(name, in_words(name)))
+
+
+def in_groups(materials: Sequence[LibraryMaterial]) -> tuple[LibraryMaterial, ...]:
+    """Return the materials by subject, in the order of the list, and by name inside each one.
+
+    The folders of the user come first: they are not in the library of Omphys.
+    """
+    order = {folder: place for place, folder in enumerate(GROUPS)}
+    return tuple(
+        sorted(materials, key=lambda m: (order.get(m.folder, -1), m.group, plain_letters(m.title)))
+    )
+
+
+def search_materials(
+    materials: Sequence[LibraryMaterial], text: str
+) -> tuple[LibraryMaterial, ...]:
+    """Return the materials with every word of a text, in the order given.
+
+    A word is looked for at the start of the words of the name, in English and in the language of
+    the window, of the subject, of the file's name and of the description. Capitals and accents
+    make no difference.
+    """
+    return tuple(
+        material
+        for material in materials
+        if matches(
+            " ".join(
+                (
+                    material.name,
+                    material.title,
+                    material.id,
+                    GROUPS.get(material.folder, ""),
+                    material.group,
+                    material.description,
+                )
+            ),
+            text,
+        )
+    )
 
 
 def library_folders(base_folder: Path) -> tuple[Path, ...]:
@@ -102,8 +187,22 @@ def _value(value: Any) -> tuple[str, str]:
         return str(value), ""
     given = value.get("value")
     if given is None:
+        given = _ends(value.get("table"))
+    if given is None:
         given = next((f"({key})" for key in ("table", "expression") if key in value), "")
     return str(given), str(value.get("reference", ""))
+
+
+def _ends(table: Any) -> str | None:
+    """Say the first and the last value of a table and where they are, or ``None``."""
+    columns = {key: column for key, column in _map(table).items() if isinstance(column, list)}
+    values = columns.pop("value", None)
+    if not values or len(columns) != 1:
+        return None
+    (at,) = columns.values()
+    if not at:
+        return None
+    return tr("{0} to {1}, from {2} to {3}").format(values[0], values[-1], at[0], at[-1])
 
 
 def _map(value: Any) -> Mapping[Any, Any]:

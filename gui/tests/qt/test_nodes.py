@@ -9,7 +9,7 @@ import pytest
 import yaml
 from PySide6.QtCore import QModelIndex, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMenu, QWidget
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMenu, QWidget
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import NEW_MODEL, KeyPath, ModelDocument
@@ -25,7 +25,7 @@ from omphys_gui.qt.forms import (
     YamlEditor,
 )
 from omphys_gui.qt.main_window import MainWindow
-from omphys_gui.qt.nodes import MaterialDialog
+from omphys_gui.qt.materials import MaterialDialog
 from omphys_gui.qt.search import SearchDialog
 
 WALL = NEW_MODEL.replace("regions: []", "regions: [wall]").replace("ies: []", "ies: [hot, cold]")
@@ -217,15 +217,43 @@ def test_a_right_click_selects_and_offers(window: MainWindow, qtbot: QtBot) -> N
 def test_a_material_of_the_library(window: MainWindow, examples: Path, qtbot: QtBot) -> None:
     dialog = MaterialDialog(library_materials(examples.parent))
     qtbot.addWidget(dialog)
-    row = next(i for i in range(dialog.list.count()) if "copper" in dialog.list.item(i).text())
-    dialog.list.setCurrentRow(row)
+    dialog.line.setText("copper pure")
     assert dialog.chosen() == "metals/copper"
-    assert "thermal_conductivity" in dialog.details.toPlainText()
+    assert "Thermal conductivity" in dialog.details.toPlainText()
     window.ask_library_material = dialog.chosen  # type: ignore[method-assign]
     _add(window, "Material", "From the library...")
     assert yaml.safe_load(window.document.text)["materials"] == {
         "copper": {"library": "metals/copper", "regions": "wall"}
     }
+
+
+def test_the_library_is_listed_by_subject_and_searched(examples: Path, qtbot: QtBot) -> None:
+    dialog = MaterialDialog(library_materials(examples.parent))
+    qtbot.addWidget(dialog)
+    ok = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
+    texts = [dialog.list.item(row).text() for row in range(dialog.list.count())]
+    assert texts[0] == "Metals and alloys"
+    assert not dialog.list.item(0).flags() & Qt.ItemFlag.ItemIsSelectable
+    assert dialog.chosen().startswith("metals/") and ok.isEnabled()
+    dialog.line.setText("glass")
+    assert dialog.chosen().startswith("ceramics/")
+    before = dialog.chosen()
+    qtbot.keyClick(dialog.line, Qt.Key.Key_Down)  # the arrow moves in the list from the text
+    assert dialog.chosen() != before and dialog.line.text() == "glass"
+    dialog.line.setText("no such thing")
+    assert not dialog.chosen() and not ok.isEnabled()
+    assert "No material found" in dialog.count.text()
+
+
+def test_the_arrows_skip_the_titles_of_the_subjects(examples: Path, qtbot: QtBot) -> None:
+    dialog = MaterialDialog(library_materials(examples.parent))
+    qtbot.addWidget(dialog)
+    seen = [dialog.chosen()]
+    for _ in range(dialog.list.count()):
+        qtbot.keyClick(dialog.line, Qt.Key.Key_Down)
+        seen.append(dialog.chosen())
+    assert all(seen)
+    assert set(seen) == {material.id for material in library_materials(examples.parent)}
 
 
 def test_without_a_library_the_folders_are_named(

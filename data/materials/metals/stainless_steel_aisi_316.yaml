@@ -1,0 +1,46 @@
+# AISI 316 and 316L, annealed; values of the maker's product data bulletin. Poisson's ratio is
+# left out: the bulletin does not give it. Assumption: density and Young's modulus come without a
+# temperature and are taken at 20 degC. The heat capacity and the first expansion coefficient are
+# means from 0 to 100 degC.
+schema_version: 1
+id: metals/stainless_steel_aisi_316
+name: Stainless steel AISI 316
+description: Annealed austenitic stainless steel 316 and 316L.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["100 degC", "500 degC"]
+      value: ["16.2 W/(m*K)", "21.4 W/(m*K)"]
+    valid_for: {temperature: ["100 degC", "500 degC"]}
+    reference: cliffs
+  density:
+    value: "8030 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cliffs
+  heat_capacity:
+    value: "500 J/(kg*K)"
+    valid_for: {temperature: ["0 degC", "100 degC"]}
+    reference: cliffs
+  electrical_conductivity:
+    value: "1.351e6 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cliffs
+  thermal_expansion_coefficient:
+    value: "16.0e-6 1/K"
+    valid_for: {temperature: ["0 degC", "100 degC"]}
+    reference: cliffs
+  youngs_modulus:
+    value: "193 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: cliffs
+
+references:
+  cliffs:
+    citation: >-
+      Cleveland-Cliffs Inc., "316/316L Stainless Steel", product data bulletin, 05/2021, table of
+      physical properties: density 8.03 g/cm^3; electrical resistivity 74 microOhm*cm at 20 degC,
+      here as its inverse; specific heat 0.50 kJ/(kg*K) from 0 to 100 degC; thermal conductivity
+      16.2 W/(m*K) at 100 degC and 21.4 at 500 degC; mean expansion 16.0e-6 1/K from 0 to 100
+      degC; modulus of elasticity 193 GPa. Read 29/12/2026.
+    url: "https://d1io3yog0oux5.cloudfront.net/_464c1f648dd1e0c96c45d68cdce1cf31/clevelandcliffs/db/1190/10513/file/CLF_ProductData_316-316LSS_052021.pdf"

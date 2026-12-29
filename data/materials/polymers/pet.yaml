@@ -1,0 +1,38 @@
+# Values of a maker's data sheet, for the plain grade without fillers: colour, filler and
+# processing change them. Assumption: values without a temperature are taken at 23 degC, that of
+# the standard tests. Poisson's ratio is left out: the sheet does not give it, so elasticity
+# needs a value of your own.
+schema_version: 1
+id: polymers/pet
+name: PET (polyethylene terephthalate)
+description: Semi-crystalline PET for machined parts near room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "0.31 W/(m*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+  density:
+    value: "1360 kg/m^3"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+  heat_capacity:
+    value: "1200 J/(kg*K)"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+  thermal_expansion_coefficient:
+    value: "80e-6 1/K"
+    valid_for: {temperature: ["23 degC", "60 degC"]}
+    reference: ensinger
+  youngs_modulus:
+    value: "3.1 GPa"
+    valid_for: {temperature: ["23 degC", "23 degC"]}
+    reference: ensinger
+
+references:
+  ensinger:
+    citation: >-
+      Ensinger, product page and data of "TECAPET white": density 1.36 g/cm^3; tensile modulus
+      3100 MPa; thermal conductivity 0.31 W/(m*K); specific heat 1.2 J/(g*K); linear expansion
+      8e-5 1/K from 23 to 60 degC. Read 29/12/2026.
+    url: "https://www.ensingerplastics.com/en/shapes/tecapet-white"
