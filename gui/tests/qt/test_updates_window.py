@@ -161,13 +161,15 @@ def test_the_menu_help(qtbot: QtBot, make: Callable[..., MainWindow], server: rs
     window = make()
     help_menu = window.updates._bar.window().menuBar().actions()[-1].menu()
     help_menu.aboutToShow.emit()
-    texts = [action.text().replace("&", "") for action in help_menu.actions()]
-    assert texts[:2] == ["Check for updates", "Check for new versions once a day"]
+    named = {action.text().replace("&", ""): action for action in help_menu.actions()}
+    texts = [text for text in named if text]
+    assert texts[0] == "Guide in the browser"
+    assert texts[1:3] == ["Check for updates", "Check for new versions once a day"]
     assert ("Remove older versions..." in texts) is old_versions.AVAILABLE
     assert texts[-1] == "About Omphys"
-    assert help_menu.actions()[1].isEnabled() and not server.requests
+    assert named[texts[2]].isEnabled() and not server.requests
     window.updates._running = "1.4.0"
-    help_menu.actions()[0].trigger()
+    named["Check for updates"].trigger()
     qtbot.waitUntil(lambda: "1.5.0" in window.update_bar.message.text(), timeout=20_000)
     labels = [w.text() for w in window.update_bar.findChildren(type(window.update_bar.message))]
     assert "docker pull ghcr.io/janioanselmo/omphys:1.5.0" in labels  # the engine of the window

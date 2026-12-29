@@ -12,11 +12,12 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QBrush,
     QCloseEvent,
+    QDesktopServices,
     QKeySequence,
     QStandardItem,
     QStandardItemModel,
@@ -48,7 +49,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from omphys_gui.model import builder, exchange_edit, freecad, nodes, recent
+from omphys_gui.model import builder, exchange_edit, freecad, guide, nodes, recent
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.examples import open_example
 from omphys_gui.model.forms import SWEEP_PATH, apply_edit, form_at, known_names, names_of
@@ -1362,13 +1363,19 @@ class MainWindow(QMainWindow):
         self._leave_start_with(edit_menu, geometry_menu, view_menu, run_menu)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
+        self.guide_action = QAction(icon("help"), self.tr("&Guide in the browser"), self)
+        self.guide_action.setShortcut(QKeySequence(Qt.Key.Key_F1))
+        self.guide_action.triggered.connect(lambda _checked=False: self.open_guide())
+        help_menu.addAction(self.guide_action)
+        help_menu.addSeparator()
         self.updates.add_to_menu(help_menu)
         if old_versions.AVAILABLE:
             remove_old = QAction(self.tr("&Remove older versions..."), self)
             remove_old.triggered.connect(lambda: old_versions.show(self, self.engine_settings))
             help_menu.addAction(remove_old)
             help_menu.aboutToShow.connect(lambda: remove_old.setEnabled(not self.updating.working))
-        about = QAction(icon("help"), self.tr("&About Omphys"), self)
+        help_menu.addSeparator()
+        about = QAction(self.tr("&About Omphys"), self)
         about.triggered.connect(self._about)
         help_menu.addAction(about)
 
@@ -1413,6 +1420,14 @@ class MainWindow(QMainWindow):
                 button.setToolTip(f"{name} ({keys})")
                 if isinstance(button, QToolButton) and place > 1:
                     button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+
+    def open_guide(self) -> None:
+        """Open the guide of the site in the browser, at the step where the window is."""
+        address = guide.address(None if self.at_start else self._step)
+        if not QDesktopServices.openUrl(QUrl(address)):
+            self.report_error(
+                self.tr("The browser did not open. The guide is at {0}").format(address)
+            )
 
     def _about(self) -> None:
         from omphys import __version__
