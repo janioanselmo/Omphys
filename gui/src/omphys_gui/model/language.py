@@ -19,8 +19,9 @@ SYSTEM = "system"
 LANGUAGES = {ENGLISH: "English", "pt_BR": "Português"}
 """The languages of the interface, each by its own name."""
 
-INCOMPLETE = frozenset({"pt_BR"})
-"""Languages with texts still in English: chosen by hand, never because the system has them."""
+INCOMPLETE: frozenset[str] = frozenset()
+"""Languages with texts still in English: chosen by hand, never because the system has them. The
+tests of the translations let no text be missing in the others."""
 
 _now: dict[str, Mapping[str, str]] = {ENGLISH: {}}
 

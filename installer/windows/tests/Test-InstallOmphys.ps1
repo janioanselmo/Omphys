@@ -59,6 +59,8 @@ function Reset-Fakes([switch]$KeepFolders) {
     $script:Questions = New-Object System.Collections.Generic.List[string]
     $script:FakeWslVersionText = @('WSL version: 2.6.1.0', 'Kernel version: 6.6.87.2-1')
     $script:FakeWslPresent = $true
+    $script:FakePlatform = $true
+    $script:FakePlatformNeedsRestart = $false
     # Name -> @{ Version; Ours; Busy; Files = @{ path inside = text } }
     $script:FakeDistributions = @{ 'Ubuntu-24.04' = (New-FakeDistribution '' $false) }
     $script:FakeNewSolves = $true
@@ -199,9 +201,12 @@ function Test-RegisteredDistribution {
 
 function Test-WslCommand { return $script:FakeWslPresent }
 
+function Test-VirtualMachinePlatform { return $script:FakePlatform }
+
 function Invoke-ElevatedWsl {
     param([string[]]$Arguments)
     $script:ElevatedCalls.Add($Arguments -join ' ')
+    if (-not $script:FakePlatformNeedsRestart) { $script:FakePlatform = $true }
     $script:FakeWslVersionText = @('WSL version: 2.6.1.0')
     return 0
 }
@@ -405,6 +410,28 @@ try {
         $script:FakeFailing['--status'] = 1
         Assert-Equal 4 (Install-Default) 'exit code'
         Assert-Equal 0 $script:Downloads.Count 'downloads'
+    }
+    Test-Case 'WSL without the platform of Windows: installed once as administrator, then a restart' {
+        $script:FakePlatform = $false
+        $script:FakePlatformNeedsRestart = $true
+        Assert-Equal 4 (Install-Default) 'exit code'
+        Assert-Equal '--install --no-distribution' ($script:ElevatedCalls -join ';') 'elevated calls'
+        Assert-Equal 0 $script:Downloads.Count 'downloads'
+        Reset-Fakes
+        $script:FakePlatform = $false
+        $script:FakeRelease = New-FakeRelease
+        Assert-Equal 0 (Install-Default) 'without a restart'
+    }
+    Test-Case '-PrepareWsl: only WSL, and no question when it is there' {
+        Assert-Equal 0 (Invoke-PrepareWsl) 'there'
+        Assert-Equal 0 $script:ElevatedCalls.Count 'no elevation'
+        $script:FakeWslVersionText = $null
+        Assert-Equal 0 (Invoke-PrepareWsl) 'installed'
+        Assert-Equal 1 $script:ElevatedCalls.Count 'elevated once'
+        $script:FakeBuild = 18363
+        Assert-Equal 2 (Invoke-PrepareWsl) 'old Windows'
+        Assert-Equal 0 $script:Downloads.Count 'downloads'
+        Assert-Equal 'Ubuntu-24.04' (Get-FakeNames) 'distributions'
     }
     Test-Case 'WSL older than 2.4.4: wsl --update, no administrator' {
         $script:FakeWslVersionText = @('WSL version: 2.3.26.0')
