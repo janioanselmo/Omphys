@@ -1,5 +1,7 @@
-# High-purity lead. The density is the nominal value of the NIST table and the elastic constants
-# come without a temperature: both are taken at 20 degC.
+# High-purity lead. The density is the nominal value of the NIST table, taken at 20 degC.
+# Young's modulus is read from a figure, to about 0.5 GPa, and Poisson's ratio is calculated
+# from it: a measurement of it was not found. Lead is very anisotropic and creeps at room
+# temperature: measured with ultrasound it is stiffer, about 24 GPa.
 schema_version: 1
 id: metals/lead
 name: Lead (high purity)
@@ -33,13 +35,13 @@ properties:
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
   youngs_modulus:
-    value: "16.1 GPa"
+    value: "16.0 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    reference: rack1978
   poissons_ratio:
-    value: 0.44
+    value: 0.437
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    reference: simmons1965
 
 references:
   ho1972:
@@ -71,9 +73,17 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: lead, linear expansion coefficient
       (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  rack1978:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): lead, Young's modulus 2.34e6 psi and Poisson's ratio 0.44. Read 29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      H. J. Rack, G. A. Knorovsky, "An Assessment of Stress-Strain Data Suitable for
+      Finite-Element Elastic-Plastic Analysis of Shipping Containers", Sandia Laboratories,
+      NUREG/CR-0481, 1978, Figure B-8, p. 66: cast high-purity lead, about 1630 kg/mm^2 at 20
+      degC (after Köster). Read 29/12/2026.
+    url: "https://www.osti.gov/servlets/purl/6513543"
+  simmons1965:
+    citation: >-
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, p. 184,
+      entry "Lead 3": bulk modulus K = 42.7 GPa at 298 K. Here Poisson's ratio is 1/2 - E/(6 K),
+      with E = 16.0 GPa. Read 29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

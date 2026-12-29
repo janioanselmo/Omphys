@@ -1,7 +1,9 @@
-# Aluminium alloy 6061-T6: Aluminum Association typical values ("not for design") as given by
-# the ASM Aerospace Specification Metals data sheet. Assumption: density, specific heat,
-# Young's modulus and Poisson's ratio come without a temperature; taken at 20 degC.
-# Cross-check: Aalco 6061-T6 sheet gives 2.70 g/cm^3, 166 W/(m*K), 23.4e-6 1/K, 70 GPa.
+# Aluminium alloy 6061-T6: typical values, not for design. Assumption: the sources give the
+# thermal conductivity, Young's modulus and Poisson's ratio without a temperature; taken at 25
+# degC and 20 degC. The sources disagree about the thermal conductivity near room temperature:
+# 151 W/(m*K) in the figure of MIL-HDBK-5J and 155 W/(m*K) at 300 K in the fit of NIST for low
+# temperatures, against the 167 W/(m*K) kept here. The specific heat of that fit is higher too,
+# 943 J/(kg*K) at 293 K, with an error of 5 %.
 schema_version: 1
 id: metals/aluminium_6061_t6
 name: Aluminium alloy 6061-T6
@@ -11,40 +13,44 @@ properties:
   thermal_conductivity:
     value: "167 W/(m*K)"
     valid_for: {temperature: ["25 degC", "25 degC"]}
-    reference: asm_6061_t6
+    reference: nasa_6061
   density:
     value: "2700 kg/m^3"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_6061_t6
+    reference: nasa_6061
   heat_capacity:
-    value: "896 J/(kg*K)"
+    value: "875 J/(kg*K)"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_6061_t6
+    reference: mil_hdbk_5j
   electrical_conductivity:
-    value: "2.506e7 S/m"
+    value: "2.50e7 S/m"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_6061_t6
+    reference: nasa_6061
   thermal_expansion_coefficient:
-    value: "23.6e-6 1/K"
+    value: "23.4e-6 1/K"
     valid_for: {temperature: ["20 degC", "100 degC"]}
-    reference: asm_6061_t6
+    reference: nasa_6061
   youngs_modulus:
     value: "68.9 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_6061_t6
+    reference: nasa_6061
   poissons_ratio:
     value: 0.33
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: asm_6061_t6
+    reference: nasa_6061
 
 references:
-  asm_6061_t6:
+  nasa_6061:
     citation: >-
-      ASM Aerospace Specification Metals, "Aluminum 6061-T6; 6061-T651" material data sheet
-      (asm.matweb.com, bassnum=ma6061t6; Aluminum Association typical values): density
-      2.70 g/cm^3; thermal conductivity 167 W/(m*K) at 77 degF; specific heat 0.896 J/(g*degC);
-      electrical resistivity 3.99 microOhm*cm at 68 degF, here as conductivity
-      1/(39.9 nOhm*m) = 2.506e7 S/m; mean thermal expansion 23.6e-6 1/degC (68-212 degF);
-      modulus of elasticity 68.9 GPa; Poisson's ratio 0.33 (estimated by ASM from similar Al
-      alloys). Printout of 12/05/2023 read at the URL below.
-    url: "https://quickparts.com/wp-content/uploads/2024/05/Aluminum-6061.pdf"
+      R. F. Muraca, J. S. Whittick, "Materials Data Handbook, Aluminum Alloy 6061", 2nd ed., NASA
+      CR-123772, 1972, chapter 9, p. 75: density 2.70 g/cm^3 at 20 degC; thermal conductivity
+      (T6) 0.40 cal/(cm*s*degC); mean expansion 23.4e-6 1/degC from 20 to 100 degC; electrical
+      resistivity (T6) 4.0 microOhm*cm at 20 degC, here as its inverse; chapter 7, p. 39: typical
+      Young's modulus 10.0e3 ksi and Poisson's ratio 0.33. Read 29/12/2026.
+    url: "https://ntrs.nasa.gov/api/citations/19720022808/downloads/19720022808.pdf"
+  mil_hdbk_5j:
+    citation: >-
+      U.S. Department of Defense, "Metallic Materials and Elements for Aerospace Vehicle
+      Structures", MIL-HDBK-5J, 2003, Figure 3.6.2.0, p. 3-273: specific heat of alloy 6061, read
+      from the curve as 0.209 Btu/(lb*degF) at 68 degF (0.224 at 212 degF). Read 29/12/2026.
+    url: "https://everyspec.com/MIL-HDBK/MIL-HDBK-0001-0099/MIL_HDBK_5J_139/"

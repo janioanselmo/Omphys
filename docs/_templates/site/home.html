@@ -73,9 +73,9 @@
     <div><dt><a href="{{ pathto('theory/species-transport') }}">{{ t("Species", "Espécies") }}</a></dt><dd>{{ t("Diffusion, advection and reaction of several substances", "Difusão, advecção e reação de várias substâncias") }}</dd></div>
     <div><dt><a href="{{ pathto('theory/bioheat') }}">{{ t("Living tissue", "Tecido vivo") }}</a></dt><dd>{{ t("Heat carried by blood, thermal damage, electroporation", "Calor levado pelo sangue, dano térmico, eletroporação") }}</dd></div>
     <div><dt><a href="{{ pathto('theory/pde') }}">{{ t("Your own equation", "A sua equação") }}</a></dt><dd>{{ t("Typed in the model file, with units, and verified by one command", "Escrita no arquivo do modelo, com unidades, e verificada por um comando") }}</dd></div>
-    <div class="preview"><dt><a href="{{ pathto('theory/laminar-flow') }}">{{ t("Laminar flow", "Escoamento laminar") }}</a></dt><dd>{{ t("Preview: verified, but its options may still change", "Prévia: verificado, mas as opções ainda podem mudar") }}</dd></div>
+    <div><dt><a href="{{ pathto('theory/laminar-flow') }}">{{ t("Laminar flow", "Escoamento laminar") }}</a></dt><dd>{{ t("Channels, cavities and wakes, with the heat and species they carry", "Canais, cavidades e esteiras, com o calor e as espécies que levam") }}</dd></div>
   </dl>
-  <p class="aside"><a href="{{ pathto(home + 'features') }}">{{ t("All features, and the other previews", "Todos os recursos, e as outras prévias") }}</a></p>
+  <p class="aside"><a href="{{ pathto(home + 'features') }}">{{ t("All features, and the previews", "Todos os recursos, e as prévias") }}</a></p>
 </section>
 
 <section class="proof" aria-labelledby="proof-title">
@@ -88,7 +88,7 @@
     <div class="figures">
       <p><strong>{{ n("0.0093") }}</strong> {{ t("largest difference from the table on this line, relative to the speed of the lid", "maior diferença para a tabela nesta linha, relativa à velocidade da tampa") }} <a href="https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_cavity.py">{{ t("Test", "Teste") }}</a></p>
       <p><strong>{{ n("0.31") }}&thinsp;%</strong> {{ t("largest difference from the published conductivity of four microstructures, at four contrasts", "maior diferença para a condutividade publicada de quatro microestruturas, em quatro contrastes") }} <a href="https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation/microstructure_conductivity">Benchmark</a></p>
-      <p><strong>&minus;{{ n("1.1") }}&thinsp;%</strong> {{ t("on the largest lift of a cylinder that sheds vortices, while its largest drag is off by &minus;0.01&thinsp;%. We publish both.", "na maior sustentação de um cilindro que solta vórtices, enquanto o maior arrasto difere &minus;0,01&thinsp;%. Publicamos os dois.") }} <a href="https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation/cylinder_vortex_shedding">Benchmark</a></p>
+      <p><strong>&minus;{{ n("0.003") }}&thinsp;%</strong> {{ t("on the largest lift of a cylinder that sheds vortices, with a fine step; with one 8 times longer, &minus;2.7&thinsp;%. We publish both.", "na maior sustentação de um cilindro que solta vórtices, com um passo fino; com um 8 vezes maior, &minus;2,7&thinsp;%. Publicamos os dois.") }} <a href="https://github.com/janioanselmo/Omphys/tree/main/benchmarks/validation/cylinder_vortex_shedding">Benchmark</a></p>
     </div>
   </div>
   <p class="aside"><a href="{{ pathto(home + 'validation') }}">{{ t("All comparisons, with their errors", "Todas as comparações, com os seus erros") }}</a></p>

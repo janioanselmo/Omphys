@@ -18,7 +18,7 @@ omphys run examples/thermal/heat_sink/model.yaml   # results in results/heat_sin
 | Heat transfer coefficient | h | 25 W/(m²·K) |
 | Air | T_air | 25 °C |
 
-The conductivity is that of the material library (`metals/aluminium_6061_t6`, the ASM data sheet). The
+The conductivity is that of the material library (`metals/aluminium_6061_t6`, from a NASA handbook). The
 size, the power and the heat transfer coefficient are illustrative: a real one depends on the fan and
 on the gaps between the fins, and is not the same everywhere.
 

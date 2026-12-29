@@ -136,7 +136,17 @@ def test_the_words_are_translated(qtbot: QtBot) -> None:
     bar = GeometryBar()
     qtbot.addWidget(bar)
     words = [button.text() for button in bar.buttons.values()]
-    assert words == ["Criar", "Juntar", "Cortar", "Comum", "Mover", "Girar", "Espelhar", "Repetir"]
+    assert words == [
+        "Criar",
+        "Desenhar",
+        "Juntar",
+        "Cortar",
+        "Comum",
+        "Mover",
+        "Girar",
+        "Espelhar",
+        "Repetir",
+    ]
     bar.show_primitives(["box", "cylinder"])
     assert [action.text() for action in bar.create_menu.actions()] == ["Caixa", "Cilindro"]
 

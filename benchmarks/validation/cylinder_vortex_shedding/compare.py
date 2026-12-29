@@ -3,7 +3,8 @@
     omphys run model.yaml --output results
     python compare.py results/shedding_step2_flow_boundaries.csv
 
-The numbers are those of the last whole periods of the lift from ``--since`` on.
+The numbers are those of the last whole periods of the lift from ``--since`` on. The module holds
+the published values and what measures a series, for run_study.py too.
 """
 
 from __future__ import annotations
@@ -14,20 +15,38 @@ from pathlib import Path
 
 import numpy as np
 
-SPEED, DIAMETER = 1.0, 0.1  # mean velocity (m/s) and diameter (m); the density is 1 kg/m^3
-REFERENCE = {  # FeatFlow, level 6, step 1/200 s (the page is linked in README.md)
-    "largest drag": 3.2200,
-    "smallest drag": 3.1569,
-    "largest lift": 0.9859,
-    "smallest lift": -1.0206,
-    "Strouhal number": 0.30188,
+DIAMETER = 0.1  # m; the density is 1 kg/m^3
+REFERENCE = {
+    # case 2D-2 by FeatFlow, 24/11/2014: level 6, steps of 1/1600 s; from the series (README.md)
+    "largest drag": 3.22725,
+    "smallest drag": 3.16468,
+    "largest lift": 0.98658,
+    "smallest lift": -1.02129,
+    "Strouhal number": 0.30184,
+    "pressure difference": 2.4852,
 }
-INTERVAL = {  # of the 1996 paper, as quoted in README.md
+INTERVAL = {  # Schaefer and Turek (1996), table 4
     "largest drag": (3.22, 3.24),
     "largest lift": (0.99, 1.01),
     "Strouhal number": (0.295, 0.305),
     "pressure difference": (2.46, 2.50),
 }
+STEADY_REFERENCE = {  # case 2D-1 by FeatFlow
+    "drag": 5.57953523384,
+    "lift": 0.010618948146,
+    "pressure difference": 0.11752016697,
+}
+STEADY_INTERVAL = {  # Schaefer and Turek (1996), table 3
+    "drag": (5.57, 5.59),
+    "lift": (0.0104, 0.0110),
+    "recirculation length": (0.0842, 0.0852),
+    "pressure difference": (0.1172, 0.1176),
+}
+
+
+def coefficients(force: np.ndarray, speed: float = 1.0) -> np.ndarray:
+    """Coefficient of a force per metre on the cylinder, for a mean ``speed`` (m/s)."""
+    return 2 * force / (speed**2 * DIAMETER)
 
 
 def read(file: Path, boundary: str = "cylinder") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -39,8 +58,7 @@ def read(file: Path, boundary: str = "cylinder") -> tuple[np.ndarray, np.ndarray
                 series[row["quantity"]][float(row["time [s]"])] = float(row["value"])
     times = np.array(sorted(series["force_x"]))
     drag, lift = (np.array([series[k][t] for t in times]) for k in ("force_x", "force_y"))
-    factor = 2 / (SPEED**2 * DIAMETER)
-    return times, factor * drag, factor * lift
+    return times, coefficients(drag), coefficients(lift)
 
 
 def peak(times: np.ndarray, values: np.ndarray, k: int) -> tuple[float, float]:
@@ -57,30 +75,40 @@ def extremes(times: np.ndarray, values: np.ndarray, sign: int) -> list[tuple[flo
     return [peak(times, values, int(k)) for k in inner]
 
 
-def measure(times: np.ndarray, drag: np.ndarray, lift: np.ndarray) -> dict[str, float]:
-    """Return the quantities of :data:`REFERENCE` over the periods in ``times``."""
-    lows = [t for t, _ in extremes(times, lift, -1)]
-    period = (lows[-1] - lows[0]) / (len(lows) - 1)
+def measure(
+    times: np.ndarray, drag: np.ndarray, lift: np.ndarray, difference: np.ndarray
+) -> dict[str, float]:
+    """Return the quantities of :data:`REFERENCE`, as means over the whole periods in ``times``.
+
+    The pressure ``difference`` is that half a period after each largest lift.
+    """
+    peaks = np.array([t for t, _ in extremes(times, lift, 1)])
+    period = (peaks[-1] - peaks[0]) / (len(peaks) - 1)
+
+    def mean(values: np.ndarray, sign: int) -> float:
+        return float(np.mean([v for _, v in extremes(times, values, sign)]))
+
     return {
-        "largest drag": float(np.mean([v for _, v in extremes(times, drag, 1)])),
-        "smallest drag": float(np.mean([v for _, v in extremes(times, drag, -1)])),
-        "largest lift": float(np.mean([v for _, v in extremes(times, lift, 1)])),
-        "smallest lift": float(np.mean([v for _, v in extremes(times, lift, -1)])),
-        "Strouhal number": DIAMETER / (period * SPEED),
+        "largest drag": mean(drag, 1),
+        "smallest drag": mean(drag, -1),
+        "largest lift": mean(lift, 1),
+        "smallest lift": mean(lift, -1),
+        "Strouhal number": float(DIAMETER / period),
+        "pressure difference": float(
+            np.mean(np.interp((peaks[1:] + peaks[:-1]) / 2, times, difference))
+        ),
     }
 
 
-def pressure_difference(file: Path, times: np.ndarray, lift: np.ndarray) -> float:
-    """Mean pressure before the cylinder less that behind, in Pa, half-way between lift peaks."""
+def pressures(file: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Return the times (s) and the pressure before the cylinder less that behind it (Pa)."""
     probes: dict[str, dict[float, float]] = {}
     with file.open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream):
             values = probes.setdefault(row["probe"], {})
             values[float(row["time [s]"])] = float(row["pressure [Pa]"])
     at = np.array(sorted(probes["front"]))
-    difference = np.array([probes["front"][t] - probes["back"][t] for t in at])
-    peaks = np.array([t for t, _ in extremes(times, lift, 1)])
-    return float(np.mean(np.interp((peaks[1:] + peaks[:-1]) / 2, at, difference)))
+    return at, np.array([probes["front"][t] - probes["back"][t] for t in at])
 
 
 def main() -> None:
@@ -94,15 +122,15 @@ def main() -> None:
     lows = [(round(t, 3), round(v, 4)) for t, v in extremes(times, lift, -1)]
     print("minima of the lift:", lows)
     kept = times >= since
-    found = measure(times[kept], drag[kept], lift[kept])
-    pressures = arguments.file.with_name(
+    probes = arguments.file.with_name(
         arguments.file.name.replace("_boundaries.csv", "_pressure_probes.csv")
     )
-    found["pressure difference"] = pressure_difference(pressures, times[kept], lift[kept])
+    difference = np.interp(times, *pressures(probes))
+    found = measure(times[kept], drag[kept], lift[kept], difference[kept])
     for name, value in found.items():
         line = f"{name:20s} {value:9.5f}"
         if name in REFERENCE:
-            line += f"  FeatFlow {REFERENCE[name]:9.5f} ({value / REFERENCE[name] - 1:+.2%})"
+            line += f"  reference {REFERENCE[name]:9.5f} ({value / REFERENCE[name] - 1:+.2%})"
         if name in INTERVAL:
             low, high = INTERVAL[name]
             line += f"  interval {low} to {high}: {'in' if low <= value <= high else 'OUT'}"

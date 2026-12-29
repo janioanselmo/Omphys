@@ -14,7 +14,7 @@ The stiffness is that of the current temperature, a coefficient of the linear pr
 - MMS, plane strain and plane stress, ``E(T)``, ``nu(T)`` and the thermal strain: L2 rates p + 1.
 - A table with equal values is the constant; ``E(T(x))`` is the same ``E`` given in x, also for
   what else the solid solves (nearly incompressible, hyperelastic, natural modes, buckling).
-- The run says when the temperature leaves the table of ``E``.
+- The run says when the temperature leaves the table of ``E``, or the range of a constant.
 
 They hold under ``mpirun -n 2``.
 """
@@ -488,6 +488,36 @@ def test_the_temperature_leaves_the_table(
     rows = probe_rows(shared_dir / "leaves_out" / f"main{step}_solid_probes.csv")
     exact = PULL * (INVERSE / 2 + L / 2 / E_B)
     assert _moved(rows, "end") == pytest.approx(exact, rel=1e-4)
+
+
+@pytest.mark.parametrize("when", STEPS)
+@pytest.mark.parametrize("last", [500.0, 300.0], ids=["inside", "outside"])
+def test_the_temperature_leaves_the_range_of_the_constants(
+    last: float, when: str, write_model: Write, shared_dir: Path
+) -> None:
+    """One warning for each constant of the solid and the coupling, and the same result."""
+    valid = {"temperature": ["300 K", f"{last} K"]}
+    held = [_held("x", "x0", "x1"), _held("y", "y0", "y1")]
+    model = json.loads(_model("range", f"{E_A} Pa", held, steps=STEPS[when]))
+    given = model["materials"]["m"]["properties"]
+    for name in ("youngs_modulus", "poissons_ratio", "thermal_expansion_coefficient"):
+        given[name] = {"value": given[name], "valid_for": valid}
+    manifest = _run(write_model("range", json.dumps(model)), shared_dir / "range_out")
+    force = -E_A * ALPHA * (T_B - T_A) / 2 * 0.25  # the value of E everywhere
+    assert _force(manifest, "x1") == pytest.approx(force, rel=1e-7)
+    found = manifest.get("warnings", [])
+    if last == T_B:
+        assert found == []
+        return
+    assert sorted((w["property"], w.get("material"), w.get("coupling")) for w in found) == [
+        ("poissons_ratio", "model/m", None),
+        ("thermal_expansion_coefficient", None, "expansion"),
+        ("youngs_modulus", "model/m", None),
+    ]
+    for warning in found:
+        assert (warning["kind"], warning["field"]) == ("outside_valid_for", "temperature")
+        assert warning["valid_for"] == [300.0, 300.0]
+        assert warning["range_of_field"] == pytest.approx([300.0, 500.0])
 
 
 def _two_parts(path: Path) -> None:

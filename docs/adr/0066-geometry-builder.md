@@ -378,6 +378,31 @@ accepted. Stages 4 and 5 come back to the author after stages 1 to 3 are in use.
   Checked against the motions that a run uses (`read_motions`): the outline ends where the run puts the
   shape, with rotation, mirror and move together, to 1e-12 m.
 
+- **2026-12-29, stage 4, drawing with the mouse.** *Draw*, in the tools above the view, shows a squared
+  sheet in the place of the view (`omphys_gui.model.drawing`, no Qt; `omphys_gui.qt.drawing`). It writes
+  `points` of a `polygon`, `extrude` or `revolve`: neither the core nor the model file changed. The sheet draws the
+  lines itself, over the edges of the last preview, and Gmsh runs once, when the outline is closed; so nothing
+  waits for it, and it works where there is no OpenGL. Choices made here, to be confirmed by the author:
+  1. *How lengths are typed (open question 3).* No box after each click: one field over the sheet has the
+     keyboard all the time. One number is the length of the next line, the way the pointer is, in
+     steps of 15 degrees (exact when the pointer is on a corner); two are the place of the point.
+     What was understood is drawn before Enter, and a value typed wins over a click.
+  2. *`2,5` is 2.5,* as in the row of the handles; two values need a space or a semicolon (`2, 5`, `2 5`, `2; 5`). What is only
+     shown on the sheet has the decimal sign of the system, and a pair has a semicolon: `(2,5; 1)`.
+  3. *The pointer goes* to a corner within 10 pixels, else in line with one within 6, else to the grid, whose
+     lines are 1, 2 or 5 times a power of ten and 16 pixels apart or more. There is no way to turn it off:
+     a closer view has a finer grid, and any value can be typed.
+  4. *A line that crosses or touches another is refused when it is drawn,* not at the end. Closing asks the
+     same reader as a run.
+  5. *Straight lines only.* Arcs need a second way to click; a side becomes an arc in the table of stage 3.
+     Moving a point with the mouse after the outline is closed is not done either: the table does it.
+  6. *3D draws on the base plane,* z = 0, seen from above, for `extrude`, and on (r, z) for `revolve`; `move` and
+     `rotate` take the solid elsewhere. Under a `revolve` the sheet is blank.
+  7. *Values are written as numbers,* in the unit of the drawing: that of the first length of the geometry,
+     or cm. A parameter goes in the table afterwards.
+
+  An L-shaped plate takes 8 clicks and nothing typed. Before, it took 6 clicks and 8 values typed in the table.
+
 ### Answers of the author on stage 1 (2026-12-24)
 
 Jânio, 2026-12-24: "aceito as seis sugestões da etapa 1 da interface":

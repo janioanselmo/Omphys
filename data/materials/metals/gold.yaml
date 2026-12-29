@@ -1,6 +1,6 @@
-# High-purity gold. The density is the nominal value of the NIST table, taken at 20 degC. Young's
-# modulus and Poisson's ratio are left out: no open source that states them for the bulk metal
-# was found.
+# High-purity gold. The density is the nominal value of the NIST table, taken at 20 degC. The
+# elastic constants are those of a polycrystal without texture, from the measured constants of
+# the crystal.
 schema_version: 1
 id: metals/gold
 name: Gold (annealed, high purity)
@@ -37,6 +37,14 @@ properties:
       value: ["14.0e-6 1/K", "14.1e-6 1/K", "14.1e-6 1/K"]
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
+  youngs_modulus:
+    value: "80.7 GPa"
+    valid_for: {temperature: ["298 K", "298 K"]}
+    reference: simmons1965
+  poissons_ratio:
+    value: 0.423
+    valid_for: {temperature: ["298 K", "298 K"]}
+    reference: simmons1965
 
 references:
   ho1972:
@@ -68,3 +76,13 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 4: gold, linear expansion coefficient
       (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  simmons1965:
+    citation: >-
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, tables of
+      calculated aggregate constants, p. 180, entry "Gold 8" (at 298 K, from the book of Mason,
+      1950): bounds of Voigt and Reuss 89.2 and 72.1 GPa for Young's modulus, 31.5 and 25.2 GPa
+      for the shear modulus; bulk modulus 175.0 GPa. Here the mean of the two bounds of the shear
+      modulus, with the bulk modulus (Hill), gives Young's modulus and Poisson's ratio. Read
+      29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

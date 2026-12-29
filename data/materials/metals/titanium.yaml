@@ -1,5 +1,4 @@
-# High-purity titanium. The density is the nominal value of the NIST table and the elastic
-# constants come without a temperature: both are taken at 20 degC.
+# High-purity titanium. The density is the nominal value of the NIST table, taken at 20 degC.
 schema_version: 1
 id: metals/titanium
 name: Titanium (high purity)
@@ -30,13 +29,13 @@ properties:
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
   youngs_modulus:
-    value: "120.0 GPa"
+    value: "116.0 GPa"
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    reference: ledbetter2004
   poissons_ratio:
-    value: 0.361
+    value: 0.318
     valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    reference: ledbetter2004
 
 references:
   ho1972:
@@ -62,10 +61,10 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 8: titanium, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  ledbetter2004:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): titanium, Young's modulus 17.4e6 psi and Poisson's ratio 0.361. Read
-      29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      H. Ledbetter, H. Ogi, S. Kai, S. Kim, M. Hirao, "Elastic constants of body-centered-cubic
+      titanium monocrystals", J. Appl. Phys. 95(9), 4642-4644, 2004, Table II, p. 4643: measured
+      on polycrystalline alpha titanium at 20 degC, Young's modulus 115.98 GPa and Poisson's
+      ratio 0.318. Read 29/12/2026 at https://hdl.handle.net/11094/84219.
+    doi: "10.1063/1.1688445"

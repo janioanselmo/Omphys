@@ -1,8 +1,9 @@
-# High-purity aluminium. The density is the nominal value of the NIST table and the elastic
-# constants come without a temperature: both are taken at 20 degC. Electrical conductivity:
-# inverse of the recommended resistivity, column not corrected for thermal expansion; the
-# corrected column of the source falls below this one from 600 K up, against the text of the
-# source. The correction is about 0.5 % at 500 K and 1.6 % near the melting point.
+# High-purity aluminium. The density is the nominal value of the NIST table, taken at 20 degC.
+# The elastic constants are those of a polycrystal without texture, from the measured constants
+# of the crystal. Electrical conductivity: inverse of the recommended resistivity, column not
+# corrected for thermal expansion; the corrected column of the source falls below this one from
+# 600 K up, against the text of the source. The correction is about 0.5 % at 500 K and 1.6 %
+# near the melting point.
 schema_version: 1
 id: metals/aluminium
 name: Aluminium (annealed, high purity)
@@ -40,13 +41,13 @@ properties:
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
   youngs_modulus:
-    value: "70.3 GPa"
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: "70.4 GPa"
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
   poissons_ratio:
-    value: 0.345
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: 0.346
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
 
 references:
   ho1972:
@@ -79,10 +80,13 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 3: aluminium, linear expansion
       coefficient (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  simmons1965:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): aluminium, Young's modulus 10.2e6 psi and Poisson's ratio 0.345. Read
-      29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, tables of
+      calculated aggregate constants, p. 157, entry "Aluminum 9" (measured at 300 K by Vallin and
+      others, 1964): bounds of Voigt and Reuss 70.7 and 70.1 GPa for Young's modulus, 26.3 and
+      26.0 GPa for the shear modulus; bulk modulus 76.3 GPa. Here the mean of the two bounds of
+      the shear modulus, with the bulk modulus (Hill), gives Young's modulus and Poisson's ratio.
+      Read 29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

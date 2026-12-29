@@ -37,6 +37,7 @@ from omphys.application.use_cases.mesh_quality import (
     quality_summary,
     quality_warning,
 )
+from omphys.application.use_cases.run_model import range_left, range_warning_text
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.physics import (
     ConfigurablePhysics,
@@ -861,19 +862,8 @@ def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
 def _range_lines(warnings: Iterable[RangeWarning]) -> list[str]:
     """Lines with each table or validity range a field left; the step when it matters."""
     warnings = tuple(warnings)
-    steps = {(w.study, w.step) for w in warnings}
-    lines = []
-    for w in warnings:
-        where = f" ({w.study}, step {w.step})" if len(steps) > 1 else ""
-        field = f"{w.physics}.{w.field} {w.minimum:.6g} to {w.maximum:.6g} {w.unit}"
-        limits = f"{w.limits[0]:.6g} to {w.limits[1]:.6g} {w.unit}"
-        regions = ", ".join(w.regions)
-        if w.kind == "extrapolated":
-            what = f"left the table of {w.property} ({limits}); end values held"
-        else:
-            what = f"left the valid_for range of {w.property} ({limits})"
-        lines.append(f"{field} in {w.owner()} (regions {regions}) {what}{where}")
-    return lines
+    many = len({(w.study, w.step) for w in warnings}) > 1
+    return [range_warning_text(w) if many else range_left(w) for w in warnings]
 
 
 def _probe_lines(probes: Iterable[ProbeSummary]) -> list[str]:

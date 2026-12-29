@@ -489,20 +489,24 @@ def _cell(value: Any) -> Any:
     return "" if value is None else value
 
 
-def range_warning_text(warning: RangeWarning) -> str:
-    """One line for a table or validity range left by a field (progress events)."""
-    low, high = warning.limits
-    regions = ", ".join(warning.regions)
+def range_left(warning: RangeWarning) -> str:
+    """Say what a field did to a table or to the range a value is given for, in one sentence."""
+    low, high = (f"{limit:.6g}" for limit in warning.limits)
+    span = f"{low} {warning.unit} only" if low == high else f"{low} to {high} {warning.unit}"
     left = (
-        f"the table of {warning.property} ({low:g} to {high:g} {warning.unit}); end values held"
+        f"the table of {warning.property} ({span}); end values held"
         if warning.kind == "extrapolated"
-        else f"the valid_for range of {warning.property} ({low:g} to {high:g} {warning.unit})"
+        else f"the range {warning.property} is given for ({span}); its value is used all the same"
     )
     return (
         f"{warning.physics}.{warning.field} {warning.minimum:.6g} to {warning.maximum:.6g} "
-        f"{warning.unit} in {warning.owner()} (regions {regions}) left {left} "
-        f"({warning.study}, step {warning.step})"
+        f"{warning.unit} in {warning.owner()} (regions {', '.join(warning.regions)}) left {left}"
     )
+
+
+def range_warning_text(warning: RangeWarning) -> str:
+    """Return :func:`range_left` with the study and the step (progress events)."""
+    return f"{range_left(warning)} ({warning.study}, step {warning.step})"
 
 
 RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"}

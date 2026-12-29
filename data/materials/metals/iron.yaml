@@ -1,7 +1,9 @@
 # High-purity alpha iron, not steel or cast iron. The density is the nominal value of the NIST
-# table and the elastic constants come without a temperature: both are taken at 20 degC. The
-# resistivity measured by several authors at 273 K goes from 8.7 to 9.95 microOhm*cm with the
-# purity; the lowest is the one selected.
+# table, taken at 20 degC. The elastic constants are those of a polycrystal without texture,
+# from the measured constants of the crystal. A review of measurements on irons and steels gives
+# 205 GPa and 0.282, with a scatter of 12 GPa (Ledbetter and Reed 1973, doi:10.1063/1.3253127,
+# Tables 8 and 17). The resistivity measured by several authors at 273 K goes from 8.7 to 9.95
+# microOhm*cm with the purity; the lowest is the one selected.
 schema_version: 1
 id: metals/iron
 name: Iron (annealed, high purity)
@@ -37,13 +39,13 @@ properties:
     valid_for: {temperature: ["273 K", "300 K"]}
     reference: nbs_mono29
   youngs_modulus:
-    value: "211.7 GPa"
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: "213 GPa"
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
   poissons_ratio:
-    value: 0.293
-    valid_for: {temperature: ["20 degC", "20 degC"]}
-    reference: mst_notes
+    value: 0.288
+    valid_for: {temperature: ["300 K", "300 K"]}
+    reference: simmons1965
 
 references:
   ho1972:
@@ -75,10 +77,13 @@ references:
       Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: iron, linear expansion coefficient
       (dL/dT)/L293.
     url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
-  mst_notes:
+  simmons1965:
     citation: >-
-      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
-      Science and Technology, table "Elastic Constants" (the notes do not say where the table
-      comes from): iron (soft), Young's modulus 30.7e6 psi and Poisson's ratio 0.293. Read
-      29/12/2026.
-    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"
+      G. Simmons, "Single Crystal Elastic Constants and Calculated Aggregate Properties", J.
+      Graduate Research Center (Southern Methodist University) 34(1-2), 1-269, 1965, tables of
+      calculated aggregate constants, p. 184, entry "Iron 22" (measured at 300 K by Rayne and
+      Chandrasekhar, 1961): bounds of Voigt and Reuss 229.6 and 196.5 GPa for Young's modulus,
+      90.2 and 75.3 GPa for the shear modulus; bulk modulus 168.0 GPa. Here the mean of the two
+      bounds of the shear modulus, with the bulk modulus (Hill), gives Young's modulus and
+      Poisson's ratio. Read 29/12/2026.
+    url: "https://scholar.smu.edu/journal_grc/vol34/iss1/1"

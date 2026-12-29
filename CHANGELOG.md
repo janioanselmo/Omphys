@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   what to select first (#691).
 - GUI: the shape selected can be moved and turned with the mouse, by an arrow for each axis and an arc, or by typing the values
   above the view. One drag is one step to undo, Esc gives it up, and parameters are never overwritten (#693).
+- GUI: *Draw* makes the outline of a shape with the mouse, on a squared sheet in the place of the view. Lengths and places can
+  be typed, a line that crosses another is refused with the reason, and in 3D the outline is extruded or revolved (ADR 0066,
+  #708).
 - GUI: a gallery of examples (*See all the examples* on the start page, *File > Examples*), each with the picture of its
   result, a sentence, the subject, the level and the measured time of a first run; filter by subject and search; one click
   opens it as a new model (#696).
@@ -28,12 +31,43 @@ All notable changes to this project are documented here. The format follows
   (optional block `views`, ADR 0076), and it is drawn again after each run. Omphys 1.5.0 and older do not open a model that
   has them (#699).
 - Streamlines of a vector field, and lines or surfaces of equal value, in the results, the saved views and the videos (#701).
+- Mesh: `mesh.level` (`coarse`, `normal`, `fine`, `very_fine`) chooses the cell sizes from the geometry: thickness, curvature
+  and small details, with a limit of cells. A level is a starting point, not a promise of accuracy: compare with a finer one
+  (ADR 0075, #704).
+- GUI: the step *Mesh* has the four levels as buttons, sizes by hand, and *See the mesh*, with the number of cells and the
+  worst quality. It says when a solid needs elements of degree 2. Sizes that ask for more than about a million cells, as
+  one in the wrong unit, are asked about before the mesh or the run. New models start at *Normal* (#705).
+- API: `api.preview(path, full_mesh=True)` returns the mesh that a run would have and its quality (#705).
+- GUI: *Report...*, in the step *Results*, writes one HTML file with the model in words, the saved views, the tables and the
+  checks, ready to send or print. A computer without OpenGL gets it without the pictures of the fields (ADR 0047, #706).
+- `manifest.json` keeps the model as it was run, in `model.content` (#706).
+- Material library: tantalum, and Young's modulus and Poisson's ratio of gold and platinum (#710).
+- A constant property used outside its `valid_for` warns also when another physics solves the temperature, and in the
+  coefficient of `thermal_expansion`. Results do not change (#711).
+- Benchmark of the steady flow past a cylinder at Re 20 (DFG 2D-1), run in the integration tests, and a study of the mesh and
+  the time step at Re 100 (2D-2): the largest lift is 0.003 % from the converged reference (#714).
 
 ### Changed
 
+- `omphys-flow`, laminar flow, is no longer a preview. Its limits are in its README (#718).
 - GUI: the panel of the geometry keeps only the list, *Rename* and *Remove*; the buttons to add and combine shapes are in the
   toolbar. The kinds of shape are translated (#691).
 - GUI: the geometry view keeps its zoom when the outer size of the model does not change (#693).
+- GUI: the values above the geometry view read a decimal comma, `2,5` (#705).
+- GUI: a solid added in the window has elements of degree 2, written in the model. The default of the model file does not
+  change (#715).
+- `omphys report --html` writes a single file with the plots inside, and both formats name the model file without its folder
+  (#706).
+- A value that is not a number in the equations stops the run with the name of the equation and what to look for, not with the
+  advice to refine the mesh (#700).
+
+### Fixed
+
+- `omphys report` lost the table of fields out of range when the run had no other note (#706).
+- Material library: the elastic constants of ten pure metals and of brass C26000, aluminium 6061-T6, Ti-6Al-4V and Poisson's
+  ratio of stainless steel 304 come from public sources that can be opened. What changes most: titanium, 120.0 to 116.0 GPa and
+  0.361 to 0.318; Ti-6Al-4V, 113.8 to 110.3 GPa, 0.342 to 0.31 and 6.7 to 7.26 W/(m K) (#710, #713).
+- GUI: the end of the colour bar shows 0 when it is only round-off beside the other end (#702).
 
 ## [1.5.0] - 2026-12-29
 

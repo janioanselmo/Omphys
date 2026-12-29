@@ -113,7 +113,7 @@ without that command.
 
 Say what the body is. *Add geometry* offers a simple shape (rectangle, box, cylinder...), several
 shapes to combine, or a file from a CAD program. Then give its size in the form, on the right. The
-tools above the view create shapes too, join and cut them, and move, rotate, mirror and repeat them.
+tools above the view create and draw shapes too, join and cut them, and move, rotate, mirror and repeat them.
 
 - A **region** is a part of the body, with a material. A simple shape has one.
 - A **boundary** is a face (in 2D, an edge) where something happens: heat enters, a support holds
@@ -152,9 +152,22 @@ A boundary without a condition is insulated or free, as each physics says in its
 (guide-mesh)=
 ### Step 4: Mesh
 
-The body is cut into small cells, where the solution is calculated. *Max size* is the largest
-one: start with about a tenth of the smallest side of the body. Halve it and run again: if the result
-hardly changes, the mesh is fine enough. A smaller size takes longer. More:
+The body is cut into small cells, where the solution is calculated. Above the view, choose how
+fine: *Coarse*, *Normal*, *Fine* or *Very fine*. Omphys takes the sizes from the shape, smaller in thin parts
+and around small holes. A new model starts at *Normal*.
+
+*See the mesh* makes the mesh that a run would have and shows it, with the number of cells and
+their quality. Choose another level while you see it and it is made again; *See the shape* goes back.
+
+**A level is a starting point, not a promise of accuracy.** Omphys knows the shape, not what happens
+inside it. Run again one level finer: if the result hardly changes, the mesh is fine enough. A finer
+one takes longer.
+
+A solid that bends also needs elements of degree 2, whatever the level. A solid added in the window has them; in
+a model that has degree 1, or says none, the line above the view says to change it: *Discretization* in its physics.
+
+*By hand* gives the sizes to you: *Max size* is the largest cell. Typing one in the settings does the same. More:
+[Automatic levels](../reference/model-file.md#mesh-level) and
 [Mesh size](../reference/model-file.md#mesh-size).
 
 (guide-study)=
@@ -286,6 +299,18 @@ the view has every region, boundary and interface, and the outer faces (2D: edge
 boundary name: selecting a name outlines its cells, and Enter with several selected (Ctrl or
 Shift) adds them all to the form, as a rectangle on the view does.
 
+**The mesh.** In the *Mesh* step, *See the mesh* shows the cells of a run in place of the shape. It is
+made in a process of its own, and *Stop* gives it up. The line under the buttons tells:
+
+- how many cells there are;
+- the quality of the worst one, from 0 (flat) to 1 (ideal): good from 0.3, poor under 0.1. A few flat
+  cells may slow a run down or spoil the result near them;
+- whether the smallest details would need more cells than the level allows.
+
+With sizes by hand it tells about how many cells they ask for before any is made. Above a million,
+usually a wrong unit, the interface asks before it makes the mesh or runs. The view goes back to
+the shape when the model changes, or in the *Geometry* step.
+
 **Picking.** A click on the view (without dragging, which rotates) picks the face under the
 mouse; in the list, double-click or Enter does the same. When the form shown has a field of
 names (the `boundaries` of a condition, the `regions` of a material or a physics), the
@@ -386,6 +411,7 @@ The **tools above the view**, in the step *Geometry*, work on what is selected:
 | Tool | What it does |
 | --- | --- |
 | *Create* | adds a shape that fits the model's `space`, with a starting size, and goes to its first size |
+| *Draw* | draws the outline of a new shape with the mouse: [see below](#draw-an-outline-with-the-mouse) |
 | *Join*, *Cut*, *Common* | combine two or more shapes or regions (union, difference, intersection); a new shape selected alone is combined with the only region of the model |
 | *Move*, *Rotate*, *Mirror*, *Repeat* | turn that on for the shape selected and go to its first value in the form |
 
@@ -394,12 +420,36 @@ is moved and repeated: *Create → Box*, *Create → Cylinder*, *Move*, *Repeat*
 cursor is. In a geometry that is one primitive, the first tool used turns it into a shape, with its
 region, boundaries and comments.
 
+(draw-an-outline-with-the-mouse)=
+**Drawing an outline with the mouse.** Press *Draw* and the view becomes a squared sheet, with the
+geometry that there is under it. Click the corners one after the other, and the first one again to close:
+the outline is a new shape, in one *Undo*. The mouse goes to the grid, to the corners that exist
+and in line with them. The length and the place of the next point are beside it, as in `6 cm (6; 1)`,
+with the decimal sign of the system and at most three decimals or so: the model keeps the exact value.
+
+- **An exact size:** just type, the field over the sheet has the keyboard. `6` and Enter is a line of 6 the
+  way the mouse points, in steps of 15 degrees; `6, 1` and Enter is the point x = 6, y = 1. `25 mm` and `2,5` are read too.
+  Two values need a space between them (`2, 5`), since `2,5` is one number.
+- **Backspace** (or *Back*) takes the last point back; **Esc** clears what is typed and then gives the
+  drawing up; **Enter** with nothing typed closes the outline.
+- The wheel looks closer, with a finer grid; the right button drags the sheet.
+- A line that would cross another is red and is not accepted; the text over the sheet says why.
+- In a `2d_axisymmetric` model the axis is drawn, and nothing goes to r < 0.
+- In 3D *Draw* asks which solid: *Extrude* (the base, seen from above; its height comes next) or
+  *Revolve* (half a section, turned about the axis).
+- Without the mouse: the arrows move the point on the grid (Shift: five steps), Space puts it, and an
+  arrow also gives the way of a length.
+
+The sides are straight. To correct a corner or make a side an arc, use the table in the form of the shape.
+To make a hole, draw it over the plate and press *Cut*.
+
 **Moving and turning with the mouse.** The shape selected has handles in the view: an arrow for each
 axis of the model and an orange arc. Drag one and an outline of the shape follows, with the value beside the
 mouse; release the button and the value is written in `move` or `rotate`, in one *Undo*, and the
 geometry is built again. The values go in round steps, finer when the view is closer, in the unit that the shape
 has in the file. **Esc** gives the drag up. The row above the view has the same values, to type an exact one
-(`12.5`, or `12.5 mm`).
+(`12.5`, or `12.5 mm`). There a decimal comma is read too: `2,5` is `2.5`. Only `1,500` stays as typed,
+because it could be two different numbers.
 
 - A click without dragging still takes the face, and a drag anywhere else still turns the view.
 - A shape that was not turned yet turns about its middle, which is written as `center`; one that

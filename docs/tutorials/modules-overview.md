@@ -49,7 +49,7 @@ module, `omphys-bio` (Pennes bioheat with thermal damage; theory:
 [Bioheat](../theory/bioheat.md), tutorial: [RF ablation](rf-ablation.md),
 electrostatics: [theory](../theory/electrostatics.md)). The sections below describe
 each module's core; the [model file reference](../reference/model-file.md) has
-every option. Laminar flow, `omphys-flow`, is a preview, released after 1.0.1. Later, as
+every option. Laminar flow, `omphys-flow`, came in 1.1.0. Later, as
 demand comes (see the [architecture document](../explanation/architecture.md)): magnetics,
 acoustics and others.
 
