@@ -115,6 +115,11 @@ found, not that the mesh resolves it. If the continuation fails too, refine the 
 lower the Reynolds number: above some value a flow has no stable steady state. The
 continuation takes at most 100 pseudo-time steps, or `solver.max_iterations` if that is more.
 
+An expression of the model that leaves the range where it or its derivative is defined gives a value
+that is not a number: $\sqrt{T}$ at 0 K, $1/T$, the exponential of a large number. No mesh and
+no number of iterations helps there. The run stops with the name of the equation that has it; keep
+the argument in range, as in `sqrt(max(temperature, 1[K])/1[K])`, or give initial values inside it.
+
 ## Transient steps
 
 A transient step adds $\int_\Omega \rho \, \partial_t \mathbf{u} \cdot \mathbf{v} \, dx$,
