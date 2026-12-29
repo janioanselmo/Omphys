@@ -106,6 +106,93 @@ def test_the_report_does_not_tell_who_and_where(model: tuple[Path, str], tmp_pat
     assert not re.search(r"https?://|file:|<script|<link", page)
 
 
+FOLDERS = {
+    "windows": "F:\\Meus Clientes\\Cliente Secreto\\Ana Conceição",
+    "slashes": "C:/Users/Fulano da Silva/Cliente Secreto",
+    "share": "\\\\servidor\\Cliente Secreto\\Ana Conceição",
+    "engine": "/mnt/c/Users/Fulano da Silva/Cliente Secreto",
+    "home": "/home/fulano/Cliente Secreto/Ana Conceição",
+}
+SECRETS = re.compile(
+    r"clientes?\b|secreto|\bana\b|concei|fulano|silva|servidor|users|/mnt|/home|[A-Z]:[\\\\/]",
+    re.IGNORECASE,
+)
+
+
+def _with_paths(manifest: dict[str, Any], folder: str) -> None:
+    """Put a folder in every place of a manifest that may hold a path."""
+    sep = "/" if "/" in folder else "\\"
+    file = f"{folder}{sep}peça um.step"
+    told = [
+        f"read {file} now",
+        f"read '{file}' now",
+        f"read {file!r}",
+        f"cannot write in {folder}",
+        f"cannot write in '{folder}': full",
+        f"{sep.join(folder.split(sep)[:3])}",
+        f"Cliente Secreto{sep}partes",
+    ]
+    manifest["model"]["file"] = f"{folder}{sep}model.yaml"
+    manifest["files"] = [file, *manifest.get("files", ())]
+    engine = manifest["engine"]
+    engine["notes"] = told
+    engine["adaptive"] = {"target_reached": False, "warning": f"stopped: {told[0]}"}
+    manifest["library_materials"] = {"plate": {"library": file, "sha256": "0"}}
+    manifest["warnings"] = [
+        {"physics": "heat", "field": "temperature", "material": file, "property": "density"},
+        {"physics": "heat", "field": "temperature", "coupling": folder, "regions": [file]},
+    ]
+    content = manifest["model"]["content"]
+    content["description"] = f"The part of {file}, from {folder}"
+    content["geometry"]["source"] = {"file": file, "unit": "mm"}
+    material = next(iter(content["materials"].values()))
+    material["library"] = file
+    material["references"] = {"own": {"citation": f"measured, {file}"}}
+    material["properties"]["density"] = {"value": "1 kg/m^3", "reference": "own"}
+    material["properties"]["specific_heat"] = {"file": file, "column": folder}
+    content["parameters"] = {"from": file, "where": folder}
+    physics = next(iter(content["physics"].values()))
+    physics["boundary_conditions"][0]["name"] = f"read {file}"
+    physics["boundary_conditions"][0]["table"] = {"file": file}
+    manifest.setdefault("probes", []).append(
+        {"study": "steady", "step": 1, "physics": "heat", "field": "temperature", "file": file}
+        | {"probe": folder, "min": 1.0, "max": 2.0, "unit": "K"}
+    )
+
+
+def _all_but_pictures(page: str) -> str:
+    return re.sub(r"base64,[^\"]*", "", page)
+
+
+@pytest.mark.parametrize("folder", FOLDERS.values(), ids=FOLDERS)
+def test_no_folder_and_no_user_is_anywhere_in_the_page(
+    model: tuple[Path, str], tmp_path: Path, folder: str
+) -> None:
+    results, text = model
+    file = results / "manifest.json"
+    manifest = json.loads(file.read_text(encoding="utf-8"))
+    _with_paths(manifest, folder)
+    file.write_text(json.dumps(manifest), encoding="utf-8")
+    page = _all_but_pictures(
+        _write(results, text, tmp_path / "r.html", no_pictures=f"cannot draw in {folder}")
+    )
+    assert not SECRETS.findall(page)
+    assert page.count("um.step") >= 6  # the files are told, so the places were read
+    assert "Notes left out" in page and "not the one of the run any more" in page
+
+
+@needs_opengl
+def test_the_pictures_carry_no_text_of_their_own(model: tuple[Path, str], tmp_path: Path) -> None:
+    folder, text = model
+    page = _write(folder, text + VIEWS, tmp_path / "r.html")
+    pictures = PICTURE.findall(page)
+    assert len(pictures) >= 3
+    for data, _ in pictures:
+        with Image.open(io.BytesIO(base64.b64decode(data))) as picture:
+            picture.load()
+            assert set(picture.info) <= {"dpi"}, picture.info
+
+
 @needs_opengl
 def test_a_model_changed_after_the_run_is_told_at_the_top(
     model: tuple[Path, str], tmp_path: Path

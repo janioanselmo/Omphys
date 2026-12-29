@@ -20,6 +20,7 @@ from omphys_gui.model.document import KeyPath
 from omphys_gui.model.geometry import shape_title
 from omphys_gui.model.language import tr
 from omphys_gui.model.library import LibraryMaterial, property_title
+from omphys_gui.model.private import base_name, is_path, without_library
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.titles import TITLES, choice_text, field_title, in_words
 from omphys_gui.model.units import convert, split_quantity
@@ -45,7 +46,6 @@ _WORD = re.compile(r"[A-Za-z]+")
 _FILE = re.compile(r"[^\s*+()]*[\\/][^\\/*+()]*\.[A-Za-z][A-Za-z0-9]{1,5}")
 _UNIT_INSIDE = re.compile(r"\[([^\[\]]+)\]")
 _NUMBER_INSIDE = re.compile(r"(?<![\w.])\d+\.?\d*(?:[eE][-+]?\d+)?(?![\w.])")
-_FOLDER = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|/|~|\.\.?[\\/])")
 
 
 def unit_words(unit: str) -> str:
@@ -110,8 +110,10 @@ def file_name(text: str) -> str:
     >>> file_name("C:/Users/ana/parts/arm.step"), file_name("../arm.step"), file_name("W/m")
     ('arm.step', 'arm.step', 'W/m')
     """
-    if _FOLDER.match(text) or _FILE.fullmatch(text):
-        return text.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if is_path(text):
+        return base_name(text)
+    if _FILE.fullmatch(text):
+        return re.split(r"[\\/]", text)[-1]
     return text
 
 
@@ -340,7 +342,7 @@ class ModelWords:
                     note = tr(
                         "It comes from the material library ({0}), whose file is not the one of "
                         "the run any more: its values are not repeated here."
-                    ).format(given["library"])
+                    ).format(without_library(str(given["library"])))  # not its folder
                 else:
                     cited = dict(kept.references)
                     for name, value, key in kept.properties:

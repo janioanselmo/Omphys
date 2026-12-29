@@ -167,7 +167,9 @@ record of a run. What changed:
   that is open only if its fingerprint is the one of the run; else the report says that it cannot.
 - **The model's file is named without its folder**, in both reports.
 - The interface's report has the pictures of the saved views (ADR 0076), in their order. It leaves
-  out the folders, the machine, its system and the version of Python.
+  out the folders, the machine, its system and the version of Python. Folders are taken out of each
+  message and again out of the whole document, with more taken out than needed when in doubt: a
+  path without quotes goes up to its last separator, and only the name of a known kind of file stays.
 - It is drawn by another process, as the videos are: the window stays free, *Cancel* stops it, and
   the file appears only when it is complete.
 

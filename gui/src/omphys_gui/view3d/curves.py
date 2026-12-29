@@ -112,5 +112,5 @@ def plot_png(plot: Plot, limits: tuple[float, float] | None = None) -> bytes:
     look = Look()
     draw_curves(clean_axes(figure, look), plot, look, limits)
     stream = io.BytesIO()
-    figure.savefig(stream, format="png", dpi=200)
+    figure.savefig(stream, format="png", dpi=200, metadata={"Software": None})
     return stream.getvalue()

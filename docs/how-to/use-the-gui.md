@@ -566,7 +566,7 @@ browser (Ctrl+P) and choose *Save as PDF*; the page is made for A4.
   model: if it has changed, the report says that it cannot describe it.
 - **The language** is that of the window. Numbers have a decimal point in every language.
 - **Your name, your folders and your computer are not in it.** Files are named without their
-  folder. What you wrote yourself, such as the description of the model and the names of
+  folder, and a solver note that may still name one is left out and counted. What you wrote yourself, such as the description of the model and the names of
   the views, is there as you wrote it: read the report before you send it.
 
 It is made by another process, in about half a minute for a small model; a bar shows how far

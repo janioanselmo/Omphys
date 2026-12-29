@@ -22,8 +22,8 @@ from omphys_gui.model.plots import (
     quantity_tables,
     read_probes,
 )
+from omphys_gui.model.private import Private
 from omphys_gui.model.report import (
-    Private,
     Shown,
     field_warnings,
     printed,
@@ -207,6 +207,8 @@ class ViewDrawing:
             raise ViewGoneError(tr(UNREADABLE))
         except (ViewGoneError, ResultsError) as gone:
             why = self.private(str(gone))
+            if self.private.doubtful(why):
+                why = tr("This view cannot be read.")
         except (KeyError, TypeError, ValueError, IndexError):  # written by hand, and not right
             why = tr("This view cannot be read.")
         return Section(shown.name, warnings=(tr("Not shown. {0}").format(why),))
@@ -257,7 +259,9 @@ class ViewDrawing:
                 .rstrip()
                 + (f" ({tr('over all steps')})" if display.span is not None else "")
             )
-        said += _look(view, display.warp)
+        cut = _cut(view)
+        surfaces = mesh.bounds[4] != mesh.bounds[5] and cut.get("type") != "slice"
+        said += _look(view, display.warp, surfaces=surfaces)
         picture = Picture(f"view_{self._count}", name, png, "; ".join(said) + ".")
         return Section(
             name,
@@ -365,10 +369,15 @@ def _clean(value: float, other: float) -> float:
     return 0.0 if abs(value) <= 1e-12 * abs(other) else value
 
 
-def _look(view: View, scale: float | None) -> list[str]:
+def _cut(view: View) -> Mapping[str, Any]:
+    cut = view.get("cut")
+    return cut if isinstance(cut, Mapping) else {}
+
+
+def _look(view: View, scale: float | None, *, surfaces: bool) -> list[str]:
     """Say how the picture is cut, deformed and marked."""
     said = []
-    if isinstance(cut := view.get("cut"), Mapping):
+    if cut := _cut(view):
         share = round(100 * float(cut.get("position", 0.5)))
         said.append(f"{views.cut_words(cut)}, {share} %")
     if scale is not None and math.isfinite(scale):
@@ -378,7 +387,9 @@ def _look(view: View, scale: float | None) -> list[str]:
     if view.get("arrows"):
         said.append(tr("with arrows"))
     if view.get("equal_values"):
-        said.append(tr("with {0} equal values").format(view["equal_values"]))
+        lines = tr("with lines of equal value ({0})")
+        text = tr("with surfaces of equal value ({0})") if surfaces else lines
+        said.append(text.format(view["equal_values"]))
     return said
 
 

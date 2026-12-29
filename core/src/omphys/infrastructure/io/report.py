@@ -170,7 +170,7 @@ def _draw(plots: list[Plot], notes: list[str]) -> dict[str, bytes]:
         if 1 < len(plot.curves) <= 12:
             axes.legend(fontsize="small")
         stream = io.BytesIO()
-        figure.savefig(stream, format="png", dpi=150)
+        figure.savefig(stream, format="png", dpi=150, metadata={"Software": None})
         drawn[plot.name] = stream.getvalue()
     return drawn
 

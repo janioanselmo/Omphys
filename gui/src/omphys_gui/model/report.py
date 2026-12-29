@@ -8,7 +8,7 @@ what needs neither a toolkit nor VTK: what to report (:class:`ReportJob`), which
 The report describes the model *as it was run*, which the manifest keeps (``model.content``), and
 says so at the top when the model open in the window is not that one any more. It may go to
 someone else, so it holds only what is asked for: no folder, no name of a user or of a machine
-(:class:`Private`).
+(:class:`~omphys_gui.model.private.Private`).
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from omphys_gui.model.language import ENGLISH, current, tr
 from omphys_gui.model.library import property_title
 from omphys_gui.model.messages import field_words, in_language
 from omphys_gui.model.plots import Table
+from omphys_gui.model.private import Private, without_library
 from omphys_gui.model.report_words import as_written, number_words, unit_words
 from omphys_gui.model.results import ResultField, RunResults, TypeTitles
 from omphys_gui.model.video import python_job, remove_folder, run_job
@@ -309,36 +310,6 @@ def run_time(manifest: Mapping[str, Any]) -> str:
     return day_and_time(moment.astimezone())
 
 
-class Private:
-    """Take out of a text the folders of this machine, whose names tell who the user is.
-
-    Parameters
-    ----------
-    folders : iterable of str or Path
-        Folders known to be the user's: those of the model and of the results.
-    """
-
-    _PATH = re.compile(
-        r"(?:file:/+)?(?:[A-Za-z]:[\\/]|\\\\|~/|/(?:mnt|home|Users|tmp|root|media|var|opt|srv)/)"
-        r"[^\s'\"<>|:;,()]*"
-    )
-
-    def __init__(self, folders: Sequence[str | Path]) -> None:
-        texts = {str(folder) for folder in folders if len(str(folder)) > 3}
-        texts |= {text.replace("\\", "/") for text in texts}
-        # On the engine's side the disk F: is /mnt/f.
-        texts |= {
-            f"/mnt/{text[0].lower()}{text[2:]}" for text in texts if re.match("[A-Za-z]:/", text)
-        }
-        self._folders = sorted(texts, key=len, reverse=True)
-
-    def __call__(self, text: str) -> str:
-        """Return the text with the name of each file and none of its folders."""
-        for folder in self._folders:
-            text = re.sub(re.escape(folder) + r"[\\/]?", "", text, flags=re.IGNORECASE)
-        return self._PATH.sub(lambda path: re.split(r"[\\/]", path[0].rstrip("\\/"))[-1], text)
-
-
 def physics_title(results: RunResults, name: str, titles: TypeTitles) -> str:
     """Return what a physics of a run is (``Laminar flow``), with its name if two are the same."""
     known = _map(results.manifest.get("physics"))
@@ -482,7 +453,7 @@ def field_warnings(manifest: Mapping[str, Any], field: ResultField | None) -> tu
             unit,
             ", ".join(map(str, entry.get("regions") or ())) or "-",
             _inside(property_title(str(entry.get("property")))),
-            entry.get("material") or entry.get("coupling") or "-",
+            without_library(str(entry.get("material") or entry.get("coupling") or "-")),
             *known,
         )
         if entry.get("kind") == "extrapolated":
@@ -550,14 +521,31 @@ def checks(manifest: Mapping[str, Any], private: Private) -> tuple[tuple[str, ..
     else:
         good.append(tr("The run warned of no field outside the range of the material data."))
     if warning := _map(engine.get("adaptive")).get("warning"):
-        bad.append(private(in_language(str(warning))))
+        told = private(in_language(str(warning)))
+        bad.append(
+            tr("The mesh was not refined as far as it was asked.")
+            if private.doubtful(told)
+            else told
+        )
     return tuple(good), bad
 
 
 def solver_notes(manifest: Mapping[str, Any], private: Private) -> tuple[str, ...]:
-    """Return the notes that the engine left, in the language of the interface where it can."""
+    """Return the notes that the engine left, in the language of the interface where it can.
+
+    One that still seems to name a folder after the clean-up is left out, and the last line says
+    how many were.
+    """
     notes = _map(manifest.get("engine")).get("notes") or ()
-    return tuple(dict.fromkeys(private(in_language(str(note))) for note in notes))
+    told = dict.fromkeys(private(in_language(str(note))) for note in notes)
+    kept = [note for note in told if not private.doubtful(note)]
+    if left := len(told) - len(kept):
+        kept.append(
+            tr("Notes left out, because they seem to name folders of a computer: {0}.").format(
+                left
+            )
+        )
+    return tuple(kept)
 
 
 def about(manifest: Mapping[str, Any], version: str, now: datetime) -> tuple[str, ...]:

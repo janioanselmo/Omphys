@@ -23,8 +23,8 @@ from omphys_gui.model.geometry import Preview, run_preview
 from omphys_gui.model.language import current, tr, use
 from omphys_gui.model.library import LibraryMaterial, library_materials
 from omphys_gui.model.plots import quantity_tables
+from omphys_gui.model.private import Private
 from omphys_gui.model.report import (
-    Private,
     ReportJob,
     RunModel,
     about,
@@ -127,13 +127,19 @@ class Report:
             self._about(),
         )
         name = self.words.title if self.words else in_words(self.results.model)
-        return ReportDocument(
+        document = ReportDocument(
             tr("{0}: simulation report").format(name),
             sections,
             origin,
             self._warnings(),
             current().replace("_", "-"),
         )
+        # Again over the whole, so that no part can forget; the names of the views were typed
+        # by the user to be read.
+        cleaned: ReportDocument = self.private.everywhere(
+            document, frozenset(one.name for one in shown if not one.automatic)
+        )
+        return cleaned
 
     def _warnings(self) -> tuple[str, ...]:
         """Say what must be known before reading: how the model is to the one of the run."""
