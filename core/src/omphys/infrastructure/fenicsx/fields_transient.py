@@ -83,6 +83,7 @@ from omphys.infrastructure.fenicsx.fields import (
     accept_line_search_stop,
     attach_constant,
     stationary_residuals,
+    term_norms,
     term_scales,
 )
 from omphys.infrastructure.fenicsx.nonlinear import (
@@ -93,6 +94,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
 )
 from omphys.infrastructure.fenicsx.not_finite import WHAT_TO_CHECK, rows_not_finite, said_of
 from omphys.infrastructure.fenicsx.regular import LinearCheck, Pins
+from omphys.infrastructure.fenicsx.saddle import SaddleSolver, linear_options
 from omphys.infrastructure.fenicsx.symmetric import SymmetricFactor
 
 __all__ = ["FieldStepper", "bdf2_weights", "march", "project_fields", "stepping_forms"]
@@ -157,7 +159,8 @@ def stepping_forms(
         L[i] = L[i] + last * ufl.action(mass, old[i])
         if before is not None:
             L[i] = L[i] - before * ufl.action(mass, older[i])
-    return replace(forms, a=a, L=L, advice=ADVICE)
+    schur = None if forms.schur is None else replace(forms.schur, rate=new)
+    return replace(forms, a=a, L=L, advice=ADVICE, schur=schur)
 
 
 def project_fields(
@@ -183,6 +186,9 @@ def project_fields(
         for i, row in enumerate(forms.a)
     ]  # fmt: skip
     load = [ufl.action(mass[i], given[i]) if i in evolving else L for i, L in enumerate(forms.L)]
+    schur = forms.schur
+    if schur is not None:  # the mass alone, without its rate
+        schur = replace(schur, viscous=None, transport=None, rate=1.0)
     system = FieldForms(
         forms.names,
         forms.spaces,
@@ -192,6 +198,7 @@ def project_fields(
         constant=forms.constant,
         constant_parts=forms.constant_parts,
         constraint=forms.constraint,
+        schur=schur,
     )
     problem = _LinearSteps(context, system, u, options, prefix)
     try:
@@ -269,6 +276,7 @@ class FieldStepper:
         self._newton: NewtonSolver | None = None
         self._control: FieldControl | None = None
         self._linear: _LinearSteps | None = None
+        self._terms: Callable[[], list[float]] | None = None
 
     @property
     def statistics(self) -> NewtonStatistics:
@@ -388,14 +396,16 @@ class FieldStepper:
             for bc in fixed:
                 bc.set(function.x.array)
         if self._newton is None:
+            schur = self.system.schur
+            saddle = None if schur is None else SaddleSolver(self.context, self.system, self.u[0])
             self._control = FieldControl(
-                self.system, term_scales(self.context, self.system, self.u)
+                self.system, term_scales(self.context, self.system, self.u), saddle
             )
             self._newton = NewtonSolver(
                 self.residuals,
                 self.u,
                 self.forms.bcs,
-                newton_options(self.solver, self.options),
+                newton_options(self.solver, linear_options(schur, self.options)),
                 self.prefix,
                 self.context.entity_maps,
                 [self.context.dx()] * len(self.u),
@@ -404,7 +414,11 @@ class FieldStepper:
                 constraint=self.forms.constraint,
             )
         assert self._control is not None
-        self._newton.continuation = self.continuation
+        if self.system.schur is not None:  # its floors are not round-off, and the terms follow dt
+            if self._terms is None:
+                self._terms = term_norms(self.context, self.system, self.u)
+            self._control.rescale(self._terms())
+        self._newton.continuation = self.continuation and self.system.schur is None
         self._newton.solve()
         accept_line_search_stop(self._newton, self.system, self._control)
 
@@ -493,12 +507,17 @@ class _LinearSteps:
             forms.L,
             bcs=forms.bcs,
             u=u,
-            petsc_options=dict(options),
+            petsc_options=dict(linear_options(forms.schur, options)),
             petsc_options_prefix=prefix,
             entity_maps=context.entity_maps or None,
             kind="mpi",
         )
-        retry_with_more_memory(self.problem.solver, forms.spaces)
+        self._saddle = None
+        if forms.schur is None:
+            retry_with_more_memory(self.problem.solver, forms.spaces)
+        else:
+            self._saddle = SaddleSolver(context, forms)
+            self._saddle.install(self.problem.solver)
         self._reduced = None
         if forms.constraint is not None:  # periodic sides (ADR 0052)
             self._reduced = ReducedMatrix(self.problem.A, self.problem.a, forms.constraint)
@@ -513,7 +532,7 @@ class _LinearSteps:
             )
             if self._reduced is not None:
                 self._reduced.pin(self._kernel[1])
-            else:
+            elif self._saddle is None:
                 self._pins = Pins(self.problem.A, self._kernel[1])
         self._factor = SymmetricFactor(self.problem.solver) if forms.symmetric else None
         self._check = LinearCheck(forms.spaces, forms.bcs, str(context.setup.label))
@@ -584,9 +603,11 @@ class _LinearSteps:
                 )
                 raise SimulationError(msg)
             msg = f"linear solver did not converge (PETSc reason {reason})"
-            if not out_of_memory(problem.solver):
+            if self._saddle is None and not out_of_memory(problem.solver):
                 msg += "; the system may be singular: check the boundary conditions"
             raise SimulationError(msg)
+        if self._saddle is not None:
+            return  # it computed the residual again
         if not self._measured:
             if self._reduced is not None:
                 self._check.measure(self._reduced.matrix, self._reduced.pinned)

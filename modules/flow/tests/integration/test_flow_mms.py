@@ -49,7 +49,7 @@ physics:
     boundary_conditions:
       - {{type: wall, boundaries: fixed}}
 studies:
-  main: {{steps: [{{type: stationary}}]}}
+  main: {{steps: [{{type: stationary, solver: {{linear_solver: {solver}}}}}]}}
 """
 
 SPACES = {  # space, primitive, size, sides with the velocity given
@@ -152,14 +152,15 @@ def _errors(path: Path, case: str) -> tuple[list[float], int]:
 
 
 @pytest.mark.parametrize(
-    ("case", "inertia", "degree", "divisions"),
+    ("case", "inertia", "degree", "divisions", "solver"),
     [
-        ("plane", "false", 2, (6, 12, 24)),
-        ("plane", "true", 2, (6, 12, 24)),
-        ("plane", "true", 3, (4, 8, 16)),
-        ("axisymmetric", "true", 2, (6, 12, 24)),
-        ("axisymmetric", "true", 3, (8, 16, 24)),
-        ("3d", "true", 2, (3, 5, 7)),
+        ("plane", "false", 2, (6, 12, 24), "direct"),
+        ("plane", "true", 2, (6, 12, 24), "direct"),
+        ("plane", "true", 3, (4, 8, 16), "direct"),
+        ("axisymmetric", "true", 2, (6, 12, 24), "direct"),
+        ("axisymmetric", "true", 3, (8, 16, 24), "direct"),
+        ("3d", "true", 2, (3, 5, 7), "direct"),
+        ("3d", "true", 2, (3, 5, 7), "iterative"),  # ADR 0077
     ],
 )
 def test_convergence_rates(
@@ -167,6 +168,7 @@ def test_convergence_rates(
     inertia: str,
     degree: int,
     divisions: tuple[int, ...],
+    solver: str,
     write_model: Callable[[str, str], Path],
 ) -> None:
     import numpy as np
@@ -184,14 +186,15 @@ def test_convergence_rates(
             mu=MU,
             degree=degree,
             inertia=inertia,
+            solver=solver,
         )
-        found, dofs = _errors(write_model(f"mms_{case}_{inertia}_{degree}_{n}", text), case)
+        found, dofs = _errors(write_model(f"{case}_{inertia}_{degree}_{n}_{solver}", text), case)
         errors.append(found)
         unknowns.append(dofs)
     h = np.log(1 / np.array(divisions))
     rates = np.polyfit(h, np.log(np.array(errors)), 1)[0]
     print(
-        f"MMS flow {case} inertia {inertia} P{degree}-P{degree - 1}: rates velocity L2 "
+        f"MMS flow {solver} {case} inertia {inertia} P{degree}-P{degree - 1}: rates velocity L2 "
         f"{rates[0]:.2f}, H1 {rates[1]:.2f}, pressure L2 {rates[2]:.2f}; N {unknowns}; {errors}"
     )
     margin = 0.35 if case == "3d" else 0.25

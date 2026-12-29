@@ -501,6 +501,7 @@ LAMINAR_FLOW = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(2, 3),
+    iterative_fields=True,
     rules=(flow_rules,),
     model_rules=(free_boundary_rule, periodic_rule, reads_rule, property_needs),
     options=(INERTIA,),

@@ -322,6 +322,10 @@ class PhysicsInterface:
         and a co-simulation may send (ADR 0053), such as ``heat_flow``; that of a vector field
         without its component. For forms and editors: nothing is checked against it. Empty
         (the default): it declares none, and they are given as free text.
+    iterative_fields : bool, optional
+        For a physics with several fields: whether ``linear_solver: iterative`` solves it, on
+        its own (ADR 0077); its formulation says how. ``False`` (the default): only the direct
+        solver does.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
     area : str, optional
@@ -363,6 +367,7 @@ class PhysicsInterface:
     buckling: bool = False
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
+    iterative_fields: bool = False
     title: str = ""
     area: str = ""
     synonyms: tuple[str, ...] = ()
