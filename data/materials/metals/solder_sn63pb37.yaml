@@ -1,0 +1,44 @@
+# Eutectic solder with 63 % tin and 37 % lead. The heat capacity is left out: no value was found
+# in the source. Solder creeps at room temperature and its measured Young's modulus depends on
+# the test speed: the same database lists other values from 27 to 40 GPa. The table is of
+# measurements at 20 degC, except the thermal conductivity (30 degC).
+schema_version: 1
+id: metals/solder_sn63pb37
+name: Solder Sn63Pb37 (eutectic tin-lead)
+description: Eutectic tin-lead solder at room temperature.
+
+properties:
+  thermal_conductivity:
+    value: "50.9 W/(m*K)"
+    valid_for: {temperature: ["30 degC", "30 degC"]}
+    reference: nist_csm
+  density:
+    value: "8360 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_csm
+  electrical_conductivity:
+    value: "6.85e6 S/m"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_csm
+  thermal_expansion_coefficient:
+    value: "25e-6 1/K"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_csm
+  youngs_modulus:
+    value: "31.0 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_csm
+  poissons_ratio:
+    value: 0.40
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_csm
+
+references:
+  nist_csm:
+    citation: >-
+      T. Siewert, S. Liu, D. R. Smith, J. C. Madeni, "Database for Solder Properties with
+      Emphasis on New Lead-free Solders", Release 4.0, NIST and Colorado School of Mines, 2002,
+      Table 2.2.3 (from Hwang, not read): Sn-37Pb, density 8.36 g/cm^3, resistivity 0.146e-6
+      Ohm*m (here as its inverse), thermal conductivity 50.9 W/(m*K) at 30 degC, expansion 25e-6
+      1/K, Poisson's ratio 0.40, elastic modulus 4500 kpsi. Read 29/12/2026.
+    url: "https://www.msed.nist.gov/solder/NIST_LeadfreeSolder_v4.pdf"

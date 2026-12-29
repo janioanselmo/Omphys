@@ -6,6 +6,10 @@ and a short README explaining what it shows.
 | Example | What it shows |
 | --- | --- |
 | [`thermal/steel_wall`](thermal/steel_wall/README.md) | Steady conduction with fixed temperature and convection, against the 1D analytical solution. |
+| [`thermal/insulated_wall`](thermal/insulated_wall/README.md) | The same brick wall bare and with 10 cm of mineral wool, in one model: 65.98 and 7.135 W/m² against resistances in series. |
+| [`thermal/hot_water_pipe`](thermal/hot_water_pipe/README.md) | A copper pipe with hot water, bare and insulated: 27.34 and 8.814 W per metre against the closed form. |
+| [`thermal/heat_sink`](thermal/heat_sink/README.md) | An aluminium heat sink with seven fins under 20 W: 58.7 °C at the chip, against the formula of an array of fins (58.5 °C). |
+| [`thermal/copper_trace`](thermal/copper_trace/README.md) | A copper trace that heats a circuit board with its 4 A: 21.5 K above the air, against a cosine series. |
 | [`thermal/pipe_insulation`](thermal/pipe_insulation/README.md) | Axisymmetric (r, z) model of a pipe's insulation with convection, against the radial analytical solution. |
 | [`thermal/hollow_sphere`](thermal/hollow_sphere/README.md) | Hollow sphere built from two Gmsh spheres by a boolean difference (ADR 0046), boundaries named by the sphere they lie on, against the radial solution. |
 | [`thermal/reentrant_corner`](thermal/reentrant_corner/README.md) | L-shaped plate with an unbounded gradient at the inner corner, the mesh refined there (`mesh.refinements`), against the exact singular solution. |
@@ -20,6 +24,7 @@ and a short README explaining what it shows.
 | [`electric/busbar`](electric/busbar/README.md) | Stationary electric currents in a copper busbar with 10 mV between its ends: the boundary `current` against Ohm's law (R = L/(σA)). |
 | [`electric/busbar_joint`](electric/busbar_joint/README.md) | Two copper bars from a STEP file joined with an electrical contact resistance: the potential jumps at the joint; current and `contact_power` against resistances in series. |
 | [`electric/capacitor_fringing`](electric/capacitor_fringing/README.md) | Electrostatics of two metal discs in air (axisymmetric): the fringing field adds 41 % to the parallel-plate capacitance; capacitance matrix and the force between the discs. |
+| [`solid/bracket_with_hole`](solid/bracket_with_hole/README.md) | A steel bracket pulled beside its hole: the stress is 3.35 times that of the plain bar, against Heywood's fit. |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
 | [`flow/lid_driven_cavity`](flow/lid_driven_cavity/README.md) | Laminar flow in a square cavity whose lid slides (Navier-Stokes, Re = 100, and 400 with a parameter): the velocity on the centre lines against Ghia, Ghia and Shin (1982). |

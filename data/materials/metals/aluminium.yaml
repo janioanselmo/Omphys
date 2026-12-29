@@ -1,0 +1,88 @@
+# High-purity aluminium. The density is the nominal value of the NIST table and the elastic
+# constants come without a temperature: both are taken at 20 degC. Electrical conductivity:
+# inverse of the recommended resistivity, column not corrected for thermal expansion; the
+# corrected column of the source falls below this one from 600 K up, against the text of the
+# source. The correction is about 0.5 % at 500 K and 1.6 % near the melting point.
+schema_version: 1
+id: metals/aluminium
+name: Aluminium (annealed, high purity)
+description: Pure annealed aluminium; thermal and electrical conductivity tabulated up to 800 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "700 K", "800 K"]
+      value: ["236 W/(m*K)", "237 W/(m*K)", "240 W/(m*K)", "236 W/(m*K)", "231 W/(m*K)",
+              "225 W/(m*K)", "218 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "800 K"]}
+    reference: ho1972
+  density:
+    value: "2699 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["797 J/(kg*K)", "869 J/(kg*K)", "902 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    table:
+      temperature: ["273 K", "293 K", "300 K", "400 K", "500 K", "600 K", "700 K", "800 K"]
+      value: ["4.137e7 S/m", "3.774e7 S/m", "3.659e7 S/m", "2.587e7 S/m", "2.002e7 S/m",
+              "1.631e7 S/m", "1.361e7 S/m", "1.149e7 S/m"]
+    valid_for: {temperature: ["273 K", "800 K"]}
+    reference: desai1984
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["22.5e-6 1/K", "23.0e-6 1/K", "23.2e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "70.3 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: mst_notes
+  poissons_ratio:
+    value: 0.345
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: mst_notes
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity aluminium,
+      p. 305 (2 to 3 % uncertainty above room temperature).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): aluminium, 2.699 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 7: aluminium.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  desai1984:
+    citation: >-
+      P. D. Desai, H. M. James, C. Y. Ho, "Electrical Resistivity of Aluminum and Manganese", J.
+      Phys. Chem. Ref. Data 13(4), 1131-1172, 1984, Table 1, p. 1133: recommended resistivity of
+      well-annealed aluminium of 99.99 % or higher purity (2 to 5 % uncertainty; 2.650e-8 Ohm*m
+      at 293 K), here as its inverse.
+    doi: "10.1063/1.555725"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 3: aluminium, linear expansion
+      coefficient (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  mst_notes:
+    citation: >-
+      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
+      Science and Technology, table "Elastic Constants" (the notes do not say where the table
+      comes from): aluminium, Young's modulus 10.2e6 psi and Poisson's ratio 0.345. Read
+      29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

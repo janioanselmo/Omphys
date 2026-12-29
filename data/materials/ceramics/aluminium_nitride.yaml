@@ -1,0 +1,34 @@
+# CeramTec Alunit AlN HP substrate. The expansion coefficient is left out: the sheet gives only a
+# range, 4.8 to 6.2 e-6 1/K from 100 to 800 degC. Poisson's ratio is not in the sheet.
+# Assumption: density and Young's modulus come without a temperature and are taken at 20 degC.
+schema_version: 1
+id: ceramics/aluminium_nitride
+name: Aluminium nitride (CeramTec Alunit HP)
+description: >-
+  Aluminium nitride substrate for power electronics; typical values of the maker's data sheet.
+
+properties:
+  thermal_conductivity:
+    value: "170 W/(m*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: ceramtec
+  density:
+    value: "3340 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: ceramtec
+  heat_capacity:
+    value: "720 J/(kg*K)"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: ceramtec
+  youngs_modulus:
+    value: "300 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: ceramtec
+
+references:
+  ceramtec:
+    citation: >-
+      CeramTec GmbH, "Material properties of Alunit AlN HP", data sheet, 2025: density 3.34
+      g/cm^3; Young's modulus 300 GPa; thermal conductivity 170 W/(m*K) at room temperature;
+      specific heat 0.72 J/(g*K) at 20 degC. Read 29/12/2026.
+    url: "https://www.ceramtec-group.com/fileadmin/user_upload/Corporate/11_Downloads/12_Substrate/CeramTec_Material_Properties_Alunit_AlN_HP_-_Substrates.pdf"

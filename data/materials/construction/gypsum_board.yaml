@@ -1,0 +1,32 @@
+# Dry gypsum board, 12.6 mm thick. The source lists dry densities of 620 to 780 kg/m^3.
+# Assumption: density and heat capacity come without a temperature and are taken at the mean
+# temperature of the conductivity test.
+schema_version: 1
+id: construction/gypsum_board
+name: Gypsum board (drywall)
+description: >-
+  Dry gypsum board of 669 kg/m^3; denser boards in the same source conduct 0.195 to 0.22 W/(m*K).
+
+properties:
+  thermal_conductivity:
+    value: "0.164 W/(m*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+  density:
+    value: "669 kg/m^3"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+  heat_capacity:
+    value: "870 J/(kg*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+
+references:
+  iea_annex24:
+    citation: >-
+      M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated
+      Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex
+      24, 1996, section 2.6, p. 43-44: gypsum board, dry specimen of NRC Canada of 669 kg/m^3,
+      thermal conductivity 0.164 W/(m*K) between 35 and 13 degC; heat capacity 870 J/(kg*K). Read
+      29/12/2026.
+    url: "https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf"

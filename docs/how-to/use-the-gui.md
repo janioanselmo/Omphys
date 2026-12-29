@@ -131,7 +131,9 @@ The view shows the geometry a second or two after each change. More:
 
 Say what each region is made of. *Add material → From the library...* has materials with their
 values and references ([list](../reference/materials.md)); *With its own properties* starts an empty
-one, whose form asks for the values that the physics reads. Every region needs one material.
+one, whose form asks for the values that the physics reads. The library is listed by subject; type
+in the box on top to find a material by its name, in English or in the language of the window. The
+line *For* says what each one has the properties for, such as heat or flow. Every region needs one material.
 
 (guide-physics)=
 ### Step 3: Physics

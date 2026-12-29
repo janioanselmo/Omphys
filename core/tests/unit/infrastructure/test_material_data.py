@@ -155,3 +155,132 @@ def test_aisi_1020_matches_its_sources() -> None:
     assert value("youngs_modulus", at_20, "GPa") == pytest.approx(212)
     assert value("poissons_ratio", at_20, "") == pytest.approx(0.285)
     assert value("density", at_20, "kg/m^3") == pytest.approx(7850)
+
+
+RANGES = {
+    # field: property: (lowest, highest) in SI, wide on purpose: they catch slips of digits
+    # and units, not fine differences between grades.
+    "metals": {
+        "thermal_conductivity": (5, 450),
+        "density": (1600, 23000),
+        "heat_capacity": (100, 1200),
+        "electrical_conductivity": (3e5, 7e7),
+        "youngs_modulus": (10e9, 450e9),
+        "poissons_ratio": (0.2, 0.46),
+        "thermal_expansion_coefficient": (4e-6, 35e-6),
+    },
+    "ceramics": {
+        "thermal_conductivity": (0.8, 250),
+        "density": (2000, 6500),
+        "heat_capacity": (400, 1400),
+        "electrical_conductivity": (1e-20, 1),
+        "youngs_modulus": (50e9, 450e9),
+        "poissons_ratio": (0.1, 0.35),
+        "thermal_expansion_coefficient": (0.3e-6, 12e-6),
+    },
+    "semiconductors": {
+        "thermal_conductivity": (20, 500),
+        "density": (2000, 7000),
+        "heat_capacity": (200, 1000),
+        "thermal_expansion_coefficient": (1e-6, 10e-6),
+    },
+    "electronics": {
+        "thermal_conductivity": (0.1, 10),
+        "youngs_modulus": (5e9, 50e9),
+        "poissons_ratio": (0.05, 0.45),
+        "thermal_expansion_coefficient": (5e-6, 80e-6),
+    },
+    "construction": {
+        "thermal_conductivity": (0.015, 8),
+        "density": (10, 3200),
+        "heat_capacity": (600, 2500),
+        "thermal_expansion_coefficient": (3e-6, 40e-6),
+    },
+    "polymers": {
+        "thermal_conductivity": (0.1, 0.6),
+        "density": (850, 2300),
+        "heat_capacity": (800, 2500),
+        "electrical_conductivity": (1e-20, 1e-6),
+        "youngs_modulus": (1e5, 6e9),
+        "poissons_ratio": (0.25, 0.4999),
+        "thermal_expansion_coefficient": (30e-6, 400e-6),
+    },
+    "fluids": {
+        "thermal_conductivity": (0.01, 15),
+        "density": (0.04, 14000),
+        "heat_capacity": (100, 6000),
+        "dynamic_viscosity": (5e-6, 2),
+        "thermal_expansion_coefficient": (1e-6, 5e-3),
+    },
+    "bio": {
+        "thermal_conductivity": (0.1, 0.7),
+        "density": (200, 2100),
+        "heat_capacity": (1000, 4200),
+        "electrical_conductivity": (1e-4, 3),
+        "blood_perfusion_rate": (1e-5, 0.1),
+        "metabolic_heat": (10, 1e5),
+    },
+}
+
+DIFFUSIVITY = {
+    # thermal diffusivity k / (rho c_p) in m^2/s, by field
+    "metals": (2e-6, 2e-4),
+    "ceramics": (3e-7, 1.5e-4),
+    "semiconductors": (1e-5, 5e-4),
+    "construction": (1e-7, 2e-6),
+    "polymers": (5e-8, 3e-7),
+    "fluids": (5e-8, 1e-3),
+    "bio": (5e-8, 3e-7),
+}
+
+
+def _at(material: Material, name: str, kelvin: float) -> float:
+    """The SI value at a temperature, held at the ends of the table."""
+    model = material.get_property(name).model
+    if isinstance(model, ConstantModel):
+        return model.value.si_value
+    lowest, highest = model.points[0].si_value, model.points[-1].si_value
+    return model.evaluate(Quantity.of(min(max(kelvin, lowest), highest), "K")).si_value
+
+
+@pytest.mark.parametrize("material_id", IDS)
+def test_values_are_physical_for_their_field(material_id: str) -> None:
+    """A slip of a digit or of a unit takes a value out of the range of its class."""
+    material = _load(material_id)
+    field = material_id.split("/")[0]
+    for prop in material.properties:
+        name = str(prop.name)
+        if name.startswith("damage_"):
+            continue  # checked in test_arrhenius_damage_parameters_load_in_range
+        lowest, highest = RANGES[field][name]
+        for value in _values(material, name):
+            assert lowest <= value.si_value <= highest, f"{material_id}: {name} = {value}"
+
+
+@pytest.mark.parametrize("material_id", IDS)
+def test_thermal_diffusivity_is_coherent(material_id: str) -> None:
+    """k, density and heat capacity come from different sources: together they must make sense."""
+    material = _load(material_id)
+    names = ("thermal_conductivity", "density", "heat_capacity")
+    if not all(material.has_property(name) for name in names):
+        pytest.skip("not every property of the diffusivity is in the file")
+    k, rho, c_p = (_at(material, name, 300.0) for name in names)
+    lowest, highest = DIFFUSIVITY[material_id.split("/")[0]]
+    assert lowest <= k / (rho * c_p) <= highest, f"{material_id}: {k / (rho * c_p):.2e} m^2/s"
+
+
+@pytest.mark.parametrize("material_id", [i for i in IDS if i.startswith("metals/")])
+def test_metals_follow_the_wiedemann_franz_law(material_id: str) -> None:
+    """k / (sigma T) is near 2.44e-8 W*Ohm/K^2.
+
+    The lattice carries part of the heat in poor conductors: about 4e-8 in stainless steels and
+    up to 4.7e-8 in nickel superalloys near room temperature. Pure metals stay close to the law.
+    """
+    material = _load(material_id)
+    if not material.has_property("electrical_conductivity"):
+        pytest.skip("no electrical conductivity in the file")
+    (validity,) = material.get_property("electrical_conductivity").valid_for
+    for kelvin in {validity.minimum.si_value, validity.maximum.si_value}:
+        k = _at(material, "thermal_conductivity", kelvin)
+        lorenz = k / (_at(material, "electrical_conductivity", kelvin) * kelvin)
+        assert 1.9e-8 <= lorenz <= 5e-8, f"{material_id}: {lorenz:.2e} at {kelvin:.0f} K"

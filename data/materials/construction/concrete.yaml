@@ -1,0 +1,35 @@
+# Dry concrete, seven years old. Concrete varies a lot with the aggregate and the moisture: the
+# source lists dry densities of 2100 to 2300 kg/m^3, heat capacities of 840 and 940 J/(kg*K) and,
+# for other dry specimens, 1.16 to 1.7 W/(m*K); 4 % of moisture doubled the conductivity of one
+# of them. Assumption: density and heat capacity come without a temperature and are taken in the
+# range of the conductivity. Elastic constants are left out: no source read gives them.
+schema_version: 1
+id: construction/concrete
+name: Concrete (dry, siliceous)
+description: >-
+  Dry ordinary concrete of 2180 kg/m^3; other dry concretes in the same source conduct 1.16 to
+  1.7 W/(m*K).
+
+properties:
+  thermal_conductivity:
+    value: "2.0 W/(m*K)"
+    valid_for: {temperature: ["10 degC", "30 degC"]}
+    reference: iea_annex24
+  density:
+    value: "2180 kg/m^3"
+    valid_for: {temperature: ["10 degC", "30 degC"]}
+    reference: iea_annex24
+  heat_capacity:
+    value: "840 J/(kg*K)"
+    valid_for: {temperature: ["10 degC", "30 degC"]}
+    reference: iea_annex24
+
+references:
+  iea_annex24:
+    citation: >-
+      M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated
+      Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex
+      24, 1996, section 2.1, p. 14-15: concrete, dry specimen of KU Leuven of 2180 kg/m^3,
+      thermal conductivity 2.0 W/(m*K) at mean temperatures of 10 to 31 degC; heat capacity 840
+      J/(kg*K). Read 29/12/2026.
+    url: "https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf"

@@ -1,0 +1,84 @@
+# High-purity alpha iron, not steel or cast iron. The density is the nominal value of the NIST
+# table and the elastic constants come without a temperature: both are taken at 20 degC. The
+# resistivity measured by several authors at 273 K goes from 8.7 to 9.95 microOhm*cm with the
+# purity; the lowest is the one selected.
+schema_version: 1
+id: metals/iron
+name: Iron (annealed, high purity)
+description: Pure annealed alpha iron; thermal conductivity tabulated up to 1000 K.
+
+properties:
+  thermal_conductivity:
+    table:
+      temperature: ["273.2 K", "300 K", "400 K", "500 K", "600 K", "700 K", "800 K", "900 K",
+                    "1000 K"]
+      value: ["83.5 W/(m*K)", "80.2 W/(m*K)", "69.5 W/(m*K)", "61.3 W/(m*K)", "54.7 W/(m*K)",
+              "48.8 W/(m*K)", "43.3 W/(m*K)", "38.0 W/(m*K)", "32.3 W/(m*K)"]
+    valid_for: {temperature: ["273.2 K", "1000 K"]}
+    reference: ho1972
+  density:
+    value: "7874 kg/m^3"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: nist_xray
+  heat_capacity:
+    table:
+      temperature: ["200 K", "260 K", "300 K"]
+      value: ["384 J/(kg*K)", "428 J/(kg*K)", "447 J/(kg*K)"]
+    valid_for: {temperature: ["200 K", "300 K"]}
+    reference: nbs_mono21
+  electrical_conductivity:
+    value: "1.149e7 S/m"
+    valid_for: {temperature: ["273 K", "273 K"]}
+    reference: nbs_tn365
+  thermal_expansion_coefficient:
+    table:
+      temperature: ["273 K", "293 K", "300 K"]
+      value: ["11.4e-6 1/K", "11.6e-6 1/K", "11.7e-6 1/K"]
+    valid_for: {temperature: ["273 K", "300 K"]}
+    reference: nbs_mono29
+  youngs_modulus:
+    value: "211.7 GPa"
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: mst_notes
+  poissons_ratio:
+    value: 0.293
+    valid_for: {temperature: ["20 degC", "20 degC"]}
+    reference: mst_notes
+
+references:
+  ho1972:
+    citation: >-
+      C. Y. Ho, R. W. Powell, P. E. Liley, "Thermal Conductivity of the Elements", J. Phys. Chem.
+      Ref. Data 1(2), 279-421, 1972: recommended values for well-annealed high-purity iron, p.
+      354 (solid).
+    doi: "10.1063/1.3253100"
+  nist_xray:
+    citation: >-
+      J. H. Hubbell, S. M. Seltzer, "Tables of X-Ray Mass Attenuation Coefficients and Mass
+      Energy-Absorption Coefficients", NIST Standard Reference Database 126, Table 1 (material
+      constants of the elements): iron, 7.874 g/cm^3. Read 29/12/2026.
+    doi: "10.18434/T4D01F"
+  nbs_mono21:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Specific Heats and Enthalpies of Technical Solids at Low
+      Temperatures", NBS Monograph 21, 1960, Table 4, p. 9: alpha iron.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph21.pdf"
+  nbs_tn365:
+    citation: >-
+      L. A. Hall, "Survey of Electrical Resistivity Measurements on 16 Pure Metals in the
+      Temperature Range 0 to 273 K", NBS Technical Note 365, 1968, Table 1, p. 9: iron, selected
+      resistivity 8.7 microOhm*cm at 273 K, here as its inverse.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/TN/nbstechnicalnote365.pdf"
+  nbs_mono29:
+    citation: >-
+      R. J. Corruccini, J. J. Gniewek, "Thermal Expansion of Technical Solids at Low
+      Temperatures", NBS Monograph 29, 1961, Table 2.1, p. 5: iron, linear expansion coefficient
+      (dL/dT)/L293.
+    url: "https://nvlpubs.nist.gov/nistpubs/Legacy/MONO/nbsmonograph29.pdf"
+  mst_notes:
+    citation: >-
+      Lecture notes "Material Property References for Aluminum Alloys", Missouri University of
+      Science and Technology, table "Elastic Constants" (the notes do not say where the table
+      comes from): iron (soft), Young's modulus 30.7e6 psi and Poisson's ratio 0.293. Read
+      29/12/2026.
+    url: "https://web.mst.edu/jthomas/classes/2211/lessons/hardness/materials/al_properties.html"

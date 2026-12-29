@@ -1,0 +1,82 @@
+# A copper trace that heats a circuit board with the current it carries.
+# Run it with:  omphys run examples/thermal/copper_trace/model.yaml
+# The model is a section across the trace, per metre of its length. See README.md.
+schema_version: 1
+name: copper_trace
+description: Trace of 2 mm x 35 um with 4 A on a board of glass and epoxy, in air at 25 degC.
+
+parameters:
+  I: 4 A                     # try 2 A: the heat falls to a quarter
+  w: 2 mm                    # width of the trace; try 4 mm
+  thickness: 35 um           # its thickness (1 oz/ft^2)
+  W: 40 mm                   # width of the board
+  H: 1.6 mm                  # its thickness
+  sigma: 5.8e7 S/m           # copper at 20 degC; it falls 4 % for each 10 K, left out here
+  h: 10 W/(m^2*K)            # illustrative: still air and radiation together
+  T_air: 25 degC
+
+geometry:
+  space: 2d
+  regions: [board, trace]
+  boundaries: [trace_top, top, bottom]
+  source:
+    shapes:
+      laminate: {primitive: rectangle, size: [$W, $H], origin: [$(-W/2), $(-H)]}
+      copper: {primitive: rectangle, size: [$w, $thickness], origin: [$(-w/2), 0 mm]}
+    regions:
+      board: laminate
+      trace: copper
+    boundaries:
+      trace_top: copper.ymax
+      top: laminate.ymax
+      bottom: laminate.ymin
+
+mesh:
+  max_size: 0.4 mm
+  refinements:
+    at_the_trace: {boundaries: trace_top, size: 0.05 mm, transition: 2 mm}
+
+materials:
+  copper:
+    regions: trace
+    properties:
+      thermal_conductivity: {value: 390 W/(m*K), reference: ec1998}
+    references:
+      ec1998:
+        citation: >-
+          Electronics Cooling Editors, "Conduction heat transfer in a printed circuit board",
+          Electronics Cooling, May 1998: copper 390 W/(m*K) and FR-4 0.25 W/(m*K).
+        url: "https://www.electronics-cooling.com/1998/05/conduction-heat-transfer-in-a-printed-circuit-board/"
+  glass_epoxy:
+    regions: board
+    properties:
+      thermal_conductivity: {value: 0.25 W/(m*K), reference: ec1998}
+    references:
+      ec1998:
+        citation: >-
+          Electronics Cooling Editors, "Conduction heat transfer in a printed circuit board",
+          Electronics Cooling, May 1998: copper 390 W/(m*K) and FR-4 0.25 W/(m*K).
+        url: "https://www.electronics-cooling.com/1998/05/conduction-heat-transfer-in-a-printed-circuit-board/"
+
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    sources:
+      # The heat of the current, in each m^3 of copper: (current density)^2 / conductivity.
+      - {type: heat_source, regions: trace, power_density: $((I/(w*thickness))*(I/(w*thickness))/sigma)}
+    boundary_conditions:
+      - type: convection
+        boundaries: [trace_top, top, bottom]
+        heat_transfer_coefficient: $h
+        external_temperature: $T_air
+
+studies:
+  steady:
+    steps:
+      - type: stationary
+
+probes:
+  trace: {point: [0 mm, $thickness]}
+  below: {point: [0 mm, $(-H)]}            # on the other face of the board
+  edge: {point: [$(W/2), 0 mm]}

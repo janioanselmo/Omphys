@@ -107,6 +107,20 @@ _HEAT, _SOLIDS, _ELECTRICITY = Subject.HEAT, Subject.SOLIDS, Subject.ELECTRICITY
 _FLUIDS, _CHEMISTRY, _BIOLOGY = Subject.FLUIDS, Subject.CHEMISTRY, Subject.BIOLOGY
 
 GALLERY: Mapping[str, Example] = {
+    "heat_sink": Example(
+        later("Heat sink"),
+        later("How hot does a chip of 20 W get under an aluminium heat sink?"),
+        (_HEAT,),
+        Level.FIRST,
+        18.3,
+    ),
+    "bracket_with_hole": Example(
+        later("Metal bracket with a hole"),
+        later("Pull a steel bracket and see how much the stress grows beside its hole."),
+        (_SOLIDS,),
+        Level.FIRST,
+        10.8,
+    ),
     "heated_plate": Example(
         later("Heated plate"),
         later("How hot does a plate get when it is heated from below, more on one side?"),
@@ -120,6 +134,13 @@ GALLERY: Mapping[str, Example] = {
         (_HEAT,),
         Level.FIRST,
         10.9,
+    ),
+    "insulated_wall": Example(
+        later("Wall with and without insulation"),
+        later("The heat that a brick wall loses, bare and with 10 cm of mineral wool."),
+        (_HEAT,),
+        Level.FIRST,
+        11.3,
     ),
     "cantilever": Example(
         later("Cantilever beam"),
@@ -142,12 +163,12 @@ GALLERY: Mapping[str, Example] = {
         Level.FIRST,
         22.3,
     ),
-    "pipe_insulation": Example(
-        later("Insulation of a steam pipe"),
-        later("The heat that a layer of insulation around a hot pipe still lets out."),
+    "hot_water_pipe": Example(
+        later("Hot-water pipe"),
+        later("How much heat does a copper pipe lose, bare and with insulation around it?"),
         (_HEAT,),
         Level.FIRST,
-        11.3,
+        9.2,
     ),
     "muscle_slab": Example(
         later("Muscle cooled by air"),
@@ -176,6 +197,13 @@ GALLERY: Mapping[str, Example] = {
         (_ELECTRICITY, _HEAT),
         Level.NEXT,
         11.4,
+    ),
+    "copper_trace": Example(
+        later("Copper trace on a board"),
+        later("A current of 4 A heats a trace, and the board spreads the heat."),
+        (_HEAT, _ELECTRICITY),
+        Level.NEXT,
+        7.1,
     ),
     "circuit_board": Example(
         later("Component on a circuit board"),

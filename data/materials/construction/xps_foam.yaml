@@ -1,0 +1,33 @@
+# Extruded polystyrene, aged 1040 days: its blowing gas leaves with time, and the conductivity of
+# this specimen rose from 0.0263 W/(m*K) when new. The source lists densities of 25 to 55 kg/m^3.
+# Assumption: density and heat capacity come without a temperature and are taken at that of the
+# conductivity.
+schema_version: 1
+id: construction/xps_foam
+name: Extruded polystyrene foam (XPS)
+description: >-
+  Extruded polystyrene insulation of 25 kg/m^3 after 1040 days; new boards conduct less.
+
+properties:
+  thermal_conductivity:
+    value: "0.0305 W/(m*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+  density:
+    value: "25.0 kg/m^3"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+  heat_capacity:
+    value: "1470 J/(kg*K)"
+    valid_for: {temperature: ["24 degC", "24 degC"]}
+    reference: iea_annex24
+
+references:
+  iea_annex24:
+    citation: >-
+      M. K. Kumaran, "Heat, Air and Moisture Transfer Through New and Retrofitted Insulated
+      Envelope Parts (Hamtie), Final Report, Volume 3, Task 3: Material Properties", IEA Annex
+      24, 1996, section 2.22, p. 90: extruded polystyrene insulation, specimen 1 of NRC Canada of
+      25.0 kg/m^3, thermal conductivity 0.0305 W/(m*K) at 24 degC and 1040 days; heat capacity
+      1470 J/(kg*K). Read 29/12/2026.
+    url: "https://iea-ebc.org/Data/publications/EBC_Annex_24_Report_3.pdf"
