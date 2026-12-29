@@ -13,6 +13,7 @@ import pytest
 
 from omphys.interfaces.api import run
 
+pytest.importorskip("dolfinx")
 pytest.importorskip("omphys_pde")
 pytestmark = pytest.mark.integration
 

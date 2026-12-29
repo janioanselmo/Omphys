@@ -28,12 +28,32 @@ All notable changes to this project are documented here. The format follows
   (optional block `views`, ADR 0076), and it is drawn again after each run. Omphys 1.5.0 and older do not open a model that
   has them (#699).
 - Streamlines of a vector field, and lines or surfaces of equal value, in the results, the saved views and the videos (#701).
+- Mesh: `mesh.level` (`coarse`, `normal`, `fine`, `very_fine`) chooses the cell sizes from the geometry: thickness, curvature
+  and small details, with a limit of cells. A level is a starting point, not a promise of accuracy: compare with a finer one
+  (ADR 0075, #704).
+- GUI: the step *Mesh* has the four levels as buttons, sizes by hand, and *See the mesh*, with the number of cells and the
+  worst quality. It says when a solid needs elements of degree 2. Sizes that ask for more than about a million cells, as
+  one in the wrong unit, are asked about before the mesh or the run. New models start at *Normal* (#705).
+- API: `api.preview(path, full_mesh=True)` returns the mesh that a run would have and its quality (#705).
+- GUI: *Report...*, in the step *Results*, writes one HTML file with the model in words, the saved views, the tables and the
+  checks, ready to send or print. A computer without OpenGL gets it without the pictures of the fields (ADR 0047, #706).
+- `manifest.json` keeps the model as it was run, in `model.content` (#706).
 
 ### Changed
 
 - GUI: the panel of the geometry keeps only the list, *Rename* and *Remove*; the buttons to add and combine shapes are in the
   toolbar. The kinds of shape are translated (#691).
 - GUI: the geometry view keeps its zoom when the outer size of the model does not change (#693).
+- GUI: the values above the geometry view read a decimal comma, `2,5` (#705).
+- `omphys report --html` writes a single file with the plots inside, and both formats name the model file without its folder
+  (#706).
+- A value that is not a number in the equations stops the run with the name of the equation and what to look for, not with the
+  advice to refine the mesh (#700).
+
+### Fixed
+
+- `omphys report` lost the table of fields out of range when the run had no other note (#706).
+- GUI: the end of the colour bar shows 0 when it is only round-off beside the other end (#702).
 
 ## [1.5.0] - 2026-12-29
 
