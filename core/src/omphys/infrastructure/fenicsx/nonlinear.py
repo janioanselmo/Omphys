@@ -149,6 +149,14 @@ from typing import Any, Protocol
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import LineSearch, SolverSettings
 from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
+from omphys.infrastructure.fenicsx.not_finite import (
+    LIBRARY_ERROR,
+    NOT_A_NUMBER,
+    WHAT_TO_CHECK,
+    library_failure,
+    rows_not_finite,
+    said_of,
+)
 from omphys.infrastructure.fenicsx.progress import monitor_newton
 
 
@@ -511,7 +519,8 @@ class NewtonSolver:
         Raises
         ------
         SimulationError
-            If neither Newton's method nor the continuation converges.
+            If neither Newton's method nor the continuation converges, or the equations have a
+            value that is not finite at the start.
         """
         from dolfinx.fem.petsc import assign
 
@@ -533,10 +542,12 @@ class NewtonSolver:
             if _run(self.problem, self.u, done, self.rtol, **_constrained(self.constraint)):
                 return done.iterations
             first = int(self.problem.solver.getConvergedReason())
+            said = f"PETSc reason {first}" if first else f"PETSc error {LIBRARY_ERROR}"
             assign(start, self.u)
+            self._refuse_not_finite(start)
             if not self.continuation:
                 msg = (
-                    f"Newton's method did not converge (PETSc reason {first}, "
+                    f"Newton's method did not converge ({said}, "
                     f"{done.iterations} iterations){self._advice(first)}"
                 )
                 raise SimulationError(msg)
@@ -546,7 +557,7 @@ class NewtonSolver:
             if self._pseudo.march(self, done):
                 return done.iterations
             msg = (
-                f"Newton's method did not converge (PETSc reason {first}), nor its "
+                f"Newton's method did not converge ({said}), nor its "
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
                 f"{done.iterations} iterations in all); try {self.advice}{self._advice(first)}"
             )
@@ -555,8 +566,48 @@ class NewtonSolver:
             start.destroy()
             self.statistics.add(done)
 
+    def _refuse_not_finite(self, start: Any) -> None:
+        """Refuse equations with a value that is not finite at the start, naming them.
+
+        Neither a line search nor the continuation gets anywhere from there. The constrained
+        values of the unknown are complete again afterwards.
+
+        Raises
+        ------
+        SimulationError
+            If the residual or the Jacobian has such a value.
+        """
+        problem = self.problem
+        matrix = problem.P_mat or problem.A
+        if matrix.getType() == "python":  # its action only: nothing to look into
+            return
+        residual = start.duplicate()
+        x = start.copy()
+        try:
+            problem.solver.computeFunction(x, residual)
+            problem.solver.computeJacobian(x, problem.A, matrix)
+            unknowns = parts(self.u)
+            found = rows_not_finite([p.function_space for p in unknowns], matrix, residual)
+        finally:
+            residual.destroy()
+            x.destroy()
+        if self.constraint is not None:  # an evaluation leaves out the offset of the slaves
+            self.constraint.complete(self.u)
+        if found:
+            where = said_of([unknowns[i].name for i in found]) if self.blocked else "the equation"
+            msg = (
+                "Newton's method cannot start: a value that is not a number (NaN) or is infinite "
+                f"in {where}, at the fields it starts from; {WHAT_TO_CHECK}"
+            )
+            raise SimulationError(msg)
+
     def _advice(self, reason: int) -> str:
-        """Say what else to try if the backtracking line search may be at fault; else empty."""
+        """Say what else to try for what stopped the first attempt; empty if nothing special."""
+        if reason == NOT_A_NUMBER:
+            return (
+                "; it met a value that is not a number (NaN) or is infinite on the way, though "
+                f"not at its start: {WHAT_TO_CHECK}"
+            )
         if self.options.get("snes_linesearch_type", "bt") != "bt":
             return ""
         if reason in LINE_SEARCH_FAILED:
@@ -658,6 +709,10 @@ def _run(
     warns (see :func:`poor_absolute_stop`); without it, against the starting
     residual only. With a periodic ``constraint`` (ADR 0052) the slave values
     of ``u`` are set from its masters after the solve.
+
+    A failure inside MUMPS or LAPACK that PETSc raises as an error (:data:`LIBRARY_ERROR`), as
+    some that a NaN causes, is a solve that did not converge, with the reason 0. MUMPS gives
+    its error to every process, so all of them get here.
     """
     from dolfinx.fem.petsc import assign
     from petsc4py import PETSc
@@ -669,7 +724,14 @@ def _run(
     if rtol is not None:
         start, reference = _start_and_zero_norms(snes, x)
         snes.setTolerances(rtol=scaled_rtol(rtol, start, reference))
-    snes.solve(None, x)
+    broken = False
+    try:
+        snes.solve(None, x)
+    except PETSc.Error as error:
+        if not library_failure(error):
+            raise
+        broken = True
+        snes.setConvergedReason(PETSc.SNES.ConvergedReason.CONVERGED_ITERATING)
     x.ghostUpdate(addv=PETSc.InsertMode.INSERT, mode=PETSc.ScatterMode.FORWARD)
     assign(x, u)
     if constraint is not None:
@@ -678,7 +740,7 @@ def _run(
     done.iterations += iterations
     done.linear_iterations += int(snes.getLinearSolveIterations())
     reason = int(snes.getConvergedReason())
-    if rtol is not None:
+    if rtol is not None and not broken:
         final = float(snes.getFunctionNorm())
         atol = float(snes.getTolerances()[1])
         if poor_absolute_stop(reason, iterations, start, final, atol):
