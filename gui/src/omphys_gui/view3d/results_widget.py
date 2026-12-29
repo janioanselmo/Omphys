@@ -59,14 +59,17 @@ from omphys_gui.view3d.results import (
     DISPLACEMENT,
     Display,
     FieldRange,
+    Marks,
     ResultsScene,
     Section,
     SectionKind,
     automatic_scale,
+    find_marks,
     load_deformable,
     load_frame,
     plane_position,
     scan_range,
+    value_range,
     values,
 )
 from omphys_gui.view3d.results_pages import LinePage, LineRequest, ProbePage, QuantityPage
@@ -81,6 +84,9 @@ LIVE_CELLS = 200_000
 """Above this many cells the view follows the plane's slider only when it is released."""
 
 SLIDER_STEPS = 100
+
+EQUAL_VALUES = 10
+"""How many equal values are drawn, until another number is written."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,6 +221,11 @@ class ResultsView(QWidget):
         self._scan.finished.connect(self._range_found)
         self._scanning = ""
         self._cache: OrderedDict[Path, Any] = OrderedDict()
+        self._finder = LatestTask("omphys-marks", self)
+        self._finder.finished.connect(self._marks_found)
+        self._finding: object = None
+        """What is being looked for: the streamlines and equal values of what is shown."""
+        self._found: tuple[object, Marks] | None = None
         self._phase = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -235,6 +246,24 @@ class ResultsView(QWidget):
         self.frame_box.currentIndexChanged.connect(self._frame_chosen)
         self.arrows_box = QCheckBox(self.tr("&Arrows"), self)
         self.arrows_box.toggled.connect(self._redraw)
+        self.streamlines_box = QCheckBox(self.tr("Streamline&s"), self)
+        self.streamlines_box.setToolTip(
+            self.tr("Draw lines that follow the direction of the field")
+        )
+        self.streamlines_box.toggled.connect(self._redraw)
+        self.equal_box = QCheckBox(self.tr("Eq&ual values"), self)
+        self.equal_box.setToolTip(
+            self.tr(
+                "Draw where the field has the same value: surfaces in a solid, lines in a flat "
+                "geometry or in a slice"
+            )
+        )
+        self.equal_box.toggled.connect(self._equal_toggled)
+        self.count_box = WholeBox(self)
+        self.count_box.setRange(1, 50)
+        self.count_box.setValue(EQUAL_VALUES)
+        self.count_box.setToolTip(self.tr("How many values, evenly spread over the colours"))
+        self.count_box.valueChanged.connect(self._redraw)
         self.section_box = CompactBox(self)
         for text, kind in (
             (self.tr("Whole"), "none"),
@@ -261,6 +290,9 @@ class ResultsView(QWidget):
         self.scale_box.setStepType(NumberBox.StepType.AdaptiveDecimalStepType)
         self.scale_box.valueChanged.connect(self._redraw)
         self.auto_button = QPushButton(self.tr("Au&to"), self)
+        # The row has much to hold, and this word is short.
+        self.auto_button.setMaximumWidth(self.auto_button.fontMetrics().horizontalAdvance("0" * 8))
+        self.scale_box.setMaximumWidth(self.scale_box.fontMetrics().horizontalAdvance("0" * 14))
         self.auto_button.setToolTip(self.tr("Choose a scale that makes the displacement visible"))
         self.auto_button.clicked.connect(self._auto_scale)
 
@@ -318,6 +350,9 @@ class ResultsView(QWidget):
             (self.component_box, self.tr("Component shown")),
             (self.frame_box, self.tr("Step shown")),
             (self.arrows_box, self.tr("Show the vector field as arrows")),
+            (self.streamlines_box, self.tr("Show lines that follow the vector field")),
+            (self.equal_box, self.tr("Show where the field has the same value")),
+            (self.count_box, self.tr("How many equal values")),
             (self.section_box, self.tr("Clip or slice")),
             (self.axis_box, self.tr("Normal of the plane")),
             (self.position_slider, self.tr("Position of the plane")),
@@ -379,6 +414,9 @@ class ResultsView(QWidget):
         third.addWidget(self.scale_box)
         third.addWidget(self.auto_button)
         third.addWidget(self.arrows_box)
+        third.addWidget(self.streamlines_box)
+        third.addWidget(self.equal_box)
+        third.addWidget(self.count_box)
         third.addStretch(1)
         fourth = QHBoxLayout()
         fourth.addWidget(self.play_button)
@@ -442,7 +480,14 @@ class ResultsView(QWidget):
             warp=self.scale_box.value() if warped else None,
             arrows=self.arrows_box.isChecked() and self.arrows_box.isEnabled(),
             span=self.span,
+            streamlines=self.streamlines_box.isChecked() and self.streamlines_box.isEnabled(),
+            equal_values=self.count_box.value() if self.count_box.isEnabled() else 0,
         )
+
+    @property
+    def finding(self) -> bool:
+        """Whether the streamlines or the equal values of what is shown are being found."""
+        return self._finding is not None
 
     @property
     def camera(self) -> Mapping[str, Any] | None:
@@ -528,6 +573,7 @@ class ResultsView(QWidget):
         self.mesh = None
         self.busy = False
         self._loader.drop()  # a frame still being read is no longer wanted
+        self._find_nothing()
         self._stop_scan()
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
@@ -556,6 +602,7 @@ class ResultsView(QWidget):
         self._timer.stop()
         self.video_row.shutdown()
         self._loader.shutdown()
+        self._finder.shutdown()
         self._scan.shutdown()
         self.line_page.shutdown()
         self.probe_page.shutdown()
@@ -662,6 +709,13 @@ class ResultsView(QWidget):
         self._scale_wanted = False
         with QSignalBlocker(self.arrows_box):
             self.arrows_box.setChecked(look.arrows)
+        with QSignalBlocker(self.streamlines_box):
+            self.streamlines_box.setChecked(look.streamlines)
+        with QSignalBlocker(self.equal_box):
+            self.equal_box.setChecked(look.equal_values > 0)
+        if look.equal_values:
+            with QSignalBlocker(self.count_box):
+                self.count_box.setValue(look.equal_values)
 
     def show_page(self, page: QWidget) -> None:
         """Pass to a page that a view of the model has set."""
@@ -672,6 +726,7 @@ class ResultsView(QWidget):
         """Say why a view cannot be drawn, and draw nothing that could be taken for it."""
         self.play_button.setChecked(False)
         self._loader.drop()
+        self._find_nothing()
         self._stop_scan()
         self.mesh, self.busy = None, False
         for box in (self.field_box, self.frame_box, self.component_box):
@@ -711,6 +766,7 @@ class ResultsView(QWidget):
         moved = self.results.displacement_for(field) if self.warp_box.isChecked() else None
         mesh = self._cache.get(frame.file)
         self._loader.drop()
+        self._find_nothing()
         if mesh is not None and (moved is None or DISPLACEMENT in mesh.point_data):
             self._loaded(Loaded(mesh))
             return
@@ -795,7 +851,11 @@ class ResultsView(QWidget):
         self.play_button.setEnabled(several or swings)
         self.speed_box.setEnabled(several or swings)
         self.video_button.setEnabled((several or swings) and not self.video_row.busy)
-        self.arrows_box.setEnabled(shown and field is not None and field.vector)
+        directed = shown and field is not None and field.vector
+        self.arrows_box.setEnabled(directed)
+        self.streamlines_box.setEnabled(directed and axes > 1)
+        self.equal_box.setEnabled(shown and axes > 1)  # along a line they would be points
+        self.count_box.setEnabled(self.equal_box.isEnabled() and self.equal_box.isChecked())
         movable = (
             shown
             and field is not None
@@ -811,6 +871,10 @@ class ResultsView(QWidget):
         if not self.busy:  # else the frame does it once read
             self._enable()
             self._redraw()
+
+    def _equal_toggled(self, _on: bool) -> None:
+        self._enable()
+        self._redraw()
 
     def _warp_toggled(self, on: bool) -> None:
         self._scale_wanted = on
@@ -905,6 +969,8 @@ class ResultsView(QWidget):
                 section=(display.section.kind, display.section.axis, display.section.fraction),
                 warp=display.warp,
                 arrows=display.arrows,
+                streamlines=display.streamlines,
+                equal_values=display.equal_values,
                 camera=camera,
                 span=None
                 if span is None
@@ -1012,8 +1078,9 @@ class ResultsView(QWidget):
             )
             self.changed.emit()
             return  # it says when it is done
-        if page is self.canvas:
-            self._draw(field, display)
+        if page is self.canvas and not self._draw(field, display):
+            self.changed.emit()
+            return  # what is being found draws it
         self._shown()
         self.changed.emit()
 
@@ -1025,25 +1092,66 @@ class ResultsView(QWidget):
         if not self.busy:  # else the frame does it once read
             self._redraw()
 
-    def _draw(self, field: ResultField, display: Display) -> None:
+    def _marks(self, field: ResultField, display: Display) -> Marks | None:
+        """Return the streamlines and equal values to draw; ``None`` while they are found.
+
+        They are found in a thread: in a large mesh that takes seconds.
+        """
+        if not display.streamlines and not display.equal_values:
+            self._find_nothing()
+            return Marks()
+        mesh = self.mesh
+        # A scale of the displacement moves them, and does not change them.
+        key = (id(mesh), field.stem, replace(display, warp=None, arrows=False))
+        if self._found is not None and self._found[0] == key:
+            self._find_nothing()
+            return self._found[1]
+        if self._finding != key:
+            self._finding = key
+            self._finder.request(lambda: find_marks(mesh, field, display))
+        self.status.setText(self.tr("Drawing the lines..."))
+        return None
+
+    def _find_nothing(self) -> None:
+        self._finding = None
+        self._finder.drop()
+
+    def _marks_found(self, number: int, answer: object) -> None:
+        if number != self._finder.number:
+            return  # something else is shown by now
+        key, self._finding = self._finding, None
+        failed = not isinstance(answer, Marks)
+        self._found = key, Marks() if failed else answer  # type: ignore[assignment]
+        self._redraw()
+        if failed:
+            self.status.setText(f"{type(answer).__name__}: {answer}")
+
+    def _draw(self, field: ResultField, display: Display) -> bool:
+        """Draw the picture; ``False`` when it waits for what is being found."""
         if self.scene is None:
             plotter = self.canvas.open()
             if plotter is None:
-                return
+                return True
             self.scene = ResultsScene(plotter, max(letter_scale(self), 1.0))
             if plotter.iren is not None:  # none in a plotter without a window
                 plotter.iren.add_observer("EndInteractionEvent", lambda *_: self.changed.emit())
         self.scene.paint = paint_of(self.palette())
         if self.playing and field.modes:
-            display = replace(display, arrows=False)  # they do not move with the shape
+            # They do not move with the shape.
+            display = replace(display, arrows=False, streamlines=False, equal_values=0)
+        marks = self._marks(field, display)
+        if marks is None:
+            return False
         self.scene.show(
             self.mesh,
             field,
             display,
             keep_camera=self._camera_set,
             camera=self._camera_asked,
+            marks=marks,
         )
         self._camera_set, self._camera_asked = True, None
+        return True
 
     def _say_values(self, field: ResultField, frame: Frame, display: Display) -> None:
         """Write the range shown and the manifest's, so the numbers need no picture."""
@@ -1065,6 +1173,11 @@ class ResultsView(QWidget):
             which = self.tr("all components") if field.vector else self.tr("the field")
             text += self.tr(". Run manifest, last instant, {0}: {1:.6g} to {2:.6g}{3}").format(
                 which, field.minimum, field.maximum, unit
+            )
+        if display.equal_values:
+            low, high = value_range(self.mesh, field, display)
+            text += self.tr(". One equal value every {0:.4g}{1}").format(
+                (high - low) / (display.equal_values + 1), unit
             )
         if display.section.kind == "none":
             self.position_label.clear()

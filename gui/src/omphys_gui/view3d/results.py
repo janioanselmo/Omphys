@@ -19,17 +19,33 @@ from typing import Any, Literal
 from omphys_gui.model.language import tr
 from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
+from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.paint import LIGHT, Paint
 
 COLOUR_MAP = "viridis"
 FIELD_ACTOR = "omphys-field"
 ARROWS_ACTOR = "omphys-arrows"
+STREAMLINES_ACTOR = "omphys-streamlines"
+EQUAL_ACTOR = "omphys-equal-values"
+COLOUR = "omphys_colour"
+"""Point or cell array with the scalars that the picture is coloured by."""
+
 EDGES_ACTOR = "omphys-edges"
 PLACE = "omphys_point"
 OUTLINE_ACTOR = "omphys-undeformed"
 CAPTION_ACTOR = "omphys-caption"
 DISPLACEMENT = "omphys_displacement"
 """Point array :func:`attach_displacement` adds, always with 3 components, in m."""
+
+DRAWN = (
+    FIELD_ACTOR,
+    EDGES_ACTOR,
+    ARROWS_ACTOR,
+    STREAMLINES_ACTOR,
+    EQUAL_ACTOR,
+    OUTLINE_ACTOR,
+)
+"""What a frame may have, to be taken away before the next."""
 
 MAX_ARROWS = 400
 """Arrows drawn at most: the points are thinned out evenly."""
@@ -329,13 +345,17 @@ def section(mesh: Any, cut: Section) -> Any:
     """Clip or slice a mesh (not deformed: the plane goes through the original geometry)."""
     if cut.kind == "none":
         return mesh
+    if cut.kind == "clip":
+        return mesh.clip(**_plane(mesh, cut), invert=True)
+    return mesh.slice(**_plane(mesh, cut))
+
+
+def _plane(mesh: Any, cut: Section) -> dict[str, list[float]]:
     normal = [0.0, 0.0, 0.0]
     normal[cut.axis] = 1.0
     origin = list(mesh.center)
     origin[cut.axis] = plane_position(mesh, cut)
-    if cut.kind == "clip":
-        return mesh.clip(normal=normal, origin=origin, invert=True)
-    return mesh.slice(normal=normal, origin=origin)
+    return {"normal": normal, "origin": origin}
 
 
 def warp(mesh: Any, scale: float) -> Any:
@@ -374,6 +394,11 @@ class Display:
     span : FieldRange or None
         The range over all the instants, for colours and arrows that mean the same at each of
         them; ``None`` for the range of the frame shown.
+    streamlines : bool
+        Whether to draw lines that follow a vector field.
+    equal_values : int
+        At how many values, evenly spread over the range, to draw where the field has them:
+        surfaces in a solid, lines in a flat geometry or in a slice. 0 for none.
     """
 
     component: int | None = None
@@ -381,6 +406,57 @@ class Display:
     warp: float | None = None
     arrows: bool = False
     span: FieldRange | None = None
+    streamlines: bool = False
+    equal_values: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Marks:
+    """What is found in a field to be drawn with it, not deformed (:func:`find_marks`).
+
+    Parameters
+    ----------
+    streamlines, equal : pyvista.PolyData or None
+        The streamlines, and the lines or surfaces of equal value; ``None`` when they are not
+        asked for or there are none.
+    """
+
+    streamlines: Any = None
+    equal: Any = None
+
+
+def value_range(mesh: Any, field: ResultField, display: Display) -> tuple[float, float]:
+    """Return the ends of what is coloured: the frame's, or those over all the instants."""
+    if display.span is not None:
+        return display.span.limits[display.component]
+    colours = values(mesh, field, display.component)
+    return float(colours.min()), float(colours.max())
+
+
+def find_marks(mesh: Any, field: ResultField, display: Display) -> Marks:
+    """Find the streamlines and the lines or surfaces of equal value that a display asks for.
+
+    It takes seconds in a large mesh, and needs no plotter: the window does it in a thread.
+    """
+    whole, cut = _coloured(mesh, field, display.component), display.section
+    flat = mesh.bounds[4] == mesh.bounds[5]
+    lines = equal = None
+    if display.streamlines and field.vector:
+        plane = (cut.axis, plane_position(mesh, cut)) if cut.kind == "slice" else None
+        lines = streamlines(whole, field.name, plane)
+        if cut.kind == "clip" and lines.n_cells:
+            lines = lines.clip(**_plane(mesh, cut), invert=True)
+    if display.equal_values and not (flat and cut.kind == "slice"):  # that is a line
+        levels = equal_levels(*value_range(mesh, field, display), display.equal_values)
+        equal = equal_values(section(whole, cut), COLOUR, levels)
+    return Marks(*(one if one is not None and one.n_cells else None for one in (lines, equal)))
+
+
+def _coloured(mesh: Any, field: ResultField, component: int | None) -> Any:
+    whole = mesh.copy(deep=False)
+    target = whole.point_data if field.name in mesh.point_data else whole.cell_data
+    target[COLOUR] = values(mesh, field, component)
+    return whole
 
 
 BAR_BOTTOM, BAR_HEIGHT = 8, 74
@@ -424,6 +500,7 @@ class ResultsScene:
         self.paint = paint
         self._text_scale = text_scale or 1.0
         self._bar: Any = None
+        self._mapper: Any = None
         self._size: tuple[float, float] | None = None
         self._fit = 1.0
         self.limits: tuple[float, float] | None = None
@@ -450,6 +527,7 @@ class ResultsScene:
         *,
         keep_camera: bool = False,
         camera: Mapping[str, Any] | None = None,
+        marks: Marks | None = None,
     ) -> None:
         """Draw a loaded frame.
 
@@ -466,19 +544,16 @@ class ResultsScene:
             Whether to leave the point of view as it is.
         camera : mapping, optional
             Another point of view to start with, as :meth:`camera_moved` returned it.
+        marks : Marks, optional
+            What :func:`find_marks` gave for this display; found here when omitted.
         """
         import numpy as np
 
-        colours = values(mesh, field, display.component)
-        ends = float(colours.min()), float(colours.max())
-        if display.span is not None:
-            ends = display.span.limits[display.component]
-        self.limits = colour_limits(*ends)
+        self.limits = colour_limits(*value_range(mesh, field, display))
         self.title = field.title(display.component)
-        whole = mesh.copy(deep=False)
-        target = whole.point_data if field.name in mesh.point_data else whole.cell_data
-        target["omphys_colour"] = colours
-        shown = section(whole, display.section)
+        if marks is None:
+            marks = find_marks(mesh, field, display)
+        shown = section(_coloured(mesh, field, display.component), display.section)
         self._still, self._scale, self._edges = None, 0.0, None
         cut = shown
         if display.warp is not None and shown.n_points:
@@ -490,6 +565,9 @@ class ResultsScene:
         flat = mesh.bounds[4] == mesh.bounds[5]
         # In 2D the outline also tells the dark end of the colours from a dark background.
         apart = flat and self.paint != LIGHT
+        # In a solid they are inside: the solid gives way to them.
+        marked = marks.streamlines is not None or marks.equal is not None
+        inside = marked and not flat and display.section.kind != "slice"
         if apart or display.warp is not None or display.section.kind != "none":
             self.plotter.add_mesh(
                 self._outline("whole", mesh),
@@ -500,19 +578,10 @@ class ResultsScene:
                 pickable=False,
             )
         if shown.n_points:
-            self.plotter.add_mesh(
-                shown,
-                scalars="omphys_colour",
-                cmap=COLOUR_MAP,
-                clim=self.limits,
-                lighting=False,  # the colour is the value: a shade would be another one
-                line_width=6,
-                point_size=12,
-                name=FIELD_ACTOR,
-                reset_camera=False,
-                show_scalar_bar=False,
-            )
-            mapper = self.plotter.mapper  # of the field: the last one drawn is not
+            if not inside:
+                self._draw_values(shown, FIELD_ACTOR, line_width=6, point_size=12)
+            self._draw_marks(marks, display.warp, solid=not flat, alone=inside)
+            mapper = self._mapper
             if not flat:
                 self._draw_edges(cut)
             self._bar = self.plotter.add_scalar_bar(
@@ -545,6 +614,45 @@ class ResultsScene:
             if camera is not None:
                 self._look(camera)
         self.plotter.render()
+
+    def _draw_values(self, mesh: Any, name: str, **how: Any) -> None:
+        """Draw something in the colours of the field; the colour bar is that of the first."""
+        actor = self.plotter.add_mesh(
+            mesh,
+            scalars=COLOUR,
+            cmap=COLOUR_MAP,
+            clim=self.limits,
+            name=name,
+            reset_camera=False,
+            show_scalar_bar=False,
+            **({"lighting": False} | how),  # the colour is the value: a shade would be another
+        )
+        self._mapper = self._mapper or actor.mapper
+
+    def _draw_marks(self, marks: Marks, scale: float | None, *, solid: bool, alone: bool) -> None:
+        """Draw the streamlines and the lines or surfaces of equal value, deformed as the rest.
+
+        Where they lie on the colours of the field they have the colour of the texts, else that
+        of the field: in a solid the streamlines leave the slice.
+        """
+        for mesh, name in ((marks.equal, EQUAL_ACTOR), (marks.streamlines, STREAMLINES_ACTOR)):
+            if mesh is None:
+                continue
+            moved = mesh if scale is None else warp(mesh, scale)
+            if not (alone or (solid and name == STREAMLINES_ACTOR)):
+                self.plotter.add_mesh(
+                    moved,
+                    color=self.paint.ink,
+                    line_width=2,
+                    name=name,
+                    reset_camera=False,
+                    show_scalar_bar=False,
+                    pickable=False,
+                )
+            elif name == EQUAL_ACTOR:  # of one colour each: without light it would have no shape
+                self._draw_values(moved, name, lighting=True, ambient=0.55, diffuse=0.5)
+            else:
+                self._draw_values(moved, name, line_width=3)
 
     def _seen_from(self) -> dict[str, list[float]]:
         """Return the point of view, from the centre of the geometry in its diagonals."""
@@ -649,11 +757,11 @@ class ResultsScene:
 
     def clear(self, *, render: bool = True) -> None:
         """Remove what is drawn."""
-        for name in (FIELD_ACTOR, EDGES_ACTOR, ARROWS_ACTOR, OUTLINE_ACTOR):
+        for name in DRAWN:
             self.plotter.remove_actor(name, reset_camera=False, render=False)
         for title in list(self.plotter.scalar_bars.keys()):
             self.plotter.remove_scalar_bar(title, render=False)
-        self._bar = None
+        self._bar = self._mapper = None
         if render:
             self.plotter.render()
 
