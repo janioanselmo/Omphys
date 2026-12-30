@@ -22,6 +22,8 @@ stationary loads.
   initial-displacement stiffness ``K_u`` equals ``K_sigma`` to ``O(t^2)`` (observed
   slope 2), while without ``K_u`` the difference is ``O(t)`` (slope 1).
 - Refusals: no geometric stiffness (heat), an unsupported body.
+- A pressure keeps its direction (a dead load): a thin ring pressed from outside gives
+  ``4 E' I / R^3``, not the 3 of a fluid, and the validation and the run say so.
 
 Each check also holds under ``mpirun -n 2``.
 """
@@ -466,3 +468,49 @@ def test_an_unsupported_body_is_refused(
             ("column", 2),
             state=state,
         )
+
+
+RING = """\
+schema_version: 1
+name: ring
+geometry:
+  space: 2d
+  regions: [wall]
+  boundaries: [cut_x, cut_y, outside]
+  source:
+    shapes:
+      outer: {primitive: disk, radius: 102 mm, center: [0 mm, 0 mm]}
+      inner: {primitive: disk, radius: 98 mm, center: [0 mm, 0 mm]}
+      quarter: {primitive: rectangle, size: [120 mm, 120 mm]}
+    regions: {wall: {intersection: [{difference: [outer, inner]}, quarter]}}
+    boundaries: {cut_x: quarter.xmin, cut_y: quarter.ymin, outside: outer.outer}
+mesh: {max_size: 4 mm, geometric_order: 2}
+materials:
+  steel: {regions: wall, properties: {youngs_modulus: 210 GPa, poissons_ratio: 0.3}}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: cut_x, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: cut_y, displacement_y: 0 m}
+      - {type: pressure, boundaries: outside, pressure: 1 MPa}
+studies:
+  main: {steps: [{type: stationary}, {type: buckling, modes: 1}]}
+output: {formats: []}
+"""
+
+
+def test_a_pressure_keeps_its_direction_and_the_run_says_so(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    report = run(write_model("ring", RING), shared_dir / "ring")
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None
+    factor = report.result.modes[0].eigenvalue
+    thickness, radius = 4.0, 100.0  # mm
+    unit = 210e3 / (1 - 0.3**2) * thickness**3 / 12 / radius**3  # E' I / R^3, MPa
+    # The load is on the outer radius and presses the wall through: 1 + h / R in all.
+    assert factor * (1 + thickness / radius) / unit == pytest.approx(4, rel=5e-3)
+    notes = report.manifest["engine"]["notes"]
+    assert sum("the pressure keeps its direction" in note for note in notes) == 1, notes

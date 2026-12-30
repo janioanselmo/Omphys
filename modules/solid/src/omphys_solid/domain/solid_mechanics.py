@@ -138,6 +138,7 @@ from omphys.domain.study import (
     Eigenfrequency,
     Eigenvalue,
     Normalization,
+    Prestress,
     Step,
     Transient,
 )
@@ -734,6 +735,35 @@ def compressible_buckling(
             )
 
 
+def fixed_pressure_warning(setup: PhysicsSetup, step: Step) -> str | None:
+    """Return the warning on a pressure in a linear buckling or prestressed step (ADR 0051).
+
+    The geometric stiffness has the initial stress alone: the change of the load as the surface
+    turns is left out, so the pressure keeps its direction. The validation says it and the run
+    writes it to the manifest. A hyperelastic solid follows the surface, and is refused there.
+    """
+    prestressed = isinstance(step, Eigenfrequency) and step.prestress is Prestress.PREVIOUS
+    if not (isinstance(step, Buckling) or prestressed):
+        return None
+    if setup.option("material_model") != "linear_elastic":
+        return None
+    if not any(str(c.type) == "pressure" for c in setup.boundary_conditions):
+        return None
+    found = "natural frequencies" if prestressed else "load factors"
+    return (
+        f"the pressure keeps its direction in the {found} of this step, as a dead load. The "
+        "pressure of a fluid turns with the surface, and a wall pressed from outside may then "
+        "buckle under a lower load: a long thin pipe, at three quarters of the factor given here "
+        "(ADR 0051)"
+    )
+
+
+def fixed_pressure(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
+    """Warn of a pressure that does not follow the surface (:func:`fixed_pressure_warning`)."""
+    if text := fixed_pressure_warning(setup, step):
+        yield Finding(text, ("physics", str(setup.label), "boundary_conditions"), Severity.WARNING)
+
+
 ADAPTIVE_POISSON = 0.45
 """Largest Poisson's ratio of ``mesh.adaptive``, except in plane stress (ADR 0062)."""
 
@@ -873,6 +903,7 @@ SOLID_MECHANICS = PhysicsInterface(
         poisson_needs,
         property_needs,
         compressible_buckling,
+        fixed_pressure,
         mixed_inertia_needs,
         mixed_start_needs,
     ),
@@ -898,7 +929,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     quasi_static=True,
     rules=(solid_rules, elastic_interface_rules),
     static_rules=(support_rules,),
-    model_rules=(poisson_needs, property_needs),
+    model_rules=(poisson_needs, property_needs, fixed_pressure),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
     adaptive_mesh=True,
     adaptive_transient=True,
