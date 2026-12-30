@@ -51,6 +51,7 @@ STEEL = Material(210e3, 0.3, 7850.0)
 # --- linear buckling: the load of the model is the reference load ---------------------------
 RING_RADII = (98.0, 102.0)  # a quarter of a long pipe
 RING_PRESSURE = 1.0  # outside
+SHELL_LENGTH = 100.0  # half of a short pipe of the same wall, its ends kept round
 BEAM = (200.0, 2.0, 20.0)  # length x, thickness y, height z; clamped at x = 0
 BEAM_SHEAR = 1.0  # along z, on the end x = 200
 PLATE, PLATE_THICKNESS, PLATE_HOLE = 50.0, 2.0, 20.0  # a quarter: half side, thickness, radius
@@ -193,8 +194,12 @@ def _march(end: float, step: float, every: int = 1, more: str = "") -> str:
     return f"{{type: transient, span: {{end: {end!r} s, step: {step!r} s}}{each}{more}}}"
 
 
-def ring(name: str = "ring", size: float = 2.0) -> str:
+FLUID = "pressure_direction: follows_surface"
+
+
+def ring(name: str = "ring", size: float = 2.0, options: str = "") -> str:
     """Quarter of a thin pipe under pressure from outside (plane strain, linear buckling)."""
+    way = "follows the wall" if options else "keeps its direction"
     a, b = RING_RADII
     shapes = [
         f"outer: {{primitive: disk, radius: {b:g} mm, center: [0 mm, 0 mm]}}",
@@ -203,7 +208,7 @@ def ring(name: str = "ring", size: float = 2.0) -> str:
     ]
     return _model(
         name,
-        "Thin pipe pressed from outside: linear buckling, the pressure keeps its direction.",
+        f"Thin pipe pressed from outside: linear buckling, the pressure {way}.",
         _shape(
             "2d",
             shapes,
@@ -216,6 +221,47 @@ def ring(name: str = "ring", size: float = 2.0) -> str:
         + _held("cut_y", "y")
         + _load("pressure", "outside", "pressure", f"{RING_PRESSURE:g} MPa"),
         ["{type: stationary}", "{type: buckling, modes: 2}"],
+        options=options,
+    )
+
+
+def ring_fluid(name: str = "ring_fluid", size: float = 2.0) -> str:
+    """Return the same pipe under a pressure that follows the wall."""
+    return ring(name, size, FLUID)
+
+
+def shell_fluid(name: str = "shell_fluid", size: float = 10.0) -> str:
+    """Eighth of a short pipe pressed from outside, whose ends stay round (3D)."""
+    a, b = RING_RADII
+    height = f"height: {SHELL_LENGTH:g} mm"
+    return _model(
+        name,
+        "Short pipe pressed from outside, its ends kept round: the pressure follows the wall.",
+        _shape(
+            "3d",
+            [
+                f"outer: {{primitive: cylinder, radius: {b:g} mm, {height}}}",
+                f"inner: {{primitive: cylinder, radius: {a:g} mm, {height}}}",
+                f"eighth: {{primitive: box, size: {_mm((2 * b, 2 * b, SHELL_LENGTH))}}}",
+            ],
+            "{intersection: [{difference: [outer, inner]}, eighth]}",
+            {
+                "cut_x": "eighth.xmin",
+                "cut_y": "eighth.ymin",
+                "middle": "eighth.zmin",
+                "end": "eighth.zmax",
+                "outside": "outer.outer",
+            },
+        ),
+        f"  max_size: {size:g} mm\n  geometric_order: 2\n",
+        STEEL,
+        _held("cut_x", "x")
+        + _held("cut_y", "y")
+        + _held("middle", "z")
+        + _held("end", "xy")
+        + _load("pressure", "outside", "pressure", f"{RING_PRESSURE:g} MPa"),
+        ["{type: stationary}", "{type: buckling, modes: 2}"],
+        options=FLUID,
     )
 
 
@@ -494,6 +540,8 @@ def swing_rubber(
 
 MODELS: dict[str, Callable[..., str]] = {
     "ring": ring,
+    "ring_fluid": ring_fluid,
+    "shell_fluid": shell_fluid,
     "beam": beam,
     "plate": plate,
     "tube": tube,
@@ -511,6 +559,8 @@ MODELS: dict[str, Callable[..., str]] = {
 # case -> name of the variant -> cells (mm), cells at the corners (mm), step (s)
 VARIANTS: dict[str, dict[str, tuple[float, ...]]] = {
     "ring": {"h4": (4,), "h2": (2,), "h1": (1,)},
+    "ring_fluid": {"h4": (4,), "h2": (2,), "h1": (1,)},
+    "shell_fluid": {"h20": (20,), "h10": (10,), "h7": (7,)},
     "beam": {"h8": (8, 8), "h4": (4, 4), "h2": (2, 2), "h2_clamp0.5": (2, 0.5)},
     "plate": {"h8": (8,), "h4": (4,), "h2": (2,), "h1.4": (1.4,)},
     "tube": {"h2": (2,), "h1": (1,), "h0.5": (0.5,)},

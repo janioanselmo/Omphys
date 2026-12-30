@@ -31,6 +31,8 @@ OUTPUT = HERE / "comparison_open.md"
 # case -> title, yardstick: "exact", or NGSolve's finest run
 TITLES = {
     "ring": ("Thin pipe pressed from outside, linear buckling", "NGSolve"),
+    "ring_fluid": ("The same pipe, the pressure follows the wall", "NGSolve"),
+    "shell_fluid": ("Short pipe, the pressure follows the wall (3D)", "NGSolve"),
     "beam": ("Narrow cantilever that buckles sideways (3D)", "NGSolve"),
     "plate": ("Plate with a hole, pressed: buckling and frequencies (3D)", "NGSolve"),
     "tube": ("Tube of incompressible rubber blown up", "exact"),
@@ -103,7 +105,9 @@ def from_run(folder: Path) -> dict[str, Any]:
 
 def omphys_from_runs() -> dict[str, Any]:
     """Rebuild the Omphys summary from ``../results/``, with the quantities compared only."""
-    runs: dict[str, Any] = {}
+    # Of a case that is not in ``../results/``, what was measured before stays.
+    before = tools.read_json(OMPHYS) if OMPHYS.is_file() else {"runs": {}, "versions": {}}
+    runs: dict[str, Any] = dict(before["runs"])
     wanted = {c: yardstick(c, tools.read_json(NGSOLVE)) for c in solids.VARIANTS}
     for case, names in solids.VARIANTS.items():
         for name in names:
@@ -190,7 +194,7 @@ def section(case: str, ngsolve: dict[str, Any], omphys: dict[str, Any]) -> str:
     theirs = ngsolve["runs"][case]
     last = ngsolve["yardstick"][case]
     runs = {f"NGSolve {n}": r for n, r in theirs.items() if against == "exact" or n != last}
-    if case in ("ring", "beam", "membrane"):
+    if case in ("ring", "ring_fluid", "shell_fluid", "beam", "membrane"):
         runs |= {"Published": {"values": exact_solids.CASES[case]()}}
     runs |= {f"Omphys {n}": r for n, r in omphys["runs"][case].items()}
     whole = {name: differences(flat(run), reference) for name, run in runs.items()}

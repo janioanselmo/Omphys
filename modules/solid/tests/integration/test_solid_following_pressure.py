@@ -218,7 +218,7 @@ def test_a_thin_sphere(write_model: Write, shared_dir: Path) -> None:
         factor *= (1 + h / (2 * R)) ** 2  # the pressure is on the outer radius
         errors.append(factor / (2 * E * (h / R) ** 2 / math.sqrt(3 * (1 - NU**2))) - 1)
     print(f"sphere: {errors}")
-    assert abs(errors[1]) < 0.02
+    assert abs(errors[1]) < 5e-3
     assert abs(errors[1]) < 0.7 * abs(errors[0])
 
 
@@ -245,7 +245,7 @@ physics:
     discretization: {{degree: 2}}
     boundary_conditions:
       - {{type: fixed, boundaries: left}}
-      - {{type: pressure, boundaries: {where}, pressure: "{pressure}"}}
+      - {{type: pressure, boundaries: {where}, pressure: {pressure}}}
 studies:
   main: {{steps: [{{type: stationary}}, {{{step}, modes: 1}}]}}
 output: {{formats: []}}
@@ -257,7 +257,7 @@ output: {{formats: []}}
 )
 @pytest.mark.parametrize(
     ("where", "pressure"),
-    [("right", "1 Pa"), ("[right, sides]", "1000 * (1 + x)")],
+    [("right", "1 Pa"), ("[right, sides]", "{expression: '1[Pa]*(1 + x/1[m])'}")],
     ids=["free_edge", "varies"],
 )
 def test_a_pressure_without_a_potential_is_refused(
@@ -328,8 +328,9 @@ def test_the_load_stiffness_is_the_derivative_of_the_load(case: str, write_model
     difference = force(1e-3)
     difference.axpy(-1.0, force(-1e-3))
     difference.scale(1 / 2e-3)
-    product = matrix.createVecLeft()
-    matrix.mult(move.x.petsc_vec, product)
+    given, product = matrix.createVecs()
+    given.setArray(move.x.array[: given.getLocalSize()])
+    matrix.mult(given, product)
     size = product.norm()
     product.axpy(-1.0, difference)
     print(f"{case}: |K_p w - dF| / |K_p w| = {product.norm() / size:.1e}")

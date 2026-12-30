@@ -490,9 +490,9 @@ PRESSURE_DIRECTION = PhysicsOption(
     "fixed",
     description=(
         "What a pressure does as the surface turns, in buckling steps and in modes with "
-        "prestress: previous of linear_elastic: fixed keeps its direction (a dead load), "
-        "follows_surface turns with the surface, as the pressure of a fluid. A hyperelastic pressure always "
-        "follows the surface."
+        "prestress: previous: fixed keeps its direction (a dead load), follows_surface turns "
+        "with the surface, as the pressure of a fluid. For linear_elastic; the pressure on a "
+        "hyperelastic solid always follows the surface."
     ),
     title="Direction of a pressure",
     choice_titles=(("fixed", "Fixed"), ("follows_surface", "Follows the surface")),

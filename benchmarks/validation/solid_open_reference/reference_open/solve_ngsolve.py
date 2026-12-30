@@ -45,6 +45,8 @@ DENSITY = 1e-12  # kg/m^3 -> t/mm^3
 # case -> name of the run -> order, levels of refinement at the corners, cells (mm), step (s)
 CASES: dict[str, dict[str, tuple[float, ...]]] = {
     "ring": {"p4_h20": (4, 0, 20.0), "p6_h20": (6, 0, 20.0)},
+    "ring_fluid": {"p4_h20": (4, 0, 20.0), "p6_h20": (6, 0, 20.0)},
+    "shell_fluid": {"p4_h30": (4, 0, 30.0), "p5_h30": (5, 0, 30.0)},
     "beam": {"p3": (3, 0, 0.0), "p5": (5, 0, 0.0)},
     "plate": {"p4_h10": (4, 0, 10.0), "p5_l1_h10": (5, 1, 10.0)},
     "tube": {"p4_h5": (4, 0, 5.0), "p8_h5": (8, 0, 5.0)},
@@ -104,7 +106,21 @@ def build_mesh(case: str, order: int, levels: int, size: float) -> Any:
     """Return the Netgen mesh of a case (mm)."""
     from netgen.occ import Circle, Cylinder, Pnt, Z
 
-    if case == "ring":
+    if case == "shell_fluid":
+        a, b = solids.RING_RADII
+        body = Cylinder(Pnt(0, 0, 0), Z, r=b, h=solids.SHELL_LENGTH)
+        body.faces.name = "outside"
+        body = body - Cylinder(Pnt(0, 0, -1), Z, r=a, h=solids.SHELL_LENGTH + 2)
+        body = body * _box((0, 0, 0), (2 * b, 2 * b, solids.SHELL_LENGTH))
+        for name, face in (
+            ("cut_x", body.faces.Min(_axis("x"))),
+            ("cut_y", body.faces.Min(_axis("y"))),
+            ("middle", body.faces.Min(_axis("z"))),
+            ("end", body.faces.Max(_axis("z"))),
+        ):
+            face.name = name
+        return _finish(body, 3, order, levels, size)
+    if case in ("ring", "ring_fluid"):
         a, b = solids.RING_RADII
         ring = Circle((0, 0), b).Face()
         ring.edges.name = "outside"
@@ -203,6 +219,8 @@ def _axis(name: str) -> Any:
 RINGS = ("tube", "cylinder", "pulse")  # (r, z)
 HELD = {
     "ring": ("cut_x", "cut_y"),
+    "ring_fluid": ("cut_x", "cut_y"),
+    "shell_fluid": ("cut_x|end", "cut_y|end", "middle"),
     "plate": ("cut_x", "cut_y", "pressed|beside"),
     "bar": ("bottom|top",) * 3,
     "bar_rubber": ("bottom|top",) * 3,
@@ -443,7 +461,7 @@ def _moved(values: dict[str, float], mesh: Any, u: Any, points: Any, case: str, 
 
 
 def _stability(case: str, mesh: Any, space: Any) -> dict[str, float]:
-    """Linear buckling of ``ring``, ``beam`` and ``plate``; natural frequencies of ``plate``."""
+    """Linear buckling of pipes, ``beam`` and ``plate``; natural frequencies of ``plate``."""
     import ngsolve as ng
 
     trial, test = space.TnT()
@@ -456,7 +474,7 @@ def _stability(case: str, mesh: Any, space: Any) -> dict[str, float]:
     solve = _factor(stiffness, free)
     normal = ng.specialcf.normal(mesh.dim)
     load = ng.LinearForm(space)
-    if case == "ring":
+    if case in ("ring", "ring_fluid", "shell_fluid"):
         load += -solids.RING_PRESSURE * normal * test * ng.ds("outside")
     elif case == "beam":
         load += solids.BEAM_SHEAR * test[2] * ng.ds("front")
@@ -477,7 +495,20 @@ def _stability(case: str, mesh: Any, space: Any) -> dict[str, float]:
         found = [-1 / mu for mu in _largest(solve, matrix, stiffness, free, count)]
         return sorted(f for f in found if f > 0)
 
-    if case == "ring":
+    if case == "shell_fluid":
+        # The pressure of a fluid: p times the volume inside, a third of the flux of the position,
+        # with the area vector of the surface as it moves. Its second derivative, by NGSolve.
+        fluid = ng.BilinearForm(space, symmetric=True)
+        fluid += ng.InnerProduct(stress, a.trans * b) * ng.dx(bonus_intorder=space.globalorder)
+        turn = ng.Id(3) + ng.Grad(trial).Trace()
+        place = ng.CF((ng.x, ng.y, ng.z)) + trial
+        volume = ng.InnerProduct(place, ng.Cof(turn) * normal) / 3
+        fluid += ng.Variation(
+            solids.RING_PRESSURE * volume * ng.ds("outside", bonus_intorder=2 * space.globalorder)
+        )
+        fluid.AssembleLinearization(ng.GridFunction(space).vec)
+        return {"factor_1": factors(fluid.mat, 6)[0]}
+    if case in ("ring", "ring_fluid"):
         # The pressure of a fluid: p times the area inside, half the integral of x dy - y dx.
         along = ng.CF((-normal[1], normal[0]))
         da, db = ng.Grad(trial).Trace() * along, ng.Grad(test).Trace() * along
@@ -486,6 +517,8 @@ def _stability(case: str, mesh: Any, space: Any) -> dict[str, float]:
         fluid += ng.InnerProduct(stress, a.trans * b) * ng.dx(bonus_intorder=space.globalorder)
         fluid += solids.RING_PRESSURE / 2 * area * ng.ds("outside")
         fluid.Assemble()
+        if case == "ring_fluid":
+            return {"factor_1": factors(fluid.mat, 6)[0]}
         return {
             "factor_1": factors(turned.mat, 6)[0],
             "factor_following": factors(fluid.mat, 6)[0],
@@ -765,7 +798,7 @@ def _solve(order: int, levels: int, max_size: float, *rest: Any) -> dict[str, An
             f"frequency_{n}": math.sqrt(1 / mu) / (2 * math.pi)
             for n, mu in enumerate(found, start=1)
         }
-    elif case in ("ring", "beam", "plate"):
+    elif case in ("ring", "ring_fluid", "shell_fluid", "beam", "plate"):
         values = _stability(case, mesh, space)
     elif step:
         values = _motion(case, mesh, space, step[0])
