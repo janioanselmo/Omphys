@@ -32,9 +32,8 @@ def test_two_steels(
 ) -> None:
     monkeypatch.syspath_prepend(str(OPEN))
     monkeypatch.setattr(sys, "path", list(sys.path))  # compare.py adds its folders
-    from mpi4py import MPI
-
     import compare  # type: ignore[import-not-found]
+    from mpi4py import MPI
 
     reference = compare.yardsticks(compare.tools.read_json(compare.NGSOLVE))[case]
     name = f"{case}_h2"

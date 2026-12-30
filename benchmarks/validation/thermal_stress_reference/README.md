@@ -32,8 +32,8 @@ them, and the four models are written from them (a test checks that the files ar
 carbon steel the line is the standard's formula exactly, for stainless steel it is within 0.17 % of it.
 
 **It is a comparison of programs, not of steels.** Both are linear elastic, without yielding or
-creep. The stress in the pipe (up to 230 MPa) is about the yield strength of 1.4301, and that in the
-other models is far above it.
+creep. The stress in the pipe (up to 230 MPa) is about the yield strength of 1.4301; in the
+pad and in the cylinder it is above it (300 and 1250 MPa).
 
 ## Settings in each code
 
@@ -53,7 +53,7 @@ The weak forms of NGSolve were written for this case, from the equations; only t
 - **At the ends of the joint between the steels** (the circles where it meets the bore and the outside,
   the free end of the strip, the border of the pad) the stress of linear elasticity has no limit: the
   largest value of a run only says how small its cells are. No peak is compared there. The points are
-  5 mm or more from the joint in the pipe, and 2 mm or more in 3D. The largest stress of the bore away from
+  5 mm or more from the joint in the pipe, and 3 mm or more in 3D. The largest stress of the bore away from
   the joint, `stainless_bore`, is compared.
 - **Where the stress is nearly zero** the projected von Mises stress of Omphys is poor and can be
   negative: at 3 mm in the strip, the exact value is 33.9 MPa, and with cells of 2 mm one probe

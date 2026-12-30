@@ -7,9 +7,9 @@ a line, ``e0 + c y``; the two numbers follow from zero force and zero moment. Th
 bimetal strip ("Analysis of bi-metal thermostats", J. Opt. Soc. Am. 11, 233-255, 1925,
 doi:10.1364/JOSA.11.000233) with a temperature that varies through it, by Gauss quadrature.
 
-``cylinder``: a long cylinder of two bonded steels, plane strain, constant properties. In each layer
-``u = A r + B / r + (1 + nu) / (1 - nu) alpha I(r) / r``, ``I`` the integral of (T - T0) r dr
-(Timoshenko and Goodier, Theory of Elasticity, 3rd ed., section 151); the four constants follow
+``cylinder``: a long cylinder of two bonded steels, plane strain, constant properties. In each
+layer ``u = A r + B / r + (1 + nu) / (1 - nu) alpha I(r) / r``, ``I`` the integral of (T - T0) r dr
+(Timoshenko and Goodier, Theory of Elasticity, 3rd ed., 1970, thermal stress in a long cylinder); the four constants follow
 from the free surfaces and from the displacement and radial stress shared by the layers.
 
 Temperatures in degC, everything else in SI units.
@@ -53,9 +53,7 @@ def strip() -> dict[str, float]:
     flux = flow(low, two_steels.COOL, joint) / split
 
     def temperature(y: float) -> float:
-        steel, start, base = (
-            (low, two_steels.COOL, 0.0) if y <= split else (high, joint, split)
-        )
+        steel, start, base = (low, two_steels.COOL, 0.0) if y <= split else (high, joint, split)
         c0, c1 = steel.conductivity
         k = c0 + c1 * start  # c1 d^2 / 2 + k d = flux (y - base), d = T - start
         rise = flux * (y - base)

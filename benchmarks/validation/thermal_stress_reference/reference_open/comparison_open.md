@@ -1,11 +1,13 @@
 # Thermal stress: exact solutions, NGSolve and Omphys (open reference, ADR 0054)
 
-Written by `reference_open/compare.py` from `exact.py`, `results_ngsolve.json` (ngsolve 6.2.2608, netgen-mesher 6.2.2608, netgen-occt 7.8.1, ngsolve-openblas 0.3.33, numpy 2.5.5) and
-`results_omphys.json` (main of 2026-12-29, dee6c0d8 (dolfinx 0.11.0, WSL2)). Yardstick: the exact solution in the first
-two cases, the finest run of NGSolve in the others. Every other column is that run minus the
+Written by `reference_open/compare.py` from `exact.py`, `results_ngsolve.json`
+(ngsolve 6.2.2608, netgen-mesher 6.2.2608, netgen-occt 7.8.1, ngsolve-openblas 0.3.33, numpy 2.5.5)
+and `results_omphys.json` (main of 2026-12-29, dee6c0d8 (dolfinx 0.11.0, WSL2)).
+Yardstick: the exact solution in the first two cases, the finest run of NGSolve in the others. Every other column is that run minus the
 yardstick, relative to it. NGSolve runs: `p` order, `l` levels of refinement at the ends of the
 joint, `h` mesh size in mm. Omphys runs: P2 elements, `h` mesh size in mm (`edge`: at the border of
-the pad, in the same mesh); `continuous` writes the stress with `stress_field: continuous`, the others with `discontinuous`. Temperatures in degC.
+the pad, in the same mesh); `continuous` writes the stress with `stress_field: continuous`,
+the others with `discontinuous`. Temperatures in degC.
 
 ## Strip of two steels, against the exact solution
 

@@ -196,7 +196,7 @@ def solve(order: int, levels: int, max_size: float, case: str) -> dict[str, Any]
             load += film * fluid * s * wetted
     load.Assemble()
     change = ng.GridFunction(heat)
-    for step in range(60):
+    for _ in range(60):
         form.Assemble()
         inverse = form.mat.Inverse(heat.FreeDofs(), inverse="sparsecholesky")
         change.vec.data = inverse * (load.vec - form.mat * theta.vec).Evaluate()
@@ -294,7 +294,9 @@ def main(cases: list[str]) -> None:
         runs[case] = {}
         for name, configuration in CASES[case].items():
             run = runs[case][name] = solve(*configuration, case)
-            print(case, name, {k: run[k] for k in ("elements", "unknowns", "elapsed_s")}, flush=True)
+            print(
+                case, name, {k: run[k] for k in ("elements", "unknowns", "elapsed_s")}, flush=True
+            )
     data = {
         "code": "NGSolve",
         "versions": tools.versions(tools.NGSOLVE_STACK),

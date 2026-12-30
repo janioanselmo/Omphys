@@ -1,4 +1,4 @@
-# Stainless steel pad on a carbon steel plate, hot above, on a flat cold bed (a quarter).
+# Stainless steel pad on a carbon steel plate, hot above, on a flat cold bed.
 # Written by two_steels.py, which has the data and its sources. See README.md.
 schema_version: 1
 name: thermal_stress_pad

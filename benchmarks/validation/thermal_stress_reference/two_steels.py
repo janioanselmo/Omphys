@@ -119,7 +119,7 @@ PAD_POINTS = {
 
 
 def _materials(constant: bool = False) -> str:
-    """The ``materials`` section; the cylinder takes constants."""
+    """Return the ``materials`` section; the cylinder takes constants."""
     text = "materials:\n"
     for name, steel in STEELS.items():
         c0, c1 = steel.conductivity
@@ -152,7 +152,7 @@ def _mm(values: tuple[float, ...]) -> str:
 
 
 def _hoop(name: str) -> str:
-    """Hoop stress of one steel as an expression, for its mean over the region (a signed stress)."""
+    """Hoop stress of one steel as an expression, for its mean over the region (signed)."""
     (e0, e1), (a0, a1) = STEELS[name].young_at(), STEELS[name].expansion_at()
     young = f"({e0:.12g}[Pa] + ({e1:.12g}[Pa/K])*({THETA}))"
     alpha = f"({a0:.12g}[1/K] + {a1:.12g}[1/K^2]*({THETA}))"
@@ -179,8 +179,8 @@ def _model(
     constant: bool = False,
 ) -> str:
     probes = "".join(f"  {p}: {{point: {_mm(at)}}}\n" for p, at in points.items())
-    return f"""{header}# Written by two_steels.py, which has the data and its sources. See README.md.
-schema_version: 1
+    note = "# Written by two_steels.py, which has the data and its sources. See README.md.\n"
+    return f"""{header}{note}schema_version: 1
 name: {name}
 geometry:
 {geometry}mesh:
@@ -208,7 +208,8 @@ probes:
 
 
 CONVECTION = "".join(
-    f"      - {{type: convection, boundaries: {side}, heat_transfer_coefficient: {h:g} W/(m^2*K),\n"
+    f"      - {{type: convection, boundaries: {side},"
+    f" heat_transfer_coefficient: {h:g} W/(m^2*K),\n"
     f"         external_temperature: {t:g} degC}}\n"
     for side, h, t in (("hot", H_HOT, HOT), ("cool", H_COOL, COOL))
 )
@@ -322,7 +323,8 @@ def joint(
         JOINT_POINTS,
         "  region_integrals:              # signed stresses, from the fields\n"
         + "".join(
-            f"    hoop_{steel}:\n      operation: mean\n      physics: solid\n      regions: [{steel}]\n"
+            f"    hoop_{steel}:\n      operation: mean\n      physics: solid\n"
+            f"      regions: [{steel}]\n"
             f'      expression: "{_hoop(steel)}"\n'
             for steel in STEELS
         ),
@@ -331,7 +333,7 @@ def joint(
 
 
 def pad(size: float = 2.5, edge: float = 0.75, name: str = "thermal_stress_pad") -> str:
-    """A quarter of a square stainless pad on a carbon steel plate, heated from above (3D)."""
+    """Quarter of a square stainless pad on a carbon steel plate, heated from above (3D)."""
     mesh = f"  max_size: {size:g} mm\n"
     if edge < size:
         mesh += "  refinements:               # the border of the joint between the steels\n"
@@ -344,7 +346,7 @@ def pad(size: float = 2.5, edge: float = 0.75, name: str = "thermal_stress_pad")
             mesh += f"    {side}: {{box: {box}, size: {edge:g} mm}}\n"
     return _model(
         name,
-        "# Stainless steel pad on a carbon steel plate, hot above, on a flat cold bed (a quarter).\n",
+        "# Stainless steel pad on a carbon steel plate, hot above, on a flat cold bed.\n",
         _layers(
             "3d",
             [

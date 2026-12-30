@@ -16,12 +16,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parents[1]), str(HERE.parent), str(HERE)]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import exact
 import open_reference_tools as tools
 import two_steels
 
+HERE = Path(__file__).resolve().parent
 NGSOLVE = HERE / "results_ngsolve.json"
 OMPHYS = HERE / "results_omphys.json"
 OUTPUT = HERE / "comparison_open.md"
@@ -49,7 +51,7 @@ GROUPS = (
 
 
 def from_summary(case: str, summary: dict[str, Any]) -> dict[str, Any]:
-    """The compared quantities of one ``omphys run`` (``tools.omphys_summary``)."""
+    """Return the compared quantities of one ``omphys run`` (``tools.omphys_summary``)."""
     study = summary["studies"]["main"]
     probes = study["probes"]
     run: dict[str, Any] = {
@@ -109,7 +111,7 @@ def flat(run: dict[str, Any]) -> dict[str, float]:
 
 
 def yardsticks(ngsolve: dict[str, Any]) -> dict[str, dict[str, float]]:
-    """The values each case is compared with: exact, or NGSolve's finest run."""
+    """Return the values each case is compared with: exact, or NGSolve's finest run."""
     return {
         case: EXACT[case]() if case in EXACT else flat(runs[ngsolve["yardstick"][case]])
         for case, runs in ngsolve["runs"].items()
@@ -148,12 +150,14 @@ def comparison(ngsolve: dict[str, Any], omphys: dict[str, Any]) -> str:
     values = yardsticks(ngsolve)
     text = f"""# Thermal stress: exact solutions, NGSolve and Omphys (open reference, ADR 0054)
 
-Written by `reference_open/compare.py` from `exact.py`, `results_ngsolve.json` ({stack}) and
-`results_omphys.json` ({omphys["versions"]["omphys"]}). Yardstick: the exact solution in the first
-two cases, the finest run of NGSolve in the others. Every other column is that run minus the
+Written by `reference_open/compare.py` from `exact.py`, `results_ngsolve.json`
+({stack})
+and `results_omphys.json` ({omphys["versions"]["omphys"]}).
+Yardstick: the exact solution in the first two cases, the finest run of NGSolve in the others. Every other column is that run minus the
 yardstick, relative to it. NGSolve runs: `p` order, `l` levels of refinement at the ends of the
 joint, `h` mesh size in mm. Omphys runs: P2 elements, `h` mesh size in mm (`edge`: at the border of
-the pad, in the same mesh); `continuous` writes the stress with `stress_field: continuous`, the others with `discontinuous`. Temperatures in degC.
+the pad, in the same mesh); `continuous` writes the stress with `stress_field: continuous`,
+the others with `discontinuous`. Temperatures in degC.
 """
     return text + "\n" + "\n\n".join(section(c, values[c], ngsolve, omphys) for c in POINTS) + "\n"
 
