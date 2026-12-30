@@ -119,6 +119,16 @@ class VideoDialog(QDialog):
         self.last_box.setCurrentIndex(len(labels) - 1)
         self.every_box = self._number(1, max(len(labels) - 1, 1), 1)
         self.rate_box = self._number(1, 30, rate)
+        self.speed_box = CompactBox(self)
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Slow motion: half"), "half"),
+            (self.tr("Slow motion: a quarter"), "quarter"),
+        ):
+            self.speed_box.addItem(text, SPEEDS[name])
+        self.speed_box.setToolTip(
+            self.tr("Slower with more pictures in each oscillation, so it does not jump")
+        )
         self.around_box = QCheckBox(self.tr("Tu&rn slowly around the body"), self)
         self.around_box.setToolTip(
             self.tr(
@@ -137,23 +147,6 @@ class VideoDialog(QDialog):
                     "The mode swings again until about this time, always a whole number of times"
                 )
             )
-        self.speed_box = CompactBox(self)
-        for text, name in (
-            (self.tr("Usual"), "usual"),
-            (self.tr("Slow motion: half"), "half"),
-            (self.tr("Slow motion: a quarter"), "quarter"),
-        ):
-            self.speed_box.addItem(text, SPEEDS[name])
-        self.speed_box.setToolTip(
-            self.tr("Slower with more pictures in each oscillation, so it does not jump")
-        )
-        self.text_box = CompactBox(self)
-        for text, name in (
-            (self.tr("Usual"), "usual"),
-            (self.tr("Large, to be seen on a phone"), "large"),
-            (self.tr("None: no label and no colour bar"), "none"),
-        ):
-            self.text_box.addItem(text, name)
         self.size_box = CompactBox(self)
         for text, name in (
             (self.tr("Usual"), "usual"),
@@ -167,6 +160,13 @@ class VideoDialog(QDialog):
         self.height_box = self._number(*SIZE_LIMITS, 720)
         for side in (self.width_box, self.height_box):
             side.setSingleStep(2)
+        self.text_box = CompactBox(self)
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Large, to be seen on a phone"), "large"),
+            (self.tr("None: no label and no colour bar"), "none"),
+        ):
+            self.text_box.addItem(text, name)
         self.path_edit = QLineEdit(
             str(self._folder / f"{field.stem}.{'gif' if plays else 'png'}"), self
         )

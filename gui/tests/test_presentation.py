@@ -34,6 +34,7 @@ from omphys_gui.view3d.presentation import (
     lookup,
     seen_colours,
     tells_displacement,
+    upright,
 )
 from omphys_gui.view3d.video_job import Drawing
 
@@ -350,6 +351,53 @@ def test_times_are_said_in_the_unit_of_the_whole_step() -> None:
     uneven = [0.0, 100.25, 130.5]
     assert time_texts(uneven) == tuple(f"t = {t:g} s" for t in uneven)
     assert time_texts([]) == () and time_texts([720.0]) == ("12 min",)
+
+
+VIEWS = [(a, h) for a in (15, 45, 75) for h in (20, 40, 60)] + [(-70, 48), (0, 80), (-90, 80)]
+
+
+def test_the_floor_is_under_the_body_from_however_high_it_is_seen() -> None:
+    for around in range(-180, 181, 5):
+        for high in range(1, 88):
+            assert upright(Eye.at(around, high)).tolist() == [0.0, 0.0, 1.0]
+        over = Eye.at(around, 48)  # and with the picture upside down
+        assert upright(Eye(over.towards, -over.up)).tolist() == [0.0, 0.0, -1.0]
+    for around in range(15, 76, 5):  # a section turned about y
+        for high in (20, 40, 60, 80):
+            assert upright(Eye.at(around, high, y_up=True), 1).tolist() == [0.0, 1.0, 0.0]
+    y_up = Eye.at(30.0, 20.0)
+    y_up = Eye(np.roll(y_up.towards, -1), np.roll(y_up.up, -1))
+    assert upright(y_up).tolist() == [0.0, 1.0, 0.0]  # a body that is seen standing on y
+
+
+@needs_opengl
+@pytest.mark.parametrize("view", VIEWS)
+def test_the_floor_hides_nothing_of_the_body(view: tuple[int, int]) -> None:
+    from omphys_gui.view3d.presentation import FLOOR_ACTOR, Studio
+
+    ball = pv.Sphere().cast_to_unstructured_grid()
+    ball["value"] = np.ones(ball.n_points)
+    plotter = pv.Plotter(off_screen=True, window_size=[120, 120])
+    studio = Studio(plotter)
+    studio.skin = Skin(ball, "value", "none")
+    studio.draw(TABLES["any other"], (0.0, 1.0), "value", "ball")
+    eye = Eye.at(*view)
+    plotter.camera_position = [tuple(4 * eye.towards), (0, 0, 0), tuple(eye.up)]
+    studio.light()
+
+    def body() -> int:
+        plotter.renderer.ResetCameraClippingRange()
+        seen = np.asarray(plotter.screenshot(return_img=True)).astype(int)
+        return int((seen[..., 0] > seen[..., 2] + 60).sum())
+
+    plotter.set_background("black")
+    alone = body()
+    studio.lay_floor(np.asarray(ball.points, dtype=float))
+    floor = plotter.renderer.actors[FLOOR_ACTOR].bounds
+    plotter.render()
+    assert floor[4] == floor[5] and floor[4] < -0.5
+    assert alone > 500 and body() == pytest.approx(alone, rel=0.05)
+    plotter.close()
 
 
 def test_whole_swings() -> None:

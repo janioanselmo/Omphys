@@ -72,6 +72,9 @@ USUAL = 45.0, math.degrees(math.atan(math.sqrt(0.5)))
 WORTH = 1.2
 """How much larger the body must get for the picture to leave the usual point of view."""
 
+STANDING = 0.9
+"""How near an axis is to what is up in the picture (1 is the same) for a body to stand on it."""
+
 GLOW = (13, 51, 47)
 """The light on the floor, in its middle, added to the ground (red, green and blue of 255)."""
 
@@ -203,6 +206,7 @@ class Skin:
         if surface.GetNumberOfPolys() == 0:
             return
         corners = surface.regular_faces.ravel()
+        self._places: Any
         self._still = np.asarray(surface.points, dtype=float)[corners]
         self._movement = None
         if movement in surface.point_data:
@@ -315,6 +319,23 @@ class Eye:
     def direction(self, right: float, up: float, towards: float) -> Any:
         """Return a direction given as it is seen."""
         return right * self.right + up * self.up + towards * self.towards
+
+
+def upright(eye: Eye, axis: int = 2) -> Any:
+    """Return what is up for a body: the direction at right angles to its floor.
+
+    That of ``axis``, however high the camera is: from over 45 degrees another one is nearer to
+    what is up in the picture. Another axis only for a body that is seen standing on it.
+    """
+    import numpy as np
+
+    if eye.up[axis] * eye.towards[axis] <= 0.0:  # not seen from over that floor
+        other = int(np.abs(eye.up).argmax())
+        if abs(eye.up[other]) > STANDING:
+            axis = other
+    found = np.zeros(3)
+    found[axis] = math.copysign(1.0, eye.up[axis])
+    return found
 
 
 def distance(eye: Eye, points: Any, room: tuple[float, float]) -> tuple[float, float, float]:
@@ -454,6 +475,11 @@ class Studio:
         """The body whose shadow is on the floor."""
         self._parts: list[Any] = []
 
+    @property
+    def axis(self) -> int:
+        """The axis at right angles to the floor: z, or y for a section turned about it."""
+        return 1 if self.turned else 2
+
     def draw(self, table: Any, limits: tuple[float, float], colour: str, name: str) -> None:
         """Draw the body in the colours of its field, over metal where they let it show."""
         import numpy as np
@@ -542,7 +568,7 @@ class Studio:
 
         if not self.arc:
             return points
-        axis, middle = _upright(eye.up), _middle(points)
+        axis, middle = upright(eye, self.axis), _middle(points)
         few = extremes(points)
         count = 2 * math.ceil(self.arc / 6.0) + 1
         ways = np.linspace(-self.arc / 2.0, self.arc / 2.0, count)
@@ -554,8 +580,10 @@ class Studio:
 
         camera = self.plotter.camera
         self._start = (
-            *(np.asarray(one, float) for one in (camera.position, camera.focal_point, camera.up)),
-            _upright(camera.up),
+            np.asarray(camera.position, dtype=float),
+            np.asarray(camera.focal_point, dtype=float),
+            np.asarray(camera.up, dtype=float),
+            upright(Eye.of(camera), self.axis),
             _middle(points),
         )
 
@@ -606,7 +634,7 @@ class Studio:
 
         self._floor = None
         eye = Eye.of(self.plotter.camera)
-        up = _upright(eye.up)
+        up = upright(eye, self.axis)
         if self.skin is None or self.skin.surface is None or eye.towards @ up < 0.15:
             return  # nothing to throw a shadow, or seen from the side or from below
         low, high = points.min(axis=0), points.max(axis=0)
@@ -687,16 +715,6 @@ class Studio:
         )
         texture.InterpolateOn()
         return texture
-
-
-def _upright(up: Any) -> Any:
-    """Return the direction of an axis that is nearest to what is up: that of the floor."""
-    import numpy as np
-
-    axis = int(np.abs(up).argmax())
-    found = np.zeros(3)
-    found[axis] = math.copysign(1.0, up[axis])
-    return found
 
 
 def _middle(points: Any) -> Any:
