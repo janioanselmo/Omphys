@@ -22,6 +22,21 @@ from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_f
 from omphys_gui.model.shown_units import SI, Scale
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.paint import LIGHT, Paint
+from omphys_gui.view3d.presentation import (
+    EDGE,
+    HEAD,
+    METAL_ACTOR,
+    OVER_ACTOR,
+    Skin,
+    Studio,
+    colours,
+    draw_bar,
+    light,
+    lookup,
+    seen_colours,
+    tells_displacement,
+)
+from omphys_gui.view3d.presentation import FILLED as FILLED_FRAME
 from omphys_gui.view3d.reading import CELL, Spot, hit
 
 COLOUR_MAP = "viridis"
@@ -42,6 +57,8 @@ DISPLACEMENT = "omphys_displacement"
 
 DRAWN = (
     FIELD_ACTOR,
+    METAL_ACTOR,
+    OVER_ACTOR,
     EDGES_ACTOR,
     ARROWS_ACTOR,
     STREAMLINES_ACTOR,
@@ -553,6 +570,8 @@ class ResultsScene:
         Factor on the size of the letters, for a picture whose size is known (a video's).
     paint : Paint, optional
         The colours; those of a light background when omitted, as for a video.
+    studio : Studio, optional
+        Draws in the presentation look; for a picture whose size does not change.
     """
 
     def __init__(
@@ -560,10 +579,13 @@ class ResultsScene:
         plotter: Any,
         text_scale: float | None = None,
         paint: Paint = LIGHT,
+        studio: Studio | None = None,
     ) -> None:
         self.plotter = plotter
         self.paint = paint
         self._text_scale = text_scale or 1.0
+        self._studio = studio
+        self._table: Any = None
         self._bar: Any = None
         self._mapper: Any = None
         self._size: tuple[float, float] | None = None
@@ -637,13 +659,20 @@ class ResultsScene:
         self.drawn = shown
 
         self.clear(render=False)
+        if self._studio is not None:
+            moved = tells_displacement(field, display.component) and self._from_zero()
+            self._table = colours(field.unit, moved=moved)
+            self._studio.skin = None
         flat = mesh.bounds[4] == mesh.bounds[5]
         # In 2D the outline also tells the dark end of the colours from a dark background.
         apart = flat and self.paint != LIGHT
         # In a solid they are inside: the solid gives way to them.
         marked = marks.streamlines is not None or marks.equal is not None
         inside = marked and not flat and display.section.kind != "slice"
-        if apart or display.warp is not None or display.section.kind != "none":
+        behind = display.warp is not None or display.section.kind != "none"
+        if self._studio is not None:  # the shape at rest would only be in the way
+            behind = apart = display.section.kind != "none"
+        if apart or behind:
             self.plotter.add_mesh(
                 self._outline("whole", mesh),
                 color="gray",
@@ -653,32 +682,24 @@ class ResultsScene:
                 pickable=False,
             )
         if shown.n_points:
+            if not flat and self._studio is not None:
+                self._studio.skin = Skin(cut, COLOUR, DISPLACEMENT)
             if not inside:
-                self._draw_values(shown, FIELD_ACTOR, line_width=6, point_size=12)
+                self._draw_body(shown, solid=not flat and display.section.kind != "slice")
                 self._seen.append((shown, cut))
             self._draw_marks(marks, display.warp, solid=not flat, alone=inside)
             mapper = self._mapper
             if not flat:
                 self._draw_edges(cut)
-            self._bar = self.plotter.add_scalar_bar(
-                title=self.title,
-                mapper=mapper,
-                n_labels=BAR_LABELS,
-                fmt="%.5g",
-                color=self.paint.ink,
-                title_font_size=round(16 * self._text_scale),
-                label_font_size=round(14 * self._text_scale),
-                position_x=0.15,
-                width=0.7,
-                render=False,
-            )
-            self._bar.SetTitle(f"{self.title}\n ")  # else its letters touch the numbers
+            self._draw_bar(mapper, shaded=not flat and display.section.kind != "slice")
             if display.arrows and field.vector:
                 largest = display.span.largest if display.span is not None else None
                 self._draw_arrows(shown, field, mesh.length, largest)
         self._draw_pins(pins)
         self.plotter.set_background(self.paint.paper)
-        if not keep_camera:
+        if self._studio is not None:
+            self._set_stage(shown, flat=flat, keep_camera=keep_camera)
+        elif not keep_camera:
             if flat:
                 self.plotter.view_xy()
             else:
@@ -692,6 +713,99 @@ class ResultsScene:
                 self._look(camera)
         self.plotter.render()
 
+    def _from_zero(self) -> bool:
+        """Return whether the colours start where there is next to nothing."""
+        assert self.limits is not None
+        low, high = self.limits
+        return 0.0 <= low <= 0.05 * high
+
+    def _draw_body(self, shown: Any, *, solid: bool) -> None:
+        """Draw the geometry in the colours of the field."""
+        studio = self._studio
+        if studio is None or not solid or studio.skin is None or studio.skin.surface is None:
+            self._draw_values(shown, FIELD_ACTOR, line_width=6, point_size=12)
+            return
+        assert self.limits is not None
+        studio.skin.move(self._scale)
+        studio.draw(self._table, self.limits, COLOUR, FIELD_ACTOR)
+
+    def _draw_bar(self, mapper: Any, *, shaded: bool) -> None:
+        if self._studio is not None:
+            assert self.limits is not None
+            low, high = self.limits
+            steps = [low + (high - low) * n / (BAR_LABELS - 1) for n in range(BAR_LABELS)]
+            numbers = [f"{0.0 if abs(v) < 1e-12 * (high - low) else v:.5g}" for v in steps]
+            table = seen_colours(self._table)
+            draw_bar(
+                self.plotter, table, self.title, numbers, self._pixels(1.0), shaded=shaded
+            )
+            return
+        self._bar = self.plotter.add_scalar_bar(
+            title=self.title,
+            mapper=mapper,
+            n_labels=BAR_LABELS,
+            fmt="%.5g",
+            color=self.paint.ink,
+            title_font_size=round(16 * self._text_scale),
+            label_font_size=round(14 * self._text_scale),
+            position_x=0.15,
+            width=0.7,
+            render=False,
+        )
+        self._bar.SetTitle(f"{self.title}\n ")  # else its letters touch the numbers
+
+    def _set_stage(self, shown: Any, *, flat: bool, keep_camera: bool) -> None:
+        """Put the camera, the lights and the floor of the presentation in their places.
+
+        Once: in the pictures that follow only the body and its shadow move. A point of view
+        that is given is kept; the body then fills the picture, unless part of it was out of
+        it, which is taken for a detail that was wanted.
+        """
+        import numpy as np
+
+        studio = self._studio
+        assert studio is not None
+        if studio.ready:
+            studio.moved()
+            return
+        studio.ready = True
+        skin = studio.skin
+        if skin is not None and skin.surface is not None:
+            sides = (self._scale, -self._scale) if studio.swings else (self._scale,)
+            points = np.vstack([skin.points(side) for side in sides])
+        else:
+            points = np.asarray(shown.points, dtype=float)
+        body = points
+        if studio.reach is not None:
+            points = np.vstack((points, studio.reach))
+        width, height = map(float, self.plotter.window_size)
+        foot = self._bar_share()
+        self.plotter.camera.SetWindowCenter(0.0, HEAD - foot)
+        room = FILLED_FRAME * width / height, FILLED_FRAME * (1.0 - foot - HEAD)
+        if not keep_camera:
+            if flat:
+                self.plotter.view_xy()
+            studio.place(points, room, choose=not flat)
+        elif self._sees_all(body, width / height):
+            studio.place(points, room, choose=False)
+        if not flat:
+            studio.light()
+            studio.lay_floor(points)
+
+    def _sees_all(self, points: Any, shape: float) -> bool:
+        import numpy as np
+        import pyvista as pv
+
+        camera = self.plotter.camera
+        centre = camera.GetWindowCenter()
+        camera.SetWindowCenter(0.0, 0.0)
+        matrix: Any = pv.array_from_vtkmatrix(
+            camera.GetCompositeProjectionTransformMatrix(shape, -1.0, 1.0)
+        )
+        camera.SetWindowCenter(*centre)
+        seen = np.column_stack((points, np.ones(len(points)))) @ matrix.T
+        return bool((seen[:, 3] > 0).all() and (np.abs(seen[:, :2] / seen[:, 3:]) <= 1.0).all())
+
     def _draw_values(self, mesh: Any, name: str, **how: Any) -> None:
         """Draw something in the colours of the field; the colour bar is that of the first."""
         actor = self.plotter.add_mesh(
@@ -704,6 +818,12 @@ class ResultsScene:
             show_scalar_bar=False,
             **({"lighting": False} | how),  # the colour is the value: a shade would be another
         )
+        if self._table is not None:
+            assert self.limits is not None
+            actor.mapper.SetLookupTable(lookup(seen_colours(self._table), self.limits))
+            actor.mapper.UseLookupTableScalarRangeOn()
+            if how.get("lighting"):
+                light(actor)
         self._mapper = self._mapper or actor.mapper
 
     def _draw_marks(self, marks: Marks, scale: float | None, *, solid: bool, alone: bool) -> None:
@@ -731,7 +851,11 @@ class ResultsScene:
             if name == EQUAL_ACTOR:  # of one colour each: without light it would have no shape
                 self._draw_values(moved, name, lighting=True, ambient=0.55, diffuse=0.5)
             else:
-                self._draw_values(moved, name, line_width=3)
+                if self._studio is None:
+                    self._draw_values(moved, name, line_width=3)
+                else:
+                    tubes = moved.tube(radius=2e-3 * mesh.length)
+                    self._draw_values(tubes, name, lighting=True)
 
     def pin(self, pins: Sequence[Pin]) -> None:
         """Write these values on the picture, in place of those there."""
@@ -965,6 +1089,8 @@ class ResultsScene:
         if self._edges is not None:
             drawn, still, movement = self._edges
             drawn.points = still + factor * self._scale * movement
+        if self._studio is not None:
+            self._studio.swing(factor * self._scale)
         self.plotter.render()
 
     def _draw_edges(self, cut: Any) -> None:
@@ -978,8 +1104,9 @@ class ResultsScene:
             self._edges = edges, still, movement
         self.plotter.add_mesh(
             edges,
-            color=self.paint.ink,
-            line_width=2,
+            color=self.paint.ink if self._studio is None else EDGE,
+            line_width=2 if self._studio is None else 1.2 * self._text_scale,
+            opacity=1.0 if self._studio is None else 0.45,
             name=EDGES_ACTOR,
             reset_camera=False,
             pickable=False,

@@ -30,7 +30,8 @@ from typing import Any, Literal
 from omphys_gui.model.language import current, later, tr
 from omphys_runner.process import Cancellation, run_process
 
-VideoFormat = Literal["gif", "png", "mp4"]
+VideoFormat = Literal["picture", "gif", "png", "mp4"]
+Look = Literal["plain", "presentation"]
 
 
 FFMPEG_VARIABLE = "OMPHYS_FFMPEG"
@@ -65,8 +66,8 @@ class VideoJob:
         The field, by its files' name (:attr:`~omphys_gui.model.results.ResultField.stem`).
     target : str
         The file to write; for ``png`` the folder to make.
-    format : {"gif", "png", "mp4"}
-        ``png`` writes one picture per instant.
+    format : {"picture", "gif", "png", "mp4"}
+        ``picture`` writes the first instant as one PNG; ``png`` one picture per instant.
     frames : tuple of int
         The instants to show, in order, by their place in the field; for a mode shape, the one
         mode that swings.
@@ -97,6 +98,11 @@ class VideoJob:
         for each component (``None`` is the magnitude), so the files are not read twice.
     ffmpeg : str, optional
         The ``ffmpeg`` program, for ``mp4``.
+    look : {"plain", "presentation"}, optional
+        ``plain`` is what the window shows, on white; ``presentation`` has a dark ground, light
+        and shade (:mod:`omphys_gui.view3d.presentation`).
+    swings : int, optional
+        How many times a mode shape swings, in an ``mp4``.
     """
 
     results: str
@@ -117,6 +123,8 @@ class VideoJob:
     camera: tuple[float, ...] | None = None
     span: tuple[tuple[int | None, float, float], ...] | None = None
     ffmpeg: str = ""
+    look: Look = "plain"
+    swings: int = 1
 
     def __post_init__(self) -> None:
         """Check what the process could only fail at later."""
@@ -131,6 +139,8 @@ class VideoJob:
             raise VideoError(
                 tr("the size must be from {0} to {1} pixels each way").format(low, high)
             )
+        if self.swings < 1:
+            raise VideoError(tr("a mode shape must swing at least once"))
         if self.format == "mp4":
             if self.width % 2 or self.height % 2:
                 raise VideoError(tr("the width and the height of an MP4 must be even"))
@@ -193,6 +203,21 @@ def find_ffmpeg(environ: Mapping[str, str] | None = None) -> str:
 def choose_frames(first: int, last: int, every: int) -> tuple[int, ...]:
     """Return the instants from ``first`` to ``last``, both included, one in each ``every``."""
     return tuple(range(first, last + 1, max(every, 1)))
+
+
+def whole_swings(seconds: float, rate: int) -> int:
+    """Return how many whole swings of a mode shape last nearest to a time, at least one.
+
+    Whole, so that a video that starts again goes on without a jump.
+
+    Examples
+    --------
+    >>> whole_swings(10.0, 24)
+    10
+    >>> whole_swings(0.1, 24)
+    1
+    """
+    return max(round(seconds * rate / SWING_PICTURES), 1)
 
 
 def durations(pictures: int, rate: int) -> list[int]:

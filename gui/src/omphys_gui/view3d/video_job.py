@@ -32,6 +32,7 @@ from omphys_gui.model.video import (
     durations,
     ffmpeg_command,
 )
+from omphys_gui.view3d.presentation import GROUND, Studio
 from omphys_gui.view3d.results import (
     Display,
     FieldRange,
@@ -59,6 +60,8 @@ def field_range(job: VideoJob, field: ResultField) -> FieldRange | None:
     """Return the range all the pictures share; ``None`` for a mode shape, which has its own."""
     if field.modes:
         return None
+    if job.span is None and job.format == "picture":
+        return None  # its own, as in the window
     if job.span is not None:
         limits = {component: (low, high) for component, low, high in job.span}
         return FieldRange(limits, max(abs(v) for v in limits[None]))
@@ -89,7 +92,8 @@ class Drawing:
         self.notes: list[str] = []
         self.count = 0
         """Pictures drawn so far."""
-        self.expected = SWING_PICTURES if found.modes else len(job.frames)
+        self.swings = found.modes and job.format != "picture"
+        self.expected = SWING_PICTURES if self.swings else len(job.frames)
         """Pictures there will be, if every instant can be read."""
 
     def __iter__(self) -> Iterator[Any]:
@@ -103,7 +107,7 @@ class Drawing:
         plotter = pv.Plotter(off_screen=True, window_size=[job.width, job.height])
         plotter.enable_anti_aliasing("ssaa")
         try:
-            scene = ResultsScene(plotter, text_scale=job.height / TEXT_HEIGHT)
+            scene = self._scene(plotter)
             for _ in self._draw(scene, span):
                 plotter.renderer.ResetCameraClippingRange()  # the geometry moved
                 picture = np.asarray(plotter.screenshot(return_img=True))[..., :3]
@@ -113,11 +117,19 @@ class Drawing:
         finally:
             plotter.close()
 
+    def _scene(self, plotter: Any) -> ResultsScene:
+        job = self.job
+        if job.look == "plain":
+            return ResultsScene(plotter, text_scale=job.height / TEXT_HEIGHT)
+        studio = Studio(plotter)
+        studio.swings = self.swings
+        return ResultsScene(plotter, min(job.width, job.height) / TEXT_HEIGHT, GROUND, studio)
+
     def _draw(self, scene: ResultsScene, span: FieldRange | None) -> Iterator[None]:
         """Bring the scene to each picture in turn."""
         job, field = self.job, self.field
         moved = None
-        if job.warp is not None or field.modes:
+        if job.warp is not None or self.swings:
             moved = self.results.displacement_for(field)
             if moved is None:
                 raise ResultsError(tr("no displacement was written with {0}").format(field.name))
@@ -134,16 +146,16 @@ class Drawing:
                 self.expected -= 1
                 continue
             warp = job.warp
-            if warp is None and field.modes:
+            if warp is None and self.swings:
                 warp = automatic_scale(mesh, field)
             display = Display(
                 job.component,
                 Section(kind, axis, fraction),  # type: ignore[arg-type]
                 warp,
-                job.arrows and not field.modes,  # they do not swing with the shape
+                job.arrows and not self.swings,  # they do not swing with the shape
                 span,
-                streamlines=job.streamlines and not field.modes,
-                equal_values=0 if field.modes else job.equal_values,
+                streamlines=job.streamlines and not self.swings,
+                equal_values=0 if self.swings else job.equal_values,
                 shown=shown_in(field.unit, job.unit),
             )
             if job.camera is not None and not placed:
@@ -152,7 +164,7 @@ class Drawing:
             scene.show(mesh, field, display, keep_camera=placed)
             placed = True
             scene.caption(frame.label)
-            if not field.modes:
+            if not self.swings:
                 yield
                 continue
             for picture in range(SWING_PICTURES):
@@ -212,12 +224,38 @@ def write_gif(job: VideoJob, pictures: Drawing, output: Path) -> None:
     )
 
 
+def write_picture(_job: VideoJob, pictures: Drawing, output: Path) -> None:
+    """Write the one picture there is."""
+    for picture in pictures:
+        picture.save(output, "PNG", optimize=True)
+
+
 def write_png(_job: VideoJob, pictures: Drawing, output: Path) -> None:
     """Write numbered pictures (``0001.png``...) into the folder ``output``."""
     output.mkdir()
     digits = max(4, len(str(pictures.expected)))
     for number, picture in enumerate(pictures, start=1):
         picture.save(output / f"{number:0{digits}d}.png")
+
+
+def _again(pictures: Drawing, times: int, output: Path) -> Iterator[bytes]:
+    """Give the pictures as bytes, then again from the disk, where they wait in the meantime."""
+    if times < 2:
+        yield from (picture.tobytes() for picture in pictures)
+        return
+    size = 0
+    with output.with_name("swing").open("w+b") as waiting:
+        for picture in pictures:
+            drawn = picture.tobytes()
+            size = len(drawn)
+            waiting.write(drawn)
+            yield drawn
+        for time in range(2, times + 1):
+            waiting.seek(0)
+            while drawn := waiting.read(size) if size else b"":
+                pictures.count += 1
+                yield drawn
+            say(phase="writing", done=time, of=times)
 
 
 def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
@@ -248,8 +286,8 @@ def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
         )
         assert process.stdin is not None
         try:
-            for picture in pictures:
-                process.stdin.write(picture.tobytes())
+            for picture in _again(pictures, job.swings if pictures.swings else 1, output):
+                process.stdin.write(picture)
             process.stdin.close()
         except OSError:
             pass  # it ended early: its exit code and its message say why
@@ -265,7 +303,7 @@ def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
             raise VideoError(tr("ffmpeg failed: {0}").format(why))
 
 
-WRITERS = {"gif": write_gif, "png": write_png, "mp4": write_mp4}
+WRITERS = {"picture": write_picture, "gif": write_gif, "png": write_png, "mp4": write_mp4}
 
 
 def main(arguments: list[str] | None = None) -> int:
