@@ -20,9 +20,11 @@ from omphys_gui.model.language import tr
 from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
 from omphys_gui.model.shown_units import SI, Scale
+from omphys_gui.view3d.bar import draw_bar
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.paint import LIGHT, Paint
 from omphys_gui.view3d.presentation import (
+    DARKEST,
     EDGE,
     HEAD,
     METAL_ACTOR,
@@ -30,7 +32,6 @@ from omphys_gui.view3d.presentation import (
     Skin,
     Studio,
     colours,
-    draw_bar,
     light,
     lookup,
     seen_colours,
@@ -559,6 +560,9 @@ BAR_BOTTOM, BAR_HEIGHT = 8, 74
 DOT, LABEL_SIZE = 4, 13
 """The radius of the dot that marks a value read, and the size of its letters, in points."""
 
+NO_BAR = 0.03
+"""The part of the height that is left at the foot of a picture without a colour bar."""
+
 BAR_LABELS = 5
 LABEL_WIDTH = 80
 """How many numbers the colour bar has, and the width each needs, in points."""
@@ -577,6 +581,9 @@ FILLED = 0.88
 """The part of the free room that the geometry takes when a view starts."""
 
 
+BarKind = Literal["window", "picture", "none"]
+
+
 class ResultsScene:
     """A field drawn in a PyVista plotter.
 
@@ -590,6 +597,9 @@ class ResultsScene:
         The colours; those of a light background when omitted, as for a video.
     studio : Studio, optional
         Draws in the presentation look; for a picture whose size does not change.
+    bar : {"window", "picture", "none"}, optional
+        The colour bar: one that fits itself to a window, the one of a picture that is saved
+        (:mod:`omphys_gui.view3d.bar`), or none.
     """
 
     def __init__(
@@ -598,11 +608,13 @@ class ResultsScene:
         text_scale: float | None = None,
         paint: Paint = LIGHT,
         studio: Studio | None = None,
+        bar: BarKind = "window",
     ) -> None:
         self.plotter = plotter
         self.paint = paint
         self._text_scale = text_scale or 1.0
         self.studio = studio
+        self._bar_kind = bar
         self._table: Any = None
         self._bar: Any = None
         self._mapper: Any = None
@@ -679,10 +691,11 @@ class ResultsScene:
         self.drawn = shown
 
         self.clear(render=False)
+        before = None
         if self.studio is not None:
             moved = tells_displacement(field, display.component) and self._from_zero()
             self._table = colours(field.unit, moved=moved)
-            self.studio.skin = None
+            before, self.studio.skin = self.studio.skin, None
         turned = display.section.kind == "turn"
         halves = turned or display.section.kind == "mirror"
         flat = mesh.bounds[4] == mesh.bounds[5] and not turned
@@ -706,7 +719,7 @@ class ResultsScene:
             )
         if shown.n_points:
             if not flat and self.studio is not None:
-                self.studio.skin = Skin(cut, COLOUR, DISPLACEMENT)
+                self.studio.skin = Skin(cut, COLOUR, DISPLACEMENT, before)
                 self.studio.glass = inside
             if not inside:
                 self._draw_body(shown, solid=not flat and display.section.kind != "slice")
@@ -763,13 +776,19 @@ class ResultsScene:
         studio.draw(self._table, self.limits, COLOUR, FIELD_ACTOR)
 
     def _draw_bar(self, mapper: Any, *, shaded: bool) -> None:
-        if self.studio is not None:
+        if self._bar_kind == "none":
+            return
+        if self._bar_kind == "picture":
             assert self.limits is not None
-            low, high = self.limits
-            steps = [low + (high - low) * n / (BAR_LABELS - 1) for n in range(BAR_LABELS)]
-            numbers = [f"{0.0 if abs(v) < 1e-9 * (high - low) else v:.5g}" for v in steps]
-            table = seen_colours(self._table)
-            draw_bar(self.plotter, table, self.title, numbers, self._pixels(1.0), shaded=shaded)
+            draw_bar(
+                self.plotter,
+                self._bar_colours(),
+                self.title,
+                self.limits,
+                self._pixels(1.0),
+                self._colour(self.paint.ink),
+                shade=DARKEST if shaded and self.studio is not None else 1.0,
+            )
             return
         self._bar = self.plotter.add_scalar_bar(
             title=self.title,
@@ -784,6 +803,14 @@ class ResultsScene:
             render=False,
         )
         self._bar.SetTitle(f"{self.title}\n ")  # else its letters touch the numbers
+
+    def _bar_colours(self) -> Any:
+        import numpy as np
+        from matplotlib import colormaps
+
+        if self.studio is not None:
+            return seen_colours(self._table)
+        return colormaps[COLOUR_MAP](np.linspace(0.0, 1.0, 256))[:, :3]
 
     def _set_stage(self, shown: Any, around: Any, *, flat: bool, keep_camera: bool) -> None:
         """Put the camera, the lights and the floor of the presentation in their places.
@@ -1041,6 +1068,8 @@ class ResultsScene:
 
     def _bar_share(self) -> float:
         """Return the part of the window's height that the colour bar takes, at most a half."""
+        if self._bar_kind == "none":
+            return NO_BAR
         height = float(self.plotter.window_size[1])
         return min(self._pixels(BAR_BOTTOM + BAR_HEIGHT) / height, 0.5)
 
@@ -1079,14 +1108,17 @@ class ResultsScene:
         size keeps the zoom that the user has set.
         """
         width, height = self.plotter.window_size
-        if self._bar is None or min(width, height) < LEAST_WINDOW:  # not laid out yet
+        if self.studio is not None or min(width, height) < LEAST_WINDOW:  # not laid out yet
+            return
+        if self._bar is None and self._bar_kind == "window":
             return
         top = self._bar_share()
-        bottom = top * BAR_BOTTOM / (BAR_BOTTOM + BAR_HEIGHT)
-        self._bar.SetPosition(0.15, bottom)
-        self._bar.SetHeight(top - bottom)
-        room = int(0.7 * width / self._pixels(LABEL_WIDTH))
-        self._bar.SetNumberOfLabels(min(max(room, 2), BAR_LABELS))
+        if self._bar is not None:
+            bottom = top * BAR_BOTTOM / (BAR_BOTTOM + BAR_HEIGHT)
+            self._bar.SetPosition(0.15, bottom)
+            self._bar.SetHeight(top - bottom)
+            room = int(0.7 * width / self._pixels(LABEL_WIDTH))
+            self._bar.SetNumberOfLabels(min(max(room, 2), BAR_LABELS))
         camera = self.plotter.camera
         camera.SetWindowCenter(0.0, -top)
         if self._size is not None and (fit := self._fitting_zoom()) != self._fit:

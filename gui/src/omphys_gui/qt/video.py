@@ -22,10 +22,11 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.language import tr
 from omphys_gui.model.results import ResultField
 from omphys_gui.model.video import (
+    LARGE_TEXT,
     NO_FFMPEG,
     SIZE_LIMITS,
     SIZES,
-    SWING_PICTURES,
+    SPEEDS,
     Look,
     VideoFormat,
     VideoJob,
@@ -116,6 +117,23 @@ class VideoDialog(QDialog):
         self.seconds_box.setToolTip(
             self.tr("The mode swings again until about this time, always a whole number of times")
         )
+        self.speed_box = CompactBox(self)
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Slow motion: half"), "half"),
+            (self.tr("Slow motion: a quarter"), "quarter"),
+        ):
+            self.speed_box.addItem(text, SPEEDS[name])
+        self.speed_box.setToolTip(
+            self.tr("Slower with more pictures in each oscillation, so it does not jump")
+        )
+        self.text_box = CompactBox(self)
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Large, to be seen on a phone"), "large"),
+            (self.tr("None: no label and no colour bar"), "none"),
+        ):
+            self.text_box.addItem(text, name)
         self.size_box = CompactBox(self)
         for text, name in (
             (self.tr("Usual"), "usual"),
@@ -157,8 +175,10 @@ class VideoDialog(QDialog):
         form.addRow(self.tr("Steps"), steps)
         form.addRow(self.tr("One &in each"), self.every_box)
         form.addRow(self.tr("&Pictures per second"), self.rate_box)
+        form.addRow(self.tr("Sp&eed"), self.speed_box)
         form.addRow(self.tr("&Duration"), self.seconds_box)
         form.addRow(self.tr("Size (pixels)"), size)
+        form.addRow(self.tr("&Texts"), self.text_box)
         form.addRow(self.tr("Fi&le"), file)
         for row, first in (
             (steps, self.first_box),
@@ -180,7 +200,9 @@ class VideoDialog(QDialog):
             (self.last_box, self.tr("Last step")),
             (self.every_box, self.tr("One step in each")),
             (self.rate_box, self.tr("Pictures per second")),
+            (self.speed_box, self.tr("Speed of the oscillation")),
             (self.seconds_box, self.tr("Duration in seconds")),
+            (self.text_box, self.tr("Size of the texts")),
             (self.size_box, self.tr("Shape of the picture")),
             (self.width_box, self.tr("Width in pixels")),
             (self.height_box, self.tr("Height in pixels")),
@@ -194,7 +216,8 @@ class VideoDialog(QDialog):
             box.currentIndexChanged.connect(self._check)
         for number in (self.every_box, self.rate_box, self.seconds_box):
             number.valueChanged.connect(self._check)
-        self.size_box.activated.connect(self._size_chosen)
+        self.speed_box.currentIndexChanged.connect(self._check)
+        self.size_box.activated.connect(self._shape_chosen)
         for side in (self.width_box, self.height_box):
             side.valueChanged.connect(self._sized)
         self.path_edit.textChanged.connect(self._check)
@@ -238,7 +261,12 @@ class VideoDialog(QDialog):
         seconds = self.seconds_box.value()
         if self.format != "mp4" or not self._field.modes or not seconds:
             return 1
-        return whole_swings(seconds, self.rate_box.value())
+        return whole_swings(seconds, self.rate_box.value(), self.swing_pictures)
+
+    @property
+    def swing_pictures(self) -> int:
+        """Pictures in one oscillation of a mode shape."""
+        return int(self.speed_box.currentData())
 
     @property
     def frames(self) -> tuple[int, ...]:
@@ -258,6 +286,7 @@ class VideoDialog(QDialog):
     def job(self) -> VideoJob:
         """What was asked for, without how the field is drawn."""
         width, height = self.picture_size
+        texts = self.text_box.currentData()
         return VideoJob(
             results=str(self._folder),
             field=self._field.stem,
@@ -270,6 +299,10 @@ class VideoDialog(QDialog):
             ffmpeg=self._ffmpeg if self.format == "mp4" else "",
             look=self.look,
             swings=self.swings,
+            swing_pictures=self.swing_pictures,
+            label=texts != "none",
+            bar=texts != "none",
+            text=LARGE_TEXT if texts == "large" else 1.0,
         )
 
     @property
@@ -300,6 +333,7 @@ class VideoDialog(QDialog):
             (self._steps, moving and not swings),
             (self.every_box, moving and not swings),
             (self.rate_box, moving),
+            (self.speed_box, moving and swings),
             (self.seconds_box, self.format == "mp4" and swings),
         ):
             self._form.setRowVisible(row, seen)
@@ -314,7 +348,7 @@ class VideoDialog(QDialog):
         if not moving:
             self.note.setText(self.tr("One picture, of what is shown now.") + body)
             return
-        count = SWING_PICTURES * self.swings if swings else len(self.frames)
+        count = self.swing_pictures * self.swings if swings else len(self.frames)
         text = self.tr("{0} pictures").format(count)
         if self.format != "png":
             text += self.tr(", {0:.3g} s").format(count / self.rate_box.value())
@@ -332,6 +366,12 @@ class VideoDialog(QDialog):
             self.path_edit.setText(str(stem.with_name(stem.name + suffix)))
         self._size_chosen()
         self._check()
+
+    def _shape_chosen(self, _index: int) -> None:
+        """Take the size, and with the one of a phone the texts that are read on it."""
+        if self.size_box.currentData() == "vertical" and self.text_box.currentData() == "usual":
+            self.text_box.setCurrentIndex(self.text_box.findData("large"))
+        self._size_chosen()
 
     def _size_chosen(self, _index: int = 0) -> None:
         """Take the size chosen from the list; *Other* leaves the numbers to be written."""

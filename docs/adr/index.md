@@ -85,5 +85,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0077-iterative-solver-of-a-flow
 0078-check-of-the-mesh
 0082-animation-in-the-saved-views
+0083-whole-body-in-the-saved-views
 template
 ```

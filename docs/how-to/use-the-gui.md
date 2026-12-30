@@ -584,11 +584,11 @@ one folds the other.
 | Control | What it does |
 | --- | --- |
 | *Field* | the fields each physics wrote, derived ones included (a stress, a current density) |
-| magnitude, x, y, z | the component of a vector to colour by |
+| magnitude, x, y, z | the component of a vector to colour by. The colour bar says the name of the field alone for its magnitude (*displacement*; for a velocity, *speed*), and the component after it (*displacement x*) |
 | the unit | the one the values are shown in: any unit of its quantity, or *Automatic*. See [Units](#units-of-the-results) |
 | the colours | exactly those of the scale beside the picture: no light shades them. The edges, in a line, show the shape |
 | *Step* | the instant of a transient step, or the mode of an eigenvalue step, with its frequency |
-| *Section* | *Whole* cuts nothing, *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
+| *Section* | *Whole* cuts nothing, *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it). In a 2D axisymmetric model there are two more: *Section and its mirror image*, and *Whole body, cut open*, the section turned about its axis with a quarter left out |
 | *Deformed* | *Deformed, scale* moves the geometry by the displacement times the scale, whatever the field shown: a temperature or a stress is drawn on the deformed body when a displacement of the same step was written. *Auto* chooses a round scale that makes it visible; 1 is the true size. The gray lines are the original geometry |
 | *Arrows and lines*: *Arrows* | a vector field's arrows, at 400 points at most |
 | *Streamlines* | lines that follow the direction of a vector field (a velocity, a heat flux) from side to side, spread evenly. In a solid they are seen inside it, coloured by the field; with *Slice* they are those that cross the plane, and with *Clip* the part below it. How close they are says nothing of how strong the field is: the colour does. A line ends within a fraction of a cell of the side, and a closed one after three diagonals of the geometry |
@@ -620,7 +620,8 @@ it away. Typing the place needs no picture and no mouse, and reaches the inside 
   clicked, which is outlined. On the border of two, the text says which side it is and what the other has.
 - **A vector** has its magnitude or the component chosen, and all its components.
 - **A mode shape** has no unit, and nothing is read while it swings.
-- In a 2D axisymmetric model x is the radius r, and y is z.
+- In a 2D axisymmetric model x is the radius r, and y is z. The whole body is the same result, turned: a click on it
+  reads the place of the section that it comes from, and the marks are on the section.
 
 *Largest and smallest* looks at the mesh vertices, and says when other places have the same value. For a stress, a flux or another
 field that comes from the slopes of the solution, it warns when a corner is there: at an inner corner, or
@@ -757,9 +758,16 @@ deformation, arrows, streamlines, equal values and point of view are those on th
 | *Format* | *PNG, the picture shown* is one picture. *GIF* plays anywhere but has 256 colours: smooth fields show bands. *MP4* keeps the colours and is smaller, and needs `ffmpeg` (below). *PNG, a folder* has a numbered picture for each step, exact, for a paper or another program |
 | *Steps*, *One in each* | the first and the last step, and one in each 2, 3... of them |
 | *Pictures per second* | the speed, up to 30 |
+| *Speed* | for a mode shape: *Slow motion* makes the same oscillation last two or four times longer, with as many more pictures, so it stays smooth |
 | *Duration* | for a mode shape in an MP4: it swings again until about this time, a whole number of times, so that the video can start again without a jump |
 | *Size* | horizontal (1920 × 1080), square (1080 × 1080), vertical (1080 × 1920), the usual one (1280 × 720), or your own (even numbers for an MP4). A picture has twice as many pixels each way |
+| *Texts* | *Large* doubles the label and the colour bar, to be read on a phone (*Vertical* chooses it); *None* leaves both out |
 | *File* | where it goes; the results folder is proposed |
+
+The time is written in the unit that suits the whole step: *12 min*, *1 h 05 min*, *t = 0.5 s*. Over
+the colour bar of a saved picture stand round numbers, each with a mark at its place; the least and
+the largest value, where the colours end, are written beside its two ends as they are, not rounded
+to the next round number.
 
 **The presentation look** has a dark ground, and a solid stands in a pool of light with its shadow
 under it. If you have not turned the view, it is seen from where it best fills the shape of the
@@ -775,6 +783,10 @@ be wrong by up to 9 % of the range, 4 % or less on average. On the metal the ref
 nothing: under a quarter of the range, read it as "small". A 2D result and a slice have no
 shade, so their colours are exactly those of the bar. For a number, use *Read values* in the
 window.
+
+Of a 2D axisymmetric model that is shown as a section, this look draws the whole body, turned about
+its axis with a quarter left out: a solid, with its shade. For the exact colours choose *Section and
+its mirror image* before.
 
 The same picture can be made again by a script, with the Python that the GUI runs in:
 
@@ -794,11 +806,16 @@ job = VideoJob(
 print(export_video(job))
 ```
 
+`section=("turn", 0, 0.5)` draws the whole body of an axisymmetric section and `("mirror", 0, 0.5)` its
+mirror image; `swing_pictures=60` gives an oscillation 60 pictures; `text=2.0` doubles the letters;
+`label=False` and `bar=False` leave out the label and the colour bar, one or both.
+
 Each step is one picture, with its time written in the corner: steps of different lengths take
 the same time in the video. The colours keep the range over **all** the steps, also those left
 out, so a colour means the same in every picture. For a mode of vibration or buckling the file
-holds one oscillation of the mode shown, 24 pictures, or as many as fit the *Duration* asked. A step whose file cannot be read is left
-out, and the message at the end names it.
+holds one oscillation of the mode shown, 24 pictures (48 or 96 in slow motion), or as many as fit
+the *Duration* asked. A step whose file cannot be read is left out, and the message at the end names
+it.
 
 The pictures are drawn by another process, so the window can be used meanwhile; a bar shows how
 far it is and *Cancel* stops it. The file appears only when it is complete: a cancelled or

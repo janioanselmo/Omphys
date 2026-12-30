@@ -14,7 +14,6 @@ Where a displacement is nearly zero, the body is drawn as metal, and so is that 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
@@ -177,9 +176,11 @@ class Skin:
         The body, not deformed.
     colour, movement : str
         Its arrays: the scalars it is coloured by, and the displacement if it has one.
+    before : Skin, optional
+        The one of the picture before: of the same body, it saves finding the shape again.
     """
 
-    def __init__(self, mesh: Any, colour: str, movement: str) -> None:
+    def __init__(self, mesh: Any, colour: str, movement: str, before: Skin | None = None) -> None:
         import numpy as np
         import pyvista as pv
         from vtkmodules.vtkFiltersGeometry import vtkDataSetSurfaceFilter
@@ -202,10 +203,18 @@ class Skin:
         self._movement = None
         if movement in surface.point_data:
             self._movement = np.asarray(surface.point_data[movement], dtype=float)[corners]
-        fine = 1e-7 * (surface.length or 1.0)
-        rounded = np.round((self._still - self._still.min(axis=0)) / fine).astype(np.int64)
-        _, places = np.unique(rounded, axis=0, return_inverse=True)
-        self._places = places.reshape(-1)
+        self._shaded: tuple[Any, Any] | None = None  # the corners, and which way they face
+        if (
+            before is not None
+            and before.surface is not None
+            and np.array_equal(before._still, self._still)
+        ):
+            self._places, self._shaded = before._places, before._shaded
+        else:
+            fine = 1e-7 * (surface.length or 1.0)
+            rounded = np.round((self._still - self._still.min(axis=0)) / fine).astype(np.int64)
+            _, places = np.unique(rounded, axis=0, return_inverse=True)
+            self._places = places.reshape(-1)
         made = pv.PolyData(self._still.copy(), faces=_faces(np.arange(len(corners))))
         if colour in surface.point_data:
             made.point_data[colour] = np.asarray(surface.point_data[colour])[corners]
@@ -226,17 +235,19 @@ class Skin:
         import pyvista as pv
 
         points = self.points(scale)
-        joined = np.zeros((self._places.max() + 1, 3))
-        joined[self._places] = points
-        smooth: Any = pv.PolyData(joined, faces=_faces(self._places)).compute_normals(
-            cell_normals=False,
-            split_vertices=True,
-            feature_angle=SMOOTH_UNDER,
-            consistent_normals=False,
-        )
+        if self._shaded is None or not np.array_equal(self._shaded[0], points):
+            joined = np.zeros((self._places.max() + 1, 3))
+            joined[self._places] = points
+            smooth: Any = pv.PolyData(joined, faces=_faces(self._places)).compute_normals(
+                cell_normals=False,
+                split_vertices=True,
+                feature_angle=SMOOTH_UNDER,
+                consistent_normals=False,
+            )
+            normals = np.asarray(smooth.point_data["Normals"])[smooth.regular_faces.ravel()]
+            self._shaded = points, normals
         self.surface.points = points
-        normals = np.asarray(smooth.point_data["Normals"])[smooth.regular_faces.ravel()]
-        self.surface.point_data["Normals"] = normals
+        self.surface.point_data["Normals"] = self._shaded[1]
         self.surface.GetPointData().SetActiveNormals("Normals")
 
 
@@ -429,6 +440,8 @@ class Studio:
         self.reach: Any = None
         """Other points that must be in the picture: where the body goes later."""
         self._floor: tuple[Any, Any, Any, float] | None = None
+        self._thrown: tuple[Any, bool] | None = None
+        """The body whose shadow is on the floor."""
         self._parts: list[Any] = []
 
     def draw(self, table: Any, limits: tuple[float, float], colour: str, name: str) -> None:
@@ -571,7 +584,15 @@ class Studio:
 
     def moved(self) -> None:
         """Bring the shadow to where the body is now."""
-        if self._floor is not None:
+        import numpy as np
+
+        if self._floor is None or self.skin is None or self.skin.surface is None:
+            return
+        if self._thrown is not None:
+            points, glass = self._thrown
+            if glass == self.glass and np.array_equal(points, self.skin.surface.points):
+                return  # its shadow stays too
+        if self.plotter.renderer.actors.get(FLOOR_ACTOR) is not None:
             self.plotter.renderer.actors[FLOOR_ACTOR].SetTexture(self._painted())
 
     def swing(self, scale: float) -> None:
@@ -592,6 +613,7 @@ class Studio:
         from PIL import Image, ImageDraw, ImageFilter
 
         assert self._floor is not None and self.skin is not None
+        self._thrown = np.array(self.skin.surface.points), self.glass
         centre, across, along, half = self._floor
         size = FLOOR_PIXELS
         corners = np.asarray(self.skin.surface.points, dtype=float) - centre
@@ -629,70 +651,3 @@ def light(actor: Any) -> None:
     look.SetAmbient(DARKEST)
     look.SetDiffuse((1.0 - DARKEST) / full_light())
     look.SetSpecular(0.0)
-
-
-# ---------------------------------------------------------------------- the colour bar
-def draw_bar(
-    plotter: Any,
-    table: Any,
-    title: str,
-    numbers: Sequence[str],
-    pixel: float,
-    *,
-    shaded: bool,
-) -> None:
-    """Draw the colour bar at the foot of a picture.
-
-    Parameters
-    ----------
-    plotter : pyvista.BasePlotter
-        Where.
-    table : numpy.ndarray
-        Its colours, from the least value to the largest.
-    title : str
-        The quantity and its unit.
-    numbers : sequence of str
-        The values, evenly spread.
-    pixel : float
-        How many pixels a point of the letters takes.
-    shaded : bool
-        Whether each colour is shown in the shade too, at the foot of the bar.
-    """
-    import numpy as np
-    import pyvista as pv
-    import vtk
-
-    width = plotter.window_size[0]
-    long = min(0.7 * width, 520.0 * pixel)
-    left, foot, thick = (width - long) / 2.0, 14.0 * pixel, 13.0 * pixel
-    count = len(table)
-    across = left + long * np.arange(count) / (count - 1)
-    low = np.column_stack((across, np.full(count, foot), np.zeros(count)))
-    points = np.vstack((low, low + np.array([0.0, thick, 0.0])))
-    first = np.arange(count - 1)
-    faces = np.column_stack((np.full(count - 1, 4), first, first + 1, first + 1 + count))
-    strip = pv.PolyData(points, faces=np.column_stack((faces, first + count)).ravel())
-    shade = table * (DARKEST if shaded else 1.0)
-    strip.point_data["rgb"] = np.round(255.0 * np.vstack((shade, table))).astype(np.uint8)
-    strip.set_active_scalars("rgb")
-    mapper = vtk.vtkPolyDataMapper2D()
-    mapper.SetInputData(strip)
-    bar = vtk.vtkActor2D()
-    bar.SetMapper(mapper)
-    plotter.add_actor(bar, name="omphys-bar", reset_camera=False, pickable=False, render=False)
-    words = [
-        (text, left + long * place / (len(numbers) - 1), foot + thick + 6.0 * pixel, 14)
-        for place, text in enumerate(numbers)
-    ]
-    words.append((title, width / 2.0, foot + thick + 29.0 * pixel, 17))
-    for place, (text, x, y, size) in enumerate(words):
-        actor = vtk.vtkTextActor()
-        actor.SetInput(text)
-        actor.SetPosition(x, y)
-        letters = actor.GetTextProperty()
-        letters.SetFontSize(max(round(size * pixel), 6))
-        letters.SetJustificationToCentered()
-        letters.SetColor(*pv.Color(GROUND.ink).float_rgb)
-        plotter.add_actor(
-            actor, name=f"omphys-bar-{place}", reset_camera=False, pickable=False, render=False
-        )

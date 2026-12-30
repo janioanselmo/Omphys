@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from itertools import pairwise
 from pathlib import Path
@@ -112,6 +112,13 @@ class VideoJob:
         and shade (:mod:`omphys_gui.view3d.presentation`).
     swings : int, optional
         How many times a mode shape swings, in an ``mp4``.
+    swing_pictures : int, optional
+        Pictures in one oscillation of a mode shape: more of them, for the same ``rate``, make
+        it slower and as smooth.
+    label, bar : bool, optional
+        Whether to write the instant or the mode, and to draw the colour bar.
+    text : float, optional
+        Factor on the size of the letters and of the colour bar.
     """
 
     results: str
@@ -134,6 +141,10 @@ class VideoJob:
     ffmpeg: str = ""
     look: Look = "plain"
     swings: int = 1
+    swing_pictures: int = SWING_PICTURES
+    label: bool = True
+    bar: bool = True
+    text: float = 1.0
 
     def __post_init__(self) -> None:
         """Check what the process could only fail at later."""
@@ -148,6 +159,12 @@ class VideoJob:
             raise VideoError(
                 tr("the size must be from {0} to {1} pixels each way").format(low, high)
             )
+        if not 2 <= self.swing_pictures <= 1000:
+            raise VideoError(
+                tr("an oscillation must have from {0} to {1} pictures").format(2, 1000)
+            )
+        if not 0.25 <= self.text <= 4.0:
+            raise VideoError(tr("the size of the texts must be from {0} to {1}").format(0.25, 4))
         if self.swings < 1:
             raise VideoError(tr("a mode shape must swing at least once"))
         if self.format == "mp4":
@@ -214,7 +231,7 @@ def choose_frames(first: int, last: int, every: int) -> tuple[int, ...]:
     return tuple(range(first, last + 1, max(every, 1)))
 
 
-def whole_swings(seconds: float, rate: int) -> int:
+def whole_swings(seconds: float, rate: int, pictures: int = SWING_PICTURES) -> int:
     """Return how many whole swings of a mode shape last nearest to a time, at least one.
 
     Whole, so that a video that starts again goes on without a jump.
@@ -223,10 +240,57 @@ def whole_swings(seconds: float, rate: int) -> int:
     --------
     >>> whole_swings(10.0, 24)
     10
-    >>> whole_swings(0.1, 24)
-    1
+    >>> whole_swings(0.1, 24), whole_swings(10.0, 24, pictures=96)
+    (1, 2)
     """
-    return max(round(seconds * rate / SWING_PICTURES), 1)
+    return max(round(seconds * rate / pictures), 1)
+
+
+SPEEDS = {"usual": SWING_PICTURES, "half": 2 * SWING_PICTURES, "quarter": 4 * SWING_PICTURES}
+"""Pictures in an oscillation of a mode shape, by how fast it is seen."""
+
+LARGE_TEXT = 2.0
+"""Factor on the letters for a video that is watched on a phone."""
+
+_TIMES: tuple[tuple[float, tuple[tuple[str, int], ...]], ...] = (
+    (172800.0, (("d", 86400), ("h", 3600), ("min", 60))),
+    (7200.0, (("h", 3600), ("min", 60), ("s", 1))),
+    (120.0, (("min", 60), ("s", 1))),
+)
+"""From how long a span, in s, times are said in these units."""
+
+
+def time_texts(times: Sequence[float]) -> tuple[str, ...]:
+    """Return the instants of a field, given in s, as they are said: ``12 min``.
+
+    All in the same units, those that suit the last one and tell all of them; in seconds where
+    the span is short or they are not whole.
+
+    Examples
+    --------
+    >>> time_texts([0.0, 60.0, 720.0]), time_texts([0.0, 90.0, 180.0])
+    (('0 min', '1 min', '12 min'), ('0 min 00 s', '1 min 30 s', '3 min 00 s'))
+    >>> time_texts([0.0, 3900.0, 7200.0]), time_texts([0.0, 0.5])
+    (('0 h 00 min', '1 h 05 min', '2 h 00 min'), ('t = 0 s', 't = 0.5 s'))
+    """
+    last = max(times, default=0.0)
+    gaps = [abs(b - a) for a, b in pairwise(times) if b != a]
+    slack = 0.01 * min(gaps, default=last)
+    units = next((units for least, units in _TIMES if last >= least), ())
+    for count in range(1, len(units) + 1):
+        least = units[count - 1][1]
+        if any(abs(t - least * round(t / least)) > slack for t in times):
+            continue
+        return tuple(_said(least * round(t / least), units[:count]) for t in times)
+    return tuple(f"t = {t:.6g} s" for t in times)
+
+
+def _said(whole: int, units: Sequence[tuple[str, int]]) -> str:
+    words = []
+    for place, (name, size) in enumerate(units):
+        many, whole = divmod(whole, size)
+        words.append(f"{many:02d} {name}" if place else f"{many} {name}")
+    return " ".join(words)
 
 
 def durations(pictures: int, rate: int) -> list[int]:

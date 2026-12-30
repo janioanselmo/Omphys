@@ -214,6 +214,21 @@ def test_the_dialog_asks_before_it_replaces(
     assert dialog.result() == 1
 
 
+def test_slow_motion_and_the_texts_of_a_phone(qtbot: QtBot, tmp_path: Path) -> None:
+    dialog = _dialog(qtbot, "cantilever_modes", tmp_path / "run")
+    assert (dialog.job.text, dialog.job.label, dialog.job.bar) == (1.0, True, True)
+    dialog.speed_box.setCurrentIndex(2)
+    assert dialog.job.swing_pictures == 96 and "96 pictures, 9.6 s" in dialog.note.text()
+    dialog.size_box.setCurrentIndex(dialog.size_box.findData("vertical"))
+    dialog.size_box.activated.emit(dialog.size_box.currentIndex())
+    assert dialog.job.text == 2.0 and dialog.picture_size == (1080, 1920)
+    dialog.text_box.setCurrentIndex(dialog.text_box.findData("none"))
+    dialog.size_box.activated.emit(dialog.size_box.currentIndex())  # what was chosen stays
+    assert (dialog.job.text, dialog.job.label, dialog.job.bar) == (1.0, False, False)
+    _format(dialog, "picture")
+    assert dialog.speed_box.isHidden()
+
+
 def _view(qtbot: QtBot, folder: Path) -> ResultsView:
     shutil.copytree(DATA / "ramped_wall", folder)
     view = ResultsView(render=False)

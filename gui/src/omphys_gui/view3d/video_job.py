@@ -25,16 +25,17 @@ from omphys_gui.model.language import tr, use
 from omphys_gui.model.results import ResultField, ResultsError, RunResults, open_results
 from omphys_gui.model.shown_units import shown_in
 from omphys_gui.model.video import (
-    SWING_PICTURES,
     VideoError,
     VideoJob,
     choose_encoder,
     durations,
     ffmpeg_command,
+    time_texts,
 )
 from omphys_gui.view3d.presentation import GROUND, Studio
 from omphys_gui.view3d.results import (
     DISPLACEMENT,
+    BarKind,
     Display,
     FieldRange,
     ResultsScene,
@@ -51,7 +52,7 @@ COLOUR_SAMPLES = 400_000
 """Pixels, over all the pictures, that the 256 colours of a GIF are chosen from."""
 
 TEXT_HEIGHT = 720
-"""Height of a picture, in pixels, at which its text has the size it has in the window."""
+"""Shorter side of a picture, in pixels, at which its text is as large as in the window."""
 
 
 def say(**message: Any) -> None:
@@ -96,7 +97,7 @@ class Drawing:
         self.count = 0
         """Pictures drawn so far."""
         self.swings = found.modes and job.format != "picture"
-        self.expected = SWING_PICTURES if self.swings else len(job.frames)
+        self.expected = job.swing_pictures if self.swings else len(job.frames)
         """Pictures there will be, if every instant can be read."""
 
     def __iter__(self) -> Iterator[Any]:
@@ -122,11 +123,13 @@ class Drawing:
 
     def _scene(self, plotter: Any) -> ResultsScene:
         job = self.job
+        size = job.text * min(job.width, job.height) / TEXT_HEIGHT
+        bar: BarKind = "picture" if job.bar else "none"
         if job.look == "plain":
-            return ResultsScene(plotter, text_scale=job.height / TEXT_HEIGHT)
+            return ResultsScene(plotter, size, bar=bar)
         studio = Studio(plotter)
         studio.swings = self.swings
-        return ResultsScene(plotter, min(job.width, job.height) / TEXT_HEIGHT, GROUND, studio)
+        return ResultsScene(plotter, size, GROUND, studio, bar)
 
     def _draw(self, scene: ResultsScene, span: FieldRange | None) -> Iterator[None]:
         """Bring the scene to each picture in turn."""
@@ -138,6 +141,9 @@ class Drawing:
                 raise ResultsError(tr("no displacement was written with {0}").format(field.name))
         cut = Section(*job.section)  # type: ignore[arg-type]
         placed = False
+        labels = [frame.label for frame in field.frames]
+        if not field.modes and len(labels) > 1:
+            labels = list(time_texts([frame.value for frame in field.frames]))
         for place in job.frames:
             frame = field.frames[place]
             try:
@@ -168,12 +174,13 @@ class Drawing:
                 placed = True
             scene.show(mesh, field, display, keep_camera=placed)
             placed = True
-            scene.caption(frame.label)
+            if job.label:
+                scene.caption(labels[place])
             if not self.swings:
                 yield
                 continue
-            for picture in range(SWING_PICTURES):
-                scene.swing(math.cos(2.0 * math.pi * picture / SWING_PICTURES))
+            for picture in range(job.swing_pictures):
+                scene.swing(math.cos(2.0 * math.pi * picture / job.swing_pictures))
                 yield
 
     def _end(self, moved: ResultField | None, warp: float, cut: Section) -> Any:

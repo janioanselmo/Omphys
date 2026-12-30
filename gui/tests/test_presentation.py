@@ -12,7 +12,14 @@ import pyvista as pv
 
 from omphys_gui.model.graphics import check_graphics
 from omphys_gui.model.results import open_results
-from omphys_gui.model.video import SWING_PICTURES, VideoError, VideoJob, whole_swings
+from omphys_gui.model.video import (
+    SWING_PICTURES,
+    VideoError,
+    VideoJob,
+    time_texts,
+    whole_swings,
+)
+from omphys_gui.view3d.bar import end_texts, round_numbers
 from omphys_gui.view3d.presentation import (
     DARKEST,
     FILLED,
@@ -207,7 +214,89 @@ def test_a_mode_swings_with_its_shadow(tmp_path: Path) -> None:
     assert all(np.abs(corner[0] - one).max() <= 2 for one in corner)  # the camera stays
 
 
+@needs_opengl
+def test_slow_motion_has_more_pictures_of_the_same_swing(tmp_path: Path) -> None:
+    asked = {"format": "png", "width": 160, "height": 120}
+    usual = _drawn("cantilever_modes", "modes_solid", tmp_path, swing_pictures=4, **asked)
+    slow = _drawn("cantilever_modes", "modes_solid", tmp_path, swing_pictures=8, **asked)
+    assert (len(usual), len(slow)) == (4, 8)
+    assert all(np.abs(a - b).max() <= 2 for a, b in zip(usual, slow[::2], strict=True))
+
+
+@needs_opengl
+@pytest.mark.parametrize("look", ["plain", "presentation"])
+def test_the_label_and_the_bar_can_be_left_out_or_made_larger(tmp_path: Path, look: str) -> None:
+    def drawn(**asked: Any) -> Any:
+        job = VideoJob(
+            str(DATA / "ramped_wall"),
+            "heating_heat",
+            str(tmp_path / "a"),
+            "picture",
+            (10,),
+            width=320,
+            height=240,
+            look=look,  # type: ignore[arg-type]
+            **asked,
+        )
+        (picture,) = Drawing(job)
+        return np.asarray(picture).astype(int)
+
+    def marked(picture: Any) -> tuple[int, int]:
+        off = np.abs(picture - picture[0, -1]).max(axis=2) > 60
+        return int(off[:30, :160].sum()), int(off[-24:].sum())
+
+    usual, large = marked(drawn()), marked(drawn(text=2.0))
+    assert 0 < usual[0] < large[0] and 0 < usual[1] < large[1]
+    assert marked(drawn(label=False))[0] == 0 and marked(drawn(label=False))[1] > 0
+    assert marked(drawn(bar=False))[1] == 0 and marked(drawn(bar=False))[0] > 0
+
+
+def test_a_skin_of_the_same_body_is_shaded_as_before() -> None:
+    ball = pv.Sphere().cast_to_unstructured_grid()
+    ball["value"] = np.arange(ball.n_points, dtype=float)
+    first = Skin(ball, "value", "move")
+    ball["value"] = ball["value"] + 1.0
+    again, alone = Skin(ball, "value", "move", first), Skin(ball, "value", "move")
+    assert again._shaded is first._shaded
+    for name in ("value", "Normals"):
+        assert np.array_equal(again.surface[name], alone.surface[name])
+    ball.points = 2.0 * np.asarray(ball.points)
+    assert Skin(ball, "value", "move", first)._shaded is not first._shaded
+
+
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [(0.0, 2.1638), (59.216, 73.117), (-3.0, 7.0), (101325.0, 101326.3), (1e-9, 4.2e-9), (0, 1e8)],
+)
+def test_the_numbers_of_the_bar_are_round_and_its_ends_are_true(low: float, high: float) -> None:
+    ends = [float(text) for text in end_texts(low, high)]
+    assert ends == pytest.approx([low, high], abs=1e-3 * (high - low))
+    for most in range(1, 8):
+        numbers = round_numbers(low, high, most)
+        assert len(numbers) <= most
+        assert all(low < value < high for value, _ in numbers)
+        assert all(float(text) == pytest.approx(value, rel=1e-9) for value, text in numbers)
+    values = [value for value, _ in round_numbers(low, high)]
+    assert len(values) >= 3
+    steps = np.diff(values)
+    assert steps == pytest.approx(np.full(len(steps), steps[0]))
+    assert f"{steps[0]:.6e}"[0] in "125" and f"{steps[0]:.6e}"[2:8] == "000000"
+
+
+def test_times_are_said_in_the_unit_of_the_whole_step() -> None:
+    assert time_texts([0.0, 30.0, 60.0]) == ("t = 0 s", "t = 30 s", "t = 60 s")
+    assert time_texts([0.0, 3600.0, 86400.0 * 3])[1:] == ("0 d 01 h", "3 d 00 h")
+    assert time_texts([0.0, 7199.9999999, 14400.0]) == ("0 h", "2 h", "4 h")
+    # Never two instants with one text, nor a time that is not the instant's.
+    uneven = [0.0, 100.25, 130.5]
+    assert time_texts(uneven) == tuple(f"t = {t:g} s" for t in uneven)
+    assert time_texts([]) == () and time_texts([720.0]) == ("12 min",)
+
+
 def test_whole_swings() -> None:
+    for asked in ({"swing_pictures": 1}, {"text": 9.0}):
+        with pytest.raises(VideoError, match="must"):
+            VideoJob("r", "f", "t", "gif", (0,), **asked)  # type: ignore[arg-type]
     assert whole_swings(10.0, 30) == 12
     assert whole_swings(0.0, 30) == 1
     with pytest.raises(VideoError, match="at least once"):
