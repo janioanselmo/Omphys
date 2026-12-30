@@ -224,9 +224,8 @@ and `results_omphys.json` ({omphys["versions"]["omphys"]}).
 Every column after the yardstick is that run minus the yardstick, relative to it; components of a
 displacement or of a stress, relative to the largest component at that point over the
 instants, and energies to the largest. NGSolve runs: `p` order, `l` levels of refinement at the
-corners,
-`h` cells in mm. Omphys runs: degree 2, `h` cells in mm; `dt`, `dt2`: a half and a quarter of the
-time step on the same mesh.
+corners, `h` cells in mm. Omphys runs: degree 2, `h` cells in mm; `dt`, `dt2`: a half and a
+quarter of the time step on the same mesh.
 """
     chosen = [c for c in TITLES if c in ngsolve["runs"] and c in omphys["runs"]]
     return text + "\n" + "\n\n".join(section(c, ngsolve, omphys) for c in chosen) + "\n"
