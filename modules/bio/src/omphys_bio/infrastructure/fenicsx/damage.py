@@ -24,6 +24,20 @@ arrays. :math:`A` and :math:`E_a` are the material properties
 - ``cellwise``: one value per cell (DG0), from the temperature interpolated at
   the cell's midpoint; cheaper on coarse 3D meshes.
 
+**Between the nodes.** The damage runs over many orders of magnitude within a few cells (its
+logarithm follows :math:`-E_a / (R T)`, hundreds of units), so the quadratic interpolant of its
+nodal values falls below zero in a coarse cell, where :math:`e^{-\Omega}` would be above 1 and
+grow without a limit. In elements of degree 2 or more the forms and the lesion volume therefore
+interpolate the *logarithm* of the nodal values, of the damage and of its rate:
+
+.. math::
+
+    \Omega(x) = \exp\Bigl(\sum_i \varphi_i(x) \ln \Omega_i\Bigr) > 0,
+
+equal to :math:`\Omega_i` at the nodes, positive everywhere, and of the same order as the
+interpolant of a smooth field, since the logarithm is as smooth as the temperature. A
+Lagrange interpolant of degree 1 stays between its nodal values; it is kept as it is.
+
 Regions whose material gives neither property accumulate no damage (an
 electrode); a material giving only one of them is an error.
 
@@ -70,6 +84,8 @@ LESION_VOLUME = "lesion_volume"
 """Name of the lesion volume in the run manifest's ``region_quantities``."""
 LESION_THRESHOLD = 1.0
 """Damage at the lesion boundary (dimensionless)."""
+LOG_FLOOR = 1e-16
+"""Damage, and rate in 1/s, below which the logarithm is not followed: ``exp(-Omega)`` is 1."""
 LESION_QUADRATURE_DEGREE = 8
 """Degree of the quadrature rule of the lesion volume's indicator (see the module)."""
 
@@ -105,6 +121,13 @@ class ArrheniusDamageField:
         last recorded instant, :math:`k(T^n)` in 1/s; zero until :meth:`start`.
     last_time : Any, optional
         dolfinx constant holding that instant, :math:`t_n` in s.
+    log_function, log_rate : Any, optional
+        dolfinx functions (same space) holding the logarithms of the nodal values of
+        ``function`` and ``last_rate``, floored at :data:`LOG_FLOOR`; ``None`` where the
+        interpolants themselves are used (see the module).
+    damaged : Any, optional
+        DG0 field, 1 in the regions that accumulate damage and 0 elsewhere, if there are
+        others: they take nothing from the nodes they share.
     """
 
     function: Any
@@ -116,6 +139,9 @@ class ArrheniusDamageField:
     unit: str = "1"
     last_rate: Any = None
     last_time: Any = None
+    log_function: Any = None
+    log_rate: Any = None
+    damaged: Any = None
     _time: float = 0.0
     _rate: Any = field(default=None)
 
@@ -126,6 +152,9 @@ class ArrheniusDamageField:
             self.last_rate.x.array[:] = rate
         if self.last_time is not None:
             self.last_time.value = time
+        if self.log_function is not None:
+            _set_logarithm(self.log_function, self.function)
+            _set_logarithm(self.log_rate, self.last_rate)
 
     def predicted(self, time: Any) -> Any:
         r"""UFL of the damage predicted at ``time``: :math:`\Omega^n + (t - t_n) k(T^n)`.
@@ -134,9 +163,15 @@ class ArrheniusDamageField:
         :math:`t = t_n` it is the recorded :math:`\Omega^n`; at
         :math:`t_{n+1}` the explicit (forward Euler) predictor of
         :math:`\Omega^{n+1}`, whose error is :math:`O(\Delta t^2)` per step
-        (see :mod:`omphys_bio.infrastructure.fenicsx.formulation`).
+        (see :mod:`omphys_bio.infrastructure.fenicsx.formulation`). Never negative between the
+        nodes (see the module).
         """
-        return self.function + (time - self.last_time) * self.last_rate
+        import ufl
+
+        if self.log_function is None:
+            return self.function + (time - self.last_time) * self.last_rate
+        omega = ufl.exp(self.log_function) + (time - self.last_time) * ufl.exp(self.log_rate)
+        return omega if self.damaged is None else self.damaged * omega
 
     def rates(self, temperature: Any) -> Any:
         """Damage rate in 1/s at every entry: the larger over the regions sharing it."""
@@ -180,6 +215,14 @@ class ArrheniusDamageField:
         if quantities:
             quantities.append(StateQuantity(LESION_VOLUME, None, self.volume_unit, total))
         return quantities
+
+
+def _set_logarithm(logarithm: Any, function: Any) -> None:
+    """Set a function to the logarithm of another's nodal values, at least ln(LOG_FLOOR)."""
+    import numpy as np
+
+    logarithm.x.array[:] = np.log(np.maximum(function.x.array, LOG_FLOOR))
+    logarithm.x.scatter_forward()
 
 
 def damage_parameters(context: FenicsxContext) -> dict[Any, ArrheniusDamage]:
@@ -264,8 +307,25 @@ def arrhenius_damage(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Ar
         def sample(temperature: Any) -> Any:
             return temperature.x.array.copy()
 
-    volumes = [(str(region), lesion_form(context, omega, region)) for region in parameters]
     last_rate = fem.Function(space, name=f"{NAME}_rate")
+    log_function = log_rate = damaged = None
+    if space.element.basix_element.degree >= 2:
+        log_function = fem.Function(space, name=f"{NAME}_log")
+        log_rate = fem.Function(space, name=f"{NAME}_log_rate")
+        for function in (log_function, log_rate):
+            function.x.array[:] = np.log(LOG_FLOOR)
+        if len(parameters) < len(context.regions()):
+            damaged = fem.Function(fem.functionspace(context.mesh, ("DG", 0)))
+            for region in parameters:
+                damaged.x.array[context.region_cells(region)] = 1.0
+    followed, threshold = (
+        (omega, LESION_THRESHOLD)
+        if log_function is None
+        else (log_function, float(np.log(LESION_THRESHOLD)))
+    )
+    volumes = [
+        (str(region), lesion_form(context, followed, region, threshold)) for region in parameters
+    ]
     last_time = fem.Constant(context.mesh, default_scalar_type(context.time.value))
     return ArrheniusDamageField(
         omega,
@@ -275,14 +335,22 @@ def arrhenius_damage(context: FenicsxContext, setup: PhysicsSetup, u: Any) -> Ar
         context.volume_measure_unit,
         last_rate=last_rate,
         last_time=last_time,
+        log_function=log_function,
+        log_rate=log_rate,
+        damaged=damaged,
     )
 
 
-def lesion_form(context: FenicsxContext, omega: Any, region: Any) -> Any:
-    """Compile ``[omega >= 1] dx`` over one region (see the module), weighted if axisymmetric."""
+def lesion_form(
+    context: FenicsxContext, omega: Any, region: Any, threshold: float = LESION_THRESHOLD
+) -> Any:
+    """Compile ``[omega >= threshold] dx`` over one region, weighted if axisymmetric.
+
+    ``omega`` is the damage, or its logarithm with that of the threshold (see the module).
+    """
     import ufl
 
-    indicator = ufl.conditional(ufl.ge(omega, LESION_THRESHOLD), 1.0, 0.0)
+    indicator = ufl.conditional(ufl.ge(omega, threshold), 1.0, 0.0)
     metadata = {"quadrature_degree": LESION_QUADRATURE_DEGREE}
     measure = context.dx([region])
     if isinstance(measure, WeightedMeasure):
