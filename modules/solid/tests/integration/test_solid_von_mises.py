@@ -142,7 +142,7 @@ def test_pure_bending_is_exact_everywhere(
     assert worst < 1e-8 * S
     regions = ("one", "two", None) if joint else ("one", None)
     for region in regions:
-        assert 0 <= found[("min", region)]
+        assert found[("min", region)] >= 0
         assert found[("max", region)] == pytest.approx(S, rel=1e-8)
         # The kink lies inside some cells, where the quadrature is not exact.
         assert found[("mean", region)] == pytest.approx(S / 2, rel=2e-3)

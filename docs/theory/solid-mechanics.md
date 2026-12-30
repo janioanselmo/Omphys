@@ -300,12 +300,20 @@ P2 elements of 1/10 of the bar and 0.15 % with 1/40.
 The derived field `von_mises_stress` (Pa),
 $\sigma_{vm} = \sqrt{\tfrac32 \mathbf{s} : \mathbf{s}}$ with $\mathbf{s}$ the
 deviatoric part of the 3D stress tensor ($\sigma_{zz}$ of plane strain, 0 in
-plane stress, $\sigma_{\theta\theta}$ when axisymmetric), is projected ($L^2$)
-onto continuous Lagrange elements of the displacement's degree and written next
+plane stress, $\sigma_{\theta\theta}$ when axisymmetric), is written next
 to the displacement (`<study>_<physics>_von_mises_stress.xdmf`); its range is in
-the run report and `manifest.json`. The projection smooths the jumps of the
-stress between cells, so peaks at re-entrant corners and supports depend on the
-mesh.
+the run report and `manifest.json`. It is computed in two steps (ADR 0079):
+
+1. The **components** of the stress are projected ($L^2$) onto continuous Lagrange
+   elements of the displacement's degree. This smooths the jumps of the stress between
+   cells, so peaks at re-entrant corners and supports depend on the mesh.
+2. The root is taken **where a value is read**: at the nodes for the files and the range, at the
+   point itself for a probe, at the quadrature points for the mean of a region.
+
+So it is never negative, and it is right where the stress passes through zero, such as the neutral axis of a
+beam. Versions up to 1.6 projected the root itself, which has a kink there: with P2 elements the value could
+come out negative. Between the nodes a viewer draws straight lines, or the polynomial of the element, so in the
+cells crossed by the zero a picture reads a little high; a probe does not.
 
 The option `stress_field` (both physics) chooses those elements:
 
@@ -316,8 +324,8 @@ physics:
     options: {stress_field: discontinuous}   # continuous (default) | discontinuous
 ```
 
-`discontinuous` projects the von Mises stress (and, with a hyperelastic model, the
-`cauchy_stress_<ij>` and `out_of_plane_stretch`) onto discontinuous Lagrange
+`discontinuous` projects the components of the stress (with a hyperelastic model, also
+written as `cauchy_stress_<ij>`, and the `out_of_plane_stretch`) onto discontinuous Lagrange
 elements of one degree less than the displacement's: DG0 (one value per cell) for
 P1, DG1 for P2, the space in which the stress of linear elasticity lives on
 straight-sided cells. The field then keeps the jump of the stress between two

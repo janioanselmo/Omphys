@@ -267,8 +267,7 @@ Run the copy. Now nothing holds the bar back:
 The right end moves by $\alpha\Delta T L$ = 12 × 10⁻⁶ × 100 × 1 m = 1.2 mm,
 the top rises by $\alpha\Delta T H$ = 60 µm (no $\nu$ term without stress), and
 the stress and the reactions are round-off: a body free to expand under a
-uniform temperature has no thermal stress. (The von Mises field is projected
-on the mesh for output, so round-off can show as a tiny negative value.)
+uniform temperature has no thermal stress.
 
 ## Try next
 
