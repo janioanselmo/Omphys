@@ -68,6 +68,8 @@ All notable changes to this project are documented here. The format follows
 - Validation case `rf_ablation_reference`: the ablation example against an independent open program, NGSolve. On a fine mesh,
   impedance within 7·10⁻⁶, highest temperature within 0.002 K and lesion within 2·10⁻⁴. The example as it ships is coarse and
   its lesion is 9 % too large; its README now says so (#740).
+- Validation case `solid_open_reference`: linear buckling, large strains, natural frequencies and motion of solids compared with
+  NGSolve and with exact or published answers, in fourteen cases (#747).
 
 ### Changed
 
@@ -92,6 +94,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A `pressure` in a linear `buckling` step, or in modes with `prestress: previous`, keeps its direction, as a dead load. The
+  validation and the run now say so: under a fluid, a thin pipe pressed from outside buckles at three quarters of the factor
+  given (1.1.0 to 1.5.0 too). Results do not change (#744).
 - Thermal damage of `bioheat` with elements of degree 2 or more: between the nodes it could be negative on a coarse mesh, and
   `perfusion_damage: exponential` then cooled the tissue falsely, without a warning, in 1.0.0 to 1.5.0; the lesion volume read
   the same values. Now the logarithm is interpolated. Degree 1, the default, does not change (#738).
