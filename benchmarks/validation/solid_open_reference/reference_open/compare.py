@@ -1,7 +1,7 @@
 """Compare Omphys with the exact and published answers and with NGSolve on solids (ADR 0054).
 
 Reads ``results_ngsolve.json`` (``solve_ngsolve.py``) and ``results_omphys.json``, computes the
-exact answers (``exact.py``) and writes ``comparison_open.md`` next to this script.
+exact answers (``exact_solids.py``) and writes ``comparison_open.md`` next to this script.
 ``--from-runs`` first rebuilds ``results_omphys.json`` from the ``omphys run`` folders of
 ``../results/`` (written by ``../run_variants.sh`` in the FEM environment)::
 
@@ -20,7 +20,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import exact
+import exact_solids
 import open_reference_tools as tools
 import solids
 
@@ -125,7 +125,7 @@ def flat(run: dict[str, Any]) -> dict[str, float]:
 def yardstick(case: str, ngsolve: dict[str, Any]) -> dict[str, float]:
     """Return the values a case is compared with: exact, or NGSolve's finest run."""
     if TITLES[case][1] == "exact":
-        return exact.CASES[case]()
+        return exact_solids.CASES[case]()
     return flat(ngsolve["runs"][case][ngsolve["yardstick"][case]])
 
 
@@ -189,7 +189,7 @@ def section(case: str, ngsolve: dict[str, Any], omphys: dict[str, Any]) -> str:
     last = ngsolve["yardstick"][case]
     runs = {f"NGSolve {n}": r for n, r in theirs.items() if against == "exact" or n != last}
     if case in ("ring", "beam", "membrane"):
-        runs |= {"Published": {"values": exact.CASES[case]()}}
+        runs |= {"Published": {"values": exact_solids.CASES[case]()}}
     runs |= {f"Omphys {n}": r for n, r in omphys["runs"][case].items()}
     whole = {name: differences(flat(run), reference) for name, run in runs.items()}
     most = {name: largest(flat(run), reference) for name, run in runs.items()}
@@ -216,7 +216,7 @@ def comparison(ngsolve: dict[str, Any], omphys: dict[str, Any]) -> str:
     stack = ", ".join(f"{k} {v}" for k, v in ngsolve["versions"].items())
     text = f"""# Solids: exact answers, NGSolve and Omphys (open reference, ADR 0054)
 
-Written by `reference_open/compare.py` from `exact.py`, `results_ngsolve.json`
+Written by `reference_open/compare.py` from `exact_solids.py`, `results_ngsolve.json`
 ({stack})
 and `results_omphys.json` ({omphys["versions"]["omphys"]}).
 Every column after the yardstick is that run minus the yardstick, relative to it; components of a

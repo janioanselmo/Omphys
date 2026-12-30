@@ -1,7 +1,7 @@
 """The data of these cases, written once: sizes, materials, loads and points.
 
 NGSolve (``reference_open/solve_ngsolve.py``) and the exact solutions
-(``reference_open/exact.py``) import the numbers from here; the Omphys models are written from
+(``reference_open/exact_solids.py``) import the numbers from here; the Omphys models are written from
 the same numbers, by this script::
 
     python solids.py            # models/<case>.yaml
