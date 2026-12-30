@@ -49,15 +49,15 @@ CASES: dict[str, dict[str, tuple[float, ...]]] = {
     "plate": {"p4_h10": (4, 0, 10.0), "p5_h10": (5, 0, 10.0)},
     "tube": {"p4_h5": (4, 0, 5.0), "p8_h5": (8, 0, 5.0)},
     "cylinder": {"p4_h5": (4, 0, 5.0), "p8_h5": (8, 0, 5.0)},
-    "cook": {"p5_l1_h5": (5, 1, 5.0), "p6_l2_h5": (6, 2, 5.0)},
-    "cook_rubber": {"p5_l1_h5": (5, 1, 5.0), "p6_l2_h5": (6, 2, 5.0)},
+    "cook": {"p5_l1_h5": (5, 1, 5.0), "p7_l2_h5": (7, 2, 5.0)},
+    "cook_rubber": {"p5_l1_h5": (5, 1, 5.0), "p7_l2_h5": (7, 2, 5.0)},
     "bar": {"p3": (3, 0, 0.0), "p4": (4, 0, 0.0)},
     "bar_rubber": {"p3": (3, 0, 0.0), "p4": (4, 0, 0.0)},
     "membrane": {"p5_l4_h2500": (5, 4, 2500.0), "p8_l6_h2500": (8, 6, 2500.0)},
     "pulse": {"p5_h5": (5, 0, 5.0, 5e-7), "p7_h5": (7, 0, 5.0, 2.5e-7)},
     "knock": {"p5_l4_h2500": (5, 4, 2500.0, 1e-3), "p7_l5_h2500": (7, 5, 2500.0, 5e-4)},
-    "swing": {"p4_l2_h10": (4, 2, 10.0, 4e-3), "p5_l3_h10": (5, 3, 10.0, 2e-3)},
-    "swing_rubber": {"p5_l2_h10": (5, 2, 10.0, 4e-3), "p6_l3_h10": (6, 3, 10.0, 2e-3)},
+    "swing": {"p5_l3_h10": (5, 3, 10.0, 2e-3), "p6_l3_h10": (6, 3, 10.0, 1e-3)},
+    "swing_rubber": {"p5_l3_h10": (5, 3, 10.0, 2e-3), "p6_l3_h10": (6, 3, 10.0, 1e-3)},
 }
 YARDSTICK = {case: list(runs)[-1] for case, runs in CASES.items()}  # the finest
 
@@ -143,6 +143,8 @@ def build_mesh(case: str, order: int, levels: int, size: float) -> Any:
         points = ((a, 0.0), (b, 0.0), (b, height), (a, height))
         names = ("bottom", "", "top", "inside")
     held = (points[0], points[3]) if names[3] == "clamped" else ()
+    if case.startswith("cook"):  # on the loaded end the shear stops at the corners too
+        held = points
     return _finish(_flat(points, names, held), 2, order, levels, size)
 
 
@@ -327,9 +329,10 @@ def _settle(energy: Any, state: Any, *, positive: bool = True, passes: int = 40)
             if (math.isfinite(now) and (now < 2 * before or now < 1e-9 * first)) or part < 1e-3:
                 break
             part /= 2
+        rounded = now > before / 2  # nothing more to gain
         before = now
         moving = ng.InnerProduct(step, step) / max(ng.InnerProduct(state.vec, state.vec), 1e-300)
-        if part == 1.0 and moving < 1e-20:
+        if part == 1.0 and (moving < 1e-20 or (rounded and moving < 1e-12)):
             return
     raise RuntimeError(f"Newton's method did not settle: residual {before:.2e}")
 
@@ -392,76 +395,35 @@ STAGES = (
 
 
 def _march(
-    energy: Any,
-    mass: Any,
-    space: Any,
-    push: Callable[[float], float],
-    load: Any,
+    stage: Callable[[Any, Any, float, float], None],
+    u: Any,
+    v: Any,
     end: float,
     step: float,
-    report: Callable[[float, Any, Any], None],
-    *,
-    linear: bool,
-    damping: tuple[float, float] = (0.0, 0.0),
+    report: Callable[[float], None],
 ) -> None:
-    """Integrate ``M a + (alpha M + beta K) v + dE/du = push(t) load`` from rest.
+    """Integrate a motion from rest: ``u`` and ``v`` hold the end of each step at ``report(t)``.
 
-    ``K`` is the stiffness of the undeformed body. ``report(t, u, v)`` is called after every step.
+    ``stage(aim, speed, own, t)`` puts in ``u`` the displacement that balances the forces at ``t``
+    with the acceleration ``a = (u - aim) / own^2`` and the velocity ``speed + own a``; it may
+    start from the ``u`` it finds.
     """
-    import ngsolve as ng
-
-    free = space.FreeDofs()
-    mask = np.array([bool(b) for b in free])
-    u, v, stage_u, stage_v = (ng.GridFunction(space) for _ in range(4))
-    inner, r = u.vec.CreateVector(), u.vec.CreateVector()
-    rates = [(u.vec.CreateVector(), u.vec.CreateVector()) for _ in STAGES]
-    energy.AssembleLinearization(u.vec)
-    still = energy.mat.CreateMatrix()
-    still.AsVector().data = energy.mat.AsVector()
-    alpha, beta = damping
-    system = mass.mat.CreateMatrix()
-    h, own = step, STAGES[0][0] * step
-
-    def factor() -> Any:
-        system.AsVector().data = (1 + own * alpha) * mass.mat.AsVector()
-        system.AsVector().data += own * beta * still.AsVector()
-        system.AsVector().data += own * own * energy.mat.AsVector()
-        return _factor(system, free)
-
-    fixed = factor() if linear else None
-    scale = float(np.linalg.norm(load.vec.FV().NumPy()[mask]))
-    guess = u.vec.CreateVector()
-    guess[:] = 0.0
+    own = STAGES[0][0] * step
+    rates = [(u.CreateVector(), u.CreateVector()) for _ in STAGES]
+    first_u, first_v, base_v, aim = (u.CreateVector() for _ in range(4))
     for n in range(round(end / step)):
-        t = n * h
-        for i, row in enumerate(STAGES):
-            base_u, base_v = u.vec.CreateVector(), v.vec.CreateVector()
-            base_u.data, base_v.data = u.vec, v.vec
-            for weight, (du, dv) in zip(row[:-1], rates, strict=False):
-                base_u.data += h * weight * du
-                base_v.data += h * weight * dv
-            du, dv = rates[i]
-            dv.data = guess
-            force = push(t + sum(row) * h)
-            for _ in range(20):
-                stage_v.vec.data = base_v + own * dv
-                stage_u.vec.data = base_u + own * stage_v.vec
-                energy.Apply(stage_u.vec, inner)
-                r.data = mass.mat * dv
-                r.data += alpha * (mass.mat * stage_v.vec).Evaluate()
-                r.data += beta * (still * stage_v.vec).Evaluate()
-                r.data += inner - force * load.vec
-                left = float(np.linalg.norm(r.FV().NumPy()[mask]))
-                if left < 1e-10 * scale:
-                    break
-                if not linear:
-                    energy.AssembleLinearization(stage_u.vec)
-                dv.data -= (fixed if linear else factor()) * r
-            else:
-                raise RuntimeError(f"stage {i} at t = {t:g} s did not settle: {left / scale:.1e}")
-            du.data, guess.data = stage_v.vec, dv
-        u.vec.data, v.vec.data = stage_u.vec, stage_v.vec  # the last stage is the end of the step
-        report((n + 1) * h, u, v)
+        first_u.data, first_v.data = u, v
+        for row, (du, dv) in zip(STAGES, rates, strict=True):
+            aim.data, base_v.data = first_u, first_v
+            for weight, (past_u, past_v) in zip(row[:-1], rates, strict=False):
+                aim.data += step * weight * past_u
+                base_v.data += step * weight * past_v
+            aim.data += own * base_v
+            stage(aim, base_v, own, (n + sum(row)) * step)
+            dv.data = 1 / own**2 * (u - aim)
+            du.data = base_v + own * dv
+        v.data = rates[-1][0]  # the last stage is the end of the step
+        report((n + 1) * step)
 
 
 # --- the cases ------------------------------------------------------------------------------
@@ -689,38 +651,80 @@ def _motion(case: str, mesh: Any, space: Any, step: float) -> dict[str, float]:
             solids.SWING_INSTANTS,
         ),
     }[case]
-    around = _around(case)
+    around, density = _around(case), material.density * DENSITY
     trial, test = space.TnT()
-    law = {"swing": _soft, "swing_rubber": _rubber}.get(case, _linear)
-    energy = ng.BilinearForm(space, symmetric=True)
-    energy += ng.Variation(around * law(trial, case, material).Compile() * ng.dx(bonus_intorder=4))
     mass = ng.BilinearForm(space, symmetric=True)
-    mass += around * material.density * DENSITY * trial * test * ng.dx
+    mass += around * density * trial * test * ng.dx
     mass.Assemble()
-    load = ng.LinearForm(space)
-    if case == "pulse":
-        load += around * size * test[0] * ng.ds("inside")
-    else:
-        load += size * test[1] * ng.ds("end")
-    load.Assemble()
+    u, v = ng.GridFunction(space), ng.GridFunction(space)
+    values: dict[str, float] = {}
 
     def push(t: float) -> float:
         return math.sin(math.pi * t / length) ** 2 if t < length else 0.0
 
-    values: dict[str, float] = {}
-
-    def report(t: float, u: Any, v: Any) -> None:
+    def report(t: float) -> None:
         if not any(abs(t - at) < 1e-6 * end for at in instants):
             return
         _moved(values, mesh, u, points, case, f"@{t:.6g}")
         if case.startswith("swing"):
             moving = ng.InnerProduct((mass.mat * v.vec).Evaluate(), v.vec) / 2
             values[f"kinetic@{t:.6g}"] = float(moving)  # J per metre of depth
-            values[f"strain@{t:.6g}"] = float(energy.Energy(u.vec))
+            stored = ng.Integrate(energy_of(moved, mean), mesh, order=2 * space.globalorder + 4)
+            values[f"strain@{t:.6g}"] = float(stored)
 
-    damping = solids.rayleigh(solids.KNOCK_DAMPING) if case == "knock" else (0.0, 0.0)
-    linear = case in ("pulse", "knock")
-    _march(energy, mass, space, push, load, end, step, report, linear=linear, damping=damping)
+    if case.startswith("swing"):
+        rubber = case == "swing_rubber"  # with a pressure of its own in each cell
+
+        def energy_of(w: Any, p: Any) -> Any:
+            return _rubber(w, case, material, p) if rubber else _soft(w, case, material)
+
+        whole = space * ng.L2(mesh, order=space.globalorder - 2) if rubber else space
+        unknowns = whole.TrialFunction()
+        now, p = unknowns if rubber else (unknowns, None)
+        aimed, force, inertia = ng.GridFunction(space), ng.Parameter(0.0), ng.Parameter(1.0)
+        away = now - aimed
+        # Its derivative is the balance of a stage: density (u - aim) / own^2 + dW/du = force.
+        total = density * inertia / 2 * ng.InnerProduct(away, away) + energy_of(now, p)
+        energy = ng.BilinearForm(whole, symmetric=True, condense=True)
+        energy += ng.Variation(total.Compile() * ng.dx(bonus_intorder=4))
+        energy += ng.Variation(-force * size * now[1] * ng.ds("end"))
+        state = ng.GridFunction(whole)
+        moved, mean = state.components if rubber else (state, None)
+
+        def stage(aim: Any, speed: Any, own: float, t: float) -> None:
+            aimed.vec.data = aim
+            force.Set(push(t))
+            inertia.Set(1 / own**2)
+            _settle(energy, state)
+            u.vec.data = moved.vec
+
+    else:
+        elastic = ng.BilinearForm(space, symmetric=True)
+        elastic += ng.Variation(around * _linear(trial, case, material) * ng.dx(bonus_intorder=2))
+        elastic.AssembleLinearization(u.vec)
+        load = ng.LinearForm(space)
+        if case == "pulse":
+            load += around * size * test[0] * ng.ds("inside")
+        else:
+            load += size * test[1] * ng.ds("end")
+        load.Assemble()
+        alpha, beta = solids.rayleigh(solids.KNOCK_DAMPING) if case == "knock" else (0.0, 0.0)
+        damping, system = elastic.mat.CreateMatrix(), elastic.mat.CreateMatrix()
+        damping.AsVector().data = alpha * mass.mat.AsVector() + beta * elastic.mat.AsVector()
+        factors: list[Any] = []
+        right, change = u.vec.CreateVector(), u.vec.CreateVector()
+
+        def stage(aim: Any, speed: Any, own: float, t: float) -> None:
+            if not factors:
+                system.AsVector().data = mass.mat.AsVector() + own * damping.AsVector()
+                system.AsVector().data += own**2 * elastic.mat.AsVector()
+                factors.append(_factor(system, space.FreeDofs()))
+            right.data = push(t) * load.vec - damping * speed
+            right.data -= elastic.mat * aim
+            change.data = factors[0] * right
+            u.vec.data = aim + own**2 * change
+
+    _march(stage, u.vec, v.vec, end, step, report)
     return values
 
 

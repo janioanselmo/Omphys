@@ -95,7 +95,7 @@ def from_run(folder: Path) -> dict[str, Any]:
         [entry] = manifest["engine"]["dynamics"]
         for energies in entry["energies"]:
             for kind in ("kinetic", "strain"):
-                values[f"{kind}@{energies['time']:.6g}"] = energies[f"{kind}_J"]
+                values[f"{kind}@{energies['time_s']:.6g}"] = energies[f"{kind}_J"]
     return {"elements": summary["cells"], "elapsed_s": summary["elapsed_s"], "values": values}
 
 

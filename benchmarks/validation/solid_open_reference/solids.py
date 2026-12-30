@@ -323,7 +323,7 @@ def _cook(name: str, material: Material, options: str, size: float, corner: floa
             "b",
             {"clamped": "b.side4", "end": "b.side2"},
         ),
-        f"  max_size: {size:g} mm\n" + _refined((COOK[0], COOK[3]), corner, size),
+        f"  max_size: {size:g} mm\n" + _refined(COOK, corner, size),
         material,
         "      - {type: fixed, boundaries: clamped}\n"
         + _load("traction", "end", "traction_y", f'{{expression: "{COOK_SHEAR:g}[MPa]*t/1[s]"}}'),
