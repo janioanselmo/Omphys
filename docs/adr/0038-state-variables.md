@@ -117,3 +117,14 @@ Jânio, 2026-12-11: *"sim, aceito tudo, pode seguir"*: every question above is a
   unchanged. Full references: `docs/theory/bioheat.md`. Plasticity or cure models that feed
   their forms can follow the same pattern; a linear (non-Newton) path for such terms would
   need the stepper to reassemble, which is still not offered.
+- **The damage between the nodes (30/12/2026, agent, tickets `STABLE_COMPARISONS` and `BIO_MODULE`).**
+  The comparison of the ablation example with NGSolve found that, with elements of degree 2, the
+  interpolant of the nodal `Ω` is negative in coarse cells, so `e^(−Ω)` passed 1 without a limit.
+  With degree 2 or more the forms and the lesion volume now interpolate `ln Ω` and `ln k`. Compared
+  on the example with degree 2 and 1 mm (converged: 89.43 °C, 675.7 mm³): before, 84.43 °C and
+  591.5 mm³; `max(Ω, 0)`, 88.76 °C and 669.9 mm³; the logarithm, 88.96 °C and 679.4 mm³, and
+  89.32 °C and 675.8 mm³ with 0.2 mm at the tip. The bound removes the false cooling but keeps an
+  interpolant that is wrong wherever it is not negative; damage kept at the quadrature points would need a
+  second field, tied to the quadrature degree of every term that reads it (the SUPG residual,
+  the boundary flows), for the same pointwise ODE. The nodal values, the files and the options do not
+  change, nor does anything with degree 1.
