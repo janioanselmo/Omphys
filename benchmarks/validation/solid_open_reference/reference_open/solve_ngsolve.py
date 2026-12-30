@@ -46,7 +46,7 @@ DENSITY = 1e-12  # kg/m^3 -> t/mm^3
 CASES: dict[str, dict[str, tuple[float, ...]]] = {
     "ring": {"p4_h20": (4, 0, 20.0), "p6_h20": (6, 0, 20.0)},
     "beam": {"p3": (3, 0, 0.0), "p5": (5, 0, 0.0)},
-    "plate": {"p4_h10": (4, 0, 10.0), "p5_h10": (5, 0, 10.0)},
+    "plate": {"p4_h10": (4, 0, 10.0), "p5_l1_h10": (5, 1, 10.0)},
     "tube": {"p4_h5": (4, 0, 5.0), "p8_h5": (8, 0, 5.0)},
     "cylinder": {"p4_h5": (4, 0, 5.0), "p8_h5": (8, 0, 5.0)},
     "cook": {"p5_l1_h5": (5, 1, 5.0), "p7_l2_h5": (7, 2, 5.0)},
@@ -125,6 +125,10 @@ def build_mesh(case: str, order: int, levels: int, size: float) -> Any:
         ):
             face.name = name
         body = body - Cylinder(Pnt(0, 0, -1), Z, r=solids.PLATE_HOLE, h=t + 2)
+        for edge in body.edges:  # of the two faces held along z, above and below
+            x, y, z = edge.center.x, edge.center.y, edge.center.z
+            if (_near(x, side) or _near(y, side)) and not _near(z, t / 2):
+                edge.hpref = 1
         return _finish(body, 3, order, levels, size)
     if case in ("cook", "cook_rubber"):
         points, names = solids.COOK, ("", "end", "", "clamped")

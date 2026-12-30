@@ -219,8 +219,12 @@ def ring(name: str = "ring", size: float = 2.0) -> str:
     )
 
 
-def beam(name: str = "beam", size: float = 4.0) -> str:
+def beam(name: str = "beam", size: float = 4.0, clamp: float = 1.0) -> str:
     """Narrow cantilever loaded at its end along its height: it buckles sideways (3D)."""
+    mesh = f"  max_size: {size:g} mm\n"
+    if clamp < size:
+        box = f"[{_mm((0.0, 0.0, 0.0))}, {_mm((2 * clamp, *BEAM[1:]))}]"
+        mesh += f"  refinements:\n    clamp: {{box: {box}, size: {clamp:g} mm}}\n"
     return _model(
         name,
         "Narrow cantilever with a load at its end: it buckles sideways and turns.",
@@ -230,7 +234,7 @@ def beam(name: str = "beam", size: float = 4.0) -> str:
             "b",
             {"clamped": "b.xmin", "end": "b.xmax"},
         ),
-        f"  max_size: {size:g} mm\n",
+        mesh,
         STEEL,
         "      - {type: fixed, boundaries: clamped}\n"
         + _load("traction", "end", "traction_z", f"{BEAM_SHEAR:g} MPa"),
@@ -511,8 +515,8 @@ MODELS: dict[str, Callable[..., str]] = {
 # case -> name of the variant -> cells (mm), cells at the corners (mm), step (s)
 VARIANTS: dict[str, dict[str, tuple[float, ...]]] = {
     "ring": {"h4": (4,), "h2": (2,), "h1": (1,)},
-    "beam": {"h8": (8,), "h4": (4,), "h2": (2,)},
-    "plate": {"h8": (8,), "h4": (4,), "h2": (2,)},
+    "beam": {"h8": (8, 8), "h4": (4, 4), "h2": (2, 2), "h2_clamp0.5": (2, 0.5)},
+    "plate": {"h8": (8,), "h4": (4,), "h2": (2,), "h1.4": (1.4,)},
     "tube": {"h2": (2,), "h1": (1,), "h0.5": (0.5,)},
     "cylinder": {"h2": (2,), "h1": (1,), "h0.5": (0.5,)},
     "cook": {"h4": (4, 0.5), "h2": (2, 0.1), "h1": (1, 0.02)},

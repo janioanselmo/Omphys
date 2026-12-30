@@ -28,7 +28,7 @@ physics:
     boundary_conditions:
       - {type: prescribed_displacement, boundaries: bottom, displacement_z: 0 m}
       - {type: prescribed_displacement, boundaries: top, displacement_z: 0 m}
-      - {type: pressure, boundaries: inside, pressure: {expression: "0.7[MPa]*t/1[s]"}}
+      - {type: pressure, boundaries: inside, pressure: {expression: "0.6[MPa]*t/1[s]"}}
 studies:
   main:
     steps:

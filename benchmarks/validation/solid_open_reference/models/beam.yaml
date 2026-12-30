@@ -15,6 +15,8 @@ geometry:
       end: [b.xmax]
 mesh:
   max_size: 4 mm
+  refinements:
+    clamp: {box: [[0 mm, 0 mm, 0 mm], [2 mm, 2 mm, 20 mm]], size: 1 mm}
 materials:
   material:
     regions: body

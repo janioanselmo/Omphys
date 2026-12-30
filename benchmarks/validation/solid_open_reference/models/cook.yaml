@@ -17,7 +17,9 @@ mesh:
   max_size: 2 mm
   refinements:
     corner1: {box: [[-0.25 mm, -0.25 mm], [0.25 mm, 0.25 mm]], size: 0.25 mm}
-    corner2: {box: [[-0.25 mm, 43.75 mm], [0.25 mm, 44.25 mm]], size: 0.25 mm}
+    corner2: {box: [[47.75 mm, 43.75 mm], [48.25 mm, 44.25 mm]], size: 0.25 mm}
+    corner3: {box: [[47.75 mm, 59.75 mm], [48.25 mm, 60.25 mm]], size: 0.25 mm}
+    corner4: {box: [[-0.25 mm, 43.75 mm], [0.25 mm, 44.25 mm]], size: 0.25 mm}
 materials:
   material:
     regions: body
