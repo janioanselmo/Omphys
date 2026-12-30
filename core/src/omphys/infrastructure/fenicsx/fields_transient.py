@@ -612,7 +612,9 @@ class _LinearSteps:
             if self._reduced is not None:
                 self._check.measure(self._reduced.matrix, self._reduced.pinned)
             else:
-                self._check.measure(problem.A, [] if self._pins is None else self._pins.rows)
+                pins = self._pins
+                added = {} if pins is None else dict(zip(pins.rows, pins.sizes, strict=True))
+                self._check.measure(problem.A, added)
             self._measured = True
         self._check(problem.x, right)
 

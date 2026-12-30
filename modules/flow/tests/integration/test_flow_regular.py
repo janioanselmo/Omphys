@@ -3,7 +3,8 @@
 MUMPS may miss the null pivot of the singular system, and then, on some machines and meshes, it
 returned a wrong field without an error. These tests do not depend on that chance:
 
-- the matrix of every solve path is regular: a constant pressure is not a null vector of it;
+- the matrix of every solve path is regular: a constant pressure is not a null vector of it, by
+  a number of the size of the Schur complement of the pressure;
 - a wrong field from the linear solver is refused, in a stationary and in a transient step;
 - Stokes flow in a box with a cylinder balances its forces, and Newton's method, which has its
   own test of the residual, gives the same flow.
@@ -121,7 +122,10 @@ def test_the_matrix_of_every_path_is_regular(
         constant = singular[self.matrix.handle]
         image = self.matrix.createVecLeft()
         self.matrix.mult(constant, image)
-        left[self.matrix.handle].append(image.norm() / constant.max()[1])
+        [size] = self.sizes
+        # the unit square with 0.5 Pa s: h^2 / mu, and h^2 / rho * dt in a short step
+        assert 1e-4 < size < 1e2
+        left[self.matrix.handle].append(image.norm() / constant.max()[1] / size)
 
     for module in (fields, fields_block, fields_transient):
         monkeypatch.setattr(module, "attach_constant", attached)
@@ -130,7 +134,7 @@ def test_the_matrix_of_every_path_is_regular(
     solved = [images for images in left.values() if images]
     # a member of a monolithic group has a solver of its own, which the group does not use
     assert len(left) - len(solved) == (1 if "monolithic" in step else 0)
-    for images in solved:  # one row is left, with a one on the diagonal
+    for images in solved:  # one row is left, with that number on the diagonal
         assert images == pytest.approx([1.0] * len(images), rel=1e-6)
 
 

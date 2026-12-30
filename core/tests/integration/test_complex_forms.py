@@ -245,7 +245,7 @@ def test_a_field_known_up_to_a_constant() -> None:
     steps = _steps(blocks, symmetric=True, constant=0)
     steps.solve(reassemble=True)
     assert steps.problem.A.isSymmetric(1e-12)
-    pinned = space.mesh.comm.allreduce(len(steps._pins.rows))
+    pinned = len(steps._pins.rows)
     steps.close()
     assert pinned == 1
     _same(blocks, constant=0)

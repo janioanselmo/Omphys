@@ -36,7 +36,7 @@ are *evolving*. Newton's method stops when
 **A field known up to a constant.** ``FieldForms.constant`` names a field whose
 constants are in the kernel of the system (the pressure when every boundary
 prescribes the velocity). Its constant vector is attached to the matrix as the
-null space, and a one on the diagonal of one of its rows makes the matrix regular
+null space, and a number on the diagonal of one of its rows makes the matrix regular
 (:mod:`~omphys.infrastructure.fenicsx.regular`); ``FieldForms.settle`` then
 sets the level of the field. Where the mesh of the physics is in separate parts each may
 have a constant of its own: ``FieldForms.constant_parts``, one null vector each. The
