@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import TypeAdapter
 from pytestqt.qtbot import QtBot
 
+from omphys.application.dto.schema import ViewDoc
 from omphys_gui.model import views
 from omphys_gui.model.graphics import check_graphics
 from omphys_gui.model.results import open_results
@@ -16,13 +18,24 @@ from omphys_gui.model.run import EngineSettings
 from omphys_gui.model.steps import Step
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.saved_views import ViewPanel
+from omphys_gui.view3d import results_views
 from omphys_gui.view3d.results import Display, ResultsScene, load_frame
-from omphys_gui.view3d.results_views import captured, show
+from omphys_gui.view3d.results_views import show
 from omphys_gui.view3d.results_widget import ResultsView
 
 from .test_results_view import _engine_that_solved, wait
 
 DATA = Path(__file__).resolve().parents[1] / "data"
+MODEL_VIEW: TypeAdapter[Any] = TypeAdapter(ViewDoc)
+
+
+def captured(view: ResultsView) -> dict[str, Any] | None:
+    """Return what the window would save: whatever it is, the model file must take it."""
+    kept = results_views.captured(view)
+    if kept is not None:
+        MODEL_VIEW.validate_python(kept)
+    return kept
+
 
 VIEWS = """
 views:
@@ -154,6 +167,23 @@ def test_a_line_and_its_table_come_back(view: ResultsView, qtbot: QtBot) -> None
     qtbot.waitUntil(lambda: line.panel.plot is not None and len(line.panel.plot.x) == 201)
     assert line.panel.plot is not None and line.panel.plot.x[-1] == pytest.approx(50.0)  # mm
     assert not line.panel.drawn  # the table
+
+
+def test_a_line_keeps_one_range_for_all_instants(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "ramped_wall")
+    wait(qtbot, view)
+    view.fixed_box.setChecked(True)
+    view.pages.setCurrentWidget(view.line_page)
+    wait(qtbot, view)
+    kept = captured(view)
+    assert kept is not None and (kept["type"], kept["same_colours"]) == ("line", True)
+    view.fixed_box.setChecked(False)
+    wait(qtbot, view)
+    now = captured(view)
+    assert now is not None and "same_colours" not in now
+    show(view, kept)
+    wait(qtbot, view)
+    assert view.fixed_box.isChecked() and captured(view) == kept
 
 
 def test_probes_and_tables_come_back(view: ResultsView, qtbot: QtBot) -> None:
