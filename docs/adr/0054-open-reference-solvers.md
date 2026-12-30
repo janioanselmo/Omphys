@@ -219,3 +219,13 @@ the coupling, nor the time scheme, nor the meshes with Omphys. Parts with an exa
 programs. No discrepancy on meshes refined at the tip. The weekly job solves one small run (order 4,
 30 steps) again. On the way it found a defect, corrected in #738: `perfusion_damage: exponential` with degree 2
 on a coarse mesh (note of the same day in ADR 0038).
+
+## Note (2026-12-30): solids that buckle, stretch and move (`STABLE_COMPARISONS`)
+
+`solid_open_reference` has fourteen small cases in one folder: linear buckling, natural frequencies, large strains
+(compressible and nearly incompressible) and motion in time, each with an exact or published part and a
+part with NGSolve alone. NGSolve differentiates an energy, keeps a pressure that jumps between cells, finds the
+eigenvalues with a Krylov method of the script and marches with a Runge–Kutta method of order 4, so it shares
+neither weak forms, nor elements, nor schemes with Omphys. No discrepancy. The weekly job solves the first run of ten
+cases again. On the way it showed that a `pressure` in a linear `buckling` step keeps its direction, which
+nothing said: 4 instead of 3 E I / R³ for a pipe pressed from outside (#744).

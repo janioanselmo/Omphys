@@ -1,0 +1,35 @@
+# Cantilevered tapered membrane, natural frequencies (NAFEMS test FV32).
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: membrane
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [clamped, end]
+  source:
+    shapes:
+      b: {primitive: polygon, points: [[0 mm, -2500 mm], [10000 mm, -500 mm], [10000 mm, 500 mm], [0 mm, 2500 mm]]}
+    regions: {body: b}
+    boundaries:
+      clamped: [b.side4]
+      end: [b.side2]
+mesh:
+  max_size: 500 mm
+  refinements:
+    corner1: {box: [[-50 mm, -2550 mm], [50 mm, -2450 mm]], size: 50 mm}
+    corner2: {box: [[-50 mm, 2450 mm], [50 mm, 2550 mm]], size: 50 mm}
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 200000 MPa, poissons_ratio: 0.3, density: 8000 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+studies:
+  main:
+    steps:
+      - {type: eigenfrequency, modes: 6}
+output: {formats: []}
