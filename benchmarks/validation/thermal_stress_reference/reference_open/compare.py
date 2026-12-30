@@ -155,7 +155,8 @@ Written by `reference_open/compare.py` from `exact.py`, `results_ngsolve.json`
 and `results_omphys.json` ({omphys["versions"]["omphys"]}).
 Yardstick: the exact solution in the first two cases, the finest run of NGSolve in the others.
 Every other column is that run minus the yardstick, relative to it. NGSolve runs: `p` order,
-`l` levels of refinement at the ends of the joint, `h` mesh size in mm. Omphys runs: P2 elements, `h` mesh size in mm (`edge`: at the border of
+`l` levels of refinement at the ends of the joint, `h` mesh size in mm.
+Omphys runs: P2 elements, `h` mesh size in mm (`edge`: at the border of
 the pad, in the same mesh); `continuous` writes the stress with `stress_field: continuous`,
 the others with `discontinuous`. Temperatures in degC.
 """
