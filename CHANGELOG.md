@@ -58,9 +58,17 @@ All notable changes to this project are documented here. The format follows
   the videos and the report. The files of the run stay in SI (#723).
 - GUI: the side of a flat geometry under the mouse is outlined before the click, and names by place, such as *top side*, are
   offered for it (#724).
+- GUI: every quantity can be typed in all its equivalent units: the usual ones first, the others under *More units...*, found
+  by typing (bar, psi, atm, mmHg, kgf/cm², in, lbf, kWh, BTU, hp and more) (#730).
+- GUI: results, tables of flows, reactions and modes, sweeps, screening studies, their CSV exports and the report are shown in
+  the unit chosen, which is kept for the next runs (#730).
+- GUI: *View > Units*: everyday, SI only or imperial units, offered first and shown; no model is changed (#730).
 
 ### Changed
 
+- GUI: the table of flows and the page of sweeps use a suitable unit (2 kW/m, not 2000 W/m). The files that the engine writes
+  stay in SI (#730).
+- The pressure fields of flow and solid say which pressure they take (#730).
 - GUI: a new temperature starts in °C, and number fields read a decimal comma (#723).
 - GUI: *Rename* and *Remove* are icons; *Problems* say where in words; the name offered for a file comes from that of the
   model (#724).
