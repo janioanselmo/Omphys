@@ -59,12 +59,60 @@ Measured 2026-12-30: the largest relative difference of each kind. Every value i
 [`reference_open/comparison_open.md`](reference_open/comparison_open.md). "Its own" is the
 difference between the two runs of NGSolve, or from the exact answer where there is one.
 
-@TABLES@
+Buckling and frequencies (load factors; frequencies; frequencies under the load):
+
+| Model | NGSolve, its own | Omphys, coarse to fine |
+| --- | --- | --- |
+| `ring`, cells of 4, 2, 1 mm | 1.5e-6 | 8.0e-4, 4.0e-5, 1.9e-6 |
+| `beam`, 8, 4, 2 mm, and 2 mm with 0.5 mm at the clamp | 1.8e-4 | 2.9e-2, 1.2e-2, 5.2e-3, 2.7e-3 |
+| `plate`, 8, 4, 2, 1.4 mm: factors | 2.2e-3 | 1.1e-1, 1.9e-2, 5.1e-3, 3.8e-3 |
+| the same: frequencies | 7.4e-4 | 3.0e-2, 6.5e-3, 2.2e-3, 1.3e-3 |
+| the same: under the load | 2.7e-4 | 3.3e-2, 7.1e-3, 2.3e-3, 1.3e-3 |
+| `membrane`, 1000, 500, 250 mm | 3.6e-5 | 3.5e-3, 2.4e-4, 1.9e-5 |
+
+Large strains:
+
+| Model | Quantity | NGSolve, its own | Omphys, coarse to fine |
+| --- | --- | --- | --- |
+| `tube`, 2, 1, 0.5 mm (exact) | displacement | 1.9e-10 | 1.2e-5, 2.4e-6, 4.5e-7 |
+| | hoop stress | 9.0e-8 | 3.0e-3, 1.6e-3, 3.3e-4 |
+| | pressure | 2.7e-7 | 5.8e-3, 2.9e-3, 7.1e-4 |
+| | force on the ends | 4e-15 | 3.3e-5, 1.0e-5, 1.3e-6 |
+| `cylinder`, 2, 1, 0.5 mm (exact) | displacement | 4e-11 | 1.4e-5, 2.4e-6, 4.4e-7 |
+| | hoop stress | 1.9e-9 | 1.0e-3, 2.5e-4, 6.8e-5 |
+| | force on the ends | 1e-15 | 6.3e-5, 1.3e-5, 1.6e-6 |
+| `cook`, 4, 2, 1 mm | displacement | 3.1e-4 | 1.3e-3, 2.7e-4, 5.8e-5 |
+| | stress components | 7.4e-5 | 9.3e-3, 9.7e-4, 4.2e-4 |
+| `cook_rubber`, 4, 2, 1 mm | displacement | 7.6e-4 | 2.8e-3, 6.0e-4, 6.8e-5 |
+| | stress components | 3.1e-4 | 5.4e-3, 5.0e-4, 3.4e-4 |
+| `bar`, 5, 2.5, 1.5 mm | displacement | 6.6e-5 | 1.2e-3, 9.4e-4, 4.4e-4 |
+| | stress components | 4.6e-3 | 1.1e-1, 4.6e-2, 3.0e-2 |
+| | force | 2.6e-5 | 8.0e-4, 7.7e-4, 3.5e-4 |
+| `bar_rubber`, 5, 2.5, 1.5 mm | displacement | 2.9e-3 | 8.4e-3, 2.8e-3, 1.4e-3 |
+| | stress components | 3.3e-2 | 8.4e-2, 3.6e-2, 2.1e-2 |
+| | force | 3.7e-4 | 4.0e-3, 2.3e-3, 1.1e-3 |
+
+Motion (`dt`, `dt2`: a half and a quarter of the step on the same mesh):
+
+| Model | Quantity | NGSolve, its own | Omphys, coarse to fine |
+| --- | --- | --- | --- |
+| `pulse`, 4, 2, 1 mm, 1 mm `dt` (exact) | displacement | 7.3e-6 | 7.6e-2, 1.6e-2, 4.2e-3, 1.1e-3 |
+| `knock`, 1000, 500 mm, `dt`, `dt2` | displacement | 1.2e-3 | 2.5e-1, 6.7e-2, 1.4e-2, 3.2e-3 |
+| `swing`, 5, 2.5 mm, `dt`, `dt2` | displacement | 2.1e-3 | 1.3e-1, 4.6e-2, 1.0e-2, 2.3e-3 |
+| | kinetic energy | 7.0e-3 | 5.9e-2, 1.5e-2, 3.7e-3, 1.7e-3 |
+| | strain energy | 4.2e-3 | 7.7e-2, 2.1e-2, 6.7e-3, 2.4e-3 |
+| `swing_rubber`, the same | displacement | 3.3e-3 | 4.3e-2, 1.3e-2, 4.3e-3, 1.4e-3 |
+| | kinetic energy | 2.3e-3 | 5.7e-2, 1.5e-2, 2.9e-3, 6.7e-4 |
+| | strain energy | 7.1e-3 | 7.5e-2, 2.1e-2, 5.5e-3, 1.7e-3 |
 
 - **No discrepancy:** every difference falls as the mesh, or the time step, of Omphys is refined, and
   no parameter was adjusted.
-- **In motion the time step is the larger error**, and falls by four when the step is halved.
-- **In thin 3D parts the difference falls slowly**: @THIN@
+- **In motion the time step is the larger error**, and falls by about four when the step is halved.
+- **In thin 3D parts the difference falls slowly.** Omphys is above NGSolve at every mesh. In the strip, smaller
+  cells at the clamped end alone halve it.
+- **In the twisted bars the largest stress difference is on an edge**, at one point (`edge`). At the other four it is at
+  most 0.34 % (`bar`) and 0.25 % (`bar_rubber`) on the finest mesh. NGSolve's own 3.3 % in `bar_rubber` is its
+  coarser run, at the axis; there its finer run and Omphys differ by 0.1 %.
 
 ### The published values
 
@@ -77,8 +125,8 @@ difference between the two runs of NGSolve, or from the exact answer where there
 ### A pressure in a linear buckling step
 
 `buckling` keeps the direction of the pressure. A fluid's follows the wall, and buckles a thin pipe at three
-quarters of that load. For the pipe of this case Omphys gives a factor of @RING@, as NGSolve
-does with the load kept in direction (@DEAD@); with the pressure of a fluid NGSolve gives @FLUID@
+quarters of that load. For the pipe of this case Omphys gives a factor of 4.721, as NGSolve
+does with the load kept in direction (4.721); with the pressure of a fluid NGSolve gives 3.685
 (published, 3.692). Do not take the factor of Omphys as the limit of a wall under a fluid.
 
 ## What this does not show
@@ -90,7 +138,7 @@ does with the load kept in direction (@DEAD@); with the pressure of a fluid NGSo
 ## Regenerate
 
 ```bash
-# NGSolve (any machine with uv; about @MINUTES@ minutes, most of it the 3D bars and the swings; or name cases)
+# NGSolve (any machine with uv; about 55 minutes, most of it the 3D bars and the swings; or name cases)
 uv run --only-group reference-ngsolve python \
     benchmarks/validation/solid_open_reference/reference_open/solve_ngsolve.py
 # Omphys, in the FEM environment; then the tables
