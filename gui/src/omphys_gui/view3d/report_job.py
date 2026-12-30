@@ -43,6 +43,8 @@ from omphys_gui.model.results import ResultsError, RunResults, open_results
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.shown_units import ShownUnits
 from omphys_gui.model.titles import in_words
+from omphys_gui.model.unit_table import System
+from omphys_gui.model.units import use_system
 from omphys_gui.view3d.report_views import (
     ViewDrawing,
     colours_of,
@@ -87,6 +89,7 @@ class Report:
         self.index = SchemaIndex(schema)
         self.run: RunModel = model_of_run(manifest, job.text, self.folder)
         self.words = ModelWords(self.run.told, self.index) if self.run.told else None
+        use_system(System(job.system))
         self.units = ShownUnits(manifest, job.units)
         self.notes: list[str] = []
         self._mesh: Any = None
