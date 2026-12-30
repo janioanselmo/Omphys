@@ -58,11 +58,13 @@ from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
+from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
     DISPLACEMENT,
     Display,
     FieldRange,
     Marks,
+    Pin,
     ResultsScene,
     Section,
     SectionKind,
@@ -87,6 +89,9 @@ LIVE_CELLS = 200_000
 """Above this many cells the view follows the plane's slider only when it is released."""
 
 SLIDER_STEPS = 100
+
+CLICK_PX = 4
+"""A press and release farther apart than this turned the view, and read nothing."""
 
 EQUAL_VALUES = 10
 """How many equal values are drawn, until another number is written."""
@@ -296,6 +301,9 @@ class ResultsView(QWidget):
         self.count_box.setValue(EQUAL_VALUES)
         self.count_box.setToolTip(self.tr("How many values, evenly spread over the colours"))
         self.count_box.valueChanged.connect(self._redraw)
+        self.readings = Readings(self)
+        self.readings.changed.connect(self._read_again)
+        self._press: tuple[int, int] | None = None
         self.section_box = CompactBox(self)
         for text, kind in (
             (self.tr("Whole"), "none"),
@@ -463,7 +471,10 @@ class ResultsView(QWidget):
         marks.addWidget(self.streamlines_box)
         marks.addWidget(self.equal_box)
         marks.addWidget(self.count_box)
+        marks.addWidget(self.readings.extremes_box)
         marks.addStretch(1)
+        marks.addWidget(self.readings.label)
+        marks.addWidget(self.readings.point_edit, 3)
         fourth = QHBoxLayout()
         fourth.addWidget(self.play_button)
         fourth.addWidget(self.time_slider, 1)
@@ -481,6 +492,7 @@ class ResultsView(QWidget):
         layout.addWidget(self.report_row)
         layout.addWidget(self.notice)
         layout.addWidget(self.pages, 1)
+        layout.addWidget(self.readings.text)
         layout.addWidget(self.status)
         self.nothing = NoResults(self)
         self.nothing.run_requested.connect(self.run_requested)
@@ -588,7 +600,10 @@ class ResultsView(QWidget):
         """
         results = open_results(path)
         previous = self.field.stem if self.field is not None else ""
+        again = self.results is not None and self.results.model == results.model
+        spot = self.readings.spot if again else None
         self._forget()
+        self.readings.take(spot)
         self.results = results
         self.units.follow(results.manifest)
         self.units.restore(chosen_units())
@@ -642,6 +657,8 @@ class ResultsView(QWidget):
             page.open(None)
         self._camera_set = False
         self._camera_asked = self._axis_asked = None
+        self.readings.take(None)
+        self.readings.forget()
         self._say()
         for box in (self.field_box, self.frame_box, self.component_box):
             with QSignalBlocker(box):
@@ -830,6 +847,7 @@ class ResultsView(QWidget):
                     box.clear()
         if self.scene is not None:
             self.scene.clear()
+        self.readings.forget()
         self.line_page.show_nothing()
         with QSignalBlocker(self.pages):
             self.pages.setCurrentWidget(self.canvas)
@@ -896,6 +914,7 @@ class ResultsView(QWidget):
                 with QSignalBlocker(self.scale_box):
                     self.scale_box.setValue(automatic_scale(self.mesh, field))
         else:
+            self.readings.forget()
             if self.scene is not None:
                 self.scene.clear()
             self.line_page.panel.show_message(loaded.problem)
@@ -948,6 +967,8 @@ class ResultsView(QWidget):
         self.speed_box.setEnabled(several or swings)
         self.video_button.setEnabled((several or swings) and not self.video_row.busy)
         self.report_button.setEnabled(self.results is not None and not self.report_row.busy)
+        self.readings.extremes_box.setEnabled(shown)
+        self.readings.point_edit.setEnabled(shown)
         directed = shown and field is not None and field.vector
         self.arrows_box.setEnabled(directed)
         self.streamlines_box.setEnabled(directed and axes > 1)
@@ -1174,9 +1195,12 @@ class ResultsView(QWidget):
             self.line_page.show_field(
                 LineRequest(self.mesh, field, frame, display.component, limits, display.shown)
             )
+            self._read_values()
             self.changed.emit()
             return  # it says when it is done
-        if page is self.canvas and not self._draw(field, display):
+        if page is not self.canvas:
+            self._read_values()
+        elif not self._draw(field, display):
             self.changed.emit()
             return  # what is being found draws it
         self._shown()
@@ -1229,10 +1253,13 @@ class ResultsView(QWidget):
         if self.scene is None:
             plotter = self.canvas.open()
             if plotter is None:
+                self._read_values()
                 return True
             self.scene = ResultsScene(plotter, max(letter_scale(self), 1.0))
             if plotter.iren is not None:  # none in a plotter without a window
                 plotter.iren.add_observer("EndInteractionEvent", lambda *_: self.changed.emit())
+                plotter.iren.add_observer("LeftButtonPressEvent", self._pressed)
+                plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
         self.scene.paint = paint_of(self.palette())
         if self.playing and field.modes:
             # They do not move with the shape.
@@ -1247,9 +1274,49 @@ class ResultsView(QWidget):
             keep_camera=self._camera_set,
             camera=self._camera_asked,
             marks=marks,
+            pins=self._read_values(),
         )
         self._camera_set, self._camera_asked = True, None
         return True
+
+    # ------------------------------------------------------------------ values read
+    @property
+    def _swinging(self) -> bool:
+        """Whether a mode is moving: a value has no place to stay at."""
+        return self.playing and self.field is not None and self.field.modes
+
+    def _read_values(self) -> tuple[Pin, ...]:
+        """Read again at the place kept, and return the marks for the picture."""
+        field = self.field
+        if field is None or self.mesh is None or self.results is None:
+            return ()
+        pins = self.readings.refresh(self.mesh, field, self.display, self.results.manifest)
+        return () if self._swinging else pins
+
+    def _read_again(self) -> None:
+        if self.busy or self.mesh is None:
+            return  # the frame does it once read
+        pins = self._read_values()
+        if self.scene is not None and self.pages.currentWidget() is self.canvas:
+            self.scene.pin(pins)
+
+    def read_at(self, x: float, y: float) -> None:
+        """Read the value under a point of the picture (VTK's display coordinates)."""
+        if self.scene is None or self.busy or self.mesh is None or self._swinging:
+            return
+        spot = self.scene.spot_at(x, y)
+        if spot is not None:
+            self.readings.take(spot)
+
+    def _pressed(self, *_args: Any) -> None:
+        x, y = self.canvas.plotter.iren.get_event_position()
+        self._press = int(x), int(y)
+
+    def _released(self, *_args: Any) -> None:
+        x, y = self.canvas.plotter.iren.get_event_position()
+        start, self._press = self._press, None
+        if start is not None and max(abs(x - start[0]), abs(y - start[1])) <= CLICK_PX:
+            self.read_at(x, y)
 
     def _say_values(self, field: ResultField, frame: Frame, display: Display) -> None:
         """Write the range shown and the manifest's, so the numbers need no picture."""
