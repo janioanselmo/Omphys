@@ -64,6 +64,7 @@ PUBLISHED = {
     "20V_blood": (60.7, 4.0),
     "25V_blood": (79.7, 131.0),
 }
+BEYOND = ("25V_blood", "30V_excised")  # above 100 degC, outside the model: not run in Omphys
 MEASURED = {
     "20V_excised": ("0 x 0", "0 x 0"),
     "25V_excised": ("4 x 5", "5 x 6"),
@@ -248,6 +249,7 @@ def omphys_from_runs() -> dict[str, Any]:
         "exact": {name: exact_run(RESULTS / name) for name in EXACT_RUNS},
         "published": {
             name: published_run(RESULTS / f"published_{name}") for name in (*PUBLISHED, *MEASURED)
+            if name not in BEYOND
         },
     }
 
@@ -356,20 +358,27 @@ def exact_table(exact: dict[str, Any], omphys: dict[str, Any]) -> str:
 
 def published_tables(published: dict[str, Any], omphys: dict[str, Any]) -> str:
     """The published ablations: the paper, NGSolve and Omphys."""
+
+    def cells(run: dict[str, float] | None) -> tuple[str, str, str]:
+        if run is None:
+            return ("", "", "")
+        width, depth = run["lesion_width"] * 1e3, run["lesion_depth"] * 1e3
+        volume = run.get("lesion_volume_printed", run["lesion_volume"]) * 1e9
+        return (f"{run['T_max'] - 273.15:.2f}", f"{volume:.0f}", f"{width:.1f} x {depth:.1f}")
+
     first, second = [], []
     for name, (temperature, volume) in PUBLISHED.items():
-        cells = [name.replace("_", " "), f"{temperature:g}", f"{volume:g}"]
-        for run in (published["cases"][name]["p4_n180"], omphys[name]):
-            cells += [f"{run['T_max'] - 273.15:.2f}", f"{run['lesion_volume'] * 1e9:.1f}"]
-        first.append(cells)
+        theirs, ours = cells(published["cases"][name]["p4_n180"]), cells(omphys.get(name))
+        label = name.replace("_", " ")
+        first.append([label, f"{temperature:g}", f"{volume:g}", *theirs[:2], *ours[:2]])
     for name, (calculated, measured) in MEASURED.items():
-        cells = [name.replace("_", " "), measured, calculated]
-        for run in (published["cases"][name]["p4_n180"], omphys[name]):
-            cells.append(f"{run['lesion_width'] * 1e3:.2f} x {run['lesion_depth'] * 1e3:.2f}")
-        second.append(cells)
+        theirs, ours = cells(published["cases"][name]["p4_n180"]), cells(omphys.get(name))
+        label = name.replace("_", " ")
+        second.append([label, measured, calculated, theirs[2], ours[2], theirs[0], ours[0]])
     header = ["Case", "Paper, highest T (degC)", "Paper, lesion (mm3)"]
     header += ["NGSolve, T", "NGSolve, lesion", "Omphys, T", "Omphys, lesion"]
-    header_measured = ["Case", "Measured (mm)", "Paper, calculated", "NGSolve", "Omphys"]
+    header_measured = ["Case", "Measured, width x depth (mm)", "Paper, calculated", "NGSolve"]
+    header_measured += ["Omphys", "NGSolve, highest T", "Omphys, highest T"]
     return tools.table(header, first) + "\n\n" + tools.table(header_measured, second)
 
 
