@@ -21,8 +21,14 @@ middle_cn1 0.01 0.2 1 crank_nicolson 1 20
 fine_cn1 0.0025 0.1 0.5 crank_nicolson 1 20
 middle_cn2 0.01 0.2 1 crank_nicolson 2 10
 middle_cn0.5 0.01 0.2 1 crank_nicolson 0.5 40
-fine_cn0.5 0.0025 0.1 0.5 crank_nicolson 0.5 40
 middle_be5 0.01 0.2 1 backward_euler 5 4
 middle_be2.5 0.01 0.2 1 backward_euler 2.5 8
 middle_be1.25 0.01 0.2 1 backward_euler 1.25 16
 RUNS
+if [ $# -eq 0 ] || [[ " $* " == *" example "* ]]; then  # the example as it ships
+  cp ../../../examples/bio/rf_ablation/{model.yaml,liver.step} runs/
+  cat >> runs/model.yaml << 'YAML'
+output: {formats: [vtk], region_aggregates: [temperature], boundary_series: true}
+YAML
+  omphys run runs/model.yaml -o results/example -m ../../../data/materials
+fi

@@ -310,7 +310,7 @@ def lesion(problem: Ablation) -> dict[str, float]:
         return problem.sample(field, r, z)
 
     nodes, weights = np.polynomial.legendre.leggauss(4)
-    reach = min(20.0, 0.75 * case.radius)
+    reach = 0.75 * case.radius
     lowest, highest = case.tip - 2 * reach / 3, case.bare_end + 2 * reach / 3
     volume, widest, top = 0.0, 0.0, case.tip
     for low, high, inner in ((lowest, case.tip, 0.0), (case.tip, highest, case.needle)):

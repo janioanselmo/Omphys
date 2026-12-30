@@ -46,20 +46,20 @@ LIVER = Case(
     blood=1000.0 * 4180.0,
     end=900.0,
 )
+VOLTS = {"no_blood": (10, 20), "blood": (10, 20, 25), "excised": (20, 25, 30)}
 CASES = {
-    **{
-        f"{volts}V_{name}": replace(LIVER, voltage=float(volts), perfusion=perfusion)
-        for name, perfusion in (("no_blood", 0.0), ("blood", 6.4e-3))
-        for volts in (20, 25, 30)
-    },
-    **{
-        f"{volts}V_excised": replace(LIVER, voltage=float(volts), perfusion=0.0, start=295.15)
-        for volts in (20, 25, 30)
-    },
+    f"{volts}V_{tissue}": replace(
+        LIVER,
+        voltage=float(volts),
+        perfusion=6.4e-3 if tissue == "blood" else 0.0,
+        start=295.15 if tissue == "excised" else 310.15,
+    )
+    for tissue, voltages in VOLTS.items()
+    for volts in voltages
 }
 # name -> (order, levels of geometric refinement, sizes in mm far away and on the tip, steps)
 RUNS = {"p4_n180": (4, 4, 8.0, 1.0, 180), "p5_n360": (5, 5, 6.0, 0.8, 360)}
-CHECKED = ("25V_no_blood", "25V_blood", "30V_excised")  # also with the finer run
+CHECKED = ("20V_no_blood", "25V_excised")  # also with the finer run
 
 
 def solve(

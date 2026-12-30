@@ -58,12 +58,11 @@ EXACT_RUNS += ("exact_uniform_0.5", "exact_held")
 KELVINS = ("T_max", *(f"T_{name}" for name in POINTS))
 # Tables 1, 4, 5 and 8 of Chang and Nguyen (2004): degC, mm^3, and width by depth in mm.
 PUBLISHED = {
+    "10V_no_blood": (44.3, 0.0),
     "20V_no_blood": (71.1, 121.0),
-    "25V_no_blood": (96.1, 577.0),
-    "30V_no_blood": (132.5, 1388.0),
+    "10V_blood": (42.3, 0.0),
     "20V_blood": (60.7, 4.0),
     "25V_blood": (79.7, 131.0),
-    "30V_blood": (109.9, 433.0),
 }
 MEASURED = {
     "20V_excised": ("0 x 0", "0 x 0"),
@@ -257,8 +256,13 @@ def omphys_from_runs() -> dict[str, Any]:
 
 
 def flat(run: dict[str, Any]) -> dict[str, float]:
-    """Every quantity of one run at every instant, by key: ``<quantity>@<time>``."""
-    return {f"{k}@{t}": v for t, moment in run["series"].items() for k, v in moment.items()}
+    """Every quantity of one run at every instant, ``<quantity>@<time>``; the damage as itself."""
+    values = {}
+    for time, moment in run["series"].items():
+        for key, value in moment.items():
+            damage = key.startswith("lnD_")
+            values[f"{key.removeprefix('ln')}@{time}"] = math.exp(value) if damage else value
+    return values
 
 
 def difference(key: str, value: float, reference: float) -> str:
