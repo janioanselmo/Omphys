@@ -185,7 +185,7 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was
 | Perfused slab, degree 2 | Exact | 10⁻⁹ K | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_analytic.py) |
 | Thermal damage in a ramp from 37 to 57 °C, steps of 60, 30 and 15 s | Exact | 16 %, 4.0 %, 1.0 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_damage.py) |
 | Current between needles in banana, 200, 350 and 500 V | **Measured** (Andrade and others, 2023) | **−7 %, −21 %, −20 %**; the last two are outside the interval of the measurements | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_needles/README.md) |
-| Ablation of liver with a needle, 22 V, 120 s, degree 2, refined at the tip | Program (NGSolve) | impedance and power 7·10⁻⁶; highest temperature 0.002 K; lesion 10⁻⁴. On the coarsest of three meshes: 2·10⁻⁴, 0.012 K and 5·10⁻⁴ | By hand: [ablation](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md) |
+| Ablation of liver with a needle, 22 V, 120 s, degree 2, refined at the tip | Program (NGSolve) | impedance and power 7·10⁻⁶; highest temperature 0.002 K; lesion 2·10⁻⁴. On the coarsest of three meshes: 3·10⁻⁴, 0.010 K and 2·10⁻³ | By hand: [ablation](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md) |
 | The same as the example ships, degree 1, 1 mm, steps of 5 s | Program (NGSolve) | current 3.6 %, highest temperature −2.2 K, **lesion +9.2 %** | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md) |
 
 The cause of the 20 % was not found. No value was adjusted.

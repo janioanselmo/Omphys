@@ -64,13 +64,13 @@ Yardstick: NGSolve order 6, 240 steps (33 254 unknowns). Differences from it:
 
 | Quantity | Yardstick | NGSolve order 5, 120 steps | Omphys coarse, 1 s | Omphys middle, 1 s | Omphys fine, 1 s |
 | --- | --- | --- | --- | --- | --- |
-| Current | 0.130448 A | +5.8e-6 | +2.2e-4 | +4.2e-5 | −6.6e-6 |
-| Impedance | 168.650 Ω | −5.8e-6 | −2.2e-4 | −4.2e-5 | +6.6e-6 |
-| Power | 2.86985 W | +5.8e-6 | +2.2e-4 | +4.2e-5 | −6.6e-6 |
-| Highest temperature | 89.434 °C | −0.3 mK | −12 mK | −3.5 mK | −2.3 mK |
-| Temperature 2 mm beside the tip | 72.543 °C | +6.7 mK | −17 mK | −5.2 mK | −3.2 mK |
-| Damage 4 mm from the axis | 1.8812 | +8e-5 | +2.7e-2 | +7.1e-3 | +1.9e-3 |
-| Lesion, volume printed by `omphys run` | 675.71 mm³ | +2.5e-5 | +5.4e-4 | −9.3e-4 | −1.0e-4 |
+| Current | 0.130448 A | +5.8e-6 | +2.6e-4 | +4.3e-5 | −6.5e-6 |
+| Impedance | 168.650 Ω | −5.8e-6 | −2.6e-4 | −4.3e-5 | +6.5e-6 |
+| Power | 2.86985 W | +5.8e-6 | +2.6e-4 | +4.3e-5 | −6.5e-6 |
+| Highest temperature | 89.434 °C | −0.3 mK | −10 mK | −3.4 mK | −2.3 mK |
+| Temperature 2 mm beside the tip | 72.543 °C | +6.7 mK | −9.1 mK | −4.9 mK | −3.2 mK |
+| Damage 4 mm from the axis | 1.8812 | +8e-5 | +2.9e-2 | +7.1e-3 | +1.9e-3 |
+| Lesion, volume printed by `omphys run` | 675.71 mm³ | +2.5e-5 | +1.9e-3 | −1.1e-3 | −2.0e-4 |
 
 In time, on the fine mesh: current and impedance within 5.8e-5 at the six instants from 20 to 120 s,
 the highest temperature within 16 mK (at 20 s; 3.5 mK from 60 s on), the lesion within 3.7e-3 at 20 s,
@@ -80,8 +80,8 @@ Time steps, on the middle mesh:
 
 | Scheme and step | Highest temperature | Lesion |
 | --- | --- | --- |
-| Crank–Nicolson, 2 s, 1 s, 0.5 s | −9.7, −3.5, −2.0 mK | −1.1e-3, −9.3e-4, −7.9e-4 |
-| backward Euler, 5 s, 2.5 s, 1.25 s | −0.40, −0.19, −0.09 K | −2.7e-2, −1.3e-2, −5.9e-3 |
+| Crank–Nicolson, 2 s, 1 s, 0.5 s | −9.6, −3.4, −1.9 mK | −1.4e-3, −1.1e-3, −1.1e-3 |
+| backward Euler, 5 s, 2.5 s, 1.25 s | −0.40, −0.19, −0.09 K | −2.7e-2, −1.3e-2, −6.1e-3 |
 
 - **No discrepancy on these meshes:** each difference is the error of the mesh and of the step, and falls
   with them.
@@ -112,7 +112,19 @@ devices", *BioMedical Engineering OnLine* 3:27, 2004
 lesions measured in excised porcine liver at 22 °C. `published.yaml` and
 `reference_open/published_ngsolve.py` run it with the printed data and no adjustment.
 
-@published@
+| Case | Paper, highest temperature and lesion | NGSolve | Omphys |
+| --- | --- | --- | --- |
+| 10 V, no blood | 44.3 °C, 0 mm³ | 49.14 °C, 2508 mm³ | 49.14 °C, 2494 mm³ |
+| 20 V, no blood | 71.1 °C, 121 mm³ | 95.40 °C, 25 965 mm³ | 95.41 °C, 25 996 mm³ |
+| 10 V, blood | 42.3 °C, 0 mm³ | 45.60 °C, 514 mm³ | 45.60 °C, 514 mm³ |
+| 20 V, blood | 60.7 °C, 4 mm³ | 85.80 °C, 10 788 mm³ | 85.80 °C, 10 769 mm³ |
+| 25 V, blood | 79.7 °C, 131 mm³ | 125.99 °C, 21 952 mm³ | 125.99 °C, 21 915 mm³ |
+
+| Excised liver, from 22 °C | Measured, width × depth | Paper, calculated | NGSolve | Omphys |
+| --- | --- | --- | --- | --- |
+| 20 V | none | none | 11.1 × 24.8 mm | 11.1 × 24.8 mm |
+| 25 V | 5 × 6 mm | 4 × 5 mm | 19.3 × 30.4 mm | 19.3 × 30.4 mm |
+| 30 V | 10 × 22 mm | 10 × 21 mm | 26.6 × 36.4 mm | 26.7 × 36.5 mm |
 
 With the printed data the two programs agree with each other and not with the printed results: they
 give higher temperatures and larger lesions than the paper's calculation and than the

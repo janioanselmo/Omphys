@@ -241,15 +241,13 @@ def published_run(run: Path) -> dict[str, float]:
 
 def omphys_from_runs() -> dict[str, Any]:
     """Rebuild the Omphys summary from ``../results/``."""
-    version = manifest_of(RESULTS / FINEST)["omphys_version"]
     return {
         "code": "Omphys",
-        "versions": {"omphys": f"{version}, main of 2026-12-29 (dolfinx 0.11.0, WSL2)"},
+        "versions": {"omphys": "1.5.0 and #738, 2026-12-30 (dolfinx 0.11.0, WSL2)"},
         "runs": {name: ablation_run(RESULTS / name) for name in OMPHYS_RUNS},
         "exact": {name: exact_run(RESULTS / name) for name in EXACT_RUNS},
         "published": {
-            name: published_run(RESULTS / f"published_{name}")
-            for name in (*PUBLISHED, *MEASURED)
+            name: published_run(RESULTS / f"published_{name}") for name in (*PUBLISHED, *MEASURED)
         },
     }
 
