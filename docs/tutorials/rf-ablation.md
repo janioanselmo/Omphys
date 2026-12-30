@@ -93,7 +93,9 @@ threshold Ω at 1 to see the lesion, elongated along the bare tip.
 
 ## What next
 
-- Refine the mesh (`max_size: 0.25 mm`) and see the lesion converge.
+- Refine the mesh (`max_size: 0.25 mm`) and halve the time step: this model is coarse, to run fast,
+  and its lesion is 9 % larger than the converged one, 0.676 cm³
+  ([comparison with another program](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md)).
 - Raise the voltage until the tissue reaches 100 °C: above it the tissue
   boils and σ drops, which this model does not describe.
 - Compare `perfusion_damage: none` and `stasis`: the lesion grows when the

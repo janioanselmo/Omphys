@@ -1,0 +1,55 @@
+# The ablations of I. A. Chang and U. D. Nguyen, "Thermal modeling of lesion growth with
+# radiofrequency ablation devices", BioMedical Engineering OnLine 3:27, 2004,
+# doi 10.1186/1475-925X-3-27: 20 mm of bare tip at a constant voltage for 15 minutes. Their data;
+# what they do not say is listed in reference_open/published_ngsolve.py.
+# Mesh: python make_mesh.py ablation.msh --published. run_published.sh changes the voltage, the
+# perfusion and the temperature of the start.
+schema_version: 1
+name: rf_ablation_published
+geometry:
+  space: 2d_axisymmetric        # x = r, y = z
+  regions: [liver]
+  boundaries: [active_tip, side, bottom, top]
+  source: {mesh: ablation.msh, unit: mm}
+materials:
+  liver:
+    regions: liver
+    properties:
+      density: 1060 kg/m^3
+      heat_capacity: 3600 J/(kg*K)
+      thermal_conductivity: 0.502 W/(m*K)
+      blood_perfusion_rate: 6.4e-3 1/s
+      damage_frequency_factor: 7.39e39 1/s
+      damage_activation_energy: 2.577e5 J/mol
+      electrical_conductivity:  # their equation 4, a polynomial in the temperature
+        expression: "0.143508395294[S/m]*(1 + 0.0172805142795[1/K]*(temperature - 310.15[K])
+          + 6.44455433012e-05[1/K^2]*(temperature - 310.15[K])^2)"
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: active_tip, electric_potential: 25 V}
+      - {type: ground, boundaries: [side, bottom, top]}
+  tissue:
+    type: bioheat
+    discretization: {degree: 2}
+    options: {thermal_damage: arrhenius, perfusion_damage: exponential}
+    parameters:
+      blood_density: 1000 kg/m^3
+      blood_heat_capacity: 4180 J/(kg*K)
+      arterial_temperature: 37 degC
+    boundary_conditions:
+      - {type: temperature, boundaries: [side, bottom, top], temperature: 37 degC}
+    initial: {temperature: 37 degC}
+couplings:
+  joule: {type: joule_heating, physics: {electric: electric, heat: tissue}}
+studies:
+  ablation:
+    steps:
+      - type: transient
+        span: {end: 900 s, step: 5 s}
+        scheme: crank_nicolson
+        output_every: 180
+        coupling: {tolerance: 1e-8, acceleration: aitken}
+output: {formats: [vtk], region_aggregates: [temperature], boundary_series: true}

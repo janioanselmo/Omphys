@@ -210,3 +210,12 @@ scikit-fem P2. On Linux the wheel (4.15.2) gives the meshes of the committed run
 agreement on the same mesh (relative 2e-7); if another version changes the mesh, the output says so and the
 tolerance is 2e-4, a few times what a changed mesh was measured to move. As in decision 5, the
 Omphys side stays the committed JSON.
+
+## Note (2026-12-30): radiofrequency ablation (`STABLE_COMPARISONS`)
+
+`rf_ablation_reference` compares `examples/bio/rf_ablation` with NGSolve: coupled, nonlinear and
+transient, with a lesion. NGSolve solves the two fields together at order 3 to 6, so it shares neither
+the coupling, nor the time scheme, nor the meshes with Omphys. Parts with an exact answer come first, in both
+programs. No discrepancy on meshes refined at the tip. The weekly job solves one small run (order 4,
+30 steps) again. On the way it found a defect, corrected in #738: `perfusion_damage: exponential` with degree 2
+on a coarse mesh (note of the same day in ADR 0038).

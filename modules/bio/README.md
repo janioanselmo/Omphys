@@ -71,6 +71,8 @@ from release 1.0.0 (it joined `scripts/release.py` `PACKAGES` on
    follows the tissue's own Ω, done 2026-12-11), A and E_a for fat (none
    found; skin, liver, muscle and blood are in the library), and the
    cross-comparison with a reference ablation case from the author's thesis.
+   The example ablation was compared with NGSolve (2026-12-30,
+   [`rf_ablation_reference`](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md)).
 3. SAR / Joule heating: done (source per unit mass, output
    `specific_absorption_rate`), with σ(T) and the RF ablation example
    (2026-12-11).

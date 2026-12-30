@@ -1,0 +1,50 @@
+# A needle of infinite length in perfused tissue with constant properties, stationary: electric
+# field, Joule heat and bioheat against a closed form. Data: J. A. Lopez Molina, M. J. Rivera and
+# E. Berjano, Mathematical Biosciences and Engineering 13(2):281-301, 2016,
+# doi 10.3934/mbe.2015003, section 3.2.1 (dry electrode), with the far face at 60 mm.
+schema_version: 1
+name: exact_tube
+geometry:
+  space: 2d_axisymmetric
+  regions: [tissue]
+  boundaries: [needle, far]
+  source:
+    primitive: rectangle
+    origin: [1.5 mm, 0 mm]
+    size: [58.5 mm, 2 mm]
+    sides: {needle: xmin, far: xmax}
+mesh: {max_size: 0.5 mm}
+materials:
+  tissue:
+    regions: tissue
+    properties:
+      electrical_conductivity: 0.33 S/m
+      thermal_conductivity: 0.502 W/(m*K)
+      density: 1060 kg/m^3
+      heat_capacity: 3600 J/(kg*K)
+      blood_perfusion_rate: 6.4e-3 1/s
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:   # 1.9 mA/mm^2 at the needle: j r ln(60/1.5) / sigma
+      - {type: electric_potential, boundaries: needle, electric_potential: 31.858504376438542 V}
+      - {type: ground, boundaries: far}
+  tissue:
+    type: bioheat
+    discretization: {degree: 2}
+    parameters:
+      blood_density: 1000 kg/m^3
+      blood_heat_capacity: 4148 J/(kg*K)
+      arterial_temperature: 37 degC
+    boundary_conditions: [{type: temperature, boundaries: far, temperature: 37 degC}]
+couplings:
+  joule: {type: joule_heating, physics: {electric: electric, heat: tissue}}
+studies:
+  main: {steps: [{type: stationary}]}
+probes:
+  needle: {point: [1.5 mm, 1 mm]}
+  at_3mm: {point: [3 mm, 1 mm]}
+  at_5mm: {point: [5 mm, 1 mm]}
+  at_10mm: {point: [10 mm, 1 mm]}
+output: {formats: []}
