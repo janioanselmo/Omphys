@@ -1154,7 +1154,8 @@ class LineViewDoc(_FieldViewDoc):
     """A field plotted over a straight line.
 
     The line goes ``along`` an axis through the middle of the geometry, or ``from`` a point
-    ``to`` another. ``as_table`` shows its values as a table.
+    ``to`` another. ``as_table`` shows its values as a table; ``same_colours`` keeps one range
+    of values over all the instants.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -1165,6 +1166,7 @@ class LineViewDoc(_FieldViewDoc):
     end: list[QuantityText] | None = Field(default=None, alias="to")
     points: int = Field(default=201, ge=2, strict=True)
     as_table: bool = False
+    same_colours: bool = False
 
     @model_validator(mode="after")
     def _one_line(self) -> LineViewDoc:

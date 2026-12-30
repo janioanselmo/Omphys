@@ -33,6 +33,7 @@ CAMERA = {"position": [1, 1, 1], "target": [0, 0, 0], "up": [0, 0, 1]}
             "camera": CAMERA,
         },
         {"type": "line", "field": "temperature", "along": "x"},
+        {"type": "line", "field": "temperature", "along": "x", "same_colours": True},
         {"type": "line", "field": "T", "from": ["0 m", "0 m"], "to": ["1 m", "0 m"], "points": 9},
         {"type": "probes", "field": "temperature", "probe": "axis", "as_table": True},
         {"type": "table", "table": "boundary_quantities"},
