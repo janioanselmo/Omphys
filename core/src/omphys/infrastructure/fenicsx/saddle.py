@@ -77,6 +77,11 @@ momentum's, so that what is left of the first does not hide the second in Newton
 RESTART = 50
 """Vectors kept by the flexible GMRES, two of the size of the system for each."""
 
+GROUP_RESTART = 200
+"""As :data:`RESTART`, in a coupled group. At a Rayleigh number of 1e5 the first iterations go to a
+few slow modes of the buoyancy, which each restart forgets: 54 to 80 iterations without it, and
+no convergence in 300 with 50 vectors. Only those used take memory."""
+
 MAX_ITERATIONS = 300
 """Iterations after which a linear system is given up."""
 
@@ -288,7 +293,7 @@ class SaddleSolver:
         self._outer = PETSc.KSP().create(matrix.comm)
         self._outer.setOperators(operator)
         self._outer.setType("fgmres")
-        self._outer.setGMRESRestart(RESTART)
+        self._outer.setGMRESRestart(RESTART if self._parts.alone else GROUP_RESTART)
         self._outer.getPC().setType("python")
         self._outer.getPC().setPythonContext(self._parts)
 
@@ -339,6 +344,8 @@ class _Preconditioner:
         self.velocity = 0 if group is None else group.first
         """The block of the velocity."""
         self.pressure = self.velocity + 1
+        self.alone = group is None
+        """Whether the system is the flow's own, not a coupled group's."""
         self._others = [
             k for k in range(len(self._spaces)) if k not in (self.velocity, self.pressure)
         ]
