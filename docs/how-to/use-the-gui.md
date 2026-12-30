@@ -582,6 +582,8 @@ how far it is; if the run fails, it says so, and the *Log* has the reason. The c
 | *Arrows* | a vector field's arrows, at 400 points at most |
 | *Streamlines* | lines that follow the direction of a vector field (a velocity, a heat flux) from side to side, spread evenly. In a solid they are seen inside it, coloured by the field; with *Slice* they are those that cross the plane, and with *Clip* the part below it. How close they are says nothing of how strong the field is: the colour does. A line ends within a fraction of a cell of the side, and a closed one after three diagonals of the geometry |
 | *Equal values*, and how many | where the field has each of that many values, evenly spread over the colours: lines in a flat geometry or in a slice, surfaces in a solid. The line under the view says how far apart they are. A closed surface hides those inside it: *Clip* shows them |
+| *Largest and smallest* | marks where the field is largest and smallest at that instant, in what the section leaves. See [Read a value](#read-a-value) |
+| *Point* | the place whose value is read: click the picture, or type it (`12 mm, 5 mm`) and press Enter |
 
 Both are found in the values at the mesh vertices. A field with one value for each cell is first averaged at the
 vertices. In a large mesh they take some seconds, and the window can be used meanwhile. They are not
@@ -592,6 +594,29 @@ gives the range shown and the one in the run's manifest, which holds for the las
 for a vector, over all its components. The two are equal for elements of degree 1. The files
 hold the values at the mesh vertices, so a field of degree 2 may have a slightly larger range in
 the manifest, reached between them. A mode shape has no unit: only its shape means something.
+
+(read-a-value)=
+**Read a value.** Click the picture: the value is written there, and under the picture with its place. A drag still
+turns the view. The place stays while you change the step, the field, the component or the unit; empty *Point* to take
+it away. Typing the place needs no picture and no mouse, and reaches the inside of a solid.
+
+- **The value is interpolated in the element**, between the values that the files hold at the mesh vertices; it is
+  not read from the colour. For a field solved with degree 2 or more that is not the whole solution between
+  the vertices, and the text says so: a [probe](../reference/model-file.md#probes) of the model is more exact.
+- **The place is that of the geometry as built**, also on the deformed shape. On a clip or a slice it is that of the cut;
+  with *Streamlines* or *Equal values* in a solid, that of the line or surface under the mouse.
+- **A field that jumps** between elements (a flux, a stress kept cell by cell) has the value of the element that was
+  clicked, which is outlined. On the border of two, the text says which side it is and what the other has.
+- **A vector** has its magnitude or the component chosen, and all its components.
+- **A mode shape** has no unit, and nothing is read while it swings.
+- In a 2D axisymmetric model x is the radius r, and y is z.
+
+*Largest and smallest* looks at the mesh vertices, and says when other places have the same value. For a stress, a flux or another
+field that comes from the slopes of the solution, it warns when a corner is there: at an inner corner, or
+where a support ends at a corner, the value may keep growing as the mesh is refined. Compare two meshes
+before you use it.
+
+Saved views, videos and reports do not keep these marks.
 
 (units-of-the-results)=
 **Units.** Results are shown in everyday units, always written beside the values: a temperature in °C, a
