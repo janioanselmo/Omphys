@@ -6,9 +6,8 @@ shared with the Omphys side:
 
 - the equations come from differentiating an energy, not from a weak form. A pressure that
   follows the surface is the pressure times the volume it sweeps;
-- the nearly incompressible cases have the displacement alone as unknown, at order 5 to 8
-  (Omphys: displacement and pressure, degrees 2 and 1); only the tube, incompressible,
-  has a pressure;
+- the nearly incompressible cases have a pressure that jumps from cell to cell, two orders below
+  the displacement (Omphys: a continuous one, degrees 2 and 1);
 - eigenvalues: block Krylov spaces of ``K^-1 B`` (Omphys: SLEPc);
 - time: a Runge-Kutta method of order 4, implicit and L-stable (Omphys: generalized-alpha,
   order 2);
@@ -24,6 +23,7 @@ Run with::
 
 from __future__ import annotations
 
+import itertools
 import math
 import sys
 from collections.abc import Callable
@@ -39,19 +39,20 @@ import solids
 
 HERE = Path(__file__).resolve().parent
 MPA, MM = 1e6, 1e-3
+THREADS = 4
 DENSITY = 1e-12  # kg/m^3 -> t/mm^3
 
 # case -> name of the run -> order, levels of refinement at the corners, cells (mm), step (s)
 CASES: dict[str, dict[str, tuple[float, ...]]] = {
     "ring": {"p4_h20": (4, 0, 20.0), "p6_h20": (6, 0, 20.0)},
-    "beam": {"p4_l1_h20": (4, 1, 20.0), "p5_l2_h20": (5, 2, 20.0)},
+    "beam": {"p3": (3, 0, 0.0), "p5": (5, 0, 0.0)},
     "plate": {"p4_h10": (4, 0, 10.0), "p5_h10": (5, 0, 10.0)},
     "tube": {"p4_h5": (4, 0, 5.0), "p8_h5": (8, 0, 5.0)},
     "cylinder": {"p4_h5": (4, 0, 5.0), "p8_h5": (8, 0, 5.0)},
-    "cook": {"p5_l4_h10": (5, 4, 10.0), "p7_l6_h10": (7, 6, 10.0)},
-    "cook_rubber": {"p6_l4_h10": (6, 4, 10.0), "p8_l6_h10": (8, 6, 10.0)},
-    "bar": {"p4_l1_h5": (4, 1, 5.0), "p5_l1_h5": (5, 1, 5.0)},
-    "bar_rubber": {"p4_l1_h5": (4, 1, 5.0), "p5_l1_h5": (5, 1, 5.0)},
+    "cook": {"p5_l1_h5": (5, 1, 5.0), "p6_l2_h5": (6, 2, 5.0)},
+    "cook_rubber": {"p5_l1_h5": (5, 1, 5.0), "p6_l2_h5": (6, 2, 5.0)},
+    "bar": {"p3": (3, 0, 0.0), "p4": (4, 0, 0.0)},
+    "bar_rubber": {"p3": (3, 0, 0.0), "p4": (4, 0, 0.0)},
     "membrane": {"p5_l4_h2500": (5, 4, 2500.0), "p8_l6_h2500": (8, 6, 2500.0)},
     "pulse": {"p5_h5": (5, 0, 5.0, 5e-7), "p7_h5": (7, 0, 5.0, 2.5e-7)},
     "knock": {"p5_l4_h2500": (5, 4, 2500.0, 1e-3), "p7_l5_h2500": (7, 5, 2500.0, 5e-4)},
@@ -111,12 +112,8 @@ def build_mesh(case: str, order: int, levels: int, size: float) -> Any:
             ((0, 0), (2 * b, 0), (2 * b, 2 * b), (0, 2 * b)), ("cut_y", "", "", "cut_x")
         )
         return _finish(ring, 2, order, levels, size)
-    if case == "beam":
-        body = _box((0, 0, 0), solids.BEAM)
-        body.faces.Min(_axis("x")).name, body.faces.Max(_axis("x")).name = "clamped", "end"
-        for edge in body.faces.Min(_axis("x")).edges:
-            edge.hpref = 1
-        return _finish(body, 3, order, levels, size)
+    if case in BRICKS:
+        return _bricks(*(_split(lines, int(levels)) for lines in BRICKS[case]))
     if case == "plate":
         side, t = solids.PLATE, solids.PLATE_THICKNESS
         body = _box((0, 0, 0), (side, side, t))
@@ -128,14 +125,6 @@ def build_mesh(case: str, order: int, levels: int, size: float) -> Any:
         ):
             face.name = name
         body = body - Cylinder(Pnt(0, 0, -1), Z, r=solids.PLATE_HOLE, h=t + 2)
-        return _finish(body, 3, order, levels, size)
-    if case in ("bar", "bar_rubber"):
-        side, length = solids.BAR
-        body = _box((-side / 2, -side / 2, 0), (side / 2, side / 2, length))
-        body.faces.Min(_axis("z")).name, body.faces.Max(_axis("z")).name = "still", "turned"
-        for edge in body.edges:
-            if _near(edge.center.z, 0) or _near(edge.center.z, length):
-                edge.hpref = 1
         return _finish(body, 3, order, levels, size)
     if case in ("cook", "cook_rubber"):
         points, names = solids.COOK, ("", "end", "", "clamped")
@@ -157,6 +146,46 @@ def build_mesh(case: str, order: int, levels: int, size: float) -> Any:
     return _finish(_flat(points, names, held), 2, order, levels, size)
 
 
+# Planes that cut the 3D bars into bricks, thinner towards the edges of the held ends.
+_THICK, _TALL = solids.BEAM[1:]
+_HALF, _LONG = solids.BAR[0] / 2, solids.BAR[1]
+_SIDE = (-_HALF, -0.9 * _HALF, 0.0, 0.9 * _HALF, _HALF)
+_ALONG = (0.0, 0.5, 3.0, 10.0, 20.0, 30.0, _LONG - 3, _LONG - 0.5, _LONG)
+BRICKS = {
+    "beam": (
+        (0.0, 0.1, 0.7, 4.0, 12.0, 30.0, 60.0, 100.0, 150.0, solids.BEAM[0]),
+        (0.0, 0.3, _THICK - 0.3, _THICK),
+        (0.0, 0.3, 2.0, _TALL / 2, _TALL - 2, _TALL - 0.3, _TALL),
+    ),
+    "bar": (_SIDE, _SIDE, _ALONG),
+    "bar_rubber": (_SIDE, _SIDE, _ALONG),
+}
+
+
+def _split(planes: tuple[float, ...], times: int) -> tuple[float, ...]:
+    """Halve every interval ``times`` times."""
+    for _ in range(times):
+        middles = [(a + b) / 2 for a, b in itertools.pairwise(planes)]
+        planes = tuple(sorted((*planes, *middles)))
+    return planes
+
+
+def _bricks(xs: tuple[float, ...], ys: tuple[float, ...], zs: tuple[float, ...]) -> Any:
+    """Return a mesh of bricks between the planes ``x = xs``, ``y = ys`` and ``z = zs``."""
+    from ngsolve.meshes import MakeStructured3DMesh
+
+    counts = [len(planes) - 1 for planes in (xs, ys, zs)]
+
+    def place(x: float, y: float, z: float) -> tuple[float, float, float]:
+        at = zip((x, y, z), (xs, ys, zs), counts, strict=True)
+        found = [planes[round(part * count)] for part, planes, count in at]
+        return found[0], found[1], found[2]
+
+    nx, ny, nz = counts
+    # Its names: back x = low, front x = high, bottom z = low, top z = high, left and right y.
+    return MakeStructured3DMesh(hexes=True, nx=nx, ny=ny, nz=nz, mapping=place)
+
+
 def _axis(name: str) -> Any:
     from netgen.occ import X, Y, Z
 
@@ -169,12 +198,12 @@ RINGS = ("tube", "cylinder", "pulse")  # (r, z)
 HELD = {
     "ring": ("cut_x", "cut_y"),
     "plate": ("cut_x", "cut_y", "pressed|beside"),
-    "bar": ("still|turned",) * 3,
-    "bar_rubber": ("still|turned",) * 3,
+    "bar": ("bottom|top",) * 3,
+    "bar_rubber": ("bottom|top",) * 3,
     "tube": ("", "bottom|top"),
     "cylinder": ("", "bottom|top"),
     "pulse": ("", "bottom|top"),
-    "beam": ("clamped",) * 3,
+    "beam": ("back",) * 3,
 }
 
 
@@ -235,10 +264,15 @@ def _soft(w: Any, case: str, material: solids.Material) -> Any:
 
 
 def _rubber(w: Any, case: str, material: solids.Material, p: Any = None) -> Any:
-    """Neo-Hookean energy of shape alone, plus that of volume; ``p`` keeps an incompressible one."""
+    """Neo-Hookean energy of shape alone, plus that of volume; ``p`` is the pressure, if unknown."""
+    import ngsolve as ng
+
     _, j, first = _stretched(w, case)
-    shape = material.shear / 2 * (j ** (-2 / 3) * first - 3)
-    return shape + (material.bulk / 2 * (j - 1) ** 2 if p is None else -p * (j - 1))
+    shape = material.shear / 2 * (ng.exp(-2 / 3 * ng.log(j)) * first - 3)
+    if p is None:
+        return shape + material.bulk / 2 * (j - 1) ** 2
+    flexible = 0.0 if material.poisson == 0.5 else 1 / material.bulk
+    return shape - p * (j - 1) - flexible / 2 * p * p
 
 
 def _cauchy(w: Any, case: str, material: solids.Material, p: Any = None) -> Any:
@@ -260,33 +294,42 @@ def _factor(matrix: Any, free: Any, *, positive: bool = True) -> Any:
     return matrix.Inverse(free, inverse="sparsecholesky" if positive else "umfpack")
 
 
-def _settle(energy: Any, moved: Any, *, positive: bool = True, passes: int = 40) -> None:
-    """Newton's method for a stationary point of ``energy``; shorter steps while it grows."""
+def _settle(energy: Any, state: Any, *, positive: bool = True, passes: int = 40) -> None:
+    """Newton's method for a stationary point of ``energy``; shorter steps while it grows.
+
+    With ``energy.condense`` the unknowns inside the cells are eliminated cell by cell.
+    """
     import ngsolve as ng
 
-    free = moved.space.FreeDofs()
-    force, step, kept = (moved.vec.CreateVector() for _ in range(3))
-    mask = np.array([bool(b) for b in free])
+    condensed = energy.condense
+    free = state.space.FreeDofs(coupling=condensed)
+    mask = np.array([bool(b) for b in state.space.FreeDofs()])
+    force, step, kept = (state.vec.CreateVector() for _ in range(3))
 
     def size() -> float:
-        energy.Apply(moved.vec, force)
+        energy.Apply(state.vec, force)
         return float(np.linalg.norm(force.FV().NumPy()[mask]))
 
     before = first = size()
     for _ in range(passes):
-        energy.AssembleLinearization(moved.vec)
+        energy.AssembleLinearization(state.vec)
+        if condensed:
+            force.data += energy.harmonic_extension_trans * force
         step.data = _factor(energy.mat, free, positive=positive) * force
-        kept.data = moved.vec
+        if condensed:
+            step.data += energy.harmonic_extension * step
+            step.data += energy.inner_solve * force
+        kept.data = state.vec
         part = 1.0
         while True:
-            moved.vec.data = kept - part * step
+            state.vec.data = kept - part * step
             now = size()
-            if math.isfinite(now) and (now < 2 * before or now < 1e-9 * first) or part < 1e-3:
+            if (math.isfinite(now) and (now < 2 * before or now < 1e-9 * first)) or part < 1e-3:
                 break
             part /= 2
         before = now
-        moving = ng.InnerProduct(step, step) / max(ng.InnerProduct(moved.vec, moved.vec), 1e-300)
-        if part == 1.0 and moving < 1e-22:
+        moving = ng.InnerProduct(step, step) / max(ng.InnerProduct(state.vec, state.vec), 1e-300)
+        if part == 1.0 and moving < 1e-20:
             return
     raise RuntimeError(f"Newton's method did not settle: residual {before:.2e}")
 
@@ -451,7 +494,7 @@ def _stability(case: str, mesh: Any, space: Any) -> dict[str, float]:
     if case == "ring":
         load += -solids.RING_PRESSURE * normal * test * ng.ds("outside")
     elif case == "beam":
-        load += solids.BEAM_SHEAR * test[2] * ng.ds("end")
+        load += solids.BEAM_SHEAR * test[2] * ng.ds("front")
     else:
         load += -solids.PLATE_COMPRESSION * test[0] * ng.ds("pressed")
     load.Assemble()
@@ -543,22 +586,26 @@ def _stretch(case: str, mesh: Any, space: Any) -> dict[str, float]:
         "bar": (solids.SOFT, solids.BAR_POINTS),
         "bar_rubber": (solids.BAR_RUBBER, solids.BAR_POINTS),
     }[case]
-    law = _soft if case in ("cook", "bar") else _rubber
-    trial = space.TrialFunction()
-    energy = ng.BilinearForm(space, symmetric=True)
-    energy += ng.Variation(law(trial, case, material) * ng.dx(bonus_intorder=4))
-    state = ng.GridFunction(space)
+    rubber = case.endswith("rubber")  # with a pressure of its own in each cell
+    whole = space * ng.L2(mesh, order=space.globalorder - 2) if rubber else space
+    unknowns = whole.TrialFunction()
+    trial, p = unknowns if rubber else (unknowns, None)
+    energy = ng.BilinearForm(whole, symmetric=True, condense=True)
+    density = _rubber(trial, case, material, p) if rubber else _soft(trial, case, material)
+    energy += ng.Variation(density.Compile() * ng.dx(bonus_intorder=4))
+    solution = ng.GridFunction(whole)
+    state, mean = solution.components if rubber else (solution, None)
     pulled = case.startswith("bar")
     if not pulled:
         energy += ng.Variation(-grown * solids.COOK_SHEAR * trial[1] * ng.ds("end"))
-    steps = 20
+    steps = 10
     for n in range(1, steps + 1):
         grown.Set(n / steps)
         if pulled:
             _turn(state, mesh, n / steps, (n - 1) / steps)
-        _settle(energy, state)
+        _settle(energy, solution)
     _moved(values, mesh, state, points, case)
-    stress = _cauchy(state, case, material)
+    stress = _cauchy(state, case, material, mean)
     pairs = ("xx", "yy", "zz", "xy", "xz", "yz") if pulled else ("xx", "yy", "xy")
     for name, point in points.items():
         if case.startswith("cook") and name in ("top", "tip"):
@@ -568,10 +615,10 @@ def _stretch(case: str, mesh: Any, space: Any) -> dict[str, float]:
             i, j = ("xyz".index(c) for c in pair)
             values[f"s{pair}_{name}"] = float(stress[i, j](here)) * MPA
     if pulled:
-        force = state.vec.CreateVector()
-        energy.Apply(state.vec, force)
-        lift = ng.GridFunction(space)
-        lift.Set(ng.CF((0, 0, 1)), definedon=mesh.Boundaries("turned"))
+        force = solution.vec.CreateVector()
+        energy.Apply(solution.vec, force)
+        lift = ng.GridFunction(whole)
+        (lift.components[0] if rubber else lift).Set(ng.CF((0, 0, 1)), definedon=mesh.Boundaries("top"))
         values["force"] = float(ng.InnerProduct(force, lift.vec)) * MPA * MM**2
     return values
 
@@ -597,7 +644,7 @@ def _turn(state: Any, mesh: Any, now: float, before: float) -> None:
     change.Set(field(now) - field(before))
     # On the plates themselves exactly the given motion, with nothing left of the projection.
     ends = ng.GridFunction(state.space)
-    ends.Set(field(now), definedon=mesh.Boundaries("still|turned"))
+    ends.Set(field(now), definedon=mesh.Boundaries("bottom|top"))
     state.vec.data += change.vec
     for dof, free in enumerate(state.space.FreeDofs()):
         if not free:
@@ -646,7 +693,7 @@ def _motion(case: str, mesh: Any, space: Any, step: float) -> dict[str, float]:
     trial, test = space.TnT()
     law = {"swing": _soft, "swing_rubber": _rubber}.get(case, _linear)
     energy = ng.BilinearForm(space, symmetric=True)
-    energy += ng.Variation(around * law(trial, case, material) * ng.dx(bonus_intorder=4))
+    energy += ng.Variation(around * law(trial, case, material).Compile() * ng.dx(bonus_intorder=4))
     mass = ng.BilinearForm(space, symmetric=True)
     mass += around * material.density * DENSITY * trial * test * ng.dx
     mass.Assemble()
@@ -679,6 +726,14 @@ def _motion(case: str, mesh: Any, space: Any, step: float) -> dict[str, float]:
 
 def solve(order: int, levels: int, max_size: float, *rest: Any) -> dict[str, Any]:
     """Solve one configuration: ``rest`` is the time step, if the case has one, and the case."""
+    import ngsolve as ng
+
+    ng.SetNumThreads(THREADS)
+    with ng.TaskManager():
+        return _solve(order, levels, max_size, *rest)
+
+
+def _solve(order: int, levels: int, max_size: float, *rest: Any) -> dict[str, Any]:
     import ngsolve as ng
 
     *step, case = rest
