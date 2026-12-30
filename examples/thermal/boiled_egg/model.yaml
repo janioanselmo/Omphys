@@ -1,0 +1,37 @@
+# An egg from the fridge in boiling water: how long until the middle of the yolk sets?
+# Run it with:  omphys run examples/thermal/boiled_egg/model.yaml
+schema_version: 1
+name: boiled_egg
+description: An egg, as a ball of 45 mm at 5 degC, in water at 100 degC for 15 minutes.
+parameters:
+  R: 22.5 mm                # radius: a ball with the volume of a medium egg
+  T_egg: 5 degC             # from the fridge
+  T_water: 100 degC
+geometry:
+  space: 2d_axisymmetric
+  regions: [egg]
+  boundaries: [shell]
+  source:
+    primitive: disk
+    radius: $R
+    sides: {shell: outer}
+mesh: {max_size: 1.5 mm, geometric_order: 2}
+materials:
+  egg:                      # illustrative: white and yolk as one material, close to water
+    regions: egg
+    properties: {density: 1040 kg/m^3, heat_capacity: 3500 J/(kg*K), thermal_conductivity: 0.45 W/(m*K)}
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    initial: {temperature: $T_egg}
+    boundary_conditions:
+      - {type: temperature, boundaries: shell, temperature: $T_water}
+studies:
+  cooking:
+    steps:
+      - {type: transient, scheme: crank_nicolson, span: {end: 15 min, step: 5 s}, output_every: 6}
+probes:
+  middle: {point: [0 mm, 0 mm]}
+  edge_of_the_yolk: {point: [16 mm, 0 mm]}
+output: {formats: [xdmf, vtk], region_aggregates: [temperature]}
