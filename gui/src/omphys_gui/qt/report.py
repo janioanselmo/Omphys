@@ -20,6 +20,7 @@ from omphys_gui.model.report import (
     proposed_name,
     write_report,
 )
+from omphys_gui.model.units import system
 from omphys_gui.qt.following import JobRow
 
 if TYPE_CHECKING:
@@ -114,6 +115,7 @@ class ReportMaker(QObject):
             shown=captured(self.view),
             no_pictures="" if drawing is None or drawing.ok else no_drawing(),
             units=self.view.units.chosen,
+            system=system().value,
         )
 
     def ask_target(self) -> Path | None:

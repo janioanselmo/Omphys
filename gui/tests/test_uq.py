@@ -13,6 +13,7 @@ import pytest
 from omphys_gui.model import uq
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.results import ResultsError
+from omphys_gui.model.shown_units import ShownUnits
 from omphys_gui.model.uq import Uncertain
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -211,3 +212,23 @@ def test_an_index_without_a_number_does_not_hide_the_study(tmp_path: Path) -> No
     (tmp_path / "uq.json").write_text(json.dumps(data), encoding="utf-8")
     index = uq.open_indices(tmp_path).results[0].indices[0]
     assert math.isnan(index.value) and index.half_width is None
+
+
+def test_the_effects_on_a_temperature_are_differences() -> None:
+    study = uq.open_indices(DATA / "wall_morris")
+    result = study.results[0]
+    what = study.measured(result)
+    assert what is not None and what.difference
+    units = ShownUnits()
+    units.choose(what, "degF")
+    scale = units.scale(what)
+    table = study.table(result, scale)
+    assert table.header[-2:] == ("value [degF]", "half_width [degF]")
+    plain = study.table(result)
+    for one, other in zip(table.rows, plain.rows, strict=True):
+        assert one[-2] == pytest.approx(1.8 * other[-2])
+    bars, si = uq.bars_of(study, result, scale), uq.bars_of(study, result)
+    assert bars.series[0][1] == pytest.approx([1.8 * v for v in si.series[0][1]])
+    assert "\N{DEGREE SIGN}F" in bars.axis
+    shares = uq.open_indices(DATA / "wall_sobol")
+    assert shares.measured(shares.results[0]) is None

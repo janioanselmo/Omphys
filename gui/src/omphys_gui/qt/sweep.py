@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QSignalBlocker, Qt, QTimer, Signal
@@ -17,19 +17,25 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model.results import MANIFEST_FILE
+from omphys_gui.model.shown_units import Measured, ShownUnits
 from omphys_gui.model.sweep import (
     FAILED,
     SweepPlot,
     SweepPoint,
     SweepResults,
     SweepRun,
+    in_shown_units,
     open_sweep,
+    quantities_of,
     status_words,
+    sweep_manifest,
     sweep_plot,
 )
+from omphys_gui.model.units import Offer, display_unit, unit_sign
 from omphys_gui.qt.focus import follow_reading_order
-from omphys_gui.qt.panels import CompactBox
+from omphys_gui.qt.panels import CompactBox, ShownUnitBox
 from omphys_gui.qt.plot import PlotPanel, TablePanel
+from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_runner.progress import ProgressEvent
 
 ROWS_SHOWN = 3
@@ -53,16 +59,22 @@ class SweepPanel(QWidget):
     -------
     point_requested(object)
         The user asked for a point's own results: its folder, a ``Path``.
+    units_changed()
+        A unit was chosen, which holds for the other views too.
     """
 
     point_requested = Signal(object)
+    units_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None, *, random: bool = False) -> None:
         super().__init__(parent)
         self._random = random
         self.setAccessibleName(self.tr("Samples") if random else self.tr("Sweep"))
         self.results: SweepResults | None = None
-        """The finished sweep shown."""
+        """The finished sweep shown, in SI units."""
+        self.shown: SweepResults | None = None
+        """The same, in the units that it is shown in."""
+        self._quantities: dict[str, Measured] = {}
         self.run: SweepRun | None = None
         """The sweep going on (or that ended without a summary)."""
         self.plotted: SweepPlot | None = None
@@ -100,13 +112,22 @@ class SweepPanel(QWidget):
         self.against_box.activated.connect(lambda _index: self._choose_axes())
         self.curves_box.activated.connect(lambda _index: self._choose_axes(keep_curves=True))
         controls = QHBoxLayout()
-        for text, box in (
-            (self.tr("Plot"), self.result_box),
-            (self.tr("against"), self.against_box),
-            (self.tr("curves by"), self.curves_box),
+        self.units = ShownUnits()
+        self.unit_box, self.against_unit_box = ShownUnitBox(self), ShownUnitBox(self)
+        self.against_unit_box.setAccessibleName(self.tr("Unit of the parameter"))
+        self.unit_box.chosen.connect(lambda unit: self._unit_chosen(self.result_box, unit))
+        self.against_unit_box.chosen.connect(
+            lambda unit: self._unit_chosen(self.against_box, unit)
+        )
+        for text, box, unit_box in (
+            (self.tr("Plot"), self.result_box, self.unit_box),
+            (self.tr("against"), self.against_box, self.against_unit_box),
+            (self.tr("curves by"), self.curves_box, None),
         ):
             controls.addWidget(_label(text, box))
             controls.addWidget(box, 2 if box is self.result_box else 0)
+            if unit_box is not None:
+                controls.addWidget(unit_box)
         self._fixed_row = QHBoxLayout()
         self.plot_area = QWidget(self)
         lower = QVBoxLayout(self.plot_area)
@@ -135,7 +156,7 @@ class SweepPanel(QWidget):
     def clear(self) -> None:
         """Show no sweep."""
         self._timer.stop()
-        self.results = self.run = self.plotted = None
+        self.results = self.shown = self.run = self.plotted = None
         self.plot_area.setVisible(False)
         self.open_button.setEnabled(False)
         self.table.show_message(
@@ -177,8 +198,9 @@ class SweepPanel(QWidget):
         self.results = results
         self.open_button.setEnabled(True)
         self.table.folder = self.plot.folder = results.folder
-        hint = self.tr("Double click on a point to open its results.")
-        self.table.show_table(results.table(), " ".join((*results.notes, hint)))
+        self.units.follow(sweep_manifest(results))
+        self._quantities = quantities_of(results)
+        self._fill_table()
         self._fill(self.result_box, [name for name, _ in results.columns])
         self._fill(self.against_box, [name for name, _ in results.parameters])
         self.plot_area.setVisible(bool(results.columns))
@@ -186,6 +208,38 @@ class SweepPanel(QWidget):
         self.against_box.setCurrentIndex(self.against_box.count() - 1)
         self._choose_axes()
         return results
+
+    def _fill_table(self) -> None:
+        """Show the points in the units wanted now."""
+        assert self.results is not None
+        self.units.restore(chosen_units())
+        self.shown = in_shown_units(self.results, self.units)
+        hint = self.tr("Double click on a point to open its results.")
+        self.table.show_table(self.shown.table(), " ".join((*self.shown.notes, hint)))
+
+    def show_units(self) -> None:
+        """Show every value again, in the units wanted now."""
+        if self.results is None:
+            return
+        kept = {name: box.currentIndex() for name, box in self.fixed_boxes.items()}
+        self._fill_table()
+        self._choose_axes(keep_curves=True, fixed=kept)
+
+    def _unit_chosen(self, box: QComboBox, unit: str) -> None:
+        choose_unit(self._quantities[str(box.currentData())], unit, self.units)
+        self.units_changed.emit()
+        self.show_units()
+
+    def _list_units(self) -> None:
+        for box, unit_box in (
+            (self.result_box, self.unit_box),
+            (self.against_box, self.against_unit_box),
+        ):
+            what = self._quantities.get(str(box.currentData()))
+            if what is None:
+                unit_box.show_units(Offer(()), "")
+                continue
+            unit_box.show_units(self.units.offer(what), self.units.scale(what).unit)
 
     def _refresh(self) -> None:
         run = self.run
@@ -210,9 +264,11 @@ class SweepPanel(QWidget):
             for name in names:
                 box.addItem(name, name)
 
-    def _choose_axes(self, *, keep_curves: bool = False) -> None:
+    def _choose_axes(
+        self, *, keep_curves: bool = False, fixed: Mapping[str, int] | None = None
+    ) -> None:
         """Offer the parameters left for the curves, and a value for each one after that."""
-        sweep = self.results
+        sweep = self.shown
         if sweep is None:
             return
         against = self.against_box.currentData()
@@ -237,18 +293,21 @@ class SweepPanel(QWidget):
             box = _combo(self, self.tr("Value of {0}").format(name))
             for value in sweep.values(name):
                 box.addItem(f"{value:.6g}", value)
+            box.setCurrentIndex((fixed or {}).get(name, 0))
             box.activated.connect(lambda _index: self._draw())
             unit = dict(sweep.parameters)[name]
-            self._fixed_row.addWidget(_label(f"{name} [{unit}]" if unit else name, box))
+            label = f"{name} [{unit_sign(display_unit(unit))}]" if unit else name
+            self._fixed_row.addWidget(_label(label, box))
             self._fixed_row.addWidget(box)
             self.fixed_boxes[name] = box
         follow_reading_order(self.plot_area)
         self._draw()
 
     def _draw(self) -> None:
-        sweep, result = self.results, self.result_box.currentData()
+        sweep, result = self.shown, self.result_box.currentData()
         if sweep is None or result is None:
             return
+        self._list_units()
         fixed = {name: float(box.currentData()) for name, box in self.fixed_boxes.items()}
         self.plotted = sweep_plot(
             sweep,

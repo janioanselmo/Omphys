@@ -42,12 +42,13 @@ from omphys_gui.model.language import tr
 from omphys_gui.model.titles import plain
 from omphys_gui.model.units import (
     convert,
+    fits,
+    is_difference,
     join_quantity,
+    offered,
     pointed,
     split_quantity,
     starting_unit,
-    unit_choices,
-    unit_sign,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
 from omphys_gui.qt.numbers import tell
@@ -442,11 +443,17 @@ class QuantityEditor(FieldEditor):
         self.number.editingFinished.connect(self._finished)
         self.unit = UnitBox(self)
         self.unit.setAccessibleName(self.tr("{0}: unit").format(spec.title))
-        for choice in unit_choices(spec.key, spec.unit):
-            self.unit.addItem(unit_sign(choice))
+        self._difference = spec.unit == "K" and is_difference(spec.key)
+        self.unit.offer(offered(spec.unit))
         self.unit.set_unit(starting_unit(spec.key, spec.unit))
-        self._unit = self.unit.unit()
+        self._fitted = ("", self.unit.unit())
+        """The last number and unit that go together: where a conversion starts."""
+        self._shown = ""
+        """The number that this editor wrote, to tell it from one that was typed."""
         self.unit.currentTextChanged.connect(self._unit_changed)
+        line = self.unit.lineEdit()
+        assert line is not None
+        line.editingFinished.connect(self._unit_typed)
         self.expression = QLineEdit(self)
         self.expression.setAccessibleName(self.tr("{0}: expression").format(spec.title))
         self.expression.setPlaceholderText(self.tr("e.g. 20[degC] + 5[K/min]*t"))
@@ -493,7 +500,8 @@ class QuantityEditor(FieldEditor):
             if value is None:
                 self.unit.set_unit(starting_unit(self.spec.key, self.spec.unit))
             self._show_mode(self.VALUE)
-        self._unit = self.unit.unit()
+        self._shown = self.number.text()
+        self._fitted = (self._shown, self.unit.unit())
         self.unit.blockSignals(False)
 
     def current_mode(self) -> str:
@@ -513,15 +521,42 @@ class QuantityEditor(FieldEditor):
         self._show_mode(self.current_mode())
 
     def _unit_changed(self, _text: str) -> None:
+        """Convert the number to the unit, from the last one that both had meaning in.
+
+        A unit is typed a letter at a time: between kPa and MPa there are M and MP, which are
+        other things or none, and say nothing about the number yet.
+        """
+        number, before = self._fitted
+        if self.number.text() != self._shown:  # typed since then
+            number = pointed(self.number.text().strip())
         unit = self.unit.unit()
-        self.number.setText(pointed(self.number.text()))
-        converted = convert(self.number.text(), self._unit, unit) if self.number.text() else None
-        if converted is not None:
-            self.number.setText(converted)
-        self._unit = unit
-        self._finished()
+        if not number:
+            if fits(unit, self.spec.unit):
+                self._fitted = ("", unit)
+            return
+        converted = convert(number, before, unit, difference=self._difference)
+        line = self.unit.lineEdit()
+        typing = line is not None and line.hasFocus() and line.isModified()
+        if converted is None and typing:
+            return
+        self._fitted = (number, before)
+        self._shown = number if converted is None or unit == before else converted
+        self.number.setText(self._shown)
+        self._write()
+
+    def _unit_typed(self) -> None:
+        """Take the unit typed, also one that does not fit: the check says so at the field."""
+        if self.number.text().strip():
+            self._finished()
 
     def _finished(self) -> None:
+        if self.current_mode() == self.VALUE:
+            number, unit = pointed(self.number.text().strip()), self.unit.unit()
+            if number != self._shown and fits(unit, self.spec.unit):
+                self._fitted, self._shown = (number, unit), number
+        self._write()
+
+    def _write(self) -> None:
         mode = self.current_mode()
         if mode == self.EXPRESSION:
             text = self.expression.text().strip()

@@ -180,7 +180,71 @@ def test_a_difference_of_temperature_keeps_its_kelvins(qtbot: QtBot) -> None:
     editor = QuantityEditor(spec)
     qtbot.addWidget(editor)
     editor.set_value("5 K")
-    assert [editor.unit.itemText(i) for i in range(editor.unit.count())] == ["K"]
+    editor.unit.set_unit("degC")
+    assert editor.value == "5 degC"  # which the engine reads as a difference too
+    editor.unit.set_unit("degF")
+    assert editor.value == "9 degF"
+
+
+def _pressure(qtbot: QtBot) -> QuantityEditor:
+    editor = QuantityEditor(FieldSpec("pressure", ("p",), FieldKind.QUANTITY, "P", unit="Pa"))
+    qtbot.addWidget(editor)
+    editor.set_value("1 kPa")
+    return editor
+
+
+def test_a_unit_typed_letter_by_letter_converts_the_number(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between kPa and MPa there are M and MP, which would leave 1 MPa."""
+    editor = _pressure(qtbot)
+    line = editor.unit.lineEdit()
+    assert line is not None
+    monkeypatch.setattr(line, "hasFocus", lambda: True)
+    committed: list[object] = []
+    editor.committed.connect(committed.append)
+    line.selectAll()
+    qtbot.keyClicks(line, "MPa")
+    assert editor.unit.unit() == "MPa" and editor.number.text() == "0.001"
+    assert committed == ["0.001 MPa"]
+    editor.unit.set_unit("kPa")
+    assert editor.value == "1 kPa"  # and no figure is lost on the way back
+
+
+def test_a_unit_that_does_not_fit_leaves_the_number_and_goes_to_the_check(qtbot: QtBot) -> None:
+    editor = _pressure(qtbot)
+    editor.unit.setCurrentText("kg")
+    assert editor.value == "1 kg"  # the check says at the field what it takes
+    editor.unit.set_unit("Pa")
+    assert editor.value == "1000 Pa"  # from the last unit that did
+
+
+def test_the_other_units_come_after_more(qtbot: QtBot) -> None:
+    editor = _pressure(qtbot)
+    box = editor.unit
+
+    def listed() -> list[str]:
+        return [box.itemText(i) for i in range(box.count()) if box.itemText(i)]
+
+    assert listed() == ["MPa", "kPa", "Pa", "GPa", "bar", "More units..."]
+    box.activated.emit(box.count() - 1)
+    assert box.unit() == "kPa" and "psi" in listed() and "More units..." not in listed()
+    mercury = next(i for i, text in enumerate(listed()) if text.startswith("mmHg"))
+    assert "133.322 Pa" in listed()[mercury]  # it says which one it is
+    place = box.findData("mmHg")
+    box.setCurrentIndex(place)
+    box.activated.emit(place)
+    assert box.currentText() == "mmHg" == box.unit()
+
+
+def test_what_is_typed_finds_a_unit(qtbot: QtBot) -> None:
+    editor = _pressure(qtbot)
+    box = editor.unit
+    finder = box.completer()
+    assert finder is not None
+    finder.setCompletionPrefix("Hg")
+    found = {finder.setCurrentRow(i) and finder.currentCompletion() for i in range(2)}
+    assert {str(text).split(" ")[0] for text in found} == {"mmHg", "inHg"}
 
 
 def test_names_editor_picks_from_the_geometry(qtbot: QtBot) -> None:
