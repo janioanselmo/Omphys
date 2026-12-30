@@ -85,8 +85,9 @@ Time steps, on the middle mesh:
 
 - **No discrepancy on these meshes:** each difference is the error of the mesh and of the step, and falls
   with them.
-- **The example as it ships** (P1, 1 mm, Euler with 5 s) is coarse, so that it runs in seconds: current
-  +3.6 %, highest temperature −2.2 K, lesion **+9.2 %** (738 mm³). See its README.
+- **The example as it was up to 1.6** (P1, 1 mm, Euler with 5 s), coarse to run in seconds: current
+  +3.6 %, highest temperature −2.2 K, lesion **+9.2 %** (738 mm³). It ships finer now (P2, 0.2 mm on the tip,
+  Crank–Nicolson with 5 s): +0.13 %, −0.11 K and +0.02 %. See its README.
 
 ### A defect found on the way, and corrected
 

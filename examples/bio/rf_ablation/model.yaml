@@ -28,6 +28,8 @@ geometry:
 
 mesh:
   max_size: 1 mm
+  refinements:                       # the current crowds at the two ends of the bare tip
+    at_the_tip: {boundaries: active_tip, size: 0.2 mm}
 
 materials:
   liver:
@@ -57,11 +59,13 @@ materials:
 physics:
   electric:
     type: electric_currents
+    discretization: {degree: 2}
     boundary_conditions:
       - {type: electric_potential, boundaries: active_tip, electric_potential: 22 V}
       - {type: ground, boundaries: [side, bottom, top]}
   tissue:
     type: bioheat
+    discretization: {degree: 2}
     options: {thermal_damage: arrhenius, perfusion_damage: exponential}
     parameters:                      # blood properties: bio/blood (ICRU 44, IT'IS)
       blood_density: 1060 kg/m^3
@@ -78,6 +82,7 @@ studies:
   ablation:
     steps:
       - type: transient
+        scheme: crank_nicolson
         span: {end: 120 s, step: 5 s}
         output_every: 4              # fields and probes every 20 s
         coupling: {tolerance: 1e-8, acceleration: aitken}
