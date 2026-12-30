@@ -1513,6 +1513,13 @@ under the reversed loads; a body in tension has only those). The step needs an
 earlier step that solves the physics (`omphys validate` says so otherwise) and
 a body supported against rigid motion. SLEPc solves `K_σ φ = μ K φ`,
 `μ = −1/λ` (`K` positive definite, factorised once by MUMPS; the largest `|μ|`).
+
+**A `pressure` keeps its direction here**, as a dead load: `K_σ` has the stress alone, not the
+change of the load as the surface turns. The pressure of a fluid follows the surface. A long thin
+pipe pressed from outside buckles at `3 E' I / R³`, and this step gives `4 E' I / R³`: a third too
+much. `omphys validate` and the run warn of a `pressure` in a `buckling` step and in modes with
+`prestress: previous`; for a wall under a fluid, do not take the factor as the limit.
+
 A hyperelastic solid (`material_model` other than `linear_elastic`) has no
 separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
 and `K_σ` as the change of the tangent up to the reference load. Refused for

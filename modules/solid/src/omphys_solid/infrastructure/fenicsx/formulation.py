@@ -305,6 +305,7 @@ from omphys_solid.domain import ELASTIC_INTERFACE, components
 from omphys_solid.domain.solid_mechanics import (
     ELASTIC_CONSTANTS,
     adaptive_poisson_refusal,
+    fixed_pressure_warning,
     poisson_needs,
     pressure_start_warning,
     stiffness_needs,
@@ -896,6 +897,8 @@ class SolidFenicsxFormulation:
         size = len(axes)
         self._publish_eigenstrain(context)
         mixed = self.mixed(setup)
+        if warning := fixed_pressure_warning(setup, context.step):
+            context.notes.append(f"physics {setup.label}: {warning}")
         if mixed:  # displacement and pressure on one Taylor-Hood space (ADR 0037)
             if warning := pressure_start_warning(context.model, setup, context.step):
                 context.notes.append(f"physics {setup.label}: {warning}")

@@ -409,7 +409,11 @@ $\mu = -1/\lambda$, with $\mathbf{K}$ positive definite. The initial-displacemen
 stiffness (the terms linear in the prebuckling displacement gradient) is left out,
 as in the classical linear buckling analysis; the verification checks that the
 Saint Venant–Kirchhoff tangent minus $\mathbf{K}$, that term and
-$\mathbf{K}_\sigma$ is of second order in the prestrain. Euler columns (plane
+$\mathbf{K}_\sigma$ is of second order in the prestrain. The change of
+a `pressure` as the surface turns is left out too: the load keeps its direction. In a thin ring pressed from
+outside the coefficient of $E I / R^3$ is then 4, and 3 under a fluid, whose pressure follows the
+wall (Lévy 1884; Timoshenko and Gere, *Theory of Elastic Stability*, 7.3); the validation and the
+run warn. Euler columns (plane
 stress, P2, $L/h = 50$): fixed–free $-2.8 \times 10^{-4}$ from
 $\pi^2 EI / (4 L^2)$ (shear), pinned–pinned within $3.4 \times 10^{-3}$ of
 $\pi^2 EI / L^2$.
