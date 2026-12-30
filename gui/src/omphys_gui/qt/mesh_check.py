@@ -39,6 +39,7 @@ from omphys_gui.model.mesh_check import (
     finer_enough,
     keep,
     lasting,
+    made_by_a_check,
     model_folder,
     model_name,
     other_mesh,
@@ -202,8 +203,10 @@ class MeshCheckDialog(QDialog):
         if fraction is not None:
             self.bar.setValue(round(fraction * 1000))
 
-    def show_comparison(self, comparison: Comparison, *, again: bool) -> None:
-        """Say what changed, and list the numbers."""
+    def show_comparison(
+        self, comparison: Comparison, *, again: bool, chained: bool = False
+    ) -> None:
+        """Say what changed, and list the numbers; ``chained`` after a check of a check."""
         title, notes = verdict(comparison)
         self._show(title, "\n".join(notes))
         self.open_button.show()
@@ -211,11 +214,12 @@ class MeshCheckDialog(QDialog):
             return
         self.again_button.setVisible(again)
         second = self.tr("Finer mesh") if comparison.finer else self.tr("Coarser mesh")
+        first = self.tr("Mesh before") if chained else self.tr("Your mesh")
         cells = self.tr("{0}\n{1} cells")
         self.table.setHorizontalHeaderLabels(
             [
                 self.tr("Number"),
-                cells.format(self.tr("Your mesh"), counted(comparison.before)),
+                cells.format(first, counted(comparison.before)),
                 cells.format(second, counted(comparison.after)),
                 self.tr("Change"),
             ]
@@ -508,7 +512,8 @@ class MeshCheck(QObject):
             again = other.finer and other_mesh(second.manifest).finer
         except CannotCheckError:
             again = False
-        self.dialog.show_comparison(comparison, again=again)
+        chained = made_by_a_check(first.folder)
+        self.dialog.show_comparison(comparison, again=again, chained=chained)
         window.log.write(
             self.tr("Check of the mesh: {0} Results: {1}").format(
                 verdict(comparison)[0], self._output

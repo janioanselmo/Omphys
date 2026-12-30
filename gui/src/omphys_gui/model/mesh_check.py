@@ -328,18 +328,23 @@ def model_name(results: RunResults) -> str:
 def results_folder(of: Path) -> Path:
     """Return a folder for the second mesh beside that of the first; one of the user's is kept."""
     name, first = of.name, 1
-    if (of / MARK_FILE).is_file() and (made := _MADE.fullmatch(name)):
+    if made_by_a_check(of) and (made := _MADE.fullmatch(name)):
         name, first = made[1], int(made[2] or 1) + 1  # checked again: m_finer_mesh_2
     for number in range(first, first + 1000):
         folder = of.with_name(f"{name}_finer_mesh{'' if number == 1 else f'_{number}'}")
-        if not folder.exists() or (folder / MARK_FILE).is_file():
+        if not folder.exists() or made_by_a_check(folder):
             return folder
     raise CannotCheckError(tr("There is no free name for the results of the finer mesh."))
 
 
+def made_by_a_check(folder: Path) -> bool:
+    """Return whether these results are of the second mesh of a check, and not of the user's."""
+    return (folder / MARK_FILE).is_file()
+
+
 def clear(folder: Path) -> None:
     """Remove a folder that a check made, and no other."""
-    if (folder / MARK_FILE).is_file():
+    if made_by_a_check(folder):
         # The mark goes last: a folder that cannot be emptied now is still known the next time.
         for item in folder.iterdir():
             if item.is_dir():

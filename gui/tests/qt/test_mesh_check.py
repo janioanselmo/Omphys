@@ -204,6 +204,12 @@ def test_checked_again_from_the_second_mesh(
     assert dialog.again_button.isVisible()
     dialog.again_button.click()
     assert dialog.start_button.isVisible() and "in place of 1240" in dialog.text.text()
+    engine(window, tmp_path, 4960)
+    dialog.start_button.click()
+    _ended(window, qtbot)
+    assert dialog.table.horizontalHeaderItem(1).text() == "Mesh before\n1240 cells"
+    folders = {p.name for p in (window.document.base_folder / "results").iterdir()}
+    assert folders == {"heated_plate", "heated_plate_finer_mesh", "heated_plate_finer_mesh_2"}
 
 
 def test_results_that_cannot_be_checked(window: MainWindow) -> None:
