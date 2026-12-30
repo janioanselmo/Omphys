@@ -57,7 +57,7 @@ class Readings(QObject):
         self.label = QLabel(self.tr("Point"), parent)
         self.point_edit = QLineEdit(parent)
         self.point_edit.setClearButtonEnabled(True)
-        self.point_edit.setMinimumWidth(90)
+        self.point_edit.setMinimumWidth(50)
         self.point_edit.setPlaceholderText(self.tr("click the picture"))
         self.point_edit.setToolTip(
             self.tr("Click the picture to read the value there, or type a place: 0, 50 mm")
