@@ -40,6 +40,7 @@ from omphys_gui.model.mesh_check import (
     keep,
     lasting,
     model_folder,
+    model_name,
     other_mesh,
     percent,
     prepare,
@@ -358,7 +359,7 @@ class MeshCheck(QObject):
         copy = self._folder / COPY_NAME.format(uuid4().hex[:8])
         try:
             self._output = results_folder(near)
-            prepare(self._output)
+            prepare(self._output, model_name(first))
             self._copy = copy
             copy.write_text(written(other.content), encoding="utf-8")
             command = self._worker.start(

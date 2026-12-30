@@ -121,8 +121,9 @@ def computer_memory() -> float | None:
             kib = ctypes.c_ulonglong(0)
             if not kernel.GetPhysicallyInstalledSystemMemory(ctypes.byref(kib)):
                 return None
-            return kib.value / 1024**2
-        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+            return float(kib.value) / 1024**2
+        ask: Any = getattr(os, "sysconf")  # noqa: B009 (not on Windows)
+        return float(ask("SC_PAGE_SIZE") * ask("SC_PHYS_PAGES")) / 1024**3
     except (AttributeError, OSError, ValueError):
         return None
 

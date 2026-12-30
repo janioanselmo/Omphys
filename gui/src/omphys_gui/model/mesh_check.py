@@ -299,8 +299,7 @@ def model_folder(results: RunResults, model: Path | None) -> Path:
     CannotCheckError
         If the model is not found.
     """
-    entry = _mapping(results.manifest.get("model"))
-    name = PurePosixPath(str(entry.get("file") or "").replace("\\", "/")).name
+    name = model_name(results)
     if name:
         own = results.folder.resolve()
         near = [folder for folder in list(own.parents)[:4] if (folder / name).is_file()]
@@ -311,6 +310,13 @@ def model_folder(results: RunResults, model: Path | None) -> Path:
     raise CannotCheckError(
         tr("The file {0} of the model is no longer near its results.").format(name or "?")
     )
+
+
+def model_name(results: RunResults) -> str:
+    """Return the name of the file of the model; of a second mesh, that of the user's own."""
+    own = _mark(results.folder).get("model")
+    file = own or _mapping(results.manifest.get("model")).get("file") or ""
+    return PurePosixPath(str(file).replace("\\", "/")).name
 
 
 def results_folder(of: Path) -> Path:
@@ -335,27 +341,36 @@ def clear(folder: Path) -> None:
         folder.rmdir()
 
 
-def prepare(folder: Path) -> None:
-    """Make the folder of the second mesh, empty but for its mark."""
+def prepare(folder: Path, model: str) -> None:
+    """Make the folder of the second mesh, empty but for its mark, with the name of the model."""
     clear(folder)
     folder.mkdir(parents=True)
-    (folder / MARK_FILE).write_text("{}\n", encoding="utf-8")
+    (folder / MARK_FILE).write_text(json.dumps({"model": model}) + "\n", encoding="utf-8")
 
 
 def keep(folder: Path, comparison: Comparison) -> None:
     """Write what changed beside the results of the second mesh, for a check that goes on."""
     changes = [[list(row.key), row.growth] for row in comparison.rows if row.growth is not None]
-    data = {"cells": [comparison.before, comparison.after], "changes": changes}
+    cells = [comparison.before, comparison.after]
+    data = {**_mark(folder), "cells": cells, "changes": changes}
     (folder / MARK_FILE).write_text(json.dumps(data) + "\n", encoding="utf-8")
 
 
 def kept(folder: Path) -> dict[Key, float]:
     """Return what had changed when the results in a folder were made by a check."""
     try:
-        data = json.loads((folder / MARK_FILE).read_text(encoding="utf-8"))
-        return {tuple(map(str, key)): float(value) for key, value in data.get("changes") or ()}
-    except (OSError, ValueError, TypeError, AttributeError):
+        changes = _mark(folder).get("changes") or ()
+        return {tuple(map(str, key)): float(value) for key, value in changes}
+    except (ValueError, TypeError):
         return {}
+
+
+def _mark(folder: Path) -> dict[str, Any]:
+    try:
+        data = json.loads((folder / MARK_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def written(content: Mapping[str, Any]) -> str:
@@ -580,7 +595,10 @@ def _row(
     growth = None
     if a.outwards:
         outwards = difference if finer else -difference  # towards the finer mesh
-        growth = change if outwards * a.outwards > 0 else -change
+        larger = abs(b.value) > abs(a.value) if finer else abs(a.value) > abs(b.value)
+        # The smallest stress that falls towards zero is no peak; a temperature has no zero.
+        grew = outwards * a.outwards > 0 and (larger or span is not None)
+        growth = change if grew else -change
     grew_again = (
         growth is not None
         and earlier is not None
@@ -912,7 +930,11 @@ def verdict(comparison: Comparison) -> tuple[str, tuple[str, ...]]:
     worst, away = percent(c.largest), percent(c.largest_away)
     size = Size.of(c.largest)
     notes = []
-    if growing and Size.of(c.largest_away) is Size.LITTLE and len(growing) < len(c.rows):
+    if (
+        growing
+        and Size.of(c.largest_away) is Size.LITTLE
+        and len(growing) < sum(not row.zero for row in c.rows)
+    ):
         title = tr("Only the extreme values depend on the mesh: they changed by up to {0}.")
         title = title.format(worst)
         notes.append(tr("The other numbers changed by {0} at most.").format(away))
