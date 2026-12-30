@@ -20,7 +20,8 @@ builds itself, solve one quick configuration again and check it
   of 30 time steps, and ``waveguide_iris_reference`` and
   ``waveguide_capacitive_iris_reference``, an order 3 run (relative 1e-7); and Omphys's
   finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``). Also the three plane
-  cases of ``thermal_stress_reference``, at order 8 (not its 3D case).
+  cases of ``thermal_stress_reference``, at order 8 (not its 3D case), and the coarse run of ten
+  cases of ``solid_open_reference`` (``SOLID_CASES``: not its 3D bars nor one of the slow motions).
 
 Usage (from the repository root)::
 
@@ -115,6 +116,21 @@ NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
     ),
     # Measured on 2026-12-30: 2.5e-7, 4.0e-7 and 1.0e-3 (a point 5 mm from the joint).
     "thermal_stress_reference": ("p8_l6_h2.5", "h0.5", {"T_": 1e-6, "u": 1.5e-6, "vm_": 3e-3}),
+}
+# ``solid_open_reference``: the Omphys run each case is checked against and the largest difference
+# allowed, about three times that measured on 2026-12-30, relative to the scales of its
+# ``compare.py`` (a component of a displacement may cross zero).
+SOLID_CASES: dict[str, tuple[str, float]] = {
+    "ring": ("h1", 6e-06),
+    "plate": ("h2", 0.02),
+    "tube": ("h0.5", 0.003),
+    "cylinder": ("h0.5", 0.0003),
+    "cook": ("h1", 0.002),
+    "cook_rubber": ("h1", 0.003),
+    "membrane": ("h250", 6e-05),
+    "pulse": ("h1_dt", 0.004),
+    "knock": ("h500_dt2", 0.012),
+    "swing": ("h2.5_dt2", 0.02),
 }
 
 
@@ -216,6 +232,31 @@ def check_ngsolve(tools: ModuleType) -> bool:
     return good
 
 
+def check_solids(tools: ModuleType) -> bool:
+    """Rerun the first NGSolve run of the solid cases; return whether every check passed."""
+    folder = HERE / "solid_open_reference/reference_open"
+    solver = load(folder / "solve_ngsolve.py", "solid_open_reference_solve")
+    compare = load(folder / "compare.py", "solid_open_reference_compare")
+    committed = tools.read_json(folder / "results_ngsolve.json")["runs"]
+    omphys = tools.read_json(folder / "results_omphys.json")["runs"]
+    good = True
+    for case, (omphys_run, tolerance) in SOLID_CASES.items():
+        name, configuration = next(iter(solver.CASES[case].items()))
+        fresh = compare.flat(solver.solve(*configuration, case))
+        print(f"solid_open_reference: NGSolve {name}, {case}", flush=True)
+        for against, run, limit in (
+            ("vs committed NGSolve", committed[case][name], SELF_TOLERANCE),
+            ("vs Omphys, finest", omphys[case][omphys_run], tolerance),
+        ):
+            for kind, gap in compare.largest(fresh, compare.flat(run)).items():
+                ok = abs(gap) <= limit
+                good &= ok
+                print(
+                    f"  {'ok  ' if ok else 'FAIL'} {against:<22} {kind:<10} {gap:+.1e} ({limit:g})"
+                )
+    return good
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the checks of one tool; return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -224,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     tools = load(HERE / "open_reference_tools.py", "open_reference_tools")
     checks = {"skfem": check_skfem, "petri": check_petri, "ngsolve": check_ngsolve}
     good = checks[args.tool](tools)
+    if args.tool == "ngsolve":
+        good &= check_solids(tools)
     print("all checks passed" if good else "some checks FAILED")
     return 0 if good else 1
 

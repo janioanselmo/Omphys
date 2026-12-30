@@ -401,7 +401,11 @@ $\mu = -1/\lambda$, with $\mathbf{K}$ positive definite. The initial-displacemen
 stiffness (the terms linear in the prebuckling displacement gradient) is left out,
 as in the classical linear buckling analysis; the verification checks that the
 Saint Venant–Kirchhoff tangent minus $\mathbf{K}$, that term and
-$\mathbf{K}_\sigma$ is of second order in the prestrain. Euler columns (plane
+$\mathbf{K}_\sigma$ is of second order in the prestrain. The change of
+a `pressure` as the surface turns is left out too: the load keeps its direction. In a thin ring pressed from
+outside the coefficient of $E I / R^3$ is then 4, and 3 under a fluid, whose pressure follows the
+wall (Lévy 1884; Timoshenko and Gere, *Theory of Elastic Stability*, 7.3); the validation and the
+run warn. Euler columns (plane
 stress, P2, $L/h = 50$): fixed–free $-2.8 \times 10^{-4}$ from
 $\pi^2 EI / (4 L^2)$ (shear), pinned–pinned within $3.4 \times 10^{-3}$ of
 $\pi^2 EI / L^2$.
@@ -1034,6 +1038,9 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     is exactly the two layers' values, to 1e-12 (linear P1 and P2, neo-Hookean and
     Saint Venant-Kirchhoff P1); the continuous projection of the same runs overshoots
     both by about 13 % (linear P1: 594 to 3306 Pa for 977 and 2930 Pa).
+- **Buckling, large strains and motion against another program** (`test_solid_open_reference.py`):
+  fourteen cases against NGSolve and exact or published answers, coarse here and refined by hand
+  ([README](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md)).
 - **Stiffness that follows the temperature** (`test_stiffness_of_temperature.py` in
   `omphys-multiphysics`), $E$ from 200 to 80 GPa and $\nu$ from 0.2 to 0.4 between 300 K and 500 K:
   bar between supports with $T$ linear, against $\int dx / E$ in closed form, 2e-8 (in the same step

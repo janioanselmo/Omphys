@@ -1,0 +1,42 @@
+# The tapered membrane struck at its narrow end, with Rayleigh damping.
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: knock
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [clamped, end]
+  source:
+    shapes:
+      b: {primitive: polygon, points: [[0 mm, -2500 mm], [10000 mm, -500 mm], [10000 mm, 500 mm], [0 mm, 2500 mm]]}
+    regions: {body: b}
+    boundaries:
+      clamped: [b.side4]
+      end: [b.side2]
+mesh:
+  max_size: 500 mm
+  refinements:
+    corner1: {box: [[-50 mm, -2550 mm], [50 mm, -2450 mm]], size: 50 mm}
+    corner2: {box: [[-50 mm, 2450 mm], [50 mm, 2550 mm]], size: 50 mm}
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 200000 MPa, poissons_ratio: 0.3, density: 8000 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    dynamics: dynamic
+    damping: {rayleigh: {ratios: [{frequency: 45 Hz, ratio: 0.02}, {frequency: 250 Hz, ratio: 0.02}]}}
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+      - {type: traction, boundaries: end, traction_y: {expression: "if(t < 0.01[s], 10.0[MPa]*sin(pi*t/0.01[s])^2, 0[MPa])"}}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 0.06 s, step: 0.0005 s}, output_every: 20}
+probes:
+  tip: {point: [10000 mm, 500 mm]}
+  middle: {point: [5000 mm, 0 mm]}
+  side: {point: [7500 mm, 1000 mm]}
+output: {formats: []}
