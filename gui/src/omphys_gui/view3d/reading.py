@@ -122,21 +122,30 @@ def scalar(parts: Sequence[float], component: int | None) -> float:
     return math.hypot(*parts) if component is None else parts[component]
 
 
-def cells_near(mesh: Any, point: Point, reach: float) -> list[int]:
-    """Return the cells whose box, a little larger, has a point."""
+def cells_near(mesh: Any, low: Any, high: Any, reach: float) -> list[int]:
+    """Return the cells whose box, a little larger, meets the box from ``low`` to ``high``."""
     import numpy as np
 
     if not mesh.n_cells:
         return []
     order = np.asarray(mesh.GetCells().GetConnectivityArray())
-    starts = np.asarray(mesh.GetCells().GetOffsetsArray())[:-1]
-    near = np.ones(mesh.n_cells, dtype=bool)
+    starts = np.asarray(mesh.GetCells().GetOffsetsArray())
+    counts = np.diff(starts)
+    points, left = np.asarray(mesh.points), np.arange(mesh.n_cells)
     for axis in range(3):
-        along = np.asarray(mesh.points)[order, axis]
-        low, high = np.minimum.reduceat(along, starts), np.maximum.reduceat(along, starts)
-        room = reach + 0.2 * (high - low)  # a curved side goes out of the box of its nodes
-        near &= (low - room <= point[axis]) & (point[axis] <= high + room)
-    return [int(cell) for cell in np.flatnonzero(near)]
+        many = counts[left]
+        if not len(left):
+            break
+        ends = np.cumsum(many)
+        held = order
+        if len(left) < mesh.n_cells:
+            held = order[np.repeat(starts[left] - ends + many, many) + np.arange(ends[-1])]
+        along = points[held, axis]
+        least = np.minimum.reduceat(along, ends - many)
+        most = np.maximum.reduceat(along, ends - many)
+        room = reach + 0.2 * (most - least)  # a curved side goes out of the box of its nodes
+        left = left[(least - room <= high[axis]) & (low[axis] <= most + room)]
+    return [int(cell) for cell in left]
 
 
 def _weights(cell: Any, point: Point, reach: float) -> list[float] | None:
@@ -187,7 +196,7 @@ def read_at(mesh: Any, field: ResultField, spot: Spot) -> Reading | None:
     data = np.asarray((mesh.cell_data if whole else mesh.point_data)[field.name], dtype=float)
     data = data.reshape(len(data), -1)
     found: dict[int, tuple[float, ...]] = {}
-    for number in cells_near(mesh, spot.point, reach):
+    for number in cells_near(mesh, spot.point, spot.point, reach):
         cell = mesh.GetCell(number)
         weights = _weights(cell, spot.point, reach)
         if weights is not None:
@@ -331,7 +340,7 @@ def corner(mesh: Any, point: Point) -> str:
     import numpy as np
 
     reach = NEAR * mesh.length
-    near = cells_near(mesh, point, reach)
+    near = cells_near(mesh, point, point, reach)
     if not near:
         return ""
     parts = mesh.extract_cells(near).triangulate()
@@ -368,11 +377,15 @@ def corner_near(mesh: Any, point: Point) -> str:
 
     reach = NEAR * mesh.length
     nodes: set[Point] = set()
-    for number in cells_near(mesh, point, reach):
+    for number in cells_near(mesh, point, point, reach):
         cell = mesh.GetCell(number)
         if _weights(cell, point, reach) is not None:
             nodes |= {(x, y, z) for x, y, z in np.asarray(mesh.points)[_nodes(cell)].tolist()}
-    kinds = {corner(mesh, node) for node in nodes}
+    if not nodes:
+        return ""
+    ends = np.asarray(sorted(nodes))
+    around = mesh.extract_cells(cells_near(mesh, ends.min(axis=0), ends.max(axis=0), reach))
+    kinds = {corner(around, node) for node in nodes}
     return next((kind for kind in ("inner", "outer") if kind in kinds), "")
 
 
