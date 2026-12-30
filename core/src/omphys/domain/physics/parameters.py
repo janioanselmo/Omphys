@@ -254,8 +254,7 @@ class ParameterSpec:
             self._check_expression(value, where, scope)
             return
         if not value.has_dimension_of(self.unit):
-            msg = f"{where}{self.name} must have the dimension of {self.unit!r}, got {value}"
-            raise UnitError(msg)
+            raise UnitError(where + value.misfit(self.unit, name=str(self.name)))
         if self.minimum is not None and (
             value.si_value < self.minimum.si_value
             or (self.exclusive_minimum and value.si_value == self.minimum.si_value)

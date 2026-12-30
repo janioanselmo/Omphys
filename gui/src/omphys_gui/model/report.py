@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -34,6 +33,7 @@ from omphys_gui.model.messages import field_words, in_language
 from omphys_gui.model.plots import Table
 from omphys_gui.model.report_words import as_written, number_words, unit_words
 from omphys_gui.model.results import ResultField, RunResults, TypeTitles
+from omphys_gui.model.safe_write import write_whole
 from omphys_gui.model.shown_units import SI, Scale, ShownUnits
 from omphys_gui.model.unit_table import System
 from omphys_gui.model.video import Ended, python_job, remove_folder, run_job
@@ -180,12 +180,7 @@ def write_report(
             if ended.problem:
                 log.append(tr("not written: {0}").format(ended.problem))
             return ReportOutcome(target, problem=_reason(ended), log=tuple(log))
-        waiting = target.with_name(f".{target.name}.part")
-        try:
-            shutil.copyfile(output, waiting)
-            waiting.replace(target)  # at once: never half a report
-        finally:
-            waiting.unlink(missing_ok=True)
+        write_whole(target, output.read_bytes())
         notes = tuple(ended.said.get("notes", ()))
         if job.no_pictures:
             notes = (

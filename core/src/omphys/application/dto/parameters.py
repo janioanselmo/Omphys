@@ -18,7 +18,7 @@ document changes shape, so lines found by the reader still apply.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,13 +28,14 @@ from omphys.application.dto.convert import Problem, quantity
 from omphys.application.dto.keys import described_errors
 from omphys.application.dto.schema import RangeDoc, SweepDoc
 from omphys.application.ports.documents import Location
-from omphys.domain.shared import DomainError, Quantity
+from omphys.domain.shared import DomainError, Quantity, angle_power
 from omphys.domain.sweep import (
     REFERENCE,
     Combination,
     ModelParameter,
     Sweep,
     SweepAxis,
+    angle_of,
     check_against,
     check_parameter_name,
     evaluate,
@@ -69,6 +70,10 @@ class Resolution:
         The ``sweep`` block, when there is one.
     problems : tuple of Problem
         Every problem, located in the document.
+    angular : mapping of Location to (Location, float)
+        The calculated values that are an angle over a time: where each one is written (there, or
+        in the sweep of the parameter it uses) and its size in rad/s. The document has them in
+        1/s, as it drops the angle, but they are no frequency in Hz.
     """
 
     data: Any
@@ -76,6 +81,7 @@ class Resolution:
     declared: tuple[ModelParameter, ...] = ()
     sweep: Sweep | None = None
     problems: tuple[Problem, ...] = field(default_factory=tuple)
+    angular: Mapping[Location, tuple[Location, float]] = field(default_factory=dict)
 
     @property
     def values(self) -> dict[str, Quantity]:
@@ -142,7 +148,59 @@ def resolve_parameters(data: Any, overrides: Mapping[str, Quantity] | None = Non
         resolved[PARAMETERS_KEY] = {p.name: quantity_text(p.value) for p in used}
     if problems:
         return Resolution(data, problems=tuple(problems))
-    return Resolution(resolved, tuple(used), tuple(declared), sweep)
+    angles = _angles(raw, values)
+    places = {k: v for k, v in data.items() if k not in (PARAMETERS_KEY, SWEEP_KEY)}
+    angular = {
+        place: (place, value.si_value) for place, value in _angular(places, (), values, angles)
+    }
+    swept = data[SWEEP_KEY].get(PARAMETERS_KEY) or {} if sweep is not None else {}
+    for name, given in swept.items():
+        wrong = next(_angular(given, (SWEEP_KEY, PARAMETERS_KEY, name), values, angles), None)
+        if wrong is None:
+            continue
+        for place, _ in _angular(places, (), values, {**angles, name: 1.0}):
+            angular.setdefault(place, (wrong[0], wrong[1].si_value))
+    return Resolution(resolved, tuple(used), tuple(declared), sweep, angular=angular)
+
+
+def _angles(raw: Mapping[Any, Any], values: Mapping[str, Quantity]) -> dict[str, float]:
+    """Return the power of the angle in each parameter, in order: 1 for one in rpm."""
+    angles: dict[str, float] = {}
+    for name, text in raw.items():
+        found = REFERENCE.match(text) if isinstance(text, str) else None
+        angles[str(name)] = (
+            angle_power(values[str(name)].si_unit)
+            if found is None
+            else _angle_in(found, values, angles)
+        )
+    return angles
+
+
+def _angle_in(
+    found: re.Match[str], values: Mapping[str, Quantity], angles: Mapping[str, float]
+) -> float:
+    if found["name"] is not None:
+        return angles[found["name"]]
+    return angle_of(found["expression"], values, angles)
+
+
+def _angular(
+    item: Any, location: Location, values: Mapping[str, Quantity], angles: Mapping[str, float]
+) -> Iterator[tuple[Location, Quantity]]:
+    """Give the references that are an angle over a time, and lost the angle on the way."""
+    if isinstance(item, dict):
+        for key, inside in item.items():
+            yield from _angular(inside, (*location, key), values, angles)
+    elif isinstance(item, list):
+        for i, inside in enumerate(item):
+            yield from _angular(inside, (*location, i), values, angles)
+    elif isinstance(item, str) and (found := REFERENCE.match(item)) is not None:
+        try:
+            value = _reference(item, values)
+        except DomainError:
+            return  # the text of an expression, which is not a reference and has its own check
+        if value.si_unit == "1/s" and _angle_in(found, values, angles) == 1:
+            yield location, value
 
 
 def _read_parameters(

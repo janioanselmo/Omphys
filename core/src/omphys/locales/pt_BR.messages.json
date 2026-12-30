@@ -214,5 +214,7 @@
   "{0} must have the dimension of {1}, its values have {2:unit}": "{0} deve ter a dimensão de {1}; os valores dela têm {2}",
   "division by zero": "divisão por zero",
   "level ({0}) chooses the cell sizes from the geometry and {1} gives them by hand: keep one of the two (refinements work with both)": "level ({0}) escolhe os tamanhos das células a partir da geometria, e {1} os dá à mão: fique com um dos dois (refinements funciona com ambos)",
-  "level does not apply to a ready-made mesh (geometry.source.mesh), which is used as it is: leave level out": "level não vale para uma malha pronta (geometry.source.mesh), que é usada como está: retire level"
+  "level does not apply to a ready-made mesh (geometry.source.mesh), which is used as it is: leave level out": "level não vale para uma malha pronta (geometry.source.mesh), que é usada como está: retire level",
+  "{0} is asked in Hz, but {1} rad/s is an angular frequency: write {2} Hz": "{0} é pedida em Hz, mas {1} rad/s é uma frequência angular: escreva {2} Hz",
+  "{0} is asked in Hz, but {1} rad/s is an angular frequency: write {2} Hz, or divide it by 2*pi": "{0} é pedida em Hz, mas {1} rad/s é uma frequência angular: escreva {2} Hz, ou divida por 2*pi"
 }

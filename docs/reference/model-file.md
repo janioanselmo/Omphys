@@ -3587,6 +3587,9 @@ anywhere in the file except inside `parameters` (only earlier parameters) and `s
 `"T0 + 5[K/min]*t"`; an error in such an expression shows it with the values
 substituted.
 
+A frequency is in Hz: an angular one (rad/s, rpm) is refused there, also as a `$(...)`;
+write `$(w/(2*pi))`.
+
 **Names.** `[A-Za-z_][A-Za-z0-9_]*`, at most 64 characters; not `x`, `y`, `z`, `r`,
 `t`, `time`, `pi`, a function (`exp`, `if`, `diff`, ...), `and`, `or`, `not`, nor
 the name of a field the model solves.

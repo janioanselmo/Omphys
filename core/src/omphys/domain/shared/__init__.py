@@ -15,11 +15,17 @@ from omphys.domain.shared.errors import (
     UnknownEntityError,
 )
 from omphys.domain.shared.identifiers import MAX_IDENTIFIER_LENGTH, Identifier
-from omphys.domain.shared.quantity import Quantity
+from omphys.domain.shared.quantity import (
+    ANGULAR_FREQUENCY,
+    Quantity,
+    angle_power,
+    angular_frequency_message,
+)
 from omphys.domain.shared.suggest import close_names, did_you_mean
 from omphys.domain.shared.units import NAMED_SI_UNITS, si_symbol
 
 __all__ = [
+    "ANGULAR_FREQUENCY",
     "DIMENSIONLESS",
     "MAX_IDENTIFIER_LENGTH",
     "NAMED_SI_UNITS",
@@ -30,6 +36,8 @@ __all__ = [
     "Quantity",
     "UnitError",
     "UnknownEntityError",
+    "angle_power",
+    "angular_frequency_message",
     "close_names",
     "did_you_mean",
     "si_symbol",
