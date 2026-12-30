@@ -896,3 +896,54 @@ def test_what_an_elastic_interface_does_not_take_is_refused(
 def test_a_fixed_support_on_the_same_interface_is_refused(tmp_path: Path) -> None:
     problems = _joint(tmp_path, stiffness=STIFF + "}\n      - {type: fixed, boundaries: joint")
     assert any("elastic_interface" in p and "fixed" in p for p in problems), problems
+
+
+PRESSED = """\
+schema_version: 1
+name: pressed
+geometry:
+  space: 2d
+  regions: [block]
+  boundaries: [base, side]
+  source: {{primitive: rectangle, size: [1 m, 1 m], sides: {{base: ymin, side: xmax}}}}
+mesh: {{max_size: 0.5 m}}
+materials:
+  steel:
+    regions: block
+    properties: {{youngs_modulus: 1 MPa, poissons_ratio: 0.3, density: 1 kg/m^3}}
+physics:
+  solid:
+    type: {physics}
+    boundary_conditions:
+      - {{type: fixed, boundaries: base}}
+      - {{type: {load}}}
+studies:
+  main: {{steps: [{{type: stationary}}, {{type: {step}, modes: 1}}]}}
+"""
+PRESSURE = "pressure, boundaries: side, pressure: 1 Pa"
+
+
+@pytest.mark.parametrize("physics", ["solid_mechanics", "solid_mechanics_plane_stress"])
+@pytest.mark.parametrize(
+    ("step", "load", "said"),
+    [
+        ("buckling", PRESSURE, "keeps its direction in the load factors"),
+        (
+            "eigenfrequency, prestress: previous",
+            PRESSURE,
+            "keeps its direction in the natural frequencies",
+        ),
+        ("eigenfrequency", PRESSURE, ""),
+        ("buckling", "traction, boundaries: side, traction_x: -1 Pa", ""),
+    ],
+)
+def test_a_pressure_in_a_linear_buckling_step_is_warned_of(
+    physics: str, step: str, load: str, said: str, tmp_path: Path
+) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text(PRESSED.format(physics=physics, step=step, load=load), encoding="utf-8")
+    report = validate(path)
+    assert report.ok, [str(p) for p in report.problems]
+    found = [str(w) for w in report.warnings if "keeps its direction" in str(w)]
+    assert len(found) == (1 if said else 0), report.warnings
+    assert all(said in text for text in found)
