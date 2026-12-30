@@ -480,3 +480,9 @@ the cavity of 300 m with 16 cells a side and heat, two processes:
 | $10^{-2} s_i$ | 4e-10 | 3 |
 | $s_i$ (1.1e7) | 3e-10 | 3 |
 | $10^{2} s_i$ | 2e-10 | 3 |
+
+The regular matrix no longer has the null space attached. PETSc took the constant out of each
+solution, which moved the pressure away from the zero where that row holds it. The line search of
+Newton's method takes its slope from the same matrix, so the number times the shift entered it, and
+in a cavity of 3 km with 20 cells a side it cut steps that were right (8 to 11 solves instead of 3).
+The iterative solver, whose matrix stays singular, keeps the null space.

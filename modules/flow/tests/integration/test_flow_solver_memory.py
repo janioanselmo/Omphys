@@ -279,7 +279,8 @@ def test_many_delayed_pivots(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.parametrize(
-    ("size", "cells"), [(1000.0, 9.5), (300.0, 11.5), (300.0, 13.0), (300.0, 16.0)]
+    ("size", "cells"),
+    [(1000.0, 9.5), (300.0, 11.5), (300.0, 13.0), (300.0, 16.0), (3000.0, 20.0)],
 )
 def test_the_level_of_the_pressure_is_not_round_off(
     solve: Solve, monkeypatch: pytest.MonkeyPatch, size: float, cells: float
@@ -289,7 +290,8 @@ def test_the_level_of_the_pressure_is_not_round_off(
     The cavity is closed, so its pressure is known up to a constant and one number on the
     diagonal holds it. Where that was a one, 1e7 to 1e8 times below the entries it is added to,
     those of 300 m left up to 1e-2 of the load in the first equations of the velocity, and any of
-    them took 28 to 31 linear solves in some runs with two processes.
+    them took 28 to 31 linear solves in some runs with two processes. That of 3 km took 8 to 11
+    with the right number, while the solver shifted the pressure away from the zero that holds it.
     """
     from mpi4py import MPI
 

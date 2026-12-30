@@ -528,7 +528,12 @@ class _LinearSteps:
         if forms.constant is not None:
             matrix = self.problem.A if self._reduced is None else self._reduced.matrix
             self._kernel = attach_constant(
-                matrix, forms.spaces, forms.constant, forms.constant_parts, forms.constraint
+                matrix,
+                forms.spaces,
+                forms.constant,
+                forms.constant_parts,
+                forms.constraint,
+                singular=self._saddle is not None,
             )
             if self._reduced is not None:
                 self._reduced.pin(self._kernel[1])

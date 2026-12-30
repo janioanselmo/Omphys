@@ -35,9 +35,8 @@ are *evolving*. Newton's method stops when
 
 **A field known up to a constant.** ``FieldForms.constant`` names a field whose
 constants are in the kernel of the system (the pressure when every boundary
-prescribes the velocity). Its constant vector is attached to the matrix as the
-null space, and a number on the diagonal of one of its rows makes the matrix regular
-(:mod:`~omphys.infrastructure.fenicsx.regular`); ``FieldForms.settle`` then
+prescribes the velocity). A number on the diagonal of one of its rows makes the matrix
+regular (:mod:`~omphys.infrastructure.fenicsx.regular`); ``FieldForms.settle`` then
 sets the level of the field. Where the mesh of the physics is in separate parts each may
 have a constant of its own: ``FieldForms.constant_parts``, one null vector each. The
 formulation must return a compatible right-hand side (its rows of that field add up to
@@ -323,7 +322,12 @@ class FieldControl:
             self.saddle.install(snes.getKSP())
         if self.constant is not None and not self._kept:
             kernel = attach_constant(
-                problem.A, self.spaces, self.constant, self.constant_parts, self.constraint
+                problem.A,
+                self.spaces,
+                self.constant,
+                self.constant_parts,
+                self.constraint,
+                singular=self.saddle is not None,
             )
             self._kept.append(kernel)
             if self.saddle is not None:
@@ -414,8 +418,16 @@ def attach_constant(
     block: int,
     parts: Sequence[Any] = (),
     constraint: BlockElimination | None = None,
+    *,
+    singular: bool,
 ) -> Any:
-    """Attach the constants of one block to a block matrix as its null space, and return it.
+    """Return the constants of one block of a block matrix, its null space, and its vectors.
+
+    With ``singular`` the matrix gets it, for an iterative solver. One made regular
+    (:mod:`~omphys.infrastructure.fenicsx.regular`) must not: PETSc would shift the solution by
+    the constant, away from the zero where the row with the added number holds it. In Newton's
+    method that number times the shift would then enter the slope of the line search, which cut
+    steps that were right (2026-12-30).
 
     ``parts`` holds the local degrees of freedom of the block with a constant of their own
     (see ``FieldForms.constant_parts``), each a null vector; none for the whole block. With a
@@ -438,7 +450,8 @@ def attach_constant(
         vector.normalize()
         vectors.append(vector)
     kernel = PETSc.NullSpace().create(vectors=vectors, comm=matrix.comm)
-    matrix.setNullSpace(kernel)
+    if singular:
+        matrix.setNullSpace(kernel)
     return kernel, vectors
 
 
