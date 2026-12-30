@@ -1,4 +1,4 @@
-"""Save the animation of a field as a GIF, an MP4 or numbered PNG pictures (ADR 0036 §7).
+"""Save a picture or the animation of a field: a PNG, a GIF, an MP4 or numbered pictures (ADR 0036 §7).
 
 The pictures are drawn in a Python process of their own (:mod:`omphys_gui.view3d.video_job`),
 as VTK draws in one thread and a long export must not stop the window. This module holds what

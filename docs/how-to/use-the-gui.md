@@ -772,8 +772,9 @@ A shade changes a colour, and here the colour is the value. So the shade only da
 most, without bright spots, and the bar shows each colour in the light (its upper edge) and in the
 darkest shade (its lower edge). A value read in the darkest shade against the upper edge alone would
 be wrong by up to 9 % of the range, 4 % or less on average. On the metal the reflections say
-nothing: under a quarter of the range, read the colour as "small". A 2D result and a slice have no shade, so their colours
-are exactly those of the bar. For a number, read it in the window: see *Read values*.
+nothing: under a quarter of the range, read it as "small". A 2D result and a slice have no
+shade, so their colours are exactly those of the bar. For a number, use *Read values* in the
+window.
 
 The same picture can be made again by a script, with the Python that the GUI runs in:
 
