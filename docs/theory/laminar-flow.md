@@ -160,6 +160,22 @@ the mesh, and grow with the Reynolds number: in the cavity with 16 cells per sid
 100, 46 at 200 and 128 at 400. A mesh too coarse for the convection makes it give up: the steady
 channel at Re 1000 with 12 cells across did. It stops then, and gives no result.
 
+**In a monolithic group** with heat or species (ADR 0080), as in natural convection, the
+preconditioner has one block more for each other field. They are solved first, by a multigrid cycle
+each, then the pressure as above, and last the velocity with the buoyancy that they give it. What the
+velocity carries is left to GMRES. In half a heated cube, one process, 30/12/2026:
+
+| Ra | Unknowns | Nusselt number (published) | Direct, memory | Iterative, memory | Iterations per system |
+| --- | --- | --- | --- | --- | --- |
+| 10⁴ | 32 519 | 2.0530 (2.054) | 0.67 GB | 0.38 GB | 34 |
+| 10⁴ | 75 189 | 2.0545 (2.054) | not run | 0.59 GB | 34 |
+| 10⁵ | 25 655 | 4.3078 (4.335) | 0.53 GB | 0.36 GB | 61 |
+| 10⁵ | 82 392 | 4.3305 (4.335) | 1.51 GB | 0.66 GB | 56 |
+| 10⁵ | 152 247 | 4.3345 (4.335) | not run | 1.04 GB | 57 |
+
+The iterations grow with the Rayleigh number and hardly with the mesh. The gain is in memory: on the
+meshes that both solved, the direct solver was as fast or faster.
+
 ## Transient steps
 
 A transient step adds $\int_\Omega \rho \, \partial_t \mathbf{u} \cdot \mathbf{v} \, dx$,
