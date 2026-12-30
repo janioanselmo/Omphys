@@ -1,6 +1,6 @@
 """Solve the thermal stress cases with NGSolve (open reference, ADR 0054).
 
-The problems and the numbers are those of ``../problem.py``; the geometry (Open CASCADE), the
+The problems and the numbers are those of ``../two_steels.py``; the geometry (Open CASCADE), the
 mesh (Netgen), the weak forms and the solvers are NGSolve's or written here. Nothing else is
 shared with the Omphys side:
 
@@ -29,23 +29,25 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import open_reference_tools as tools
-import problem
+import two_steels
 
 HERE = Path(__file__).resolve().parent
 MM = 1e-3
-# case -> name -> (order, levels of refinement at the ends of the joint, mesh size in mm)
-RUNS: dict[str, dict[str, tuple[int, int, float]]] = {
-    "strip": {"p4_h4": (4, 0, 4.0), "p6_h4": (6, 4, 4.0), "p8_h2": (8, 6, 2.0)},
-    "cylinder": {"p4_h2": (4, 0, 2.0), "p6_h2": (6, 0, 2.0), "p8_h2": (8, 0, 2.0)},
-    "joint": {"p4_l3_h5": (4, 3, 5.0), "p6_l5_h5": (6, 5, 5.0), "p8_l6_h2.5": (8, 6, 2.5)},
-    "pad": {"p2_l1_h6": (2, 1, 6.0), "p3_l2_h6": (3, 2, 6.0), "p4_l2_h5": (4, 2, 5.0)},
+MODES = ("strip", "cylinder", "joint")  # the plane cases, which the weekly check solves again
+# name -> (order, levels of refinement at the ends of the joint, mesh size in mm)
+RUNS = {
+    "p4_l3_h5": (4, 3, 5.0),
+    "p8_l6_h2.5": (8, 6, 2.5),
+    "p10_l8_h2.5": (10, 8, 2.5),
 }
-YARDSTICK = {"strip": "p8_h2", "cylinder": "p8_h2", "joint": "p8_l6_h2.5", "pad": "p4_l2_h5"}
+PAD_RUNS = {"p3_l1_h6": (3, 1, 6.0), "p4_l2_h6": (4, 2, 6.0), "p5_l2_h6": (5, 2, 6.0)}
+CASES = {**dict.fromkeys(MODES, RUNS), "pad": PAD_RUNS}
+YARDSTICK = {case: list(runs)[-1] for case, runs in CASES.items()}  # the finest
 POINTS = {
-    "strip": problem.STRIP_POINTS,
-    "cylinder": problem.CYLINDER_POINTS,
-    "joint": problem.JOINT_POINTS,
-    "pad": problem.PAD_POINTS,
+    "strip": two_steels.STRIP_POINTS,
+    "cylinder": two_steels.CYLINDER_POINTS,
+    "joint": two_steels.JOINT_POINTS,
+    "pad": two_steels.PAD_POINTS,
 }
 AXES = {"strip": "xy", "cylinder": "rz", "joint": "rz", "pad": "xyz"}
 # Edges or faces where each component of the displacement is zero.
@@ -53,7 +55,7 @@ HELD = {
     "strip": ("middle", "end"),
     "cylinder": ("", "bottom|top"),
     "joint": ("", "bottom"),
-    "pad": ("symmetry_x", "symmetry_y", "rim"),
+    "pad": ("symmetry_x", "symmetry_y", "cool"),
 }
 
 
@@ -90,8 +92,8 @@ def build_mesh(case: str, levels: int, max_size: float) -> Any:
 
     singular: tuple[tuple[float, float], ...] = ()
     if case == "strip":
-        length, split = problem.STRIP_LENGTH, problem.STRIP_CARBON
-        total = split + problem.STRIP_STAINLESS
+        length, split = two_steels.STRIP_LENGTH, two_steels.STRIP_CARBON
+        total = split + two_steels.STRIP_STAINLESS
         carbon = _plane((0, 0), (length, split))
         stainless = _plane((0, split), (length, total - split))
         singular = ((length, split),)
@@ -101,8 +103,8 @@ def build_mesh(case: str, levels: int, max_size: float) -> Any:
             return next((n for v, w, n in (*sides, (p[0], length, "end")) if near(v, w)), "")
 
     elif case == "cylinder":
-        a, c, b = problem.CYLINDER_RADII
-        height = problem.CYLINDER_HEIGHT
+        a, c, b = two_steels.CYLINDER_RADII
+        height = two_steels.CYLINDER_HEIGHT
         carbon = _plane((c, 0), (b - c, height))
         stainless = _plane((a, 0), (c - a, height))
 
@@ -111,7 +113,7 @@ def build_mesh(case: str, levels: int, max_size: float) -> Any:
             return next((n for v, w, n in (*sides, (p[1], height, "top")) if near(v, w)), "")
 
     elif case == "joint":
-        a, b, half = problem.PIPE_BORE, problem.PIPE_OUTSIDE, problem.PIPE_HALF
+        a, b, half = two_steels.PIPE_BORE, two_steels.PIPE_OUTSIDE, two_steels.PIPE_HALF
         carbon = _plane((a, -half), (b - a, half))
         stainless = _plane((a, 0), (b - a, half))
         singular = ((a, 0.0), (b, 0.0))
@@ -121,15 +123,14 @@ def build_mesh(case: str, levels: int, max_size: float) -> Any:
             return next((n for v, w, n in sides if near(v, w)), "")
 
     else:
-        plate, thick = problem.PLATE, problem.PLATE_THICKNESS
-        pad, top = problem.PAD, problem.PLATE_THICKNESS + problem.PAD_THICKNESS
+        plate, thick = two_steels.PLATE, two_steels.PLATE_THICKNESS
+        pad, top = two_steels.PAD, two_steels.PLATE_THICKNESS + two_steels.PAD_THICKNESS
         carbon = _box((0, 0, 0), (plate, plate, thick))
         stainless = _box((0, 0, thick), (pad, pad, top - thick))
 
         def names(p: tuple[float, ...]) -> str:
             sides = (p[2], 0.0, "cool"), (p[2], top, "hot"), (p[0], 0.0, "symmetry_x")
-            more = (p[1], 0.0, "symmetry_y"), (p[0], plate, "rim"), (p[1], plate, "rim")
-            return next((n for v, w, n in (*sides, *more) if near(v, w)), "")
+            return next((n for v, w, n in (*sides, (p[1], 0.0, "symmetry_y")) if near(v, w)), "")
 
     if case == "pad":
         carbon.solids.name, stainless.solids.name = "carbon", "stainless"
@@ -163,10 +164,10 @@ def solve(order: int, levels: int, max_size: float, case: str) -> dict[str, Any]
     around = 2 * math.pi * ng.x if ring else ng.CF(1.0)  # mm
     fixed = case in ("strip", "cylinder")  # given temperatures; otherwise two fluids
 
-    def by_steel(value: Callable[[problem.Steel], Any]) -> Any:
-        return mesh.MaterialCF({name: value(steel) for name, steel in problem.STEELS.items()})
+    def by_steel(value: Callable[[two_steels.Steel], Any]) -> Any:
+        return mesh.MaterialCF({name: value(steel) for name, steel in two_steels.STEELS.items()})
 
-    def line(pair: Callable[[problem.Steel], tuple[float, float]], theta: Any) -> Any:
+    def line(pair: Callable[[two_steels.Steel], tuple[float, float]], theta: Any) -> Any:
         return by_steel(lambda s: pair(s)[0]) + by_steel(lambda s: pair(s)[1]) * theta
 
     # Heat, per metre of depth in the strip: k in W/(mm K), h in W/(mm^2 K).
@@ -174,10 +175,10 @@ def solve(order: int, levels: int, max_size: float, case: str) -> dict[str, Any]
     t, s = heat.TnT()
     theta = ng.GridFunction(heat)
     if fixed:
-        given = mesh.BoundaryCF({"hot": problem.HOT, "cool": problem.COOL}, default=0.0)
+        given = mesh.BoundaryCF({"hot": two_steels.HOT, "cool": two_steels.COOL}, default=0.0)
         theta.Set(given, definedon=mesh.Boundaries("hot|cool"))
     else:
-        theta.Set(ng.CF(0.5 * (problem.HOT + problem.COOL)))
+        theta.Set(ng.CF(0.5 * (two_steels.HOT + two_steels.COOL)))
     if case == "cylinder":
         conductivity = by_steel(lambda s: s.constants()[1])
     else:
@@ -187,12 +188,12 @@ def solve(order: int, levels: int, max_size: float, case: str) -> dict[str, Any]
     load = ng.LinearForm(heat)
     if not fixed:
         for side, h, fluid in (
-            ("hot", problem.H_HOT, problem.HOT),
-            ("cool", problem.H_COOL, problem.COOL),
+            ("hot", two_steels.H_HOT, two_steels.HOT),
+            ("cool", two_steels.H_COOL, two_steels.COOL),
         ):
-            film = around * h * MM**2 * ng.ds(side, bonus_intorder=2)
-            form += t * s * film
-            load += fluid * s * film
+            film, wetted = around * h * MM**2, ng.ds(side, bonus_intorder=2)
+            form += film * t * s * wetted
+            load += film * fluid * s * wetted
     load.Assemble()
     change = ng.GridFunction(heat)
     for step in range(60):
@@ -209,14 +210,14 @@ def solve(order: int, levels: int, max_size: float, case: str) -> dict[str, Any]
     # Solid: the least energy of (strain - thermal strain). Displacements in mm.
     free = {f"dirichlet{'xyz'[i]}": side for i, side in enumerate(HELD[case]) if side}
     space = ng.VectorH1(mesh, order=order, **free)
-    nu = problem.POISSON
+    nu = two_steels.POISSON
     if case == "cylinder":
         young = by_steel(lambda s: s.constants()[0])
         expansion = by_steel(lambda s: s.constants()[2])
     else:
-        young = line(problem.Steel.young_at, theta)
-        expansion = line(problem.Steel.expansion_at, theta)
-    thermal = expansion * (theta - problem.STRESS_FREE)
+        young = line(two_steels.Steel.young_at, theta)
+        expansion = line(two_steels.Steel.expansion_at, theta)
+    thermal = expansion * (theta - two_steels.STRESS_FREE)
     size = 2 if case == "strip" else 3
 
     def elastic(w: Any) -> Any:
@@ -275,7 +276,7 @@ def solve(order: int, levels: int, max_size: float, case: str) -> dict[str, Any]
         reaction = float(ng.InnerProduct(force, lift.vec)) * MM**2
         result["reaction_z"] = reaction
         result["mean_hoop"] = {}
-        for name in problem.STEELS:
+        for name in two_steels.STEELS:
             where = {"definedon": mesh.Materials(name), "order": 2 * order + 4}
             volume_of = ng.Integrate(around, mesh, **where)
             result["mean_hoop"][name] = float(
@@ -289,16 +290,16 @@ def main(cases: list[str]) -> None:
     """Run the configurations of ``cases`` (default all) and write ``results_ngsolve.json``."""
     path = HERE / "results_ngsolve.json"
     runs = tools.read_json(path)["runs"] if path.is_file() else {}
-    for case in cases or list(RUNS):
+    for case in cases or list(CASES):
         runs[case] = {}
-        for name, configuration in RUNS[case].items():
+        for name, configuration in CASES[case].items():
             run = runs[case][name] = solve(*configuration, case)
             print(case, name, {k: run[k] for k in ("elements", "unknowns", "elapsed_s")}, flush=True)
     data = {
         "code": "NGSolve",
         "versions": tools.versions(tools.NGSOLVE_STACK),
         "yardstick": YARDSTICK,
-        "runs": {case: runs[case] for case in RUNS if case in runs},
+        "runs": {case: runs[case] for case in CASES if case in runs},
     }
     tools.write_json(path, data)
 

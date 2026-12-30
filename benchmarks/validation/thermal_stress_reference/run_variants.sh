@@ -6,10 +6,10 @@
 #   uv run --only-group reference-ngsolve python .../reference_open/compare.py --from-runs
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-python problem.py --runs
+python two_steels.py --runs
 if [ $# -eq 0 ]; then
   set -- strip_h{2,1,0.5} cylinder_h{2,1,0.5} joint_h{2,1,0.5} joint_h0.5_continuous \
-    pad_h{5,2.5,1.5}
+    pad_h{5,2.5,1.5} pad_h2.5_edge0.25
 fi
 for name in "$@"; do
   omphys run "runs/$name.yaml" -o "results/$name"

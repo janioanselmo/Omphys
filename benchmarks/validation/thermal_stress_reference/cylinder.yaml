@@ -1,5 +1,5 @@
 # Long cylinder of two steels, hot inside, its length held; constant properties.
-# Written by problem.py, which has the data and its sources. See README.md.
+# Written by two_steels.py, which has the data and its sources. See README.md.
 schema_version: 1
 name: thermal_stress_cylinder
 geometry:
@@ -22,17 +22,17 @@ materials:
   carbon:
     regions: carbon
     properties:
-      youngs_modulus: 210 GPa
+      youngs_modulus: 176.4 GPa
       poissons_ratio: 0.3
-      thermal_conductivity: 53.334 W/(m*K)
-      thermal_expansion_coefficient: 1.216e-05 1/K
+      thermal_conductivity: 45.342 W/(m*K)
+      thermal_expansion_coefficient: 1.312e-05 1/K
   stainless:
     regions: stainless
     properties:
-      youngs_modulus: 200 GPa
+      youngs_modulus: 179.2 GPa
       poissons_ratio: 0.3
-      thermal_conductivity: 14.854 W/(m*K)
-      thermal_expansion_coefficient: 1.60953028e-05 1/K
+      thermal_conductivity: 17.902 W/(m*K)
+      thermal_expansion_coefficient: 1.71335e-05 1/K
 physics:
   heat:
     type: heat_transfer

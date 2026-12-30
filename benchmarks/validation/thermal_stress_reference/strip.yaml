@@ -1,5 +1,5 @@
 # Strip of carbon and stainless steel, 400 degC on one face and 120 degC on the other.
-# Written by problem.py, which has the data and its sources. See README.md.
+# Written by two_steels.py, which has the data and its sources. See README.md.
 schema_version: 1
 name: thermal_stress_strip
 geometry:
@@ -25,14 +25,14 @@ materials:
       youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [210 GPa, 210 GPa, 189 GPa, 168 GPa, 147 GPa, 126 GPa]}}
       poissons_ratio: 0.3
       thermal_conductivity: {expression: "54.0[W/(m*K)] + (-0.0333[W/(m*K^2)])*(temperature - 273.15[K])"}
-      thermal_expansion_coefficient: {expression: "1.208e-05[1/K] + 4e-09[1/K^2]*(temperature - 273.15[K])"}
+      thermal_expansion_coefficient: {table: {temperature: [100 degC, 400 degC], value: [1.248e-05 1/K, 1.368e-05 1/K]}}
   stainless:
     regions: stainless
     properties:
       youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [200 GPa, 192 GPa, 184 GPa, 176 GPa, 168 GPa, 160 GPa]}}
       poissons_ratio: 0.3
       thermal_conductivity: {expression: "14.6[W/(m*K)] + (0.0127[W/(m*K^2)])*(temperature - 273.15[K])"}
-      thermal_expansion_coefficient: {expression: "1.6e-05[1/K] + 4.79e-09[1/K^2]*(temperature - 273.15[K]) + (-1.243e-12[1/K^3])*(temperature - 273.15[K])^2"}
+      thermal_expansion_coefficient: {table: {temperature: [100 degC, 400 degC], value: [1.646657e-05 1/K, 1.771712e-05 1/K]}}
 physics:
   heat:
     type: heat_transfer
@@ -56,12 +56,12 @@ studies:
   main: {steps: [{type: stationary}]}
 probes:
   bottom: {point: [0 mm, 0 mm]}
-  carbon: {point: [0 mm, 3 mm]}
-  stainless: {point: [0 mm, 8 mm]}
+  carbon: {point: [0 mm, 5 mm]}
+  stainless: {point: [0 mm, 9 mm]}
   top: {point: [0 mm, 10 mm]}
   away_bottom: {point: [20 mm, 0 mm]}
-  away_carbon: {point: [20 mm, 3 mm]}
-  away_stainless: {point: [20 mm, 8 mm]}
+  away_carbon: {point: [20 mm, 5 mm]}
+  away_stainless: {point: [20 mm, 9 mm]}
   away_top: {point: [20 mm, 10 mm]}
 output:
   formats: []

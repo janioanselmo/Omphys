@@ -4,8 +4,8 @@ NGSolve (``reference_open/solve_ngsolve.py``) and the exact solutions
 (``reference_open/exact.py``) import the numbers from here; the Omphys models are written from
 the same numbers, by this script::
 
-    python problem.py            # joint.yaml, pad.yaml, strip.yaml and cylinder.yaml
-    python problem.py --runs     # every variant (mesh sizes), in runs/, for run_variants.sh
+    python two_steels.py            # joint.yaml, pad.yaml, strip.yaml and cylinder.yaml
+    python two_steels.py --runs     # every variant (mesh sizes), in runs/, for run_variants.sh
 
 Two steels bonded to each other, with the properties of EN 1993-1-2:2005 as they follow the
 temperature (theta in degC): carbon steel (3.2, 3.4.1) and austenitic stainless steel 1.4301
@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 STRESS_FREE = 20.0  # degC, the temperature of the standard's elongations
 HOT, COOL = 400.0, 120.0  # degC
+MIDDLE = 260.0  # degC, where the constant properties of the cylinder are taken
 H_HOT, H_COOL = 2000.0, 1000.0  # W/(m^2 K)
 POISSON = 0.3  # both steels
 
@@ -33,7 +34,25 @@ class Steel:
     young: float  # Pa, at 20 degC
     reduction: tuple[tuple[float, float], ...]  # (theta, E(theta) / E(20 degC)), linear between
     conductivity: tuple[float, float]  # W/(m K): c0 + c1 theta
-    expansion: tuple[float, float, float]  # 1/K, secant from 20 degC: a0 + a1 theta + a2 theta^2
+    expansion: tuple[tuple[float, float], ...]  # (theta, 1/K), secant from 20 degC, linear between
+
+    def young_at(self) -> tuple[float, float]:
+        """``(e0, e1)`` of ``E = e0 + e1 theta`` (Pa) between 100 and 500 degC, a line."""
+        (t0, f0), (t1, f1) = self.reduction[1], self.reduction[-1]
+        slope = (f1 - f0) / (t1 - t0)
+        return self.young * (f0 - slope * t0), self.young * slope
+
+    def expansion_at(self) -> tuple[float, float]:
+        """``(a0, a1)`` of the secant expansion ``a0 + a1 theta`` (1/K), 100 to 400 degC."""
+        (t0, a0), (t1, a1) = self.expansion
+        slope = (a1 - a0) / (t1 - t0)
+        return a0 - slope * t0, slope
+
+    def constants(self) -> tuple[float, float, float]:
+        """Young's modulus (Pa), conductivity and expansion at ``MIDDLE``, for the cylinder."""
+        (e0, e1), (c0, c1), (a0, a1) = self.young_at(), self.conductivity, self.expansion_at()
+        young, k, alpha = e0 + e1 * MIDDLE, c0 + c1 * MIDDLE, a0 + a1 * MIDDLE
+        return round(young, 0), round(k, 6), round(alpha, 10)
 
 
 CARBON = Steel(
@@ -41,27 +60,29 @@ CARBON = Steel(
     reduction=((20, 1.0), (100, 1.0), (200, 0.9), (300, 0.8), (400, 0.7), (500, 0.6)),
     conductivity=(54.0, -3.33e-2),
     # The standard gives the elongation, 1.2e-5 theta + 0.4e-8 theta^2 - 2.416e-4, which is
-    # (theta - 20) (1.2e-5 + 0.4e-8 (theta + 20)).
-    expansion=(1.208e-5, 0.4e-8, 0.0),
+    # (theta - 20) (1.2e-5 + 0.4e-8 (theta + 20)): exactly a line.
+    expansion=((100, 12.48e-6), (400, 13.68e-6)),
 )
 STAINLESS = Steel(
     young=200e9,
     reduction=((20, 1.0), (100, 0.96), (200, 0.92), (300, 0.88), (400, 0.84), (500, 0.80)),
     conductivity=(14.6, 1.27e-2),
-    expansion=(16e-6, 4.79e-9, -1.243e-12),
+    # (16 + 4.79e-3 theta - 1.243e-6 theta^2) 1e-6 at both ends; the line is within 0.17 % of it.
+    expansion=((100, 16.46657e-6), (400, 17.71712e-6)),
 )
 STEELS = {"carbon": CARBON, "stainless": STAINLESS}
 
-# --- sizes (mm) and the points compared: away from the ends of the joint between the steels
+# --- sizes (mm) and the points compared: away from the ends of the joint between
+# the steels, where the stress has no limit, and from where it is nearly zero
 STRIP_LENGTH, STRIP_CARBON, STRIP_STAINLESS = 100.0, 6.0, 4.0
 STRIP_POINTS = {
     "bottom": (0.0, 0.0),
-    "carbon": (0.0, 3.0),
-    "stainless": (0.0, 8.0),
+    "carbon": (0.0, 5.0),
+    "stainless": (0.0, 9.0),
     "top": (0.0, 10.0),
     "away_bottom": (20.0, 0.0),
-    "away_carbon": (20.0, 3.0),
-    "away_stainless": (20.0, 8.0),
+    "away_carbon": (20.0, 5.0),
+    "away_stainless": (20.0, 9.0),
     "away_top": (20.0, 10.0),
 }
 CYLINDER_RADII, CYLINDER_HEIGHT = (40.0, 44.0, 50.0), 5.0  # stainless liner, carbon outside
@@ -73,21 +94,21 @@ CYLINDER_POINTS = {
 }
 PIPE_BORE, PIPE_OUTSIDE, PIPE_HALF = 40.0, 50.0, 100.0  # carbon below z = 0, stainless above
 JOINT_POINTS = {
-    "carbon_far": (45.0, -70.0),
-    "carbon_bore": (40.0, -20.0),
-    "carbon_outside": (50.0, -20.0),
+    "carbon_far": (40.0, -60.0),
+    "carbon_bore": (40.0, -40.0),
+    "carbon_outside": (50.0, -10.0),
     "carbon_near": (45.0, -5.0),
     "stainless_near": (45.0, 5.0),
-    "stainless_bore": (40.0, 20.0),
-    "stainless_outside": (50.0, 20.0),
-    "stainless_far": (45.0, 70.0),
+    "stainless_bore": (40.0, 10.0),  # the largest stress of the bore away from the joint
+    "stainless_outside": (50.0, 22.0),  # and of the outside
+    "stainless_far": (40.0, 60.0),
 }
 PLATE, PLATE_THICKNESS, PAD, PAD_THICKNESS = 30.0, 10.0, 15.0, 5.0  # quarter of plate and pad
 PAD_POINTS = {
     "bottom_centre": (0.0, 0.0, 0.0),
-    "plate_centre": (0.0, 0.0, 5.0),
+    "plate_centre": (0.0, 0.0, 6.0),
     "plate_beside": (22.0, 8.0, 5.0),
-    "plate_top": (24.0, 24.0, 10.0),
+    "plate_top": (22.0, 22.0, 10.0),
     "pad_middle": (5.0, 5.0, 12.5),
     "pad_centre": (0.0, 0.0, 12.5),
     "pad_top": (0.0, 0.0, 15.0),
@@ -98,13 +119,12 @@ PAD_POINTS = {
 
 
 def _materials(constant: bool = False) -> str:
-    """The ``materials`` section; the cylinder takes the values at 20 degC as constants."""
+    """The ``materials`` section; the cylinder takes constants."""
     text = "materials:\n"
     for name, steel in STEELS.items():
         c0, c1 = steel.conductivity
-        a0, a1, a2 = steel.expansion
         if constant:
-            young, k, alpha = constants(steel)
+            young, k, alpha = steel.constants()
             young_text = f"{young / 1e9:g} GPa"
             k_text, alpha_text = f"{k!r} W/(m*K)", f"{alpha!r} 1/K"
         else:
@@ -112,8 +132,9 @@ def _materials(constant: bool = False) -> str:
             values = ", ".join(f"{f * steel.young / 1e9:g} GPa" for _, f in steel.reduction)
             young_text = f"{{table: {{temperature: [{theta}], value: [{values}]}}}}"
             k_text = f'{{expression: "{c0!r}[W/(m*K)] + ({c1!r}[W/(m*K^2)])*({THETA})"}}'
-            alpha_text = f'{{expression: "{a0!r}[1/K] + {a1!r}[1/K^2]*({THETA})'
-            alpha_text += f' + ({a2!r}[1/K^3])*({THETA})^2"}}' if a2 else '"}'
+            theta = ", ".join(f"{t:g} degC" for t, _ in steel.expansion)
+            values = ", ".join(f"{a!r} 1/K" for _, a in steel.expansion)
+            alpha_text = f"{{table: {{temperature: [{theta}], value: [{values}]}}}}"
         text += (
             f"  {name}:\n    regions: {name}\n    properties:\n"
             f"      youngs_modulus: {young_text}\n      poissons_ratio: {POISSON}\n"
@@ -126,26 +147,15 @@ def _materials(constant: bool = False) -> str:
 THETA = "temperature - 273.15[K]"
 
 
-def constants(steel: Steel) -> tuple[float, float, float]:
-    """Young's modulus, conductivity and expansion at 20 degC, for the cylinder."""
-    c0, c1 = steel.conductivity
-    a0, a1, a2 = steel.expansion
-    t = STRESS_FREE
-    return steel.young, round(c0 + c1 * t, 12), round(a0 + a1 * t + a2 * t * t, 18)
-
-
 def _mm(values: tuple[float, ...]) -> str:
     return "[" + ", ".join(f"{v:g} mm" for v in values) + "]"
 
 
 def _hoop(name: str) -> str:
     """Hoop stress of one steel as an expression, for its mean over the region (a signed stress)."""
-    steel = STEELS[name]
-    (t0, f0), (t1, f1) = steel.reduction[1], steel.reduction[4]
-    a0, a1, a2 = steel.expansion
-    slope = (f1 - f0) / (t1 - t0)
-    young = f"({steel.young!r}[Pa]*({f0 - slope * t0:.6g} + ({slope:.6g}[1/K])*({THETA})))"
-    alpha = f"({a0!r}[1/K] + {a1!r}[1/K^2]*({THETA}) + ({a2!r}[1/K^3])*({THETA})^2)"
+    (e0, e1), (a0, a1) = STEELS[name].young_at(), STEELS[name].expansion_at()
+    young = f"({e0:.12g}[Pa] + ({e1:.12g}[Pa/K])*({THETA}))"
+    alpha = f"({a0:.12g}[1/K] + {a1:.12g}[1/K^2]*({THETA}))"
     hoop, trace = "displacement_r/r", "(diff(displacement_r, r) + displacement_r/r"
     trace += " + diff(displacement_z, z))"
     free = f"{alpha}*({THETA} - {STRESS_FREE:g}[K])"
@@ -169,7 +179,7 @@ def _model(
     constant: bool = False,
 ) -> str:
     probes = "".join(f"  {p}: {{point: {_mm(at)}}}\n" for p, at in points.items())
-    return f"""{header}# Written by problem.py, which has the data and its sources. See README.md.
+    return f"""{header}# Written by two_steels.py, which has the data and its sources. See README.md.
 schema_version: 1
 name: {name}
 geometry:
@@ -312,7 +322,7 @@ def joint(
         JOINT_POINTS,
         "  region_integrals:              # signed stresses, from the fields\n"
         + "".join(
-            f"    hoop_{steel}:\n      operation: mean\n      regions: [{steel}]\n"
+            f"    hoop_{steel}:\n      operation: mean\n      physics: solid\n      regions: [{steel}]\n"
             f'      expression: "{_hoop(steel)}"\n'
             for steel in STEELS
         ),
@@ -334,7 +344,7 @@ def pad(size: float = 2.5, edge: float = 0.75, name: str = "thermal_stress_pad")
             mesh += f"    {side}: {{box: {box}, size: {edge:g} mm}}\n"
     return _model(
         name,
-        "# Stainless steel pad on a carbon steel plate, hot above and cooler below (a quarter).\n",
+        "# Stainless steel pad on a carbon steel plate, hot above, on a flat cold bed (a quarter).\n",
         _layers(
             "3d",
             [
@@ -347,12 +357,11 @@ def pad(size: float = 2.5, edge: float = 0.75, name: str = "thermal_stress_pad")
                 "cool": "a.zmin",
                 "symmetry_x": "a.xmin, b.xmin",
                 "symmetry_y": "a.ymin, b.ymin",
-                "rim": "a.xmax, a.ymax",
             },
         ),
         mesh,
         CONVECTION,
-        _held("symmetry_x", "x") + _held("symmetry_y", "y") + _held("rim", "z"),
+        _held("symmetry_x", "x") + _held("symmetry_y", "y") + _held("cool", "z"),
         PAD_POINTS,
     )
 
@@ -371,6 +380,7 @@ VARIANTS = {
     "pad_h5": lambda n: pad(5, 1.5, n),
     "pad_h2.5": lambda n: pad(2.5, 0.75, n),
     "pad_h1.5": lambda n: pad(1.5, 0.4, n),
+    "pad_h2.5_edge0.25": lambda n: pad(2.5, 0.25, n),
 }
 MODELS = {"strip": strip, "cylinder": cylinder, "joint": joint, "pad": pad}
 

@@ -1,5 +1,5 @@
 # Pipe of carbon steel (z < 0) joined to stainless steel (z > 0); hot fluid inside.
-# Written by problem.py, which has the data and its sources. See README.md.
+# Written by two_steels.py, which has the data and its sources. See README.md.
 schema_version: 1
 name: thermal_stress_joint
 geometry:
@@ -27,14 +27,14 @@ materials:
       youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [210 GPa, 210 GPa, 189 GPa, 168 GPa, 147 GPa, 126 GPa]}}
       poissons_ratio: 0.3
       thermal_conductivity: {expression: "54.0[W/(m*K)] + (-0.0333[W/(m*K^2)])*(temperature - 273.15[K])"}
-      thermal_expansion_coefficient: {expression: "1.208e-05[1/K] + 4e-09[1/K^2]*(temperature - 273.15[K])"}
+      thermal_expansion_coefficient: {table: {temperature: [100 degC, 400 degC], value: [1.248e-05 1/K, 1.368e-05 1/K]}}
   stainless:
     regions: stainless
     properties:
       youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [200 GPa, 192 GPa, 184 GPa, 176 GPa, 168 GPa, 160 GPa]}}
       poissons_ratio: 0.3
       thermal_conductivity: {expression: "14.6[W/(m*K)] + (0.0127[W/(m*K^2)])*(temperature - 273.15[K])"}
-      thermal_expansion_coefficient: {expression: "1.6e-05[1/K] + 4.79e-09[1/K^2]*(temperature - 273.15[K]) + (-1.243e-12[1/K^3])*(temperature - 273.15[K])^2"}
+      thermal_expansion_coefficient: {table: {temperature: [100 degC, 400 degC], value: [1.646657e-05 1/K, 1.771712e-05 1/K]}}
 physics:
   heat:
     type: heat_transfer
@@ -58,22 +58,24 @@ couplings:
 studies:
   main: {steps: [{type: stationary}]}
 probes:
-  carbon_far: {point: [45 mm, -70 mm]}
-  carbon_bore: {point: [40 mm, -20 mm]}
-  carbon_outside: {point: [50 mm, -20 mm]}
+  carbon_far: {point: [40 mm, -60 mm]}
+  carbon_bore: {point: [40 mm, -40 mm]}
+  carbon_outside: {point: [50 mm, -10 mm]}
   carbon_near: {point: [45 mm, -5 mm]}
   stainless_near: {point: [45 mm, 5 mm]}
-  stainless_bore: {point: [40 mm, 20 mm]}
-  stainless_outside: {point: [50 mm, 20 mm]}
-  stainless_far: {point: [45 mm, 70 mm]}
+  stainless_bore: {point: [40 mm, 10 mm]}
+  stainless_outside: {point: [50 mm, 22 mm]}
+  stainless_far: {point: [40 mm, 60 mm]}
 output:
   formats: []
   region_integrals:              # signed stresses, from the fields
     hoop_carbon:
       operation: mean
+      physics: solid
       regions: [carbon]
-      expression: "(210000000000.0[Pa]*(1.1 + (-0.001[1/K])*(temperature - 273.15[K])))*((displacement_r/r + 0.75*(diff(displacement_r, r) + displacement_r/r + diff(displacement_z, z)))/1.3 - (1.208e-05[1/K] + 4e-09[1/K^2]*(temperature - 273.15[K]) + (0.0[1/K^3])*(temperature - 273.15[K])^2)*(temperature - 273.15[K] - 20[K])/0.4)"
+      expression: "(231000000000[Pa] + (-210000000[Pa/K])*(temperature - 273.15[K]))*((displacement_r/r + 0.75*(diff(displacement_r, r) + displacement_r/r + diff(displacement_z, z)))/1.3 - (1.208e-05[1/K] + 4e-09[1/K^2]*(temperature - 273.15[K]))*(temperature - 273.15[K] - 20[K])/0.4)"
     hoop_stainless:
       operation: mean
+      physics: solid
       regions: [stainless]
-      expression: "(200000000000.0[Pa]*(1 + (-0.0004[1/K])*(temperature - 273.15[K])))*((displacement_r/r + 0.75*(diff(displacement_r, r) + displacement_r/r + diff(displacement_z, z)))/1.3 - (1.6e-05[1/K] + 4.79e-09[1/K^2]*(temperature - 273.15[K]) + (-1.243e-12[1/K^3])*(temperature - 273.15[K])^2)*(temperature - 273.15[K] - 20[K])/0.4)"
+      expression: "(200000000000[Pa] + (-80000000[Pa/K])*(temperature - 273.15[K]))*((displacement_r/r + 0.75*(diff(displacement_r, r) + displacement_r/r + diff(displacement_z, z)))/1.3 - (1.604972e-05[1/K] + 4.1685e-09[1/K^2]*(temperature - 273.15[K]))*(temperature - 273.15[K] - 20[K])/0.4)"

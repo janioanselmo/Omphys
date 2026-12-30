@@ -24,37 +24,37 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import problem
+import two_steels
 
 MM = 1e-3
 
 
 def strip() -> dict[str, float]:
     """Temperature, displacement and von Mises stress at the points of the strip."""
-    nu, t0 = problem.POISSON, problem.STRESS_FREE
-    low, high = problem.CARBON, problem.STAINLESS
-    split = problem.STRIP_CARBON * MM
-    total = split + problem.STRIP_STAINLESS * MM
+    nu, t0 = two_steels.POISSON, two_steels.STRESS_FREE
+    low, high = two_steels.CARBON, two_steels.STAINLESS
+    split = two_steels.STRIP_CARBON * MM
+    total = split + two_steels.STRIP_STAINLESS * MM
 
-    def flow(steel: problem.Steel, a: float, b: float) -> float:
+    def flow(steel: two_steels.Steel, a: float, b: float) -> float:
         """Integral of k dT from ``a`` to ``b`` (W/m)."""
         c0, c1 = steel.conductivity
         return c0 * (b - a) + 0.5 * c1 * (b * b - a * a)
 
     # Temperature of the joint, by bisection: the same heat flux in both layers.
-    cold, hot = problem.COOL, problem.HOT
+    cold, hot = two_steels.COOL, two_steels.HOT
     for _ in range(200):
         joint = 0.5 * (cold + hot)
         into, out = (
-            flow(high, joint, problem.HOT) / (total - split),
-            flow(low, problem.COOL, joint) / split,
+            flow(high, joint, two_steels.HOT) / (total - split),
+            flow(low, two_steels.COOL, joint) / split,
         )
         cold, hot = (joint, hot) if into > out else (cold, joint)
-    flux = flow(low, problem.COOL, joint) / split
+    flux = flow(low, two_steels.COOL, joint) / split
 
     def temperature(y: float) -> float:
         steel, start, base = (
-            (low, problem.COOL, 0.0) if y <= split else (high, joint, split)
+            (low, two_steels.COOL, 0.0) if y <= split else (high, joint, split)
         )
         c0, c1 = steel.conductivity
         k = c0 + c1 * start  # c1 d^2 / 2 + k d = flux (y - base), d = T - start
@@ -90,7 +90,7 @@ def strip() -> dict[str, float]:
         return below + (integral(across, split, y) if y > split else 0.0)
 
     found: dict[str, float] = {"flux": flux}
-    for name, (x, y) in problem.STRIP_POINTS.items():
+    for name, (x, y) in two_steels.STRIP_POINTS.items():
         x, y = x * MM, y * MM
         found[f"T_{name}"] = temperature(y)
         young, free = local(y)
@@ -104,18 +104,18 @@ def strip() -> dict[str, float]:
 
 def cylinder() -> dict[str, float]:
     """Temperature, displacement and von Mises stress in the cylinder, and its axial force."""
-    nu = problem.POISSON
-    a, c, b = (r * MM for r in problem.CYLINDER_RADII)
-    layers = ((a, c, problem.STAINLESS), (c, b, problem.CARBON))
+    nu = two_steels.POISSON
+    a, c, b = (r * MM for r in two_steels.CYLINDER_RADII)
+    layers = ((a, c, two_steels.STAINLESS), (c, b, two_steels.CARBON))
     resistance = [math.log(r1 / r0) / steel.constants()[1] for r0, r1, steel in layers]
-    flow = (problem.HOT - problem.COOL) / sum(resistance)  # W per metre, over 2 pi
-    starts = (problem.HOT, problem.HOT - flow * resistance[0])
+    flow = (two_steels.HOT - two_steels.COOL) / sum(resistance)  # W per metre, over 2 pi
+    starts = (two_steels.HOT, two_steels.HOT - flow * resistance[0])
     grow = (1 + nu) / (1 - nu)
 
     def heated(n: int, r: float) -> tuple[float, float]:
         """T - T0 at ``r`` in layer ``n`` and the integral of (T - T0) r dr from its inside."""
         r0, k = layers[n][0], layers[n][2].constants()[1]
-        rise, fall, log = starts[n] - problem.STRESS_FREE, flow / k, math.log(r / r0)
+        rise, fall, log = starts[n] - two_steels.STRESS_FREE, flow / k, math.log(r / r0)
         area = 0.5 * (r * r - r0 * r0)
         return rise - fall * log, rise * area - fall * (0.5 * r * r * log - 0.5 * area)
 
@@ -153,11 +153,11 @@ def cylinder() -> dict[str, float]:
     p0, q0, p1, q1 = np.linalg.solve(matrix, -rows([0.0] * 4, 1.0)) * np.array(units)
     constants = ((p0, q0), (p1, q1))
     found: dict[str, float] = {}
-    for name, (r_mm, _) in problem.CYLINDER_POINTS.items():
+    for name, (r_mm, _) in two_steels.CYLINDER_POINTS.items():
         r = r_mm * MM
         n = 0 if r <= c else 1
         u, radial, around, axial = state(n, r, *constants[n])
-        found[f"T_{name}"] = heated(n, r)[0] + problem.STRESS_FREE
+        found[f"T_{name}"] = heated(n, r)[0] + two_steels.STRESS_FREE
         found[f"ur_{name}"] = u
         found[f"vm_{name}"] = math.sqrt(
             0.5 * ((radial - around) ** 2 + (around - axial) ** 2 + (axial - radial) ** 2)
