@@ -23,7 +23,7 @@ needle's end and where the insulation starts.
 | --- | --- | --- |
 | Equations | written from the physics; potential and temperature solved together | the modules `electric`, `bio` and `multiphysics`, coupled by iterations (1e-8) |
 | Elements | order 3 to 6 | P2 |
-| Mesh | Netgen, refined geometrically at the two singular points; 152 to 929 elements | Gmsh, from 0.04, 0.01, 0.0025 mm there to 2, 1, 0.5 mm; 1711, 7703, 34 974 triangles |
+| Mesh | Netgen, refined geometrically at the two singular points; 152 to 858 elements | Gmsh, from 0.04, 0.01, 0.0025 mm there to 2, 1, 0.5 mm; 1711, 7703, 34 974 triangles |
 | Time | SDIRK of order 2, steps of 4 to 0.5 s, the damage implicit | Crank–Nicolson, 2, 1, 0.5 s; backward Euler, 5, 2.5, 1.25 s; the damage by trapezoids |
 | Damage | at the integration points | at the nodes |
 | Lesion | follows the line Ω = 1 | integral over the points where Ω ≥ 1 |
@@ -46,16 +46,17 @@ Measured on 2026-12-29 and 30. All the tables are in
 
 | Part | Exact | NGSolve | Omphys |
 | --- | --- | --- | --- |
-| Infinite needle in perfused tissue, stationary ([López Molina and others 2016](https://doi.org/10.3934/mbe.2015003), their data): current | 0.17907078 A | 5e-13 | @tube_i@ |
-| the same, temperature at the needle | 95.3088 °C | 2e-7 K | @tube_T@ |
-| The needle of the example with σ(T), both electrodes at 37 °C, no blood, stationary: highest temperature | 57.6499 °C | 3e-4 K | @iso@ |
-| Even heating, 120 s, with the damage and the perfusion it stops: temperature, steps of 0.5 s | 93.1275 °C | 4e-4 K | @uni_T@ |
-| the same, damage | 10 622 | 1.4e-4 | @uni_D@ |
+| Infinite needle in perfused tissue, stationary ([López Molina and others 2016](https://doi.org/10.3934/mbe.2015003), their data): current | 0.17907078 A | 5e-13 | 2.1e-6 |
+| the same, temperature at the needle | 95.3088 °C | 2e-7 K | 7 mK |
+| The needle of the example with σ(T), both electrodes at 37 °C, no blood, stationary: highest temperature | 57.6499 °C | 3e-4 K | 2.1 mK |
+| Even heating, 120 s, with the damage and the perfusion it stops: temperature, steps of 0.5 s | 93.1275 °C | 4e-4 K | 2.2 mK |
+| the same, damage | 10 622 | 1.4e-4 | 2.1e-4 |
 | 50 °C for 600 s: damage | 9.82751 | 7e-16 | 3e-15 |
 
 The first joins the electric field, the Joule heat and the perfusion. In the third, the temperature
 depends on the potential alone in any geometry (Kohlrausch's relation), so it tests the coupling on
-the real needle.
+the real needle. In the even heating the errors of Omphys fall with the square of the step (33, 8.6 and
+2.2 mK with 2, 1 and 0.5 s).
 
 ### The ablation, at 120 s
 
@@ -82,9 +83,24 @@ Time steps, on the middle mesh:
 | Crank–Nicolson, 2 s, 1 s, 0.5 s | −9.7, −3.5, −2.0 mK | −1.1e-3, −9.3e-4, −7.9e-4 |
 | backward Euler, 5 s, 2.5 s, 1.25 s | −0.40, −0.19, −0.09 K | −2.7e-2, −1.3e-2, −5.9e-3 |
 
-- **No discrepancy:** each difference is the error of the mesh and of the step, and falls with them.
+- **No discrepancy on these meshes:** each difference is the error of the mesh and of the step, and falls
+  with them.
 - **The example as it ships** (P1, 1 mm, Euler with 5 s) is coarse, so that it runs in seconds: current
   +3.6 %, highest temperature −2.2 K, lesion **+9.2 %** (738 mm³). See its README.
+
+### A defect found on the way: degree 2 with `perfusion_damage` on a coarse mesh
+
+The damage is known at the nodes and rises so steeply that a quadratic interpolant falls below zero
+in coarse cells. The perfusion factor e^(−Ω) is then above 1, without a limit, and cools the tissue falsely.
+The example with degree 2 on its own 1 mm mesh, Crank–Nicolson, 5 s:
+
+| | Highest temperature | Lesion | Lowest Ω between the nodes |
+| --- | --- | --- | --- |
+| as Omphys does it | 84.43 °C (−5.0 K) | 591 mm³ (−12.5 %) | −16 |
+| with the Ω of the perfusion kept at 0 or above (a trial, not in the program) | 88.76 °C (−0.7 K) | 670 mm³ (−0.9 %) | not used |
+
+There is no warning. Degree 1 is not affected, nor are the three meshes of the table above, which are
+refined at the tip (@checked@). Keep degree 1, or refine until two meshes agree.
 
 ### Published ablations
 
@@ -98,7 +114,7 @@ lesions measured in excised porcine liver at 22 °C. `published.yaml` and
 @published@
 
 With the printed data the two programs agree with each other and not with the printed results: they
-give higher temperatures and larger lesions, than the paper's calculation and than the
+give higher temperatures and larger lesions than the paper's calculation and than the
 measurements. **The cause was not found.** What the paper does not state, and was assumed here: the
 shape of the needle's end (flat), its height in the cylinder, the size of the pieces of liver (that of
 the calculation), and whether the voltage is an effective value (assumed so). So this is neither a

@@ -171,6 +171,7 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | | one backward Euler step of 300 s from the equilibrium, $\Omega^* = \Delta t\,k(T_{eq})$ = 1.4042 | perfusion fraction from the step's balance 0.245559177459738 vs $e^{-\Omega^*}$ = 0.245559177459734 |
 | | `stasis`, $\Omega_c$ = 1 and `stasis_damage: 2`, steps of 10 s | perfusion stops in the step ending at 220 s and 430 s; then $T$ rises at $Q/(\rho c_p)$, to 1e-8 K; below $\Omega_c$ the equilibrium holds to 1e-9 K |
 | `test_bio_rf_ablation_example.py` (11/12/2026) | `examples/bio/rf_ablation`: liver around a needle, 22 V for 120 s, $\sigma(T)$, damage with `exponential` perfusion | current out of the tip = current into the grounded faces, and `joule_power` = $U I$ = 2.9722 W, both to 1e-6; peak 87.2 °C; lesion 0.738 cm³ |
+| [`rf_ablation_reference`](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md) (30/12/2026, by hand) | the same ablation against NGSolve, P2 refined at the tip, three meshes, Crank-Nicolson and backward Euler | finest mesh: current 7e-6, peak 2.3 mK, lesion 1e-4; the example as it ships: +3.6 %, −2.2 K, +9.2 % |
 | `test_bioheat_sar.py` | uniform SAR 4 W/kg, slab 20 mm, surface at 34 °C (P2) | max error 1.8e-9 K against the closed form with $T_{eq} = T_a + (Q_{met} + \rho\,SAR)/h_v$ |
 | | SAR in $x$ and in $T$ against `heat_source` with $\rho\,SAR$ | identical temperatures (difference 0 K) |
 | | Joule heating, 10 V over 20 mm, $\sigma$ = 0.2 S/m | derived SAR = $\sigma (V_0/L)^2/\rho$ = 45.8716 W/kg to 1e-9; $\int \rho\,SAR$ = `joule_power` |
@@ -287,6 +288,13 @@ term (so the jump of `stasis` does not trouble Newton), and a rejected adaptive
 attempt leaves $\Omega^n$, $k(T^n)$ and $t_n$ untouched. With `stasis`, the
 perfusion stops in the step at whose end the predicted damage reaches
 $\Omega_c$. A stationary step has no damage history: there $f = f(0) = 1$.
+
+*Degree 2 needs a fine mesh here.* $\Omega$ is known at the nodes and interpolated between them. It is
+so steep that a quadratic interpolant can fall below zero in a coarse cell at the edge of the hot
+zone, and $e^{-\Omega}$ is then above 1, without a limit: a false, strong cooling. Measured on
+`examples/bio/rf_ablation` with degree 2 on its 1 mm mesh: peak 5 K too low and lesion 12 % too small,
+with no warning. In hotter cases Newton stops with an error. Degree 1 cannot fall below zero; with
+degree 2, refine until two meshes agree.
 
 With `mesh.adaptive` the estimated error is that of the temperature; the one carried by the
 accumulated damage is not in it (ADR 0071). The rate of the damage is so steep in the temperature

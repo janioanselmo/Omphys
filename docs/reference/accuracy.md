@@ -34,7 +34,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | [Species](#species-omphys-species) | Fair | The only other program compared is of the same family |
 | [Your own equation](#your-own-equation-omphys-pde) | Strong | You must verify the equation that you write |
 | [Flow](#flow-omphys-flow) | Strong in 2D, fair in 3D | Laminar only |
-| [Tissue](#tissue-omphys-bio) | Weak | The equation is right; the comparison with an experiment misses by 20 % |
+| [Tissue](#tissue-omphys-bio) | Weak | The equations are right, also against another program; the comparison with an experiment misses by 20 % |
 | [Chemistry](#chemistry-omphys-chemistry) | Fair | Agrees with Cantera; diluted species only; preview |
 | [Battery](#battery-omphys-battery) | Fair | Compared with real cells: too warm at the end of the discharge; preview |
 | [Couplings](#couplings-omphys-multiphysics) | Fair | Exact solutions, and private comparisons of Joule heating |
@@ -185,15 +185,19 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was
 | Perfused slab, degree 2 | Exact | 10⁻⁹ K | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_analytic.py) |
 | Thermal damage in a ramp from 37 to 57 °C, steps of 60, 30 and 15 s | Exact | 16 %, 4.0 %, 1.0 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_damage.py) |
 | Current between needles in banana, 200, 350 and 500 V | **Measured** (Andrade and others, 2023) | **−7 %, −21 %, −20 %**; the last two are outside the interval of the measurements | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_needles/README.md) |
-| Ablation of liver with a needle | Only its own balance | the power given is the power that heats, limit 10⁻⁶ | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md) |
+| Ablation of liver with a needle, 22 V, 120 s, degree 2, refined at the tip | Program (NGSolve) | impedance and power 7·10⁻⁶; highest temperature 0.002 K; lesion 10⁻⁴. On the coarsest of three meshes: 2·10⁻⁴, 0.012 K and 5·10⁻⁴ | By hand: [ablation](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md) |
+| The same as the example ships, degree 1, 1 mm, steps of 5 s | Program (NGSolve) | current 3.6 %, highest temperature −2.2 K, **lesion +9.2 %** | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md) |
 
 The cause of the 20 % was not found. No value was adjusted.
 
 **Limits**
 
-- **Not for decisions about a patient.** No lesion was compared with an experiment or with another program.
+- **Not for decisions about a patient.** The lesion of one ablation agrees with another program; none was shown to agree with an experiment. With
+  the data printed in a published study, both programs give larger lesions than that study computed and measured ([details](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md#published-ablations)).
 - *Absent:* water that boils (keep the tissue below 100 °C), pores that close after a pulse, the difference between the pulses of a train.
 - *Weak:* the damage is very steep in the temperature, so its error is much larger than that of the temperature: halve the step.
+- *Weak:* `perfusion_damage: exponential` with degree 2 on a coarse mesh is wrong, without a warning: in the example, with degree 2 and 1 mm, the
+  highest temperature was 5 K too low and the lesion 12 % too small. Keep degree 1, or refine until two meshes agree.
 - *Weak:* the damage constants hold in a limited range that their sources mostly do not state. Those of liver give a lesion after about an hour
   at 37 °C, so start the damage only where the tissue is heated.
 

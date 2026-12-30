@@ -39,7 +39,7 @@ the geometry.
   conductivity (Gabriel 1996, below 100 Hz) does not apply at 500 kHz.
 - **Study:** 120 s, backward Euler, steps of 5 s; fields and probes every
   20 s (`output_every: 4`). Mesh 1 mm: coarse next to a 0.75 mm needle, so that
-  the example runs in CI; refine it (`max_size: 0.25 mm`) for numbers to quote.
+  the example runs in CI; see *How far from the converged answer*.
 
 ## Results (11/12/2026, serial and `mpirun -n 2`)
 
@@ -58,6 +58,24 @@ No closed form exists for the coupled ablation; the pieces are verified
 separately (the Joule coupling with σ(T) by its energy balance, the damage
 integral and the lesion volume against closed forms, see the theory page).
 
+## How far from the converged answer
+
+An independent program, NGSolve, solved the same problem with its mesh and time step converged
+([`rf_ablation_reference`](../../../benchmarks/validation/rf_ablation_reference/README.md)):
+
+| Quantity at 120 s | This example | Converged | Difference |
+| --- | --- | --- | --- |
+| current | 0.13510 A | 0.13045 A | +3.6 % |
+| impedance | 162.8 Ω | 168.6 Ω | −3.4 % |
+| peak temperature | 87.2 °C | 89.4 °C | −2.2 K |
+| lesion volume | 0.738 cm³ | 0.676 cm³ | **+9.2 %** |
+
+So **do not quote the numbers of this example**: they are for learning the model. On finer meshes
+Omphys gives the converged ones (lesion within 0.01 %). Here the mesh is the main error:
+@variants@
+Keep degree 1 here: `perfusion_damage: exponential` with degree 2 on this mesh gives a lesion 12 % too
+small and a peak 5 K too low, without a warning (explained in the same README).
+
 ## What to look at
 
 - `ablation_tissue.xdmf` (ParaView, Xdmf3 reader): the temperature, hottest at
@@ -75,5 +93,5 @@ integral and the lesion volume against closed forms, see the theory page).
 The liver's thermal values are those of the library at 37 °C (the run warns
 that the tissue leaves their range); no vaporization above 100 °C; RF power
 held at a constant voltage, not regulated by impedance or temperature as a
-generator would. The comparison with an independent reference ablation case is a later step
-(ticket `BIO_MODULE`).
+generator would. The solution was compared with another program, not with an ablation in tissue.
+This is a model, not a treatment plan.
