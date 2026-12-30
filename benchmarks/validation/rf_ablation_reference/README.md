@@ -88,19 +88,20 @@ Time steps, on the middle mesh:
 - **The example as it ships** (P1, 1 mm, Euler with 5 s) is coarse, so that it runs in seconds: current
   +3.6 %, highest temperature −2.2 K, lesion **+9.2 %** (738 mm³). See its README.
 
-### A defect found on the way: degree 2 with `perfusion_damage` on a coarse mesh
+### A defect found on the way, and corrected
 
-The damage is known at the nodes and rises so steeply that a quadratic interpolant falls below zero
-in coarse cells. The perfusion factor e^(−Ω) is then above 1, without a limit, and cools the tissue falsely.
-The example with degree 2 on its own 1 mm mesh, Crank–Nicolson, 5 s:
+With degree 2, the damage between the nodes could be negative on a coarse mesh, so that e^(−Ω) passed 1 and
+the perfusion cooled the tissue falsely, with no warning (versions 1.0.0 to 1.5.0; #738; ADR 0038, note of
+2026-12-30). The meshes of the tables above, refined at the tip, did not show it; the example with degree 2 on
+its own 1 mm mesh did (Crank–Nicolson, 5 s):
 
-| | Highest temperature | Lesion | Lowest Ω between the nodes |
-| --- | --- | --- | --- |
-| as Omphys does it | 84.43 °C (−5.0 K) | 591 mm³ (−12.5 %) | −16 |
-| with the Ω of the perfusion kept at 0 or above (a trial, not in the program) | 88.76 °C (−0.7 K) | 670 mm³ (−0.9 %) | not used |
+| | Highest temperature | Lesion |
+| --- | --- | --- |
+| Yardstick | 89.43 °C | 675.7 mm³ |
+| Omphys 1.5.0 | 84.43 °C | 591.5 mm³ (−12 %) |
+| Omphys now | 88.96 °C | 679.4 mm³ (+0.5 %) |
 
-There is no warning. Degree 1 is not affected, nor are the three meshes of the table above, which are
-refined at the tip (@checked@). Keep degree 1, or refine until two meshes agree.
+All the numbers of Omphys on this page are with the correction.
 
 ### Published ablations
 

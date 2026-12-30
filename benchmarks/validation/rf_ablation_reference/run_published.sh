@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 mkdir -p runs
 python make_mesh.py runs/published.msh --published --near 0.02 --surface 0.3 --far 2
-for name in 10V_no_blood 20V_no_blood 10V_blood 20V_blood 20V_excised 25V_excised; do
+for name in 10V_no_blood 20V_no_blood 10V_blood 20V_blood 25V_blood 20V_excised 25V_excised \
+  30V_excised; do
   if [ $# -gt 0 ] && [[ " $* " != *" $name "* ]]; then continue; fi
   perfusion=0; start=37
   if [[ "$name" = *V_blood ]]; then perfusion=6.4e-3; fi

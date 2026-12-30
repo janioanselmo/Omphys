@@ -217,5 +217,5 @@ Omphys side stays the committed JSON.
 transient, with a lesion. NGSolve solves the two fields together at order 3 to 6, so it shares neither
 the coupling, nor the time scheme, nor the meshes with Omphys. Parts with an exact answer come first, in both
 programs. No discrepancy on meshes refined at the tip. The weekly job solves one small run (order 4,
-30 steps) again. On the way, a defect was found and not yet corrected: `perfusion_damage: exponential` with
-degree 2 on a coarse mesh (see the README of the case).
+30 steps) again. On the way it found a defect, corrected in #738: `perfusion_damage: exponential` with degree 2
+on a coarse mesh (note of the same day in ADR 0038).

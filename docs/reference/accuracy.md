@@ -196,8 +196,6 @@ The cause of the 20 % was not found. No value was adjusted.
   the data printed in a published study, both programs give larger lesions than that study computed and measured ([details](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md#published-ablations)).
 - *Absent:* water that boils (keep the tissue below 100 °C), pores that close after a pulse, the difference between the pulses of a train.
 - *Weak:* the damage is very steep in the temperature, so its error is much larger than that of the temperature: halve the step.
-- *Weak:* `perfusion_damage: exponential` with degree 2 on a coarse mesh is wrong, without a warning: in the example, with degree 2 and 1 mm, the
-  highest temperature was 5 K too low and the lesion 12 % too small. Keep degree 1, or refine until two meshes agree.
 - *Weak:* the damage constants hold in a limited range that their sources mostly do not state. Those of liver give a lesion after about an hour
   at 37 °C, so start the damage only where the tissue is heated.
 

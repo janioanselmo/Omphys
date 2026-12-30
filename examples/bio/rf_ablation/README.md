@@ -71,10 +71,20 @@ An independent program, NGSolve, solved the same problem with its mesh and time 
 | lesion volume | 0.738 cm³ | 0.676 cm³ | **+9.2 %** |
 
 So **do not quote the numbers of this example**: they are for learning the model. On finer meshes
-Omphys gives the converged ones (lesion within 0.01 %). Here the mesh is the main error:
-@variants@
-Keep degree 1 here: `perfusion_damage: exponential` with degree 2 on this mesh gives a lesion 12 % too
-small and a peak 5 K too low, without a warning (explained in the same README).
+Omphys gives the converged ones (lesion within 0.01 %). Here the mesh is the main error
+(times of one PC, one process):
+
+| Change of `model.yaml` | Peak temperature | Lesion | Time |
+| --- | --- | --- | --- |
+| none | 87.2 °C | +9.2 % | 7 s |
+| `max_size: 0.5 mm` | 87.5 °C | +1.2 % | 26 s |
+| `max_size: 0.25 mm` | 88.5 °C | −1.4 % | 78 s |
+| `degree: 2` in both physics, `scheme: crank_nicolson` | 89.0 °C | +0.5 % | @t2@ s |
+| the same, with cells of 0.2 mm on `active_tip` | 89.3 °C | +0.02 % | @t3@ s |
+
+The lesion of the second line is right by chance: its temperature is still 1.9 K low. Degree 2 needs a version after
+1.5.0: before, the damage between the nodes was wrong on this mesh
+([bioheat theory](../../../docs/theory/bioheat.md)).
 
 ## What to look at
 

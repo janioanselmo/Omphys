@@ -65,7 +65,6 @@ PUBLISHED = {
     "20V_blood": (60.7, 4.0),
     "25V_blood": (79.7, 131.0),
 }
-BEYOND = ("25V_blood", "30V_excised")  # above 100 degC, outside the model: not run in Omphys
 MEASURED = {
     "20V_excised": ("0 x 0", "0 x 0"),
     "25V_excised": ("4 x 5", "5 x 6"),
@@ -251,7 +250,6 @@ def omphys_from_runs() -> dict[str, Any]:
         "published": {
             name: published_run(RESULTS / f"published_{name}")
             for name in (*PUBLISHED, *MEASURED)
-            if name not in BEYOND
         },
     }
 
