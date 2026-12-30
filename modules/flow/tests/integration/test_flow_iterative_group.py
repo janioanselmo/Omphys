@@ -26,7 +26,7 @@ materials: {materials}
 physics:
   flow:
     type: laminar_flow
-    initial: {{velocity: 0 m/s}}
+    initial: {{{start}}}
     sources:
       - type: body_force
         force_density_{up}: {{expression: "{lift}"}}
@@ -104,11 +104,12 @@ CHANNEL: dict[str, Any] = {  # open, from a cold inlet, over a warm floor
 }
 WALLED: dict[str, Any] = {  # a cavity beside a solid wall that conducts: heat on both, flow on one
     "geometry": (
-        "{space: 2d, regions: [air, brick], boundaries: [warm, cold, rest, between], "
+        "{space: 2d, regions: [air, brick], boundaries: [warm, cold, ends, edges], "
         "source: {shapes: {a: {primitive: rectangle, size: [1 m, 1 m]}, "
         "b: {primitive: rectangle, size: [0.3 m, 1 m], origin: [1 m, 0 m]}}, "
         "regions: {air: a, brick: b}, boundaries: {warm: a.xmin, cold: b.xmax, "
-        "rest: [a.ymin, a.ymax, b.ymin, b.ymax], between: a.xmax}}}"
+        "ends: [a.ymin, a.ymax], edges: [b.ymin, b.ymax]}}, "
+        "interfaces: {between: {between: [air, brick]}}}"
     ),
     "size": 0.08,
     "materials": AIR
@@ -119,24 +120,32 @@ WALLED: dict[str, Any] = {  # a cavity beside a solid wall that conducts: heat o
     ),
     "up": "y",
     "lift": "7100[N/m^3]*(temperature/1[K] - 0.5)",
-    "flow": "[{type: wall, boundaries: [warm, between, rest]}]",
-    "others": HEAT.format(carried=f"{CARRIED}, regions: air}}", warm="warm", cold="cold"),
+    "flow": "[{type: wall, boundaries: [warm, between, ends]}]\n    regions: [air]",
+    "others": HEAT.format(carried=f"{CARRIED}, regions: [air]}}", warm="warm", cold="cold"),
 }
 WITH_SPECIES = CUBE["others"] + SPECIES.format(carried=CARRIED_3D, warm="warm", cold="cold")
 CASES: dict[str, dict[str, Any]] = {
     "closed": CUBE,
     "closed_bdf2": {**CUBE, "step": BDF2},
-    "closed_adaptive": {**CUBE, "step": ADAPTIVE},
     "species": {**CUBE, "others": WITH_SPECIES, "lift": BOTH},
     "viscosity_of_the_temperature": {**CUBE, "materials": THINNER_WHEN_WARM},
     "open": CHANNEL,
     "open_bdf2": {**CHANNEL, "step": BDF2},
+    "open_adaptive": {  # moving from the start: a step cannot be judged against rest
+        **CHANNEL,
+        "step": ADAPTIVE,
+        "start": "velocity_x: 10 m/s, velocity_y: 0 m/s",
+    },
     "solid_wall": WALLED,
 }
 
 
 def _model(name: str, solver: str, **parts: Any) -> str:
-    return MODEL.format(name=name, solver=solver, **{"step": STEADY, "more": "", **parts})
+    return MODEL.format(
+        name=name,
+        solver=solver,
+        **{"step": STEADY, "more": "", "start": "velocity: 0 m/s", **parts},
+    )
 
 
 @pytest.fixture
