@@ -568,7 +568,18 @@ another machine opens too, and so does the folder of one point of a sweep; a
 
 Before the first run there is only a message, with *Run model* (the same as F5) and *Open results...*. If
 the model cannot run yet, the button is off and the reason is under it. While the model runs, the message says
-how far it is; if the run fails, it says so, and the *Log* has the reason. The controls come with the results:
+how far it is; if the run fails, it says so, and the *Log* has the reason.
+
+(guide-results-page)=
+**The page.** The picture has most of it. Over it stay the field, its unit and the step, and the tabs of the
+picture, the line plot, the probes and the quantities. The other controls are in groups, under the buttons of one
+bar: *Section*, *Deformed*, *Arrows and lines*, *Read values* and *Animation*. Click one to open it, and again to fold it; opening
+one folds the other.
+
+- **Only what makes sense is there:** no *Deformed* without a displacement, no *Animation* with a single step.
+- **A ✓ on a folded group** says that something in it is in use, and its tooltip says what.
+- **The group left open** is open again the next time, on this computer.
+- **With the keyboard:** Tab goes to the buttons and Space opens; the next Tab after them is in the group.
 
 | Control | What it does |
 | --- | --- |
@@ -577,15 +588,15 @@ how far it is; if the run fails, it says so, and the *Log* has the reason. The c
 | the unit | the one the values are shown in: any unit of its quantity, or *Automatic*. See [Units](#units-of-the-results) |
 | the colours | exactly those of the scale beside the picture: no light shades them. The edges, in a line, show the shape |
 | *Step* | the instant of a transient step, or the mode of an eigenvalue step, with its frequency |
-| *Section* | *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
-| *Deformed, scale* | moves the geometry by the displacement times the scale, whatever the field shown: a temperature or a stress is drawn on the deformed body when a displacement of the same step was written. *Auto* chooses a round scale that makes it visible; 1 is the true size. The gray lines are the original geometry |
-| *Arrows* | a vector field's arrows, at 400 points at most |
+| *Section* | *Whole* cuts nothing, *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
+| *Deformed* | *Deformed, scale* moves the geometry by the displacement times the scale, whatever the field shown: a temperature or a stress is drawn on the deformed body when a displacement of the same step was written. *Auto* chooses a round scale that makes it visible; 1 is the true size. The gray lines are the original geometry |
+| *Arrows and lines*: *Arrows* | a vector field's arrows, at 400 points at most |
 | *Streamlines* | lines that follow the direction of a vector field (a velocity, a heat flux) from side to side, spread evenly. In a solid they are seen inside it, coloured by the field; with *Slice* they are those that cross the plane, and with *Clip* the part below it. How close they are says nothing of how strong the field is: the colour does. A line ends within a fraction of a cell of the side, and a closed one after three diagonals of the geometry |
 | *Equal values*, and how many | where the field has each of that many values, evenly spread over the colours: lines in a flat geometry or in a slice, surfaces in a solid. The line under the view says how far apart they are. A closed surface hides those inside it: *Clip* shows them |
-| *Largest and smallest* | marks where the field is largest and smallest at that instant, in what the section leaves. See [Read a value](#read-a-value) |
+| *Read values*: *Largest and smallest* | marks where the field is largest and smallest at that instant, in what the section leaves. See [Read a value](#read-a-value) |
 | *Point* | the place whose value is read: click the picture, or type it (`12 mm, 5 mm`) and press Enter |
 
-Both are found in the values at the mesh vertices. A field with one value for each cell is first averaged at the
+*Streamlines* and *Equal values* are found in the values at the mesh vertices. A field with one value for each cell is first averaged at the
 vertices. In a large mesh they take some seconds, and the window can be used meanwhile. They are not
 drawn in a 1D model nor while a mode swings.
 
@@ -726,7 +737,7 @@ browser (Ctrl+P) and choose *Save as PDF*; the page is made for A4.
 It is made by another process, in about half a minute for a small model; a bar shows how far
 it is and *Cancel* stops it, leaving nothing.
 
-**Animation.** The slider goes through the steps, and *Play* shows them one after another and
+**Animation.** The group is there when the field has more than one step, or is a mode shape. The slider goes through the steps, and *Play* shows them one after another and
 starts again at the end. First it reads every step once to find the range of the field over all
 of them, which the colours (and the vertical axis of a line plot) then keep, so a colour means
 the same at every step: *Same colours at all steps* does this without playing. The manifest
@@ -735,7 +746,7 @@ asked for, since each step must be read and drawn; steps are kept in memory up t
 mode of vibration or buckling, *Play* swings the shape to both sides instead; its colours stay
 those of the largest displacement, and neither its size nor its speed is the real one.
 
-**Save a video.** *Save video...*, at the right above the picture, writes that animation to a
+**Save a video.** *Save video...*, in the group *Animation*, writes that animation to a
 file, with the component, section, deformation, arrows, streamlines, equal values and point of view shown:
 
 | Setting | What it does |
@@ -995,8 +1006,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   block in its form. The names of the flows that a physics reports for its boundaries are typed,
   not chosen. A type of co-simulation of another author has what it writes as a YAML block and, if it
   does not declare its keys, those too; the menu offers the ones that *Problems* asks for.
-- **Results:** no probe at a point typed or clicked after the run (put it in the model's
-  `probes`, or draw a line through it), no plot of a region quantity over time (its table,
+- **Results:** a point read after the run is not kept with the model nor drawn over time (put it in the
+  model's `probes`), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
   XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
   results take a while to appear: the files are text (some 15 s for 400 000 cells).
@@ -1069,12 +1080,12 @@ problem to report.
    few seconds and nothing of the run is left in the Task Manager (`omphys`, `mpirun`,
    `python`).
 9. **Results:** the window passed to the *Results* step by itself, with the temperature and a colour bar in K.
-   Choose another field and another step; *Section → Clip* and move the slider. Then open and run
-   `examples/solid/cantilever/model.yaml` and tick *Deformed, scale*: the beam bends down. The
+   Choose another field and another step; open *Section*, choose *Clip* and move the slider. Then open and run
+   `examples/solid/cantilever/model.yaml`, open *Deformed* and tick *Deformed, scale*: the beam bends down. The
    log says that `vtk` was added to the model's output formats. In *Line plot* the
    displacement grows along the beam; in *Probes*, *displacement y along axis* is the same
    curve pointing down; in *Quantities* the `reaction_force_y` at `clamped` is 1000 N/m. *Export CSV...* opens in a spreadsheet. Run
-   `examples/thermal/ramped_wall/model.yaml` and press *Play*: the wall warms up and the colour
+   `examples/thermal/ramped_wall/model.yaml`, open *Animation* and press *Play*: the wall warms up and the colour
    bar does not change. Press *Save video...*, then *Save*: a GIF of the same animation is in the
    results folder. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
    beam swings. Save a view or two and press *Report...*: the browser opens a page with the
