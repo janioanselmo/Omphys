@@ -111,6 +111,22 @@ def most_jobs() -> int:
     return max((os.cpu_count() or 1) // 2, 1)
 
 
+def computer_memory() -> float | None:
+    """Return the memory of this computer, in GB; ``None`` where the system does not tell."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            kernel: Any = getattr(ctypes, "windll").kernel32  # noqa: B009 (only on Windows)
+            kib = ctypes.c_ulonglong(0)
+            if not kernel.GetPhysicallyInstalledSystemMemory(ctypes.byref(kib)):
+                return None
+            return kib.value / 1024**2
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
 def default_jobs() -> int:
     """Return how many sweep points to solve at once unless told: half the cores.
 

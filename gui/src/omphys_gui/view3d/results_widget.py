@@ -210,6 +210,8 @@ class ResultsView(QWidget):
         The user asked to save what is shown as a view of the model (ADR 0076).
     report_requested()
         The user asked for a report of these results (ADR 0047).
+    check_requested()
+        The user asked whether a finer mesh changes these results (ADR 0078).
     changed()
         What is shown may have changed: the field, how it is drawn, the point of view.
     """
@@ -218,6 +220,7 @@ class ResultsView(QWidget):
     run_requested = Signal()
     save_requested = Signal()
     report_requested = Signal()
+    check_requested = Signal()
     changed = Signal()
 
     def __init__(
@@ -357,6 +360,11 @@ class ResultsView(QWidget):
             )
         )
         self.report_button.clicked.connect(lambda _on=False: self.report_requested.emit())
+        self.check_button = QPushButton(self.tr("Check mesh..."), self)
+        self.check_button.setToolTip(
+            self.tr("Run the model again on a finer mesh, and see how much the numbers change")
+        )
+        self.check_button.clicked.connect(lambda _on=False: self.check_requested.emit())
         self.report_row = ReportRow(self)
         self.report_row.finished.connect(lambda _outcome: self._enable())
 
@@ -379,6 +387,7 @@ class ResultsView(QWidget):
             (self.save_view_button, self.tr("Save what is shown as a view of the model")),
             (self.video_button, self.tr("Save the animation to a file")),
             (self.report_button, self.tr("Write a report of these results")),
+            (self.check_button, self.tr("Check the mesh of these results")),
             (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
             (self.speed_box, self.tr("Speed of the animation")),
@@ -433,6 +442,7 @@ class ResultsView(QWidget):
         saving.addWidget(self.save_view_button)
         saving.addWidget(self.video_button)
         saving.addWidget(self.report_button)
+        saving.addWidget(self.check_button)
         self.pages.setCornerWidget(corner)
         self.pages.currentChanged.connect(self._page_chosen)
         self.status = QLabel(self.tr("No results yet."), self)
@@ -938,6 +948,7 @@ class ResultsView(QWidget):
         self.speed_box.setEnabled(several or swings)
         self.video_button.setEnabled((several or swings) and not self.video_row.busy)
         self.report_button.setEnabled(self.results is not None and not self.report_row.busy)
+        self.check_button.setEnabled(self.results is not None)
         directed = shown and field is not None and field.vector
         self.arrows_box.setEnabled(directed)
         self.streamlines_box.setEnabled(directed and axes > 1)
