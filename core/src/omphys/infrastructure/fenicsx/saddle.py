@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from omphys.infrastructure.fenicsx.context import FenicsxContext
     from omphys.infrastructure.fenicsx.fields import FieldForms
 
-__all__ = ["SaddleSolver", "SaddleWork", "SchurForms", "linear_options"]
+__all__ = ["GroupBlocks", "SaddleSolver", "SaddleWork", "SchurForms", "linear_options"]
 
 NEWTON_RTOL = 1.0e-3
 """Decrease of the residual of each linear system of Newton's method, which starts each from the
@@ -96,6 +96,12 @@ VELOCITY_OPTIONS: dict[str, Any] = {
     "mg_levels_pc_type": "bjacobi",
 }
 """PETSc options of the solver of the velocity block (module docstring)."""
+
+
+def without_linear_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Return SNES options with those of a linear solver that :class:`SaddleSolver` replaces."""
+    kept = {k: v for k, v in options.items() if not k.startswith(("ksp_", "pc_"))}
+    return {**kept, "ksp_type": "preonly", "pc_type": "none"}
 
 
 def linear_options(schur: SchurForms | None, options: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -160,6 +166,26 @@ class SchurForms:
     work: SaddleWork = field(default_factory=SaddleWork)
 
 
+@dataclass(frozen=True, slots=True)
+class GroupBlocks:
+    """Where the fields of a flow are in the block system of a coupled group (ADR 0080).
+
+    Parameters
+    ----------
+    spaces : sequence
+        The space of each block of the group.
+    first : int
+        The block of the velocity; that of the pressure comes next. Every other one is a field
+        of another physics.
+    weight : Any
+        ``Constant`` that multiplies the equations of the flow in the group.
+    """
+
+    spaces: Sequence[Any]
+    first: int
+    weight: Any
+
+
 class SaddleSolver:
     """The linear solver of a block system of a velocity and a pressure (module docstring).
 
@@ -175,16 +201,24 @@ class SaddleSolver:
         The block system, with its ``schur``.
     velocity : Any, optional
         The velocity at which Newton's method linearises the matrix; none for a linear system.
+    group : GroupBlocks, optional
+        The blocks of the coupled group whose system is solved; none for the flow on its own.
     """
 
-    def __init__(self, context: FenicsxContext, forms: FieldForms, velocity: Any = None) -> None:
+    def __init__(
+        self,
+        context: FenicsxContext,
+        forms: FieldForms,
+        velocity: Any = None,
+        group: GroupBlocks | None = None,
+    ) -> None:
         assert forms.schur is not None
         self.failed = False
         """Whether the last system was given up."""
         self._work = forms.schur.work
         self._tolerance = forms.schur.tolerance
         self._newton = velocity is not None
-        self._parts = _Preconditioner(context, forms, velocity)
+        self._parts = _Preconditioner(context, forms, velocity, group)
         self._outer: Any = None
         self._rows: _ScaledRows | None = None
 
@@ -279,7 +313,7 @@ class _ScaledRows:
         """Use this matrix, and the scale of its blocks."""
         self._matrix = matrix
         self.factors.set(1.0)
-        with parts.block(self.factors, 1) as rows:
+        with parts.block(self.factors, parts.pressure) as rows:
             rows.set(parts.scale)
 
     def mult(self, _: Any, x: Any, y: Any) -> None:
@@ -291,9 +325,23 @@ class _ScaledRows:
 class _Preconditioner:
     """The approximate inverses of the blocks (module docstring): a PETSc shell preconditioner."""
 
-    def __init__(self, context: FenicsxContext, forms: FieldForms, velocity: Any) -> None:
+    def __init__(
+        self,
+        context: FenicsxContext,
+        forms: FieldForms,
+        velocity: Any,
+        group: GroupBlocks | None = None,
+    ) -> None:
         assert forms.schur is not None
-        self._context, self._schur, self._spaces = context, forms.schur, forms.spaces
+        self._context, self._schur = context, forms.schur
+        self._spaces = forms.spaces if group is None else group.spaces
+        self._weight = None if group is None else group.weight
+        self.velocity = 0 if group is None else group.first
+        """The block of the velocity."""
+        self.pressure = self.velocity + 1
+        self._others = [
+            k for k in range(len(self._spaces)) if k not in (self.velocity, self.pressure)
+        ]
         self._constant, self._constant_parts = forms.constant, forms.constant_parts
         self._transport = None
         if velocity is not None and forms.schur.transport is not None:
@@ -328,10 +376,16 @@ class _Preconditioner:
         if state == self._state:
             return True
         blocks = self._blocks
-        rows, columns = self._sets
+        rows, columns = self._sets[self.velocity], self._sets[self.pressure]
         for name, split in (("F", rows), ("G", columns)):
             blocks[name] = matrix.createSubMatrix(rows, split, blocks.get(name))
-        blocks["F"].setBlockSize(self._spaces[0].dofmap.index_map_bs)
+        blocks["F"].setBlockSize(self._spaces[self.velocity].dofmap.index_map_bs)
+        for place, k in enumerate(self._others):  # the blocks that _apply_ uses
+            for j in (*self._others[: place + 1], None):
+                name = _pair("u", k) if j is None else _pair(k, j)
+                split = rows if j is None else self._sets[k]
+                column = self._sets[k if j is None else j]
+                blocks[name] = matrix.createSubMatrix(split, column, blocks.get(name))
         continuity = matrix.createSubMatrix(columns, rows)
         sizes = [
             block.norm(PETSc.NormType.FROBENIUS) / math.sqrt(block.getSize()[0])
@@ -343,30 +397,33 @@ class _Preconditioner:
         self.scale = sizes[0] / sizes[1]
         if self._transport is not None:
             self._assemble_transport()
-        self._set_velocity()
+        self._set_solver("F", rigid=True)
+        for k in self._others:
+            self._set_solver(_pair(k, k))
         self._state = state
         return True
 
-    def _set_velocity(self) -> None:
-        """Set up the solver of the velocity block, again for each matrix."""
+    def _set_solver(self, name: str, *, rigid: bool = False) -> None:
+        """Set up the solver of a diagonal block, again for each matrix."""
         from petsc4py import PETSc
 
         from omphys.infrastructure.fenicsx.fieldsplit import rigid_body_modes
         from omphys.infrastructure.fenicsx.options import options_restored
 
-        matrix = self._blocks["F"]
+        matrix, prefix = self._blocks[name], f"{self._prefix}{name}_"
         with options_restored():
             database = PETSc.Options()
-            for name, value in VELOCITY_OPTIONS.items():
-                database.setValue(f"{self._prefix}{name}", value)
-            if "F" not in self._solvers:
-                matrix.setNearNullSpace(rigid_body_modes(self._spaces[0])[0])
-                solver = self._solvers["F"] = PETSc.KSP().create(matrix.comm)
-                solver.setOptionsPrefix(self._prefix)
+            for option, value in VELOCITY_OPTIONS.items():
+                database.setValue(f"{prefix}{option}", value)
+            if name not in self._solvers:
+                if rigid:
+                    matrix.setNearNullSpace(rigid_body_modes(self._spaces[self.velocity])[0])
+                solver = self._solvers[name] = PETSc.KSP().create(matrix.comm)
+                solver.setOptionsPrefix(prefix)
                 solver.setOperators(matrix)
                 solver.setFromOptions()
-            self._solvers["F"].setOperators(matrix)
-            self._solvers["F"].setUp()
+            self._solvers[name].setOperators(matrix)
+            self._solvers[name].setUp()
 
     def _build_schur(self, comm: Any) -> None:
         """Assemble the matrices of the pressure that never change, and make their solvers."""
@@ -415,21 +472,36 @@ class _Preconditioner:
 
     def apply(self, _: Any, r: Any, z: Any) -> None:
         """Apply the inverse of the block triangle; called by PETSc."""
-        with self.block(r, 1) as rows:
+        found: dict[int, Any] = {}
+        for place, k in enumerate(self._others):
+            found[k] = self._solved(_pair(k, k), r, k, [
+                (_pair(k, j), found[j]) for j in self._others[:place]
+            ])  # fmt: skip
+        with self.block(r, self.pressure) as rows:
             right = rows.copy()
         right.scale(1.0 / self.scale)
-        pressure = self._schur_inverse(right)
-        with self.block(r, 0) as rows:
-            left = rows.copy()
-        velocity = left.duplicate()
-        self._blocks["G"].mult(pressure, velocity)
-        left.axpy(-1.0, velocity)
-        self._solvers["F"].solve(left, velocity)
-        for number, found in enumerate((velocity, pressure)):
+        if self._weight is not None:
+            right.scale(1.0 / float(self._weight.value))
+        found[self.pressure] = self._schur_inverse(right)
+        right.destroy()
+        terms = [("G", found[self.pressure]), *((_pair("u", k), found[k]) for k in self._others)]
+        found[self.velocity] = self._solved("F", r, self.velocity, terms)
+        for number, part in found.items():
             with self.block(z, number) as rows:
-                found.copy(rows)
-        for vector in (right, pressure, left, velocity):
-            vector.destroy()
+                part.copy(rows)
+            part.destroy()
+
+    def _solved(self, name: str, r: Any, number: int, terms: Sequence[tuple[str, Any]]) -> Any:
+        """Solve a diagonal block for its part of ``r`` less the ``terms`` of other fields."""
+        with self.block(r, number) as rows:
+            left = rows.copy()
+        found = left.duplicate()
+        for block, values in terms:
+            self._blocks[block].mult(values, found)
+            left.axpy(-1.0, found)
+        self._solvers[name].solve(left, found)
+        left.destroy()
+        return found
 
     def _schur_inverse(self, right: Any) -> Any:
         """Return the approximate inverse of the Schur complement times ``right``."""
@@ -454,6 +526,11 @@ class _Preconditioner:
         load.destroy()
         work.destroy()
         return found
+
+
+def _pair(row: int | str, column: int) -> str:
+    """Name the block of the equations of one field in another."""
+    return f"A{row}_{column}"
 
 
 def _constants(matrix: Any, parts: Sequence[Any]) -> Any:
