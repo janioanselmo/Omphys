@@ -1,0 +1,74 @@
+# Stainless steel pad on a carbon steel plate, hot above and cooler below (a quarter).
+# Written by problem.py, which has the data and its sources. See README.md.
+schema_version: 1
+name: thermal_stress_pad
+geometry:
+  space: 3d
+  regions: [carbon, stainless]
+  boundaries: [hot, cool, symmetry_x, symmetry_y, rim]
+  source:
+    shapes:
+      a: {primitive: box, size: [30 mm, 30 mm, 10 mm]}
+      b: {primitive: box, size: [15 mm, 15 mm, 5 mm], origin: [0 mm, 0 mm, 10 mm]}
+    regions: {carbon: a, stainless: b}
+    boundaries:
+      hot: [b.zmax]
+      cool: [a.zmin]
+      symmetry_x: [a.xmin, b.xmin]
+      symmetry_y: [a.ymin, b.ymin]
+      rim: [a.xmax, a.ymax]
+mesh:
+  max_size: 2.5 mm
+  refinements:               # the border of the joint between the steels
+    border_x: {box: [[14.8 mm, 0 mm, 9.8 mm], [15.2 mm, 15.2 mm, 10.2 mm]], size: 0.75 mm}
+    border_y: {box: [[0 mm, 14.8 mm, 9.8 mm], [15.2 mm, 15.2 mm, 10.2 mm]], size: 0.75 mm}
+materials:
+  carbon:
+    regions: carbon
+    properties:
+      youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [210 GPa, 210 GPa, 189 GPa, 168 GPa, 147 GPa, 126 GPa]}}
+      poissons_ratio: 0.3
+      thermal_conductivity: {expression: "54.0[W/(m*K)] + (-0.0333[W/(m*K^2)])*(temperature - 273.15[K])"}
+      thermal_expansion_coefficient: {expression: "1.208e-05[1/K] + 4e-09[1/K^2]*(temperature - 273.15[K])"}
+  stainless:
+    regions: stainless
+    properties:
+      youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [200 GPa, 192 GPa, 184 GPa, 176 GPa, 168 GPa, 160 GPa]}}
+      poissons_ratio: 0.3
+      thermal_conductivity: {expression: "14.6[W/(m*K)] + (0.0127[W/(m*K^2)])*(temperature - 273.15[K])"}
+      thermal_expansion_coefficient: {expression: "1.6e-05[1/K] + 4.79e-09[1/K^2]*(temperature - 273.15[K]) + (-1.243e-12[1/K^3])*(temperature - 273.15[K])^2"}
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: convection, boundaries: hot, heat_transfer_coefficient: 2000 W/(m^2*K),
+         external_temperature: 400 degC}
+      - {type: convection, boundaries: cool, heat_transfer_coefficient: 1000 W/(m^2*K),
+         external_temperature: 120 degC}
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    options: {stress_field: discontinuous}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: symmetry_x, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: symmetry_y, displacement_y: 0 m}
+      - {type: prescribed_displacement, boundaries: rim, displacement_z: 0 m}
+couplings:
+  expansion:
+    type: thermal_expansion
+    physics: {heat: heat, solid: solid}
+    reference_temperature: 20 degC
+studies:
+  main: {steps: [{type: stationary}]}
+probes:
+  bottom_centre: {point: [0 mm, 0 mm, 0 mm]}
+  plate_centre: {point: [0 mm, 0 mm, 5 mm]}
+  plate_beside: {point: [22 mm, 8 mm, 5 mm]}
+  plate_top: {point: [24 mm, 24 mm, 10 mm]}
+  pad_middle: {point: [5 mm, 5 mm, 12.5 mm]}
+  pad_centre: {point: [0 mm, 0 mm, 12.5 mm]}
+  pad_top: {point: [0 mm, 0 mm, 15 mm]}
+  pad_side: {point: [15 mm, 5 mm, 13 mm]}
+output:
+  formats: []
