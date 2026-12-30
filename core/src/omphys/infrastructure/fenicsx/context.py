@@ -762,6 +762,47 @@ class GeometricStiffness(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class LoadStiffness:
+    """The change of a load as the body moves (ADR 0081), and why a step may refuse it.
+
+    Parameters
+    ----------
+    form : Any
+        Bilinear form ``k_p(u, v)``, added to the geometric stiffness: minus the derivative of
+        the load's virtual work.
+    refusal : str
+        What to say when its matrix is not symmetric: the load then has no potential.
+    """
+
+    form: Any
+    refusal: str
+
+
+class FollowingLoad(Protocol):
+    """Optional part of a :class:`FenicsxFormulation`: loads that follow the body (ADR 0081).
+
+    Used with :class:`GeometricStiffness`, in buckling steps and in modes with
+    ``prestress: previous``.
+    """
+
+    def load_stiffness(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any
+    ) -> LoadStiffness | None:
+        """Return the stiffness of the loads that follow the body; ``None`` without any.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The same context given to :meth:`FenicsxFormulation.stationary`.
+        setup : PhysicsSetup
+            The physics being formulated.
+        space : Any
+            The space of the stationary forms (trial and test functions).
+        """
+        ...
+
+
 class ModeQuantities(Protocol):
     """Optional part of a :class:`FenicsxFormulation`: what it reports of each mode (ADR 0051)."""
 

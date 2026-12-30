@@ -484,6 +484,21 @@ STRESS_FIELD = PhysicsOption(
 )
 """The ``stress_field`` option of both interfaces: how the derived stresses are projected."""
 
+PRESSURE_DIRECTION = PhysicsOption(
+    Identifier("pressure_direction"),
+    ("fixed", "follows_surface"),
+    "fixed",
+    description=(
+        "What a pressure does as the surface turns, in buckling steps and in modes with "
+        "prestress: previous of linear_elastic: fixed keeps its direction (a dead load), "
+        "follows_surface turns with the surface, as the pressure of a fluid. A hyperelastic pressure always "
+        "follows the surface."
+    ),
+    title="Direction of a pressure",
+    choice_titles=(("fixed", "Fixed"), ("follows_surface", "Follows the surface")),
+)
+"""The ``pressure_direction`` option of both interfaces (ADR 0081). Its default is one word."""
+
 MIXED_MODELS = ("linear_elastic", "incompressible_neo_hookean")
 """Material models the mixed formulation solves."""
 
@@ -735,17 +750,48 @@ def compressible_buckling(
             )
 
 
-def fixed_pressure_warning(setup: PhysicsSetup, step: Step) -> str | None:
-    """Return the warning on a pressure in a linear buckling or prestressed step (ADR 0051).
+OPEN_SURFACE = (
+    "the pressure follows the surface, and here that gives no load factors nor natural modes of "
+    "the usual kind: its stiffness is not symmetric. The pressure must be uniform, and the edges "
+    "of the surface it acts on held or on planes of symmetry, unless the surface is closed. "
+    "Include the whole surface under the pressure, or choose options: {pressure_direction: "
+    "fixed}, which keeps its direction (ADR 0081)"
+)
+"""Refusal of a pressure that follows a surface and has no potential."""
 
-    The geometric stiffness has the initial stress alone: the change of the load as the surface
-    turns is left out, so the pressure keeps its direction. The validation says it and the run
-    writes it to the manifest. A hyperelastic solid follows the surface, and is refused there.
+
+def follows_surface(setup: PhysicsSetup) -> bool:
+    """Whether a linear elastic setup has pressures that follow the surface (ADR 0081)."""
+    return (
+        setup.option("material_model") == "linear_elastic"
+        and setup.option(PRESSURE_DIRECTION.name) == "follows_surface"
+        and any(str(c.type) == "pressure" for c in setup.boundary_conditions)
+    )
+
+
+def pressure_direction_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
+    """Refuse ``pressure_direction: fixed`` written for a hyperelastic solid, which follows."""
+    if (PRESSURE_DIRECTION.name, "fixed") in tuple(setup.options) and (
+        model := setup.option("material_model")
+    ) != "linear_elastic":
+        yield Finding(
+            f"the pressure on a solid of material_model {model} always follows the surface; "
+            "remove pressure_direction: fixed, or use traction for a load of fixed direction "
+            "(ADR 0081)",
+            ("options", str(PRESSURE_DIRECTION.name)),
+        )
+
+
+def fixed_pressure_warning(setup: PhysicsSetup, step: Step) -> str | None:
+    """Return the warning on a pressure of fixed direction in a buckling or prestressed step.
+
+    The change of the load as the surface turns is then left out (ADR 0081). The validation says
+    it and the run writes it to the manifest. A hyperelastic solid follows the surface.
     """
     prestressed = isinstance(step, Eigenfrequency) and step.prestress is Prestress.PREVIOUS
     if not (isinstance(step, Buckling) or prestressed):
         return None
-    if setup.option("material_model") != "linear_elastic":
+    if setup.option("material_model") != "linear_elastic" or follows_surface(setup):
         return None
     if not any(str(c.type) == "pressure" for c in setup.boundary_conditions):
         return None
@@ -753,8 +799,9 @@ def fixed_pressure_warning(setup: PhysicsSetup, step: Step) -> str | None:
     return (
         f"the pressure keeps its direction in the {found} of this step, as a dead load. The "
         "pressure of a fluid turns with the surface, and a wall pressed from outside may then "
-        "buckle under a lower load: a long thin pipe, at three quarters of the factor given here "
-        "(ADR 0051)"
+        "buckle under a lower load: a long thin pipe, at three quarters of the factor given here. "
+        "For a pressure that turns with the surface: options: {pressure_direction: "
+        "follows_surface} (ADR 0081)"
     )
 
 
@@ -896,7 +943,7 @@ SOLID_MECHANICS = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     quasi_static=True,
-    rules=(solid_rules, mixed_rules, elastic_interface_rules),
+    rules=(solid_rules, mixed_rules, elastic_interface_rules, pressure_direction_rules),
     step_rules=(mixed_buckling_rule,),
     static_rules=(support_rules,),
     model_rules=(
@@ -907,7 +954,7 @@ SOLID_MECHANICS = PhysicsInterface(
         mixed_inertia_needs,
         mixed_start_needs,
     ),
-    options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD),
+    options=(MATERIAL_MODEL, FORMULATION, STRESS_FIELD, PRESSURE_DIRECTION),
     adaptive_mesh=True,
     adaptive_transient=True,
     buckling=True,
@@ -927,10 +974,10 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
     quasi_static=True,
-    rules=(solid_rules, elastic_interface_rules),
+    rules=(solid_rules, elastic_interface_rules, pressure_direction_rules),
     static_rules=(support_rules,),
     model_rules=(poisson_needs, property_needs, fixed_pressure),
-    options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD),
+    options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD, PRESSURE_DIRECTION),
     adaptive_mesh=True,
     adaptive_transient=True,
     buckling=True,

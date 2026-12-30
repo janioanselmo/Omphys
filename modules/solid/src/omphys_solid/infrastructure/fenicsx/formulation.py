@@ -296,14 +296,16 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.blocks import BrokenField, contact_interfaces
-from omphys.infrastructure.fenicsx.context import WeightedMeasure
+from omphys.infrastructure.fenicsx.context import LoadStiffness, WeightedMeasure
 from omphys.infrastructure.fenicsx.near_nullspace import Mode
 from omphys.infrastructure.fenicsx.supports import RigidMotions
 from omphys_solid.domain import ELASTIC_INTERFACE, components
 from omphys_solid.domain.solid_mechanics import (
     ELASTIC_CONSTANTS,
+    OPEN_SURFACE,
     adaptive_poisson_refusal,
     fixed_pressure_warning,
+    follows_surface,
     poisson_needs,
     pressure_start_warning,
     stiffness_needs,
@@ -1106,6 +1108,40 @@ class SolidFenicsxFormulation:
         u, v = self._displacements(setup, space)
         gu, gv = self.gradient_3d(context, u), self.gradient_3d(context, v)
         return ufl.inner(sigma, gu.T * gv) * self.volume(context)
+
+    def load_stiffness(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any
+    ) -> LoadStiffness | None:
+        r"""Build the stiffness of the pressures that follow the surface (ADR 0081).
+
+        :math:`k_p(u, v) = \int p \, (\nabla \cdot u \, n - \nabla u^T n) \cdot v \, ds`, the
+        derivative at :math:`u = 0` of :math:`p J F^{-T} n \cdot v` (:meth:`_follower`). Only
+        derivatives along the surface are left in it. In plane stress the change of the
+        thickness of the plate, of the size of the strain, is left out with the other terms
+        of that size (the initial displacement). ``None`` without such a pressure.
+        """
+        import ufl
+
+        if not follows_surface(setup):
+            return None
+        u, v = self._displacements(setup, space)
+        gu = self.gradient_3d(context, u)
+        normal = ufl.FacetNormal(context.mesh)
+        flat = normal.ufl_shape[0] == 2
+        n3 = ufl.as_vector([normal[0], normal[1], 0]) if flat else normal
+        v3 = ufl.as_vector([v[0], v[1], 0]) if flat else v
+        turned = ufl.dot(ufl.tr(gu) * n3 - ufl.dot(gu.T, n3), v3)
+        # A polynomial on each side of a cell, although its factors are not: exact at this degree.
+        geometric = context.mesh.geometry.cmaps[0].degree
+        quadrature = 2 * self.element_degree(context) + 2 * geometric
+        form: Any = 0
+        for condition in setup.boundary_conditions:
+            if str(condition.type) == "pressure":
+                pressure = context.value(condition.parameters.value("pressure"))
+                form += (
+                    pressure * turned * with_degree(context.ds(condition.boundaries), quadrature)
+                )
+        return LoadStiffness(form, OPEN_SURFACE)
 
     def _displacements(self, setup: PhysicsSetup, space: Any) -> tuple[Any, Any]:
         """Trial and test displacements on ``space`` (their part of a mixed one)."""
