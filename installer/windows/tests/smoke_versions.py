@@ -679,10 +679,8 @@ def killed_at_each_of_the_last_steps(pc: Pc) -> None:
 
     # The uninstaller of the window that was killed may still hold the old folder: then this
     # start leaves the removal for the next one, and does nothing more.
-    for _ in range(MOST_TRIES - 1):
-        record = pc.record()
-        assert record is not None
-        did = partial(looked_or_left, record.tries)
+    for left in range(MOST_TRIES - 1):
+        did = partial(looked_or_left, left)
         if wait("the new window did its part", did, pause=0.01) == "engine":
             break
         say("  the old interface was still held: left for the next start")
