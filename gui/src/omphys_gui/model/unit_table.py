@@ -147,7 +147,7 @@ FAMILIES: Mapping[str, Family] = {
     "m/s": _family(
         "m/s mm/s cm/s km/h",
         "um/s m/min",
-        "ft/s ft/min mph",
+        "ft/s ft/min mile/h",
         ((0.1, "m/s"), (1e-4, "mm/s"), (0, "um/s")),
     ),
     "m/s^2": _family("m/s^2 cm/s^2 g_0", "mm/s^2", "ft/s^2 in/s^2"),
