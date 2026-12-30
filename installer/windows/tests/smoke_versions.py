@@ -32,6 +32,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,7 @@ import update_list  # noqa: E402
 
 from omphys_gui.update import install_record as records  # noqa: E402
 from omphys_gui.update import old_versions as old  # noqa: E402
-from omphys_gui.update.install import MARGIN, OPEN_TIMEOUT, Place  # noqa: E402
+from omphys_gui.update.install import MARGIN, MOST_TRIES, OPEN_TIMEOUT, Place  # noqa: E402
 from omphys_gui.update.install_programs import Windows, environment  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -669,7 +670,26 @@ def killed_at_each_of_the_last_steps(pc: Pc) -> None:
             return any(child.name() == "wsl.exe" for child in window.children())
         return False
 
-    wait("the new window looks into the old engine", in_the_engine, pause=0.01)
+    def looked_or_left(before: int) -> str:
+        if in_the_engine():
+            return "engine"
+        record = pc.record()
+        assert record is not None, "the update ended before the old engine was seen"
+        return "left" if record.tries > before else ""
+
+    # The uninstaller of the window that was killed may still hold the old folder: then this
+    # start leaves the removal for the next one, and does nothing more.
+    for _ in range(MOST_TRIES - 1):
+        record = pc.record()
+        assert record is not None
+        did = partial(looked_or_left, record.tries)
+        if wait("the new window did its part", did, pause=0.01) == "engine":
+            break
+        say("  the old interface was still held: left for the next start")
+        _kill_new(pc)
+        pc.open_from_start_menu()
+    else:
+        wait("the new window looks into the old engine", in_the_engine, pause=0.01)
     _kill_new(pc)
     assert pc.phase() == "clean"
     for start in range(1, 4):
