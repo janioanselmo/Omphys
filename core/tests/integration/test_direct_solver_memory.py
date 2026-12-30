@@ -27,6 +27,10 @@ SIDE = 30  # unknowns along each side of a square
 PREFIX = "omphys_test_direct_"
 OPTION = f"{PREFIX}mat_mumps_icntl_14"
 SMALL = -70  # %, too small for this matrix, and enough after two retries
+ROUND_OFF = 1.0e-14
+"""Two factorisations of one matrix by two processes, relative to each entry: MUMPS adds the
+contributions in the order the messages come. In 2000 pairs with two processes 38 differed, by
+4e-16 at most, and 32 of those on one process only; in 400 with one process, none (2026-12-30)."""
 
 
 @pytest.fixture(autouse=True)
@@ -85,6 +89,23 @@ def _solve(solver: Any) -> tuple[int, Any]:
     return int(solver.getConvergedReason()), x.getArray().copy()
 
 
+def _agree(values: Any, expected: Any, tolerance: float = ROUND_OFF) -> bool:
+    """Say whether two solutions agree, the same answer on every process (collective).
+
+    A process that failed alone would leave the others waiting in the next test. With the default
+    tolerance one process must give the same bits.
+    """
+    from mpi4py import MPI
+
+    comm = MPI.COMM_WORLD
+    if comm.size == 1 and tolerance == ROUND_OFF:
+        return bool(np.array_equal(values, expected))
+    largest = float(np.max(np.abs(values - expected) / np.abs(expected), initial=0.0))
+    every = comm.allgather(largest)
+    print(f"largest relative difference of each process: {every}")
+    return all(found <= tolerance for found in every)
+
+
 def _recorded(solve: Any) -> SolveResult:
     def run() -> SolveResult:
         solve()
@@ -94,7 +115,7 @@ def _recorded(solve: Any) -> SolveResult:
 
 
 def test_a_factorisation_that_works_is_not_touched() -> None:
-    """The same bits, the same pivots and no note."""
+    """The same solution, the same pivots and no note."""
     found, counts = [], []
     for spaces in (None, (), _halves(_matrix())):  # as given, one field, two very uneven ones
         solver = _solver(_uneven(_matrix(), 2.0**-20)[0], retry=False)
@@ -111,7 +132,7 @@ def test_a_factorisation_that_works_is_not_touched() -> None:
         counts.append([factor.getMumpsInfog(i) for i in (3, 9, 12, 13, 14, 28)])
         assert factor.getMumpsIcntl(14) == 20
     for values, count in zip(found, counts, strict=True):
-        assert np.array_equal(values, found[0])
+        assert _agree(values, found[0])
         assert count == counts[0]
 
 
@@ -133,7 +154,7 @@ def test_the_retry(small_estimate: Any) -> None:
             assert reason > 0
             margins.append(solver.getPC().getFactorMatrix().getMumpsIcntl(14))
             if not shift:
-                assert values == pytest.approx(expected, rel=1e-12)
+                assert _agree(values, expected, 1e-12)
 
     _, note = _recorded(solve).info["notes"]
     assert margins[0] == margins[1] > SMALL
@@ -173,7 +194,7 @@ def test_a_matrix_assembled_again_in_place(small_estimate: Any) -> None:
     def solve() -> None:
         reason, values = _solve(solver)
         assert reason > 0
-        assert values == pytest.approx(expected, rel=1e-12)
+        assert _agree(values, expected, 1e-12)
 
     assert "1 factorisation(s)" in _recorded(solve).info["notes"][1]
 
@@ -241,7 +262,7 @@ def test_the_scaled_system(small_estimate: Any) -> None:
             assert solver.getConvergedReason() > 0
             assert solver.getOperators()[0].handle != matrix.handle  # the scaled one
             assert np.array_equal(b.getArray(), given)
-            assert x.getArray() * diagonal.getArray() == pytest.approx(expected, rel=1e-10)
+            assert _agree(x.getArray() * diagonal.getArray(), expected, 1e-10)
 
     _, scaled, repeated = _recorded(solve).info["notes"]
     assert "1 factorisation(s)" in scaled and "fields scaled" in scaled
@@ -259,7 +280,7 @@ def test_the_scaled_system(small_estimate: Any) -> None:
 def test_many_delayed_pivots(
     monkeypatch: pytest.MonkeyPatch, counts: list[tuple[int, int]], outcome: str
 ) -> None:
-    """Scaled if that leaves far fewer pivots delayed; if not, the solution keeps its bits."""
+    """Scaled if that leaves far fewer pivots delayed; if not, the solution stays the same."""
     matrix, _ = _uneven(_matrix(), 2.0**-20)
     _, expected = _solve(_solver(matrix, retry=False))
     solver = _solver(matrix, retry=False)
@@ -274,9 +295,9 @@ def test_many_delayed_pivots(
             reason, values = _solve(solver)
             assert reason > 0
             if shift is None and outcome != "scaled":
-                assert np.array_equal(values, expected)
+                assert _agree(values, expected)
             elif shift is None:
-                assert values == pytest.approx(expected, rel=1e-10)
+                assert _agree(values, expected, 1e-10)
         assert (solver.getOperators()[0].handle != matrix.handle) == (outcome == "scaled")
 
     notes = _recorded(solve).info["notes"][1:]
@@ -304,7 +325,7 @@ def test_a_matrix_singular_only_as_scaled(monkeypatch: pytest.MonkeyPatch) -> No
         x = b.duplicate()
         solver.solve(b, x)
         assert solver.getConvergedReason() > 0
-        assert np.array_equal(x.getArray(), expected)
+        assert _agree(x.getArray(), expected)
         assert solver.getOperators()[0].handle == matrix.handle
 
 

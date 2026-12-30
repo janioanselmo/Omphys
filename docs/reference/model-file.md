@@ -1698,7 +1698,7 @@ views:
 | --- | --- |
 | all but `table` | `field`; optional `physics`, `study`, `step` (from 1), `component` (`x`, `y`, `z`; default: the magnitude), and `time` or `mode` |
 | `picture` | `cut` (`type: clip` or `slice`, `normal`, `position` from 0 to 1 along it), `deformed` (the scale of the displacement), `arrows`, `streamlines`, `equal_values` (how many, 1 to 50), `same_colours` (one range of colours for all the instants), `camera` (`position`, `target`, `up`, from the centre of the geometry, in lengths of its diagonal) |
-| `line` | `along: x` (through the middle), or `from` and `to`; `points` (201), `as_table` |
+| `line` | `along: x` (through the middle), or `from` and `to`; `points` (201), `as_table`, `same_colours` (one range of values for all the instants) |
 | `probes` | `probe`, a line probe; without it, the point probes over time; `as_table` |
 | `table` | `table`: `boundary_quantities`, `region_quantities`, `modes`, `modal_masses` or `probes` |
 
