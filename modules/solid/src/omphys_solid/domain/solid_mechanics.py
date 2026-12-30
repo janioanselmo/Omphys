@@ -495,7 +495,7 @@ PRESSURE_DIRECTION = PhysicsOption(
         "hyperelastic solid always follows the surface."
     ),
     title="Direction of a pressure",
-    choice_titles=(("fixed", "Fixed"), ("follows_surface", "Follows the surface")),
+    choice_titles=(("fixed", "Fixed direction"), ("follows_surface", "Follows the surface")),
 )
 """The ``pressure_direction`` option of both interfaces (ADR 0081). Its default is one word."""
 

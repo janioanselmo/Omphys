@@ -59,7 +59,7 @@ its `Coupling` property couples the physics that meet (see Couplings).
 | Omphys solver: `AnalysisType` (Stationary, Transient, Eigenfrequency), `EndTime`, `TimeStep`, `TimeScheme`, `OutputEvery`, `ElementDegree`, `EigenmodesCount` | `studies.main.steps`, `physics.<label>.discretization.degree` (every physics) |
 | Omphys solver: `Physics` (`auto`, `heat`, `solid`, `electric`) | `auto`: the physics of the constraints; otherwise that physics only, the other constraints ignored with a warning |
 | Omphys solver: `Coupling` (`auto`, `none`), `CouplingStrategy` (`segregated`, `monolithic`) | `couplings:` and `studies.main.coupling_strategy` (only when there is a coupling) |
-| Omphys solver: `MaterialModel`, `Formulation`, `StressField` | `physics.solid.options` (see Solid mechanics) |
+| Omphys solver: `MaterialModel`, `Formulation`, `StressField`, `PressureDirection` | `physics.solid.options` (see Solid mechanics) |
 | Omphys solver: `ExtraYaml` (lines of YAML) | laid over the model: mappings merge, other values replace, `null` removes; checked by `omphys validate` in Prepare; Check lists the keys it set |
 | (always) | `output: {formats: [xdmf, vtk]}`: VTK for FreeCAD, XDMF for ParaView |
 | other constraints (contact, tie, spring, plane rotation, centrifugal, flow, magnetic...) | warning, ignored (as Elmer's writer does) |
@@ -93,6 +93,7 @@ its `Coupling` property couples the physics that meet (see Couplings).
 | solver `MaterialModel` (`linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean`, `incompressible_neo_hookean`) | `options.material_model`, written when not the default. The hyperelastic models take the same two card properties. `incompressible_neo_hookean` needs `Formulation` `mixed` (Check says so) |
 | solver `Formulation` (`displacement`, `mixed`) | `options.formulation`, written when not the default; `mixed` solves the pressure too, for a Poisson's ratio up to 0.5, and needs `ElementDegree` 2 (Check says so) |
 | solver `StressField` (`continuous`, `discontinuous`) | `options.stress_field`, written when not the default; `discontinuous` keeps the stress jump between two materials |
+| solver `PressureDirection` (`fixed`, `follows_surface`) | `options.pressure_direction`, written when not the default: what a pressure does as the surface turns, in buckling steps and prestressed modes |
 | `AnalysisType` Eigenfrequency | `{type: eigenfrequency, modes: EigenmodesCount}`; the solid only (other constraints: warning) |
 | `ElementDegree` | 1 or 2 (P2 avoids the shear locking of P1 in bending); 3: error |
 | no fixed or prescribed displacement | warning: a free body (rigid-body motion) |
