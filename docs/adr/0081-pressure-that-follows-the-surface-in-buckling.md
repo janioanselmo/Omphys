@@ -78,6 +78,8 @@ geometries is needed, and nothing is solved in silence with a method that is not
 | Saved models | same numbers | factors and prestressed frequencies change |
 | A column pushed with `pressure` at its free end | solved | refused, says to choose `fixed` or a `traction` |
 
+The third is the long pipe. A short one whose ends stay round differs by 0.5 %, because it buckles in more waves.
+
 What decides it is how each one is wrong. The first gives a number that looks right and is unsafe; the second stops and
 says what to do. Changing it is one word, the default in `PRESSURE_DIRECTION` (`omphys_solid.domain.solid_mechanics`),
 with a line in the changelog. A model that states the option is not affected.
@@ -109,8 +111,9 @@ with a line in the changelog. A model that states the option is not affected.
 | $k_p$ against a central difference of the load of the hyperelastic form: plane strain, axisymmetric, 3D | 1·10⁻¹³ |
 | Long pipe, 3 E′I/R³, wall of 1/25, 1/50 and 1/100 of the radius | −0.19, −0.048, −0.012 % |
 | The same: plane stress, mixed form, mixed at Poisson's ratio 0.5 (1/50) | −0.05, −0.05, −0.06 % |
-| The pipe of 1/25 against NGSolve (3.6851) | @RING@ |
-| Short pipe in 3D, ends kept round, against NGSolve (34.675) | @SHELL@ |
+| The pipe of 1/25 against NGSolve (3.6851) | 8.0·10⁻⁴, 4.0·10⁻⁵, 1.9·10⁻⁶ with cells of 4, 2, 1 mm |
+| Short pipe in 3D, ends kept round, against NGSolve (34.675) | 9.0, 0.65, 0.25 % with cells of 20, 10, 7 mm |
+| Neo-Hookean pipe (its pressure always follows) at the critical load of the linear one: factor | 1.0029 |
 | Slice of a pipe in 3D against plane strain | −0.10 % |
 | Thin sphere, Zoelly's formula, wall of 1/50 and 1/100 | −0.65, −0.42 % |
 | First frequency squared at the load factor, of that without load | −3·10⁻¹⁰ |

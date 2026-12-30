@@ -23,7 +23,7 @@ OPEN = Path(__file__).parents[4] / "benchmarks/validation/solid_open_reference/r
 CASES: dict[tuple[str, str], dict[str, float]] = {
     ("ring", "h4"): {"factor": 2e-3},
     ("ring_fluid", "h4"): {"factor": 2e-3},
-    ("shell_fluid", "h20"): {"factor": 6e-2},
+    ("shell_fluid", "h20"): {"factor": 0.18},
     ("beam", "h8"): {"factor": 6e-2},
     ("plate", "h8"): {"factor": 0.2, "frequency": 6e-2, "loaded": 7e-2},
     ("tube", "h2"): {"u": 3e-5, "hoop": 6e-3, "pressure": 1.2e-2, "force": 7e-5},

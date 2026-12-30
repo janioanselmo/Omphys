@@ -118,7 +118,10 @@ def omphys_from_runs() -> dict[str, Any]:
                 runs.setdefault(case, {})[name] = run
     return {
         "code": "Omphys",
-        "versions": {"omphys": "main of 2026-12-30, 2b2aca2b (dolfinx 0.11.0, WSL2)"},
+        "versions": {
+            "omphys": "main of 2026-12-30, 2b2aca2b; ring_fluid and shell_fluid with ADR 0081 "
+            "(dolfinx 0.11.0, WSL2)"
+        },
         "runs": runs,
     }
 

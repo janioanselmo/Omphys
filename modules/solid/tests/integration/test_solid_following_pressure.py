@@ -117,6 +117,15 @@ def test_the_other_forms(
     assert abs(error) < 1e-3
 
 
+def test_a_hyperelastic_pipe_agrees(write_model: Write, shared_dir: Path) -> None:
+    """Its pressure always follows the surface: at the critical load both give the same."""
+    linear = _first(_ring("linear"), "linear", write_model, shared_dir)
+    text = _ring("large", options="material_model: neo_hookean", pressure=f"{linear!r} MPa")
+    factor = _first(text, "large", write_model, shared_dir)
+    print(f"neo_hookean at the linear load: factor {factor}")
+    assert factor == pytest.approx(1, abs=5e-3)
+
+
 SLICE = """\
 schema_version: 1
 name: slice
