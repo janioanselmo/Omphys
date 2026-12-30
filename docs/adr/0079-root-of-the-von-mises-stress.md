@@ -33,7 +33,7 @@ itself is much larger than that of the projection.
 Project the **components** of the stress, which have no kink, onto the element of `stress_field`,
 and take the root **where a value is read**:
 
-- at the nodes, for the files and the smallest and largest values;
+- at the nodes (or the middle of a cell, in XDMF), for the files and the smallest and largest values;
 - at the point itself, for the probes;
 - at the quadrature points, for the means of the regions.
 
@@ -46,7 +46,7 @@ L2 error over the body in % (P2, H/2, H/4, H/8):
 
 | Way | Bending, continuous | Bending, discontinuous | Cantilever, continuous | Cantilever, discontinuous |
 | --- | --- | --- | --- | --- |
-| Projection of the root (today) | 1.9, 1.5, 0.6 | 2.0, 3.1, 1.3 | 1.8, 0.9, 0.2 | 2.5, 2.4, 0.8 |
+| Projection of the root (1.6) | 1.9, 1.5, 0.6 | 2.0, 3.1, 1.3 | 1.8, 0.9, 0.2 | 2.5, 2.4, 0.8 |
 | Components, root at the nodes only | 2.6, 2.0, 0.7 | 6.6, 7.9, 3.3 | 3.5, 1.1, 0.3 | 8.9, 6.6, 2.3 |
 | Components, root where read (chosen) | 0, 0, 0 | 0, 0, 0 | 0.7, 0.13, 0.04 | 0.8, 0.15, 0.04 |
 
@@ -64,7 +64,7 @@ L2 error over the body in % (P2, H/2, H/4, H/8):
 
 ## Consequences
 
-- **Peaks change**, not only the values near zero. Largest value of the examples, new against today:
+- **Peaks change**, not only the values near zero. Largest value of the examples, new against version 1.6:
 
   | Example | continuous | discontinuous |
   | --- | --- | --- |
@@ -75,18 +75,24 @@ L2 error over the body in % (P2, H/2, H/4, H/8):
   | Cantilever in 3D, 30 mm cells (peak near the support) | −0.26 % | +2.3 % |
 
   In the last two the peak is at or near a corner where the exact stress has no limit, so neither value is
-  right. There today's field goes far below zero too (−25 % of the peak in the pad, −11 % in 3D).
-- Cost: up to six projections instead of one. In a 3D model of 4436 nodes, 1.0 s to 1.2 s instead of
-  0.2 s, after the first run (which also compiles the forms). They share one matrix, which a careful
-  implementation assembles once.
-- The probes and the region means need a path for a value computed from several fields.
+  right. There the field of 1.6 goes far below zero too (−25 % of the peak in the pad, −11 % in 3D).
+- Cost: the components come from one form and share one mass matrix. In a 3D model of a beam with cells of
+  12 mm the derived fields took 1.1 s to 4.7 s instead of 0.8 s to 1.9 s, in runs of 53 s to 79 s (measured on a
+  busy machine); in the small examples the difference is lost in the noise.
+- In the core, `DerivedField.combination` holds the fields and the rule that joins them. The core knows neither
+  the stress nor the root; any module may use it for a norm.
+- A probe on the neutral axis at the clamp of `solid/cantilever` gives 116 and 119 kPa (continuous, discontinuous)
+  instead of 89 and 67 kPa; cells five times smaller give 126 and 125 kPa.
+- The largest value is over the nodes. The means of the regions change by less than 0.3 %.
 - A picture drawn from the values at the nodes still shows straight lines between them, so it reads high
   in the cells the zero crosses.
-- To redo if accepted: the numbers in the tutorials and theory pages, the recorded data of the GUI and
-  the plate with a hole, and a note in the changelog that the values move.
+- The numbers of the tutorials, the recorded data of the GUI and the comparisons with an open program
+  (plate with a hole, thermal stress) were made again.
 - `electric_energy_density` is also a projection of something that cannot be negative. It is exact with a
   permittivity constant in each cell, and went to −0.001 % of the largest value with one that varies
   ten times across the body. Only a jump inside a cell (1 to 80) gave −6 %. It stays as it is. The other
   norms (`electric_field_norm`, also of waves, and the SAR) are taken at the nodes already.
-- Not measured: hyperelastic models against an exact solution, elastic interfaces (projected by group of
-  regions), and more than one process.
+- Verified (`test_solid_von_mises.py`): pure bending exact to 1e-8 of the peak at the nodes and at probes, and in the
+  mean within 0.2 % (the quadrature of a kink), whole and cut by an elastic interface; flexure of a rubber block
+  against Rivlin's solution, where a probe on the neutral line was off by 2.1 % of the peak and is now within
+  0.06 %, 8 cells across. One and two processes give the same values within 1e-9 of the peak.
