@@ -4,14 +4,14 @@ It checks the reference itself, ``solve_ngsolve.py``; Omphys solves the same cas
 (``../exact_*.yaml``) and ``compare.py`` sets both next to the exact values:
 
 - ``tube``: a needle of infinite length, dry, in perfused tissue with constant properties: the
-  electric field, the Joule heat and the bioheat equation together, stationary. The data are those of
-  J. A. Lopez Molina, M. J. Rivera and E. Berjano, "Electrical-thermal analytical modeling of
+  electric field, the Joule heat and the bioheat equation together, stationary. The data are those
+  of J. A. Lopez Molina, M. J. Rivera and E. Berjano, "Electrical-thermal analytical modeling of
   monopolar RF thermal ablation of biological tissues", Mathematical Biosciences and Engineering
   13(2):281-301, 2016, doi 10.3934/mbe.2015003 (section 3.2.1), with the far face at 60 mm
   instead of infinity;
 - ``isothermal``: the liver around the needle of the example with sigma(T), both electrodes at
-  37 degC, no blood and no metabolism, stationary. In any geometry the temperature is then a function
-  of the potential alone (Kohlrausch 1900),
+  37 degC, no blood and no metabolism, stationary. In any geometry the temperature is then a
+  function of the potential alone (Kohlrausch 1900),
   ``k ln(1 + a (T - T0)) / (sigma_0 a) = V (U - V) / 2``;
 - ``uniform``: tissue heated evenly at 2 MW/m^3 from 37 degC, with no conduction: the
   temperature, the damage and the perfusion that the damage stops, against the two ordinary
@@ -58,7 +58,7 @@ HELD = replace(EXAMPLE, voltage=0.0, metabolic=0.0, start=323.15, end=600.0)
 
 
 def bessel(order: int, x: Any, kind: str) -> Any:
-    """Modified Bessel functions I and K of order 0 or 1, from their integrals."""
+    """Return the modified Bessel functions I and K of order 0 or 1, from their integrals."""
     x = np.asarray(x, dtype=float)[..., None]
     if kind == "I":  # the trapezoidal rule converges exponentially on a full period
         angle = np.linspace(0.0, 2 * math.pi, 200, endpoint=False)
@@ -69,7 +69,7 @@ def bessel(order: int, x: Any, kind: str) -> Any:
 
 
 def exact_tube(case: Case = TUBE) -> dict[str, float]:
-    """Closed form of the tube: variation of parameters on the modified Bessel equation."""
+    """Give the tube in closed form: variation of parameters on the modified Bessel equation."""
     inner, outer = case.needle * MM, case.radius * MM
     resistance = math.log(outer / inner) / (2 * math.pi * case.sigma * TUBE_LENGTH * MM)
     density = case.voltage * case.sigma / math.log(outer / inner)  # j r, A/m
@@ -150,7 +150,7 @@ def tube_mesh(case: Case, max_size: float) -> Any:
 
 
 def solve_tube(order: int = 8) -> dict[str, float]:
-    """The infinite needle, stationary."""
+    """Solve the infinite needle, stationary."""
     problem = Ablation(tube_mesh(TUBE, 8.0), order, TUBE)
     problem.storage.Set(0.0)
     problem.damage.vec[:] = 0.0
@@ -167,7 +167,7 @@ def solve_tube(order: int = 8) -> dict[str, float]:
 
 
 def solve_isothermal(order: int = 6) -> dict[str, float]:
-    """The needle of the example between electrodes at one temperature, stationary."""
+    """Solve the needle of the example between electrodes at one temperature, stationary."""
     problem = Ablation(reference.needle_mesh(6, 2.0), order, ISOTHERMAL, fixed="tip|far")
     problem.storage.Set(0.0)
     problem.newton()

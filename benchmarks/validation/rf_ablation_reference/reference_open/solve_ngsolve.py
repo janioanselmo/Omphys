@@ -242,7 +242,7 @@ class Ablation:
         return rates.vec
 
     def current(self) -> float:
-        """Current out of the tip (A): the electric form with an extension of 1 on the tip."""
+        """Return the current out of the tip (A): the form with an extension of 1 on the tip."""
         import ngsolve as ng
 
         one = ng.GridFunction(self.space)

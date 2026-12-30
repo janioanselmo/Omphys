@@ -3,8 +3,8 @@
 Reads ``results_ngsolve.json`` (``solve_ngsolve.py``), ``results_exact.json``
 (``exact_ngsolve.py``), ``results_published.json`` (``published_ngsolve.py``) and
 ``results_omphys.json``, and writes ``comparison_open.md`` next to this script. ``--from-runs``
-first rebuilds ``results_omphys.json`` from the ``omphys run`` folders of ``../results/`` (written by
-``../run_variants.sh``, ``../run_exact.sh`` and ``../run_published.sh`` in the FEM environment)::
+first rebuilds ``results_omphys.json`` from the ``omphys run`` folders of ``../results/`` (written
+by ``../run_variants.sh``, ``../run_exact.sh`` and ``../run_published.sh`` in the FEM environment)::
 
     uv run --only-group reference-ngsolve python \
         benchmarks/validation/rf_ablation_reference/reference_open/compare.py [--from-runs]
@@ -248,7 +248,8 @@ def omphys_from_runs() -> dict[str, Any]:
         "runs": {name: ablation_run(RESULTS / name) for name in OMPHYS_RUNS},
         "exact": {name: exact_run(RESULTS / name) for name in EXACT_RUNS},
         "published": {
-            name: published_run(RESULTS / f"published_{name}") for name in (*PUBLISHED, *MEASURED)
+            name: published_run(RESULTS / f"published_{name}")
+            for name in (*PUBLISHED, *MEASURED)
             if name not in BEYOND
         },
     }
@@ -357,7 +358,7 @@ def exact_table(exact: dict[str, Any], omphys: dict[str, Any]) -> str:
 
 
 def published_tables(published: dict[str, Any], omphys: dict[str, Any]) -> str:
-    """The published ablations: the paper, NGSolve and Omphys."""
+    """Tabulate the published ablations: the paper, NGSolve and Omphys."""
 
     def cells(run: dict[str, float] | None) -> tuple[str, str, str]:
         if run is None:

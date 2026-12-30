@@ -2,8 +2,8 @@
 
 Lengths in mm, x = r and y = z: the section of ``examples/bio/rf_ablation`` (20 mm by 40 mm, a
 needle of radius 0.75 mm whose tip is at z = 15 mm, bare up to z = 25 mm). Region ``liver``;
-boundaries ``active_tip``, ``side``, ``bottom`` and ``top``. The field is singular at the edge of the
-needle's end and where the insulation starts: the size is ``--near`` there, ``--surface`` on the
+boundaries ``active_tip``, ``side``, ``bottom`` and ``top``. The field is singular at the edge of
+the needle's end and where the insulation starts: the size is ``--near`` there, ``--surface`` on the
 rest of the bare tip, and grows to ``--far`` over 10 mm. ``--published`` takes the larger cylinder
 of the published ablations (``published.yaml``): 60 mm by 120 mm, the tip bare from 50 to 70 mm.
 
