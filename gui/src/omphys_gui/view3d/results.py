@@ -781,19 +781,23 @@ class ResultsScene:
         if not self._labels:
             return
         width, height = self.plotter.window_size
-        taken: list[tuple[float, float, float, float]] = []
         renderer = self.plotter.renderer
         # Not by the renderer, which still has the shape of the window before it was laid out.
         matrix: Any = pv.array_from_vtkmatrix(
             self.plotter.camera.GetCompositeProjectionTransformMatrix(width / height, -1.0, 1.0)
         )
-        for point, text in self._labels:
+        dot = self._pixels(DOT)
+        places = []
+        for point, _ in self._labels:
             across, up, _, deep = matrix @ (*point, 1.0)
-            x, y = width * (1.0 + across / deep) / 2.0, height * (1.0 + up / deep) / 2.0
+            places.append((width * (1.0 + across / deep) / 2, height * (1.0 + up / deep) / 2))
+        # A text over the dot of another would be taken for its value.
+        taken = [(x - dot, y - dot, x + dot, y + dot) for x, y in places]
+        for (x, y), (_, text) in zip(places, self._labels, strict=True):
             size = [0.0, 0.0]
             text.GetSize(renderer, size)
             wide, high = size
-            away = 1.5 * self._pixels(DOT)
+            away = 1.5 * dot
             boxes = [
                 (x_low, y + side * (away + row * 1.2 * high) - (high if side < 0 else 0.0))
                 for row in range(3)

@@ -609,8 +609,8 @@ it away. Typing the place needs no picture and no mouse, and reaches the inside 
 
 *Largest and smallest* looks at the mesh vertices, and says when other places have the same value. For a stress, a flux or another
 field that comes from the slopes of the solution, it warns when a corner is there: at an inner corner, or
-where a support ends at a corner, the value may keep growing as the mesh is refined, and is then no
-result of the model. Compare two meshes.
+where a support ends at a corner, the value may keep growing as the mesh is refined. Compare two meshes
+before you use it.
 
 Saved views, videos and reports do not keep these marks.
 

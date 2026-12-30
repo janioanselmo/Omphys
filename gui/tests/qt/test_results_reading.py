@@ -241,6 +241,9 @@ def test_the_texts_do_not_hide_each_other(drawn: ResultsView, qtbot: QtBot) -> N
         x, y = text.GetPosition()
         assert 0 <= x <= 600 - size[0] and 0 <= y <= 400 - size[1]
         boxes.append((x, y, x + size[0], y + size[1]))
+        for point, _ in scene._labels:  # nor the dot of another
+            across, up = _on_screen(scene, point)
+            assert not (x < across < x + size[0] and y < up < y + size[1])
     for place, one in enumerate(boxes):
         for other in boxes[place + 1 :]:
             assert (
