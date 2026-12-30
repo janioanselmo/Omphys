@@ -73,6 +73,9 @@ USUAL = 45.0, math.degrees(math.atan(math.sqrt(0.5)))
 WORTH = 1.2
 """How much larger the body must get for the picture to leave the usual point of view."""
 
+STANDING = 0.9
+"""How near an axis is to what is up in the picture (1 is the same) for a body to stand on it."""
+
 GLOW = (13, 51, 47)
 """The light on the floor, in its middle, added to the ground (red, green and blue of 255)."""
 
@@ -297,6 +300,23 @@ class Eye:
     def direction(self, right: float, up: float, towards: float) -> Any:
         """Return a direction given as it is seen."""
         return right * self.right + up * self.up + towards * self.towards
+
+
+def upright(eye: Eye, axis: int = 2) -> Any:
+    """Return what is up for a body: the direction at right angles to its floor.
+
+    That of ``axis``, however high the camera is: from over 45 degrees another one is nearer to
+    what is up in the picture. Another axis only for a body that is seen standing on it.
+    """
+    import numpy as np
+
+    if eye.up[axis] * eye.towards[axis] <= 0.0:  # not seen from over that floor
+        other = int(np.abs(eye.up).argmax())
+        if abs(eye.up[other]) > STANDING:
+            axis = other
+    found = np.zeros(3)
+    found[axis] = math.copysign(1.0, eye.up[axis])
+    return found
 
 
 def distance(eye: Eye, points: Any, room: tuple[float, float]) -> tuple[float, float, float]:
@@ -539,9 +559,7 @@ class Studio:
 
         self._floor = None
         eye = Eye.of(self.plotter.camera)
-        axis = int(np.abs(eye.up).argmax())
-        up = np.zeros(3)
-        up[axis] = math.copysign(1.0, eye.up[axis])
+        up = upright(eye)
         if self.skin is None or self.skin.surface is None or eye.towards @ up < 0.15:
             return  # nothing to throw a shadow, or seen from the side or from below
         low, high = points.min(axis=0), points.max(axis=0)
