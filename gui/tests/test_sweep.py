@@ -10,7 +10,16 @@ import pytest
 
 from omphys_gui.model.plots import write_table
 from omphys_gui.model.results import ResultsError, open_results
-from omphys_gui.model.sweep import MESSAGE, SweepRun, open_sweep, sweep_plot
+from omphys_gui.model.shown_units import ShownUnits
+from omphys_gui.model.sweep import (
+    MESSAGE,
+    SweepRun,
+    in_shown_units,
+    open_sweep,
+    quantities_of,
+    sweep_manifest,
+    sweep_plot,
+)
 from omphys_runner.progress import parse_line
 
 DATA = Path(__file__).parent / "data"
@@ -134,3 +143,31 @@ def test_a_result_without_a_number_does_not_hide_the_sweep(tmp_path: Path) -> No
     (tmp_path / "sweep.json").write_text(json.dumps(data), encoding="utf-8")
     first, second = open_sweep(tmp_path).points[:2]
     assert PROBE not in first.results and PROBE in second.results
+
+
+def test_a_sweep_in_the_units_that_it_is_shown_in() -> None:
+    si = open_sweep(DATA / "wall_sweep")
+    units = ShownUnits(sweep_manifest(si))
+    flow = "boundary.heat.heat_flow.hot_face"
+    units.choose(quantities_of(si)[flow], "kW/m^2")
+    shown = in_shown_units(si, units)
+    assert dict(shown.columns)[PROBE] == "degC" and dict(shown.parameters)["L"] == "mm"
+    for before, after in zip(si.points, shown.points, strict=True):
+        assert after.results[PROBE] == pytest.approx(before.results[PROBE] - 273.15)
+        assert after.results[flow] == pytest.approx(before.results[flow] / 1000)
+        assert after.parameters["L"] == pytest.approx(before.parameters["L"] * 1000)
+        assert after.parameters["k"] == before.parameters["k"]
+        assert after.folder == before.folder
+    table = shown.table()
+    assert f"{PROBE} [degC]" in table.header and f"{PROBE} [\N{DEGREE SIGN}C]" in table.labels
+    plot = sweep_plot(shown, PROBE, "L", "k").plot
+    assert (plot.x_unit, plot.y_unit, plot.shift) == ("mm", "degC", 273.15)
+    assert sorted(plot.x) == pytest.approx([50, 100, 150, 200])
+
+
+def test_a_result_in_kelvin_stays_so_where_nothing_says_that_it_is_a_temperature() -> None:
+    si = open_sweep(DATA / "wall_morris")  # its points are not there
+    assert sweep_manifest(si) == {}
+    shown = in_shown_units(si, ShownUnits())
+    assert dict(shown.columns)[PROBE] == "K"
+    assert shown.points[0].results[PROBE] == si.points[0].results[PROBE]

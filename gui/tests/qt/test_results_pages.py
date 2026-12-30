@@ -133,11 +133,16 @@ def test_the_quantities_are_the_manifests(view: ResultsView, qtbot: QtBot) -> No
     page = view.quantity_page
     view.pages.setCurrentWidget(page)
     model = page.panel.table_view.model()
-    column = page.panel.table.header.index("value") if page.panel.table else -1
-    for row, entry in enumerate(results.manifest["boundary_quantities"]):
-        cell = model.index(row, column)
-        assert cell.data() == f"{entry['value']:.6g}"
-        assert float(cell.data(Qt.ItemDataRole.ToolTipRole)) == entry["value"]
+    assert page.panel.table is not None
+    value, unit = (page.panel.table.header.index(name) for name in ("value", "unit"))
+    entries = results.manifest["boundary_quantities"]
+    assert {entry["unit"] for entry in entries} == {"W/m"}
+    for row, entry in enumerate(entries):
+        cell = model.index(row, value)
+        assert model.index(row, unit).data() == "kW/m"  # it suits the largest, 2000 W/m
+        assert cell.data() == f"{entry['value'] / 1000:.6g}"
+        shown = float(cell.data(Qt.ItemDataRole.ToolTipRole))
+        assert shown == pytest.approx(entry["value"] / 1000, rel=1e-14, abs=0)
 
 
 def test_a_mode_is_chosen_from_its_table(view: ResultsView, qtbot: QtBot) -> None:

@@ -14,18 +14,18 @@ import csv
 import io
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import groupby
 from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.builder import TWO_WAYS, split_values, two_ways
-from omphys_gui.model.language import later, tr
+from omphys_gui.model.language import later, tr, translation
 from omphys_gui.model.messages import field_words
 from omphys_gui.model.results import ResultsError, RunResults, TypeTitles
 from omphys_gui.model.safe_write import write_whole
-from omphys_gui.model.shown_units import Scale, ShownUnits, by_size
+from omphys_gui.model.shown_units import Measured, Scale, ShownUnits, by_size, largest
 from omphys_gui.model.units import convert, display_unit, split_quantity, unit_sign
 
 MAX_CURVES = 8
@@ -56,6 +56,8 @@ class Table:
     key : str, optional
         Which table of a run it is, for a view kept in the model
         (:data:`~omphys_gui.model.views.TABLE_TITLES`).
+    quantities : tuple of (str, Measured), optional
+        The quantities that can be shown in another unit, each with its name in words.
     """
 
     title: str
@@ -65,6 +67,7 @@ class Table:
     words: Mapping[str, str] = field(default_factory=dict)
     names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     key: str = ""
+    quantities: tuple[tuple[str, Measured], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,11 +136,16 @@ class Plot:
             *((self.y_name if alone else f"{self.y_name}, {c.label}") + unit for c in self.curves),
         )
         columns = (self.x, *(v for _, v in self.places), *(c.y for c in self.curves))
-        labels = tuple(_BRACKETS.sub(lambda unit: unit_sign(unit[0]), name) for name in header)
+        labels = tuple(map(in_brackets, header))
         return Table(self.title, header, tuple(zip(*columns, strict=True)), labels=labels)
 
 
 _BRACKETS = re.compile(r"\[[^\[\]]*\]$")
+
+
+def in_brackets(name: str) -> str:
+    """Return the name of a column with its unit as it is read: ``[°C]`` for ``[degC]``."""
+    return _BRACKETS.sub(lambda unit: unit_sign(unit[0]), name)
 
 
 def _with_unit(name: str, unit: str) -> str:
@@ -448,21 +456,29 @@ def quantity_tables(
     """Return the manifest's tables: boundary and region quantities, modes, probe ranges.
 
     Only those the run has, with the columns some row fills. A flow of a transient step has the
-    instant it holds for, which may be within the last time step. The values of the probes are in
-    the units that ``units`` gives their fields, the rest as the run wrote it.
+    instant it holds for, which may be within the last time step. The values are in the units that
+    ``units`` gives, as the run wrote them without it.
     """
     place = (("study", later("study")), ("step", later("step")), ("physics", later("physics")))
     value = (("value", later("value")), ("unit", later("unit")), ("time", later("time [s]")))
-    regions = [
+    regions: Sequence[Mapping[str, Any]] = [
         {**e, "region": EVERY_REGION if e.get("region") is None else e["region"]}
         for e in _entries(manifest, "region_quantities")
     ]
     modes = _entries(manifest, "modes")
+    boundaries, boundary_units = _valued(_entries(manifest, "boundary_quantities"), units)
+    regions, region_units = _valued(regions, units)
+    probes = _entries(manifest, "probes")
     reported = tuple(dict.fromkeys(name for mode in modes for name in _reported(mode)))
+    of_modes = _MODE_UNITS | {name: f"{name}_unit" for name in reported}
+    mode_rows, mode_units, mode_brackets = _measured_rows(
+        _mode_rows(modes, reported), of_modes, units
+    )
+    mass_rows, mass_units, mass_brackets = _measured_rows(_mass_rows(modes), _MASS_UNITS, units)
     tables = (
         _table(
             tr("Boundary quantities"),
-            _entries(manifest, "boundary_quantities"),
+            boundaries,
             (*place, ("name", later("quantity")), ("boundary", later("boundary"))),
             (("from", later("from region")), ("to", later("to region")), *value),
         ),
@@ -474,7 +490,7 @@ def quantity_tables(
         ),
         _table(
             tr(MODES_TITLE),
-            _mode_rows(modes, reported),
+            mode_rows,
             (*place, ("mode", later("mode"))),
             (*_MODE_COLUMNS, *((key, key) for name in reported for key in (name, f"{name}_unit"))),
             {
@@ -485,16 +501,18 @@ def quantity_tables(
                     (f"{name}_unit", f"{field_words(name)}, {tr('unit')}"),
                 )
             },
+            mode_brackets,
         ),
         _table(
             tr(MASSES_TITLE),
-            _mass_rows(modes),
+            mass_rows,
             (*place, ("mode", later("mode"))),
             _MASS_COLUMNS,
+            brackets=mass_brackets,
         ),
         _table(
             tr("Probes, last instant"),
-            [row for e in _entries(manifest, "probes") for row in _probe_rows(e, units)],
+            [row for e in probes for row in _probe_rows(e, units)],
             (*place, ("field", later("field")), ("probe", later("probe"))),
             (
                 ("min", later("minimum")),
@@ -505,7 +523,95 @@ def quantity_tables(
         ),
     )
     keys = ("boundary_quantities", "region_quantities", "modes", "modal_masses", "probes")
-    return tuple(replace(t, key=k) for k, t in zip(keys, tables, strict=True) if t.rows)
+    fields = [
+        Measured(str(e.get("physics")), str(e.get("field")), str(e.get("unit") or ""))
+        for e in probes
+    ]
+    measured = (boundary_units, region_units, mode_units, mass_units, fields)
+    return tuple(
+        replace(t, key=k, quantities=_to_choose(m, units))
+        for k, t, m in zip(keys, tables, measured, strict=True)
+        if t.rows
+    )
+
+
+def _to_choose(
+    measured: Iterable[Measured], units: ShownUnits | None
+) -> tuple[tuple[str, Measured], ...]:
+    """Return the quantities that have more than one unit, with their names in words."""
+    if units is None:
+        return ()
+    once = {(m.name, m.si_unit): m for m in measured if units.offer(m).units}
+    return tuple(
+        (translation(m.name.replace("_", " ")) or _in_words(m.name), m) for m in once.values()
+    )
+
+
+def _valued(
+    entries: Sequence[Mapping[str, Any]], units: ShownUnits | None
+) -> tuple[list[Mapping[str, Any]], list[Measured]]:
+    """Return entries with a value and a unit as they are shown, and the quantities they are of.
+
+    A quantity has one unit in the whole table, that of its largest value.
+    """
+    if units is None:
+        return list(entries), []
+    found: dict[tuple[str, str], list[Any]] = {}
+    for e in entries:
+        found.setdefault((str(e.get("name")), str(e.get("unit") or "")), []).append(e.get("value"))
+    sizes = {key: largest(values) or 0.0 for key, values in found.items()}
+    rows: list[Mapping[str, Any]] = []
+    measured = []
+    for e in entries:
+        name, unit = str(e.get("name")), str(e.get("unit") or "")
+        what = Measured(str(e.get("physics")), name, unit, sizes[name, unit])
+        shown = units.scale(what)
+        measured.append(what)
+        rows.append({**e, "value": _shown_ends(e.get("value"), shown), "unit": shown.label(unit)})
+    return rows, measured
+
+
+def _measured_rows(
+    rows: Sequence[Mapping[str, Any]], unit_of: Mapping[str, str], units: ShownUnits | None
+) -> tuple[list[Mapping[str, Any]], tuple[Measured, ...], dict[str, str]]:
+    """Return the rows of modes as they are shown, their quantities and the units of the headers.
+
+    ``unit_of`` gives for a column its SI unit, or the column of the row that has it.
+    """
+    if units is None:
+        return list(rows), (), {}
+    kinds: dict[tuple[str, str], list[float]] = {}
+
+    def kind(row: Mapping[str, Any], key: str) -> tuple[str, str]:
+        given = unit_of[key]
+        unit = str(row.get(given) or "") if given.endswith("_unit") else given
+        together = "frequency" if unit == "Hz" else "effective_mass" if "_mass" in key else key
+        return together, unit
+
+    for row in rows:
+        for key in unit_of:
+            if isinstance(row.get(key), int | float) and row[key]:
+                kinds.setdefault(kind(row, key), []).append(abs(float(row[key])))
+    # By the smallest: the first modes are those that matter, and 0.1 kHz reads worse than 100 Hz.
+    measured = {
+        (name, unit): Measured("", name, unit, min(sizes)) for (name, unit), sizes in kinds.items()
+    }
+    brackets: dict[str, str] = {}
+    out: list[Mapping[str, Any]] = []
+    for row in rows:
+        new = dict(row)
+        for key, given in unit_of.items():
+            what = measured.get(kind(row, key))
+            if what is None or not isinstance(row.get(key), int | float):
+                continue
+            shown = units.scale(what)
+            new[key] = shown.value(row[key])
+            if given.endswith("_unit"):
+                new[given] = shown.label(what.si_unit)
+            else:
+                brackets[key] = shown.label(what.si_unit)
+        out.append(new)
+    return out, tuple(measured.values()), brackets
 
 
 MODES_TITLE = later("Modes")
@@ -528,6 +634,12 @@ _MASS_COLUMNS = (
     ("mass_unit", later("mass unit")),
     ("modal_mass_note", later("note")),
 )
+_MASS_UNITS = {
+    "frequency": "Hz",
+    **{f"effective_mass_{d}": "mass_unit" for d in _DIRECTIONS},
+    "effective_mass": "mass_unit",
+    "total_mass": "mass_unit",
+}
 
 _MODE_COLUMNS = (
     ("frequency", later("frequency [Hz]")),
@@ -543,6 +655,23 @@ _MODE_COLUMNS = (
     ("residual", later("relative residual")),
     ("flag", later("flag")),
 )
+_MODE_UNITS = {
+    "frequency": "Hz",
+    "damped_frequency": "Hz",
+    "oscillation_frequency": "Hz",
+    "decay_rate": "1/s",
+    "eigenvalue_error": "1/s",
+    "time_constant": "s",
+    "eigenvalue": "eigenvalue_unit",
+}
+"""The unit of the columns of modes, or the column that has it."""
+_MODE_QUANTITIES = (
+    later("frequency"),
+    later("decay rate"),
+    later("time constant"),
+    later("eigenvalue error"),
+)
+"""The names of those columns as quantities, where their unit is chosen."""
 
 
 def _entries(manifest: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
@@ -618,8 +747,12 @@ def _table(
     always: Sequence[tuple[str, str]],
     maybe: Sequence[tuple[str, str]],
     labels: Mapping[str, str] | None = None,
+    brackets: Mapping[str, str] | None = None,
 ) -> Table:
-    """Make a table of the columns that some entry fills; ``labels`` are those not in ``tr()``."""
+    """Make a table of the columns that some entry fills; ``labels`` are those not in ``tr()``.
+
+    ``brackets`` are the units to write in the names of some columns, in the place of the SI one.
+    """
     columns = [
         *always,
         *(c for c in maybe if any(e.get(c[0]) not in (None, "") for e in entries)),
@@ -631,18 +764,26 @@ def _table(
         )
         for e in entries
     )
-    header = tuple(name for _, name in columns)
+    given = brackets or {}
+
+    def titled(key: str, name: str) -> str:
+        return _BRACKETS.sub(f"[{given[key]}]", name) if key in given else name
+
+    header = tuple(titled(key, name) for key, name in columns)
+    units = {str(e.get(key)) for e in entries for key, _ in columns if key.endswith("unit")}
     return Table(
         title,
         header,
         rows,
-        labels=tuple((labels or {}).get(key) or tr(name) for key, name in columns),
+        labels=tuple(
+            (labels or {}).get(key) or in_brackets(titled(key, tr(name))) for key, name in columns
+        ),
         words={
             **{word: tr(word) for word in (EVERY_REGION, NOT_AVAILABLE)},
-            **{unit: unit_sign(unit) for unit in ("degC", "um")},
+            **{unit: unit_sign(unit) for unit in map(display_unit, units)},
         },
         names={
-            name: {str(e[key]): _in_words(str(e[key])) for e in entries if e.get(key)}
+            titled(key, name): {str(e[key]): _in_words(str(e[key])) for e in entries if e.get(key)}
             for key, name in columns
             if key in _NAMES
         },

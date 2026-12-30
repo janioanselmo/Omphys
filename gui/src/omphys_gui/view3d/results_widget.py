@@ -45,15 +45,16 @@ from omphys_gui.model.results import (
     TypeTitles,
     open_results,
 )
-from omphys_gui.model.shown_units import SI, Scale, ShownUnits, by_size
-from omphys_gui.model.units import unit_sign
+from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits, by_size
+from omphys_gui.model.units import Offer, unit_sign
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
 from omphys_gui.model.views import Instant
 from omphys_gui.qt.no_results import NoResults
 from omphys_gui.qt.numbers import NumberBox, WholeBox
-from omphys_gui.qt.panels import CompactBox, paint_of, with_file_name
+from omphys_gui.qt.panels import CompactBox, ShownUnitBox, paint_of, with_file_name
 from omphys_gui.qt.plot import letter_scale
 from omphys_gui.qt.report import ReportRow
+from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
@@ -219,6 +220,8 @@ class ResultsView(QWidget):
     save_requested = Signal()
     report_requested = Signal()
     changed = Signal()
+    units_changed = Signal()
+    """A unit was chosen, which holds for the other views too."""
 
     def __init__(
         self,
@@ -269,9 +272,8 @@ class ResultsView(QWidget):
         self.field_box.currentIndexChanged.connect(self._field_chosen)
         self.component_box = CompactBox(self)
         self.component_box.currentIndexChanged.connect(self._redraw)
-        self.unit_box = CompactBox(self, 4)
-        self.unit_box.setToolTip(self.tr("Unit of the values shown; the files stay in SI units"))
-        self.unit_box.activated.connect(self._unit_chosen)
+        self.unit_box = ShownUnitBox(self)
+        self.unit_box.chosen.connect(self._unit_chosen)
         self.frame_box = CompactBox(self)
         self.frame_box.currentIndexChanged.connect(self._frame_chosen)
         self.arrows_box = QCheckBox(self.tr("&Arrows"), self)
@@ -386,7 +388,6 @@ class ResultsView(QWidget):
             (self.open_button, self.tr("Open the results of a run")),
             (self.field_box, self.tr("Field shown")),
             (self.component_box, self.tr("Component shown")),
-            (self.unit_box, self.tr("Unit of the values")),
             (self.frame_box, self.tr("Step shown")),
             (self.arrows_box, self.tr("Show the vector field as arrows")),
             (self.streamlines_box, self.tr("Show lines that follow the vector field")),
@@ -418,6 +419,7 @@ class ResultsView(QWidget):
         self.quantity_page = QuantityPage(self)
         self.probe_page.units = self.quantity_page.units = self.units
         self.quantity_page.mode_chosen.connect(self._show_mode)
+        self.quantity_page.unit_chosen.connect(self._choose_unit)
         self.quantity_page.table_box.currentIndexChanged.connect(lambda _index: self._say())
         for plotted in (self.line_page, self.probe_page):
             plotted.panel.table_button.toggled.connect(lambda _on: self.changed.emit())
@@ -589,6 +591,7 @@ class ResultsView(QWidget):
         self._forget()
         self.results = results
         self.units.follow(results.manifest)
+        self.units.restore(chosen_units())
         self._show_controls()
         for page in (self.line_page, self.probe_page, self.quantity_page):
             page.open(results)
@@ -682,22 +685,29 @@ class ResultsView(QWidget):
     def _list_units(self) -> None:
         """List the units of the field chosen; hidden where there is only its own."""
         field = self.field
-        units: tuple[str, ...] = ()
-        if field is not None:
-            units = self.units.choices(field.physics, field.name, field.unit)
-        with QSignalBlocker(self.unit_box):
-            self.unit_box.clear()
-            for unit in units:
-                self.unit_box.addItem(unit_sign(unit), unit)
-            self.unit_box.setCurrentIndex(self.unit_box.findData(self.shown_unit.unit))
-        self.unit_box.setVisible(bool(units))
-
-    def _unit_chosen(self, _index: int = 0) -> None:
-        """Show the values in the unit chosen, in every page."""
-        field = self.field
         if field is None:
+            self.unit_box.show_units(Offer(()), "")
             return
-        self.units.choose(field.physics, field.name, field.unit, str(self.unit_box.currentData()))
+        what = Measured(field.physics, field.name, field.unit)
+        self.unit_box.show_units(self.units.offer(what), self.shown_unit.unit)
+
+    def _unit_chosen(self, unit: str) -> None:
+        """Show the field in the unit chosen, in every page."""
+        field = self.field
+        if field is not None:
+            self._choose_unit(Measured(field.physics, field.name, field.unit), unit)
+
+    def _choose_unit(self, what: Measured, unit: str) -> None:
+        choose_unit(what, unit, self.units)
+        self.units_changed.emit()
+        self.show_units()
+
+    def show_units(self) -> None:
+        """Show every value again, in the units wanted now."""
+        self.units.restore(chosen_units())
+        if self.results is None:
+            return
+        self._list_units()
         self.probe_page.show_units()
         self.quantity_page.show_units()
         if not self.busy:  # else the frame does it once read

@@ -225,7 +225,8 @@ BOUNDARY_CONDITIONS = (
             _spec(
                 "pressure",
                 "Pa",
-                "Pressure on the boundary; positive pushes on the body.",
+                "Pressure on the boundary, above that on the free faces; positive pushes on the "
+                "body.",
                 varies_in=SPACE_TIME,
             ),
         ),

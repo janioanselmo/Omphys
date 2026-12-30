@@ -166,6 +166,7 @@ from omphys_gui.qt.start import StartPage
 from omphys_gui.qt.steps import StepBar
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
+from omphys_gui.qt.unit_settings import add_units_menu, use_stored_system
 from omphys_gui.qt.update_bar import UpdateBar
 from omphys_gui.qt.updates import Updates
 from omphys_gui.qt.updating import Updating, this_program
@@ -264,6 +265,7 @@ class MainWindow(QMainWindow):
         graphics: GraphicsCheck | None = None,
     ) -> None:
         super().__init__()
+        use_stored_system()
         self._document = document or ModelDocument()
         self._nodes: tuple[OutlineNode, ...] = ()
         self._selected: KeyPath | None = ()
@@ -407,6 +409,8 @@ class MainWindow(QMainWindow):
         self.study_panel.save_requested.connect(self.save_study)
         self.study_panel.point_requested.connect(self.open_results)
         self.study_panel.failed.connect(self.report_error)
+        for shows in (self.results_view, self.sweep_panel, self.study_panel):
+            shows.units_changed.connect(self._show_units)
         self.study_panel.edited.connect(self._update_title)
         self.view_tabs.addTab(self.study_panel, self.tr("Sensitivit&y"))
         self._show_sweep_tab(on=False)
@@ -696,6 +700,16 @@ class MainWindow(QMainWindow):
         self._show_findings(self._checked)  # said again, now that the schema tells what is missing
         self._show_selected(force=True)
         self._works()
+
+    def _other_units(self) -> None:
+        """Offer and show the units of the *Units* menu; the model stays as it is."""
+        self._show_selected(force=True)
+        self._show_units()
+
+    def _show_units(self) -> None:
+        """Show the results in the units wanted now, in every view."""
+        for shows in (self.results_view, self.sweep_panel, self.study_panel):
+            shows.show_units()
 
     def _no_schema(self, message: str) -> None:
         self.log.write(self.tr("No forms: {0}").format(message))
@@ -1491,6 +1505,7 @@ class MainWindow(QMainWindow):
         for dock in (self.tree_dock, self.problems_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
         view_menu.addSeparator()
+        self.units_menu = add_units_menu(view_menu, self, self._other_units)
         add_language_menu(view_menu, self)
 
         run_menu = self.menuBar().addMenu(self.tr("&Run"))

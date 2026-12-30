@@ -12,25 +12,13 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
+from omphys_gui.model.unit_table import FAMILIES, METRIC, OTHER, Family, System, family
+
 _NUMBER = re.compile(r"^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*?)\s*$")
 _POWER = re.compile(r"(?<=[\w)]) ?\*\* ?(?=-?[\d.])")
 
-COMMON_UNITS = (
-    "degC", "K", "degF",
-    "mm", "cm", "m", "um", "km",
-    "s", "ms", "min", "h",
-    "kg", "g",
-    "MPa", "kPa", "Pa", "GPa", "bar",
-    "N", "kN", "N/m^2",
-    "J", "kJ", "J/mol", "kJ/mol",
-    "W", "mW", "kW", "W/m^2", "W/m^3", "kW/m^3", "MW/m^3",
-    "W/(m*K)", "W/(m^2*K)", "J/(kg*K)", "kg/m^3", "g/cm^3",
-    "V", "mV", "kV", "A", "mA", "S/m", "ohm*m", "A/m^2",
-    "mol/m^3", "mmol/L", "mol/(m^2*s)", "mol/(m^3*s)", "m^2/s", "mm^2/s", "m/s", "mm/s",
-    "1/s", "1/min", "Hz", "kHz", "MHz",
-    "rad", "degree",
-)  # fmt: skip
-"""Units offered in a unit box when they fit the field's dimension, the everyday ones first."""
+COMMON_UNITS = tuple(dict.fromkeys(unit for each in FAMILIES.values() for unit in each.first))
+"""The units of everyday use of every quantity, for a field that takes a unit of any."""
 
 _DECIMAL_COMMA = re.compile(r"([+-]?\d+),(\d+)((?:[eE][+-]?\d+)?(?:\s*[^\d\s.,$][^,$]*)?)$")
 """A number with one comma and no point, its decimals, and an exponent or a unit after it."""
@@ -115,8 +103,16 @@ def display_unit(unit: str) -> str:
     return unit.replace("**", "^")
 
 
-_SIGNS = {"degC": "\N{DEGREE SIGN}C", "degF": "\N{DEGREE SIGN}F", "um": "\N{MICRO SIGN}m"}
+_MICRO = ("m", "s", "g", "L", "N", "W", "V", "A", "C", "F", "S", "mol", "Pa", "ohm")
+_SIGNS = {
+    "degC": "\N{DEGREE SIGN}C",
+    "degF": "\N{DEGREE SIGN}F",
+    "degR": "\N{DEGREE SIGN}R",
+    **{f"u{unit}": f"\N{MICRO SIGN}{unit}" for unit in _MICRO},
+}
 _NAMED = re.compile(rf"\b(?:{'|'.join(_SIGNS)})\b")
+_WRITTEN = re.compile("|".join(sorted(map(re.escape, _SIGNS.values()), key=len, reverse=True)))
+_NAMES = {written: name for name, written in _SIGNS.items()}
 
 
 def unit_sign(unit: str) -> str:
@@ -142,9 +138,7 @@ def unit_in_file(sign: str) -> str:
     """
     found = sign.replace("\N{MASCULINE ORDINAL INDICATOR}", "\N{DEGREE SIGN}")
     found = found.replace("\N{GREEK SMALL LETTER MU}", "\N{MICRO SIGN}")
-    for name, written in _SIGNS.items():
-        found = found.replace(written, name)
-    return found
+    return _WRITTEN.sub(lambda written: _NAMES[written[0]], found)
 
 
 def with_carets(message: str) -> str:
@@ -162,23 +156,52 @@ def with_carets(message: str) -> str:
     return _POWER.sub("^", message)
 
 
-def convert(number: str, source: str, target: str) -> str | None:
+def convert(number: str, source: str, target: str, *, difference: bool = False) -> str | None:
     """Convert a number between two units; ``None`` if either is unknown or they do not fit.
+
+    With ``difference`` the number is the difference of two values: 5 K are 5 degC.
 
     Examples
     --------
     >>> convert("25", "degC", "K")
     '298.15'
-    >>> convert("1", "m", "s") is None
-    True
+    >>> convert("9", "degF", "K", difference=True)
+    '5'
+    >>> convert("1", "m", "s") is None, convert("60", "rpm", "Hz") is None
+    (True, True)
     """
     registry = _registry()
     try:
+        if _turns(source) != _turns(target):
+            return None  # an angle has no dimension: pint makes 6.28 Hz of 60 rpm
         value = registry.Quantity(float(number), source or "dimensionless")
         converted = value.to(target or "dimensionless").magnitude
+        if difference:
+            zero = registry.Quantity(0.0, source or "dimensionless")
+            converted -= zero.to(target or "dimensionless").magnitude
     except Exception:  # noqa: BLE001 (pint raises many kinds for an unknown or unfit unit)
         return None
     return f"{float(converted):.12g}"
+
+
+@cache
+def from_si(si_unit: str, unit: str) -> tuple[float, float] | None:
+    """Return how to come to a unit from SI: a factor, and the SI value that reads 0.
+
+    ``None`` where they do not fit.
+
+    Examples
+    --------
+    >>> from_si("K", "degF"), from_si("Pa", "MPa"), from_si("m", "s")
+    ((1.8, 255.372222222222), (1e-06, 0.0), None)
+    """
+    if convert("1", unit, si_unit) is None:
+        return None
+    registry = _registry()
+    step = {"degC": "delta_degC", "degF": "delta_degF"}.get(unit, unit)
+    size = registry.Quantity(1.0, step).to(si_unit).magnitude
+    zero = registry.Quantity(0.0, unit).to(si_unit).magnitude
+    return float(f"{1.0 / size:.15g}"), float(f"{zero:.15g}")
 
 
 def spacing(start: str, stop: str, parts: int) -> str | None:
@@ -253,34 +276,106 @@ def is_temperature(key: str) -> bool:
     return key == "temperature" or key.endswith("_temperature")
 
 
-def starting_unit(key: str, unit: str) -> str:
-    """Return the unit that an empty field starts with: degC for a temperature, else its own."""
-    return "degC" if unit == "K" and is_temperature(key) else display_unit(unit)
+def is_difference(key: str) -> bool:
+    """Whether a key of a model file in K holds the difference of two temperatures.
 
-
-def unit_choices(key: str, unit: str) -> tuple[str, ...]:
-    """Return the units offered for a field whose SI unit is ``unit``, the everyday ones first.
-
-    A field in K that may be a difference is offered K alone: 5 K are not -268.15 degC.
+    A test holds every such key of the schema to be this or :func:`is_temperature`.
     """
-    own = display_unit(unit)
-    if not unit:
-        return ("",)
-    if unit == "K" and not is_temperature(key):
-        return (own,)
-    registry = _registry()
-    try:
-        dimensionality = registry.Unit(unit).dimensionality
-    except Exception:  # noqa: BLE001 (an unknown unit: offer only its own)
-        return (own,)
-    found = []
-    for candidate in COMMON_UNITS:
-        try:
-            if registry.Unit(candidate).dimensionality == dimensionality:
-                found.append(candidate)
-        except Exception:  # noqa: BLE001 (a unit this pint does not know)
-            continue
-    return tuple(found) if own in found else (own, *found)
+    return key == "tolerance" or key.endswith(("_tolerance", "_difference"))
+
+
+_system = System.EVERYDAY
+
+
+def use_system(system: System) -> None:
+    """Choose what units are offered first, and shown where none was chosen."""
+    global _system
+    _system = system
+
+
+def system() -> System:
+    """Return the units in use."""
+    return _system
+
+
+def starting_unit(key: str, unit: str) -> str:
+    """Return the unit that an empty field starts with.
+
+    Its own in SI, but degC for a temperature, unless SI alone is wanted; the usual imperial one
+    where those are wanted.
+    """
+    known = family(unit)
+    if known is not None and _system is System.IMPERIAL:
+        return _imperial_first(known)[0]
+    if unit == "K" and is_temperature(key) and _system is not System.PURE:
+        return "degC"
+    return display_unit(unit)
+
+
+@dataclass(frozen=True, slots=True)
+class Offer:
+    """The units of a field.
+
+    Parameters
+    ----------
+    first : tuple of str
+        Those shown at once.
+    more : tuple of (str, tuple of str), optional
+        The rest, under their headings (to show with ``tr()``).
+    """
+
+    first: tuple[str, ...]
+    more: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    @property
+    def units(self) -> tuple[str, ...]:
+        """Every unit offered."""
+        return (*self.first, *(unit for _, units in self.more for unit in units))
+
+
+def offered(unit: str) -> Offer:
+    """Return the units to offer for a quantity whose SI unit is ``unit``.
+
+    Only its own for a quantity that the table does not have.
+    """
+    own, known = display_unit(unit), family(unit)
+    if known is None:
+        return Offer((own,))
+    if _system is System.IMPERIAL and known.other:
+        first = _imperial_first(known)
+        rest = tuple(u for u in (*known.first, *known.metric) if u not in first)
+        return Offer(first, ((METRIC, rest),) if rest else ())
+    first = known.first
+    if _system is System.PURE:
+        first = (own, *(u for u in first if u != own))
+    groups = ((METRIC, known.metric), (OTHER, known.other))
+    return Offer(first, tuple((title, units) for title, units in groups if units))
+
+
+def _imperial_first(known: Family) -> tuple[str, ...]:
+    wanted = known.imperial[-1][1] if known.imperial else ""
+    order = (wanted, *known.other) if known.other else (*known.first,)
+    return tuple(dict.fromkeys(filter(None, order)))
+
+
+def fits(unit: str, si_unit: str) -> bool:
+    """Whether a unit is one of the quantity that has this SI unit.
+
+    Examples
+    --------
+    >>> fits("kgf/cm^2", "Pa"), fits("kg", "Pa"), fits("no such", "Pa"), fits("rpm", "Hz")
+    (True, False, False, False)
+    """
+    return convert("1", unit, si_unit) is not None
+
+
+@cache
+def _turns(unit: str) -> bool:
+    """Whether a unit has an angle in it, which gives it no dimension."""
+    if not unit or unit == "dimensionless":
+        return False
+    _, root = _registry().get_root_units(_registry().Unit(unit))
+    return "radian" in str(root)
 
 
 @cache

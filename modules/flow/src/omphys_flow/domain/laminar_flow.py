@@ -148,7 +148,8 @@ BOUNDARY_CONDITIONS = (
             _spec(
                 "pressure",
                 "Pa",
-                "Pressure p0 at the outlet; 0 Pa when left out.",
+                "Pressure p0 at the outlet; 0 Pa when left out. Gauge or absolute, the same in "
+                "every condition: only differences count.",
                 required=False,
                 varies_in=SPACE_TIME,
             ),
@@ -162,7 +163,15 @@ BOUNDARY_CONDITIONS = (
     BoundaryConditionType(
         Identifier("pressure"),
         BoundaryConditionKind.NEUMANN,
-        (_spec("pressure", "Pa", "Pressure p0 on the boundary.", varies_in=SPACE_TIME),),
+        (
+            _spec(
+                "pressure",
+                "Pa",
+                "Pressure p0 on the boundary. Gauge or absolute, the same in every condition: "
+                "only differences count.",
+                varies_in=SPACE_TIME,
+            ),
+        ),
         description="Normal stress: (-p I + mu (grad u + grad u^T)) n = -p0 n.",
         synonyms=("inlet", "outlet", "open boundary"),
     ),
