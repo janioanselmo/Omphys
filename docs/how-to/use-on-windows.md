@@ -188,7 +188,8 @@ modules), without a network connection. It is a
 - **Uninstall:** *Settings → Apps → Installed apps → Omphys GUI \<version\>*. It deletes the **whole folder**
   of the program: do not keep models in it. It leaves the settings of the interface
   (`HKEY_CURRENT_USER\Software\Omphys`), the small folders that Gmsh and matplotlib make in your profile
-  (`%APPDATA%\fltk.org`, `%LOCALAPPDATA%\matplotlib`), the engine and its `engine.json`
+  (`%APPDATA%\fltk.org`, `%LOCALAPPDATA%\matplotlib`), the copies of models not saved after a crash
+  (`%LOCALAPPDATA%\Omphys\unsaved`), the engine and its `engine.json`
   (`Install-Omphys.ps1 -Uninstall` removes the last two).
 - **Licences:** `share\omphys\licences.md` in the program's folder, also attached to the release, lists every
   package with its licence and where its source is; Gmsh is under the GPL and Qt under the LGPL, and their

@@ -13,6 +13,8 @@ What it does now:
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte. A file is saved whole or not at
   all: if the disk is full or the computer stops in the middle, the one you had is still there;
+- **keeps a copy of the changes not saved**, and offers it after a crash
+  (see [After a crash](#after-a-crash));
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
   the models opened last (*File → Start page* comes back to it);
 - has a **gallery of examples** (*See all the examples* on the start page, or *File → Examples*):
@@ -850,6 +852,21 @@ Then *Check engine*: it runs `omphys --version` there and says the engine's vers
 
 From the repository, with the development environment: `uv sync`, then
 `uv run omphys-gui examples/bio/muscle_slab/model.yaml`.
+
+### After a crash
+
+While a model has changes not saved, Omphys keeps a copy of it, written some seconds after you stop
+changing it. If Omphys or the computer stops, the next start says over the window which model it was
+and when it last changed:
+
+- ***Recover*** opens it as it was, changed and not saved. Your file stays as it is until you save.
+  If the file changed or went away since then, the line says so.
+- ***Discard*** removes the copy when Omphys closes; until then there is *Undo*.
+- **No answer:** it is offered again at the next start, for 30 days.
+
+The copies are in `%LOCALAPPDATA%\Omphys\unsaved` (`~/.local/share/Omphys/unsaved` on Linux). They stay on
+the computer, go into no report, and are removed when you save or close the model. A sensitivity study
+is a file of its own and has no copy yet: save it.
 
 ## New versions
 
