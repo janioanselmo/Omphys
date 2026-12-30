@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.language import tr
 from omphys_gui.model.results import ResultField
 from omphys_gui.model.video import (
+    ARC,
     LARGE_TEXT,
     NO_FFMPEG,
     SIZE_LIMITS,
@@ -61,6 +63,9 @@ class VideoDialog(QDialog):
         The pictures per second proposed.
     plays : bool, optional
         Whether the field has an animation; without one only a picture can be saved.
+    solid : bool, optional
+        Whether what is shown is a solid, or is one in the presentation (``turns``): the camera
+        can go around it, also where there is no animation.
     turns : bool, optional
         Whether half a section is shown, which the presentation turns about its axis.
     """
@@ -74,6 +79,7 @@ class VideoDialog(QDialog):
         rate: int,
         *,
         plays: bool = True,
+        solid: bool = False,
         turns: bool = False,
     ) -> None:
         super().__init__(parent)
@@ -81,6 +87,8 @@ class VideoDialog(QDialog):
         self._field = field
         self._shown = shown
         self._turns = turns
+        self._solid = solid or turns
+        self._still = not plays
         self._folder = folder.resolve()
         self._ffmpeg = find_ffmpeg()
 
@@ -100,7 +108,7 @@ class VideoDialog(QDialog):
             (self.tr("MP4 (needs ffmpeg)"), "mp4"),
             (self.tr("PNG, a folder with a picture for each step"), "png"),
         )
-        for text, kind in animated if plays else ():
+        for text, kind in animated if plays or self._solid else ():
             self.format_box.addItem(text, kind)
         if plays:
             self.format_box.setCurrentIndex(1)
@@ -111,12 +119,24 @@ class VideoDialog(QDialog):
         self.last_box.setCurrentIndex(len(labels) - 1)
         self.every_box = self._number(1, max(len(labels) - 1, 1), 1)
         self.rate_box = self._number(1, 30, rate)
-        self.seconds_box = self._number(0, 600, 0)
-        self.seconds_box.setSpecialValueText(self.tr("one oscillation"))
-        self.seconds_box.setSuffix(self.tr(" s"))
-        self.seconds_box.setToolTip(
-            self.tr("The mode swings again until about this time, always a whole number of times")
+        self.around_box = QCheckBox(self.tr("Tu&rn slowly around the body"), self)
+        self.around_box.setToolTip(
+            self.tr(
+                "The camera goes a little to one side and back, while the light and the floor "
+                "stand still. In the presentation look"
+            )
         )
+        self.seconds_box = self._number(1 if self._still else 0, 600, 8 if self._still else 0)
+        self.seconds_box.setSuffix(self.tr(" s"))
+        if self._still:
+            self.rate_box.setValue(30)  # nothing but the camera moves
+        else:
+            self.seconds_box.setSpecialValueText(self.tr("one oscillation"))
+            self.seconds_box.setToolTip(
+                self.tr(
+                    "The mode swings again until about this time, always a whole number of times"
+                )
+            )
         self.speed_box = CompactBox(self)
         for text, name in (
             (self.tr("Usual"), "usual"),
@@ -176,6 +196,7 @@ class VideoDialog(QDialog):
         form.addRow(self.tr("One &in each"), self.every_box)
         form.addRow(self.tr("&Pictures per second"), self.rate_box)
         form.addRow(self.tr("Sp&eed"), self.speed_box)
+        form.addRow("", self.around_box)
         form.addRow(self.tr("&Duration"), self.seconds_box)
         form.addRow(self.tr("Size (pixels)"), size)
         form.addRow(self.tr("&Texts"), self.text_box)
@@ -211,6 +232,7 @@ class VideoDialog(QDialog):
             widget.setAccessibleName(name)
 
         self.look_box.currentIndexChanged.connect(self._check)
+        self.around_box.toggled.connect(self._check)
         self.format_box.currentIndexChanged.connect(self._format_chosen)
         for box in (self.first_box, self.last_box):
             box.currentIndexChanged.connect(self._check)
@@ -254,6 +276,13 @@ class VideoDialog(QDialog):
     def turned(self) -> bool:
         """Whether the section is turned about its axis, to show the whole body."""
         return self._turns and self.look == "presentation"
+
+    @property
+    def around(self) -> bool:
+        """Whether the camera goes around the body: where nothing else moves, it always does."""
+        if not self._solid or self.format == "picture" or self.look != "presentation":
+            return False
+        return self._still or self.around_box.isChecked()
 
     @property
     def swings(self) -> int:
@@ -303,6 +332,8 @@ class VideoDialog(QDialog):
             label=texts != "none",
             bar=texts != "none",
             text=LARGE_TEXT if texts == "large" else 1.0,
+            arc=ARC if self.around else 0.0,
+            arc_pictures=self.seconds_box.value() * self.rate_box.value() if self._still else 1,
         )
 
     @property
@@ -310,6 +341,8 @@ class VideoDialog(QDialog):
         """Why it cannot be saved as chosen; empty if it can."""
         if self.format == "mp4" and not self._ffmpeg:
             return tr(NO_FFMPEG)
+        if self._still and self.format != "picture" and not self.around:
+            return self.tr("Nothing moves here but in the presentation look, which turns around.")
         if not self.frames:
             return self.tr("The first step comes after the last one.")
         if self.format == "mp4" and any(side % 2 for side in self.picture_size):
@@ -330,14 +363,19 @@ class VideoDialog(QDialog):
         problem = self.problem
         moving, swings = self.format != "picture", self._field.modes
         for row, seen in (
-            (self._steps, moving and not swings),
-            (self.every_box, moving and not swings),
+            (self._steps, moving and not swings and not self._still),
+            (self.every_box, moving and not swings and not self._still),
             (self.rate_box, moving),
-            (self.speed_box, moving and swings),
-            (self.seconds_box, self.format == "mp4" and swings),
+            (self.speed_box, moving and swings and not self._still),
+            (self.around_box, moving and self._solid and self.look == "presentation"),
+            (self.seconds_box, moving and (self._still or (self.format == "mp4" and swings))),
         ):
             self._form.setRowVisible(row, seen)
-        self.rate_box.setEnabled(self.format != "png")
+        self.rate_box.setEnabled(self.format != "png" or self._still)
+        self.around_box.setEnabled(not self._still)
+        if self._still:
+            with QSignalBlocker(self.around_box):
+                self.around_box.setChecked(self.around)
         self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(not problem)
         if problem:
             self.note.setText(problem)
@@ -349,16 +387,21 @@ class VideoDialog(QDialog):
             self.note.setText(self.tr("One picture, of what is shown now.") + body)
             return
         count = self.swing_pictures * self.swings if swings else len(self.frames)
+        if self._still:
+            count = self.job.arc_pictures
         text = self.tr("{0} pictures").format(count)
         if self.format != "png":
             text += self.tr(", {0:.3g} s").format(count / self.rate_box.value())
         if self.swings > 1:
             text += self.tr(": {0} oscillations of the mode shown").format(self.swings)
-        elif swings:
+        elif swings and not self._still:
             text += self.tr(": one oscillation of the mode shown")
         self.note.setText(text + "." + body)
 
     def _format_chosen(self, _index: int) -> None:
+        if self._still and self.format != "picture":  # the look that turns around
+            with QSignalBlocker(self.look_box):
+                self.look_box.setCurrentIndex(self.look_box.findData("presentation"))
         path = Path(self.path_edit.text().strip())
         if path.name:
             suffix = {"png": "", "picture": ".png"}.get(self.format, f".{self.format}")

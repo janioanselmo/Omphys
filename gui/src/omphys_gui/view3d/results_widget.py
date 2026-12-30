@@ -1209,6 +1209,7 @@ class ResultsView(QWidget):
             self.frame_box.currentIndex(),
             self.speed_box.value(),
             plays=self.plays(field),
+            solid=self._solid,
             turns=self.results.axisymmetric and self.display.section.kind == "none",
         )
         if not dialog.exec():
@@ -1245,6 +1246,14 @@ class ResultsView(QWidget):
             )
         )
         self._enable()
+
+    @property
+    def _solid(self) -> bool:
+        """Whether what is shown is a solid, and not a flat geometry or a slice."""
+        kind = self.display.section.kind
+        if kind in ("turn", "slice") or self.mesh is None:
+            return kind == "turn"
+        return bool(self.mesh.bounds[4] < self.mesh.bounds[5])
 
     def _video_saved(self, _outcome: VideoOutcome) -> None:
         self._enable()

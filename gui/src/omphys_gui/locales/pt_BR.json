@@ -1831,5 +1831,12 @@
   "Sp&eed": "V&elocidade",
   "Speed of the oscillation": "Velocidade da oscilação",
   "an oscillation must have from {0} to {1} pictures": "uma oscilação deve ter de {0} a {1} imagens",
-  "the size of the texts must be from {0} to {1}": "o tamanho dos textos deve ser de {0} a {1}"
+  "the size of the texts must be from {0} to {1}": "o tamanho dos textos deve ser de {0} a {1}",
+  "Tu&rn slowly around the body": "Gi&rar devagar em volta do corpo",
+  "The camera goes a little to one side and back, while the light and the floor stand still. In the presentation look": "A câmera vai um pouco para um lado e volta, com a luz e o piso parados. No visual de apresentação",
+  "Nothing moves here but in the presentation look, which turns around.": "Aqui nada se move, a não ser no visual de apresentação, que gira em volta.",
+  "the room at the top must be from {0} to {1}": "o espaço no alto deve ser de {0} a {1}",
+  "the camera cannot turn so far or so slowly": "a câmera não pode girar tanto nem tão devagar",
+  "only the presentation look turns around the body": "só o visual de apresentação gira em volta do corpo",
+  "only a solid can be seen from around it": "só um sólido pode ser visto girando em volta"
 }

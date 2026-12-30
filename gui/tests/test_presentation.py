@@ -194,7 +194,15 @@ def test_flat_results_keep_the_exact_colours_of_the_bar(tmp_path: Path) -> None:
 @needs_opengl
 @pytest.mark.parametrize("size", [(320, 180), (180, 320)])
 def test_a_solid_fills_the_picture_over_its_floor(tmp_path: Path, size: tuple[int, int]) -> None:
-    (picture,) = _drawn("cantilever", "steady_solid", tmp_path, width=size[0], height=size[1])
+    (picture,) = _drawn(
+        "cantilever_modes",
+        "modes_solid",
+        tmp_path,
+        width=size[0],
+        height=size[1],
+        bar=False,
+        label=False,
+    )
     red = picture[: int(0.8 * size[1])].astype(float)
     body = red[..., 0] > 70  # the floor has next to no red
     across, up = np.flatnonzero(body.any(axis=0)), np.flatnonzero(body.any(axis=1))
@@ -251,6 +259,57 @@ def test_the_label_and_the_bar_can_be_left_out_or_made_larger(tmp_path: Path, lo
     assert marked(drawn(bar=False))[1] == 0 and marked(drawn(bar=False))[0] > 0
 
 
+@needs_opengl
+@pytest.mark.parametrize("size", [(240, 135), (135, 240)])
+def test_the_camera_goes_around_a_body_that_stays_in_the_picture(
+    tmp_path: Path, size: tuple[int, int]
+) -> None:
+    asked: dict[str, Any] = {"format": "png", "width": size[0], "height": size[1]}
+    asked |= {"label": False, "bar": False, "section": ("turn", 0, 0.5)}
+    around = _drawn("heated_plate", "steady_heat", tmp_path, arc=90.0, arc_pictures=8, **asked)
+    assert len(around) == 8
+    for one in around:
+        body = one[..., 0] > 70  # the floor has next to no red
+        assert body.any()
+        assert not (body[0].any() or body[-1].any() or body[:, 0].any() or body[:, -1].any())
+    assert np.abs(around[0] - around[4]).max() > 60  # the two ends of the arc
+    assert np.abs(around[1] - around[7]).max() <= 6  # it comes back the same way
+    one_way = _drawn(
+        "heated_plate", "steady_heat", tmp_path, arc=90.0, arc_pictures=3, arc_back=False, **asked
+    )
+    assert np.abs(one_way[0] - around[0]).max() <= 6
+    assert np.abs(one_way[2] - around[4]).max() <= 6
+
+
+@needs_opengl
+def test_the_camera_goes_around_while_a_mode_swings(tmp_path: Path) -> None:
+    asked = {"format": "png", "width": 160, "height": 120, "swing_pictures": 4, "swings": 2}
+    pictures = _drawn("cantilever_modes", "modes_solid", tmp_path, arc=40.0, **asked)
+    assert len(pictures) == 8
+    assert np.abs(pictures[0] - pictures[4]).max() > 40  # the same shape, from elsewhere
+
+
+@needs_opengl
+def test_what_is_flat_is_not_seen_from_around(tmp_path: Path) -> None:
+    from omphys_gui.model.results import ResultsError
+
+    with pytest.raises(ResultsError, match="only a solid"):
+        _drawn("heated_plate", "steady_heat", tmp_path, format="png", arc=30.0)
+    with pytest.raises(VideoError, match="presentation"):
+        VideoJob("r", "f", "t", "png", (0,), arc=30.0)
+    whole = _drawn(
+        "heated_plate", "steady_heat", tmp_path, format="png", arc=30.0, section=("turn", 0, 0.5)
+    )
+    assert len(whole) == 1
+
+
+@needs_opengl
+def test_room_is_left_at_the_top(tmp_path: Path) -> None:
+    (picture,) = _drawn("cantilever_modes", "modes_solid", tmp_path, head=0.4, label=False)
+    body = np.flatnonzero((picture[..., 0] > 70).any(axis=1))
+    assert body.min() >= 0.4 * 240
+
+
 def test_a_skin_of_the_same_body_is_shaded_as_before() -> None:
     ball = pv.Sphere().cast_to_unstructured_grid()
     ball["value"] = np.arange(ball.n_points, dtype=float)
@@ -294,7 +353,7 @@ def test_times_are_said_in_the_unit_of_the_whole_step() -> None:
 
 
 def test_whole_swings() -> None:
-    for asked in ({"swing_pictures": 1}, {"text": 9.0}):
+    for asked in ({"swing_pictures": 1}, {"text": 9.0}, {"head": 0.9}):
         with pytest.raises(VideoError, match="must"):
             VideoJob("r", "f", "t", "gif", (0,), **asked)  # type: ignore[arg-type]
     assert whole_swings(10.0, 30) == 12

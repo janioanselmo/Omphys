@@ -26,7 +26,6 @@ from omphys_gui.view3d.paint import LIGHT, Paint
 from omphys_gui.view3d.presentation import (
     DARKEST,
     EDGE,
-    HEAD,
     METAL_ACTOR,
     OVER_ACTOR,
     Skin,
@@ -840,9 +839,9 @@ class ResultsScene:
             points = np.vstack((points, studio.reach))
         width, height = map(float, self.plotter.window_size)
         foot = self._bar_share()
-        self.plotter.camera.SetWindowCenter(0.0, HEAD - foot)
+        self.plotter.camera.SetWindowCenter(0.0, studio.head - foot)
         filled = FILLED_FRAME * studio.margin
-        room = filled * width / height, filled * (1.0 - foot - HEAD)
+        room = filled * width / height, filled * (1.0 - foot - studio.head)
         if not keep_camera:
             if flat:
                 self.plotter.view_xy()
@@ -852,6 +851,7 @@ class ResultsScene:
         if not flat:
             studio.light()
             studio.lay_floor(points)
+            studio.settle(points)
 
     def _sees_all(self, points: Any, shape: float) -> bool:
         import numpy as np

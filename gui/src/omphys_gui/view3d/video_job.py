@@ -27,6 +27,7 @@ from omphys_gui.model.shown_units import shown_in
 from omphys_gui.model.video import (
     VideoError,
     VideoJob,
+    arc_place,
     choose_encoder,
     durations,
     ffmpeg_command,
@@ -97,8 +98,14 @@ class Drawing:
         self.count = 0
         """Pictures drawn so far."""
         self.swings = found.modes and job.format != "picture"
-        self.expected = job.swing_pictures if self.swings else len(job.frames)
+        self.arc = job.arc if job.format != "picture" else 0.0
+        self.expected = len(job.frames)
         """Pictures there will be, if every instant can be read."""
+        if self.swings:
+            # A camera that moves sees each oscillation from other places.
+            self.expected = job.swing_pictures * (job.swings if self.arc else 1)
+        elif self.arc and len(job.frames) == 1:
+            self.expected = job.arc_pictures
 
     def __iter__(self) -> Iterator[Any]:
         """Draw each picture as a ``PIL.Image`` of the job's size."""
@@ -113,7 +120,13 @@ class Drawing:
         try:
             scene = self._scene(plotter)
             for _ in self._draw(scene, span):
-                plotter.renderer.ResetCameraClippingRange()  # the geometry moved
+                if self.arc and scene.studio is not None:
+                    of = self.expected - (0 if job.arc_back else 1)  # back is the first again
+                    scene.studio.go(
+                        arc_place(self.count / max(of, 1), self.arc, back=job.arc_back)
+                    )
+                plotter.renderer.ResetCameraClippingRange()  # the geometry or the camera moved
+                plotter.render()
                 picture = np.asarray(plotter.screenshot(return_img=True))[..., :3]
                 self.count += 1
                 say(phase="pictures", done=self.count, of=self.expected)
@@ -129,6 +142,7 @@ class Drawing:
             return ResultsScene(plotter, size, bar=bar)
         studio = Studio(plotter)
         studio.swings = self.swings
+        studio.head, studio.arc = job.head, self.arc
         return ResultsScene(plotter, size, GROUND, studio, bar)
 
     def _draw(self, scene: ResultsScene, span: FieldRange | None) -> Iterator[None]:
@@ -172,14 +186,17 @@ class Drawing:
             if job.camera is not None and not placed:
                 self._place_camera(scene.plotter, job.camera)
                 placed = True
+            if self.arc and (cut.kind == "slice" or (_flat(mesh) and cut.kind != "turn")):
+                raise ResultsError(tr("only a solid can be seen from around it"))
             scene.show(mesh, field, display, keep_camera=placed)
             placed = True
             if job.label:
                 scene.caption(labels[place])
             if not self.swings:
-                yield
+                for _ in range(self.expected if len(job.frames) == 1 else 1):
+                    yield
                 continue
-            for picture in range(job.swing_pictures):
+            for picture in range(self.expected):
                 scene.swing(math.cos(2.0 * math.pi * picture / job.swing_pictures))
                 yield
 
@@ -202,6 +219,10 @@ class Drawing:
     def _place_camera(plotter: Any, camera: tuple[float, ...]) -> None:
         plotter.camera_position = [camera[0:3], camera[3:6], camera[6:9]]
         plotter.camera.view_angle = camera[9]
+
+
+def _flat(mesh: Any) -> bool:
+    return bool(mesh.bounds[4] == mesh.bounds[5])
 
 
 def write_gif(job: VideoJob, pictures: Drawing, output: Path) -> None:
@@ -315,7 +336,8 @@ def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
         )
         assert process.stdin is not None
         try:
-            for picture in _again(pictures, job.swings if pictures.swings else 1, output):
+            times = job.swings if pictures.swings and not pictures.arc else 1
+            for picture in _again(pictures, times, output):
                 process.stdin.write(picture)
             process.stdin.close()
         except OSError:

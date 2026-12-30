@@ -759,7 +759,8 @@ deformation, arrows, streamlines, equal values and point of view are those on th
 | *Steps*, *One in each* | the first and the last step, and one in each 2, 3... of them |
 | *Pictures per second* | the speed, up to 30 |
 | *Speed* | for a mode shape: *Slow motion* makes the same oscillation last two or four times longer, with as many more pictures, so it stays smooth |
-| *Duration* | for a mode shape in an MP4: it swings again until about this time, a whole number of times, so that the video can start again without a jump |
+| *Turn slowly around the body* | for a solid, in the presentation look: the camera goes 15 degrees to each side of the point of view and ends where it started, while the light and the floor stand still. It is how a steady result makes a video; with an animation or a mode shape, both move |
+| *Duration* | how long the camera takes around a steady result; for a mode shape in an MP4, it swings again until about this time, a whole number of times, so that the video can start again without a jump |
 | *Size* | horizontal (1920 × 1080), square (1080 × 1080), vertical (1080 × 1920), the usual one (1280 × 720), or your own (even numbers for an MP4). A picture has twice as many pixels each way |
 | *Texts* | *Large* doubles the label and the colour bar, to be read on a phone (*Vertical* chooses it); *None* leaves both out |
 | *File* | where it goes; the results folder is proposed |
@@ -808,7 +809,9 @@ print(export_video(job))
 
 `section=("turn", 0, 0.5)` draws the whole body of an axisymmetric section and `("mirror", 0, 0.5)` its
 mirror image; `swing_pictures=60` gives an oscillation 60 pictures; `text=2.0` doubles the letters;
-`label=False` and `bar=False` leave out the label and the colour bar, one or both.
+`label=False` and `bar=False` leave out the label and the colour bar, one or both. `arc=30.0` turns the
+camera around a solid by that many degrees, in `arc_pictures=240` pictures where nothing else moves, and
+`arc_back=False` goes one way only. `head=0.33` leaves the upper third of the picture free for a text.
 
 Each step is one picture, with its time written in the corner: steps of different lengths take
 the same time in the video. The colours keep the range over **all** the steps, also those left

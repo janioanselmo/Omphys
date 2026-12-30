@@ -229,6 +229,35 @@ def test_slow_motion_and_the_texts_of_a_phone(qtbot: QtBot, tmp_path: Path) -> N
     assert dialog.speed_box.isHidden()
 
 
+def test_a_steady_solid_makes_a_video_by_turning(qtbot: QtBot, tmp_path: Path) -> None:
+    shutil.copytree(DATA / "cantilever", tmp_path / "run")
+    field = open_results(tmp_path / "run").fields[0]
+    flat = VideoDialog(None, tmp_path / "run", field, 0, 10, plays=False)
+    qtbot.addWidget(flat)
+    assert flat.format_box.count() == 1 and flat.around_box.isHidden()
+    dialog = VideoDialog(None, tmp_path / "run", field, 0, 10, plays=False, solid=True)
+    qtbot.addWidget(dialog)
+    assert dialog.format == "picture" and dialog.job.arc == 0.0
+    _format(dialog, "gif")  # which chooses the look that turns
+    assert dialog.look == "presentation" and dialog.around_box.isChecked()
+    assert (dialog.job.arc, dialog.job.arc_pictures) == (30.0, 240)
+    assert dialog.note.text() == "240 pictures, 8 s." and _save(dialog).isEnabled()
+    dialog.look_box.setCurrentIndex(0)
+    assert "Nothing moves here" in dialog.note.text() and not _save(dialog).isEnabled()
+
+
+def test_an_animation_may_turn_too(qtbot: QtBot, tmp_path: Path) -> None:
+    shutil.copytree(DATA / "cantilever_modes", tmp_path / "run")
+    field = open_results(tmp_path / "run").fields[0]
+    dialog = VideoDialog(None, tmp_path / "run", field, 0, 10, solid=True)
+    qtbot.addWidget(dialog)
+    assert dialog.around_box.isHidden() and dialog.job.arc == 0.0
+    dialog.look_box.setCurrentIndex(1)
+    assert not dialog.around_box.isHidden() and dialog.job.arc == 0.0
+    dialog.around_box.setChecked(True)
+    assert dialog.job.arc == 30.0 and "24 pictures" in dialog.note.text()
+
+
 def _view(qtbot: QtBot, folder: Path) -> ResultsView:
     shutil.copytree(DATA / "ramped_wall", folder)
     view = ResultsView(render=False)

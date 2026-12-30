@@ -119,6 +119,17 @@ class VideoJob:
         Whether to write the instant or the mode, and to draw the colour bar.
     text : float, optional
         Factor on the size of the letters and of the colour bar.
+    head : float, optional
+        The part of the height that is left free at the top, in the presentation look: the body
+        is below it, and a text can be laid over it later.
+    arc : float, optional
+        How far the camera goes around a solid, in degrees, in the presentation look; 0 for a
+        camera that stands still. The point of view is the middle of the arc.
+    arc_pictures : int, optional
+        How many pictures the camera takes for it, where nothing else moves: of one instant. An
+        animation has the pictures of its steps, or of its oscillations.
+    arc_back : bool, optional
+        Whether it comes back, so that the video can start again without a jump.
     """
 
     results: str
@@ -145,6 +156,10 @@ class VideoJob:
     label: bool = True
     bar: bool = True
     text: float = 1.0
+    head: float = 0.07
+    arc: float = 0.0
+    arc_pictures: int = 1
+    arc_back: bool = True
 
     def __post_init__(self) -> None:
         """Check what the process could only fail at later."""
@@ -165,6 +180,12 @@ class VideoJob:
             )
         if not 0.25 <= self.text <= 4.0:
             raise VideoError(tr("the size of the texts must be from {0} to {1}").format(0.25, 4))
+        if not 0.0 <= self.head <= 0.6:
+            raise VideoError(tr("the room at the top must be from {0} to {1}").format(0, 0.6))
+        if not 0.0 <= self.arc <= 360.0 or not 1 <= self.arc_pictures <= 36000:
+            raise VideoError(tr("the camera cannot turn so far or so slowly"))
+        if self.arc and self.look != "presentation":
+            raise VideoError(tr("only the presentation look turns around the body"))
         if self.swings < 1:
             raise VideoError(tr("a mode shape must swing at least once"))
         if self.format == "mp4":
@@ -244,6 +265,25 @@ def whole_swings(seconds: float, rate: int, pictures: int = SWING_PICTURES) -> i
     (1, 2)
     """
     return max(round(seconds * rate / pictures), 1)
+
+
+ARC = 30.0
+"""How far the camera goes around a body, in degrees, when it is asked to."""
+
+
+def arc_place(share: float, arc: float, *, back: bool) -> float:
+    """Return where the camera is on its arc, in degrees from its middle, after a share of it.
+
+    It starts and stops slowly.
+
+    Examples
+    --------
+    >>> [round(arc_place(t, 30.0, back=True), 6) for t in (0.0, 0.25, 0.5, 1.0)]
+    [-15.0, 0.0, 15.0, -15.0]
+    >>> [round(arc_place(t, 30.0, back=False), 6) for t in (0.0, 0.5, 1.0)]
+    [-15.0, 0.0, 15.0]
+    """
+    return -0.5 * arc * math.cos((2.0 if back else 1.0) * math.pi * share)
 
 
 SPEEDS = {"usual": SWING_PICTURES, "half": 2 * SWING_PICTURES, "quarter": 4 * SWING_PICTURES}

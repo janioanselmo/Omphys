@@ -82,6 +82,10 @@ FLOOR_SIZE = 1.3
 SHADOW = 0.85
 """How dark the shadow is."""
 
+GLINT = 1.0
+"""The brightest light that the metal reflects when the camera goes around it: a flat face would
+turn white all at once."""
+
 FLOOR_ACTOR = "omphys-floor"
 METAL_ACTOR = "omphys-metal"
 OVER_ACTOR = "omphys-over-metal"
@@ -399,10 +403,11 @@ def surroundings() -> Any:
     return picture.astype(np.float32)
 
 
-def _surroundings_texture() -> Any:
+def _surroundings_texture(most: float) -> Any:
+    import numpy as np
     import pyvista as pv
 
-    picture = surroundings()
+    picture = np.minimum(surroundings(), most)
     grid = pv.ImageData(dimensions=(picture.shape[1], picture.shape[0], 1))
     grid.point_data["light"] = picture[::-1].reshape(-1, 3)
     grid.set_active_scalars("light")
@@ -437,6 +442,11 @@ class Studio:
         """Whether it is a section turned about its axis: y is then up."""
         self.margin = 1.0
         """The part of the usual room that the body takes, less than 1 to leave some around it."""
+        self.head = HEAD
+        """The part of the height, at the top, that is left free."""
+        self.arc = 0.0
+        """How far the camera goes around the body, in degrees, half of it to each side."""
+        self._start: tuple[Any, Any, Any, Any, Any] | None = None
         self.reach: Any = None
         """Other points that must be in the picture: where the body goes later."""
         self._floor: tuple[Any, Any, Any, float] | None = None
@@ -515,12 +525,48 @@ class Studio:
         """
         camera = self.plotter.camera
         eye = best_eye(points, room, y_up=self.turned) if choose else Eye.of(camera)
+        points = self._seen_around(points, eye)
         far, right, up = distance(eye, points, room)
         deep = float(eye.seen(points)[2].mean())
         camera.view_angle = VIEW_ANGLE
         camera.position = tuple(eye.direction(right, up, far))
         camera.focal_point = tuple(eye.direction(right, up, deep))
         camera.up = tuple(eye.up)
+
+    def _seen_around(self, points: Any, eye: Eye) -> Any:
+        """Return the points as the camera sees them from all along its arc.
+
+        A camera that goes one way around a body sees it turn the other way.
+        """
+        import numpy as np
+
+        if not self.arc:
+            return points
+        axis, middle = _upright(eye.up), _middle(points)
+        few = extremes(points)
+        count = 2 * math.ceil(self.arc / 6.0) + 1
+        ways = np.linspace(-self.arc / 2.0, self.arc / 2.0, count)
+        return np.vstack([_turned(few - middle, axis, way) + middle for way in ways])
+
+    def settle(self, points: Any) -> None:
+        """Take the point of view of the camera as the middle of its arc around a body."""
+        import numpy as np
+
+        camera = self.plotter.camera
+        self._start = (
+            *(np.asarray(one, float) for one in (camera.position, camera.focal_point, camera.up)),
+            _upright(camera.up),
+            _middle(points),
+        )
+
+    def go(self, angle: float) -> None:
+        """Bring the camera so many degrees around the body; the light and the floor stay."""
+        assert self._start is not None
+        position, focal, up, axis, middle = self._start
+        camera = self.plotter.camera
+        camera.position = tuple(_turned(position - middle, axis, angle) + middle)
+        camera.focal_point = tuple(_turned(focal - middle, axis, angle) + middle)
+        camera.up = tuple(_turned(up, axis, angle))
 
     def light(self) -> None:
         """Put the lights where the camera, now in its place, wants them."""
@@ -540,7 +586,9 @@ class Studio:
             )
         if self.plotter.renderer.actors.get(METAL_ACTOR) is not None:
             renderer = self.plotter.renderer
-            self.plotter.set_environment_texture(_surroundings_texture())
+            self.plotter.set_environment_texture(
+                _surroundings_texture(GLINT if self.arc else math.inf)
+            )
             renderer.UseSphericalHarmonicsOff()
             renderer.SetEnvironmentUp(*eye.direction(0.0, 1.0, 0.0))
             renderer.SetEnvironmentRight(*eye.direction(1.0, 0.0, 0.0))
@@ -558,9 +606,7 @@ class Studio:
 
         self._floor = None
         eye = Eye.of(self.plotter.camera)
-        axis = int(np.abs(eye.up).argmax())
-        up = np.zeros(3)
-        up[axis] = math.copysign(1.0, eye.up[axis])
+        up = _upright(eye.up)
         if self.skin is None or self.skin.surface is None or eye.towards @ up < 0.15:
             return  # nothing to throw a shadow, or seen from the side or from below
         low, high = points.min(axis=0), points.max(axis=0)
@@ -641,6 +687,29 @@ class Studio:
         )
         texture.InterpolateOn()
         return texture
+
+
+def _upright(up: Any) -> Any:
+    """Return the direction of an axis that is nearest to what is up: that of the floor."""
+    import numpy as np
+
+    axis = int(np.abs(up).argmax())
+    found = np.zeros(3)
+    found[axis] = math.copysign(1.0, up[axis])
+    return found
+
+
+def _middle(points: Any) -> Any:
+    return (points.min(axis=0) + points.max(axis=0)) / 2.0
+
+
+def _turned(places: Any, axis: Any, angle: float) -> Any:
+    """Return places turned about an axis through the origin, by degrees."""
+    import numpy as np
+
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    along = np.multiply.outer(places @ axis, axis)
+    return c * places + s * np.cross(axis, places) + (1.0 - c) * along
 
 
 def light(actor: Any) -> None:
