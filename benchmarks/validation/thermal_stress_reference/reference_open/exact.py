@@ -9,8 +9,9 @@ doi:10.1364/JOSA.11.000233) with a temperature that varies through it, by Gauss 
 
 ``cylinder``: a long cylinder of two bonded steels, plane strain, constant properties. In each
 layer ``u = A r + B / r + (1 + nu) / (1 - nu) alpha I(r) / r``, ``I`` the integral of (T - T0) r dr
-(Timoshenko and Goodier, Theory of Elasticity, 3rd ed., 1970, thermal stress in a long cylinder); the four constants follow
-from the free surfaces and from the displacement and radial stress shared by the layers.
+(Timoshenko and Goodier, Theory of Elasticity, 3rd ed., 1970, thermal stress in a long
+cylinder); the four constants follow from the free surfaces and from the displacement and radial
+stress shared by the layers.
 
 Temperatures in degC, everything else in SI units.
 """
