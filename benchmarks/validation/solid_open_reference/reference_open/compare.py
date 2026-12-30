@@ -54,18 +54,20 @@ def from_run(folder: Path) -> dict[str, Any]:
     """Return every number of one ``omphys run`` that some case compares, by key."""
     manifest = tools.read_json(folder / "manifest.json")
     summary = tools.omphys_summary(folder)
-    case = next(c for c in sorted(solids.MODELS, key=len, reverse=True) if folder.name[: len(c)] == c)
+    case = next(
+        c for c in sorted(solids.MODELS, key=len, reverse=True) if folder.name[: len(c)] == c
+    )
     study = summary["studies"].get("main", {})
     values: dict[str, float] = {}
     counts: dict[str, int] = {}
     for mode in manifest.get("modes", []):
         if mode["flag"] == "reversed":
             continue
-        kind = "factor" if "load_factor" in mode else ("loaded" if mode["step"] == 4 else "frequency")
+        kind = (
+            "factor" if "load_factor" in mode else ("loaded" if mode["step"] == 4 else "frequency")
+        )
         counts[kind] = counts.get(kind, 0) + 1
-        values[f"{kind}_{counts[kind]}"] = mode[
-            "load_factor" if kind == "factor" else "frequency"
-        ]
+        values[f"{kind}_{counts[kind]}"] = mode["load_factor" if kind == "factor" else "frequency"]
     motion = case in ("pulse", "knock", "swing", "swing_rubber")
 
     def put(key: str, samples: Any) -> None:
@@ -221,7 +223,8 @@ Written by `reference_open/compare.py` from `exact_solids.py`, `results_ngsolve.
 and `results_omphys.json` ({omphys["versions"]["omphys"]}).
 Every column after the yardstick is that run minus the yardstick, relative to it; components of a
 displacement or of a stress, relative to the largest component at that point over the
-instants, and energies to the largest. NGSolve runs: `p` order, `l` levels of refinement at the corners,
+instants, and energies to the largest. NGSolve runs: `p` order, `l` levels of refinement at the
+corners,
 `h` cells in mm. Omphys runs: degree 2, `h` cells in mm; `dt`, `dt2`: a half and a quarter of the
 time step on the same mesh.
 """

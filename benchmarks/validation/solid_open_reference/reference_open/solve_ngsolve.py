@@ -270,7 +270,7 @@ def _soft(w: Any, case: str, material: solids.Material) -> Any:
 
 
 def _rubber(w: Any, case: str, material: solids.Material, p: Any = None) -> Any:
-    """Neo-Hookean energy of shape alone, plus that of volume; ``p`` is the pressure, if unknown."""
+    """Neo-Hookean energy of shape alone, plus that of volume; ``p``: the pressure, if unknown."""
     import ngsolve as ng
 
     _, j, first = _stretched(w, case)
@@ -362,6 +362,7 @@ def _largest(solve: Any, matrix: Any, metric: Any, free: Any, count: int) -> lis
     basis = np.empty((index.size, 0))
     weighed = np.empty((index.size, 0))
     last: Any = None
+    small = np.empty((0, 0))
     for _ in range(25):
         for _ in range(2):
             block = block - basis @ (weighed.T @ block)
@@ -373,11 +374,9 @@ def _largest(solve: Any, matrix: Any, metric: Any, free: Any, count: int) -> lis
         image = apply(matrix, block)
         cross = basis.T @ image
         old = basis.shape[1] - 8
-        small = np.zeros((old + 8, old + 8))
-        if old:
-            small[:old, :old] = last_small
+        former, small = small, np.zeros((old + 8, old + 8))
+        small[:old, :old] = former
         small[:, old:], small[old:, :] = cross, cross.T
-        last_small = small
         values = np.linalg.eigvalsh((small + small.T) / 2)
         values = values[np.argsort(-np.abs(values))][:count]
         if last is not None and np.abs(values / last - 1).max() < 1e-12:
@@ -584,7 +583,9 @@ def _stretch(case: str, mesh: Any, space: Any) -> dict[str, float]:
         force = solution.vec.CreateVector()
         energy.Apply(solution.vec, force)
         lift = ng.GridFunction(whole)
-        (lift.components[0] if rubber else lift).Set(ng.CF((0, 0, 1)), definedon=mesh.Boundaries("top"))
+        (lift.components[0] if rubber else lift).Set(
+            ng.CF((0, 0, 1)), definedon=mesh.Boundaries("top")
+        )
         values["force"] = float(ng.InnerProduct(force, lift.vec)) * MPA * MM**2
     return values
 

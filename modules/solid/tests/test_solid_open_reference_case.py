@@ -56,7 +56,9 @@ def test_the_model_is_the_one_of_the_shared_data(case: str, compare: ModuleType)
     assert report.ok, [str(p) for p in report.problems]
 
 
-@pytest.mark.parametrize(("case", "tolerance"), [("tube", 5e-7), ("cylinder", 5e-9), ("pulse", 2e-5)])
+@pytest.mark.parametrize(
+    ("case", "tolerance"), [("tube", 5e-7), ("cylinder", 5e-9), ("pulse", 2e-5)]
+)
 def test_ngsolve_gives_the_exact_solution(
     case: str, tolerance: float, compare: ModuleType
 ) -> None:

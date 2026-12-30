@@ -87,7 +87,9 @@ def tube() -> dict[str, float]:
     low, high = inner, 20 * inner
     for _ in range(100):
         middle = (low + high) / 2
-        low, high = (middle, high) if _tube_pressure(middle) < solids.TUBE_PRESSURE else (low, middle)
+        low, high = (
+            (middle, high) if _tube_pressure(middle) < solids.TUBE_PRESSURE else (low, middle)
+        )
     bore = (low + high) / 2
     grown = bore**2 - inner**2
 
@@ -179,7 +181,7 @@ def cylinder(degree: int = DEGREE) -> dict[str, float]:
 
 
 def pulse(degree: int = 100) -> dict[str, float]:
-    """Thick cylinder struck by ``p sin^2(pi t / T)``: modes along the radius, each exact in time."""
+    """Thick cylinder struck by ``p sin^2(pi t / T)``: modes along the radius, exact in time."""
     body = Radial(solids.PULSE_RADII, degree)
     steel = solids.STEEL
     weight = body.w * body.r

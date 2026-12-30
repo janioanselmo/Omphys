@@ -30,7 +30,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | --- | --- | --- |
 | [Heat](#heat-omphys-heat) | Strong | Agrees with exact solutions and with two other programs; no experiment |
 | [Electric](#electric-omphys-electric) | Strong | Agrees with exact solutions and with another program; no experiment |
-| [Solid](#solid-omphys-solid) | Strong for small strains, fair for the rest | Large strains, buckling and motion have exact solutions only |
+| [Solid](#solid-omphys-solid) | Strong | Agrees with exact solutions and with another program, also in buckling, large strains and motion; no experiment |
 | [Species](#species-omphys-species) | Fair | The only other program compared is of the same family |
 | [Your own equation](#your-own-equation-omphys-pde) | Strong | You must verify the equation that you write |
 | [Flow](#flow-omphys-flow) | Strong in 2D, fair in 3D | Laminar only |
@@ -84,7 +84,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 
 ## Solid (`omphys-solid`)
 
-**Evidence: strong for small strains, fair for large strains, buckling and motion.** Theory and all the tests:
+**Evidence: strong.** Theory and all the tests:
 [solid mechanics](../theory/solid-mechanics.md).
 
 | Case | Compared with | Difference | Proof |
@@ -96,6 +96,10 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | Frequencies of a beam, 3D, length 20 times the height | Exact (Euler–Bernoulli) | +0.11 % (first), −1.0 % (second, where that theory leaves out the shear) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_modes.py) |
 | Rubber stretched 1.5 times | Exact | limit 10⁻⁸ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_incompressible.py) |
 | Buckling of a square plate, side 50 times the thickness | Exact (thin plate) | −2.8 %; −5.5 % at 25 times; −0.06 % extrapolated to a thin plate | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_plate_buckling.py) |
+| Buckling of a pressed plate with a hole and of a narrow beam, 3D, cells as large as the thickness | Program (NGSolve) | @PLATE@; frequencies of the plate @FREQ@. With cells of 4 times the thickness: 11 % and 3 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
+| Rubber tube blown up, bore +88 %, cells of a twentieth of the wall | Exact | displacement 5·10⁻⁷, stress 0.03 %, pressure 0.07 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
+| Large strains: Cook's membrane, 1 mm; a bar twisted by 90° in 3D, 1.5 mm; Poisson's ratio 0.3 and 0.4999 | Program (NGSolve) | membrane: displacement 7·10⁻⁵, stress 0.04 %; bar: @BAR@ | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
+| Motion: a struck membrane with damping, and a rubber beam that swings by 70 % of its length; the first period in about @N1@ and @N2@ steps | Program (NGSolve) | 0.32 % and 0.23 % of the largest displacement; with steps twice as long, 1.4 % and 1.0 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
 
 **Limits**
 
@@ -104,7 +108,10 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* degree 1 in bending (above); the stress at a sharp inner corner has no limit and depends on the mesh.
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
-- *Not verified:* against an experiment; large strains, buckling and motion against another program.
+- *Weak:* a `pressure` in a `buckling` step keeps its direction. A fluid's follows the wall: a thin pipe pressed from outside buckles at three
+  quarters of the load that the step gives.
+- *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).
+- *Not verified:* against an experiment; what happens past the critical load.
 
 ## Species (`omphys-species`)
 

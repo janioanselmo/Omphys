@@ -1034,6 +1034,9 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     is exactly the two layers' values, to 1e-12 (linear P1 and P2, neo-Hookean and
     Saint Venant-Kirchhoff P1); the continuous projection of the same runs overshoots
     both by about 13 % (linear P1: 594 to 3306 Pa for 977 and 2930 Pa).
+- **Buckling, large strains and motion against another program** (`test_solid_open_reference.py`):
+  fourteen cases against NGSolve and exact or published answers, coarse here and refined by hand
+  ([README](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md)).
 - **Stiffness that follows the temperature** (`test_stiffness_of_temperature.py` in
   `omphys-multiphysics`), $E$ from 200 to 80 GPa and $\nu$ from 0.2 to 0.4 between 300 K and 500 K:
   bar between supports with $T$ linear, against $\int dx / E$ in closed form, 2e-8 (in the same step

@@ -121,6 +121,16 @@ NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
 # allowed, about three times that measured on 2026-12-30, relative to the scales of its
 # ``compare.py`` (a component of a displacement may cross zero).
 SOLID_CASES: dict[str, tuple[str, float]] = {
+    "ring": ("h1", 6e-06),
+    "plate": ("h2", 0.02),
+    "tube": ("h0.5", 0.003),
+    "cylinder": ("h0.5", 0.0003),
+    "cook": ("h1", 0.002),
+    "cook_rubber": ("h1", 0.003),
+    "membrane": ("h250", 6e-05),
+    "pulse": ("h1_dt", 0.004),
+    "knock": ("h500_dt2", 0.012),
+    "swing": ("h2.5_dt2", 0.02),
 }
 
 
@@ -241,7 +251,9 @@ def check_solids(tools: ModuleType) -> bool:
             for kind, gap in compare.largest(fresh, compare.flat(run)).items():
                 ok = abs(gap) <= limit
                 good &= ok
-                print(f"  {'ok  ' if ok else 'FAIL'} {against:<22} {kind:<10} {gap:+.1e} ({limit:g})")
+                print(
+                    f"  {'ok  ' if ok else 'FAIL'} {against:<22} {kind:<10} {gap:+.1e} ({limit:g})"
+                )
     return good
 
 

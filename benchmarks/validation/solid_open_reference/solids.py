@@ -1,8 +1,8 @@
 """The data of these cases, written once: sizes, materials, loads and points.
 
 NGSolve (``reference_open/solve_ngsolve.py``) and the exact solutions
-(``reference_open/exact_solids.py``) import the numbers from here; the Omphys models are written from
-the same numbers, by this script::
+(``reference_open/exact_solids.py``) import the numbers from here; the Omphys models are written
+from the same numbers, by this script::
 
     python solids.py            # models/<case>.yaml
     python solids.py --runs     # every variant (cells and steps), in runs/, for run_variants.sh
@@ -295,9 +295,7 @@ def _tube(name: str, about: str, material: Material, pressure: float, options: s
         ),
         f"  max_size: {size:g} mm\n",
         material,
-        _held("bottom", "z")
-        + _held("top", "z")
-        + _load("pressure", "inside", "pressure", grows),
+        _held("bottom", "z") + _held("top", "z") + _load("pressure", "inside", "pressure", grows),
         [_march(1.0, 0.05, 20)],
         TUBE_POINTS,
         options,
@@ -311,7 +309,7 @@ def tube(name: str = "tube", size: float = 1.0) -> str:
 
 
 def cylinder(name: str = "cylinder", size: float = 1.0) -> str:
-    """The same of a compressible neo-Hookean material."""
+    """Tube of a compressible neo-Hookean material, blown up."""
     about = "Tube of a compressible soft material blown up (exact solution)."
     return _tube(name, about, SOFT, CYLINDER_PRESSURE, NEO, size)
 
@@ -461,7 +459,7 @@ def pulse(name: str = "pulse", size: float = 2.0, step: float = 5e-7) -> str:
 def _swing(
     name: str, material: Material, options: str, size: float, corner: float, step: float
 ) -> str:
-    length, height = SWING
+    height = SWING[1]
     return _model(
         name,
         "Rubber beam struck at its free end: it swings by more than half of its length.",
@@ -482,9 +480,7 @@ def _swing(
     )
 
 
-def swing(
-    name: str = "swing", size: float = 2.5, corner: float = 0.5, step: float = 2e-3
-) -> str:
+def swing(name: str = "swing", size: float = 2.5, corner: float = 0.5, step: float = 2e-3) -> str:
     """Rubber beam that swings, compressible."""
     return _swing(name, SWING_SOFT, NEO, size, corner, step)
 
