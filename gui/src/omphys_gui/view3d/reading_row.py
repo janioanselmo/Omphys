@@ -180,7 +180,7 @@ class Readings(QObject):
                     field,
                     shown,
                     bounds,
-                    cut=display.section.kind != "none",
+                    cut=display.section.plane,
                     degree=degree,
                 )
             )

@@ -44,6 +44,7 @@ from omphys_gui.view3d.results import (
     load_deformable,
     load_frame,
     scan_range,
+    section,
 )
 
 COLOUR_SAMPLES = 400_000
@@ -135,7 +136,7 @@ class Drawing:
             moved = self.results.displacement_for(field)
             if moved is None:
                 raise ResultsError(tr("no displacement was written with {0}").format(field.name))
-        kind, axis, fraction = job.section
+        cut = Section(*job.section)  # type: ignore[arg-type]
         placed = False
         for place in job.frames:
             frame = field.frames[place]
@@ -152,7 +153,7 @@ class Drawing:
                 warp = automatic_scale(mesh, field)
             display = Display(
                 job.component,
-                Section(kind, axis, fraction),  # type: ignore[arg-type]
+                cut,
                 warp,
                 job.arrows and not self.swings,  # they do not swing with the shape
                 span,
@@ -161,7 +162,7 @@ class Drawing:
                 shown=shown_in(field.unit, job.unit),
             )
             if scene.studio is not None and not placed and warp and not field.modes:
-                scene.studio.reach = self._end(moved, warp)
+                scene.studio.reach = self._end(moved, warp, cut)
             if job.camera is not None and not placed:
                 self._place_camera(scene.plotter, job.camera)
                 placed = True
@@ -175,7 +176,7 @@ class Drawing:
                 scene.swing(math.cos(2.0 * math.pi * picture / SWING_PICTURES))
                 yield
 
-    def _end(self, moved: ResultField | None, warp: float) -> Any:
+    def _end(self, moved: ResultField | None, warp: float, cut: Section) -> Any:
         """Return where the body is in the last picture: it must not grow out of the frame."""
         import numpy as np
 
@@ -186,6 +187,8 @@ class Drawing:
         except ResultsError:
             return None
         attach_displacement(mesh, moved)
+        if not cut.plane:
+            mesh = section(mesh, cut)
         return np.asarray(mesh.points + warp * mesh.point_data[DISPLACEMENT])
 
     @staticmethod

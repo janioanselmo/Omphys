@@ -1816,5 +1816,9 @@
   "Usual": "Usual",
   "Vertical": "Vertical",
   "a mode shape must swing at least once": "uma forma modal deve oscilar ao menos uma vez",
-  "one oscillation": "uma oscilação"
+  "one oscillation": "uma oscilação",
+  "Section": "Seção",
+  "Section and its mirror image": "Seção e a sua imagem espelhada",
+  "Whole body, cut open": "Corpo inteiro, aberto em corte",
+  "The section is turned about its axis: the whole body, cut open.": "A seção é girada em torno do eixo: o corpo inteiro, aberto em corte."
 }

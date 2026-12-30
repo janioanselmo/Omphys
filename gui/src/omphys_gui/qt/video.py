@@ -60,6 +60,8 @@ class VideoDialog(QDialog):
         The pictures per second proposed.
     plays : bool, optional
         Whether the field has an animation; without one only a picture can be saved.
+    turns : bool, optional
+        Whether half a section is shown, which the presentation turns about its axis.
     """
 
     def __init__(
@@ -71,11 +73,13 @@ class VideoDialog(QDialog):
         rate: int,
         *,
         plays: bool = True,
+        turns: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Save a picture or a video"))
         self._field = field
         self._shown = shown
+        self._turns = turns
         self._folder = folder.resolve()
         self._ffmpeg = find_ffmpeg()
 
@@ -184,6 +188,7 @@ class VideoDialog(QDialog):
         ):
             widget.setAccessibleName(name)
 
+        self.look_box.currentIndexChanged.connect(self._check)
         self.format_box.currentIndexChanged.connect(self._format_chosen)
         for box in (self.first_box, self.last_box):
             box.currentIndexChanged.connect(self._check)
@@ -221,6 +226,11 @@ class VideoDialog(QDialog):
         """The look chosen."""
         look: Look = self.look_box.currentData()
         return look
+
+    @property
+    def turned(self) -> bool:
+        """Whether the section is turned about its axis, to show the whole body."""
+        return self._turns and self.look == "presentation"
 
     @property
     def swings(self) -> int:
@@ -298,8 +308,11 @@ class VideoDialog(QDialog):
         if problem:
             self.note.setText(problem)
             return
+        body = ""
+        if self.turned:
+            body = " " + self.tr("The section is turned about its axis: the whole body, cut open.")
         if not moving:
-            self.note.setText(self.tr("One picture, of what is shown now."))
+            self.note.setText(self.tr("One picture, of what is shown now.") + body)
             return
         count = SWING_PICTURES * self.swings if swings else len(self.frames)
         text = self.tr("{0} pictures").format(count)
@@ -309,7 +322,7 @@ class VideoDialog(QDialog):
             text += self.tr(": {0} oscillations of the mode shown").format(self.swings)
         elif swings:
             text += self.tr(": one oscillation of the mode shown")
-        self.note.setText(text + ".")
+        self.note.setText(text + "." + body)
 
     def _format_chosen(self, _index: int) -> None:
         path = Path(self.path_edit.text().strip())

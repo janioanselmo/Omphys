@@ -46,11 +46,12 @@ def captured(shown: ResultsView) -> dict[str, Any] | None:
         line = shown.line_page.as_view()
         return views.tidy({**view, "type": views.LINE, **line}) if line is not None else None
     cut = display.section
-    if cut.kind != "none":
+    if cut.plane:
         view["cut"] = {"type": cut.kind, "normal": AXES[cut.axis], "position": cut.fraction}
     view |= {"deformed": display.warp, "arrows": display.arrows}
     view |= {"streamlines": display.streamlines, "equal_values": display.equal_values or None}
-    view["camera"] = shown.camera
+    # A view has no place for the body of an axisymmetric section, and its camera fits no other.
+    view["camera"] = shown.camera if cut.plane or cut.kind == "none" else None
     return views.tidy(view)
 
 

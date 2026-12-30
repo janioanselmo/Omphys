@@ -38,6 +38,7 @@ from omphys_gui.view3d.presentation import (
 )
 from omphys_gui.view3d.presentation import FILLED as FILLED_FRAME
 from omphys_gui.view3d.reading import CELL, Spot, hit
+from omphys_gui.view3d.turned import body, copies, in_section
 
 COLOUR_MAP = "viridis"
 FIELD_ACTOR = "omphys-field"
@@ -71,17 +72,20 @@ DRAWN = (
 MAX_ARROWS = 400
 """Arrows drawn at most: the points are thinned out evenly."""
 
-SectionKind = Literal["none", "clip", "slice"]
+SectionKind = Literal["none", "clip", "slice", "mirror", "turn"]
 
 
 @dataclass(frozen=True, slots=True)
 class Section:
-    """A plane through the geometry.
+    """What of the geometry is shown: a plane through it, or the body that a section stands for.
 
     Parameters
     ----------
-    kind : {"none", "clip", "slice"}
-        ``clip`` keeps the part below the plane, ``slice`` only what lies in it.
+    kind : {"none", "clip", "slice", "mirror", "turn"}
+        ``clip`` keeps the part below the plane, ``slice`` only what lies in it. For an
+        axisymmetric geometry, ``mirror`` adds the other half of the section and ``turn`` turns
+        it about the axis, with a quarter left out to see inside
+        (:mod:`omphys_gui.view3d.turned`); they have no plane.
     axis : int
         The plane's normal: 0, 1 or 2 for x, y or z.
     fraction : float
@@ -91,6 +95,11 @@ class Section:
     kind: SectionKind = "none"
     axis: int = 0
     fraction: float = 0.5
+
+    @property
+    def plane(self) -> bool:
+        """Whether there is a plane."""
+        return self.kind in ("clip", "slice")
 
 
 def load_frame(field: ResultField, frame: Frame) -> Any:
@@ -366,6 +375,10 @@ def section(mesh: Any, cut: Section) -> Any:
     """Clip or slice a mesh (not deformed: the plane goes through the original geometry)."""
     if cut.kind == "none":
         return mesh
+    if cut.kind == "mirror":
+        return copies(mesh, "mirror")
+    if cut.kind == "turn":
+        return body(mesh)
     if cut.kind == "clip":
         return mesh.clip(**_plane(mesh, cut), invert=True)
     return mesh.slice(**_plane(mesh, cut))
@@ -509,6 +522,8 @@ def find_marks(mesh: Any, field: ResultField, display: Display) -> Marks:
         lines = streamlines(whole, field.name, plane)
         if cut.kind == "clip" and lines.n_cells:
             lines = lines.clip(**_plane(mesh, cut), invert=True)
+        if (cut.kind == "mirror" or cut.kind == "turn") and lines.n_cells:
+            lines = copies(lines, cut.kind)
     if display.equal_values and not (flat and cut.kind == "slice"):  # that is a line
         ends = value_range(mesh, field, display)
         levels = equal_levels(*ends, display.equal_values, display.shown.shift)
@@ -527,12 +542,15 @@ def _coloured(mesh: Any, field: ResultField, display: Display) -> Any:
 
 
 def cut_of(mesh: Any, cut: Section) -> Any:
-    """Return what a section leaves of a frame, each cell with its number (:data:`CELL`)."""
+    """Return what a section leaves of a frame, each cell with its number (:data:`CELL`).
+
+    A body made of an axisymmetric section has no values but those of the section: that is it.
+    """
     import numpy as np
 
     whole = mesh.copy(deep=False)
     whole.cell_data[CELL] = np.arange(mesh.n_cells)
-    return section(whole, cut)
+    return section(whole, cut) if cut.plane else whole
 
 
 BAR_BOTTOM, BAR_HEIGHT = 8, 74
@@ -602,6 +620,7 @@ class ResultsScene:
         self._edges: tuple[Any, Any, Any] | None = None  # drawn, not moved, and their movement
         self._whole: Any = None
         self._warped: float | None = None
+        self._halves = False
         self._labels: list[tuple[Any, Any]] = []
         self._seen: list[tuple[Any, Any]] = []
         """What is drawn in the colours of the field, each with itself before it was deformed."""
@@ -651,6 +670,7 @@ class ResultsScene:
         shown = section(_coloured(mesh, field, display), display.section)
         self._still, self._scale, self._edges = None, 0.0, None
         self._whole, self._warped = mesh, display.warp
+        self._halves = display.section.kind in ("mirror", "turn")
         self._seen = []
         cut = shown
         if display.warp is not None and shown.n_points:
@@ -663,18 +683,21 @@ class ResultsScene:
             moved = tells_displacement(field, display.component) and self._from_zero()
             self._table = colours(field.unit, moved=moved)
             self.studio.skin = None
-        flat = mesh.bounds[4] == mesh.bounds[5]
+        turned = display.section.kind == "turn"
+        halves = turned or display.section.kind == "mirror"
+        flat = mesh.bounds[4] == mesh.bounds[5] and not turned
+        whole = cut if halves else mesh
         # In 2D the outline also tells the dark end of the colours from a dark background.
         apart = flat and self.paint != LIGHT
         # In a solid they are inside: the solid gives way to them.
         marked = marks.streamlines is not None or marks.equal is not None
-        inside = marked and not flat and display.section.kind != "slice"
-        behind = display.warp is not None or display.section.kind != "none"
+        inside = marked and not flat and not turned and display.section.kind != "slice"
+        behind = display.warp is not None or display.section.plane
         if self.studio is not None:  # it would only be in the way, but round a lonely slice
             behind = apart = display.section.kind == "slice"
         if apart or behind:
             self.plotter.add_mesh(
-                self._outline("whole", mesh),
+                self._outline("whole", whole),
                 color="gray",
                 line_width=1,
                 name=OUTLINE_ACTOR,
@@ -687,18 +710,22 @@ class ResultsScene:
                 self.studio.glass = inside
             if not inside:
                 self._draw_body(shown, solid=not flat and display.section.kind != "slice")
-                self._seen.append((shown, cut))
-            self._draw_marks(marks, display.warp, solid=not flat, alone=inside)
+                self._seen.append((shown, in_section(cut) if halves else cut))
+            self._draw_marks(marks, display.warp, solid=not flat and not turned, alone=inside)
             mapper = self._mapper
             if not flat:
                 self._draw_edges(cut)
             self._draw_bar(mapper, shaded=not flat and display.section.kind != "slice")
             if display.arrows and field.vector:
                 largest = display.span.largest if display.span is not None else None
+                if turned:  # on its two faces, where they lie
+                    shown = copies(mesh, "turn")
+                    shown = shown if display.warp is None else warp(shown, display.warp)
                 self._draw_arrows(shown, field, mesh.length, largest)
         self._draw_pins(pins)
         self.plotter.set_background(self.paint.paper)
         if self.studio is not None:
+            self.studio.turned = turned
             around = mesh if display.section.kind == "slice" else None
             if display.arrows and field.vector:
                 self.studio.margin = 0.84  # they reach out of the body
@@ -706,12 +733,14 @@ class ResultsScene:
         elif not keep_camera:
             if flat:
                 self.plotter.view_xy()
+            elif turned:  # the axis up, and the quarter that is missing in front
+                self.plotter.view_vector((1.0, 0.9, 1.0), viewup=(0.0, 1.0, 0.0))
             else:
                 self.plotter.view_isometric()
             self.plotter.reset_camera()
-            self._size = self._seen_size(mesh, shown)
+            self._size = self._seen_size(whole, shown)
             self._fit = 1.0
-            self._middle = np.asarray(mesh.center, dtype=float), float(mesh.length)
+            self._middle = np.asarray(whole.center, dtype=float), float(whole.length)
             self._home = self._seen_from()
             if camera is not None:
                 self._look(camera)
@@ -961,7 +990,14 @@ class ResultsScene:
         reach = CATCH_PX * math.dist(start, there(x + 1.0, 0.0))
         met = [hit(drawn, still, start, end, reach) for drawn, still in self._seen]
         found = [one for one in met if one is not None]
-        return min(found, key=lambda one: one[0])[1] if found else None
+        if not found:
+            return None
+        spot = min(found, key=lambda one: one[0])[1]
+        if self._halves and self._whole.find_containing_cell(spot.point) < 0:
+            # The sides of a circle that is drawn are straight, and pass beside it.
+            _, near = self._whole.find_closest_cell(spot.point, return_closest_point=True)
+            return Spot((float(near[0]), float(near[1]), float(near[2])))
+        return spot
 
     def _seen_from(self) -> dict[str, list[float]]:
         """Return the point of view, from the centre of the geometry in its diagonals."""

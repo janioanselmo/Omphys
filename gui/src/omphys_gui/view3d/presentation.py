@@ -263,13 +263,16 @@ class Eye:
     up: Any
 
     @classmethod
-    def at(cls, around: float, high: float) -> Eye:
-        """Return the point of view ``around`` z from x and ``high`` over the floor, degrees."""
+    def at(cls, around: float, high: float, *, y_up: bool = False) -> Eye:
+        """Return the point of view ``around`` z from x and ``high`` over the floor, degrees.
+
+        With ``y_up`` the floor is under y, and it goes around that from z.
+        """
         import numpy as np
 
         a, h = math.radians(around), math.radians(high)
-        out = np.array([math.cos(a), math.sin(a), 0.0])
-        z = np.array([0.0, 0.0, 1.0])
+        x, y, z = np.roll(np.eye(3), 1, axis=0) if y_up else np.eye(3)
+        out = math.cos(a) * x + math.sin(a) * y
         return cls(math.cos(h) * out + math.sin(h) * z, math.cos(h) * z - math.sin(h) * out)
 
     @classmethod
@@ -339,7 +342,7 @@ def extremes(points: Any) -> Any:
     return points[np.unique([int((points @ way).argmax()) for way in _around(400)])]
 
 
-def best_eye(points: Any, room: tuple[float, float]) -> Eye:
+def best_eye(points: Any, room: tuple[float, float], *, y_up: bool = False) -> Eye:
     """Return where to look from, so that a body fills a picture of this shape.
 
     The usual point of view, unless another one that shows the same three sides makes the body
@@ -354,8 +357,9 @@ def best_eye(points: Any, room: tuple[float, float]) -> Eye:
             room[1] / max(float(up.max() - up.min()), 1e-300),
         )
 
-    usual = Eye.at(*USUAL)
-    best = max((Eye.at(a, h) for a in range(15, 76, 5) for h in range(20, 61, 5)), key=size)
+    usual = Eye.at(*USUAL, y_up=y_up)
+    ways = ((a, h) for a in range(15, 76, 5) for h in range(20, 61, 5))
+    best = max((Eye.at(a, h, y_up=y_up) for a, h in ways), key=size)
     return best if size(best) > WORTH * size(usual) else usual
 
 
@@ -418,6 +422,8 @@ class Studio:
         """Whether the body goes as far to the other side: a mode shape."""
         self.glass = False
         """Whether only what is inside the body is drawn: its shadow is then a faint one."""
+        self.turned = False
+        """Whether it is a section turned about its axis: y is then up."""
         self.margin = 1.0
         """The part of the usual room that the body takes, less than 1 to leave some around it."""
         self.reach: Any = None
@@ -495,7 +501,7 @@ class Studio:
             Whether to choose where to look from, or keep that of the camera.
         """
         camera = self.plotter.camera
-        eye = best_eye(points, room) if choose else Eye.of(camera)
+        eye = best_eye(points, room, y_up=self.turned) if choose else Eye.of(camera)
         far, right, up = distance(eye, points, room)
         deep = float(eye.seen(points)[2].mean())
         camera.view_angle = VIEW_ANGLE

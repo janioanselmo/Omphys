@@ -276,6 +276,7 @@ class ResultsView(QWidget):
         self._clock = QElapsedTimer()
         self._camera_set = False
         self._camera_asked: Mapping[str, Any] | None = None
+        self._body = ""
         self._axis_asked: int | None = None
         self._position_asked: float | None = None
 
@@ -314,12 +315,7 @@ class ResultsView(QWidget):
         self.readings.changed.connect(self._read_again)
         self._press: tuple[int, int] | None = None
         self.section_box = CompactBox(self)
-        for text, kind in (
-            (self.tr("Whole"), "none"),
-            (self.tr("Clip"), "clip"),
-            (self.tr("Slice"), "slice"),
-        ):
-            self.section_box.addItem(text, kind)
+        self._list_sections()
         self.section_box.currentIndexChanged.connect(self._section_changed)
         self.axis_box = CompactBox(self)
         self.axis_box.currentIndexChanged.connect(self._section_changed)
@@ -575,6 +571,24 @@ class ResultsView(QWidget):
             self.fixed_box,
         )
 
+    def _list_sections(self) -> None:
+        """List how much of the geometry can be shown: for half a section, the body it is of."""
+        half = self.results is not None and self.results.axisymmetric
+        shown = [
+            (self.tr("Section") if half else self.tr("Whole"), "none"),
+            (self.tr("Section and its mirror image"), "mirror"),
+            (self.tr("Whole body, cut open"), "turn"),
+            (self.tr("Clip"), "clip"),
+            (self.tr("Slice"), "slice"),
+        ]
+        chosen = self.section_box.currentData()
+        with QSignalBlocker(self.section_box):
+            self.section_box.clear()
+            for text, kind in shown:
+                if half or kind not in ("mirror", "turn"):
+                    self.section_box.addItem(text, kind)
+            self.section_box.setCurrentIndex(max(self.section_box.findData(chosen), 0))
+
     def _offer_groups(self) -> None:
         """Offer the groups that make sense for the field and the page, and say what is in use."""
         field = self.field
@@ -585,7 +599,7 @@ class ResultsView(QWidget):
         moves = self.results.displacement_for(field) is not None
         solid = self.axis_box.count() > 1  # along a line there are no lines nor equal values
         cut = "" if self.section_box.currentData() == "none" else self.section_box.currentText()
-        if cut and self.axis_box.currentText():
+        if cut and self.axis_box.currentText() and self.display.section.plane:
             cut = f"{cut}, {self.axis_box.currentText()}"
         spot = self.readings.spot
         self.tools.offer(
@@ -720,6 +734,7 @@ class ResultsView(QWidget):
         self._forget()
         self.readings.take(spot)
         self.results = results
+        self._list_sections()
         self.units.follow(results.manifest)
         self.units.restore(chosen_units())
         self._show_controls()
@@ -772,6 +787,7 @@ class ResultsView(QWidget):
             page.open(None)
         self._camera_set = False
         self._camera_asked = self._axis_asked = None
+        self._body = ""
         self.readings.take(None)
         self.readings.forget()
         self._say()
@@ -1067,7 +1083,7 @@ class ResultsView(QWidget):
             with QSignalBlocker(self.axis_box):
                 self.axis_box.setCurrentIndex(min(self._axis_asked, axes - 1))
             self._axis_asked = None
-        cut = shown and self.section_box.currentData() != "none"
+        cut = shown and self.section_box.currentData() in ("clip", "slice")
         self.field_box.setEnabled(self.results is not None and bool(self.results.fields))
         self.frame_box.setEnabled(field is not None)
         self.component_box.setVisible(field is not None and field.vector)
@@ -1193,16 +1209,20 @@ class ResultsView(QWidget):
             self.frame_box.currentIndex(),
             self.speed_box.value(),
             plays=self.plays(field),
+            turns=self.results.axisymmetric and self.display.section.kind == "none",
         )
         if not dialog.exec():
             return
         display = self.display
+        section = display.section
+        if dialog.turned:
+            section = Section("turn")
         span = self.ranges.get(field.stem)
         if dialog.format == "picture":
             span = display.span
         camera = None
         # The presentation looks for a point of view that fills its shape, unless one was chosen.
-        chosen = dialog.look == "plain" or self.camera is not None
+        chosen = dialog.look == "plain" or (self.camera is not None and not dialog.turned)
         if self.canvas.plotter is not None and self._camera_set and chosen:
             seen = self.canvas.plotter.camera
             shown = self.canvas.plotter.window_size
@@ -1212,7 +1232,7 @@ class ResultsView(QWidget):
             replace(
                 dialog.job,
                 component=display.component,
-                section=(display.section.kind, display.section.axis, display.section.fraction),
+                section=(section.kind, section.axis, section.fraction),
                 warp=display.warp,
                 arrows=display.arrows,
                 streamlines=display.streamlines,
@@ -1397,6 +1417,9 @@ class ResultsView(QWidget):
         marks = self._marks(field, display)
         if marks is None:
             return False
+        body = display.section.kind if display.section.kind in ("mirror", "turn") else ""
+        if body != self._body:  # another shape: the point of view of the last would miss it
+            self._body, self._camera_set = body, False
         self.scene.show(
             self.mesh,
             field,
@@ -1477,7 +1500,7 @@ class ResultsView(QWidget):
             text += self.tr(". One equal value every {0:.4g}{1}").format(
                 (high - low) / (display.equal_values + 1), unit
             )
-        if display.section.kind == "none":
+        if not display.section.plane:
             self.position_label.clear()
         else:
             axis = display.section.axis
