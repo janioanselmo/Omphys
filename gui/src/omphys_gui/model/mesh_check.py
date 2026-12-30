@@ -419,8 +419,9 @@ class Row:
     unit : str
         The unit shown.
     change : float
-        How much it changed, as a part of one: of its own value; of the range of the
-        temperatures for one; of the largest value of its kind for a value that is nearly zero.
+        How much it changed, as a part of one: of its own value; of the range of the temperatures
+        for one; of the farthest from zero of the two ends of a field for each of them; and of
+        the largest value of its kind for a value that is nearly zero.
     zero : bool, optional
         Whether it is nearly zero.
     peak : bool, optional
@@ -519,6 +520,8 @@ class _Number:
     name: str = ""
     kind: Key = ()
     """Those of the same kind are compared in size, to tell which are nearly zero."""
+    place: str = ""
+    """For the largest and the smallest value: of what line or region, or of the whole field."""
     outwards: int = 0
     """1 for the largest value of a field, -1 for the smallest, 0 for a number at a place."""
     time: float | None = None
@@ -549,7 +552,7 @@ def compare(
     """
     old, new = _numbers(first, titles), _numbers(second, titles)
     _follow(first, second, old, new, titles)
-    sizes = _sizes(old, new)
+    sizes, extents = _sizes(old, new), _extents(old)
     span = _temperatures(first.manifest, old)
     earlier = kept(first.folder)
     rows, temperatures = [], False
@@ -559,7 +562,20 @@ def compare(
             continue
         range_ = span.get(a.physics) if _is_temperature(a) else None
         temperatures = temperatures or range_ is not None
-        rows.append(_row(key, a, b, sizes[a.kind], range_, units, finer, earlier.get(key)))
+        whole = extents.get((*a.kind, a.place)) if a.outwards else a.size or abs(a.value)
+        rows.append(
+            _row(
+                key,
+                a,
+                b,
+                sizes[a.kind],
+                range_ or whole,
+                range_ is not None,
+                units,
+                finer,
+                earlier.get(key),
+            )
+        )
     rows.sort(key=lambda row: (row.zero and row.size is Size.LITTLE, -row.change))
     return Comparison(
         rows=tuple(rows),
@@ -579,25 +595,26 @@ def _row(
     a: _Number,
     b: _Number,
     size: float,
-    span: float | None,
+    whole: float | None,
+    temperature: bool,
     units: ShownUnits | None,
     finer: bool,
     earlier: float | None,
 ) -> Row:
+    """Compare a number; ``size`` is the largest of its kind, ``whole`` what it is a part of."""
     difference = b.value - a.value
     own = max(abs(a.value), abs(b.value), a.size)
-    zero = span is None and own < NEARLY_ZERO * size
+    zero = not temperature and own < NEARLY_ZERO * size
     if size < NOTHING:
         zero, change = True, 0.0
     else:
-        whole = span or (size if zero else a.size or abs(a.value) or own)
-        change = abs(difference) / whole
+        change = abs(difference) / (size if zero else whole or own)
     growth = None
     if a.outwards:
         outwards = difference if finer else -difference  # towards the finer mesh
         larger = abs(b.value) > abs(a.value) if finer else abs(a.value) > abs(b.value)
         # The smallest stress that falls towards zero is no peak; a temperature has no zero.
-        grew = outwards * a.outwards > 0 and (larger or span is not None)
+        grew = outwards * a.outwards > 0 and (larger or temperature)
         growth = change if grew else -change
     grew_again = (
         growth is not None
@@ -689,7 +706,8 @@ def _numbers(results: RunResults, titles: TypeTitles | None) -> dict[Key, _Numbe
                 what = tr("{0} at {1}").format(what, " ".join([str(where), *sides[:1]]))
             rest = (group, name, where, *sides)
             value = entry.get("value")
-            add(entry, rest, what, value, name=field, kind=kind, outwards=outwards)
+            more = {"name": field, "kind": kind, "outwards": outwards}
+            add(entry, rest, what, value, place=str(where), **more)
     for entry in _entries(manifest, "modes"):
         for key, unit in _OF_A_MODE:
             if isinstance(entry.get(key), int | float):
@@ -721,7 +739,8 @@ def _add_probe(entry: Mapping[str, Any], add: Any) -> None:
             words = tr(text).format(f"{field_words(name)} {part}".strip())
             what = (tr("{0} along {1}") if line else tr("{0} at {1}")).format(words, probe)
             rest = ("probe", name, part, probe, end)
-            add(entry, rest, what, value, name=name, kind=_kind(entry, name), outwards=outwards)
+            more = {"name": name, "kind": _kind(entry, name), "outwards": outwards}
+            add(entry, rest, what, value, place=probe, **more)
 
 
 def _follow(
@@ -795,6 +814,19 @@ def _sizes(*runs: Mapping[Key, _Number]) -> dict[Key, float]:
         for n in numbers.values():
             sizes[n.kind] = max(sizes.get(n.kind, 0.0), abs(n.value), n.size)
     return sizes
+
+
+def _extents(numbers: Mapping[Key, _Number]) -> dict[Key, float]:
+    """Return how far from zero each field goes, in the whole and in each line and region.
+
+    The smallest stress of a part is of no use by itself, and near zero its percentage is any.
+    """
+    found: dict[Key, float] = {}
+    for n in numbers.values():
+        if n.outwards:
+            key = (*n.kind, n.place)
+            found[key] = max(found.get(key, 0.0), abs(n.value))
+    return found
 
 
 def _is_temperature(number: _Number) -> bool:

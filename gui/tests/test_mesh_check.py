@@ -254,6 +254,14 @@ def test_a_value_near_zero_is_compared_with_the_largest_of_its_kind() -> None:
     assert noise.rows[0].zero and noise.rows[0].change == 0
 
 
+def test_the_smallest_stress_is_compared_with_the_largest() -> None:
+    found = _compare(
+        manifest(fields=[field(1.23, 84.46)]), manifest(4000, fields=[field(0.085, 84.43)])
+    )
+    assert found.largest == pytest.approx(1.145 / 84.46)  # and not 93 %
+    assert not found.growing
+
+
 def test_a_temperature_is_compared_with_the_range_of_the_model() -> None:
     physics = {"p": {"type": "heat", "bc": [{"external_temperature": "20 degC"}]}}
     before = manifest(
