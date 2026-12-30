@@ -61,8 +61,8 @@ PLATE_MODES = 3
 RUBBER = Material(3.0, 0.5)  # incompressible, shear modulus 1 MPa
 SOFT = Material(3.0, 0.3)
 TUBE_RADII, TUBE_LENGTH = (10.0, 20.0), 5.0  # its length is held
-TUBE_PRESSURE = 0.8
-CYLINDER_PRESSURE = 0.7
+TUBE_PRESSURE = 0.55  # above ln 2 the tube has no equilibrium: it grows without limit
+CYLINDER_PRESSURE = 0.6
 TUBE_POINTS = {"bore": (10.0, 2.5), "near": (12.0, 2.5), "middle": (15.0, 2.5), "out": (20.0, 2.5)}
 COOK = ((0.0, 0.0), (48.0, 44.0), (48.0, 60.0), (0.0, 44.0))  # clamped at x = 0
 COOK_SHEAR = 6.25  # MPa on the end, 100 N per mm of depth
