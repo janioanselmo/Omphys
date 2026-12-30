@@ -38,10 +38,9 @@ model gives 0.13 % less, 440.1 Hz.
 ## What to look at
 
 - **Four frequencies come out: 137, 140, 441 and 533 Hz.** In the first two the fork swings as a whole on its
-  stem. They die at once in the hand
-  that holds it, because they move the stem. The third is the note: the prongs open and
-  close, and the stem hardly moves.
-- *Play* the third mode with *Deform* on. The displacement of a mode has no size of its own: the largest is 1.
+  stem. They die at once in the hand that holds it, because they move the stem. The third is the note: the prongs
+  open and close, and the stem hardly moves.
+- *Play* the third mode with *Deformed* on. The displacement of a mode has no size of its own: the largest is 1.
 - **Change the note**: longer prongs sound lower. `--set 'L=91.5 mm'` lowers it by two semitones, to a G (392 Hz).
 
 `modules/solid/tests/integration/test_solid_showcase_examples.py` checks the note and that the prongs move against
