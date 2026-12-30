@@ -67,7 +67,14 @@ if TYPE_CHECKING:
     from omphys.infrastructure.fenicsx.context import FenicsxContext
     from omphys.infrastructure.fenicsx.fields import FieldForms
 
-__all__ = ["GroupBlocks", "SaddleSolver", "SaddleWork", "SchurForms", "linear_options"]
+__all__ = [
+    "GroupBlocks",
+    "SaddleSolver",
+    "SaddleWork",
+    "SchurForms",
+    "linear_options",
+    "without_linear_options",
+]
 
 NEWTON_RTOL = 1.0e-3
 """Decrease of the residual of each linear system of Newton's method, which starts each from the
