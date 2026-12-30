@@ -28,7 +28,7 @@ from omphys_gui.model.mesh_check import (
     written,
 )
 from omphys_gui.model.results import RunResults
-from omphys_gui.model.shown_units import ShownUnits
+from omphys_gui.model.shown_units import Measured, ShownUnits
 
 BOX = {"primitive": "box", "size": ["1 m", "1 m", "1 m"]}
 
@@ -377,6 +377,23 @@ def test_the_frequencies_of_modes_without_the_rigid_ones() -> None:
     after = manifest(4000, modes=[mode(1, 3e-4, "rigid"), mode(2, 49.0)])
     (row,) = _compare(before, after).rows
     assert row.what == "Frequency of mode 2" and row.change == pytest.approx(0.02)
+
+
+def test_each_number_has_the_unit_of_the_tables_of_the_results() -> None:
+    before = manifest(
+        boundary_quantities=[quantity(2.0e6, "a"), quantity(30.0, "b")],
+        modes=[{"physics": "p", "mode": 1, "frequency": 40.0},
+               {"physics": "p", "mode": 2, "frequency": 9000.0}],
+    )  # fmt: skip
+    after = {**before, "mesh": {"cells": 4000}}
+    units = ShownUnits(before)
+    shown = {row.what: (row.before, row.unit) for row in _compare(before, after).rows}
+    assert shown["Flow at a"] == (pytest.approx(2000.0), "kW")  # one unit for all the flows
+    assert shown["Flow at b"] == (pytest.approx(0.03), "kW")
+    assert shown["Frequency of mode 2"] == (pytest.approx(9000.0), "Hz")  # by the first mode
+    units.choose(Measured("p", "flow", "W", 2.0e6), "mW")
+    rows = compare(results(before), results(after), units=units).rows
+    assert {r.unit for r in rows if r.what.startswith("Flow")} == {"mW"}
 
 
 def test_nothing_to_compare_asks_for_a_probe() -> None:

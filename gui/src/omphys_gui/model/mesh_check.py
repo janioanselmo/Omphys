@@ -28,7 +28,7 @@ from omphys_gui.model.meshing import LEVELS
 from omphys_gui.model.messages import field_words
 from omphys_gui.model.plots import probe_series, read_probes
 from omphys_gui.model.results import MANIFEST_FILE, ResultsError, RunResults, TypeTitles
-from omphys_gui.model.shown_units import SI, Scale, ShownUnits
+from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits
 from omphys_gui.model.units import convert, is_temperature, split_quantity
 
 DIMENSIONS = {"1d": 1, "2d": 2, "2d_axisymmetric": 2, "3d": 3}
@@ -541,6 +541,8 @@ class _Number:
     time: float | None = None
     size: float = 0.0
     """Its largest size over time, where it was followed."""
+    quantity: str = ""
+    """What the manifest calls it, where it is not a field: its unit is chosen by that name."""
 
 
 def compare(
@@ -566,7 +568,7 @@ def compare(
     """
     old, new = _numbers(first, titles), _numbers(second, titles)
     _follow(first, second, old, new, titles)
-    sizes, extents = _sizes(old, new), _extents(old)
+    sizes, extents, suits = _sizes(old, new), _extents(old), _suits(old.values())
     span = _temperatures(first.manifest, old)
     earlier = kept(first.folder)
     rows, temperatures = [], False
@@ -583,6 +585,7 @@ def compare(
                 a,
                 b,
                 sizes[a.kind],
+                suits,
                 range_ or whole,
                 range_ is not None,
                 units,
@@ -609,6 +612,7 @@ def _row(
     a: _Number,
     b: _Number,
     size: float,
+    suits: Mapping[tuple[str, str], float],
     whole: float | None,
     temperature: bool,
     units: ShownUnits | None,
@@ -636,7 +640,7 @@ def _row(
         and earlier > SMALL
         and growth >= STILL_GROWING * earlier
     )
-    shown = _scale(a, size, units)
+    shown = _scale(a, suits, units)
     return Row(
         key,
         a.what,
@@ -651,10 +655,31 @@ def _row(
     )
 
 
-def _scale(number: _Number, size: float, units: ShownUnits | None) -> Scale:
-    if units is None or not number.name:
+def _scale(
+    number: _Number, suits: Mapping[tuple[str, str], float], units: ShownUnits | None
+) -> Scale:
+    """Return the unit of a number: the one that the pages of the results show it in."""
+    if units is None:
         return SI
-    return units.of(number.physics, number.name, number.unit)
+    if number.name:
+        return units.of(number.physics, number.name, number.unit)
+    size = suits.get((number.quantity, number.unit))
+    return units.scale(Measured(number.physics, number.quantity, number.unit, size))
+
+
+def _suits(numbers: Iterable[_Number]) -> dict[tuple[str, str], float]:
+    """Return the size that the unit of each quantity is chosen by, as in the tables of the run.
+
+    One unit for all of a name: by the largest, but by the smallest for the modes, of which the
+    first ones matter.
+    """
+    found: dict[tuple[str, str], float] = {}
+    for n in numbers:
+        if n.quantity and n.value:
+            what, size = (n.quantity, n.unit), abs(n.value)
+            pick = min if n.quantity in _MODES else max
+            found[what] = pick(found.get(what, size), size)
+    return found
 
 
 def _numbers(results: RunResults, titles: TypeTitles | None) -> dict[Key, _Number]:
@@ -724,7 +749,7 @@ def _numbers(results: RunResults, titles: TypeTitles | None) -> dict[Key, _Numbe
                 what = tr("{0} at {1}").format(what, " ".join([str(where), *sides[:1]]))
             rest = (group, name, where, *sides)
             value = entry.get("value")
-            more = {"name": field, "kind": kind, "outwards": outwards}
+            more = {"name": field, "kind": kind, "outwards": outwards, "quantity": name}
             add(entry, rest, what, value, place=f"{name} {where}", **more)
     for entry in _entries(manifest, "modes"):
         for key, unit in _OF_A_MODE:
@@ -732,7 +757,8 @@ def _numbers(results: RunResults, titles: TypeTitles | None) -> dict[Key, _Numbe
                 if entry.get("flag") != "rigid":
                     what = tr("{0} of mode {1}").format(tr(key.replace("_", " ")), entry["mode"])
                     kind = _kind(entry, "mode", key)
-                    add(entry, ("mode", entry["mode"]), what, entry[key], unit=unit, kind=kind)
+                    more = {"unit": unit, "kind": kind, "quantity": key}
+                    add(entry, ("mode", entry["mode"]), what, entry[key], **more)
                 break
     return found
 
@@ -742,6 +768,7 @@ _ENDS = {"max": (_LARGEST, 1), "min": (_SMALLEST, -1)}
 _OF_A_REGION = re.compile(r"(?P<field>.+)_(?P<end>min|max|mean)")
 """How the engine calls the aggregates of a field in a region (ADR 0040)."""
 _OF_A_MODE = (("frequency", "Hz"), ("load_factor", ""), ("decay_rate", "1/s"))
+_MODES = {key for key, _ in _OF_A_MODE}
 _MODE_WORDS = (later("frequency"), later("load factor"), later("decay rate"))
 
 

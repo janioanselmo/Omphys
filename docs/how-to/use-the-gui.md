@@ -640,7 +640,8 @@ and how much memory that takes; *Start* begins, and *Cancel* stops it at any mom
 model file and its results are not touched.
 
 The answer is one sentence and a table with the largest and smallest value of each field, the probes, the flows and
-forces, the region quantities and the frequencies of the modes, the largest change first:
+forces, the region quantities and the frequencies of the modes, in the units of the results and with the largest
+change first:
 
 | It says | It means |
 | --- | --- |
