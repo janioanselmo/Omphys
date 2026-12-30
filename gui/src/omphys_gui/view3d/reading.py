@@ -409,10 +409,10 @@ def place_text(point: Point, bounds: Sequence[float], *, names: bool = True) -> 
     return ", ".join(told)
 
 
-def value_text(value: float, field: ResultField, shown: Scale) -> str:
+def value_text(value: float, field: ResultField, shown: Scale, digits: int = 6) -> str:
     """Return a value in the unit shown; a mode shape has none."""
     sign = "" if field.modes else unit_sign(shown.label(field.unit))
-    return f"{shown.value(value):.6g} {sign}".rstrip()
+    return f"{shown.value(value):.{digits}g} {sign}".rstrip()
 
 
 def reading_text(

@@ -167,7 +167,7 @@ class Readings(QObject):
                         display,
                         self.reading.spot.point,
                         self.reading.cell,
-                        value_text(value, field, shown),
+                        value_text(value, field, shown, 4),
                         outlined=self.reading.own,
                     )
                 )
@@ -186,7 +186,7 @@ class Readings(QObject):
             )
             names = (tr("largest {0}"), tr("smallest {0}"))
             for one, name in zip(self.found or (), names, strict=False):
-                text = name.format(value_text(one.value, field, shown))
+                text = name.format(value_text(one.value, field, shown, 4))
                 pins.append(_pin(mesh, display, one.spot.point, one.cell, text, outlined=False))
         self.text.setText("\n".join(texts))
         self.text.setVisible(bool(texts))

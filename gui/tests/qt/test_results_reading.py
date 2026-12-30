@@ -222,3 +222,32 @@ def test_a_line_is_met_a_few_pixels_beside_it(drawn: ResultsView, qtbot: QtBot) 
     drawn.read_at(x, y + 3)
     found = drawn.readings.reading
     assert found is not None and found.spot.point == pytest.approx((0.0123, 0, 0), abs=1e-5)
+
+
+def test_the_texts_do_not_hide_each_other(drawn: ResultsView, qtbot: QtBot) -> None:
+    drawn.open(DATA / "cantilever_jumps")
+    wait(qtbot, drawn)
+    drawn.field_box.setCurrentIndex(1)
+    wait(qtbot, drawn)
+    drawn.readings.extremes_box.setChecked(True)
+    _type(drawn, qtbot, "10 mm, 90 mm")  # near the largest and the smallest
+    scene = drawn.scene
+    assert scene is not None and len(scene._labels) == 3
+    scene.plotter.show(auto_close=False)
+    boxes = []
+    for _, text in scene._labels:
+        size = [0.0, 0.0]
+        text.GetSize(scene.plotter.renderer, size)
+        x, y = text.GetPosition()
+        assert 0 <= x <= 600 - size[0] and 0 <= y <= 400 - size[1]
+        boxes.append((x, y, x + size[0], y + size[1]))
+    for place, one in enumerate(boxes):
+        for other in boxes[place + 1 :]:
+            assert (
+                one[2] <= other[0]
+                or other[2] <= one[0]
+                or one[3] <= other[1]
+                or (other[3] <= one[1])
+            )
+    drawn.clear()
+    assert not any(name.startswith(PIN) for name in scene.plotter.actors)
