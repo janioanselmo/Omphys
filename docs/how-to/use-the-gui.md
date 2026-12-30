@@ -59,6 +59,8 @@ What it does now:
   over a line and of the probes, tables of the flows, reactions and modes, all exported as
   CSV; and animations of the steps and of the mode shapes, saved as a GIF, an MP4 or pictures
   (see [The results](#the-results));
+- **checks the mesh**: runs the model again on a finer one and says how much each number changed
+  (see [Check the mesh](#guide-mesh-check));
 - edits and runs **sensitivity studies**, and draws their indices (see
   [Sensitivity studies](#sensitivity-studies));
 - **undoes and redoes** any change of the model (*Edit → Undo*, Ctrl+Z), made in a form, the
@@ -161,8 +163,8 @@ and around small holes. A new model starts at *Normal*.
 their quality. Choose another level while you see it and it is made again; *See the shape* goes back.
 
 **A level is a starting point, not a promise of accuracy.** Omphys knows the shape, not what happens
-inside it. Run again one level finer: if the result hardly changes, the mesh is fine enough. A finer
-one takes longer.
+inside it. After the run, *Check mesh...* in the results runs the model on a finer mesh and says how much the
+numbers change ([Check the mesh](#guide-mesh-check)).
 
 A solid that bends also needs elements of degree 2, whatever the level. A solid added in the window has them; in
 a model that has degree 1, or says none, the line above the view says to change it: *Discretization* in its physics.
@@ -615,6 +617,43 @@ one chosen, or the first, is drawn again with the new results.
 
 The views are part of the model file ([`views`](../reference/model-file.md#views)): save the model to
 keep them. Omphys 1.5.0 and older do not open a model that has them.
+
+(guide-mesh-check)=
+**Check the mesh.** *Check mesh...*, beside *Report...* (or *Run → Check the mesh...*), runs the model of these results
+again on a finer mesh and says how much each number changed. First it says about how many cells, how long
+and how much memory that takes; *Start* begins, and *Cancel* stops it at any moment and leaves nothing behind. Your
+model file and its results are not touched.
+
+The answer is one sentence and a table with the largest and smallest value of each field, the probes, the flows and
+forces, the region quantities and the frequencies of the modes, the largest change first:
+
+| It says | It means |
+| --- | --- |
+| *The numbers hardly changed* (1 % at most) | the mesh is probably not the main source of error |
+| *The numbers changed by up to...* (5 % at most) | if that is too much for you, use a finer mesh |
+| *The numbers still depend on the mesh* | do not rely on them yet |
+| *Only the extreme values depend on the mesh* | the rest hardly changed; see *grew with the finer mesh*, below |
+| *This check says nothing* | the second mesh came out almost the same, so there is nothing to compare |
+
+**It never says that a result is right.** Two meshes that agree say nothing of the materials, the loads or the supports.
+With elements of degree 1, both can also be far from the solution in the same way: in one of the examples, a circuit
+board one cell thick in places, most numbers changed by less than 0.1 % and are still some percent away. Degree 2 shows it.
+
+- **The second mesh** is one level finer. Sizes given by hand are divided by 2, or by 1.6 in 3D, where half the size
+  would be eight times the cells. From *Very fine* there is no finer level: the check compares with *Fine*, one below.
+- **A value that grew with the finer mesh** may never settle: at a sharp inner corner, or where a load or a support ends, the
+  exact stress has no limit. *Check again, finer* compares the second mesh with a finer one still, and says when the value
+  grew as much again. Round the corner in the geometry, or put a probe a little away from it.
+- **The percentages** are of the value itself, with three exceptions. A temperature is compared with the range of temperatures
+  in the model, since 1 °C is little of 300 K and much of a rise of 10 °C. Each end of a field is compared with the one farther from
+  zero. A value under 1 % of the largest of its kind counts as *almost zero*, and is compared with that largest.
+- **In a transient**, each point probe is compared at the instant when it changed most. The time step is the same in both
+  runs, so it is not checked: run the model with half the step too.
+- **A mesh that comes ready from a file** cannot be made finer here. Make a finer one in the program that made it, run
+  the model with it and compare.
+- **The second results** stay in `results/<model>_finer_mesh` (`_2`, `_3` when you check again, finer), and the button at the foot opens them. The next check of the same
+  results replaces them. While the mesh is made there is a copy of the model beside yours, `omphys-mesh-check-....yaml`; it is
+  removed as soon as it is read.
 
 (guide-report)=
 **Make a report.** *Report...*, at the right above the picture, asks where to save and writes one

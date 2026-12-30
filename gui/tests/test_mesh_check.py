@@ -183,6 +183,9 @@ def test_only_what_a_check_made_is_removed(tmp_path: Path) -> None:
     assert [p.name for p in folder.iterdir()] == [MARK_FILE]
     clear(folder)
     assert not folder.exists()
+    prepare(folder, "model.yaml")
+    assert results_folder(folder).name == "m_finer_mesh_2"  # checked again, finer
+    clear(folder)
     folder.mkdir()
     (folder / "thesis.docx").write_text("mine", encoding="utf-8")
     clear(folder)
@@ -296,6 +299,20 @@ def test_a_peak_that_grows_at_a_corner_is_told_apart(tmp_path: Path) -> None:
     again = _compare(after, last, folder=tmp_path / "f")
     assert not again.growing[0].settles
     assert "does not settle" in " ".join(verdict(again)[1])
+    # Of two peaks, only the one that does not settle is named.
+    two = _compare(
+        manifest(fields=[field(0.0, 100.0), field(0.0, 100.0, "swirl")]),
+        manifest(4000, fields=[field(0.0, 126.0), field(0.0, 140.0, "swirl")]),
+    )
+    prepare(tmp_path / "g", "model.yaml")
+    keep(tmp_path / "g", two)
+    both = _compare(
+        manifest(4000, fields=[field(0.0, 126.0), field(0.0, 140.0, "swirl")]),
+        manifest(16000, fields=[field(0.0, 159.0), field(0.0, 154.0, "swirl")]),
+        folder=tmp_path / "g",
+    )
+    note = next(note for note in verdict(both)[1] if "does not settle" in note)
+    assert len(both.growing) == 2 and "stress" in note and "swirl" not in note.lower()
     settled = _compare(after, manifest(16000, fields=[field(0.0, 137.0)]), folder=tmp_path / "f")
     assert settled.growing[0].settles  # a third of the change before: it converges
 

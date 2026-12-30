@@ -64,6 +64,8 @@ elements of the first order it would have halved."""
 MARK_FILE = "mesh_check.json"
 """In the folder of the second mesh: that this program made it, and what had changed."""
 
+_MADE = re.compile(r"(.+)_finer_mesh(?:_(\d+))?")
+
 COPY_NAME = "omphys-mesh-check-{0}.yaml"
 
 Key = tuple[str, ...]
@@ -269,10 +271,14 @@ def cost(manifest: Mapping[str, Any], dimension: int, ratio: float) -> Cost:
 
 
 def _memory(unknowns: float, dimension: int) -> float:
-    """Return about the most GB that the direct solver takes for a number of unknowns."""
+    """Return about the most GB that the direct solver takes for a number of unknowns.
+
+    Fitted from above to runs of one process of up to 193 000 unknowns in 2D (0.69 GB) and 67 000
+    in 3D (0.83 GB), measured on 2026-12-29 (ADR 0078).
+    """
     if dimension < 3:
-        return 0.5 + 60e-9 * unknowns * max(math.log2(unknowns), 1)
-    return 0.5 + 200e-9 * math.pow(unknowns, 4 / 3)
+        return 0.3 + 140e-9 * unknowns * max(math.log2(unknowns), 1)
+    return 0.3 + 230e-9 * math.pow(unknowns, 4 / 3)
 
 
 def about(count: float) -> int:
@@ -321,8 +327,11 @@ def model_name(results: RunResults) -> str:
 
 def results_folder(of: Path) -> Path:
     """Return a folder for the second mesh beside that of the first; one of the user's is kept."""
-    for number in range(1, 1000):
-        folder = of.with_name(f"{of.name}_finer_mesh{'' if number == 1 else f'_{number}'}")
+    name, first = of.name, 1
+    if (of / MARK_FILE).is_file() and (made := _MADE.fullmatch(name)):
+        name, first = made[1], int(made[2] or 1) + 1  # checked again: m_finer_mesh_2
+    for number in range(first, first + 1000):
+        folder = of.with_name(f"{name}_finer_mesh{'' if number == 1 else f'_{number}'}")
         if not folder.exists() or (folder / MARK_FILE).is_file():
             return folder
     raise CannotCheckError(tr("There is no free name for the results of the finer mesh."))
@@ -986,14 +995,14 @@ def verdict(comparison: Comparison) -> tuple[str, tuple[str, ...]]:
         )
         notes.append(tr("Do not rely on them yet: use a finer mesh, and check again."))
     if growing:
-        names = ", ".join(row.what for row in growing[:2])
-        stuck = any(not row.settles for row in growing)
+        stuck = [row for row in growing if not row.settles]
+        text = (
+            tr("Grew again as much as in the check before, and does not settle: {0}.")
+            if stuck
+            else tr("Grew with the finer mesh: {0}.")
+        )
         notes.append(
-            (
-                tr("{0}: grew again, as much as in the check before. It does not settle.")
-                if stuck
-                else tr("{0}: grew with the finer mesh.")
-            ).format(names)
+            text.format("; ".join(row.what for row in (stuck or growing)[:2]))
             + " "
             + tr(
                 "At a sharp inner corner, or where a load or a support ends, such a value may "
