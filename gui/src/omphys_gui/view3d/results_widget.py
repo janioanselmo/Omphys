@@ -362,7 +362,7 @@ class ResultsView(QWidget):
         )
         self.fixed_box.toggled.connect(self._fixed_toggled)
 
-        self.video_button = QPushButton(self.tr("Picture or &video..."), self)
+        self.video_button = QPushButton(self.tr("E&xport..."), self)
         self.video_button.setToolTip(
             self.tr("Save what is shown as a picture, or its animation as a GIF or an MP4")
         )
@@ -456,7 +456,6 @@ class ResultsView(QWidget):
         corner = QWidget(self)
         saving = QHBoxLayout(corner)
         saving.setContentsMargins(0, 0, 0, 0)
-        saving.addWidget(self.video_button)
         saving.addWidget(self.save_view_button)
         saving.addWidget(self.report_button)
         saving.addWidget(self.check_button)
@@ -476,6 +475,7 @@ class ResultsView(QWidget):
         self.tools = ToolGroups(self)
         """The controls that are not used all the time, one group of them open at most."""
         self._group_controls()
+        self.tools.put_last(self.video_button)
         self.work = QWidget(self)
         layout = QVBoxLayout(self.work)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -556,6 +556,7 @@ class ResultsView(QWidget):
             self.unit_box,
             self.frame_box,
             *self.tools.buttons.values(),
+            self.video_button,
             self.section_box,
             self.axis_box,
             self.position_slider,

@@ -298,9 +298,7 @@ def test_the_sizes_in_one_click(qtbot: QtBot, tmp_path: Path) -> None:
     pick("vertical")
     assert dialog.picture_size == (1080, 1920)
     _format(dialog, "picture")  # twice as many pixels, in the same shape
-    assert (
-        dialog.picture_size == (2160, 3840) and "2160 \u00d7 3840" in dialog.size_box.currentText()
-    )
+    assert dialog.picture_size == (2160, 3840)
     assert dialog.every_box.isHidden() and dialog.rate_box.isHidden()
     assert dialog.job.frames == (0,) and "One picture" in dialog.note.text()
     assert dialog.path_edit.text().endswith("heating_heat.png")

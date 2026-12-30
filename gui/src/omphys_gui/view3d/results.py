@@ -670,8 +670,8 @@ class ResultsScene:
         marked = marks.streamlines is not None or marks.equal is not None
         inside = marked and not flat and display.section.kind != "slice"
         behind = display.warp is not None or display.section.kind != "none"
-        if self.studio is not None:  # the shape at rest would only be in the way
-            behind = apart = display.section.kind != "none"
+        if self.studio is not None:  # it would only be in the way, but round a lonely slice
+            behind = apart = display.section.kind == "slice"
         if apart or behind:
             self.plotter.add_mesh(
                 self._outline("whole", mesh),
@@ -684,6 +684,7 @@ class ResultsScene:
         if shown.n_points:
             if not flat and self.studio is not None:
                 self.studio.skin = Skin(cut, COLOUR, DISPLACEMENT)
+                self.studio.glass = inside
             if not inside:
                 self._draw_body(shown, solid=not flat and display.section.kind != "slice")
                 self._seen.append((shown, cut))
@@ -698,7 +699,10 @@ class ResultsScene:
         self._draw_pins(pins)
         self.plotter.set_background(self.paint.paper)
         if self.studio is not None:
-            self._set_stage(shown, flat=flat, keep_camera=keep_camera)
+            around = mesh if display.section.kind == "slice" else None
+            if display.arrows and field.vector:
+                self.studio.margin = 0.84  # they reach out of the body
+            self._set_stage(shown, around, flat=flat, keep_camera=keep_camera)
         elif not keep_camera:
             if flat:
                 self.plotter.view_xy()
@@ -734,7 +738,7 @@ class ResultsScene:
             assert self.limits is not None
             low, high = self.limits
             steps = [low + (high - low) * n / (BAR_LABELS - 1) for n in range(BAR_LABELS)]
-            numbers = [f"{0.0 if abs(v) < 1e-12 * (high - low) else v:.5g}" for v in steps]
+            numbers = [f"{0.0 if abs(v) < 1e-9 * (high - low) else v:.5g}" for v in steps]
             table = seen_colours(self._table)
             draw_bar(self.plotter, table, self.title, numbers, self._pixels(1.0), shaded=shaded)
             return
@@ -752,7 +756,7 @@ class ResultsScene:
         )
         self._bar.SetTitle(f"{self.title}\n ")  # else its letters touch the numbers
 
-    def _set_stage(self, shown: Any, *, flat: bool, keep_camera: bool) -> None:
+    def _set_stage(self, shown: Any, around: Any, *, flat: bool, keep_camera: bool) -> None:
         """Put the camera, the lights and the floor of the presentation in their places.
 
         Once: in the pictures that follow only the body and its shadow move. A point of view
@@ -773,13 +777,16 @@ class ResultsScene:
             points = np.vstack([skin.points(side) for side in sides])
         else:
             points = np.asarray(shown.points, dtype=float)
+        if around is not None:  # its outline is drawn too
+            points = np.vstack((points, around.points))
         body = points
         if studio.reach is not None:
             points = np.vstack((points, studio.reach))
         width, height = map(float, self.plotter.window_size)
         foot = self._bar_share()
         self.plotter.camera.SetWindowCenter(0.0, HEAD - foot)
-        room = FILLED_FRAME * width / height, FILLED_FRAME * (1.0 - foot - HEAD)
+        filled = FILLED_FRAME * studio.margin
+        room = filled * width / height, filled * (1.0 - foot - HEAD)
         if not keep_camera:
             if flat:
                 self.plotter.view_xy()

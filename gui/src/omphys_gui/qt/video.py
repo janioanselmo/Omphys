@@ -113,8 +113,14 @@ class VideoDialog(QDialog):
             self.tr("The mode swings again until about this time, always a whole number of times")
         )
         self.size_box = CompactBox(self)
-        for _ in (*SIZES, OTHER):
-            self.size_box.addItem("")
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Horizontal"), "horizontal"),
+            (self.tr("Square"), "square"),
+            (self.tr("Vertical"), "vertical"),
+            (self.tr("Other"), OTHER),
+        ):
+            self.size_box.addItem(text, name)
         self.width_box = self._number(*SIZE_LIMITS, 1280)
         self.height_box = self._number(*SIZE_LIMITS, 720)
         for side in (self.width_box, self.height_box):
@@ -187,8 +193,7 @@ class VideoDialog(QDialog):
         for side in (self.width_box, self.height_box):
             side.valueChanged.connect(self._sized)
         self.path_edit.textChanged.connect(self._check)
-        self._offer_sizes("usual")
-        self._check()
+        self._size_chosen()
 
     def _number(self, low: int, high: int, value: int) -> WholeBox:
         box = WholeBox(self)
@@ -312,32 +317,13 @@ class VideoDialog(QDialog):
             suffix = {"png": "", "picture": ".png"}.get(self.format, f".{self.format}")
             stem = path.with_suffix("") if path.suffix in {".gif", ".mp4", ".png"} else path
             self.path_edit.setText(str(stem.with_name(stem.name + suffix)))
-        self._offer_sizes(str(self.size_box.currentData()))
-        self._check()
-
-    def _offer_sizes(self, chosen: str) -> None:
-        """Write the sizes of this format in their list, and take the one chosen."""
-        times = 2 if self.format == "picture" else 1
-        names = {
-            "usual": self.tr("Usual, {0}"),
-            "horizontal": self.tr("Horizontal, {0}"),
-            "square": self.tr("Square, {0}"),
-            "vertical": self.tr("Vertical, {0}"),
-        }
-        for place, (name, (width, height)) in enumerate(SIZES.items()):
-            pixels = f"{times * width} \u00d7 {times * height}"
-            self.size_box.setItemText(place, names[name].format(pixels))
-            self.size_box.setItemData(place, name)
-        self.size_box.setItemText(len(SIZES), self.tr("Other"))
-        self.size_box.setItemData(len(SIZES), OTHER)
-        self.size_box.setCurrentIndex(self.size_box.findData(chosen))
         self._size_chosen()
+        self._check()
 
     def _size_chosen(self, _index: int = 0) -> None:
         """Take the size chosen from the list; *Other* leaves the numbers to be written."""
         name = self.size_box.currentData()
         if name == OTHER:
-            self.width_box.setFocus()
             return
         times = 2 if self.format == "picture" else 1
         width, height = SIZES[name]

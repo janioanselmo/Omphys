@@ -47,6 +47,10 @@ class ToolGroups(QWidget):
         """The group whose controls are seen, or ``""``."""
         return self._wanted if self._used.get(self._wanted) is not None else ""
 
+    def put_last(self, widget: QWidget) -> None:
+        """Put something that is always there at the end of the bar."""
+        self._bar.addWidget(widget)
+
     def add(self, name: str, title: str, tip: str) -> QHBoxLayout:
         """Add a group, not offered yet, and return the row for its controls."""
         button = QToolButton(self)

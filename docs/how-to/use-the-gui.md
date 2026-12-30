@@ -747,20 +747,56 @@ asked for, since each step must be read and drawn; steps are kept in memory up t
 mode of vibration or buckling, *Play* swings the shape to both sides instead; its colours stay
 those of the largest displacement, and neither its size nor its speed is the real one.
 
-**Save a video.** *Save video...*, in the group *Animation*, writes that animation to a
-file, with the component, section, deformation, arrows, streamlines, equal values and point of view shown:
+**Save a picture or a video.** *Export...*, over the picture, writes what is shown
+to a file: a picture of it or, for a field with an animation, that animation. Component, section,
+deformation, arrows, streamlines, equal values and point of view are those on the screen:
 
 | Setting | What it does |
 | --- | --- |
-| *Format* | *GIF* plays anywhere but has 256 colours: smooth fields show bands. *MP4* keeps the colours and is smaller, and needs `ffmpeg` (below). *PNG* makes a folder with a numbered picture for each step, exact, for a paper or another program |
+| *Look* | *Plain* is what the window shows, on white, for a paper. *Presentation* is for slides and videos (below) |
+| *Format* | *PNG, the picture shown* is one picture. *GIF* plays anywhere but has 256 colours: smooth fields show bands. *MP4* keeps the colours and is smaller, and needs `ffmpeg` (below). *PNG, a folder* has a numbered picture for each step, exact, for a paper or another program |
 | *Steps*, *One in each* | the first and the last step, and one in each 2, 3... of them |
-| *Pictures per second*, *Size* | the speed, up to 30, and the width and height in pixels (even numbers for an MP4) |
+| *Pictures per second* | the speed, up to 30 |
+| *Duration* | for a mode shape in an MP4: it swings again until about this time, a whole number of times, so that the video can start again without a jump |
+| *Size* | horizontal (1920 × 1080), square (1080 × 1080), vertical (1080 × 1920), the usual one (1280 × 720), or your own (even numbers for an MP4). A picture has twice as many pixels each way |
 | *File* | where it goes; the results folder is proposed |
+
+**The presentation look** has a dark ground, and a solid stands in a pool of light with its shadow
+under it. If you have not turned the view, it is seen from where it best fills the shape of the
+picture; if you have, the direction is yours and the body still fills the picture; and if part of
+it was out of the window, the view is kept as it is. The colours are others than in the window, and
+the colour bar in the picture is theirs: dark violet to pale yellow for a temperature, blue to
+orange for the rest. A displacement near zero shows bare metal, and so does that end of the bar.
+
+A shade changes a colour, and here the colour is the value. So the shade only darkens, to 78 % at
+most, without bright spots, and the bar shows each colour in the light (its upper edge) and in the
+darkest shade (its lower edge). A value read in the darkest shade against the upper edge alone would
+be wrong by up to 9 % of the range, 4 % or less on average. On the metal the reflections say
+nothing: under a quarter of the range, read the colour as "small". A 2D result and a slice have no shade, so their colours
+are exactly those of the bar. For a number, read it in the window: see *Read values*.
+
+The same picture can be made again by a script, with the Python that the GUI runs in:
+
+```python
+from omphys_gui.model.video import VideoJob, export_video
+
+job = VideoJob(
+    results="results",  # the folder with manifest.json
+    field="steady_heat",  # the name of the .pvd file
+    target="plate.png",
+    format="picture",
+    frames=(0,),  # the first step or mode
+    width=3840,
+    height=2160,
+    look="presentation",
+)
+print(export_video(job))
+```
 
 Each step is one picture, with its time written in the corner: steps of different lengths take
 the same time in the video. The colours keep the range over **all** the steps, also those left
 out, so a colour means the same in every picture. For a mode of vibration or buckling the file
-holds one oscillation of the mode shown, 24 pictures. A step whose file cannot be read is left
+holds one oscillation of the mode shown, 24 pictures, or as many as fit the *Duration* asked. A step whose file cannot be read is left
 out, and the message at the end names it.
 
 The pictures are drawn by another process, so the window can be used meanwhile; a bar shows how
@@ -1087,7 +1123,7 @@ problem to report.
    displacement grows along the beam; in *Probes*, *displacement y along axis* is the same
    curve pointing down; in *Quantities* the `reaction_force_y` at `clamped` is 1000 N/m. *Export CSV...* opens in a spreadsheet. Run
    `examples/thermal/ramped_wall/model.yaml`, open *Animation* and press *Play*: the wall warms up and the colour
-   bar does not change. Press *Save video...*, then *Save*: a GIF of the same animation is in the
+   bar does not change. Press *Export...*, then *Save*: a GIF of the same animation is in the
    results folder. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
    beam swings. Save a view or two and press *Report...*: the browser opens a page with the
    model in words and those pictures.

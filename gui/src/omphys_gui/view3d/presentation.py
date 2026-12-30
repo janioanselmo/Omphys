@@ -416,6 +416,10 @@ class Studio:
         """Whether the camera, the lights and the floor are in their places."""
         self.swings = False
         """Whether the body goes as far to the other side: a mode shape."""
+        self.glass = False
+        """Whether only what is inside the body is drawn: its shadow is then a faint one."""
+        self.margin = 1.0
+        """The part of the usual room that the body takes, less than 1 to leave some around it."""
         self.reach: Any = None
         """Other points that must be in the picture: where the body goes later."""
         self._floor: tuple[Any, Any, Any, float] | None = None
@@ -593,7 +597,7 @@ class Studio:
             draw.polygon(corner, fill=255)
         near = np.asarray(image.filter(ImageFilter.GaussianBlur(0.012 * size)), dtype=float)
         wide = np.asarray(image.filter(ImageFilter.GaussianBlur(0.04 * size)), dtype=float)
-        dark = SHADOW * (0.55 * near + 0.45 * wide) / 255.0
+        dark = (0.3 if self.glass else 1.0) * SHADOW * (0.55 * near + 0.45 * wide) / 255.0
         ticks = (np.arange(size) + 0.5) / size * 2.0 - 1.0
         light = np.clip(1.0 - np.hypot(ticks[:, None], ticks[None]), 0.0, 1.0)
         light = light * light * (3.0 - 2.0 * light)
