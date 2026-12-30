@@ -104,7 +104,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* degree 1 in bending (above); the stress at a sharp inner corner has no limit and depends on the mesh.
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
-- *Not verified:* against an experiment; large strains, buckling and motion against another program; 3D against another program.
+- *Not verified:* against an experiment; large strains, buckling and motion against another program.
 
 ## Species (`omphys-species`)
 
@@ -244,6 +244,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 | Wire heated by its current, 3D | Exact | 0.17 %, that of the flat facets of its round side | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_joule_analytic.py) |
 | Two electrodes in salt water, 3D, 20 s | Program (private) | power 0.01 %; warming 0.01 and 0.14 % at the end, up to 0.56 % before it | By hand: [electrodes](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/petri_electrodes_reference/README.md) |
 | Thermal stress in a thick cylinder, radial displacement | Exact (Timoshenko and Goodier) | 1.3·10⁻⁶ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_thermal_expansion.py) |
+| Two steels joined in a hot pipe, properties that follow the temperature, cells of 0.5 mm | Program (NGSolve) | displacement 1.4·10⁻⁷, von Mises stress 0.10 % away from the joint. With 2 mm: 7·10⁻⁶ and 0.37 %. In 3D, a pad on a plate, 1.5 mm: 0.15 % and 1.7 % | By hand: [thermal stress](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/thermal_stress_reference/README.md) |
 | Thermal expansion, plane strain | Manufactured | orders 1.96 and 3.09 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_thermal_expansion.py) |
 
 **Limits**
@@ -251,7 +252,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 - *Refused or absent:* a solid that heats itself as it deforms; a flow and a solid that push each other.
 - *Weak:* a strong coupling may not converge with the default strategy: the run stops. Try the monolithic
   strategy ([how to choose](../how-to/choose-a-coupling-strategy.md)); contacts are refused in it.
-- *Not verified:* against an experiment; thermal stress against another program.
+- *Not verified:* against an experiment.
 
 ## High frequency (`omphys-rf`)
 

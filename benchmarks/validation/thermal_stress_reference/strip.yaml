@@ -1,0 +1,67 @@
+# Strip of carbon and stainless steel, 400 degC on one face and 120 degC on the other.
+# Written by two_steels.py, which has the data and its sources. See README.md.
+schema_version: 1
+name: thermal_stress_strip
+geometry:
+  space: 2d
+  regions: [carbon, stainless]
+  boundaries: [cool, hot, middle, end]
+  source:
+    shapes:
+      a: {primitive: rectangle, size: [100 mm, 6 mm]}
+      b: {primitive: rectangle, size: [100 mm, 4 mm], origin: [0 mm, 6 mm]}
+    regions: {carbon: a, stainless: b}
+    boundaries:
+      cool: [a.ymin]
+      hot: [b.ymax]
+      middle: [a.xmin, b.xmin]
+      end: [a.xmax, b.xmax]
+mesh:
+  max_size: 1 mm
+materials:
+  carbon:
+    regions: carbon
+    properties:
+      youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [210 GPa, 210 GPa, 189 GPa, 168 GPa, 147 GPa, 126 GPa]}}
+      poissons_ratio: 0.3
+      thermal_conductivity: {expression: "54.0[W/(m*K)] + (-0.0333[W/(m*K^2)])*(temperature - 273.15[K])"}
+      thermal_expansion_coefficient: {table: {temperature: [100 degC, 400 degC], value: [1.248e-05 1/K, 1.368e-05 1/K]}}
+  stainless:
+    regions: stainless
+    properties:
+      youngs_modulus: {table: {temperature: [20 degC, 100 degC, 200 degC, 300 degC, 400 degC, 500 degC], value: [200 GPa, 192 GPa, 184 GPa, 176 GPa, 168 GPa, 160 GPa]}}
+      poissons_ratio: 0.3
+      thermal_conductivity: {expression: "14.6[W/(m*K)] + (0.0127[W/(m*K^2)])*(temperature - 273.15[K])"}
+      thermal_expansion_coefficient: {table: {temperature: [100 degC, 400 degC], value: [1.646657e-05 1/K, 1.771712e-05 1/K]}}
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: temperature, boundaries: hot, temperature: 400 degC}
+      - {type: temperature, boundaries: cool, temperature: 120 degC}
+  solid:
+    type: solid_mechanics_plane_stress
+    discretization: {degree: 2}
+    options: {stress_field: discontinuous}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: middle, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: end, displacement_y: 0 m}
+couplings:
+  expansion:
+    type: thermal_expansion
+    physics: {heat: heat, solid: solid}
+    reference_temperature: 20 degC
+studies:
+  main: {steps: [{type: stationary}]}
+probes:
+  bottom: {point: [0 mm, 0 mm]}
+  carbon: {point: [0 mm, 5 mm]}
+  stainless: {point: [0 mm, 9 mm]}
+  top: {point: [0 mm, 10 mm]}
+  away_bottom: {point: [20 mm, 0 mm]}
+  away_carbon: {point: [20 mm, 5 mm]}
+  away_stainless: {point: [20 mm, 9 mm]}
+  away_top: {point: [20 mm, 10 mm]}
+output:
+  formats: []

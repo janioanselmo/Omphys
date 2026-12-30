@@ -18,7 +18,8 @@ builds itself, solve one quick configuration again and check it
 - ``--tool ngsolve``: ``capacitor_fringing_reference`` and ``plate_hole_reference`` (plane
   stress and plane strain), an order 8 run of NGSolve, and ``waveguide_iris_reference`` and
   ``waveguide_capacitive_iris_reference``, an order 3 run (relative 1e-7); and Omphys's
-  finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``).
+  finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``). Also the three plane
+  cases of ``thermal_stress_reference``, at order 8 (not its 3D case).
 
 Usage (from the repository root)::
 
@@ -97,6 +98,8 @@ NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
             **{f"s{ij}_{what}_lossy": 2e-4 for ij in (11, 21) for what in ("modulus", "phase")},
         },
     ),
+    # Measured on 2026-12-30: 2.5e-7, 4.0e-7 and 1.0e-3 (a point 5 mm from the joint).
+    "thermal_stress_reference": ("p8_l6_h2.5", "h0.5", {"T_": 1e-6, "u": 1.5e-6, "vm_": 3e-3}),
 }
 
 
