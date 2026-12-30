@@ -362,9 +362,9 @@ class ResultsView(QWidget):
         )
         self.fixed_box.toggled.connect(self._fixed_toggled)
 
-        self.video_button = QPushButton(self.tr("Save &video..."), self)
+        self.video_button = QPushButton(self.tr("Picture or &video..."), self)
         self.video_button.setToolTip(
-            self.tr("Save the animation as a GIF, an MP4 or a picture for each step")
+            self.tr("Save what is shown as a picture, or its animation as a GIF or an MP4")
         )
         self.video_button.clicked.connect(self._save_video)
         self.video_row = VideoRow(self)
@@ -402,7 +402,7 @@ class ResultsView(QWidget):
 
         for widget, name in (
             (self.save_view_button, self.tr("Save what is shown as a view of the model")),
-            (self.video_button, self.tr("Save the animation to a file")),
+            (self.video_button, self.tr("Save a picture or a video")),
             (self.report_button, self.tr("Write a report of these results")),
             (self.check_button, self.tr("Check the mesh of these results")),
             (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
@@ -456,6 +456,7 @@ class ResultsView(QWidget):
         corner = QWidget(self)
         saving = QHBoxLayout(corner)
         saving.setContentsMargins(0, 0, 0, 0)
+        saving.addWidget(self.video_button)
         saving.addWidget(self.save_view_button)
         saving.addWidget(self.report_button)
         saving.addWidget(self.check_button)
@@ -539,13 +540,12 @@ class ResultsView(QWidget):
         animation = self.tools.add(
             ANIMATION,
             self.tr("Animation"),
-            self.tr("Go through the steps, play them and save a video"),
+            self.tr("Go through the steps and play them"),
         )
         animation.addWidget(self.play_button)
         animation.addWidget(self.time_slider, 1)
         animation.addWidget(self.speed_box)
         animation.addWidget(self.fixed_box)
-        animation.addWidget(self.video_button)
 
     def _in_order(self) -> tuple[QWidget, ...]:
         """Return the controls over the picture in the order they are read, for the Tab key."""
@@ -572,7 +572,6 @@ class ResultsView(QWidget):
             self.time_slider,
             self.speed_box,
             self.fixed_box,
-            self.video_button,
         )
 
     def _offer_groups(self) -> None:
@@ -1082,7 +1081,7 @@ class ResultsView(QWidget):
         plays = field is not None and self.plays(field)
         self.play_button.setEnabled(plays)
         self.speed_box.setEnabled(plays)
-        self.video_button.setEnabled(plays and not self.video_row.busy)
+        self.video_button.setEnabled(shown and not self.video_row.busy)
         self.report_button.setEnabled(self.results is not None and not self.report_row.busy)
         self.check_button.setEnabled(self.results is not None)
         self.readings.extremes_box.setEnabled(shown)
@@ -1177,24 +1176,33 @@ class ResultsView(QWidget):
 
     # ------------------------------------------------------------------ video
     def _save_video(self) -> None:
-        """Ask how to save the animation, and start saving it in the background."""
+        """Ask how to save a picture or the animation, and start it in the background."""
         field = self.field
         if field is None or self.results is None:
             return
         self.play_button.setChecked(False)
         check = self.canvas.graphics
         if check is not None and not check.ok:  # it draws with the same OpenGL
-            self.status.setText(check.message(self.tr("Nor can a video be drawn.")))
+            self.status.setText(check.message(self.tr("Nor can a picture or a video be drawn.")))
             return
         dialog = VideoDialog(
-            self, self.results.folder, field, self.frame_box.currentIndex(), self.speed_box.value()
+            self,
+            self.results.folder,
+            field,
+            self.frame_box.currentIndex(),
+            self.speed_box.value(),
+            plays=self.plays(field),
         )
         if not dialog.exec():
             return
         display = self.display
         span = self.ranges.get(field.stem)
+        if dialog.format == "picture":
+            span = display.span
         camera = None
-        if self.canvas.plotter is not None and self._camera_set:
+        # The presentation looks for a point of view that fills its shape, unless one was chosen.
+        chosen = dialog.look == "plain" or self.camera is not None
+        if self.canvas.plotter is not None and self._camera_set and chosen:
             seen = self.canvas.plotter.camera
             shown = self.canvas.plotter.window_size
             angle = view_angle(seen.view_angle, (shown[0], shown[1]), dialog.picture_size)

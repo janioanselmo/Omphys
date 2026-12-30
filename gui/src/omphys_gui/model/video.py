@@ -50,6 +50,15 @@ SIZE_LIMITS = (64, 4096)
 """Smallest and largest width or height of a picture, in pixels."""
 
 
+SIZES = {
+    "usual": (1280, 720),
+    "horizontal": (1920, 1080),
+    "square": (1080, 1080),
+    "vertical": (1080, 1920),
+}
+"""Width and height of a video, in pixels, by what it is for; a picture has twice as many."""
+
+
 class VideoError(Exception):
     """The animation cannot be saved; the message says why."""
 

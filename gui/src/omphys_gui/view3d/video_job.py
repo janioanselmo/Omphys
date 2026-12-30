@@ -34,10 +34,12 @@ from omphys_gui.model.video import (
 )
 from omphys_gui.view3d.presentation import GROUND, Studio
 from omphys_gui.view3d.results import (
+    DISPLACEMENT,
     Display,
     FieldRange,
     ResultsScene,
     Section,
+    attach_displacement,
     automatic_scale,
     load_deformable,
     load_frame,
@@ -158,6 +160,8 @@ class Drawing:
                 equal_values=0 if self.swings else job.equal_values,
                 shown=shown_in(field.unit, job.unit),
             )
+            if scene.studio is not None and not placed and warp and not field.modes:
+                scene.studio.reach = self._end(moved, warp)
             if job.camera is not None and not placed:
                 self._place_camera(scene.plotter, job.camera)
                 placed = True
@@ -170,6 +174,19 @@ class Drawing:
             for picture in range(SWING_PICTURES):
                 scene.swing(math.cos(2.0 * math.pi * picture / SWING_PICTURES))
                 yield
+
+    def _end(self, moved: ResultField | None, warp: float) -> Any:
+        """Return where the body is in the last picture: it must not grow out of the frame."""
+        import numpy as np
+
+        if moved is None or len(self.job.frames) < 2:
+            return None
+        try:
+            mesh = load_frame(moved, moved.frames[self.job.frames[-1]])
+        except ResultsError:
+            return None
+        attach_displacement(mesh, moved)
+        return np.asarray(mesh.points + warp * mesh.point_data[DISPLACEMENT])
 
     @staticmethod
     def _place_camera(plotter: Any, camera: tuple[float, ...]) -> None:

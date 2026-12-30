@@ -584,7 +584,7 @@ class ResultsScene:
         self.plotter = plotter
         self.paint = paint
         self._text_scale = text_scale or 1.0
-        self._studio = studio
+        self.studio = studio
         self._table: Any = None
         self._bar: Any = None
         self._mapper: Any = None
@@ -659,10 +659,10 @@ class ResultsScene:
         self.drawn = shown
 
         self.clear(render=False)
-        if self._studio is not None:
+        if self.studio is not None:
             moved = tells_displacement(field, display.component) and self._from_zero()
             self._table = colours(field.unit, moved=moved)
-            self._studio.skin = None
+            self.studio.skin = None
         flat = mesh.bounds[4] == mesh.bounds[5]
         # In 2D the outline also tells the dark end of the colours from a dark background.
         apart = flat and self.paint != LIGHT
@@ -670,7 +670,7 @@ class ResultsScene:
         marked = marks.streamlines is not None or marks.equal is not None
         inside = marked and not flat and display.section.kind != "slice"
         behind = display.warp is not None or display.section.kind != "none"
-        if self._studio is not None:  # the shape at rest would only be in the way
+        if self.studio is not None:  # the shape at rest would only be in the way
             behind = apart = display.section.kind != "none"
         if apart or behind:
             self.plotter.add_mesh(
@@ -682,8 +682,8 @@ class ResultsScene:
                 pickable=False,
             )
         if shown.n_points:
-            if not flat and self._studio is not None:
-                self._studio.skin = Skin(cut, COLOUR, DISPLACEMENT)
+            if not flat and self.studio is not None:
+                self.studio.skin = Skin(cut, COLOUR, DISPLACEMENT)
             if not inside:
                 self._draw_body(shown, solid=not flat and display.section.kind != "slice")
                 self._seen.append((shown, cut))
@@ -697,7 +697,7 @@ class ResultsScene:
                 self._draw_arrows(shown, field, mesh.length, largest)
         self._draw_pins(pins)
         self.plotter.set_background(self.paint.paper)
-        if self._studio is not None:
+        if self.studio is not None:
             self._set_stage(shown, flat=flat, keep_camera=keep_camera)
         elif not keep_camera:
             if flat:
@@ -721,7 +721,7 @@ class ResultsScene:
 
     def _draw_body(self, shown: Any, *, solid: bool) -> None:
         """Draw the geometry in the colours of the field."""
-        studio = self._studio
+        studio = self.studio
         if studio is None or not solid or studio.skin is None or studio.skin.surface is None:
             self._draw_values(shown, FIELD_ACTOR, line_width=6, point_size=12)
             return
@@ -730,15 +730,13 @@ class ResultsScene:
         studio.draw(self._table, self.limits, COLOUR, FIELD_ACTOR)
 
     def _draw_bar(self, mapper: Any, *, shaded: bool) -> None:
-        if self._studio is not None:
+        if self.studio is not None:
             assert self.limits is not None
             low, high = self.limits
             steps = [low + (high - low) * n / (BAR_LABELS - 1) for n in range(BAR_LABELS)]
             numbers = [f"{0.0 if abs(v) < 1e-12 * (high - low) else v:.5g}" for v in steps]
             table = seen_colours(self._table)
-            draw_bar(
-                self.plotter, table, self.title, numbers, self._pixels(1.0), shaded=shaded
-            )
+            draw_bar(self.plotter, table, self.title, numbers, self._pixels(1.0), shaded=shaded)
             return
         self._bar = self.plotter.add_scalar_bar(
             title=self.title,
@@ -763,7 +761,7 @@ class ResultsScene:
         """
         import numpy as np
 
-        studio = self._studio
+        studio = self.studio
         assert studio is not None
         if studio.ready:
             studio.moved()
@@ -851,7 +849,7 @@ class ResultsScene:
             if name == EQUAL_ACTOR:  # of one colour each: without light it would have no shape
                 self._draw_values(moved, name, lighting=True, ambient=0.55, diffuse=0.5)
             else:
-                if self._studio is None:
+                if self.studio is None:
                     self._draw_values(moved, name, line_width=3)
                 else:
                     tubes = moved.tube(radius=2e-3 * mesh.length)
@@ -1089,8 +1087,8 @@ class ResultsScene:
         if self._edges is not None:
             drawn, still, movement = self._edges
             drawn.points = still + factor * self._scale * movement
-        if self._studio is not None:
-            self._studio.swing(factor * self._scale)
+        if self.studio is not None:
+            self.studio.swing(factor * self._scale)
         self.plotter.render()
 
     def _draw_edges(self, cut: Any) -> None:
@@ -1104,9 +1102,9 @@ class ResultsScene:
             self._edges = edges, still, movement
         self.plotter.add_mesh(
             edges,
-            color=self.paint.ink if self._studio is None else EDGE,
-            line_width=2 if self._studio is None else 1.2 * self._text_scale,
-            opacity=1.0 if self._studio is None else 0.45,
+            color=self.paint.ink if self.studio is None else EDGE,
+            line_width=2 if self.studio is None else 1.2 * self._text_scale,
+            opacity=1.0 if self.studio is None else 0.45,
             name=EDGES_ACTOR,
             reset_camera=False,
             pickable=False,

@@ -31,7 +31,7 @@ EDGE = "#9fd6cc"
 DARKEST = 0.78
 """What the shade leaves of a colour where no light falls."""
 
-SHIFT = 0.11
+SHIFT = 0.09
 """How far, in parts of the range, the shade moves a value read on the colour bar, at most."""
 
 LIGHTS = ((0.0, 0.24, 0.97, 0.8), (0.9, 0.44, 0.08, 0.4), (-0.51, 0.86, -0.09, 0.4))
@@ -391,7 +391,9 @@ def _surroundings_texture() -> Any:
     grid = pv.ImageData(dimensions=(picture.shape[1], picture.shape[0], 1))
     grid.point_data["light"] = picture[::-1].reshape(-1, 3)
     grid.set_active_scalars("light")
-    texture = pv.Texture(grid)
+    texture: Any = pv.Texture(  # type: ignore[no-untyped-call]
+        grid
+    )
     texture.SetColorModeToDirectScalars()
     texture.MipmapOn()
     texture.InterpolateOn()
@@ -416,7 +418,7 @@ class Studio:
         """Whether the body goes as far to the other side: a mode shape."""
         self.reach: Any = None
         """Other points that must be in the picture: where the body goes later."""
-        self._floor: tuple[Any, Any, Any, float, Any] | None = None
+        self._floor: tuple[Any, Any, Any, float] | None = None
         self._parts: list[Any] = []
 
     def draw(self, table: Any, limits: tuple[float, float], colour: str, name: str) -> None:
@@ -547,7 +549,7 @@ class Studio:
         corners = np.array([centre + half * (a * across + b * along) for a, b in _CORNERS])
         plane = pv.PolyData(corners, faces=[4, 0, 1, 2, 3])
         plane.active_texture_coordinates = np.array(_CORNERS) / 2.0 + 0.5
-        self._floor = centre, across, along, half, up
+        self._floor = centre, across, along, half
         self.plotter.add_mesh(
             plane,
             texture=self._painted(),
@@ -580,7 +582,7 @@ class Studio:
         from PIL import Image, ImageDraw, ImageFilter
 
         assert self._floor is not None and self.skin is not None
-        centre, across, along, half, up = self._floor
+        centre, across, along, half = self._floor
         size = FLOOR_PIXELS
         corners = np.asarray(self.skin.surface.points, dtype=float) - centre
         places = np.column_stack((corners @ across, -(corners @ along))) / half
@@ -602,7 +604,9 @@ class Studio:
         grain = np.random.default_rng(1).random((size, size, 1)) * np.minimum(
             1.0, 400.0 * light[..., None]
         )
-        texture = pv.Texture(np.floor(painted + grain).astype(np.uint8))
+        texture: Any = pv.Texture(  # type: ignore[no-untyped-call]
+            np.floor(painted + grain).astype(np.uint8)
+        )
         texture.InterpolateOn()
         return texture
 
@@ -654,7 +658,7 @@ def draw_bar(
     count = len(table)
     across = left + long * np.arange(count) / (count - 1)
     low = np.column_stack((across, np.full(count, foot), np.zeros(count)))
-    points = np.vstack((low, low + [0.0, thick, 0.0]))
+    points = np.vstack((low, low + np.array([0.0, thick, 0.0])))
     first = np.arange(count - 1)
     faces = np.column_stack((np.full(count - 1, 4), first, first + 1, first + 1 + count))
     strip = pv.PolyData(points, faces=np.column_stack((faces, first + count)).ravel())
