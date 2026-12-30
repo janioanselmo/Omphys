@@ -1,0 +1,55 @@
+# A cup of coffee that cools on the table: when can it be drunk?
+# Run it with:  omphys run examples/thermal/cup_of_coffee/model.yaml
+schema_version: 1
+name: cup_of_coffee
+description: Porcelain cup at 22 degC with coffee at 85 degC, cooled by the air of the room for an hour.
+parameters:
+  R: 38 mm                  # inside radius
+  wall: 4 mm
+  bottom: 5 mm
+  height: 95 mm             # of the cup
+  level: 80 mm              # of the coffee, from the bottom inside
+  h: 12 W/(m^2*K)           # illustrative: still air and radiation around the cup
+  h_top: 40 W/(m^2*K)       # illustrative: the same and the steam that leaves the coffee
+  T_room: 22 degC
+geometry:
+  space: 2d_axisymmetric
+  regions: [coffee, cup]
+  boundaries: [surface, outside, table]
+  source:
+    shapes:
+      liquid: {primitive: rectangle, size: [$R, $level], origin: [0 mm, $bottom]}
+      whole: {primitive: rectangle, size: [$(R + wall), $height]}
+      inside: {primitive: rectangle, size: [$R, $(height - bottom)], origin: [0 mm, $bottom]}
+    regions:
+      coffee: liquid
+      cup: {difference: [whole, inside]}
+    boundaries:
+      surface: liquid.ymax
+      outside: [whole.xmax, whole.ymax]
+      table: whole.ymin
+mesh: {max_size: 2 mm}
+materials:
+  coffee:                   # as water at 60 degC; it turns round by itself, so the heat spreads fast in it:
+    regions: coffee         # a conductivity 30 times larger stands for that
+    properties: {density: 983 kg/m^3, heat_capacity: 4185 J/(kg*K), thermal_conductivity: 20 W/(m*K)}
+  porcelain:
+    regions: cup
+    properties: {density: 2400 kg/m^3, heat_capacity: 900 J/(kg*K), thermal_conductivity: 1.5 W/(m*K)}
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    initial:                # the hot coffee is poured in the cup of the shelf
+      temperature: {expression: "if(r <= R and z >= bottom and z <= bottom + level, 358.15[K], 295.15[K])"}
+    boundary_conditions:
+      - {type: convection, boundaries: surface, heat_transfer_coefficient: $h_top, external_temperature: $T_room}
+      - {type: convection, boundaries: outside, heat_transfer_coefficient: $h, external_temperature: $T_room}
+studies:
+  cooling:
+    steps:
+      - {type: transient, span: {end: 60 min, step: 30 s}, output_every: 4}
+probes:
+  middle: {point: [0 mm, 45 mm]}
+  handle_side: {point: [42 mm, 45 mm]}
+output: {formats: [xdmf, vtk], region_aggregates: [temperature]}

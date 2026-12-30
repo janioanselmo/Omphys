@@ -10,6 +10,10 @@ and a short README explaining what it shows.
 | [`thermal/hot_water_pipe`](thermal/hot_water_pipe/README.md) | A copper pipe with hot water, bare and insulated: 27.34 and 8.814 W per metre against the closed form. |
 | [`thermal/heat_sink`](thermal/heat_sink/README.md) | An aluminium heat sink with seven fins under 20 W: 58.7 °C at the chip, against the formula of an array of fins (58.5 °C). |
 | [`thermal/copper_trace`](thermal/copper_trace/README.md) | A copper trace that heats a circuit board with its 4 A: 21.5 K above the air, against a cosine series. |
+| [`thermal/processor_board`](thermal/processor_board/README.md) | A circuit board with a 90 W processor under a heat sink of 15 fins, and the parts around it: 68 °C at the processor, the heat sink against the sum by hand. |
+| [`thermal/boiled_egg`](thermal/boiled_egg/README.md) | An egg from the fridge in boiling water: 13 minutes until the middle sets, against the exact solution of a ball. |
+| [`thermal/cup_of_coffee`](thermal/cup_of_coffee/README.md) | A cup of coffee that cools on the table: 23 minutes to 60 °C, next to the sum with one temperature for all of it. |
+| [`thermal/heated_floor`](thermal/heated_floor/README.md) | A tiled floor heated by pipes of warm water: 91 W/m² and a floor even within 0.8 °C, against the formula of a row of pipes. |
 | [`thermal/pipe_insulation`](thermal/pipe_insulation/README.md) | Axisymmetric (r, z) model of a pipe's insulation with convection, against the radial analytical solution. |
 | [`thermal/hollow_sphere`](thermal/hollow_sphere/README.md) | Hollow sphere built from two Gmsh spheres by a boolean difference (ADR 0046), boundaries named by the sphere they lie on, against the radial solution. |
 | [`thermal/reentrant_corner`](thermal/reentrant_corner/README.md) | L-shaped plate with an unbounded gradient at the inner corner, the mesh refined there (`mesh.refinements`), against the exact singular solution. |
@@ -27,8 +31,13 @@ and a short README explaining what it shows.
 | [`solid/bracket_with_hole`](solid/bracket_with_hole/README.md) | A steel bracket pulled beside its hole: the stress is 3.35 times that of the plain bar, against Heywood's fit. |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
+| [`solid/tuning_fork`](solid/tuning_fork/README.md) | A steel tuning fork, from shapes: its note, 441 Hz, and the modes of its stem, against a bar held at the bottom of the bow. |
+| [`solid/glockenspiel_bar`](solid/glockenspiel_bar/README.md) | A steel bar with nothing holding it, the A of 880 Hz: six modes of zero frequency, then the note, against Euler-Bernoulli. |
+| [`solid/connecting_rod`](solid/connecting_rod/README.md) | A connecting rod pulled with 20 kN: how much it stretches, and the stress of its shank against F/A. |
 | [`flow/lid_driven_cavity`](flow/lid_driven_cavity/README.md) | Laminar flow in a square cavity whose lid slides (Navier-Stokes, Re = 100, and 400 with a parameter): the velocity on the centre lines against Ghia, Ghia and Shin (1982). |
 | [`flow/heated_pipe`](flow/heated_pipe/README.md) | Water heated in a pipe by a uniform wall flux (axisymmetric): the velocity is solved, then carries the heat; flow rate and developed temperature profile against theory, and energy balance. |
+| [`flow/copper_coil`](flow/copper_coil/README.md) | Cold water in a small copper coil kept hot outside (3D, half by symmetry): it leaves at 37.0 °C, where a straight tube of the same length would give 33.2 °C. |
+| [`flow/vortex_street`](flow/vortex_street/README.md) | Flow past a round post at Reynolds number 100: vortices leave it one side after the other; their rhythm and the drag against a published benchmark. |
 | [`flow/heated_cavity`](flow/heated_cavity/README.md) | Natural convection of air in a square cavity heated from one side: the flow reads the temperature (Boussinesq) and carries it, one coupled group; velocities and Nusselt number against de Vahl Davis (1983). |
 | [`flow/thermosolutal_cavity`](flow/thermosolutal_cavity/README.md) | The same cavity with moist air: the flow reads the temperature and the concentration of the vapour, two buoyancies in one coupled group of three physics; the same benchmark at the sum of the two Rayleigh numbers. |
 | [`species/reactive_channel`](species/reactive_channel/README.md) | Steady transport along a channel with plug flow, dispersion and first-order decay, SUPG on (the default): outlet concentration and molar flows against the closed form. |

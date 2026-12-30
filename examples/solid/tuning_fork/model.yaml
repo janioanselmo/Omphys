@@ -1,0 +1,35 @@
+# A steel tuning fork held by the ball of its stem: its natural frequencies.
+schema_version: 1
+name: tuning_fork
+parameters:
+  L: 85.7 mm       # straight part of each prong: it sets the note
+  cell: 2.5 mm
+geometry:
+  space: 3d
+  regions: [fork]
+  boundaries: [held]
+  source:
+    shapes:
+      left: {primitive: box, size: [5 mm, $L, 7 mm], origin: [-9.5 mm, 0 mm, -3.5 mm]}
+      right: {primitive: box, size: [5 mm, $L, 7 mm], origin: [4.5 mm, 0 mm, -3.5 mm]}
+      bow: {primitive: cylinder, radius: 9.5 mm, inner_radius: 4.5 mm, height: 7 mm, origin: [0 mm, 0 mm, -3.5 mm]}
+      below: {primitive: box, size: [19 mm, 9.5 mm, 7 mm], origin: [-9.5 mm, -9.5 mm, -3.5 mm]}
+      stem: {primitive: cylinder, radius: 2.7 mm, height: 43 mm, origin: [0 mm, -50.5 mm, 0 mm], axis: y}
+      ball: {primitive: sphere, radius: 5.2 mm, center: [0 mm, -50.5 mm, 0 mm]}
+    regions:
+      fork: {union: [left, right, {intersection: [bow, below]}, stem, ball]}
+    boundaries: {held: ball.outer}
+mesh: {max_size: $cell, geometric_order: 2, optimize: true}
+materials:
+  steel:
+    regions: fork
+    properties: {youngs_modulus: 200 GPa, poissons_ratio: 0.3, density: 7850 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: held}
+studies:
+  notes: {steps: [{type: eigenfrequency, modes: 4, normalization: max}]}
+output: {formats: [xdmf, vtk]}

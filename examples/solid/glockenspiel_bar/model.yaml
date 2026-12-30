@@ -1,0 +1,31 @@
+# A steel bar of a glockenspiel, free in the air: the note it sounds.
+# Run it with:  omphys run examples/solid/glockenspiel_bar/model.yaml
+schema_version: 1
+name: glockenspiel_bar
+description: Steel bar of 171.5 x 25 x 5 mm with nothing holding it; its first note is the A of 880 Hz.
+parameters:
+  L: 171.5 mm        # shorter bars sound higher: the note goes with 1/L^2
+  width: 25 mm
+  thick: 5 mm            # and with the thickness
+geometry:
+  space: 3d
+  regions: [bar]
+  boundaries: [surface]
+  source:
+    primitive: box
+    size: [$L, $width, $thick]
+    sides: {surface: [xmin, xmax, ymin, ymax, zmin, zmax]}
+mesh: {max_size: 4 mm, optimize: true}
+materials:
+  steel:
+    regions: bar
+    properties: {youngs_modulus: 200 GPa, poissons_ratio: 0.3, density: 7850 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+studies:
+  notes:
+    steps:
+      - {type: eigenfrequency, modes: 10, normalization: max}   # the first six only move the whole bar
+output: {formats: [xdmf, vtk]}
