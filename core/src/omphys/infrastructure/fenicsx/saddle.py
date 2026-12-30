@@ -49,6 +49,15 @@ velocity then leaves residuals alike in both. GMRES stops when that norm fell by
 The residual is computed again at the end from the matrix, and a solution that does not have it
 is refused: nothing is returned that was not checked.
 
+**In a coupled group** (ADR 0080) the other fields :math:`t_1, t_2, \dots` (a temperature, a
+concentration) are solved first, one after the other, each by a multigrid cycle of its own block,
+then the pressure as above, and the velocity with what they all do to it:
+
+.. math:: u = \tilde F^{-1} \Bigl(r_u - G p - \sum_k B_k t_k\Bigr),
+
+with :math:`B_k` the momentum equations in :math:`t_k` (buoyancy, a viscosity that follows the
+temperature). What the velocity does to the others is left to GMRES.
+
 petsc4py and dolfinx are imported inside the functions.
 """
 

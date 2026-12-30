@@ -670,7 +670,7 @@ No automatic test has a coupled group in three dimensions; `benchmarks/validatio
 
 ## Not yet
 
-The iterative solver in a step with other coupled physics or with periodic sides, eigenvalue
+The iterative solver in the segregated loop or with periodic sides, eigenvalue
 studies and state variables: each is refused with a message.
 
 ## References

@@ -1352,9 +1352,11 @@ studies:
         solver: {linear_solver: iterative}
 ```
 
-- It takes a `laminar_flow` on its own, stationary or transient. A step where other physics are
-  solved together with the flow, and a flow with periodic sides, are refused: use `direct`. Heat
-  or species that the flow carries go in a later step, with a solver of their own.
+- It takes a `laminar_flow` on its own, stationary or transient, or in one coupled group with
+  `coupling_strategy: monolithic` (ADR 0080), as in natural convection. The other physics of the
+  group have one scalar field each, such as the temperature or a concentration. The segregated loop
+  and periodic sides are refused: use `direct`. Heat or species that the flow only carries go in a
+  later step, with a solver of their own.
 - Each linear system is solved to `relative_tolerance`, and the answer is that of the direct solver
   to about that. It never returns a field that did not reach it: the run stops and says what to do.
 - It is made for low and moderate Reynolds numbers. A mesh too coarse for the convection, or a

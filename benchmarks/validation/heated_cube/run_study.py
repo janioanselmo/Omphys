@@ -1,8 +1,9 @@
-"""Heated cube (model.yaml) with both coupling strategies, against published values (README.md).
+"""Heated cube (model.yaml) with the coupling strategies, against published values (README.md).
 
     python run_study.py                                   # Ra 1e3 and 1e4 on three meshes
     python run_study.py --rayleigh 1e5 --meshes 12:36     # cells per side: inside:at the sides
-    python run_study.py --transient                       # the start from rest, both strategies
+    python run_study.py --transient                       # the start from rest
+    python run_study.py --strategies iterative --rayleigh 1e5 --meshes 14:36
 
 Each run is a process of its own, so the memory printed is its own (the largest resident
 size, Linux only).
@@ -24,12 +25,19 @@ STEADY = "{type: stationary, coupling: {acceleration: aitken, max_iterations: 20
 STATIONARY = {
     "segregated": STEADY,
     "monolithic": "{type: stationary, coupling_strategy: monolithic}",
+    "iterative": (  # the monolithic group without a factorisation (ADR 0080)
+        "{type: stationary, coupling_strategy: monolithic, solver: {linear_solver: iterative}}"
+    ),
 }
 MARCH = "{{type: transient, scheme: bdf2, span: {{end: 0.3 s, step: 0.02 s}}, {how}}}"
 TRANSIENT = {
     "segregated": MARCH.format(how="coupling: {tolerance: 1e-8, max_iterations: 60}"),
     "monolithic": MARCH.format(
         how="coupling_strategy: monolithic, solver: {relative_tolerance: 1e-8}"
+    ),
+    "iterative": MARCH.format(
+        how="coupling_strategy: monolithic, "
+        "solver: {linear_solver: iterative, relative_tolerance: 1e-8}"
     ),
 }
 NUSSELT = {1e3: 1.070, 1e4: 2.054, 1e5: 4.335, 1e6: 8.666}
@@ -88,6 +96,9 @@ def solve_one(rayleigh: float, inside: int, wall: int, strategy: str, march: boo
                 "u": largest(rows, "vertical", 0, "z [m]"),
                 "w": largest(rows, "horizontal", 2, "x [m]"),
                 "iterations": entry["iterations"],
+                "linear": [
+                    n for n in report.result.info.get("notes", ()) if "iterative linear" in n
+                ],
                 "seconds": seconds,
                 "gigabytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20,
                 "info": report.result.info,
@@ -103,7 +114,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
     parser.add_argument("--rayleigh", type=float, nargs="+", default=[1e3, 1e4])
     parser.add_argument("--meshes", nargs="+", default=["6:8", "8:12", "10:16"])
-    parser.add_argument("--strategies", nargs="+", default=list(STATIONARY))
+    parser.add_argument(
+        "--strategies", nargs="+", default=["segregated", "monolithic"], choices=list(STATIONARY)
+    )
     parser.add_argument("--transient", action="store_true", help="from rest to 0.3 L^2/alpha")
     parser.add_argument("--one", action="store_true", help=argparse.SUPPRESS)
     asked = parser.parse_args()
@@ -132,7 +145,7 @@ def main() -> None:
                 )
                 if rayleigh in NUSSELT and not asked.transient:
                     line += f"; {found['nusselt'] / NUSSELT[rayleigh] - 1:+.2%} from the reference"
-                print(line, flush=True)
+                print("; ".join([line, *found["linear"]]), flush=True)
                 for instant, value in found["history"][4::5]:
                     print(f"    t {instant:.2f}  heat flow out of the cold side {value:.6f}")
 
