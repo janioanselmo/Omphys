@@ -18,7 +18,7 @@ The [desktop interface](use-the-gui.md) does run natively, and installs the solv
    and open Omphys again: press *Continue*, and it goes on from there, without a new download.
 5. When the bar says *Ready*, models run.
 
-The button is there from the version after 1.5.0 on. It needs Windows 11, or Windows 10 version 2004 (build 19041) or later, a 64-bit
+The button is there from version 1.6.0 on. It needs Windows 11, or Windows 10 version 2004 (build 19041) or later, a 64-bit
 Intel or AMD processor, 6 GB free on the disk, and downloads 1 GB (measured in version 1.5.0). If something is
 missing, it says so before the download.
 

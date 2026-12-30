@@ -4,9 +4,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="battery",
-    version="1.5.0",
+    version="1.6.0",
     kind=ModuleKind.APPLICATION,
-    core_compatibility=">=1.5,<2",
+    core_compatibility=">=1.6,<2",
     summary=(
         "Lithium-ion cells: the heat of an electrochemical model in a region of a thermal model"
     ),

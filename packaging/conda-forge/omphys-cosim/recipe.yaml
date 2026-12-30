@@ -7,7 +7,7 @@ schema_version: 1
 
 context:
   name: omphys-cosim
-  version: "1.5.0"
+  version: "1.6.0"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -31,7 +31,7 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=1.5,<2
+    - omphys >=1.6,<2
 
 tests:
   - python:
