@@ -401,11 +401,22 @@ $\mu = -1/\lambda$, with $\mathbf{K}$ positive definite. The initial-displacemen
 stiffness (the terms linear in the prebuckling displacement gradient) is left out,
 as in the classical linear buckling analysis; the verification checks that the
 Saint Venant–Kirchhoff tangent minus $\mathbf{K}$, that term and
-$\mathbf{K}_\sigma$ is of second order in the prestrain. The change of
-a `pressure` as the surface turns is left out too: the load keeps its direction. In a thin ring pressed from
-outside the coefficient of $E I / R^3$ is then 4, and 3 under a fluid, whose pressure follows the
-wall (Lévy 1884; Timoshenko and Gere, *Theory of Elastic Stability*, 7.3); the validation and the
-run warn. Euler columns (plane
+$\mathbf{K}_\sigma$ is of second order in the prestrain. With
+`pressure_direction: follows_surface` (ADR 0081) a pressure turns with the surface, and $\mathbf{K}_\sigma$ gains the
+derivative of its work,
+
+$$
+k_p(\mathbf{u}, \mathbf{v}) = \int_\Gamma p \left[ (\nabla \cdot \mathbf{u}) \, \mathbf{n} -
+(\nabla \mathbf{u})^T \mathbf{n} \right] \cdot \mathbf{v} \, ds ,
+$$
+
+which is symmetric for a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry; the run
+refuses the others. In plane stress the change of the thickness is left out. With `fixed`, the default, the load keeps its
+direction and $k_p$ is left out. In a thin ring pressed from outside the coefficient of $E' I / R^3$ is 3 with the first (Lévy
+1884; Timoshenko and Gere, *Theory of Elastic Stability*, 7.3) and 4 with the second. The first is found to $-0.19$,
+$-0.048$ and $-0.012$ % for walls of 1/25, 1/50 and 1/100 of the radius (`test_solid_following_pressure.py`).
+
+Euler columns (plane
 stress, P2, $L/h = 50$): fixed–free $-2.8 \times 10^{-4}$ from
 $\pi^2 EI / (4 L^2)$ (shear), pinned–pinned within $3.4 \times 10^{-3}$ of
 $\pi^2 EI / L^2$.

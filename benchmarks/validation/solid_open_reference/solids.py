@@ -194,12 +194,12 @@ def _march(end: float, step: float, every: int = 1, more: str = "") -> str:
     return f"{{type: transient, span: {{end: {end!r} s, step: {step!r} s}}{each}{more}}}"
 
 
-FLUID = "pressure_direction: follows_surface"
+DEAD, FLUID = "pressure_direction: fixed", "pressure_direction: follows_surface"
 
 
-def ring(name: str = "ring", size: float = 2.0, options: str = "") -> str:
+def ring(name: str = "ring", size: float = 2.0, options: str = DEAD) -> str:
     """Quarter of a thin pipe under pressure from outside (plane strain, linear buckling)."""
-    way = "follows the wall" if options else "keeps its direction"
+    way = "follows the wall" if options == FLUID else "keeps its direction"
     a, b = RING_RADII
     shapes = [
         f"outer: {{primitive: disk, radius: {b:g} mm, center: [0 mm, 0 mm]}}",

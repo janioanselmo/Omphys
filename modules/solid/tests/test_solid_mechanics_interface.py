@@ -6,7 +6,7 @@ from omphys.domain.geometry import Space
 from omphys.domain.physics import BoundaryConditionKind, FieldRank, Placement
 from omphys.domain.shared import InvariantViolationError, Quantity, UnitError
 from omphys.infrastructure.plugins import EntryPointPhysicsCatalog
-from omphys.interfaces.api import validate
+from omphys.interfaces.api import ValidationReport, validate
 from omphys_solid import MANIFEST
 from omphys_solid.domain import SOLID_MECHANICS, SOLID_MECHANICS_PLANE_STRESS, components
 
@@ -421,6 +421,7 @@ def test_material_model_options() -> None:
     assert [str(o.name) for o in SOLID_MECHANICS_PLANE_STRESS.options] == [
         "material_model",
         "stress_field",
+        "pressure_direction",
     ]
     for interface in (SOLID_MECHANICS, SOLID_MECHANICS_PLANE_STRESS):
         stress = interface.option("stress_field")
@@ -914,6 +915,7 @@ materials:
 physics:
   solid:
     type: {physics}
+    options: {{{options}}}
     boundary_conditions:
       - {{type: fixed, boundaries: base}}
       - {{type: {load}}}
@@ -941,9 +943,41 @@ def test_a_pressure_in_a_linear_buckling_step_is_warned_of(
     physics: str, step: str, load: str, said: str, tmp_path: Path
 ) -> None:
     path = tmp_path / "model.yaml"
-    path.write_text(PRESSED.format(physics=physics, step=step, load=load), encoding="utf-8")
+    path.write_text(
+        PRESSED.format(physics=physics, step=step, load=load, options="pressure_direction: fixed"),
+        encoding="utf-8",
+    )
     report = validate(path)
     assert report.ok, [str(p) for p in report.problems]
     found = [str(w) for w in report.warnings if "keeps its direction" in str(w)]
     assert len(found) == (1 if said else 0), report.warnings
-    assert all(said in text for text in found)
+    assert all(said in text and "follows_surface" in text for text in found)
+
+
+def _pressed(folder: Path, options: str, physics: str = "solid_mechanics") -> ValidationReport:
+    path = folder / "model.yaml"
+    text = PRESSED.format(physics=physics, step="buckling", load=PRESSURE, options=options)
+    path.write_text(text, encoding="utf-8")
+    return validate(path)
+
+
+@pytest.mark.parametrize("physics", ["solid_mechanics", "solid_mechanics_plane_stress"])
+def test_a_pressure_that_follows_the_surface_has_no_warning(physics: str, tmp_path: Path) -> None:
+    report = _pressed(tmp_path, "pressure_direction: follows_surface", physics)
+    assert report.ok, [str(p) for p in report.problems]
+    assert not [str(w) for w in report.warnings if "direction" in str(w)]
+
+
+def test_the_default_is_the_fixed_direction(tmp_path: Path) -> None:
+    """Proposed to change (ADR 0081); until then a saved model keeps its numbers."""
+    report = _pressed(tmp_path, "")
+    assert [str(w) for w in report.warnings if "keeps its direction" in str(w)]
+
+
+def test_a_hyperelastic_pressure_cannot_keep_its_direction(tmp_path: Path) -> None:
+    model = "material_model: neo_hookean"
+    report = _pressed(tmp_path, f"{model}, pressure_direction: fixed")
+    assert not report.ok
+    assert "always follows the surface" in str(report.problems[0])
+    for options in (model, f"{model}, pressure_direction: follows_surface"):
+        assert _pressed(tmp_path, options).ok

@@ -1514,17 +1514,30 @@ earlier step that solves the physics (`omphys validate` says so otherwise) and
 a body supported against rigid motion. SLEPc solves `K_σ φ = μ K φ`,
 `μ = −1/λ` (`K` positive definite, factorised once by MUMPS; the largest `|μ|`).
 
-**A `pressure` keeps its direction here**, as a dead load: `K_σ` has the stress alone, not the
-change of the load as the surface turns. The pressure of a fluid follows the surface. A long thin
-pipe pressed from outside buckles at `3 E' I / R³`, and this step gives `4 E' I / R³`: a third too
-much. `omphys validate` and the run warn of a `pressure` in a `buckling` step and in modes with
-`prestress: previous`; for a wall under a fluid, do not take the factor as the limit.
+**What a `pressure` does as the surface turns** is a choice of the physics (ADR 0081), here and in modes with
+`prestress: previous`:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {pressure_direction: follows_surface}
+```
+
+- `follows_surface`: it turns with the surface, as the pressure of a fluid. Use it for a wall under a gas or a liquid.
+- `fixed` (the default): it keeps its direction, as a dead load. The factor may be too high for a wall under a
+  fluid: a long thin pipe pressed from outside buckles at `3 E' I / R³`, and `fixed` gives `4 E' I / R³`.
+  `omphys validate` and the run warn of it.
+
+`follows_surface` needs a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry.
+Otherwise the run stops and says so: put the pressure on the whole surface that is under it, or choose `fixed`. For a
+force at the free end of a column use `traction`. In the other steps of `linear_elastic` the two are the same.
 
 A hyperelastic solid (`material_model` other than `linear_elastic`) has no
 separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
 and `K_σ` as the change of the tangent up to the reference load. Refused for
 now, with a message: physics without a geometric stiffness (or nonlinear
-terms) and a tangent that is not symmetric (follower pressure). `formulation: mixed` is
+terms) and a tangent that is not symmetric (a pressure on a surface with a free edge). `formulation: mixed` is
 solved, with `linear_elastic` and with `incompressible_neo_hookean`; the latter takes no
 `normalization: stiffness` and no body enclosed by its prescribed displacements at
 `ν = 0.5`, and leaves out complex factors, with a note.
@@ -2263,6 +2276,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
 | `solid_mechanics`, `solid_mechanics_plane_stress` | `stress_field` | `continuous` (stresses projected onto continuous Lagrange elements of the displacement's degree), `discontinuous` (discontinuous Lagrange of one degree less, cell by cell: keeps the stress jump between materials) |
+| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
 
 ```yaml
 physics:

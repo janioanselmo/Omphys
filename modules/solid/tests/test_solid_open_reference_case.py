@@ -14,6 +14,8 @@ from omphys.interfaces.api import validate
 CASE = Path(__file__).parents[3] / "benchmarks/validation/solid_open_reference"
 CASES = (
     "ring",
+    "ring_fluid",
+    "shell_fluid",
     "beam",
     "plate",
     "tube",
