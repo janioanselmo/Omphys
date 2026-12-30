@@ -654,7 +654,7 @@ def draw_bar(
 
     width = plotter.window_size[0]
     long = min(0.7 * width, 520.0 * pixel)
-    left, foot, thick = (width - long) / 2.0, 14.0 * pixel, 12.0 * pixel
+    left, foot, thick = (width - long) / 2.0, 14.0 * pixel, 13.0 * pixel
     count = len(table)
     across = left + long * np.arange(count) / (count - 1)
     low = np.column_stack((across, np.full(count, foot), np.zeros(count)))
@@ -671,10 +671,10 @@ def draw_bar(
     bar.SetMapper(mapper)
     plotter.add_actor(bar, name="omphys-bar", reset_camera=False, pickable=False, render=False)
     words = [
-        (text, left + long * place / (len(numbers) - 1), foot + thick + 6.0 * pixel, 13)
+        (text, left + long * place / (len(numbers) - 1), foot + thick + 6.0 * pixel, 14)
         for place, text in enumerate(numbers)
     ]
-    words.append((title, width / 2.0, foot + thick + 27.0 * pixel, 15))
+    words.append((title, width / 2.0, foot + thick + 29.0 * pixel, 17))
     for place, (text, x, y, size) in enumerate(words):
         actor = vtk.vtkTextActor()
         actor.SetInput(text)

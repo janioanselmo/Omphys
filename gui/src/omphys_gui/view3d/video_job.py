@@ -218,6 +218,8 @@ def write_gif(job: VideoJob, pictures: Drawing, output: Path) -> None:
     if not files:
         return
     found = np.concatenate(samples)
+    if job.look == "presentation":  # else most of the 256 would go to its large ground
+        found = np.unique(found & 0xFC, axis=0) + 2
     found = np.resize(found, (math.ceil(len(found) / 1000), 1000, 3))
     colours = Image.fromarray(found).quantize(255, Image.Quantize.MEDIANCUT, kmeans=1)
     known = (colours.getpalette() or [])[: 3 * 255]

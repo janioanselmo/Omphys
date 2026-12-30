@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import pyvista as pv
 from PIL import Image
 from PySide6.QtWidgets import QDialogButtonBox
 from pytestqt.qtbot import QtBot
@@ -22,7 +23,7 @@ from omphys_gui.model.results import open_results
 from omphys_gui.model.video import SWING_PICTURES, VideoJob, export_video, find_ffmpeg
 from omphys_gui.qt import video as video_module
 from omphys_gui.qt.video import VideoDialog
-from omphys_gui.view3d.results import COLOUR_MAP
+from omphys_gui.view3d.results import COLOUR_MAP, ResultsScene
 from omphys_gui.view3d.results_widget import ResultsView
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -107,8 +108,6 @@ def test_pictures_of_a_mode_that_swings(tmp_path: Path) -> None:
 
 def _off_the_scale(picture: Any) -> float:
     """Return the share of the coloured pixels whose colour the scale does not have."""
-    import pyvista as pv
-
     scale = np.asarray(pv.LookupTable(COLOUR_MAP).values)[:, :3].astype(int)
     body = picture[: int(0.7 * len(picture))].reshape(-1, 3)  # not the scale itself
     coloured = body[np.ptp(body, axis=1) > 40]
@@ -165,6 +164,10 @@ def _dialog(qtbot: QtBot, run: str, folder: Path, shown: int = 0) -> VideoDialog
     return dialog
 
 
+def _format(dialog: VideoDialog, kind: str) -> None:
+    dialog.format_box.setCurrentIndex(dialog.format_box.findData(kind))
+
+
 def _save(dialog: VideoDialog) -> Any:
     return dialog.buttons.button(QDialogButtonBox.StandardButton.Save)
 
@@ -183,9 +186,9 @@ def test_the_dialog_says_what_it_will_write(
     dialog.last_box.setCurrentIndex(1)
     assert "after the last" in dialog.note.text() and not _save(dialog).isEnabled()
     dialog.last_box.setCurrentIndex(10)
-    dialog.format_box.setCurrentIndex(1)
+    _format(dialog, "mp4")
     assert "needs the ffmpeg program" in dialog.note.text() and not _save(dialog).isEnabled()
-    dialog.format_box.setCurrentIndex(2)
+    _format(dialog, "png")
     assert dialog.path_edit.text() == str(tmp_path / "run" / "heating_heat")
     assert dialog.note.text() == "3 pictures." and not dialog.rate_box.isEnabled()
     dialog.path_edit.setText(str(tmp_path / "run"))  # the results themselves
@@ -199,6 +202,7 @@ def test_the_dialog_asks_before_it_replaces(
 ) -> None:
     dialog = _dialog(qtbot, "cantilever_modes", tmp_path / "run", shown=2)
     assert dialog.job.frames == (2,) and dialog.every_box.isHidden()
+    assert dialog.job.look == "plain" and dialog.job.swings == 1
     assert "24 pictures, 2.4 s: one oscillation" in dialog.note.text()
     Path(dialog.path_edit.text()).touch()
     asked: list[Path] = []
@@ -266,11 +270,91 @@ def test_an_export_cancelled_while_it_draws(
     assert sorted(p.name for p in folder.iterdir()) == before
 
 
-def test_a_steady_field_and_too_old_an_opengl(qtbot: QtBot, tmp_path: Path) -> None:
+def test_a_steady_field_and_too_old_an_opengl(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     view = _view(qtbot, tmp_path / "run")
     view.canvas.graphics = GraphicsCheck(ok=False, reason="the driver offers OpenGL 1.1")
     view.video_button.click()
     assert "OpenGL 1.1" in view.status.text() and not view.video_row.busy
     view.open(DATA / "heated_plate")
     qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
-    assert not view.video_button.isEnabled()
+    view.canvas.graphics = GraphicsCheck(ok=True)
+    asked: list[VideoDialog] = []
+    monkeypatch.setattr(VideoDialog, "exec", lambda dialog: bool(asked.append(dialog)))
+    view.video_button.click()  # nothing moves: only a picture of it can be saved
+    kinds = [asked[0].format_box.itemData(n) for n in range(asked[0].format_box.count())]
+    assert kinds == ["picture"] and asked[0].path_edit.text().endswith("steady_heat.png")
+
+
+def test_the_sizes_in_one_click(qtbot: QtBot, tmp_path: Path) -> None:
+    dialog = _dialog(qtbot, "ramped_wall", tmp_path / "run")
+    assert dialog.picture_size == (1280, 720)
+
+    def pick(name: str) -> None:
+        dialog.size_box.setCurrentIndex(dialog.size_box.findData(name))
+        dialog.size_box.activated.emit(dialog.size_box.currentIndex())
+
+    pick("vertical")
+    assert dialog.picture_size == (1080, 1920)
+    _format(dialog, "picture")  # twice as many pixels, in the same shape
+    assert (
+        dialog.picture_size == (2160, 3840) and "2160 \u00d7 3840" in dialog.size_box.currentText()
+    )
+    assert dialog.every_box.isHidden() and dialog.rate_box.isHidden()
+    assert dialog.job.frames == (0,) and "One picture" in dialog.note.text()
+    assert dialog.path_edit.text().endswith("heating_heat.png")
+    dialog.width_box.setValue(1000)
+    assert dialog.size_box.currentData() == "other"
+    _format(dialog, "gif")
+    assert dialog.picture_size == (1000, 3840)  # written by hand: it stays
+    pick("square")
+    assert dialog.picture_size == (1080, 1080)
+
+
+def test_a_mode_swings_for_the_time_asked(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(video_module, "find_ffmpeg", lambda: "ffmpeg")
+    dialog = _dialog(qtbot, "cantilever_modes", tmp_path / "run")
+    assert dialog.seconds_box.isHidden()  # a GIF starts again by itself
+    _format(dialog, "mp4")
+    assert not dialog.seconds_box.isHidden() and dialog.job.swings == 1
+    dialog.rate_box.setValue(24)
+    dialog.seconds_box.setValue(8)
+    assert dialog.job.swings == 8 and "192 pictures, 8 s: 8 osc" in dialog.note.text()
+    _format(dialog, "gif")
+    assert dialog.job.swings == 1
+
+
+@needs_opengl
+def test_what_the_window_asks_of_a_presentation(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = ResultsView(graphics=GraphicsCheck(ok=True))
+    qtbot.addWidget(view)
+    view.scene = scene = ResultsScene(pv.Plotter(off_screen=True, window_size=[400, 300]))
+    view.canvas.plotter = scene.plotter
+    monkeypatch.setattr(view.canvas, "open", lambda: scene.plotter)
+    view.open(DATA / "cantilever")
+    qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
+    asked: list[VideoJob] = []
+    monkeypatch.setattr(view.video_row, "start", asked.append)
+
+    def save(look: str) -> VideoJob:
+        def answer(dialog: VideoDialog) -> int:
+            dialog.look_box.setCurrentIndex(dialog.look_box.findData(look))
+            return 1
+
+        monkeypatch.setattr(VideoDialog, "exec", answer)
+        view.video_button.click()
+        return asked.pop()
+
+    plain = save("plain")
+    assert (plain.format, plain.look, plain.span) == ("picture", "plain", None)
+    assert plain.camera is not None
+    # The usual point of view: the presentation looks for the one that suits its shape.
+    assert save("presentation").camera is None
+    scene.plotter.camera.azimuth = 40.0
+    assert save("presentation").camera is not None
+    scene.plotter.close()
