@@ -39,7 +39,8 @@ def captured(shown: ResultsView) -> dict[str, Any] | None:
         **views.reference(shown.results, field),
         "component": None if display.component is None else AXES[display.component],
         **views.instant_of(field, shown.frame_box.currentIndex()),
-        "same_colours": shown.fixed_box.isChecked() and shown.fixed_box.isEnabled(),
+        "same_colours": shown.fixed_box.isChecked() and not field.modes and len(field.frames) > 1,
+        "pictures_per_second": shown.speed_box.value() if shown.plays(field) else None,
     }
     if page is shown.line_page:
         line = shown.line_page.as_view()
@@ -94,6 +95,7 @@ def _show(shown: ResultsView, view: View) -> None:
         views.component_of(view),
         look,
         same_colours=bool(view.get("same_colours")),
+        speed=int(view.get("pictures_per_second") or views.SPEED),
         camera=view.get("camera") if look is not None else None,
         page=shown.canvas if look is not None else shown.line_page,
     )

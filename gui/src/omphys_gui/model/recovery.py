@@ -79,7 +79,7 @@ def _bytes(text: str) -> bytes:
 
 
 @dataclass(frozen=True, slots=True)
-class _Slot:
+class Slot:
     """A copy whose lock this window holds."""
 
     base: Path
@@ -87,10 +87,12 @@ class _Slot:
 
     @property
     def copy(self) -> Path:
+        """The file of the copy."""
         return self.base.with_suffix(".json")
 
     @property
     def offered(self) -> Path:
+        """The empty file whose date is that of the first offer."""
         return self.base.with_suffix(".offered")
 
     def remove(self) -> None:
@@ -123,7 +125,7 @@ class Left:
     snapshot: Snapshot
     on_disk: OnDisk
     file_text: str
-    slot: _Slot
+    slot: Slot
 
     def document(self) -> ModelDocument:
         """Return the model, changed and not saved; its file is not touched."""
@@ -141,8 +143,8 @@ class Copies:
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
-        self._own: _Slot | None = None
-        self._held: list[_Slot] = []
+        self._own: Slot | None = None
+        self._held: list[Slot] = []
 
     def keep(self, snapshot: Snapshot) -> None:
         """Keep a model, in place of the one kept before.
@@ -154,7 +156,7 @@ class Copies:
         """
         if self._own is None:
             self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-            slot = _take(self.folder / secrets.token_hex(8))
+            slot = take_slot(self.folder / secrets.token_hex(8))
             if slot is None:
                 raise OSError(f"{self.folder}: no lock")
             self._own = slot
@@ -188,7 +190,7 @@ class Copies:
         except OSError:  # nothing was ever kept
             return ()
         for base in sorted(bases - mine):
-            slot = _take(base)
+            slot = take_slot(base)
             if slot is None:  # of a window that is open, or offered by one
                 continue
             one = _look_at(slot)
@@ -219,7 +221,7 @@ def _ours(file: Path) -> bool:
     return file.suffix in (".json", ".lock", ".offered")
 
 
-def _take(base: Path) -> _Slot | None:
+def take_slot(base: Path) -> Slot | None:
     """Take the lock of a copy; ``None`` if another window has it."""
     name = base.with_suffix(".lock")
     try:
@@ -229,14 +231,14 @@ def _take(base: Path) -> _Slot | None:
     try:
         # Whoever had it may have removed it between the two lines: then this is another file.
         if take_lock(lock.fileno()) and os.path.samestat(os.fstat(lock.fileno()), name.stat()):
-            return _Slot(base, lock)
+            return Slot(base, lock)
     except OSError:
         pass
     lock.close()
     return None
 
 
-def _look_at(slot: _Slot) -> Left | None:
+def _look_at(slot: Slot) -> Left | None:
     """Read a copy just taken; remove it, or let it go, if there is nothing to offer."""
     if not slot.copy.exists():
         slot.remove()

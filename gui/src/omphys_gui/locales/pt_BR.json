@@ -1799,5 +1799,7 @@
   "In use: {0}": "Em uso: {0}",
   "Read values": "Ler valores",
   "See inside: clip the geometry, or take a slice": "Ver por dentro: cortar a geometria ou mostrar uma fatia",
-  "See the geometry moved by the displacement": "Ver a geometria movida pelo deslocamento"
+  "See the geometry moved by the displacement": "Ver a geometria movida pelo deslocamento",
+  "Animation: {0} per second": "Animação: {0} por segundo",
+  "Check of the mesh: removed {0}, left before": "Conferência da malha: removido {0}, que tinha ficado de antes"
 }

@@ -49,7 +49,7 @@ from omphys_gui.model.results import (
 from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits, by_size
 from omphys_gui.model.units import Offer, unit_sign
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
-from omphys_gui.model.views import Instant
+from omphys_gui.model.views import SPEED, Instant
 from omphys_gui.qt.no_results import NoResults
 from omphys_gui.qt.numbers import NumberBox, WholeBox
 from omphys_gui.qt.panels import CompactBox, ShownUnitBox, paint_of, with_file_name
@@ -277,6 +277,7 @@ class ResultsView(QWidget):
         self._camera_set = False
         self._camera_asked: Mapping[str, Any] | None = None
         self._axis_asked: int | None = None
+        self._position_asked: float | None = None
 
         self.open_button = QPushButton(self.tr("&Open results..."), self)
         self.open_button.clicked.connect(self.open_requested.emit)
@@ -349,7 +350,8 @@ class ResultsView(QWidget):
         self.time_slider.valueChanged.connect(self.frame_box.setCurrentIndex)
         self.speed_box = WholeBox(self)
         self.speed_box.setRange(1, 30)
-        self.speed_box.setValue(10)
+        self.speed_box.setValue(SPEED)
+        self.speed_box.valueChanged.connect(lambda _value: self.changed.emit())
         self.speed_box.setSuffix(self.tr(" per second"))
         self.speed_box.setToolTip(
             self.tr("Pictures per second, at most: a large model plays slower")
@@ -631,9 +633,7 @@ class ResultsView(QWidget):
     def display(self) -> Display:
         """How the controls say to draw the field."""
         kind: SectionKind = self.section_box.currentData()
-        cut = Section(
-            kind, max(self.axis_box.currentIndex(), 0), self.position_slider.value() / SLIDER_STEPS
-        )
+        cut = Section(kind, max(self.axis_box.currentIndex(), 0), self._cut_position)
         warped = self.warp_box.isChecked() and self.warp_box.isEnabled()
         return Display(
             component=self.component_box.currentData(),
@@ -645,6 +645,20 @@ class ResultsView(QWidget):
             equal_values=self.count_box.value() if self.count_box.isEnabled() else 0,
             shown=self.shown_unit,
         )
+
+    @property
+    def _cut_position(self) -> float:
+        """Where the plane is, from 0 to 1: as a view says it, which is finer than the slider."""
+        step, asked = self.position_slider.value(), self._position_asked
+        if asked is not None and round(asked * SLIDER_STEPS) == step:
+            return asked
+        return step / SLIDER_STEPS
+
+    def plays(self, field: ResultField) -> bool:
+        """Whether a field has an animation: several instants, or a mode that can swing."""
+        if not field.modes:
+            return len(field.frames) > 1
+        return self.results is not None and self.results.displacement_for(field) is not None
 
     @property
     def shown_unit(self) -> Scale:
@@ -864,6 +878,7 @@ class ResultsView(QWidget):
         look: Display | None,
         *,
         same_colours: bool,
+        speed: int,
         camera: Mapping[str, Any] | None,
         page: QWidget,
     ) -> None:
@@ -881,11 +896,14 @@ class ResultsView(QWidget):
             How the picture is cut, deformed and marked; ``None`` leaves it as it is.
         same_colours : bool
             Whether the colours keep one range over all the instants.
+        speed : int
+            Pictures per second of the animation; not used by a field that has none.
         camera : mapping or None
             The point of view; ``None`` for the one of the start.
         page : QWidget
             The picture or the line plot.
         """
+        assert self.results is not None
         self.play_button.setChecked(False)
         self._stop_scan()
         with QSignalBlocker(self.pages):
@@ -897,6 +915,8 @@ class ResultsView(QWidget):
             self.component_box.setCurrentIndex(max(self.component_box.findData(component), 0))
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(same_colours)
+        if self.plays(self.results.fields[place]):
+            self.speed_box.setValue(speed)
         if look is not None:
             self._set_display(look)
             self._camera_asked, self._camera_set = camera, False
@@ -910,6 +930,7 @@ class ResultsView(QWidget):
             self.section_box.setCurrentIndex(self.section_box.findData(cut.kind))
         with QSignalBlocker(self.position_slider):
             self.position_slider.setValue(round(cut.fraction * SLIDER_STEPS))
+        self._position_asked = cut.fraction
         self._axis_asked = cut.axis if cut.kind != "none" else None  # offered once it is read
         with QSignalBlocker(self.warp_box):
             self.warp_box.setChecked(look.warp is not None)
@@ -1058,15 +1079,10 @@ class ResultsView(QWidget):
         several = field is not None and _has_instants(field)
         self.time_slider.setEnabled(field is not None and len(field.frames) > 1)
         self.fixed_box.setEnabled(several and not self.playing)
-        swings = (
-            field is not None
-            and field.modes
-            and self.results is not None
-            and self.results.displacement_for(field) is not None
-        )
-        self.play_button.setEnabled(several or swings)
-        self.speed_box.setEnabled(several or swings)
-        self.video_button.setEnabled((several or swings) and not self.video_row.busy)
+        plays = field is not None and self.plays(field)
+        self.play_button.setEnabled(plays)
+        self.speed_box.setEnabled(plays)
+        self.video_button.setEnabled(plays and not self.video_row.busy)
         self.report_button.setEnabled(self.results is not None and not self.report_row.busy)
         self.check_button.setEnabled(self.results is not None)
         self.readings.extremes_box.setEnabled(shown)

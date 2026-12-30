@@ -657,7 +657,8 @@ table with every digit and the units in its header. A single instant is shown as
 
 (guide-saved-views)=
 **Saved views.** *Save view...*, at the right above the picture (Ctrl+D), keeps what is shown with a name:
-the field, the instant, the cut and the point of view, or the line plot, the probes or the table.
+the field, the instant, the cut, the speed and colours of the animation and the point of view, or the
+line plot, the probes or the table. A view opens still, at its instant: press *Play* to see it move.
 The views are listed at the left, under *Saved views*. Choose one to draw it. After each run the
 one chosen, or the first, is drawn again with the new results.
 
@@ -707,7 +708,7 @@ board one cell thick in places, most numbers changed by less than 0.1 % and are 
   the model with it and compare.
 - **The second results** stay in `results/<model>_finer_mesh` (`_2`, `_3` when you check again, finer), and the button at the foot opens them. The next check of the same
   results replaces them. While the mesh is made there is a copy of the model beside yours, `omphys-mesh-check-....yaml`; it is
-  removed as soon as it is read.
+  removed as soon as it is read. If the program is killed before that, the next check removes it, unless you changed it.
 
 (guide-report)=
 **Make a report.** *Report...*, at the right above the picture, asks where to save and writes one

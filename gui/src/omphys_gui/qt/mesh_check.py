@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QKeyEvent
@@ -26,8 +25,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys_gui.model.check_copy import CheckCopy
 from omphys_gui.model.mesh_check import (
-    COPY_NAME,
     CannotCheckError,
     Comparison,
     Cost,
@@ -55,6 +54,7 @@ from omphys_gui.model.messages import in_language
 from omphys_gui.model.results import ResultsError, RunResults
 from omphys_gui.model.run import computer_memory
 from omphys_gui.model.units import unit_sign, with_carets
+from omphys_gui.qt import recovery
 from omphys_gui.qt.icon import icon
 from omphys_gui.qt.numbers import counted
 from omphys_gui.qt.run import RunWorker
@@ -301,7 +301,7 @@ class MeshCheck(QObject):
         self._first: RunResults | None = None
         self._other: OtherMesh | None = None
         self._folder = self._output = Path()
-        self._copy: Path | None = None
+        self._copy = CheckCopy(recovery.copies_folder().with_name("mesh-checks"))
         self._progress = RunProgress()
         self._cells = 0
         self._same_mesh = False
@@ -358,12 +358,12 @@ class MeshCheck(QObject):
         near = first.folder.resolve()
         if not near.is_relative_to(self._folder):  # moved: the engine may see only the model's
             near = self._folder / "results" / near.name
-        copy = self._folder / COPY_NAME.format(uuid4().hex[:8])
+        for left in self._copy.remove_left():
+            window.log.write(self.tr("Check of the mesh: removed {0}, left before").format(left))
         try:
             self._output = results_folder(near)
             prepare(self._output, model_name(first))
-            self._copy = copy
-            copy.write_text(written(other.content), encoding="utf-8")
+            copy = self._copy.write(self._folder, written(other.content))
             command = self._worker.start(
                 window.engine_in_use(),
                 progress_arguments(
@@ -394,6 +394,7 @@ class MeshCheck(QObject):
             self._worker.wait(ENDING_S)
             self._active = False
             self._clean()
+        self._copy.close()
         self.dialog.busy = False
         self.dialog.close()
 
@@ -401,17 +402,9 @@ class MeshCheck(QObject):
         self._active = on
         self._window.run_allowed(allowed=not on)
 
-    def _remove_copy(self) -> None:
-        if self._copy is not None:
-            try:
-                self._copy.unlink(missing_ok=True)
-                self._copy = None
-            except OSError:
-                return  # still read by the engine: again at the end
-
     def _clean(self) -> None:
         """Remove the copy of the model and what the second run wrote."""
-        self._remove_copy()
+        self._copy.remove()
         try:
             clear(self._output)
         except OSError as error:
@@ -431,7 +424,7 @@ class MeshCheck(QObject):
             self.dialog.running(self.tr("Making the mesh..."))
         elif isinstance(item, MeshEnd):
             self._cells = item.cells
-            self._remove_copy()  # read already
+            self._copy.remove()  # read already
             self._look_at_the_mesh(item.cells)
         if self._cells and not self._same_mesh:
             text = self.tr("Solving on {0} cells...").format(counted(self._cells))
@@ -468,7 +461,7 @@ class MeshCheck(QObject):
             )
             self.dialog.cannot("\n".join((title, cells, *notes)))
         elif outcome.ok and outcome.manifest:
-            self._remove_copy()
+            self._copy.remove()
             self._compare(Path(outcome.manifest))
         else:
             self._clean()
