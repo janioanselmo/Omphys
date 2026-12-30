@@ -217,7 +217,10 @@ def write_derived_fields(
             item.name,
             model.output.formats,
         ) as output:
-            output.write(function, at, item.combination)
+            if item.combination is None:
+                output.write(function, at)
+            else:
+                output.write(function, at, item.combination)
         result.files.extend(output.files)
         if points is not None:
             with ProbeOutput(

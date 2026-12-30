@@ -1124,7 +1124,7 @@ omphys run examples/solid/cantilever/model.yaml   # needs the FEM engine (WSL2, 
 
 ```text
 solid.displacement: -0.000160152 to 5.99807e-06 m
-solid.von_mises_stress: 9803.72 to 1.20707e+06 Pa
+solid.von_mises_stress: 10508.5 to 1.20822e+06 Pa
 solid.reaction_force_y through clamped: 1000 N/m
 solid.reaction_force_y through tip: -1000 N/m
 ```

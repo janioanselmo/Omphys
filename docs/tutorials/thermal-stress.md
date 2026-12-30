@@ -257,8 +257,8 @@ Run the copy. Now nothing holds the bar back:
 
 ```text
     solid.displacement: 0 to 0.0012 m
-    solid.von_mises_stress: -2.8795e-05 to 0.000187406 Pa
-    solid.reaction_force_x through left: -3.9948e-06 N/m
+    solid.von_mises_stress: 9.94264e-06 to 0.00019052 Pa
+    solid.reaction_force_x through left: -3.9926e-06 N/m
     ...
     solid.displacement at probe middle: x 0.0006, y 3e-05 m
     solid.displacement at probe top_end: x 0.0012, y 6e-05 m
