@@ -14,7 +14,7 @@ from PySide6.QtGui import QAction, QCloseEvent, QKeyEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
-    QHBoxLayout,
+    QDialogButtonBox,
     QHeaderView,
     QLabel,
     QMenu,
@@ -126,12 +126,10 @@ class MeshCheckDialog(QDialog):
         for button in (self.again_button, self.open_button, self.close_button):
             button.setAutoDefault(False)
         self.start_button.setDefault(True)
-        buttons = QHBoxLayout()
-        buttons.addWidget(self.again_button)
-        buttons.addWidget(self.open_button)
-        buttons.addStretch(1)
-        buttons.addWidget(self.start_button)
-        buttons.addWidget(self.close_button)
+        buttons = QDialogButtonBox(self)
+        for button in (self.again_button, self.open_button, self.start_button):
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.addButton(self.close_button, QDialogButtonBox.ButtonRole.RejectRole)
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
         layout.addWidget(self.title)
@@ -139,7 +137,7 @@ class MeshCheckDialog(QDialog):
         layout.addWidget(self.bar)
         layout.addWidget(self.table, 1)
         layout.addStretch(0)
-        layout.addLayout(buttons)
+        layout.addWidget(buttons)
 
     def _show(self, title: str, text: str, *, bar: bool = False, start: bool = False) -> None:
         self.busy = bar
