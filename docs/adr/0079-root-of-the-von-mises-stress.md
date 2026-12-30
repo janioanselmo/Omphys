@@ -1,6 +1,6 @@
 # ADR 0079: The von Mises stress is taken from the components where it is read
 
-- **Status:** Proposed (it changes the peaks people read: the author decides)
+- **Status:** Accepted (Jânio, 2026-12-30)
 - **Date:** 2026-12-30
 - **Relates to:** ADR 0019 (output at full order), 0034 (physics options), 0037 (mixed form),
   0040 (probes and region aggregates)
@@ -30,7 +30,7 @@ itself is much larger than that of the projection.
 
 ## Decision
 
-Proposed: project the **components** of the stress, which have no kink, onto the element of `stress_field`,
+Project the **components** of the stress, which have no kink, onto the element of `stress_field`,
 and take the root **where a value is read**:
 
 - at the nodes, for the files and the smallest and largest values;
@@ -48,7 +48,7 @@ L2 error over the body in % (P2, H/2, H/4, H/8):
 | --- | --- | --- | --- | --- |
 | Projection of the root (today) | 1.9, 1.5, 0.6 | 2.0, 3.1, 1.3 | 1.8, 0.9, 0.2 | 2.5, 2.4, 0.8 |
 | Components, root at the nodes only | 2.6, 2.0, 0.7 | 6.6, 7.9, 3.3 | 3.5, 1.1, 0.3 | 8.9, 6.6, 2.3 |
-| Components, root where read (proposed) | 0, 0, 0 | 0, 0, 0 | 0.7, 0.13, 0.04 | 0.8, 0.15, 0.04 |
+| Components, root where read (chosen) | 0, 0, 0 | 0, 0, 0 | 0.7, 0.13, 0.04 | 0.8, 0.15, 0.04 |
 
 - **Root at the nodes only:** right at the nodes, but too high between them in the cells the zero
   crosses: up to 16.5 % of the peak at a probe on the neutral axis, and region means up to 8 % too high.

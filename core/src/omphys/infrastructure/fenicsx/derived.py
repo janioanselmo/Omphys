@@ -11,6 +11,10 @@ evaluated once, at the final time. With probes they are sampled too, to
 the field in time, the context's ``rate`` holds the field's rate of change over
 the last step (ADR 0044).
 
+A derived field computed from several fields where it is read (``DerivedField.combination``, ADR
+0079) gives its own value at each place: the nodes for the files and the range, the point for a
+probe, the quadrature points for a mean.
+
 Region aggregates (``output.region_aggregates``, ADR 0040): for each scalar
 field asked for, the solved one or a derived one, the minimum and maximum of
 its values at the degrees of freedom of the cells of each region of the physics
@@ -52,6 +56,7 @@ from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier, Quantity
 from omphys.domain.study import Step
 from omphys.infrastructure.fenicsx.boundary_series import BoundaryHistory
+from omphys.infrastructure.fenicsx.combination import Combination
 from omphys.infrastructure.fenicsx.context import DerivedField, FenicsxContext
 from omphys.infrastructure.fenicsx.coupling import RegionIntegrand
 from omphys.infrastructure.fenicsx.output import FieldOutput, value_range
@@ -212,13 +217,17 @@ def write_derived_fields(
             item.name,
             model.output.formats,
         ) as output:
-            output.write(function, at)
+            output.write(function, at, item.combination)
         result.files.extend(output.files)
         if points is not None:
             with ProbeOutput(
                 output_dir, f"{stem}_{item.name}", points, item.name, item.unit
             ) as sampler:
-                sampler.write(function, at)
+                if item.combination is None:
+                    sampler.write(function, at)
+                else:
+                    values = item.combination.at_points(points.evaluate)
+                    sampler.write_values(values, at)
             result.files.append(sampler.file)
             result.probes.append((item.name, item.unit, sampler.file, sampler.summaries()))
         if output.note is not None:
@@ -228,12 +237,14 @@ def write_derived_fields(
             FieldSummary(summary.physics, item.name, item.unit, low, high, summary.time)
         )
     if wanted:
-        candidates = [(summary.name, summary.unit, solution)] if solved_aggregates else []
-        candidates += [(item.name, item.unit, item.function) for item in items]
-        for name, unit, function in candidates:
+        candidates: list[tuple[str, str, Any, Combination | None]] = []
+        if solved_aggregates:
+            candidates.append((summary.name, summary.unit, solution, None))
+        candidates += [(item.name, item.unit, item.function, item.combination) for item in items]
+        for name, unit, function, combination in candidates:
             if model.output.aggregates(name) and _is_scalar(function):
                 result.quantities.extend(
-                    region_aggregates(context, name, unit, function, summary.time)
+                    region_aggregates(context, name, unit, function, summary.time, combination)
                 )
     return result
 
@@ -268,7 +279,12 @@ def _is_scalar(function: Any) -> bool:
 
 
 def region_aggregates(
-    context: FenicsxContext, name: str, unit: str, function: Any, time: float | None
+    context: FenicsxContext,
+    name: str,
+    unit: str,
+    function: Any,
+    time: float | None,
+    combination: Combination | None = None,
 ) -> list[RegionEntry]:
     """Minimum, maximum and mean of a scalar field over each region of the physics, and in total.
 
@@ -276,7 +292,8 @@ def region_aggregates(
     (owned and ghost cells, reduced over the processes); the mean is the
     integral over the region divided by its measure, both with the context's
     measure (weighted by ``2 pi r`` on axisymmetric models). See the module's
-    docstring.
+    docstring. With a ``combination``, whose values at the nodes ``function`` holds, the mean
+    integrates the combined value at the quadrature points (ADR 0079).
     """
     import numpy as np
     from dolfinx import fem
@@ -286,6 +303,7 @@ def region_aggregates(
     comm = space.mesh.comm
     dofmap = space.dofmap.list
     values = function.x.array
+    integrand = function if combination is None else combination.expression()
     one = context.constant(Quantity.dimensionless(1))
     entries: list[RegionEntry] = []
     regions = context.regions()
@@ -298,7 +316,7 @@ def region_aggregates(
         low = comm.allreduce(float(local.min(initial=np.inf)), op=MPI.MIN)
         high = comm.allreduce(float(local.max(initial=-np.inf)), op=MPI.MAX)
         dx = context.dx(members)
-        total = comm.allreduce(fem.assemble_scalar(context.form(function * dx)), op=MPI.SUM)
+        total = comm.allreduce(fem.assemble_scalar(context.form(integrand * dx)), op=MPI.SUM)
         measure = comm.allreduce(fem.assemble_scalar(context.form(one * dx)), op=MPI.SUM)
         mean = float(total / measure) if measure > 0 else float("nan")
         for suffix, value in (("min", low), ("max", high), ("mean", mean)):
