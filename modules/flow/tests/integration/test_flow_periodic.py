@@ -382,8 +382,10 @@ def test_the_reduced_matrix_is_regular(write_model: Write) -> None:
     matrix = steps.problem.solver.getOperators()[0]
     image = matrix.createVecLeft()
     matrix.mult(constant, image)
-    size = image.norm()  # that of the one row, whose entry of the unit constant this is
-    assert size == pytest.approx(constant.max()[1], rel=1e-9)
+    [added] = steps._reduced.pinned.values()
+    size = image.norm()  # that of the one row: the number there times the entry of the constant
+    assert added > 0
+    assert size == pytest.approx(added * constant.max()[1], rel=1e-9)
     factors = steps.problem.solver.getPC().getFactorMatrix()
     assert factors.getMumpsInfog(28) == 0  # null pivots
     steps.close()
