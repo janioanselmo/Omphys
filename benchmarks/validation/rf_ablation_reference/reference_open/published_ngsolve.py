@@ -6,9 +6,9 @@ needle 1.5 mm across with 20 mm of bare tip, at a constant voltage for 15 minute
 prints the data, the highest temperatures (Table 1), the lesion volumes (Tables 4 and 5), and
 lesions measured in excised porcine liver that starts at 22 degC (Table 8). Nothing here is
 adjusted to them. What the paper does not say, and what is assumed: the shape of the needle's end
-(flat), its height in the cylinder ("in the center": bare from 50 to 70 mm of 120 mm) and
-the size of the pieces of liver (the cylinder of the calculations). Its perfusion stops with the damage as
-exp(-D) (equation) or at D = 1 (text); here, exp(-D).
+(flat), its height in the cylinder ("in the center": bare from 50 to 70 mm of 120 mm) and the
+size of the pieces of liver (the cylinder of the calculations). Its perfusion stops with the
+damage as exp(-D) (equation) or at D = 1 (text); here, exp(-D).
 
 Run it as ``solve_ngsolve.py``; it writes ``results_published.json``.
 """

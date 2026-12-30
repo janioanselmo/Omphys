@@ -3,8 +3,9 @@
 Reads ``results_ngsolve.json`` (``solve_ngsolve.py``), ``results_exact.json``
 (``exact_ngsolve.py``), ``results_published.json`` (``published_ngsolve.py``) and
 ``results_omphys.json``, and writes ``comparison_open.md`` next to this script. ``--from-runs``
-first rebuilds ``results_omphys.json`` from the ``omphys run`` folders of ``../results/`` (written
-by ``../run_variants.sh``, ``../run_exact.sh`` and ``../run_published.sh`` in the FEM environment)::
+first rebuilds ``results_omphys.json`` from the ``omphys run`` folders of ``../results/``
+(written by ``../run_variants.sh``, ``../run_exact.sh`` and ``../run_published.sh`` in the FEM
+environment)::
 
     uv run --only-group reference-ngsolve python \
         benchmarks/validation/rf_ablation_reference/reference_open/compare.py [--from-runs]
