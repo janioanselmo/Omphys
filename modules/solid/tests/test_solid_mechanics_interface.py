@@ -981,3 +981,23 @@ def test_a_hyperelastic_pressure_cannot_keep_its_direction(tmp_path: Path) -> No
     assert "always follows the surface" in str(report.problems[0])
     for options in (model, f"{model}, pressure_direction: follows_surface"):
         assert _pressed(tmp_path, options).ok
+
+
+@pytest.mark.parametrize(
+    ("options", "said"),
+    [
+        ("", "fixed"),
+        ("material_model: neo_hookean", None),
+        (
+            "material_model: neo_hookean, pressure_direction: follows_surface",
+            "follows_surface",
+        ),
+    ],
+)
+def test_the_manifest_does_not_call_a_hyperelastic_pressure_fixed(
+    options: str, said: str | None, tmp_path: Path
+) -> None:
+    """``options_used`` goes to the manifest."""
+    model = _pressed(tmp_path, options).model
+    assert model is not None
+    assert model.physics[0].options_used.get("pressure_direction") == said

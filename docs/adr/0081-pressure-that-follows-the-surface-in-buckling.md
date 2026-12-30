@@ -34,7 +34,8 @@ physics:
 It changes `buckling` steps and prestressed modes of `linear_elastic`, in `solid_mechanics` and
 `solid_mechanics_plane_stress`. In every other step of `linear_elastic` the two are the same, because small
 strains do not turn the surface. A hyperelastic solid follows the surface whatever the option says, so `fixed` written
-there is refused; `traction` is the load of fixed direction.
+there is refused; `traction` is the load of fixed direction. The manifest of a hyperelastic model
+leaves the default out, which would be false there (`PhysicsOption.only_with`).
 
 ### The equation
 

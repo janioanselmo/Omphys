@@ -496,6 +496,7 @@ PRESSURE_DIRECTION = PhysicsOption(
     ),
     title="Direction of a pressure",
     choice_titles=(("fixed", "Fixed direction"), ("follows_surface", "Follows the surface")),
+    only_with=("material_model", "linear_elastic"),
 )
 """The ``pressure_direction`` option of both interfaces (ADR 0081). Its default is one word."""
 
