@@ -123,8 +123,9 @@ def test_the_matrix_of_every_path_is_regular(
         image = self.matrix.createVecLeft()
         self.matrix.mult(constant, image)
         [size] = self.sizes
-        # the unit square with 0.5 Pa s: h^2 / mu, and h^2 / rho * dt in a short step
-        assert 1e-4 < size < 1e2
+        [row] = self.rows
+        others = regular.pin_sizes(self.matrix, [row + k for k in (1, 2, 3)])
+        assert all(0.01 < size / other < 100 for other in others)
         left[self.matrix.handle].append(image.norm() / constant.max()[1] / size)
 
     for module in (fields, fields_block, fields_transient):

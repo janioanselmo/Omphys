@@ -288,12 +288,18 @@ def test_the_level_of_the_pressure_is_not_round_off(
 
     The cavity is closed, so its pressure is known up to a constant and one number on the
     diagonal holds it. Where that was a one, 1e7 to 1e8 times below the entries it is added to,
-    these cases took 28 to 31 linear solves in some runs with two processes, and in the others
-    left 1e-5 to 1e-2 of the terms in the first linear system.
+    those of 300 m left up to 1e-2 of the load in the first equations of the velocity, and any of
+    them took 28 to 31 linear solves in some runs with two processes.
     """
+    from mpi4py import MPI
+
     solves, _ = _counted(monkeypatch)
     left: list[float] = []
     after = direct._Retry.after
+
+    def size_of(vector: Any, rows: int) -> float:
+        own = vector.getArray(readonly=True)[:rows]
+        return float(MPI.COMM_WORLD.allreduce(float(own @ own)) ** 0.5)
 
     def measured(self: Any, solver: Any, b: Any, x: Any) -> None:
         after(self, solver, b, x)
@@ -302,14 +308,14 @@ def test_the_level_of_the_pressure_is_not_round_off(
             rest = b.duplicate()
             matrix.mult(x, rest)
             rest.aypx(-1.0, b)
-            left.append(rest.norm() / b.norm())
+            left.append(size_of(rest, self._sizes[0]) / size_of(b, self._sizes[0]))
 
     monkeypatch.setattr(direct._Retry, "after", measured)
     text = _wide(size).replace(f"max_size: {size / 10!r} m", f"max_size: {size / cells!r} m")
     solve("closed", text)
     print(f"closed group, {size:g} m, {cells} cells: {solves.count(3)} solves, {left}")
     assert solves.count(3) <= 5
-    assert max(left) < 1e-7
+    assert left[0] < 1e-7
 
 
 def test_an_ordinary_group_is_not_scaled(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> None:

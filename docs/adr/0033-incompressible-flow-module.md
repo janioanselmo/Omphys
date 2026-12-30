@@ -460,3 +460,23 @@ events or state variables in a step that solves the flow alone.
 Addendum (2026-12-29): **a flow on its own may use `linear_solver: iterative`** (section 6), by the
 method, the limits and the measurements of ADR 0077. In a coupled group with a flow both `iterative`
 and `fieldsplit` stay refused.
+
+Addendum (2026-12-30): **the number that holds the level is as large as the equations it joins**. The
+"one on the diagonal" of 27/12/2026 had no relation to the units of the matrix. When the velocities
+are eliminated, the rows of the pressure hold the Schur complement, about $h^2/\mu$: 1e7 to 4e8 in
+cavities of 300 m and 1 km with 1e-6 Pa s, so a one was close to its round-off. The answers were
+right, but the linear systems were solved badly: `test_many_delayed_pivots` sometimes took 28 linear
+solves instead of 3 under two processes, depending on the order in which they added up. The number is
+now $s_i = \sum_j a_{ji}^2 / |a_{jj}|$, the diagonal of the approximate Schur complement, of the
+matrix being solved. The solution does not depend on it, since the right-hand side has no component
+along the constant. Residual of the first velocity equations, relative to their right-hand side, in
+the cavity of 300 m with 16 cells a side and heat, two processes:
+
+| Number on the diagonal | Residual | Linear solves |
+| --- | --- | --- |
+| 1 | 1e-3 | 28 |
+| $10^{-6} s_i$ (11) | 4e-7 | 3 |
+| $10^{-4} s_i$ | 1e-8 | 3 |
+| $10^{-2} s_i$ | 4e-10 | 3 |
+| $s_i$ (1.1e7) | 3e-10 | 3 |
+| $10^{2} s_i$ | 2e-10 | 3 |
