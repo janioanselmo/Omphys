@@ -142,6 +142,7 @@ from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.language import add_language_menu
 from omphys_gui.qt.language import install as install_language
 from omphys_gui.qt.materials import MaterialDialog
+from omphys_gui.qt.mesh_check import MeshCheck
 from omphys_gui.qt.meshing import Meshing
 from omphys_gui.qt.nodes import AddMenus, ModelPanel
 from omphys_gui.qt.numbers import counted
@@ -391,6 +392,7 @@ class MainWindow(QMainWindow):
         self.view_tabs.setAccessibleName(self.tr("Geometry, results, sweep and study"))
         self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
         self.view_tabs.addTab(self.results_view, self.tr("Resu&lts"))
+        self.mesh_check = MeshCheck(self)
         self.saved_views = SavedViews(
             self.results_view,
             lambda: self._document,
@@ -441,7 +443,7 @@ class MainWindow(QMainWindow):
         self.engine_setup = EngineSetup(self, self.update_bar, this_setup())
         self.updates = Updates(
             self.update_bar,
-            self._engine_in_use,
+            self.engine_in_use,
             updating=self.updating,
             busy=lambda: self.engine_setup.working,
         )
@@ -1536,6 +1538,7 @@ class MainWindow(QMainWindow):
         self.results_action.setShortcut(QKeySequence("Ctrl+R"))
         self.results_action.triggered.connect(lambda _checked=False: self.open_results())
         run_menu.addAction(self.results_action)
+        self.mesh_check.add_to_menu(run_menu)
         self.vtk_action = QAction(self.tr("Write &VTK files for the results view"), self)
         self.vtk_action.setCheckable(True)
         self.vtk_action.setChecked(_setting_on(VTK_KEY))
@@ -2595,7 +2598,7 @@ class MainWindow(QMainWindow):
     @property
     def running(self) -> bool:
         """Whether a run is going on (from its start to its outcome, in the GUI thread)."""
-        return self._run_active
+        return self._run_active or self.mesh_check.busy
 
     def run_model(self) -> bool:
         """Run the model in the engine (``omphys run`` or ``sweep``), after saving it.
@@ -2830,8 +2833,16 @@ class MainWindow(QMainWindow):
         if self.running:
             self.log.write(self.tr("Aborting the run..."))
             self._runner.cancel()
+            self.mesh_check.cancel()
 
-    def _engine_in_use(self) -> RunnerConfig:
+    def run_allowed(self, *, allowed: bool) -> None:
+        """Let the model run, or not while its mesh is checked: one run at a time."""
+        self.study_panel.set_busy(not allowed)
+        self.run_action.setEnabled(allowed)
+        self.abort_action.setEnabled(not allowed)
+        self._show_run_state()
+
+    def engine_in_use(self) -> RunnerConfig:
         """Return how the engine is reached: what the engine file says, or the settings."""
         try:
             engine = engine_file.read()
@@ -3079,6 +3090,7 @@ class MainWindow(QMainWindow):
                 self._validator.shutdown()
             self._previewer.shutdown()
             self.meshing.shutdown()
+            self.mesh_check.shutdown()
             self._reader.shutdown()
             self.study_panel.shutdown()
             self.view.close_view()
