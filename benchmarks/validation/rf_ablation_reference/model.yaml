@@ -1,0 +1,61 @@
+# Radiofrequency ablation of liver: the problem of examples/bio/rf_ablation (sources of the data
+# there), on a mesh and with time steps that can be refined.
+# Mesh: python make_mesh.py ablation.msh (Gmsh). Reference: NGSolve, reference_open/ (ADR 0054).
+schema_version: 1
+name: rf_ablation_reference
+geometry:
+  space: 2d_axisymmetric        # x = r, y = z
+  regions: [liver]
+  boundaries: [active_tip, side, bottom, top]
+  source: {mesh: ablation.msh, unit: mm}
+materials:
+  liver:
+    regions: liver
+    properties:                 # written out, so that a change of the library changes nothing here
+      density: 1079 kg/m^3
+      heat_capacity: 3540 J/(kg*K)
+      thermal_conductivity: 0.469 W/(m*K)
+      blood_perfusion_rate: 1.54657e-2 1/s
+      metabolic_heat: 10714.47 W/m^3
+      damage_frequency_factor: 7.39e39 1/s
+      damage_activation_energy: 2.577e5 J/mol
+      electrical_conductivity:  # 0.134 S/m (1 + 0.02/K (T - 37 degC)), constant above 100 degC
+        table:
+          temperature: [37 degC, 100 degC]
+          value: [0.134 S/m, 0.30284 S/m]
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: active_tip, electric_potential: 22 V}
+      - {type: ground, boundaries: [side, bottom, top]}
+  tissue:
+    type: bioheat
+    discretization: {degree: 2}
+    options: {thermal_damage: arrhenius, perfusion_damage: exponential}
+    parameters:
+      blood_density: 1060 kg/m^3
+      blood_heat_capacity: 3617 J/(kg*K)
+      arterial_temperature: 37 degC
+    boundary_conditions:
+      - {type: temperature, boundaries: [side, bottom, top], temperature: 37 degC}
+    initial: {temperature: 37 degC}
+couplings:
+  joule: {type: joule_heating, physics: {electric: electric, heat: tissue}}
+studies:
+  ablation:
+    steps:
+      - type: transient
+        span: {end: 120 s, step: 1 s}
+        scheme: crank_nicolson
+        output_every: 20
+        coupling: {tolerance: 1e-8, acceleration: aitken}
+probes:
+  tip_end: {point: [0 mm, 15 mm]}
+  below_tip: {point: [0 mm, 13 mm]}
+  beside_1mm: {point: [1.75 mm, 20 mm]}
+  beside_tip: {point: [2 mm, 20 mm]}
+  beside_4mm: {point: [4 mm, 20 mm]}
+  beside_shaft: {point: [2 mm, 27 mm]}
+output: {formats: [vtk], region_aggregates: [temperature], boundary_series: true}
