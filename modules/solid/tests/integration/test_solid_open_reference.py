@@ -35,7 +35,7 @@ CASES: dict[tuple[str, str], dict[str, float]] = {
 }
 
 
-@pytest.mark.parametrize(("case", "variant"), CASES, ids="_".join)
+@pytest.mark.parametrize(("case", "variant"), CASES, ids=["_".join(c) for c in CASES])
 def test_solid(
     case: str,
     variant: str,
