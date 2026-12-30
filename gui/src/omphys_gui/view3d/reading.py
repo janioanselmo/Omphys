@@ -29,6 +29,9 @@ SAME = 1e-9
 BENT = math.radians(20)
 """How far the geometry turns at a node to be a corner and not a side of a round shape."""
 
+STRAIGHT = {0: (1,), 1: (2,), 2: (3, 4), 3: (4, 5, 6, 8)}
+"""How many nodes a cell of each dimension has with none but its corners."""
+
 Point = tuple[float, float, float]
 
 
@@ -102,7 +105,7 @@ class Extreme:
     elsewhere : bool
         Whether another place has it too.
     corner : {"", "inner", "outer"}
-        Whether the place is a corner that goes into the body or out of it.
+        Whether there is a corner in the elements of the place, into the body or out of it.
     """
 
     value: float
@@ -125,7 +128,8 @@ def cells_near(mesh: Any, point: Point, reach: float) -> list[int]:
 
     if not mesh.n_cells:
         return []
-    order, starts = np.asarray(mesh.cell_connectivity), np.asarray(mesh.offset)[:-1]
+    order = np.asarray(mesh.GetCells().GetConnectivityArray())
+    starts = np.asarray(mesh.GetCells().GetOffsetsArray())[:-1]
     near = np.ones(mesh.n_cells, dtype=bool)
     for axis in range(3):
         along = np.asarray(mesh.points)[order, axis]
@@ -205,7 +209,7 @@ def read_at(mesh: Any, field: ResultField, spot: Spot) -> Reading | None:
         node=bool((np.linalg.norm(corners - spot.point, axis=1) <= reach).any()),
         own=jumps(mesh, field),
         whole=whole,
-        linear=bool(cell.IsLinear()),
+        linear=cell.GetNumberOfPoints() in STRAIGHT[cell.GetCellDimension()],
         others=tuple(own for number, own in found.items() if number != chosen)
         if any(math.dist(own, parts) > SAME * size for own in found.values())
         else (),
@@ -251,9 +255,15 @@ def hit(
     locator.BuildLocator()
     far, sub, number = vtk.mutable(0.0), vtk.mutable(0), vtk.mutable(-1)
     place, natural = [0.0] * 3, [0.0] * 3
-    if not locator.IntersectWithLine(start, end, reach, far, place, natural, sub, number):
+    # Without the reach first: within it a neighbour could be given for the cell that is met.
+    for near in (NEAR * drawn.length, reach):
+        if locator.IntersectWithLine(start, end, near, far, place, natural, sub, number):
+            break
+    else:
         return None
     cell = drawn.GetCell(int(number))
+    if near == reach and cell.GetCellDimension() > 1:
+        return None  # beside the body
     weights = _weights(cell, (place[0], place[1], place[2]), math.inf)
     if weights is None:
         return None
@@ -306,7 +316,7 @@ def extremes(
                 elsewhere=bool(
                     (np.linalg.norm(same - places[at], axis=1) > NEAR * mesh.length).any()
                 ),
-                corner="" if whole else corner(mesh, (x, y, z)),
+                corner=corner_near(mesh, (x, y, z)),
             )
         )
     return both[0], both[1]
@@ -347,6 +357,23 @@ def corner(mesh: Any, point: Point) -> str:
     if filled >= 2.0 * flat - bent or abs(filled - flat) <= bent:
         return ""
     return "inner" if filled > flat else "outer"
+
+
+def corner_near(mesh: Any, point: Point) -> str:
+    """Return the :func:`corner` that the elements of a place have, an inner one first.
+
+    A value that grows at a corner is often largest at the node beside it.
+    """
+    import numpy as np
+
+    reach = NEAR * mesh.length
+    nodes: set[Point] = set()
+    for number in cells_near(mesh, point, reach):
+        cell = mesh.GetCell(number)
+        if _weights(cell, point, reach) is not None:
+            nodes |= {(x, y, z) for x, y, z in np.asarray(mesh.points)[_nodes(cell)].tolist()}
+    kinds = {corner(mesh, node) for node in nodes}
+    return next((kind for kind in ("inner", "outer") if kind in kinds), "")
 
 
 def grows(field: ResultField) -> bool:
@@ -463,6 +490,7 @@ def extremes_text(
     bounds: Sequence[float],
     *,
     cut: bool,
+    degree: int = 1,
 ) -> str:
     """Return the largest and the smallest value shown, where they are, and when to doubt them."""
     if found is None:
@@ -478,8 +506,10 @@ def extremes_text(
         steep = abs(one.value) == max(abs(e.value) for e in found)
         if one.corner and steep and grows(field):
             texts.append(
-                tr("It is at an inner corner: with a finer mesh it may grow without end.")
+                tr("An inner corner is there: with a finer mesh it may grow without end.")
                 if one.corner == "inner"
-                else tr("It is at a corner: if the body is held there, a finer mesh may raise it.")
+                else tr("A corner is there: if the body is held at it, a finer mesh may raise it.")
             )
+    if degree > 1:
+        texts.append(tr("Looked for at the mesh nodes."))
     return " ".join(texts)

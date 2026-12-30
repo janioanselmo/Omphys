@@ -1,4 +1,4 @@
-"""Values read at a place: against fields known everywhere, and against the probes of the solver."""
+"""Values read at a place: against fields known everywhere, and against the solver."""
 
 from __future__ import annotations
 
@@ -69,23 +69,34 @@ def test_a_linear_field_is_read_exactly_between_the_nodes(make: Any) -> None:
     assert corner_value.scalar(None) == pytest.approx(5.0)
 
 
+def _compared(run: str, name: str) -> list[tuple[bool, float, float]]:
+    """Return, for each point of the probes at each instant: at a node, value read, solver's."""
+    results = open_results(DATA / run)
+    field = next(f for f in results.fields if f.name == name)
+    pairs = []
+    for series in probe_series(results):
+        if name.replace("_", " ") not in series.quantity or series.component:
+            continue
+        data = read_probes(series)
+        for entry in series.entries:
+            points, values = data.points[entry["probe"]], data.values[entry["probe"]]
+            for time, at_points in zip(data.times, values, strict=True):
+                frame = next(f for f in field.frames if abs(f.value - time) < 1e-9)
+                mesh = load_frame(field, frame)
+                for point, solved in zip(points, at_points, strict=True):
+                    x, y, z = (*point, 0.0, 0.0)[:3]
+                    found = read_at(mesh, field, Spot((x, y, z)))
+                    assert found is not None
+                    pairs.append((found.node, found.parts[0], solved[0]))
+    return pairs
+
+
 def test_the_value_is_that_of_the_probes_of_the_solver() -> None:
     """The ramped wall was solved with degree 1: the file holds the solution itself."""
-    results = open_results(DATA / "ramped_wall")
-    field = results.fields[0]
-    series = next(s for s in probe_series(results) if s.field == "temperature")
-    rows = read_probes(series)
-    seen = 0
-    for frame in field.frames:
-        mesh = load_frame(field, frame)
-        for row in rows:
-            if abs(row.time - frame.value) > 1e-9:
-                continue
-            found = read_at(mesh, field, Spot(row.point))
-            assert found is not None
-            assert found.scalar(None) == pytest.approx(row.values[0], rel=1e-12)
-            seen += not found.node
-    assert seen >= 20
+    pairs = _compared("ramped_wall", "temperature")
+    assert sum(not node for node, _, _ in pairs) >= 20
+    for _, read, solved in pairs:
+        assert read == pytest.approx(solved, rel=1e-12)
 
 
 def test_each_side_of_a_jump_is_told() -> None:
@@ -98,8 +109,8 @@ def test_each_side_of_a_jump_is_told() -> None:
     assert jumps(mesh, field)
     place = (0.5, 0.2, 0.0)
     for towards, value, other, side in (
-        ((0.25, 0.25, 0.0), 1.0, "5 W/m²", "-x"),
-        ((0.75, 0.25, 0.0), 5.0, "1 W/m²", "+x"),
+        ((0.25, 0.25, 0.0), 1.0, "5 W/m^2", "-x"),
+        ((0.75, 0.25, 0.0), 5.0, "1 W/m^2", "+x"),
     ):
         found = read_at(mesh, field, Spot(place, towards))
         assert found is not None and found.scalar(None) == value
@@ -121,14 +132,14 @@ def test_one_value_for_each_element() -> None:
 
 def test_a_vector_has_its_size_and_its_parts() -> None:
     mesh = _square()
-    x, y, _ = np.asarray(mesh.points).T
+    x = np.asarray(mesh.points)[:, 0]
     mesh.point_data["u"] = np.column_stack((3e-3 * x, -4e-3 * x, 0.0 * x))
     field = _field("u", "m", 3)
     found = read_at(mesh, field, Spot((0.5, 0.3, 0.0)))
     assert found is not None
     assert found.scalar(None) == pytest.approx(2.5e-3) and found.scalar(1) == pytest.approx(-2e-3)
     text = reading_text(found, field, None, Scale("mm", 1e3), mesh.bounds)
-    assert "x = 500 mm, y = 300 mm: u magnitude 2.5 mm (x 1.5, y -2)." in text
+    assert "x = 0.5 m, y = 0.3 m: u magnitude 2.5 mm (x 1.5, y -2)." in text
 
 
 def test_the_unit_and_the_degree_are_told() -> None:
@@ -191,6 +202,18 @@ def test_only_what_comes_from_slopes_grows_at_a_corner() -> None:
     mesh = load_frame(stress, stress.frames[-1])
     found = extremes(mesh, cut_of(mesh, Section()), stress, None)
     assert found is not None and found[0].corner == "outer"
-    assert found[0].spot.point[0] == pytest.approx(0.0, abs=1e-9)  # where it is held
+    assert found[0].spot.point == pytest.approx((0.05, 0.1, 0.0))  # beside where it is held
     text = extremes_text(found, stress, SI, mesh.bounds, cut=False)
     assert "a finer mesh may raise it" in text and math.isfinite(found[1].value)
+
+
+def test_a_field_that_jumps_is_that_of_the_solver_too() -> None:
+    """Solved with degree 2: the stress is linear in each element, the displacement is not."""
+    for _, read, solved in (pairs := _compared("cantilever_jumps", "von_mises_stress")):
+        assert read == pytest.approx(solved, rel=1e-9)
+    assert len(pairs) == 14 and not any(node for node, _, _ in pairs)
+    apart = [
+        abs(read - solved) / abs(solved)
+        for _, read, solved in _compared("cantilever_jumps", "displacement")
+    ]
+    assert max(apart) > 1e-6  # why the text says that a probe is more exact

@@ -132,7 +132,7 @@ class Readings(QObject):
         """
         self.reading = self.found = None
         texts, pins = [], []
-        shown, bounds = display.shown, mesh.bounds
+        shown, bounds, degree = display.shown, mesh.bounds, degree_of(manifest, field)
         if self._problem:
             texts.append(self._problem)
         if self.spot is not None:
@@ -157,7 +157,7 @@ class Readings(QObject):
                         display.component,
                         shown,
                         bounds,
-                        degree_of(manifest, field),
+                        degree,
                     )
                 )
                 value = self.reading.scalar(display.component)
@@ -175,7 +175,14 @@ class Readings(QObject):
             cut = cut_of(mesh, display.section)
             self.found = extremes(mesh, cut, field, display.component)
             texts.append(
-                extremes_text(self.found, field, shown, bounds, cut=display.section.kind != "none")
+                extremes_text(
+                    self.found,
+                    field,
+                    shown,
+                    bounds,
+                    cut=display.section.kind != "none",
+                    degree=degree,
+                )
             )
             names = (tr("largest {0}"), tr("smallest {0}"))
             for one, name in zip(self.found or (), names, strict=False):

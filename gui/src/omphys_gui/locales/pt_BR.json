@@ -1678,8 +1678,6 @@
   "Each element has values of its own: this is the one outlined.": "Cada elemento tem valores próprios: este é o contornado.",
   "In the part shown.": "Na parte mostrada.",
   "Interpolated in the element, between its nodes.": "Interpolado no elemento, entre os nós dele.",
-  "It is at a corner: if the body is held there, a finer mesh may raise it.": "Fica num canto: se o corpo está preso ali, uma malha mais fina pode aumentá-lo.",
-  "It is at an inner corner: with a finer mesh it may grow without end.": "Fica num canto reentrante: com uma malha mais fina, pode crescer sem limite.",
   "It was solved with degree {0}: between nodes, a probe of the model is more exact.": "Foi resolvido com grau {0}: entre os nós, uma sonda do modelo é mais exata.",
   "Largest and smallest": "Maior e menor",
   "Largest: {0} at {1}": "Maior: {0} em {1}",
@@ -1697,5 +1695,8 @@
   "largest {0}": "maior {0}",
   "smallest {0}": "menor {0}",
   "{0}: this field has no value there.": "{0}: este campo não tem valor ali.",
-  "{0}: {1} {2}": "{0}: {1} {2}"
+  "{0}: {1} {2}": "{0}: {1} {2}",
+  "An inner corner is there: with a finer mesh it may grow without end.": "Há ali um canto reentrante: com uma malha mais fina, pode crescer sem limite.",
+  "A corner is there: if the body is held at it, a finer mesh may raise it.": "Há ali um canto: se o corpo está preso nele, uma malha mais fina pode aumentá-lo.",
+  "Looked for at the mesh nodes.": "Procurados nos nós da malha."
 }
