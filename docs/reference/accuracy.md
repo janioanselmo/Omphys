@@ -34,7 +34,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | [Species](#species-omphys-species) | Fair | The only other program compared is of the same family |
 | [Your own equation](#your-own-equation-omphys-pde) | Strong | You must verify the equation that you write |
 | [Flow](#flow-omphys-flow) | Strong in 2D, fair in 3D | Laminar only |
-| [Tissue](#tissue-omphys-bio) | Weak | The equation is right; the comparison with an experiment misses by 20 % |
+| [Tissue](#tissue-omphys-bio) | Weak | The equations are right, also against another program; the comparison with an experiment misses by 20 % |
 | [Chemistry](#chemistry-omphys-chemistry) | Fair | Agrees with Cantera; diluted species only; preview |
 | [Battery](#battery-omphys-battery) | Fair | Compared with real cells: too warm at the end of the discharge; preview |
 | [Couplings](#couplings-omphys-multiphysics) | Fair | Exact solutions, and private comparisons of Joule heating |
@@ -104,7 +104,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* degree 1 in bending (above); the stress at a sharp inner corner has no limit and depends on the mesh.
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
-- *Not verified:* against an experiment; large strains, buckling and motion against another program; 3D against another program.
+- *Not verified:* against an experiment; large strains, buckling and motion against another program.
 
 ## Species (`omphys-species`)
 
@@ -185,13 +185,15 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was
 | Perfused slab, degree 2 | Exact | 10⁻⁹ K | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_analytic.py) |
 | Thermal damage in a ramp from 37 to 57 °C, steps of 60, 30 and 15 s | Exact | 16 %, 4.0 %, 1.0 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_damage.py) |
 | Current between needles in banana, 200, 350 and 500 V | **Measured** (Andrade and others, 2023) | **−7 %, −21 %, −20 %**; the last two are outside the interval of the measurements | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_needles/README.md) |
-| Ablation of liver with a needle | Only its own balance | the power given is the power that heats, limit 10⁻⁶ | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md) |
+| Ablation of liver with a needle, 22 V, 120 s, degree 2, refined at the tip | Program (NGSolve) | impedance and power 7·10⁻⁶; highest temperature 0.002 K; lesion 2·10⁻⁴. On the coarsest of three meshes: 3·10⁻⁴, 0.010 K and 2·10⁻³ | By hand: [ablation](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md) |
+| The same as the example ships, degree 1, 1 mm, steps of 5 s | Program (NGSolve) | current 3.6 %, highest temperature −2.2 K, **lesion +9.2 %** | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md) |
 
 The cause of the 20 % was not found. No value was adjusted.
 
 **Limits**
 
-- **Not for decisions about a patient.** No lesion was compared with an experiment or with another program.
+- **Not for decisions about a patient.** The lesion of one ablation agrees with another program; none was shown to agree with an experiment. With
+  the data printed in a published study, both programs give larger lesions than that study computed and measured ([details](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md#published-ablations)).
 - *Absent:* water that boils (keep the tissue below 100 °C), pores that close after a pulse, the difference between the pulses of a train.
 - *Weak:* the damage is very steep in the temperature, so its error is much larger than that of the temperature: halve the step.
 - *Weak:* the damage constants hold in a limited range that their sources mostly do not state. Those of liver give a lesion after about an hour
@@ -244,6 +246,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 | Wire heated by its current, 3D | Exact | 0.17 %, that of the flat facets of its round side | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_joule_analytic.py) |
 | Two electrodes in salt water, 3D, 20 s | Program (private) | power 0.01 %; warming 0.01 and 0.14 % at the end, up to 0.56 % before it | By hand: [electrodes](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/petri_electrodes_reference/README.md) |
 | Thermal stress in a thick cylinder, radial displacement | Exact (Timoshenko and Goodier) | 1.3·10⁻⁶ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_thermal_expansion.py) |
+| Two steels joined in a hot pipe, properties that follow the temperature, cells of 0.5 mm | Program (NGSolve) | displacement 1.4·10⁻⁷, von Mises stress 0.10 % away from the joint. With 2 mm: 7·10⁻⁶ and 0.37 %. In 3D, a pad on a plate, 1.5 mm: 0.15 % and 1.7 % | By hand: [thermal stress](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/thermal_stress_reference/README.md) |
 | Thermal expansion, plane strain | Manufactured | orders 1.96 and 3.09 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_thermal_expansion.py) |
 
 **Limits**
@@ -251,7 +254,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 - *Refused or absent:* a solid that heats itself as it deforms; a flow and a solid that push each other.
 - *Weak:* a strong coupling may not converge with the default strategy: the run stops. Try the monolithic
   strategy ([how to choose](../how-to/choose-a-coupling-strategy.md)); contacts are refused in it.
-- *Not verified:* against an experiment; thermal stress against another program.
+- *Not verified:* against an experiment.
 
 ## High frequency (`omphys-rf`)
 

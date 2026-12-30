@@ -1,0 +1,50 @@
+# The liver and the needle of model.yaml with sigma(T), stationary, with both electrodes at 37 degC,
+# no blood and no metabolism: the temperature is then a function of the potential alone
+# (Kohlrausch 1900), k ln(1 + a (T - T0)) / (sigma_0 a) = V (U - V) / 2, in any geometry.
+# Mesh: python make_mesh.py ablation.msh.
+schema_version: 1
+name: exact_isothermal
+geometry:
+  space: 2d_axisymmetric        # x = r, y = z
+  regions: [liver]
+  boundaries: [active_tip, side, bottom, top]
+  source: {mesh: ablation.msh, unit: mm}
+materials:
+  liver:
+    regions: liver
+    properties:
+      density: 1079 kg/m^3
+      heat_capacity: 3540 J/(kg*K)
+      thermal_conductivity: 0.469 W/(m*K)
+      blood_perfusion_rate: 0 1/s
+      electrical_conductivity:  # 0.134 S/m (1 + 0.02/K (T - 37 degC)), constant above 100 degC
+        table:
+          temperature: [37 degC, 100 degC]
+          value: [0.134 S/m, 0.30284 S/m]
+physics:
+  electric:
+    type: electric_currents
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: electric_potential, boundaries: active_tip, electric_potential: 22 V}
+      - {type: ground, boundaries: [side, bottom, top]}
+  tissue:
+    type: bioheat
+    discretization: {degree: 2}
+    parameters:
+      blood_density: 1060 kg/m^3
+      blood_heat_capacity: 3617 J/(kg*K)
+      arterial_temperature: 37 degC
+    boundary_conditions:
+      - {type: temperature, boundaries: [active_tip, side, bottom, top], temperature: 37 degC}
+couplings:
+  joule: {type: joule_heating, physics: {electric: electric, heat: tissue}}
+studies:
+  main: {steps: [{type: stationary, coupling: {tolerance: 1e-10}}]}
+probes:
+  below_tip: {point: [0 mm, 13 mm]}
+  beside_1mm: {point: [1.75 mm, 20 mm]}
+  beside_tip: {point: [2 mm, 20 mm]}
+  beside_4mm: {point: [4 mm, 20 mm]}
+  beside_shaft: {point: [2 mm, 27 mm]}
+output: {formats: [], region_aggregates: [temperature]}

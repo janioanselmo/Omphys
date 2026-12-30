@@ -1,0 +1,584 @@
+{
+ "code": "NGSolve",
+ "versions": {
+  "ngsolve": "6.2.2608",
+  "netgen-mesher": "6.2.2608",
+  "netgen-occt": "7.8.1",
+  "ngsolve-openblas": "0.3.33",
+  "numpy": "2.5.5"
+ },
+ "yardstick": {
+  "strip": "p10_l8_h2.5",
+  "cylinder": "p10_l8_h2.5",
+  "joint": "p10_l8_h2.5",
+  "pad": "p5_l2_h6"
+ },
+ "runs": {
+  "strip": {
+   "p4_l3_h5": {
+    "order": 4,
+    "levels": 3,
+    "max_size_mm": 5.0,
+    "elements": 86,
+    "unknowns": 2511,
+    "temperature": {
+     "bottom": 120.00000000000003,
+     "carbon": 204.77962637937654,
+     "stainless": 357.5522446635566,
+     "top": 399.99999999999886,
+     "away_bottom": 119.99999999999989,
+     "away_carbon": 204.77962718717384,
+     "away_stainless": 357.55226285363295,
+     "away_top": 399.9999999999995
+    },
+    "displacement": {
+     "bottom_x": 0.0,
+     "bottom_y": 0.0027383403855465527,
+     "carbon_x": 0.0,
+     "carbon_y": 0.002747377618630032,
+     "stainless_x": 0.0,
+     "stainless_y": 0.002763754573820981,
+     "top_x": 0.0,
+     "top_y": 0.0027702806873435063,
+     "away_bottom_x": 8.84073583470261e-06,
+     "away_bottom_y": 0.0026283972402158695,
+     "away_carbon_x": 6.381230794439761e-05,
+     "away_carbon_y": 0.002637434477712639,
+     "away_stainless_x": 0.00010778956529859464,
+     "away_stainless_y": 0.0026538114290013807,
+     "away_top_x": 0.00011878387906990127,
+     "away_top_y": 0.0026603375451347455
+    },
+    "von_mises": {
+     "bottom": 167513193.1380799,
+     "carbon": 151735793.97418517,
+     "stainless": 91053686.5470865,
+     "top": 133277096.21595171,
+     "away_bottom": 167513250.55750617,
+     "away_carbon": 151735559.6131439,
+     "away_stainless": 91053358.04110818,
+     "away_top": 133277796.35962364
+    },
+    "elapsed_s": 0.2
+   },
+   "p8_l6_h2.5": {
+    "order": 8,
+    "levels": 6,
+    "max_size_mm": 2.5,
+    "elements": 414,
+    "unknowns": 42675,
+    "temperature": {
+     "bottom": 119.99999999999912,
+     "carbon": 204.77962078617935,
+     "stainless": 357.55229391631116,
+     "top": 399.9999999999992,
+     "away_bottom": 120.00000000000041,
+     "away_carbon": 204.7796207861792,
+     "away_stainless": 357.552293916311,
+     "away_top": 400.0000000000005
+    },
+    "displacement": {
+     "bottom_x": 0.0,
+     "bottom_y": 0.0027383403787480183,
+     "carbon_x": 1.3283605033192993e-21,
+     "carbon_y": 0.002747377617161072,
+     "stainless_x": 1.0260066524100037e-21,
+     "stainless_y": 0.0027637545693450566,
+     "top_x": 1.6067605545994065e-35,
+     "top_y": 0.0027702806847113423,
+     "away_bottom_x": 8.840736306859927e-06,
+     "away_bottom_y": 0.0026283972355161437,
+     "away_carbon_x": 6.381230792279688e-05,
+     "away_carbon_y": 0.0026374344739291985,
+     "away_stainless_x": 0.0001077895652155465,
+     "away_stainless_y": 0.002653811426113184,
+     "away_top_x": 0.00011878387953873391,
+     "away_top_y": 0.0026603375414794685
+    },
+    "von_mises": {
+     "bottom": 167513623.40245214,
+     "carbon": 151735777.99207726,
+     "stainless": 91053793.13485613,
+     "top": 133276352.67471108,
+     "away_bottom": 167513623.4024181,
+     "away_carbon": 151735777.99205375,
+     "away_stainless": 91053793.13484742,
+     "away_top": 133276352.67466539
+    },
+    "elapsed_s": 2.9
+   },
+   "p10_l8_h2.5": {
+    "order": 10,
+    "levels": 8,
+    "max_size_mm": 2.5,
+    "elements": 420,
+    "unknowns": 68163,
+    "temperature": {
+     "bottom": 120.00000000000043,
+     "carbon": 204.7796207861788,
+     "stainless": 357.55229391631065,
+     "top": 400.0000000000036,
+     "away_bottom": 120.00000000000102,
+     "away_carbon": 204.77962078617895,
+     "away_stainless": 357.5522939163112,
+     "away_top": 399.99999999999613
+    },
+    "displacement": {
+     "bottom_x": 0.0,
+     "bottom_y": 0.0027383403787480136,
+     "carbon_x": 1.328360503319249e-21,
+     "carbon_y": 0.002747377617161067,
+     "stainless_x": 1.0260066524099993e-21,
+     "stainless_y": 0.0027637545693450522,
+     "top_x": 1.6067605545995048e-35,
+     "top_y": 0.0027702806847113375,
+     "away_bottom_x": 8.840736306860094e-06,
+     "away_bottom_y": 0.0026283972355161393,
+     "away_carbon_x": 6.381230792279693e-05,
+     "away_carbon_y": 0.002637434473929194,
+     "away_stainless_x": 0.00010778956521554643,
+     "away_stainless_y": 0.002653811426113179,
+     "away_top_x": 0.00011878387953873375,
+     "away_top_y": 0.0026603375414794637
+    },
+    "von_mises": {
+     "bottom": 167513623.40242344,
+     "carbon": 151735777.99205217,
+     "stainless": 91053793.13484892,
+     "top": 133276352.67459732,
+     "away_bottom": 167513623.4024339,
+     "away_carbon": 151735777.9920464,
+     "away_stainless": 91053793.13483758,
+     "away_top": 133276352.6746148
+    },
+    "elapsed_s": 7.0
+   }
+  },
+  "cylinder": {
+   "p4_l3_h5": {
+    "order": 4,
+    "levels": 3,
+    "max_size_mm": 5.0,
+    "elements": 4,
+    "unknowns": 135,
+    "temperature": {
+     "bore": 400.0000000000001,
+     "stainless": 306.2896118536587,
+     "carbon": 166.9217697724729,
+     "outside": 120.0
+    },
+    "displacement": {
+     "bore_r": 0.00015826631388919768,
+     "bore_z": 2.7319257183953283e-12,
+     "stainless_r": 0.00017579284230222585,
+     "stainless_z": -2.1076460796219625e-12,
+     "carbon_r": 0.00019394180203430062,
+     "carbon_z": -1.204900323980503e-12,
+     "outside_r": 0.0001975963846770017,
+     "outside_z": 3.4538615728357515e-12
+    },
+    "von_mises": {
+     "bore": 1252744005.3109772,
+     "stainless": 861612432.2671968,
+     "carbon": 487248813.967552,
+     "outside": 493626853.46328944
+    },
+    "reaction_z": 1525873.5252368913,
+    "mean_hoop": {
+     "carbon": 304206094.1639936,
+     "stainless": -445166608.15109104
+    },
+    "elapsed_s": 0.1
+   },
+   "p8_l6_h2.5": {
+    "order": 8,
+    "levels": 6,
+    "max_size_mm": 2.5,
+    "elements": 12,
+    "unknowns": 1299,
+    "temperature": {
+     "bore": 400.0000000000002,
+     "stainless": 306.2896116912143,
+     "carbon": 166.92176972521415,
+     "outside": 119.99999999999997
+    },
+    "displacement": {
+     "bore_r": 0.00015826631205697619,
+     "bore_z": -3.27093758450669e-21,
+     "stainless_r": 0.00017579284298636995,
+     "stainless_z": -4.707404885937849e-21,
+     "carbon_r": 0.00019394180196701292,
+     "carbon_z": -1.8151738244283644e-20,
+     "outside_r": 0.00019759638312939645,
+     "outside_z": 8.08914105326764e-21
+    },
+    "von_mises": {
+     "bore": 1252752109.5160131,
+     "stainless": 861614657.503842,
+     "carbon": 487248586.4761834,
+     "outside": 493624945.81267947
+    },
+    "reaction_z": 1525873.5252349728,
+    "mean_hoop": {
+     "carbon": 304206094.1604561,
+     "stainless": -445166608.1634544
+    },
+    "elapsed_s": 0.3
+   },
+   "p10_l8_h2.5": {
+    "order": 10,
+    "levels": 8,
+    "max_size_mm": 2.5,
+    "elements": 12,
+    "unknowns": 1983,
+    "temperature": {
+     "bore": 399.9999999999993,
+     "stainless": 306.28961169121465,
+     "carbon": 166.92176972521418,
+     "outside": 120.00000000000018
+    },
+    "displacement": {
+     "bore_r": 0.00015826631205697526,
+     "bore_z": 6.836074990885695e-20,
+     "stainless_r": 0.00017579284298636992,
+     "stainless_z": 5.451102168986212e-21,
+     "carbon_r": 0.00019394180196701294,
+     "carbon_z": 1.1314535617931778e-20,
+     "outside_r": 0.00019759638312939653,
+     "outside_z": 3.0637603172570718e-21
+    },
+    "von_mises": {
+     "bore": 1252752109.5163314,
+     "stainless": 861614657.5059572,
+     "carbon": 487248586.4761798,
+     "outside": 493624945.8126458
+    },
+    "reaction_z": 1525873.5252349686,
+    "mean_hoop": {
+     "carbon": 304206094.16045606,
+     "stainless": -445166608.1634538
+    },
+    "elapsed_s": 0.4
+   }
+  },
+  "joint": {
+   "p4_l3_h5": {
+    "order": 4,
+    "levels": 3,
+    "max_size_mm": 5.0,
+    "elements": 168,
+    "unknowns": 4899,
+    "temperature": {
+     "carbon_far": 306.71032214638865,
+     "carbon_bore": 306.64442164704025,
+     "carbon_outside": 268.1564241403894,
+     "carbon_near": 285.4271276711139,
+     "stainless_near": 283.9133765450741,
+     "stainless_bore": 322.45514091829205,
+     "stainless_outside": 245.3981744023823,
+     "stainless_far": 321.8090826783094
+    },
+    "displacement": {
+     "carbon_far_r": 0.00014033026666964102,
+     "carbon_far_z": 0.0001407621637567817,
+     "carbon_bore_r": 0.00013982287778086606,
+     "carbon_bore_z": 0.0002118182838325076,
+     "carbon_outside_r": 0.00018755866353753549,
+     "carbon_outside_z": 0.00031201167011099675,
+     "carbon_near_r": 0.00017722612611819334,
+     "carbon_near_z": 0.0003339387914025051,
+     "stainless_near_r": 0.00018950264052903932,
+     "stainless_near_z": 0.00037408117684621536,
+     "stainless_bore_r": 0.00016835611356292064,
+     "stainless_bore_z": 0.00040122638670901076,
+     "stainless_outside_r": 0.00022224124918661937,
+     "stainless_outside_z": 0.0004491604419893798,
+     "stainless_far_r": 0.00017714290998955306,
+     "stainless_far_z": 0.0006211642632521516
+    },
+    "von_mises": {
+     "carbon_far": 71073062.960457,
+     "carbon_bore": 64828868.65387556,
+     "carbon_outside": 83940962.76751085,
+     "carbon_near": 80707183.5759905,
+     "stainless_near": 64628004.62450693,
+     "stainless_bore": 230030013.85357824,
+     "stainless_outside": 186170756.48847875,
+     "stainless_far": 193600596.6695043
+    },
+    "reaction_z": -2.021272918093941e-11,
+    "mean_hoop": {
+     "carbon": 12389899.42668915,
+     "stainless": -3793844.031739943
+    },
+    "elapsed_s": 0.7
+   },
+   "p8_l6_h2.5": {
+    "order": 8,
+    "levels": 6,
+    "max_size_mm": 2.5,
+    "elements": 698,
+    "unknowns": 72771,
+    "temperature": {
+     "carbon_far": 306.7103244950932,
+     "carbon_bore": 306.6444235733968,
+     "carbon_outside": 268.1563346369564,
+     "carbon_near": 285.42707146253576,
+     "stainless_near": 283.9134774548946,
+     "stainless_bore": 322.45492507773594,
+     "stainless_outside": 245.39817568659814,
+     "stainless_far": 321.80908507812495
+    },
+    "displacement": {
+     "carbon_far_r": 0.0001403302614477842,
+     "carbon_far_z": 0.0001407621623684697,
+     "carbon_bore_r": 0.00013982287324697652,
+     "carbon_bore_z": 0.00021181828544907224,
+     "carbon_outside_r": 0.00018755856904223645,
+     "carbon_outside_z": 0.00031201221346093097,
+     "carbon_near_r": 0.00017722575470052154,
+     "carbon_near_z": 0.00033394211072516194,
+     "stainless_near_r": 0.00018950241482235488,
+     "stainless_near_z": 0.00037408455115614184,
+     "stainless_bore_r": 0.0001683559860701361,
+     "stainless_bore_z": 0.00040122715094603674,
+     "stainless_outside_r": 0.00022224125814779917,
+     "stainless_outside_z": 0.0004491604726932095,
+     "stainless_far_r": 0.0001771428950121196,
+     "stainless_far_z": 0.0006211642775354629
+    },
+    "von_mises": {
+     "carbon_far": 71078084.69578084,
+     "carbon_bore": 64834089.49517595,
+     "carbon_outside": 83686097.97879525,
+     "carbon_near": 80764075.6769275,
+     "stainless_near": 64825400.539145455,
+     "stainless_bore": 230097413.7248071,
+     "stainless_outside": 186168776.21553606,
+     "stainless_far": 193607462.50278386
+    },
+    "reaction_z": -2.583062355803003e-10,
+    "mean_hoop": {
+     "carbon": 12388793.338993045,
+     "stainless": -3792737.5908862334
+    },
+    "elapsed_s": 11.1
+   },
+   "p10_l8_h2.5": {
+    "order": 10,
+    "levels": 8,
+    "max_size_mm": 2.5,
+    "elements": 710,
+    "unknowns": 116703,
+    "temperature": {
+     "carbon_far": 306.71032449509613,
+     "carbon_bore": 306.64442357341255,
+     "carbon_outside": 268.15633463720417,
+     "carbon_near": 285.4270714629273,
+     "stainless_near": 283.9134774516761,
+     "stainless_bore": 322.45492507777874,
+     "stainless_outside": 245.39817568662863,
+     "stainless_far": 321.8090850781248
+    },
+    "displacement": {
+     "carbon_far_r": 0.00014033026144775714,
+     "carbon_far_z": 0.0001407621623684377,
+     "carbon_bore_r": 0.00013982287324671846,
+     "carbon_bore_z": 0.0002118182854490193,
+     "carbon_outside_r": 0.0001875585690426239,
+     "carbon_outside_z": 0.00031201221346039695,
+     "carbon_near_r": 0.0001772257547016911,
+     "carbon_near_z": 0.0003339421107258372,
+     "stainless_near_r": 0.000189502414824303,
+     "stainless_near_z": 0.0003740845511556627,
+     "stainless_bore_r": 0.0001683559860705598,
+     "stainless_bore_z": 0.0004012271509465951,
+     "stainless_outside_r": 0.00022224125814744372,
+     "stainless_outside_z": 0.0004491604726946596,
+     "stainless_far_r": 0.00017714289501208024,
+     "stainless_far_z": 0.0006211642775368767
+    },
+    "von_mises": {
+     "carbon_far": 71078084.69621241,
+     "carbon_bore": 64834089.495923616,
+     "carbon_outside": 83686097.97761256,
+     "carbon_near": 80764075.60586008,
+     "stainless_near": 64825403.00535985,
+     "stainless_bore": 230097413.48855534,
+     "stainless_outside": 186168776.21088967,
+     "stainless_far": 193607462.5033186
+    },
+    "reaction_z": 1.5548428452808775e-10,
+    "mean_hoop": {
+     "carbon": 12388793.245785622,
+     "stainless": -3792737.497753337
+    },
+    "elapsed_s": 23.9
+   }
+  },
+  "pad": {
+   "p3_l1_h6": {
+    "order": 3,
+    "levels": 1,
+    "max_size_mm": 6.0,
+    "elements": 355,
+    "unknowns": 12888,
+    "temperature": {
+     "bottom_centre": 200.03430812490276,
+     "plate_centre": 214.7528950631792,
+     "plate_beside": 180.4312773650713,
+     "plate_top": 173.37428263327962,
+     "pad_middle": 256.6418068048458,
+     "pad_centre": 259.30178532842456,
+     "pad_top": 289.3322455849535,
+     "pad_side": 255.40659157483825
+    },
+    "displacement": {
+     "bottom_centre_x": -8.691843207792203e-38,
+     "bottom_centre_y": 4.346955637055803e-38,
+     "bottom_centre_z": 4.372072099912283e-38,
+     "plate_centre_x": 0.0,
+     "plate_centre_y": 0.0,
+     "plate_centre_z": 1.6923635145267415e-05,
+     "plate_beside_x": 5.05980711550357e-05,
+     "plate_beside_y": 1.838951870907989e-05,
+     "plate_beside_z": 9.353036294874607e-06,
+     "plate_top_x": 4.8586000919830684e-05,
+     "plate_top_y": 4.858951533580087e-05,
+     "plate_top_z": 1.8957936426059428e-05,
+     "pad_middle_x": 1.634273443551259e-05,
+     "pad_middle_y": 1.633889539949935e-05,
+     "pad_middle_z": 3.8606868269211435e-05,
+     "pad_centre_x": -1.8501671091929542e-37,
+     "pad_centre_y": 1.8498992144511752e-37,
+     "pad_centre_z": 3.9370294792481866e-05,
+     "pad_top_x": -1.9745661870994966e-37,
+     "pad_top_y": 1.9737115296131743e-37,
+     "pad_top_z": 5.247756583375405e-05,
+     "pad_side_x": 5.434773934075619e-05,
+     "pad_side_y": 1.639809152989209e-05,
+     "pad_side_z": 2.955608568136761e-05
+    },
+    "von_mises": {
+     "bottom_centre": 57979396.78519751,
+     "plate_centre": 35017156.91708703,
+     "plate_beside": 57626398.94064506,
+     "plate_top": 41762918.676768824,
+     "pad_middle": 209928511.4429815,
+     "pad_centre": 222274643.7427628,
+     "pad_top": 297240189.0053808,
+     "pad_side": 146628175.44234195
+    },
+    "elapsed_s": 13.0
+   },
+   "p4_l2_h6": {
+    "order": 4,
+    "levels": 2,
+    "max_size_mm": 6.0,
+    "elements": 444,
+    "unknowns": 45500,
+    "temperature": {
+     "bottom_centre": 200.0335889249818,
+     "plate_centre": 214.7563745508667,
+     "plate_beside": 180.4194536595414,
+     "plate_top": 173.37360667435877,
+     "pad_middle": 256.64268027565686,
+     "pad_centre": 259.3031224178148,
+     "pad_top": 289.33402957457804,
+     "pad_side": 255.37788109942827
+    },
+    "displacement": {
+     "bottom_centre_x": -8.688182799482244e-38,
+     "bottom_centre_y": 4.344166926280063e-38,
+     "bottom_centre_z": 4.3731574788420735e-38,
+     "plate_centre_x": 0.0,
+     "plate_centre_y": 0.0,
+     "plate_centre_z": 1.693822675210185e-05,
+     "plate_beside_x": 5.057042919313097e-05,
+     "plate_beside_y": 1.8383578476645664e-05,
+     "plate_beside_z": 9.353492236007507e-06,
+     "plate_top_x": 4.857929729038807e-05,
+     "plate_top_y": 4.857986432751937e-05,
+     "plate_top_z": 1.8962834153559064e-05,
+     "pad_middle_x": 1.6349024620615946e-05,
+     "pad_middle_y": 1.6348393116474906e-05,
+     "pad_middle_z": 3.8623833464146684e-05,
+     "pad_centre_x": -1.8554747240174086e-37,
+     "pad_centre_y": 1.8554867934992746e-37,
+     "pad_centre_z": 3.938701699203495e-05,
+     "pad_top_x": -1.960709277191241e-37,
+     "pad_top_y": 1.961171355979472e-37,
+     "pad_top_z": 5.249847079043972e-05,
+     "pad_side_x": 5.437570990632582e-05,
+     "pad_side_y": 1.6412828239788695e-05,
+     "pad_side_z": 2.9511105595727572e-05
+    },
+    "von_mises": {
+     "bottom_centre": 58260231.13161875,
+     "plate_centre": 35584486.61056373,
+     "plate_beside": 56681330.6838348,
+     "plate_top": 41816407.98533657,
+     "pad_middle": 208373759.32116804,
+     "pad_centre": 219761962.9964829,
+     "pad_top": 300394962.63342166,
+     "pad_side": 144402753.46789917
+    },
+    "elapsed_s": 40.8
+   },
+   "p5_l2_h6": {
+    "order": 5,
+    "levels": 2,
+    "max_size_mm": 6.0,
+    "elements": 444,
+    "unknowns": 86424,
+    "temperature": {
+     "bottom_centre": 200.03364719339888,
+     "plate_centre": 214.75650533785802,
+     "plate_beside": 180.42367233682273,
+     "plate_top": 173.37325902160057,
+     "pad_middle": 256.6428579620043,
+     "pad_centre": 259.3031948069678,
+     "pad_top": 289.33394985183105,
+     "pad_side": 255.37977459943826
+    },
+    "displacement": {
+     "bottom_centre_x": -8.687190583743807e-38,
+     "bottom_centre_y": 4.3436185326636993e-38,
+     "bottom_centre_z": 4.374155942983881e-38,
+     "plate_centre_x": 0.0,
+     "plate_centre_y": 0.0,
+     "plate_centre_z": 1.6940116581994045e-05,
+     "plate_beside_x": 5.057329329515535e-05,
+     "plate_beside_y": 1.838324773236704e-05,
+     "plate_beside_z": 9.353194197378833e-06,
+     "plate_top_x": 4.857910273003842e-05,
+     "plate_top_y": 4.857914304803183e-05,
+     "plate_top_z": 1.89630529685034e-05,
+     "pad_middle_x": 1.6349658271970894e-05,
+     "pad_middle_y": 1.6349663914429237e-05,
+     "pad_middle_z": 3.862473613924706e-05,
+     "pad_centre_x": -1.855494517696991e-37,
+     "pad_centre_y": 1.8555694364508797e-37,
+     "pad_centre_z": 3.938856014408929e-05,
+     "pad_top_x": -1.961599541212694e-37,
+     "pad_top_y": 1.961567213123137e-37,
+     "pad_top_z": 5.2499058191625956e-05,
+     "pad_side_x": 5.438218738945178e-05,
+     "pad_side_y": 1.6414040740294987e-05,
+     "pad_side_z": 2.9503175779067045e-05
+    },
+    "von_mises": {
+     "bottom_centre": 58392582.21538903,
+     "plate_centre": 35299806.800959036,
+     "plate_beside": 56983937.79499472,
+     "plate_top": 42053797.35834798,
+     "pad_middle": 208817537.91028604,
+     "pad_centre": 219765245.8472289,
+     "pad_top": 300156663.4146723,
+     "pad_side": 144163230.74317816
+    },
+    "elapsed_s": 130.0
+   }
+  }
+ }
+}

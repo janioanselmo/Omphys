@@ -1,0 +1,35 @@
+# Tissue heated evenly at 2 MW/m^3 from 37 degC, with no conduction and no electrode: the
+# temperature, the damage, and the perfusion that the damage stops, against the two ordinary
+# differential equations (reference_open/exact_ngsolve.py). Constant temperature: 50 degC and no heat.
+schema_version: 1
+name: exact_uniform
+geometry:
+  space: 2d_axisymmetric
+  regions: [tissue]
+  source: {primitive: rectangle, size: [10 mm, 10 mm]}
+mesh: {max_size: 5 mm}
+materials:
+  tissue:
+    regions: tissue
+    properties:
+      density: 1079 kg/m^3
+      heat_capacity: 3540 J/(kg*K)
+      thermal_conductivity: 0.469 W/(m*K)
+      blood_perfusion_rate: 1.54657e-2 1/s
+      metabolic_heat: 2 MW/m^3
+      damage_frequency_factor: 7.39e39 1/s
+      damage_activation_energy: 2.577e5 J/mol
+physics:
+  tissue:
+    type: bioheat
+    options: {thermal_damage: arrhenius, perfusion_damage: exponential}
+    parameters:
+      blood_density: 1060 kg/m^3
+      blood_heat_capacity: 3617 J/(kg*K)
+      arterial_temperature: 37 degC
+    initial: {temperature: 37 degC}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 120 s, step: 1 s}, scheme: crank_nicolson, output_every: 120}
+output: {formats: [], region_aggregates: [temperature]}

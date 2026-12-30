@@ -63,6 +63,11 @@ All notable changes to this project are documented here. The format follows
 - GUI: results, tables of flows, reactions and modes, sweeps, screening studies, their CSV exports and the report are shown in
   the unit chosen, which is kept for the next runs (#730).
 - GUI: *View > Units*: everyday, SI only or imperial units, offered first and shown; no model is changed (#730).
+- Validation case `thermal_stress_reference`: thermal stress of two bonded steels, with properties that follow the temperature,
+  against exact solutions and NGSolve: a strip, a cylinder, a pipe joint and a 3D pad (#737).
+- Validation case `rf_ablation_reference`: the ablation example against an independent open program, NGSolve. On a fine mesh,
+  impedance within 7·10⁻⁶, highest temperature within 0.002 K and lesion within 2·10⁻⁴. The example as it ships is coarse and
+  its lesion is 9 % too large; its README now says so (#740).
 
 ### Changed
 
@@ -87,6 +92,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Thermal damage of `bioheat` with elements of degree 2 or more: between the nodes it could be negative on a coarse mesh, and
+  `perfusion_damage: exponential` then cooled the tissue falsely, without a warning, in 1.0.0 to 1.5.0; the lesion volume read
+  the same values. Now the logarithm is interpolated. Degree 1, the default, does not change (#738).
 - A frequency calculated from an angular one, as `$(2*w)` with `w` in rad/s, was taken as Hz, 2 pi too high and without a
   warning, in 0.1.0 to 1.5.0 (`around` of an eigenfrequency step, Rayleigh damping, the RF frequency). It is now refused, with
   the value to write (#728).
