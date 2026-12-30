@@ -1362,6 +1362,9 @@ studies:
   with `direct`. March to the steady state with a transient step, which it solves in few
   iterations, or refine the mesh.
 - The notes of the run say how many iterations the linear systems took. Tens are normal.
+- A 3D flow with 40 000 unknowns or more that ran with `direct`, and that `iterative` takes, gets a
+  note that says so, with the number of unknowns. `omphys validate` cannot say it before: the
+  number comes from the mesh, which it does not make.
 
 The [theory of the flow](../theory/laminar-flow.md#iterative-solver) explains the method and has
 the measured times, memory and limits.
