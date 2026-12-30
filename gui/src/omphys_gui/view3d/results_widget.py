@@ -536,7 +536,7 @@ class ResultsView(QWidget):
         read.addWidget(self.readings.point_edit, 1)
         animation = self.tools.add(
             ANIMATION,
-            self.tr("Ani&mation"),
+            self.tr("Animation"),
             self.tr("Go through the steps, play them and save a video"),
         )
         animation.addWidget(self.play_button)
