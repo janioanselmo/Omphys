@@ -17,8 +17,8 @@ from ruamel.yaml.error import YAMLError
 
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.library_names import GROUPS, PROPERTY_TITLES
-from omphys_gui.model.search import matches, plain_letters
-from omphys_gui.model.titles import in_words
+from omphys_gui.model.search import matches
+from omphys_gui.model.titles import in_words, plain_letters
 
 _USES = (
     (later("Heat"), ("thermal_conductivity", "density", "heat_capacity")),

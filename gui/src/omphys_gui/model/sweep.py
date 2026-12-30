@@ -10,14 +10,15 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.language import later, tr
-from omphys_gui.model.plots import Curve, Plot, Table
-from omphys_gui.model.results import SWEEP_FILE, ResultsError
-from omphys_gui.model.units import display_unit
+from omphys_gui.model.plots import Curve, Plot, Table, in_brackets
+from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError
+from omphys_gui.model.shown_units import Measured, ShownUnits, largest
+from omphys_gui.model.units import display_unit, unit_sign
 from omphys_runner.progress import PointEnd, PointStart, ProgressEvent, SweepStart
 
 FAILED = later("failed")
@@ -78,6 +79,8 @@ class SweepResults:
     notes : tuple of str
         What the reader should know: failed points, results that matched nothing
         or that the runs could not give.
+    shifts : dict of str to float, optional
+        How far the zero of the unit is from that of the quantity: 273.15 for a result in degC.
     """
 
     folder: Path
@@ -87,6 +90,7 @@ class SweepResults:
     columns: tuple[Column, ...]
     points: tuple[SweepPoint, ...]
     notes: tuple[str, ...]
+    shifts: Mapping[str, float] = field(default_factory=dict)
 
     def table(self) -> Table:
         """Return the table of ``sweep.csv``; with a column of messages when a point failed."""
@@ -172,6 +176,69 @@ def _notes(data: Mapping[str, Any], points: Sequence[SweepPoint]) -> tuple[str, 
     return tuple(notes)
 
 
+def measured(column: str) -> tuple[str, str]:
+    """Return the physics and the quantity that a result of a sweep is of, by its name.
+
+    Examples
+    --------
+    >>> measured("probe.tip.heat.temperature.max@study.1")
+    ('heat', 'temperature')
+    >>> measured("boundary.heat.heat_flow.front"), measured("mode.solid.1.frequency")
+    (('heat', 'heat_flow'), ('solid', 'frequency'))
+    """
+    parts = column.partition("@")[0].split(".")
+    places = {"probe": (2, 3), "mode": (1, 3)}.get(parts[0], (1, 2))
+    if len(parts) <= places[1]:
+        return "", column
+    return parts[places[0]], parts[places[1]]
+
+
+def sweep_manifest(sweep: SweepResults) -> Mapping[str, Any]:
+    """Return the manifest of a point, which says what the physics are; empty for none there."""
+    for point in sweep.points:
+        try:
+            data = json.loads((sweep.folder_of(point) / MANIFEST_FILE).read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, Mapping):
+            return data
+    return {}
+
+
+def quantities_of(sweep: SweepResults) -> dict[str, Measured]:
+    """Return what each parameter and each result measures, by its name, with its size."""
+    found = {}
+    for name, unit in sweep.parameters:
+        size = largest(p.parameters.get(name) for p in sweep.points)
+        found[name] = Measured("", name, unit, size or 0.0)
+    for name, unit in sweep.columns:
+        size = largest(p.results.get(name) for p in sweep.points)
+        found[name] = Measured(*measured(name), unit, size or 0.0)
+    return found
+
+
+def in_shown_units(sweep: SweepResults, units: ShownUnits) -> SweepResults:
+    """Return a sweep read in SI with its values, and the units it names, as they are shown."""
+    scales = {name: units.scale(what) for name, what in quantities_of(sweep).items()}
+
+    def values(numbers: Mapping[str, float]) -> dict[str, float]:
+        return {n: scales[n].value(v) if n in scales else v for n, v in numbers.items()}
+
+    def named(columns: Sequence[Column]) -> tuple[Column, ...]:
+        return tuple((name, scales[name].label(unit)) for name, unit in columns)
+
+    return replace(
+        sweep,
+        parameters=named(sweep.parameters),
+        columns=named(sweep.columns),
+        points=tuple(
+            replace(p, parameters=values(p.parameters), results=values(p.results))
+            for p in sweep.points
+        ),
+        shifts={name: scale.shift for name, scale in scales.items() if scale.shift},
+    )
+
+
 def points_table(
     points: Sequence[SweepPoint], parameters: Sequence[Column], columns: Sequence[Column] = ()
 ) -> Table:
@@ -191,7 +258,7 @@ def points_table(
         )
         for point in points
     )
-    shown = (*map(tr, (POINT, FOLDER, STATUS)), *header[3:])
+    shown = (*map(tr, (POINT, FOLDER, STATUS)), *map(in_brackets, header[3:]))
     if messages:
         shown = (*shown[:-1], tr(MESSAGE))
     return Table(tr("Sweep"), tuple(header), rows, labels=shown, words=status_words())
@@ -204,7 +271,7 @@ def status_words() -> dict[str, str]:
 
 def _titled(column: Column) -> str:
     name, unit = column
-    return f"{name} [{unit}]" if unit else name
+    return f"{name} [{display_unit(unit)}]" if unit else name
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,12 +362,13 @@ def sweep_plot(
         curves=lines,
         note=note,
         joined=joined,
+        shift=sweep.shifts.get(result, 0.0),
     )
     return SweepPlot(plot, tuple(found))
 
 
 def _equal(name: str, value: float, units: Mapping[str, str]) -> str:
-    return f"{name} = {value:.6g} {display_unit(units[name])}".rstrip()
+    return f"{name} = {value:.6g} {unit_sign(display_unit(units[name]))}".rstrip()
 
 
 class SweepRun:

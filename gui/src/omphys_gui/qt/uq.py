@@ -31,13 +31,15 @@ from PySide6.QtWidgets import (
 from omphys_gui.model import uq
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.results import SWEEP_FILE, ResultsError
-from omphys_gui.model.units import pointed
+from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits
+from omphys_gui.model.units import Offer, pointed
 from omphys_gui.model.uq import MORRIS, SOBOL, Bars, StudyResults, StudyState, Uncertain
 from omphys_gui.model.validation import Finding
 from omphys_gui.qt.numbers import WholeBox
-from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox
+from omphys_gui.qt.panels import SEVERITY_MARKS, CompactBox, ShownUnitBox
 from omphys_gui.qt.plot import Note, PlotPanel
 from omphys_gui.qt.sweep import SweepPanel
+from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.workers import LatestTask
 from omphys_runner.progress import ProgressEvent
 
@@ -435,7 +437,15 @@ class BarsPanel(PlotPanel):
 
 
 class IndicesPanel(QWidget):
-    """The indices of a study, one result at a time."""
+    """The indices of a study, one result at a time.
+
+    Signals
+    -------
+    units_changed()
+        A unit was chosen, which holds for the other views too.
+    """
+
+    units_changed = Signal()
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -451,6 +461,10 @@ class IndicesPanel(QWidget):
         label.setBuddy(self.result_box)
         top.addWidget(label)
         top.addWidget(self.result_box, 1)
+        self.units = ShownUnits()
+        self.unit_box = ShownUnitBox(self)
+        self.unit_box.chosen.connect(self._unit_chosen)
+        top.addWidget(self.unit_box)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.message)
@@ -464,6 +478,7 @@ class IndicesPanel(QWidget):
         with QSignalBlocker(self.result_box):
             self.result_box.clear()
         self.result_box.setEnabled(False)
+        self.unit_box.show_units(Offer(()), "")
         self._say(text)
         self.bars.show_message(self.tr("No indices yet: run the study."))
 
@@ -486,7 +501,38 @@ class IndicesPanel(QWidget):
         self.message.setText(f"{SEVERITY_MARKS['warning']} {text}" if text else "")
         self.message.setVisible(bool(text))
 
+    def _measured(self) -> Measured | None:
+        """Return what the indices shown measure; ``None`` for shares, without unit."""
+        study, row = self.results, self.result_box.currentIndex()
+        if study is None or not 0 <= row < len(study.results):
+            return None
+        return study.measured(study.results[row])
+
+    def _unit_chosen(self, unit: str) -> None:
+        what = self._measured()
+        if what is not None:
+            choose_unit(what, unit, self.units)
+            self.units_changed.emit()
+            self._show()
+
+    def show_units(self) -> None:
+        """Show the indices again, in the units wanted now."""
+        if self.results is not None:
+            self._show()
+
+    def _scale(self) -> Scale:
+        """List the units of what is shown; return the one in use."""
+        self.units.restore(chosen_units())
+        what = self._measured()
+        if what is None:
+            self.unit_box.show_units(Offer(()), "")
+            return SI
+        scale = self.units.scale(what)
+        self.unit_box.show_units(self.units.offer(what), scale.unit)
+        return scale
+
     def _show(self) -> None:
+        scale = self._scale()
         study, row = self.results, self.result_box.currentIndex()
         if study is None or not 0 <= row < len(study.results):
             self.bars.show_message(self.tr("The study has no indices."))
@@ -507,7 +553,7 @@ class IndicesPanel(QWidget):
             note += self.tr("; the lines are the {0:g} % confidence intervals").format(
                 100 * study.confidence
             )
-        bars = uq.bars_of(study, result)
+        bars = uq.bars_of(study, result, scale)
         if len(bars.parameters) > MOST_GROUPS:
             note += self.tr("; the {0} most important of {1} parameters").format(
                 MOST_GROUPS, len(bars.parameters)
@@ -515,7 +561,7 @@ class IndicesPanel(QWidget):
         if any(i.other for i in result.indices):
             note += self.tr("; S2 of each pair in the table")
         self.bars.file_name = f"{Path(study.study).stem}_{_safe(result.name)}.csv"
-        self.bars.show_table(study.table(result))
+        self.bars.show_table(study.table(result, scale))
         self.bars.show_bars(bars, f"{note}.")
 
 
@@ -545,6 +591,8 @@ class StudyPanel(QWidget):
         Why an edit could not be made.
     edited()
         The study changed.
+    units_changed()
+        A unit was chosen, which holds for the other views too.
     """
 
     run_requested = Signal()
@@ -552,6 +600,7 @@ class StudyPanel(QWidget):
     point_requested = Signal(object)
     failed = Signal(str)
     edited = Signal()
+    units_changed = Signal()
 
     def __init__(self, model: Callable[[], ModelDocument], parent: QWidget) -> None:
         super().__init__(parent)
@@ -588,6 +637,8 @@ class StudyPanel(QWidget):
         self.samples = SweepPanel(self, random=True)
         self.samples.point_requested.connect(self.point_requested)
         self.indices = IndicesPanel(self)
+        for page in (self.samples, self.indices):
+            page.units_changed.connect(self.units_changed)
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -760,6 +811,11 @@ class StudyPanel(QWidget):
             self.samples.table.show_message(str(error))
         self.pages.setCurrentWidget(self.indices)
         return results
+
+    def show_units(self) -> None:
+        """Show the samples and the indices again, in the units wanted now."""
+        self.samples.show_units()
+        self.indices.show_units()
 
     def shutdown(self) -> None:
         """Stop the checks (when the window closes)."""

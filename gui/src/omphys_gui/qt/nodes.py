@@ -11,7 +11,6 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMenu,
-    QPushButton,
     QSizePolicy,
     QToolButton,
     QTreeView,
@@ -38,7 +37,7 @@ from omphys_gui.model.nodes import (
 )
 from omphys_gui.model.steps import Step
 from omphys_gui.model.titles import plain
-from omphys_gui.qt.icon import icon
+from omphys_gui.qt.icon import icon, icon_button
 from omphys_gui.qt.panels import with_file_name
 
 
@@ -338,11 +337,19 @@ class ModelPanel(QWidget):
         for action in (self.up_action, self.down_action, self.rename_action, self.remove_action):
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
             tree.addAction(action)
-        self.rename_button = QPushButton(self.tr("Rename..."), self)
-        self.rename_button.setToolTip(self.tr("Rename it, here and wherever the model names it"))
+        self.rename_button = icon_button(
+            self,
+            "rename",
+            self.tr("Rename (F2)"),
+            self.tr("Rename it, here and wherever the model names it"),
+        )
         self.rename_button.clicked.connect(self.rename_action.trigger)
-        self.remove_button = QPushButton(self.tr("Remove"), self)
-        self.remove_button.setToolTip(self.tr("Remove it; what names it is marked"))
+        self.remove_button = icon_button(
+            self,
+            "remove",
+            self.tr("Remove (Delete)"),
+            self.tr("Remove it; what names it is marked"),
+        )
         self.remove_button.clicked.connect(self.remove_action.trigger)
         self._geometry = geometry
         self.step_buttons: dict[str, QToolButton] = {}
@@ -352,11 +359,12 @@ class ModelPanel(QWidget):
         below.setSpacing(3)
         for button in (self.rename_button, self.remove_button):
             button.setMinimumWidth(30)
-            below.addWidget(button, button.sizeHint().width())  # each what it needs
+            below.addWidget(button)
         self.up_button = self._mover(Qt.ArrowType.UpArrow, self.up_action)
         self.down_button = self._mover(Qt.ArrowType.DownArrow, self.down_action)
         below.addWidget(self.up_button)
         below.addWidget(self.down_button)
+        below.addStretch(1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.add_button)

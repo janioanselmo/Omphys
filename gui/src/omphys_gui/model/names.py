@@ -18,8 +18,9 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument, ScalarEdit
-from omphys_gui.model.language import tr
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import in_language
+from omphys_gui.model.titles import plain_letters
 from omphys_gui.model.validation import Finding, validate
 
 PARAMETERS = "parameters"
@@ -41,6 +42,7 @@ _QUANTITY = re.compile(rf"\s*[+-]?{_NUMBER}\s*(?:$|[^\s*/^+\-<>=,)\[])")
 """A number alone or with a unit, ``0.1 S/m``: after a number, an expression has an operator."""
 
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
+NAME_RULE = later("a name has letters, digits, _, - and ., and starts with a letter: {0!r}")
 _YAML_WORDS = frozenset({"true", "false", "null", "yes", "no", "on", "off"})
 
 
@@ -110,14 +112,28 @@ def _errors(document: ModelDocument) -> tuple[Finding, ...]:
     return validate(document.text, document.base_folder).errors
 
 
+def file_name(document: ModelDocument) -> str:
+    r"""Return the name to offer for the file of a model that has none: from the model's own.
+
+    Examples
+    --------
+    >>> file_name(ModelDocument("name: Steel wall, 20 cm\n"))
+    'steel_wall_20_cm.yaml'
+    """
+    name = str(document.value(("name",)) or "")
+    words = re.findall(r"[a-z0-9.-]+", plain_letters(name if name != "untitled" else ""))
+    return f"{'_'.join(words).strip('.-') or tr('model')}.yaml"
+
+
 # ---------------------------------------------------------------------- the new name
+def is_name(name: str) -> bool:
+    """Whether a model file takes this as the name of a boundary, a region, a material..."""
+    return _NAME.fullmatch(name) is not None
+
+
 def _check_name(data: Any, section: str, name: str) -> None:
     if not _NAME.fullmatch(name) and section != PARAMETERS:
-        raise DocumentError(
-            tr("a name has letters, digits, _, - and ., and starts with a letter: {0!r}").format(
-                name
-            )
-        )
+        raise DocumentError(tr(NAME_RULE).format(name))
     if name.lower() in _YAML_WORDS:
         raise DocumentError(tr("{0} is not a name in YAML: it reads it as a value").format(name))
     kinds = _READ if section in _READ else (section,)

@@ -37,9 +37,10 @@ from omphys_gui.model.plots import (
     read_probes,
 )
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults, TypeTitles
-from omphys_gui.model.shown_units import SI, Scale, ShownUnits
+from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits
+from omphys_gui.model.units import Offer
 from omphys_gui.qt.numbers import WholeBox
-from omphys_gui.qt.panels import CompactBox, with_file_name
+from omphys_gui.qt.panels import CompactBox, ShownUnitBox, with_file_name
 from omphys_gui.qt.plot import PlotPanel, TablePanel, prepare_matplotlib
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.results import colour_limits, sample_line
@@ -56,11 +57,12 @@ _PLACE = ("physics", "field", "study", "step")
 """What tells the field of a probe in the run's manifest."""
 
 
-def _labelled(row: QHBoxLayout, text: str, widget: QWidget, stretch: int = 0) -> None:
+def _labelled(row: QHBoxLayout, text: str, widget: QWidget, stretch: int = 0) -> QLabel:
     label = QLabel(text, widget.parentWidget())
     label.setBuddy(widget)
     row.addWidget(label)
     row.addWidget(widget, stretch)
+    return label
 
 
 def _wide_box(parent: QWidget) -> QComboBox:
@@ -511,9 +513,12 @@ class QuantityPage(QWidget):
     -------
     mode_chosen(object)
         A mode's row was activated (double click, Enter): the row, by column name.
+    unit_chosen(object, str)
+        A unit was chosen: the :class:`.Measured` quantity and the unit, empty for the automatic.
     """
 
     mode_chosen = Signal(object)
+    unit_chosen = Signal(object, str)
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -522,6 +527,13 @@ class QuantityPage(QWidget):
         self.panel = TablePanel(self, self.tr("Quantities of the run"))
         row = QHBoxLayout()
         _labelled(row, self.tr("Table"), self.table_box, 1)
+        self.quantity_box = _wide_box(self)
+        self.quantity_box.setAccessibleName(self.tr("Quantity to choose the unit of"))
+        self.quantity_box.currentIndexChanged.connect(lambda _index: self._list_units())
+        self.quantity_label = _labelled(row, self.tr("Unit of"), self.quantity_box, 1)
+        self.unit_box = ShownUnitBox(self)
+        self.unit_box.chosen.connect(self._unit_chosen)
+        row.addWidget(self.unit_box)
         row.addStretch(1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -530,6 +542,7 @@ class QuantityPage(QWidget):
         self.table_box.currentIndexChanged.connect(self._show)
         self.panel.table_view.activated.connect(self._activated)
         self._tables: tuple[Table, ...] = ()
+        self._quantities: tuple[tuple[str, Measured], ...] = ()
         self._results: RunResults | None = None
         self.units = ShownUnits()
         """The unit of each field, which the owner of the page sets."""
@@ -578,14 +591,39 @@ class QuantityPage(QWidget):
     def _show(self, _index: int = 0) -> None:
         index = self.table_box.currentIndex()
         if index < 0:
+            self._list_quantities(())
             self.panel.show_message(self.tr("The run manifest has no quantities."))
             return
         table = self._tables[index]
+        self._list_quantities(table.quantities)
         self.panel.file_name = f"{table.title.lower().replace(',', '').replace(' ', '_')}.csv"
         note = self.tr("From the run manifest.")
         if table.title in (tr(MODES_TITLE), tr(MASSES_TITLE)):
             note += self.tr(" Double-click a mode to see its shape.")
         self.panel.show_table(table, note)
+
+    def _list_quantities(self, quantities: tuple[tuple[str, Measured], ...]) -> None:
+        """List what the table has in a unit that can be another; the one listed stays."""
+        before = self.quantity_box.currentText()
+        self._quantities = quantities
+        with QSignalBlocker(self.quantity_box):
+            self.quantity_box.clear()
+            self.quantity_box.addItems([name for name, _ in quantities])
+            self.quantity_box.setCurrentIndex(max(self.quantity_box.findText(before), 0))
+        self.quantity_box.setVisible(bool(quantities))
+        self.quantity_label.setVisible(bool(quantities))
+        self._list_units()
+
+    def _list_units(self) -> None:
+        index = self.quantity_box.currentIndex()
+        if not 0 <= index < len(self._quantities):
+            self.unit_box.show_units(Offer(()), "")
+            return
+        what = self._quantities[index][1]
+        self.unit_box.show_units(self.units.offer(what), self.units.scale(what).unit)
+
+    def _unit_chosen(self, unit: str) -> None:
+        self.unit_chosen.emit(self._quantities[self.quantity_box.currentIndex()][1], unit)
 
     def _activated(self, index: QModelIndex) -> None:
         table = self.panel.table

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 
 from omphys.domain.expressions import (
@@ -24,13 +24,27 @@ from omphys.domain.expressions import (
     FUNCTIONS,
     TABLE_TIME,
     TIME,
+    Binary,
+    Call,
+    Conditional,
     Expression,
     ExpressionError,
+    Literal,
+    Node,
+    Table,
+    Unary,
+    Variable,
     check,
     constant_value,
 )
 from omphys.domain.expressions.parser import KEYWORDS, tokenize
-from omphys.domain.shared import Dimension, InvariantViolationError, Quantity, si_symbol
+from omphys.domain.shared import (
+    Dimension,
+    InvariantViolationError,
+    Quantity,
+    angle_power,
+    si_symbol,
+)
 
 PARAMETER_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 """A parameter name: a name of the expression language."""
@@ -195,3 +209,99 @@ def _quantity(value: float, dimension: Dimension) -> Quantity:
     if dimension.is_dimensionless:
         return Quantity.dimensionless(value)
     return Quantity.of(value, dimension.base_units())
+
+
+def angle_of(text: str, values: Mapping[str, Quantity], angles: Mapping[str, float]) -> float:
+    """Return the power of the angle in a constant expression: 1 for ``2*w``, ``w`` in rad/s.
+
+    The value itself has none: an angle has no dimension, so ``w*r`` is a speed, and ``2*w``
+    passes for a frequency in Hz, 2 pi too high. Zero where the expression uses 2 pi or pi, as
+    ``w/(2*pi)`` and ``w/6.2832`` do: it converts the angle.
+
+    Parameters
+    ----------
+    text : str
+        The expression between the parentheses, one that :func:`evaluate` takes.
+    values : mapping of str to Quantity
+        The parameters.
+    angles : mapping of str to float
+        The power of the angle in each of them.
+    """
+    root = Expression.parse(text).root
+    if isinstance(root, Table):
+        return 0.0
+    if any(_turns(value) for value in _numbers(root, values)):
+        return 0.0
+    return _angle(root, values, angles)
+
+
+def _turns(value: float) -> bool:
+    """Whether a number is pi or 2 pi, or one over them, as anybody would round it."""
+    return any(
+        math.isclose(abs(value), known, rel_tol=5e-3)
+        for known in (math.pi, 2 * math.pi, 1 / math.pi, 1 / (2 * math.pi))
+    )
+
+
+def _numbers(node: Node, values: Mapping[str, Quantity]) -> Iterator[float]:
+    """Give the values without unit of an expression."""
+    if isinstance(node, Literal) and not node.unit:
+        yield node.value
+    elif isinstance(node, Variable) and node.name in values:
+        if values[node.name].is_dimensionless:
+            yield values[node.name].si_value
+    else:
+        for part in _parts(node):
+            yield from _numbers(part, values)
+
+
+def _parts(node: Node) -> tuple[Node, ...]:
+    if isinstance(node, Unary):
+        return (node.operand,)
+    if isinstance(node, Binary):
+        return node.left, node.right
+    if isinstance(node, Call):
+        return node.arguments
+    if isinstance(node, Conditional):
+        return node.condition, node.if_true, node.if_false
+    return ()
+
+
+def _angle(node: Node, values: Mapping[str, Quantity], angles: Mapping[str, float]) -> float:
+    if isinstance(node, Literal):
+        return angle_power(node.unit) if node.unit else 0.0
+    if isinstance(node, Variable):
+        return angles.get(node.name, 0.0)
+    if isinstance(node, Conditional):
+        return _either(_angle(part, values, angles) for part in (node.if_true, node.if_false))
+    parts = [_angle(part, values, angles) for part in _parts(node)]
+    if isinstance(node, Unary):
+        return parts[0]
+    if isinstance(node, Binary):
+        left, right = parts
+        if node.operator in ("*", "/"):
+            return left + right if node.operator == "*" else left - right
+        if node.operator == "^":
+            power = _number(node.right, values)
+            return left * power if power is not None else 0.0
+        return _either(parts)
+    if isinstance(node, Call):
+        if node.function == "sqrt":
+            return parts[0] / 2
+        return _either(parts) if node.function in ("abs", "min", "max") else 0.0
+    return 0.0
+
+
+def _number(node: Node, values: Mapping[str, Quantity]) -> float | None:
+    """Return the value of an exponent that is a number or a parameter, with its sign."""
+    if isinstance(node, Unary):
+        value = _number(node.operand, values)
+        return -value if value is not None else None
+    if isinstance(node, Variable):
+        return values[node.name].si_value if node.name in values else None
+    return node.value if isinstance(node, Literal) else None
+
+
+def _either(powers: Iterable[float]) -> float:
+    """Return the power of the terms of a sum: that of the first that has an angle."""
+    return next((power for power in powers if power), 0.0)

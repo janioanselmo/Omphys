@@ -171,3 +171,29 @@ def test_a_command_about_the_model_shows_it(window: MainWindow) -> None:
     window.show_start()
     window.check_action.trigger()
     assert not window.at_start and window.problems_dock.isVisible()
+
+
+def test_the_file_offered_has_the_name_of_the_model(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And a file that the dialog did not ask about is not written over without a question."""
+    offered: list[str] = []
+    typed = tmp_path / "wall"
+
+    def dialog(_parent: Any, _title: str, start: str, _filter: str) -> tuple[str, str]:
+        offered.append(Path(start).name)
+        return str(typed), ""
+
+    monkeypatch.setattr(main_window.QFileDialog, "getSaveFileName", dialog)
+    assert window.open_example("steel_wall")
+    assert window.ask_save_path() == tmp_path / "wall.yaml"
+    window.set_document(ModelDocument.new("2d"))
+    window.ask_save_path()
+    assert offered == ["steel_wall.yaml", "model.yaml"]
+
+    there = tmp_path / "wall.yaml"
+    there.write_text("mine", encoding="utf-8")
+    asked: list[Path] = []
+    window.ask_to_replace = lambda path: bool(asked.append(path))  # type: ignore[method-assign,func-returns-value]
+    assert not window.save_as()
+    assert asked == [there] and there.read_text(encoding="utf-8") == "mine"

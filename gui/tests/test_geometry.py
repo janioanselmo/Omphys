@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from omphys_gui.model import language
 from omphys_gui.model.document import DocumentError, ModelDocument
 from omphys_gui.model.geometry import (
     NO_TAG,
@@ -31,6 +32,7 @@ from omphys_gui.model.geometry import (
     run_preview,
     selected,
     set_source,
+    side_word,
     source_kind,
     unused_name,
 )
@@ -462,3 +464,43 @@ def test_interfaces_with_a_bad_name_write_nothing() -> None:
         with pytest.raises(DocumentError):
             add_interfaces(document, [(names[0], ("a", "b")), (names[1], ("b", "c"))])
         assert document.text == text
+
+
+def _flat(*lines: tuple[tuple[float, float], tuple[float, float]]) -> Preview:
+    """Return a flat preview with these straight sides, one entity each."""
+    points = tuple((x, y, 0.0) for line in lines for x, y in line)
+    count = len(lines)
+    return Preview(
+        dimension=2,
+        points=points,
+        cells=tuple((2 * i, 2 * i + 1) for i in range(count)),
+        cell_dimension=(1,) * count,
+        entity=tuple(range(1, count + 1)),
+        region=(0,) * count,
+        boundary=(0,) * count,
+        interface=(0,) * count,
+    )
+
+
+def test_a_side_has_a_word_only_where_it_is_clear() -> None:
+    square = _flat(((0, 0), (2, 0)), ((2, 0), (2, 1)), ((2, 1), (0, 1)), ((0, 1), (0, 0)))
+    assert [side_word(square, n) for n in (1, 2, 3, 4)] == [
+        "bottom_side",
+        "right_side",
+        "top_side",
+        "left_side",
+    ]
+    assert side_word(square, 9) == ""
+    # Two tops at the same height, and a slanted side: no word is clear.
+    towers = _flat(((0, 1), (1, 1)), ((2, 1), (3, 1)), ((3, 1), (4, 0)), ((0, 0), (4, 0)))
+    assert [side_word(towers, n) for n in (1, 2, 3, 4)] == ["", "", "", "bottom_side"]
+
+
+def test_the_word_of_a_side_is_a_name_in_every_language() -> None:
+    square = _flat(((0, 0), (2, 0)), ((2, 0), (2, 1)), ((2, 1), (0, 1)), ((0, 1), (0, 0)))
+    language.use("pt_BR")
+    try:
+        said = [side_word(square, n) for n in (1, 2, 3, 4)]
+    finally:
+        language.use("en")
+    assert said == ["base", "direita", "topo", "esquerda"]

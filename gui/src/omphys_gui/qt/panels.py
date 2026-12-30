@@ -5,15 +5,17 @@ from __future__ import annotations
 import io
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 
 from PySide6.QtCore import (
     QModelIndex,
     QPersistentModelIndex,
     QPoint,
     QRect,
+    QSignalBlocker,
     QSize,
     Qt,
+    QTimer,
     Signal,
 )
 from PySide6.QtGui import (
@@ -26,10 +28,12 @@ from PySide6.QtGui import (
     QPainter,
     QPalette,
     QPixmap,
+    QStandardItemModel,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QCompleter,
     QFrame,
     QLabel,
     QPlainTextEdit,
@@ -48,7 +52,8 @@ from ruamel.yaml import YAML
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.language import tr
 from omphys_gui.model.outline import OutlineNode
-from omphys_gui.model.units import unit_in_file, unit_sign
+from omphys_gui.model.unit_table import note
+from omphys_gui.model.units import Offer, unit_in_file, unit_sign
 from omphys_gui.model.validation import SEVERITY_WORDS
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.view3d.paint import DARK, LIGHT, Paint
@@ -148,10 +153,98 @@ class CompactBox(QComboBox):
         super().showPopup()
 
 
+BESIDE = " \N{MIDDLE DOT} "
+"""Between a unit of the list and what says which one it is."""
+
+
+def _listed(unit: str) -> str:
+    said = note(unit)
+    return f"{unit_sign(unit)}{BESIDE}{said}" if said else unit_sign(unit)
+
+
+MORE_ROLE = Qt.ItemDataRole.UserRole + 1
+"""What the entry that shows the other units has."""
+
+
+def _list_units(box: QComboBox, offer: Offer, *, whole: bool) -> None:
+    """Fill a list with units: the everyday ones, and the others or an entry that shows them."""
+    for unit in offer.first:
+        box.addItem(_listed(unit), unit)
+    if offer.more and not whole:
+        box.insertSeparator(box.count())
+        box.addItem(box.tr("More units..."))
+        box.setItemData(box.count() - 1, True, MORE_ROLE)
+    for title, units in offer.more if whole else ():
+        box.addItem(tr(title))
+        heading = cast("QStandardItemModel", box.model()).item(box.count() - 1)
+        heading.setFlags(Qt.ItemFlag.NoItemFlags)
+        for unit in units:
+            box.addItem(_listed(unit), unit)
+
+
+class ShownUnitBox(CompactBox):
+    """The unit that a result is shown in; hidden for one that has no other.
+
+    Signals
+    -------
+    chosen(str)
+        A unit was chosen; empty to have the one that suits the size of the values.
+    """
+
+    chosen = Signal(str)
+    AUTOMATIC_ROLE = Qt.ItemDataRole.UserRole + 2
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent, 5)
+        self.setAccessibleName(self.tr("Unit of the values"))
+        self.setToolTip(self.tr("Unit of the values shown; the files stay in SI units"))
+        self._offer = Offer(())
+        self._now = ""
+        self.activated.connect(self._activated)
+        self.setVisible(False)
+
+    def show_units(self, offer: Offer, now: str) -> None:
+        """List the units of a quantity, at the one in use."""
+        self._offer, self._now = offer, now
+        self._fill(whole=False)
+        self.setVisible(bool(offer.units))
+
+    def _fill(self, *, whole: bool) -> None:
+        offer = self._offer
+        if not whole and self._now and self._now not in offer.first:
+            offer = replace(offer, first=(self._now, *offer.first))
+        with QSignalBlocker(self):
+            self.clear()
+            if not offer.units:
+                return
+            _list_units(self, offer, whole=whole)
+            self.insertItem(len(offer.first), self.tr("Automatic"))
+            self.setItemData(len(offer.first), True, self.AUTOMATIC_ROLE)
+            self.setItemData(
+                len(offer.first),
+                self.tr("The unit that suits the size of the values"),
+                Qt.ItemDataRole.ToolTipRole,
+            )
+            self.setCurrentIndex(self.findData(self._now))
+
+    def _activated(self, index: int) -> None:
+        if self.itemData(index, MORE_ROLE):
+            self._fill(whole=True)
+            QTimer.singleShot(0, self, self.showPopup)
+        elif self.itemData(index, self.AUTOMATIC_ROLE):
+            self.chosen.emit("")
+        elif self.itemData(index):
+            self.chosen.emit(str(self.itemData(index)))
+
+
 class UnitBox(CompactBox):
     """An editable list of units, wide enough for the one in it, whatever the font.
 
     Beyond :attr:`LONGEST` letters it stays as it is, showing the start of the text.
+
+    It lists the everyday units, and the others after *More units...*. A name that means more than
+    one unit says which one it is. Any other unit can be typed; what is typed finds those of the
+    list that have it.
     """
 
     LONGEST = 16
@@ -162,13 +255,50 @@ class UnitBox(CompactBox):
         line = self.lineEdit()
         assert line is not None
         line.textChanged.connect(self._text_changed)
+        self._offer = Offer(("",))
+        self._before = ""
+        self.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.activated.connect(self._activated)
+
+    def offer(self, offer: Offer) -> None:
+        """List the units of a quantity."""
+        self._offer = offer
+        self._fill(whole=False)
+        found = QCompleter([_listed(unit) for unit in offer.units], self)
+        found.setFilterMode(Qt.MatchFlag.MatchContains)
+        found.setCaseSensitivity(Qt.CaseSensitivity.CaseSensitive)  # mPa is not MPa
+        found.activated.connect(self._found)
+        self.setCompleter(found)
+
+    def show_all(self) -> None:
+        """List every unit, under headings."""
+        self._fill(whole=True)
+
+    def _fill(self, *, whole: bool) -> None:
+        shown = self.currentText()
+        with QSignalBlocker(self):
+            self.clear()
+            _list_units(self, self._offer, whole=whole)
+            self.setCurrentText(shown)
+
+    def _activated(self, index: int) -> None:
+        if self.itemData(index, MORE_ROLE):
+            self.set_unit(self._before)
+            self.show_all()
+            QTimer.singleShot(0, self, self.showPopup)
+        elif self.itemData(index):
+            self.set_unit(str(self.itemData(index)))
+
+    def _found(self, text: str) -> None:
+        self.set_unit(unit_in_file(text.split(BESIDE)[0]))
 
     def unit(self) -> str:
         """Return the unit, as a model file writes it: ``degC`` where the box reads °C."""
-        return unit_in_file(self.currentText().strip())
+        return unit_in_file(self.currentText().split(BESIDE)[0].strip())
 
     def set_unit(self, unit: str) -> None:
         """Show a unit of a model file."""
+        self._before = unit
         self.setCurrentText(unit_sign(unit))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
@@ -336,6 +466,8 @@ class ProblemRow:
         1-based column, when known.
     detail : str, optional
         What the check said, where ``message`` says it otherwise.
+    place : str, optional
+        ``path`` in words, for the list.
     """
 
     severity: str
@@ -344,6 +476,7 @@ class ProblemRow:
     line: int | None = None
     column: int | None = None
     detail: str = ""
+    place: str = ""
 
     @property
     def where(self) -> str:
@@ -393,11 +526,12 @@ class ProblemsPanel(QTreeWidget):
             item = QTreeWidgetItem(
                 [
                     f"{icon} {tr(SEVERITY_WORDS.get(row.severity, row.severity))}".strip(),
-                    row.where,
+                    row.place or row.where,
                     "" if row.line is None else str(row.line),
                     row.message,
                 ]
             )
+            item.setToolTip(1, row.where)
             item.setToolTip(3, "\n".join(filter(None, (row.message, row.detail))))
             self.addTopLevelItem(item)
         for column in range(3):

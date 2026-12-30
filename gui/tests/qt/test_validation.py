@@ -83,6 +83,11 @@ def test_what_is_missing_is_no_error_and_keeps_the_model_from_running(
     row = window.problems.rows[0]
     assert (row.severity, row.message) == ("missing", 'Fill in "Heat transfer coefficient"')
     assert "missing parameters" in row.detail
+    item = window.problems.topLevelItem(0)
+    assert item is not None
+    words = item.text(1).split(" \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} ")
+    assert (words[0], words[2]) == ("Physics", "Boundary conditions")
+    assert item.toolTip(1) == row.where and "boundary_conditions[" in row.where
     assert window.form is not None
     label = window.form.label(FIELD)
     assert label is not None and label.text().startswith("○")

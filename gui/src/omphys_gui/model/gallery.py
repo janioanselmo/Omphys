@@ -12,7 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from omphys_gui.model.language import later, tr
-from omphys_gui.model.search import plain_letters
+from omphys_gui.model.titles import plain_letters
 
 PICTURES = Path(__file__).resolve().parent.parent / "gallery"
 

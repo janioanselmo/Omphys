@@ -25,14 +25,17 @@ from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import yaml_value
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import in_language, translated
-from omphys_gui.model.plots import Table
+from omphys_gui.model.plots import Table, in_brackets
 from omphys_gui.model.results import ResultsError
+from omphys_gui.model.shown_units import SI, Measured, Scale, largest
+from omphys_gui.model.sweep import measured
 from omphys_gui.model.units import (
     display_unit,
     join_quantity,
     moved,
     spacing,
     split_quantity,
+    unit_sign,
 )
 from omphys_gui.model.validation import Finding, Severity, findings_of
 
@@ -391,20 +394,36 @@ class StudyResults:
     results: tuple[ResultIndices, ...]
     notes: tuple[str, ...]
 
-    def table(self, result: ResultIndices) -> Table:
-        """List a result's indices, with the columns of ``uq.csv``."""
-        unit = f" [{display_unit(result.unit)}]" if self.method == MORRIS and result.unit else ""
+    def measured(self, result: ResultIndices) -> Measured | None:
+        """Return what the indices of a result measure; ``None`` for shares, without unit.
+
+        The effects of a screening are differences of the result, also of a temperature.
+        """
+        if self.method != MORRIS or not result.unit:
+            return None
+        size = largest(i.value for i in result.indices)
+        physics, name = measured(result.name)
+        return Measured(physics, name, result.unit, size or 0.0, difference=True)
+
+    def table(self, result: ResultIndices, shown: Scale = SI) -> Table:
+        """List a result's indices, with the columns of ``uq.csv``, the effects in a unit."""
+        label = display_unit(shown.label(result.unit))
+        unit = f" [{label}]" if self.method == MORRIS and result.unit else ""
         pairs = any(i.other for i in result.indices)
         header = ("index", "parameter", *(("with",) if pairs else ()))
-        shown = (tr("index"), tr("parameter"), *((tr("with"),) if pairs else ()))
+        names = (tr("index"), tr("parameter"), *((tr("with"),) if pairs else ()))
         return Table(
             result.name,
             (*header, f"value{unit}", f"half_width{unit}"),
             tuple(
-                (i.name, i.parameter, *((i.other,) if pairs else ()), i.value, i.half_width)
+                (
+                    *(i.name, i.parameter, *((i.other,) if pairs else ())),
+                    shown.difference(i.value),
+                    None if i.half_width is None else shown.difference(i.half_width),
+                )
                 for i in result.indices
             ),
-            labels=(*shown, tr("value") + unit, tr("half width") + unit),
+            labels=(*names, in_brackets(tr("value") + unit), in_brackets(tr("half width") + unit)),
         )
 
 
@@ -440,8 +459,8 @@ class Bars:
     series: tuple[tuple[str, tuple[float, ...], tuple[float, ...]], ...]
 
 
-def bars_of(study: StudyResults, result: ResultIndices) -> Bars:
-    """Return the bars of a result: S1 and ST, or mu* and sigma."""
+def bars_of(study: StudyResults, result: ResultIndices, shown: Scale = SI) -> Bars:
+    """Return the bars of a result: S1 and ST, or mu* and sigma, these in a unit."""
     drawn = BARS[study.method]
     values = {(i.name, i.parameter): i for i in result.indices if not i.other}
     rank = "ST" if study.method == SOBOL else "mu_star"
@@ -451,15 +470,17 @@ def bars_of(study: StudyResults, result: ResultIndices) -> Bars:
     def numbers(index: str) -> tuple[tuple[float, ...], tuple[float, ...]]:
         found = [values.get((index, name)) for name in names]
         return (
-            tuple(math.nan if i is None else i.value for i in found),
-            tuple(math.nan if i is None or i.half_width is None else i.half_width for i in found),
+            tuple(math.nan if i is None else shown.difference(i.value) for i in found),
+            tuple(
+                math.nan if i is None or i.half_width is None else shown.difference(i.half_width)
+                for i in found
+            ),
         )
 
     axis = tr("share of the variance")
     if study.method == MORRIS:
-        axis = (
-            tr("effect ({0})").format(display_unit(result.unit)) if result.unit else tr("effect")
-        )
+        unit = unit_sign(display_unit(shown.label(result.unit)))
+        axis = tr("effect ({0})").format(unit) if unit else tr("effect")
     return Bars(
         result.name,
         axis,
