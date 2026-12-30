@@ -691,6 +691,8 @@ def _numbers(results: RunResults, titles: TypeTitles | None) -> dict[Key, _Numbe
     for entry in _entries(manifest, "probes"):
         _add_probe(entry, add)
     fields = {(str(e.get("physics")), str(e.get("name"))) for e in _entries(manifest, "fields")}
+    content = _mapping(_mapping(manifest.get("model")).get("content"))
+    asked = _mapping(_mapping(content.get("output")).get("region_integrals"))
     for group, place in (("boundary_quantities", "boundary"), ("region_quantities", "region")):
         for entry in _entries(manifest, group):
             name, where = str(entry.get("name")), entry.get(place)
@@ -702,12 +704,14 @@ def _numbers(results: RunResults, titles: TypeTitles | None) -> dict[Key, _Numbe
                 field = parts["field"]
                 text, outwards = _ENDS.get(parts["end"], (_MEAN, 0))
                 what, kind = tr(text).format(field_words(field)), _kind(entry, field)
+            elif group == "region_quantities":  # the largest value of an expression of the user
+                _, outwards = _ENDS.get(str(_mapping(asked.get(name)).get("operation")), ("", 0))
             if where is not None:
                 what = tr("{0} at {1}").format(what, " ".join([str(where), *sides[:1]]))
             rest = (group, name, where, *sides)
             value = entry.get("value")
             more = {"name": field, "kind": kind, "outwards": outwards}
-            add(entry, rest, what, value, place=str(where), **more)
+            add(entry, rest, what, value, place=f"{name} {where}", **more)
     for entry in _entries(manifest, "modes"):
         for key, unit in _OF_A_MODE:
             if isinstance(entry.get(key), int | float):
