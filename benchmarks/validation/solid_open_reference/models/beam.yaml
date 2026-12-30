@@ -1,0 +1,34 @@
+# Narrow cantilever with a load at its end: it buckles sideways and turns.
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: beam
+geometry:
+  space: 3d
+  regions: [body]
+  boundaries: [clamped, end]
+  source:
+    shapes:
+      b: {primitive: box, size: [200 mm, 2 mm, 20 mm]}
+    regions: {body: b}
+    boundaries:
+      clamped: [b.xmin]
+      end: [b.xmax]
+mesh:
+  max_size: 4 mm
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 210000 MPa, poissons_ratio: 0.3, density: 7850 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+      - {type: traction, boundaries: end, traction_z: 1 MPa}
+studies:
+  main:
+    steps:
+      - {type: stationary}
+      - {type: buckling, modes: 2}
+output: {formats: []}

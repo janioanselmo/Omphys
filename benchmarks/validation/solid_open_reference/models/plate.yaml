@@ -1,0 +1,43 @@
+# Plate with a hole, pressed: buckling, and natural frequencies without and with the load.
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: plate
+geometry:
+  space: 3d
+  regions: [body]
+  boundaries: [cut_x, cut_y, pressed, beside]
+  source:
+    shapes:
+      sheet: {primitive: box, size: [50 mm, 50 mm, 2 mm]}
+      bore: {primitive: cylinder, radius: 20 mm, height: 2 mm}
+    regions: {body: {difference: [sheet, bore]}}
+    boundaries:
+      cut_x: [sheet.xmin]
+      cut_y: [sheet.ymin]
+      pressed: [sheet.xmax]
+      beside: [sheet.ymax]
+mesh:
+  max_size: 4 mm
+  geometric_order: 2
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 210000 MPa, poissons_ratio: 0.3, density: 7850 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: cut_x, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: cut_y, displacement_y: 0 m}
+      - {type: prescribed_displacement, boundaries: pressed, displacement_z: 0 m}
+      - {type: prescribed_displacement, boundaries: beside, displacement_z: 0 m}
+      - {type: traction, boundaries: pressed, traction_x: -100 MPa}
+studies:
+  main:
+    steps:
+      - {type: stationary}
+      - {type: buckling, modes: 3}
+      - {type: eigenfrequency, modes: 3}
+      - {type: eigenfrequency, modes: 3, prestress: previous}
+output: {formats: []}

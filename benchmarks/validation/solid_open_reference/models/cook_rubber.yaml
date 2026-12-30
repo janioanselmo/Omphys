@@ -1,0 +1,43 @@
+# Cook's membrane, plane strain, neo-Hookean: a clamped panel sheared at its end.
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: cook_rubber
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [clamped, end]
+  source:
+    shapes:
+      b: {primitive: polygon, points: [[0 mm, 0 mm], [48 mm, 44 mm], [48 mm, 60 mm], [0 mm, 44 mm]]}
+    regions: {body: b}
+    boundaries:
+      clamped: [b.side4]
+      end: [b.side2]
+mesh:
+  max_size: 2 mm
+  refinements:
+    corner1: {box: [[-0.25 mm, -0.25 mm], [0.25 mm, 0.25 mm]], size: 0.25 mm}
+    corner2: {box: [[-0.25 mm, 43.75 mm], [0.25 mm, 44.25 mm]], size: 0.25 mm}
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 240.565 MPa, poissons_ratio: 0.4999}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    options: {material_model: incompressible_neo_hookean, formulation: mixed}
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+      - {type: traction, boundaries: end, traction_y: {expression: "6.25[MPa]*t/1[s]"}}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 1.0 s, step: 0.1 s}, output_every: 10}
+probes:
+  tip: {point: [48 mm, 52 mm]}
+  top: {point: [48 mm, 60 mm]}
+  middle: {point: [24 mm, 37 mm]}
+  low: {point: [12 mm, 16 mm]}
+  high: {point: [12 mm, 40 mm]}
+output: {formats: []}

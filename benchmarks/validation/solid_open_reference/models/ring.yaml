@@ -1,0 +1,39 @@
+# Thin pipe pressed from outside: linear buckling, the pressure keeps its direction.
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: ring
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [cut_x, cut_y, outside]
+  source:
+    shapes:
+      outer: {primitive: disk, radius: 102 mm, center: [0 mm, 0 mm]}
+      inner: {primitive: disk, radius: 98 mm, center: [0 mm, 0 mm]}
+      quarter: {primitive: rectangle, size: [204 mm, 204 mm]}
+    regions: {body: {intersection: [{difference: [outer, inner]}, quarter]}}
+    boundaries:
+      cut_x: [quarter.xmin]
+      cut_y: [quarter.ymin]
+      outside: [outer.outer]
+mesh:
+  max_size: 2 mm
+  geometric_order: 2
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 210000 MPa, poissons_ratio: 0.3, density: 7850 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: cut_x, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: cut_y, displacement_y: 0 m}
+      - {type: pressure, boundaries: outside, pressure: 1 MPa}
+studies:
+  main:
+    steps:
+      - {type: stationary}
+      - {type: buckling, modes: 2}
+output: {formats: []}

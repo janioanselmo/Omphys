@@ -1,0 +1,41 @@
+# Tube of a compressible soft material blown up (exact solution).
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: cylinder
+geometry:
+  space: 2d_axisymmetric
+  regions: [body]
+  boundaries: [inside, bottom, top]
+  source:
+    shapes:
+      b: {primitive: rectangle, size: [10 mm, 5 mm], origin: [10 mm, 0 mm]}
+    regions: {body: b}
+    boundaries:
+      inside: [b.xmin]
+      bottom: [b.ymin]
+      top: [b.ymax]
+mesh:
+  max_size: 1 mm
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 3 MPa, poissons_ratio: 0.3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    options: {material_model: neo_hookean}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: bottom, displacement_z: 0 m}
+      - {type: prescribed_displacement, boundaries: top, displacement_z: 0 m}
+      - {type: pressure, boundaries: inside, pressure: {expression: "0.7[MPa]*t/1[s]"}}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 1.0 s, step: 0.05 s}, output_every: 20}
+probes:
+  bore: {point: [10 mm, 2.5 mm]}
+  near: {point: [12 mm, 2.5 mm]}
+  middle: {point: [15 mm, 2.5 mm]}
+  out: {point: [20 mm, 2.5 mm]}
+output: {formats: []}
