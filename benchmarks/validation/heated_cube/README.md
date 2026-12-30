@@ -73,10 +73,13 @@ process, on a machine shared with other work. Both solvers give the same ten dig
 | Ra | Mesh | Unknowns | Nusselt number | Reference | Direct | Iterative | Iterations per system (most) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 10⁴ | 10:16 | 32 519 | 2.0530 | 2.054 (-0.05 %) | 113 s, 0.67 GB | 160 s, 0.38 GB | 34 (40) |
-| 10⁴ | 14:22 | 75 189 | 2.0545 | 2.054 (+0.02 %) | not run | 223 s, 0.59 GB | 34 (40) |
+| 10⁴ | 14:22 | 75 189 | 2.0545 | 2.054 (+0.02 %) | 466 s, 1.56 GB | 223 s, 0.59 GB | 34 (40) |
 | 10⁵ | 8:16 | 25 655 | 4.3078 | 4.335 (-0.63 %) | 66 s, 0.53 GB | 150 s, 0.36 GB | 61 (82) |
 | 10⁵ | 10:30 | 82 392 | 4.3305 | 4.335 (-0.10 %) | 400 s, 1.51 GB | 541 s, 0.66 GB | 56 (71) |
-| 10⁵ | 14:36 | 152 247 | 4.3345 | 4.335 (-0.01 %) | not run | 909 s, 1.04 GB | 57 (72) |
+| 10⁵ | 14:36 | 152 247 | 4.3345 | 4.335 (-0.01 %) | does not fit in 6 GB | 909 s, 1.04 GB | 57 (72) |
+
+At 10⁶ on the mesh 10:30 the iterative solver gives up in the steady step, with a message and no
+result; the direct one gives 8.581, 1.0 % below the reference (620 s, 1.51 GB).
 
 ## From rest
 

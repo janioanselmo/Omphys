@@ -318,8 +318,8 @@ class SaddleSolver:
         return (
             f"the iterative solver of the flow gave up after {iterations} iterations without "
             "reaching its tolerance, and no result is given. It is made for low and moderate "
-            "Reynolds numbers: use a finer mesh, a transient step (or a smaller time step), or "
-            "linear_solver: direct if the memory allows it"
+            "Reynolds and Rayleigh numbers: use a finer mesh, a transient step (or a smaller time "
+            "step), or linear_solver: direct if the memory allows it"
         )
 
 

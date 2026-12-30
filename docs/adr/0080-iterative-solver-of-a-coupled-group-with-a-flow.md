@@ -69,12 +69,22 @@ side against Lo, Young and Murugesan (2005):
 | Ra | Mesh | Unknowns | Nusselt number | Reference | Direct | Iterative | Iterations per system (most) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 10⁴ | 10:16 | 32 519 | 2.0530 | 2.054 (-0.05 %) | 113 s, 0.67 GB | 160 s, 0.38 GB | 34 (40) |
-| 10⁴ | 14:22 | 75 189 | 2.0545 | 2.054 (+0.02 %) | not run | 223 s, 0.59 GB | 34 (40) |
+| 10⁴ | 14:22 | 75 189 | 2.0545 | 2.054 (+0.02 %) | 466 s, 1.56 GB | 223 s, 0.59 GB | 34 (40) |
 | 10⁵ | 8:16 | 25 655 | 4.3078 | 4.335 (-0.63 %) | 66 s, 0.53 GB | 150 s, 0.36 GB | 61 (82) |
 | 10⁵ | 10:30 | 82 392 | 4.3305 | 4.335 (-0.10 %) | 400 s, 1.51 GB | 541 s, 0.66 GB | 56 (71) |
-| 10⁵ | 14:36 | 152 247 | 4.3345 | 4.335 (-0.01 %) | not run | 909 s, 1.04 GB | 57 (72) |
+| 10⁵ | 14:36 | 152 247 | 4.3345 | 4.335 (-0.01 %) | does not fit in 6 GB | 909 s, 1.04 GB | 57 (72) |
 
-Wherever both ran, the ten digits compared are the same.
+Wherever both ran, the ten digits compared are the same; on the mesh 8:16 with two processes too.
+"6 GB" is a limit on the address space of the process, as in ADR 0077; MUMPS says that it does not get
+its memory, and the run names the iterative solver.
+
+**The limit.** At a Rayleigh number of 10⁶ on the mesh 10:30, steady, after 6 iterations of Newton's
+method a system does not converge in 300 iterations, and the run stops with the message. The direct
+solver solves it (8.581 against 8.666, 620 s, 1.51 GB).
+
+**Where it pays.** The memory is less from the smallest of these meshes on, and less than half near
+80 000 unknowns. The time is more up to 33 000 unknowns, half at 75 189 (10⁴) and a third more at
+82 392 (10⁵): the crossover is near 80 000, about twice that of a flow on its own.
 
 From rest at 10⁴ on the mesh 6:8 with BDF2, 15 steps: 19 iterations per system, and the seven digits
 printed of the heat flow at three times are those of the direct solver.
@@ -116,7 +126,8 @@ Elman, Mihajlović and Silvester (2011) precondition the same system for buoyanc
 ## Consequences
 
 - 3D natural convection fits a computer that the direct solver fills.
-- On the meshes that both solve here the direct solver was as fast or faster; the gain is in memory.
+- The gain is in memory. In time the direct solver is the better one up to some tens of thousands of
+  unknowns, and at high Rayleigh numbers.
 - The iterations grow with the Rayleigh number, and hardly with the mesh.
 - Not done: segregated groups, periodic sides, vector partners (a solid), more than one flow, the advice
   of ADR 0077 on large 3D flows for groups.
@@ -125,6 +136,8 @@ Elman, Mihajlović and Silvester (2011) precondition the same system for buoyanc
 
 1. **The same word** `iterative`, with the monolithic strategy asked for by the user. Suggested.
 2. **Refuse the segregated loop** and not change the strategy alone. Suggested.
+3. **A note for large groups**, as for a flow on its own. Suggested from 80 000 unknowns in 3D, the
+   crossover above, and naming the limit in the Rayleigh number. Not implemented here.
 
 ## References
 

@@ -1359,10 +1359,10 @@ studies:
   later step, with a solver of their own.
 - Each linear system is solved to `relative_tolerance`, and the answer is that of the direct solver
   to about that. It never returns a field that did not reach it: the run stops and says what to do.
-- It is made for low and moderate Reynolds numbers. A mesh too coarse for the convection, or a
-  steady flow far from the Stokes flow it starts from, makes it stop; there is no continuation as
-  with `direct`. March to the steady state with a transient step, which it solves in few
-  iterations, or refine the mesh.
+- It is made for low and moderate Reynolds numbers, and in natural convection for Rayleigh numbers
+  up to about 10⁵ in a steady step. A mesh too coarse for the convection, or a steady flow far from
+  the Stokes flow it starts from, makes it stop; there is no continuation as with `direct`. March to
+  the steady state with a transient step, which it solves in few iterations, or refine the mesh.
 - The notes of the run say how many iterations the linear systems took. Tens are normal.
 
 The [theory of the flow](../theory/laminar-flow.md#iterative-solver) explains the method and has
