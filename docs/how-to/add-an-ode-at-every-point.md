@@ -105,6 +105,25 @@ boundary condition, a `pde` coefficient, a region integral or another rate. In t
 carrier's own equations it enters through an explicit predictor over the step, which keeps
 the time scheme's order. Its gradient is not available.
 
+## A variable that rises by orders of magnitude within a cell
+
+The values are integrated at the nodes and interpolated between them. If the variable is very steep in
+space (an Arrhenius dose, `exp(-Ea/(R_gas*temperature))`) and its elements are of degree 2, the
+interpolant passes below zero between the nodes, and an equation that reads `exp(-dose)`,
+`sqrt(dose)` or a power gets a value that no point ever had. **There is no warning.** Measured in a slab of
+10 mm on four cells, with heat removed in proportion to `exp(-dose)`:
+
+| Variable | Largest error of the temperature |
+| --- | --- |
+| left as it is, degree 2 as its carrier | 43 K |
+| `max(dose, 0)` in the equation | 3.3 K |
+| `degree: 1` | 0.85 K |
+| `degree: 0` | 0.18 K |
+| `coupling: implicit` | 0.13 K |
+
+So give such a variable `coupling: implicit`, or `degree: 0` or `1`, and compare two meshes. The
+thermal damage of `bioheat` needs none of this ([theory](../theory/bioheat.md)).
+
 ## Keep the highest value instead: `maximum`
 
 Some properties remember the worst a point has seen: the highest temperature of a cycle, the
