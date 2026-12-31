@@ -112,7 +112,7 @@ from omphys_gui.model.library import (
 from omphys_gui.model.messages import in_language, translated
 from omphys_gui.model.missing import explained, without_material
 from omphys_gui.model.names import NAME_RULE, file_name, is_name, names_it
-from omphys_gui.model.nodes import Offer
+from omphys_gui.model.nodes import Catalog, Offer
 from omphys_gui.model.outline import OutlineNode, find, outline, words_of
 from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
@@ -135,6 +135,7 @@ from omphys_gui.model.validation import (
 from omphys_gui.qt import old_versions
 from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.builder import BuilderPanel
+from omphys_gui.qt.conditions import Conditions
 from omphys_gui.qt.engine_setup import EngineSetup, this_setup
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
@@ -391,6 +392,7 @@ class MainWindow(QMainWindow):
         self.view.drawn.connect(self._outline_drawn)
         self.view.drawing_given_up.connect(self._show_tools)
         self.meshing = Meshing(self)
+        self.conditions = Conditions(self)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -559,6 +561,11 @@ class MainWindow(QMainWindow):
     def schema_index(self) -> SchemaIndex | None:
         """The complete model schema, once loaded."""
         return self._index
+
+    @property
+    def catalog(self) -> Catalog | None:
+        """What can be added to the model; ``None`` until the modules are read."""
+        return self._catalog
 
     @property
     def form(self) -> FormWidget | None:
@@ -2098,6 +2105,67 @@ class MainWindow(QMainWindow):
             chosen = offer.needs if offer is not None else ()
             QTimer.singleShot(0, self.settings, lambda: self._go_to_missing(chosen))
         return done
+
+    def add_at(self, pick: Pick, block: str, physics: str, offer: Offer) -> bool:
+        """Add a condition to a face, or a source to a region, and show its form.
+
+        A face without a name gets one first; both are one step to undo.
+
+        Parameters
+        ----------
+        pick : Pick
+            The place, from the geometry view.
+        block : str
+            ``boundary_conditions`` or ``sources``.
+        physics : str
+            The physics of the model that gets it.
+        offer : Offer
+            Its type, from :class:`~omphys_gui.model.nodes.Catalog`.
+
+        Returns
+        -------
+        bool
+            Whether it was added.
+        """
+        catalog = self._catalog
+        if catalog is None:
+            return False
+        self._flush_text()
+        with self._one_step():
+            on_face = block == nodes.CONDITIONS
+            name = (pick.interface or pick.boundary) if on_face else pick.region
+            name = name or (on_face and self._name_new_boundary(pick)) or ""
+            done = bool(name) and self._build(
+                lambda: nodes.add_item(self._document, catalog, physics, block, offer, name),
+                self.tr("{0} on {1}").format(offer.title, name),
+            )
+        if done:
+            self.tabs.setCurrentWidget(self.settings)
+            QTimer.singleShot(0, self.settings, lambda: self._go_to_missing(offer.needs))
+        return done
+
+    def edit_item(self, path: KeyPath) -> None:
+        """Show the form of a condition or a source of the model."""
+        self.select_path(path)
+        self.tabs.setCurrentWidget(self.settings)
+
+    def type_title(self, path: KeyPath) -> str:
+        """Return the title of the type of what is at a key path of the model."""
+        return self._index.type_title(self._document.data, path) if self._index else ""
+
+    def why_unnamed(self, pick: Pick) -> str:
+        """Say why a face without a name cannot get one here; empty when it has or can."""
+        if pick.boundary or pick.interface:
+            return ""
+        proposal = self._proposal(pick.entity)
+        return proposal.message if proposal is not None and not proposal.ok else ""
+
+    def name_interface_at(self, pick: Pick) -> bool:
+        """Offer to name the interface between the two regions that a face is of."""
+        preview = self.view.preview
+        pairs = preview.touching if preview is not None else ()
+        places = [i for i, pair in enumerate(pairs) if {*pair.between} == {*pick.between}]
+        return self.name_interfaces(places)
 
     def search_to_add(self) -> bool:
         """Find by typing what to add to the model, add it and show its form.

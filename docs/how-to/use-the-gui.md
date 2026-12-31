@@ -351,6 +351,13 @@ keyboard focus is filled first. The names a form holds are outlined in the view.
 In a flat geometry a click near a side is enough, and a wide pale line shows, under the mouse, the side it would
 take. With a field of regions alone, the click gives the region and no side shows.
 
+**Right-click on the geometry.** On a face, the right button offers the conditions that the physics of the
+model have for it (a temperature, a fixed support, a voltage); on a region of a flat geometry, the
+sources. In 3D the sources are under *In the region*. What is there already is offered to be
+edited, and a face without a name gets one on the way; one *Undo* takes both back. With the keyboard, choose
+the name in the list under the view and press the menu key (or Shift+F10). Held and moved, the right button
+looks closer, as before.
+
 **Several faces.** With *Select rectangle* pressed, a drag draws a rectangle instead of turning
 the view. The faces (2D: edges) that lie wholly inside and are not hidden behind others are
 added to the field; none is taken out. For a field of regions, the regions of those faces are added. Press the button

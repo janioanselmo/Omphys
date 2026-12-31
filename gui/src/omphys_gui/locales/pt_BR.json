@@ -819,7 +819,7 @@
   "Second order": "Segunda ordem",
   "Seed": "Semente",
   "Select &rectangle": "Selecionar por &retângulo",
-  "Select a name to see it; double-click or Enter to pick it for the form. With several selected (Ctrl or Shift), Enter picks them all.": "Selecione um nome para vê-lo; clique duas vezes ou tecle Enter para usá-lo no formulário. Com vários selecionados (Ctrl ou Shift), Enter usa todos.",
+  "Select a name to see it; double-click or Enter to pick it for the form. With several selected (Ctrl or Shift), Enter picks them all. A right-click or the menu key shows what can be added there.": "Selecione um nome para vê-lo; clique duas vezes ou tecle Enter para usá-lo no formulário. Com vários selecionados (Ctrl ou Shift), Enter usa todos. O botão direito ou a tecla de menu mostra o que se pode pôr ali.",
   "Select a physics first": "Selecione antes uma física",
   "Select a study first": "Selecione antes um estudo",
   "Select faces with a rectangle": "Selecionar faces com um retângulo",
@@ -1903,5 +1903,16 @@
   "A new model by three questions or by its space, the examples, the last models": "Um modelo novo por três perguntas ou pelo espaço, os exemplos, os últimos modelos",
   "What to calculate, shape and material: ready to run": "O que calcular, forma e material: pronto para rodar",
   "200 mm long, 30 mm across, wall of 5 mm": "200 mm, diâmetro de 30 mm, parede de 5 mm",
-  "The value of \"{0}\" in \"{1}\" changes with the {2}, which no physics of the model calculates. Give it one value in this material, or choose another material.": "O valor de \"{0}\" em \"{1}\" muda com outra grandeza ({2}), que nenhuma física do modelo calcula. Dê um valor fixo neste material ou escolha outro material."
+  "The value of \"{0}\" in \"{1}\" changes with the {2}, which no physics of the model calculates. Give it one value in this material, or choose another material.": "O valor de \"{0}\" em \"{1}\" muda com outra grandeza ({2}), que nenhuma física do modelo calcula. Dê um valor fixo neste material ou escolha outro material.",
+  "Boundary \"{0}\"": "Contorno \"{0}\"",
+  "Choose a physics first": "Escolha uma física primeiro",
+  "Edit: {0}": "Editar: {0}",
+  "Face without a name": "Face sem nome",
+  "In the region \"{0}\"": "Na região \"{0}\"",
+  "Interface \"{0}\"": "Interface \"{0}\"",
+  "Name the interface...": "Dar nome à interface...",
+  "Region \"{0}\"": "Região \"{0}\"",
+  "Shape \"{0}\"": "Forma \"{0}\"",
+  "Use the shape in a region first": "Use a forma numa região primeiro",
+  "{0} on {1}": "{0} em {1}"
 }

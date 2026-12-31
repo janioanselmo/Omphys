@@ -2,9 +2,10 @@
 
 A click (press and release without dragging) on the view picks the cell under the mouse; the
 list of names beside it does the same without the mouse (ADR 0036 §8: everything the 3D view
-does can be done from a list). Selecting a name in the list highlights its cells; activating it
-(double-click or Enter) picks it. Both emit :attr:`GeometryView.picked` with a
-:class:`~omphys_gui.model.geometry.Pick`.
+does can be done from a list). A right-click, or the menu key on a name of the list, asks for the
+menu of that place (:attr:`GeometryView.menu_requested`). Selecting a name in the list highlights
+its cells; activating it (double-click or Enter) picks it. Both emit :attr:`GeometryView.picked`
+with a :class:`~omphys_gui.model.geometry.Pick`.
 
 The VTK window is made when the first preview is shown (:mod:`omphys_gui.view3d.canvas`). If
 PyVista is missing or OpenGL is not enough, the view says why and the list still works.
@@ -16,8 +17,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QContextMenuEvent, QCursor
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -94,6 +95,9 @@ class GeometryView(QWidget):
     area_picked(object)
         A tuple of picks: the faces seen wholly inside a rectangle drawn on the view, or
         several names of the list picked together.
+    menu_requested(object, object)
+        A :class:`~omphys_gui.model.geometry.Pick` and a point of the screen (``QPoint``): the
+        user asked what can be done there.
     preview_requested()
         The user asked for the preview to be built again.
     names_requested(object)
@@ -112,6 +116,7 @@ class GeometryView(QWidget):
 
     picked = Signal(object)
     area_picked = Signal(object)
+    menu_requested = Signal(object, object)
     preview_requested = Signal()
     names_requested = Signal(object)
     interface_requested = Signal(int)
@@ -133,6 +138,7 @@ class GeometryView(QWidget):
         self.highlighted: tuple[int, ...] = ()
         self.hidden_shapes: tuple[str, ...] = ()
         self._press: tuple[int, int] | None = None
+        self._right_press: tuple[int, int] | None = None
         self.handles: Any = None
         """The handles of the shape selected (:class:`~omphys_gui.view3d.handles.Handles`)."""
         self._placing: _Placing | None = None
@@ -209,9 +215,12 @@ class GeometryView(QWidget):
         self.names.setToolTip(
             self.tr(
                 "Select a name to see it; double-click or Enter to pick it for the form. With "
-                "several selected (Ctrl or Shift), Enter picks them all."
+                "several selected (Ctrl or Shift), Enter picks them all. A right-click or the "
+                "menu key shows what can be added there."
             )
         )
+        for part in (self.names, self.names.viewport()):
+            part.installEventFilter(self)
         self.names.setSelectionMode(QTreeWidget.SelectionMode.ExtendedSelection)
         self.names.currentItemChanged.connect(self._name_selected)
         self.names.itemSelectionChanged.connect(self._names_selected)
@@ -249,6 +258,11 @@ class GeometryView(QWidget):
         layout.insertWidget(0, tools)
 
     # ------------------------------------------------------------------ state
+    @property
+    def is_solid(self) -> bool:
+        """Whether the geometry shown is 3D: only its faces are seen."""
+        return self.preview is not None and self.preview.dimension == 3
+
     @property
     def rendering(self) -> bool:
         """Whether the preview is drawn in a VTK window."""
@@ -335,6 +349,13 @@ class GeometryView(QWidget):
         """
         if self.preview is None:
             raise RuntimeError("no preview to pick from")
+        pick = self._outlined(cell)
+        self.picked.emit(pick)
+        return pick
+
+    def _outlined(self, cell: int) -> Pick:
+        """Outline the face of a cell, and say what it is."""
+        assert self.preview is not None
         pick = self.preview.pick(cell)
         self.highlight(
             self.preview.cells_unused(pick.shape)
@@ -342,8 +363,46 @@ class GeometryView(QWidget):
             else self.preview.cells_of_entity(pick.entity, pick.dimension)
         )
         self.show_message(self.tr("Picked {0}").format(pick.text))
-        self.picked.emit(pick)
         return pick
+
+    def menu_at(self, x: float, y: float) -> Pick | None:
+        """Ask for the menu of what is under a point of the VTK window (display coordinates)."""
+        if self.scene is None or self.preview is None:
+            return None
+        cell = self._side_near(x, y, regions=False)  # whatever the form takes, a side has a menu
+        if cell is None:
+            cell = self.scene.pick_at(x, y)
+        if cell is None:
+            return None
+        pick = self._outlined(cell)
+        self.menu_requested.emit(pick, QCursor.pos())
+        return pick
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt's name)
+        """Open the menu of a name of the list, with the mouse or the keyboard."""
+        if event.type() != QEvent.Type.ContextMenu or not isinstance(event, QContextMenuEvent):
+            return super().eventFilter(watched, event)
+        by_key = event.reason() == QContextMenuEvent.Reason.Keyboard
+        if not by_key and watched is self.names:
+            return False  # its viewport had it, with a point of its own
+        item = self.names.currentItem() if by_key else self.names.itemAt(event.pos())
+        found = self._item_cells(item)
+        if item is None or found is None or self.preview is None:
+            return True
+        cells = (
+            self.preview.touching[int(found[1])].cells
+            if found[0] == "touching"
+            else self._cells_of(*found)
+        )
+        if cells:
+            under = self.names.visualItemRect(item).bottomLeft() + QPoint(20, 0)
+            place = self.names.viewport().mapToGlobal(under) if by_key else event.globalPos()
+            pick = self.preview.pick(cells[0])
+            if found[0] == "regions":  # in 3D its cells are faces, and the region was asked for
+                pick = replace(pick, facet=False, boundary="", interface="", between=())
+            self.highlight(cells)
+            self.menu_requested.emit(pick, place)
+        return True
 
     def pick_at(self, x: float, y: float) -> Pick | None:
         """Pick the cell under a point of the VTK window (display coordinates)."""
@@ -354,11 +413,11 @@ class GeometryView(QWidget):
             cell = self.scene.pick_at(x, y)
         return self.pick_cell(cell) if cell is not None else None
 
-    def _side_near(self, x: float, y: float) -> int | None:
+    def _side_near(self, x: float, y: float, *, regions: bool = True) -> int | None:
         """Return the cell of the side of a flat geometry that a click here takes."""
         from omphys_gui.view3d.scene import CATCH_PX
 
-        if self.scene is None or self.preview is None or self.takes_regions():
+        if self.scene is None or self.preview is None or (regions and self.takes_regions()):
             return None
         reach = CATCH_PX * self.devicePixelRatioF()
         cell: int | None = self.scene.side_near(x, y, reach)
@@ -454,6 +513,8 @@ class GeometryView(QWidget):
 
         plotter.iren.add_observer("LeftButtonPressEvent", self._pressed)
         plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
+        plotter.iren.add_observer("RightButtonPressEvent", self._right_pressed)
+        plotter.iren.add_observer("RightButtonReleaseEvent", self._right_released)
         self._watch(plotter.iren.interactor)
         plotter.iren.add_observer("MouseMoveEvent", self._point_out)
         plotter.iren.add_observer("LeaveEvent", lambda *_: self.scene.hint(()))
@@ -474,6 +535,7 @@ class GeometryView(QWidget):
             self._turning = interactor.GetInteractorStyle()
             style = vtk.vtkInteractorStyleRubberBand2D()
             style.AddObserver("SelectionChangedEvent", self._rectangle_drawn)
+            style.AddObserver("RightButtonReleaseEvent", self._right_released)
             interactor.SetInteractorStyle(style)
         elif self._turning is not None:
             interactor.SetInteractorStyle(self._turning)
@@ -759,6 +821,21 @@ class GeometryView(QWidget):
         start, self._press = self._press, None
         if _near((int(x), int(y)), start):
             self.pick_at(x, y)
+
+    def _right_pressed(self, *_args: Any) -> None:
+        x, y = self.plotter.iren.get_event_position()
+        self._right_press = (int(x), int(y))
+
+    def _right_released(self, *_args: Any) -> None:
+        """Ask for the menu, unless the button was held to look closer."""
+        # Who watches a release takes the place of what the style does: let go of the camera.
+        self.plotter.iren.interactor.GetInteractorStyle().OnRightButtonUp()
+        if self._right_press is None:
+            return
+        x, y = self.plotter.iren.get_event_position()
+        start, self._right_press = self._right_press, None
+        if _near((int(x), int(y)), start):
+            QTimer.singleShot(0, self, lambda: self.menu_at(x, y))  # once VTK let go of the mouse
 
     def _recolor(self, _index: int) -> None:
         if self.scene is not None:
