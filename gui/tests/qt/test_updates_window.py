@@ -155,6 +155,10 @@ def test_the_program_starts_them_in_this_order(monkeypatch: pytest.MonkeyPatch) 
         def start(self) -> None:
             done.append("models not saved")
 
+    class Studies(Copies):
+        def start(self) -> None:
+            done.append("studies not saved")
+
     class Program:
         exec = staticmethod(lambda: 0)
 
@@ -165,9 +169,10 @@ def test_the_program_starts_them_in_this_order(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(main_window, "MainWindow", Window)
     monkeypatch.setattr(main_window, "application", Program)
     monkeypatch.setattr(recovery, "Recovery", Copies)
+    monkeypatch.setattr(recovery, "StudyRecovery", Studies)
     monkeypatch.setattr(old_versions, "offer_at_start", offer)
     assert app.main([]) == 0
-    first = ["page", "window", "models not saved"]
+    first = ["page", "window", "studies not saved", "models not saved"]
     assert done == [*first, "update left", "engine", "older versions", "notice"]
 
 
