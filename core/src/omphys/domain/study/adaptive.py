@@ -24,7 +24,8 @@ the same (globally reduced) error take the same branch.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from bisect import bisect_right
+from dataclasses import dataclass, field, replace
 
 from omphys.domain.shared import InvariantViolationError, Quantity
 
@@ -52,6 +53,9 @@ MIN_FRACTION = 1e-10
 _SLIVER = 0.1
 """A step that would leave less than this fraction of itself before an output instant
 is stretched to land on it."""
+
+SAME_INSTANT = 1e-9
+"""Fraction of the output interval below which two instants are the same."""
 
 
 def _time(value: Quantity | None, name: str) -> float | None:
@@ -82,6 +86,10 @@ class AdaptiveStepping:
         none by default (relative only). With physics of several units in a
         step it bounds the fields of its unit only, the others being measured
         relative to their size (:meth:`for_unit`).
+    land_on : tuple of float, optional
+        Instants, in s and increasing, that no step passes: a step ends there. The solver sets
+        them from the data that bend in time (:func:`omphys.domain.time_data.with_stops`); they
+        are not a setting of the user, and two settings that differ only in them are equal.
     initial_step : Quantity, optional
         First step to try, in s; by default :data:`INITIAL_FRACTION` of the
         output interval.
@@ -107,6 +115,7 @@ class AdaptiveStepping:
     min_step: Quantity | None = None
     max_step: Quantity | None = None
     absolute_tolerance: Quantity | None = None
+    land_on: tuple[float, ...] = field(default=(), compare=False, repr=False)
 
     def for_unit(self, unit: str) -> AdaptiveStepping:
         """Return these settings for a field in ``unit``.
@@ -223,6 +232,9 @@ class StepController:
         self.step = min(max(initial, self.min_step), self.max_step)
         """Step the controller would take next, ignoring output instants, in s."""
         self.statistics = StepStatistics()
+        self._land_on = settings.land_on
+        self._same = SAME_INSTANT * interval
+        self._whole = 0.0  # length of the last step proposed whole, as rounded
 
     @property
     def exhausted(self) -> bool:
@@ -234,14 +246,20 @@ class StepController:
 
         A step that reaches ``target`` or would leave a sliver before it returns
         ``target`` itself, so the instant is hit exactly; one that would leave
-        less than a step splits the rest in two equal steps.
+        less than a step splits the rest in two equal steps. The instants of
+        :attr:`AdaptiveStepping.land_on` before ``target`` are targets too.
         """
+        following = bisect_right(self._land_on, now + self._same)
+        if following < len(self._land_on) and self._land_on[following] < target - self._same:
+            target = self._land_on[following]
         remaining = target - now
         step = self.step
         if remaining <= step * (1 + _SLIVER):
             return target
         if remaining < 2 * step:
             return now + remaining / 2
+        if self._land_on:
+            self._whole = (now + step) - now
         return now + step
 
     def relative_error(
@@ -288,7 +306,9 @@ class StepController:
             self.step = min(shrunk, self.max_step)
             return False
         self.statistics.accept(taken)
-        shortened = taken < self.step * (1 - 1e-12)
+        # A small step late in the span loses digits in now + step; it is not a shortened one, or
+        # the step could never grow again. Only told apart where the steps land on the data.
+        shortened = taken < self.step * (1 - 1e-12) and taken != self._whole
         if shortened:  # cut to land on an output instant: only learn if it must shrink
             self.step = min(self.step, ideal)
         else:
