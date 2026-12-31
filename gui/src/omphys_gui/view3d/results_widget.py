@@ -59,10 +59,13 @@ from omphys_gui.qt.tool_groups import ToolGroups
 from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
-from omphys_gui.view3d.bar import end_texts
+from omphys_gui.view3d.bar import LONG, end_texts
 from omphys_gui.view3d.canvas import Canvas
+from omphys_gui.view3d.framing import Framing
 from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
+    BAR_BOTTOM,
+    BAR_HEIGHT,
     DISPLACEMENT,
     Display,
     FieldRange,
@@ -98,6 +101,9 @@ CUT, DEFORMED, LINES, READ, ANIMATION = "cut", "deformed", "lines", "read", "ani
 
 CLICK_PX = 4
 """A press and release farther apart than this turned the view, and read nothing."""
+
+END_ROOM = 60
+"""Of the number beside each end of the colour bar, in points."""
 
 EQUAL_VALUES = 10
 """How many equal values are drawn, until another number is written."""
@@ -433,6 +439,9 @@ class ResultsView(QWidget):
             render=render,
             graphics=graphics,
         )
+        self.framing = Framing(self.canvas, self._frame, self)
+        """The button that shows the whole, the axes and the scale."""
+        self.framing.moved.connect(self.changed.emit)
         self.line_page = LinePage(self)
         self.line_page.done.connect(self._shown)
         self.probe_page = ProbePage(self)
@@ -453,6 +462,7 @@ class ResultsView(QWidget):
         corner = QWidget(self)
         saving = QHBoxLayout(corner)
         saving.setContentsMargins(0, 0, 0, 0)
+        saving.addWidget(self.framing.button)
         saving.addWidget(self.save_view_button)
         saving.addWidget(self.report_button)
         saving.addWidget(self.check_button)
@@ -797,6 +807,7 @@ class ResultsView(QWidget):
                 box.clear()
         if self.scene is not None:
             self.scene.clear()
+            self.framing.hide()
         self._tell(self.tr("No results yet."))
         self._enable()
 
@@ -815,6 +826,7 @@ class ResultsView(QWidget):
         self._scan.shutdown()
         self.line_page.shutdown()
         self.probe_page.shutdown()
+        self.framing.close()
         self.canvas.shut()
         self.scene = None
 
@@ -1430,6 +1442,7 @@ class ResultsView(QWidget):
         body = display.section.kind if display.section.kind in ("mirror", "turn") else ""
         if body != self._body:  # another shape: the point of view of the last would miss it
             self._body, self._camera_set = body, False
+        self._draw_axes()
         self.scene.show(
             self.mesh,
             field,
@@ -1441,6 +1454,24 @@ class ResultsView(QWidget):
         )
         self._camera_set, self._camera_asked = True, None
         return True
+
+    def _draw_axes(self) -> None:
+        """Draw the axes of the space and the scale, over the colour bar where it is wide."""
+        assert self.scene is not None and self.mesh is not None and self.results is not None
+        bounds = self.mesh.bounds
+        flat = bounds[4] == bounds[5]
+        turned = self.display.section.kind == "turn"
+        names = ("x", "y", "z")[: 3 if not flat else 2 if bounds[2] != bounds[3] else 1]
+        if self.results.axisymmetric:
+            names = ("r", "z")
+        self.framing.up = 1 if turned else 2  # the axis that it turns about is drawn upwards
+        turns = turned or not flat
+        self.framing.show(self.scene.plotter, names, self.scene.paint, turns=turns)
+        self.framing.compass.taken = LONG + 2 * END_ROOM, BAR_HEIGHT + BAR_BOTTOM
+
+    def _frame(self) -> None:
+        if self.scene is not None:
+            self.scene.frame()
 
     # ------------------------------------------------------------------ values read
     @property

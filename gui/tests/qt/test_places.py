@@ -307,6 +307,13 @@ def test_a_model_begun_beside_results_is_checked_again(window: MainWindow, qtbot
     qtbot.waitUntil(lambda: len(window.findings) == 3, timeout=30_000)
 
 
+def test_an_example_beside_results_is_a_model(window: MainWindow, qtbot: QtBot) -> None:
+    assert window.open_example("heated_plate")
+    assert window.open_results(DATA / "heated_plate")
+    assert not window.model_bar.isVisible()
+    assert "without" not in window.statusBar().currentMessage()
+
+
 def test_the_copy_that_a_run_keeps_serves_where_the_file_is_gone(tmp_path: Path) -> None:
     folder = tmp_path / "results" / "plate"
     shutil.copytree(DATA / "heated_plate", folder)

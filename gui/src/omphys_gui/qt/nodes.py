@@ -354,7 +354,7 @@ class ModelPanel(QWidget):
         self.rename_action.setShortcut(Qt.Key.Key_F2)
         self.rename_action.triggered.connect(lambda _checked=False: self.rename_requested.emit())
         self.duplicate_action = QAction(self.tr("Dupl&icate"), tree)
-        self.duplicate_action.setShortcut(QKeySequence("Ctrl+D"))
+        self.duplicate_action.setShortcut(QKeySequence("Ctrl+Shift+D"))
         self.duplicate_action.setToolTip(self.tr("Add another like it, to be changed"))
         self.duplicate_action.triggered.connect(
             lambda _checked=False: self.duplicate_requested.emit()

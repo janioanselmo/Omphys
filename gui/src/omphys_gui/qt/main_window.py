@@ -123,6 +123,7 @@ from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, field_title, in_words, plain
+from omphys_gui.model.transforms import axes as axes_of
 from omphys_gui.model.units import with_carets
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
@@ -389,7 +390,7 @@ class MainWindow(QMainWindow):
         self.view.picked.connect(self._picked)
         self.view.area_picked.connect(self._area_picked)
         self.view.takes_regions = self._picks_regions
-        self.view.preview_requested.connect(self.update_preview)
+        self.view.axis_names = lambda: axes_of(self._document.value(("geometry", "space")))
         self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         self.geometry_bar = GeometryBar(self)
@@ -3345,7 +3346,10 @@ class MainWindow(QMainWindow):
             self.results_view.results,
             self.sweep_panel.results,
         )
-        return self._document.untouched and any(results is not None for results in shown)
+        begun = not self._document.untouched or any(
+            self._document.value((section,)) for section in ("physics", "materials")
+        )  # an example is untouched too
+        return not begun and any(results is not None for results in shown)
 
     def _offer_its_model(self) -> None:
         """Offer the model of the results shown, if there is none in the window."""

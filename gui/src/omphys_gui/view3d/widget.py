@@ -43,6 +43,7 @@ from omphys_gui.qt.legend import Legend
 from omphys_gui.qt.panels import CompactBox, paint_of
 from omphys_gui.qt.placing import PlacingRow
 from omphys_gui.view3d.canvas import Canvas
+from omphys_gui.view3d.framing import Framing
 
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item data role of the names list: ``(kind, name)``, ``("entity", tag)`` or
@@ -100,8 +101,6 @@ class GeometryView(QWidget):
     menu_requested(object, object)
         A :class:`~omphys_gui.model.geometry.Pick` and a point of the screen (``QPoint``): the
         user asked what can be done there.
-    preview_requested()
-        The user asked for the preview to be built again.
     names_requested(object)
         The user asked to name faces without a name: a tuple of their tags.
     interface_requested(int)
@@ -119,7 +118,6 @@ class GeometryView(QWidget):
     picked = Signal(object)
     area_picked = Signal(object)
     menu_requested = Signal(object, object)
-    preview_requested = Signal()
     names_requested = Signal(object)
     interface_requested = Signal(int)
     drawn = Signal(object)
@@ -158,9 +156,9 @@ class GeometryView(QWidget):
         self.takes_regions: Callable[[], bool] = lambda: False
         """Whether a click is to give a region, so that the sides near it do not catch it."""
 
-        self.update_button = QPushButton(self.tr("&Update preview"), self)
-        self.update_button.setAccessibleName(self.tr("Update the geometry preview"))
-        self.update_button.clicked.connect(self.preview_requested.emit)
+        self.axis_names: Callable[[], Sequence[str]] = lambda: ("x", "y", "z")
+        """The names of the coordinates of the model."""
+
         self.color_box = CompactBox(self)
         self.color_box.setAccessibleName(self.tr("Colour the geometry by"))
         for text, value in _COLOR_CHOICES:
@@ -201,7 +199,6 @@ class GeometryView(QWidget):
         self.bar = QWidget(self)
         bar = QHBoxLayout(self.bar)
         bar.setContentsMargins(0, 0, 0, 0)
-        bar.addWidget(self.update_button)
         bar.addWidget(colour_label)
         bar.addWidget(self.color_box)
         bar.addWidget(self.rectangle_button)
@@ -215,6 +212,10 @@ class GeometryView(QWidget):
             render=render,
             graphics=graphics,
         )
+        self.framing = Framing(self.canvas, self._frame, self)
+        """The button that shows the whole, the axes and the scale."""
+        self.framing.button.setText(self.tr("Frame"))
+        bar.addWidget(self.framing.button)
 
         self.names = QTreeWidget(self)
         self.names.setHeaderLabels([self.tr("Names in the geometry")])
@@ -324,6 +325,7 @@ class GeometryView(QWidget):
         if self.scene is not None:
             hidden = preview.cells_only_of(self.hidden_shapes)
             self.scene.show(preview, self.color_by, hidden)
+            self._draw_axes()
         self._places = None
         self._draw_conditions()
         self.highlight(())
@@ -333,6 +335,15 @@ class GeometryView(QWidget):
         self._mesh_lines = on
         if self.scene is not None:
             self.scene.show_mesh_lines(on)
+
+    def _draw_axes(self) -> None:
+        assert self.preview is not None
+        names = tuple(self.axis_names())[: self.preview.dimension]
+        self.framing.show(self._drawing, names, self.scene.paint, turns=self.is_solid)
+
+    def _frame(self) -> None:
+        if self.scene is not None:
+            self.scene.frame()
 
     def hide_shapes(self, names: Sequence[str]) -> None:
         """Draw the geometry without what these shapes alone make, now and in later previews."""
@@ -385,6 +396,7 @@ class GeometryView(QWidget):
         if self.plotter is not None:
             if self.symbols is not None:
                 self.symbols.hide()
+            self.framing.hide()
             self.plotter.clear()
             self.scene.preview = None
             self.plotter.render()
@@ -555,6 +567,8 @@ class GeometryView(QWidget):
         super().changeEvent(event)
         if event.type() == QEvent.Type.PaletteChange and getattr(self, "scene", None) is not None:
             self.scene.repaint(paint_of(self.palette()))
+            if self.preview is not None:
+                self._draw_axes()
             self._draw_conditions()
 
     def _make_scene(self) -> None:
@@ -998,5 +1012,6 @@ class GeometryView(QWidget):
         if self.symbols is not None:
             self.symbols.close()
             self.symbols = None
+        self.framing.close()
         self.canvas.shut()
         self.scene = None

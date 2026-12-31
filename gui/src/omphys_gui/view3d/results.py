@@ -554,6 +554,8 @@ def cut_of(mesh: Any, cut: Section) -> Any:
 
 
 BAR_BOTTOM, BAR_HEIGHT = 8, 74
+VIEW_ANGLE = 30.0
+"""Of a camera that was not zoomed, in degrees."""
 """Where the colour bar with its numbers and title starts and how high it is, in points."""
 
 DOT, LABEL_SIZE = 4, 13
@@ -631,6 +633,9 @@ class ResultsScene:
         self._labels: list[tuple[Any, Any]] = []
         self._seen: list[tuple[Any, Any]] = []
         """What is drawn in the colours of the field, each with itself before it was deformed."""
+        self._shapes: tuple[Any, Any] | None = None
+        """What is to be seen whole: the geometry, and it as it is drawn."""
+        self._flat = False
         self._middle: tuple[Any, float] | None = None
         """The centre and the diagonal of the geometry shown."""
         self._home: dict[str, list[float]] | None = None
@@ -744,14 +749,32 @@ class ResultsScene:
                 self.plotter.view_vector((1.0, 0.9, 1.0), viewup=(0.0, 1.0, 0.0))
             else:
                 self.plotter.view_isometric()
-            self.plotter.reset_camera()
-            self._size = self._seen_size(whole, shown)
-            self._fit = 1.0
+            self._shapes = whole, shown
+            self._flat = flat
+            self._fill()
             self._middle = np.asarray(whole.center, dtype=float), float(whole.length)
             self._home = self._seen_from()
             if camera is not None:
                 self._look(camera)
         self.plotter.render()
+
+    def frame(self) -> None:
+        """See all of what is shown, a solid from where it is seen now."""
+        if self._shapes is None or self.drawn is None:
+            return
+        if self._flat:
+            self.plotter.view_xy()
+        self._shapes = self._shapes[0], self.drawn
+        self._fill()
+        self.plotter.render()
+
+    def _fill(self) -> None:
+        """Put the camera as far as takes all of it; the zoom is found before it is drawn."""
+        assert self._shapes is not None
+        self.plotter.camera.SetViewAngle(VIEW_ANGLE)
+        self.plotter.reset_camera()
+        self._size = self._seen_size(*self._shapes)
+        self._fit = 1.0
 
     def _from_zero(self) -> bool:
         """Return whether the colours start where there is next to nothing."""

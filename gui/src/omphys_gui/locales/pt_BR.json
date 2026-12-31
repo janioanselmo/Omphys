@@ -963,7 +963,6 @@
   "Unnamed faces": "Faces sem nome",
   "Unsaved changes": "Alterações não salvas",
   "Unticked, the view hides it": "Desmarcada, a vista a esconde",
-  "Update the geometry preview": "Atualizar a prévia da geometria",
   "Use a point for decimals, as in 1.5.": "Use ponto nos decimais, como em 1.5.",
   "Use the engine file: {0}": "Usar o arquivo do motor: {0}",
   "Vibration of a beam": "Vibração de uma viga",
@@ -1934,5 +1933,8 @@
   "Open the model of this run too, with these results": "Abrir também o modelo desta rodada, com estes resultados",
   "Results without their model": "Resultados sem o modelo",
   "These are the results of {0}, and its model is not open.": "Estes são os resultados de {0}, e o modelo não está aberto.",
-  "The file of the model was not found: this is the copy that the run keeps, without its comments and parameters.": "O arquivo do modelo não foi encontrado: esta é a cópia que a rodada guarda, sem os comentários e os parâmetros."
+  "The file of the model was not found: this is the copy that the run keeps, without its comments and parameters.": "O arquivo do modelo não foi encontrado: esta é a cópia que a rodada guarda, sem os comentários e os parâmetros.",
+  "Frame": "Enquadrar",
+  "Frame: see all of it again (F, with the view in use). X, Y and Z look along an axis": "Enquadrar: ver tudo de novo (F, com a vista em uso). X, Y e Z olham ao longo de um eixo",
+  "Look along {0} (key {1})": "Olhar ao longo de {0} (tecla {1})"
 }

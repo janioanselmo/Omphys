@@ -16,7 +16,7 @@ from typing import Any
 
 from omphys_gui.model.geometry import NO_TAG, Preview
 from omphys_gui.view3d.paint import LIGHT, Paint
-from omphys_gui.view3d.results import outline
+from omphys_gui.view3d.results import VIEW_ANGLE, outline
 
 COLOR_BY = ("regions", "boundaries", "interfaces")
 """What the cells can be coloured by."""
@@ -138,14 +138,25 @@ class Scene:
         if before is None or any(
             abs(a - b) > 1e-3 * size for a, b in zip(before, bounds, strict=True)
         ):  # else the zoom stays: something changed inside the body
-            if preview.dimension < 3:
-                self.plotter.view_xy()
-            elif before is None or flat:
+            if preview.dimension == 3 and (before is None or flat):
                 self.plotter.view_isometric()
-            self.plotter.reset_camera()
-            if preview.dimension < 3:  # in 3D it leaves room by itself
-                self.plotter.camera.zoom(ROOM)
+            self._see_all()
         self.highlight(())
+
+    def frame(self) -> None:
+        """See all of the geometry, in 3D from where it is seen now."""
+        if self.preview is not None:
+            self._see_all()
+            self.plotter.render()
+
+    def _see_all(self) -> None:
+        assert self.preview is not None
+        self.plotter.camera.SetViewAngle(VIEW_ANGLE)
+        if self.preview.dimension < 3:
+            self.plotter.view_xy()
+        self.plotter.reset_camera()
+        if self.preview.dimension < 3:  # in 3D it leaves room by itself
+            self.plotter.camera.zoom(ROOM)
 
     def repaint(self, paint: Paint) -> None:
         """Draw with other colours."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
 from dataclasses import replace
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
@@ -816,3 +818,67 @@ def test_a_face_chosen_is_coloured_whole_and_without_its_mesh() -> None:
     scene.highlight(())
     assert not {HIGHLIGHT_ACTOR, HIGHLIGHT_LINE_ACTOR} & set(plotter.actors)
     plotter.close()
+
+
+def test_the_axes_and_the_scale_follow_the_camera() -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.compass import Compass
+    from omphys_gui.view3d.scene import Scene
+
+    plotter = pv.Plotter(off_screen=True, window_size=(500, 500))
+    scene = Scene(plotter)
+    scene.show(_fine_square(4))
+    scene.plotter.view_xy()
+    scene.frame()
+    compass = Compass(plotter)
+    before = plotter.screenshot(None, return_img=True).copy()
+    compass.show(("x", "y", "z"), LIGHT, turns=True)
+    plotter.render()
+    after = plotter.screenshot(None, return_img=True)
+    changed = (before != after).any(axis=2)
+    assert changed[300:, :200].any() and changed[300:, 300:].any()
+    assert not changed[:300].any()  # each in its corner of the foot
+
+    (x, y), (_, over), _ = compass._tips
+    assert compass.axis_at(x, y) == 0 and compass.axis_at(x, over) is None
+    half = plotter.camera.distance * math.tan(math.radians(plotter.camera.view_angle / 2))
+    size, unit = compass.length.split()
+    long = float(size) * {"m": 1.0, "mm": 1e-3}[unit] / (2 * half / 500)  # in pixels
+    pixel = compass._pixel()
+    assert 0.35 * 110 * pixel < long <= 110 * pixel + 1e-6
+    plotter.camera.zoom(10)
+    plotter.render()
+    assert compass.length != f"{size} {unit}"
+
+    compass.look(0)
+    assert plotter.camera.direction == pytest.approx((-1, 0, 0))
+    compass.look(0)  # from the other end
+    assert plotter.camera.direction == pytest.approx((1, 0, 0))
+    scene.frame()
+    assert plotter.camera.direction == pytest.approx((1, 0, 0))
+    assert plotter.camera.view_angle == pytest.approx(30)
+    compass.show(("r", "z"), LIGHT, turns=False)
+    plotter.render()
+    assert len(compass._tips) == 2 and compass.axis_at(*compass._tips[0]) is None
+    compass.close()
+    plotter.render()
+    assert (plotter.screenshot(None, return_img=True)[340:, :100] == 255).all()
+    plotter.close()
+
+
+def test_the_keys_of_the_view_are_letters_elsewhere(window: MainWindow) -> None:
+    for view in (window.view, window.results_view):
+        assert [key.key().toString() for key in view.framing.keys] == ["F", "X", "Y", "Z"]
+        assert {key.context() for key in view.framing.keys} == {
+            Qt.ShortcutContext.WidgetWithChildrenShortcut
+        }
+        assert all(key.parent() is view.canvas for key in view.framing.keys)
+        assert not view.framing.button.isEnabled()  # nothing is drawn
+        view.framing.frame()
+        view.framing.look(0)
+    assert list(window.view.axis_names()) == ["x", "y", "z"]
+    window.new_model("2d")
+    assert list(window.view.axis_names()) == ["x", "y"]

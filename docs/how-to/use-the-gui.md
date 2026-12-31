@@ -111,7 +111,7 @@ Up to version 1.4 the window had other menus. Where each command is now:
 | *Model → Material, Physics, Study...* | the buttons of the step, or *Edit → Add* |
 | *Model → Move up, Move down, Rename..., Remove* | above the tree, *Edit*, or a right click on the item |
 | *Geometry → Import, Primitive, Add shape...* | *Add geometry* in the step *Geometry*, or *Edit → Geometry* |
-| *Geometry → Update preview* | above the view, or *Edit → Geometry* (F6) |
+| *Geometry → Update preview* | *Edit → Geometry* (F6) |
 | the whole tree | *View → Whole model tree* |
 | the *Problems* and *Log* panels, always open | the count at the foot, or *View → Problems*, *View → Log* |
 | *File*, *Run* and *Help* | the same places; *Help* has this guide too |
@@ -292,7 +292,7 @@ lists too, but `0,5` could be one number or two: it stays as typed, and the mess
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows above the tree) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
-- **Duplicate** (Ctrl+D) adds another like the item selected, with its values. The copy of a condition,
+- **Duplicate** (Ctrl+Shift+D) adds another like the item selected, with its values. The copy of a condition,
   a source or a material has no boundary or region yet: choose where it goes.
 - **Rename** (F2, or the pencil above the tree) renames a material, a physics, a study, a coupling, a constraint, an event, a
   region integral or an interface of a co-simulation, and the steps, couplings, events and
@@ -347,6 +347,12 @@ made in a process of its own, and *Stop* gives it up. The line under the buttons
 With sizes by hand it tells about how many cells they ask for before any is made. Above a million,
 usually a wrong unit, the interface asks before it makes the mesh or runs. The view goes back to
 the shape when the model changes, or in the *Geometry* step.
+
+**Looking round.** *Frame*, above the view, shows all of the geometry again, from the side it is seen from.
+At the left of the foot are the axes of the model, turned as it is; in 3D, click the letter of one to look along it, and again to
+look from the other end. At the right is a scale with its length; in 3D, what is nearer is drawn larger, so
+it holds for the depth of the middle of the view. With the keyboard in the view, F frames, and X, Y and Z look along an axis.
+The pictures of the results have the same three. The pictures of a report and the videos do not have the axes and the scale.
 
 **Picking.** A click on the view (without dragging, which rotates) picks the face under the
 mouse; in the list, double-click or Enter does the same. When the form shown has a field of
@@ -1252,7 +1258,7 @@ Write down for each step: works, works with a remark, or fails (with the log lin
 
 The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2,
 Delete, Alt+Up and Alt+Down in the tree), Ctrl+1 to
-Ctrl+6 for the steps, Ctrl+D to save the view of the results, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
+Ctrl+6 for the steps, Ctrl+D to save the view of the results, Ctrl+Shift+D to duplicate what is selected, F in a 3D view to see all of it, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
 the order it is read: the model tree, the view, the settings, the problems or the log. It also leaves
 tables and texts: inside them, use the arrows. In the YAML tab it leaves the editor too; indent with
 spaces. A tab bar takes the arrows.
