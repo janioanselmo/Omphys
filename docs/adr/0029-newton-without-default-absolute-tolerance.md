@@ -73,6 +73,11 @@ used to hide for data of ordinary size. It is now accepted at `1e-13` of the siz
 adds up, `‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, which follows the problem's own scale; it is computed only
 for a group whose rows are not converged otherwise.
 
+The floor also hid that such a row could not improve. Where the largest row is at round-off (heat in W/m
+next to species in mol), no step lowers the norm of the whole, and the line search refused the one that the
+others needed: three more runs of Newton's method moved nothing, and the species stayed at 7e-11
+for the 1e-11 asked. Those runs, which start from a state already accepted, now take whole steps; one was enough at each instant.
+
 Measured, against the direct solver at a tight tolerance: one relative error at every load from
 1e7 to 1e-6 Pa (4e-7) and from 1 to 1e-15 mol/m³ (1e-7), where it grew to 1; no new failure with
 `relative_tolerance` from 1e-8 to 1e-15 (conjugate gradients, GMRES, field split); a nonlinear

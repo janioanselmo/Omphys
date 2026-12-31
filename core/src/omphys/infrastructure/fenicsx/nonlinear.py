@@ -519,6 +519,12 @@ class NewtonSolver:
         """What to try if the continuation fails too; a stationary solve sets its own."""
         self.pseudo_steps = MAX_PSEUDO_STEPS
         """Most pseudo-time steps of the continuation."""
+        self.full_steps = False
+        """Whether Newton's method takes its whole step whatever the line search of the settings.
+
+        For a state already accepted: where one row of a group is at round-off, no step lowers the
+        norm of the whole, and a line search would refuse the one that the other rows need.
+        """
         self.continuation = True
         """Whether a failed solve falls back to the continuation; an adaptive time
         step turns it off and shrinks the step instead (ADR 0023, answer 3)."""
@@ -544,8 +550,15 @@ class NewtonSolver:
         used = str(self.options.get("snes_linesearch_type", "bt"))
         done = NewtonStatistics(solves=1, line_searches=frozenset({used}))
         scope = nullcontext() if self.preconditioner is None else self.preconditioner.scope()
-        with scope:
-            return self._solve(start, done)
+        search = self.problem.solver.getLineSearch()
+        if self.full_steps:
+            search.setType("basic")
+        try:
+            with scope:
+                return self._solve(start, done)
+        finally:
+            if self.full_steps:
+                search.setType(used)
 
     def _solve(self, start: Any, done: NewtonStatistics) -> int:
         """Body of :meth:`solve`; ``start`` holds the starting value and is destroyed here."""
