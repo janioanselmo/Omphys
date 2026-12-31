@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpacerItem,
     QStyle,
     QVBoxLayout,
     QWidget,
@@ -324,12 +323,16 @@ def arrange(page: QScrollArea, grids: Sequence[tuple[QGridLayout, list[Card]]], 
     if columns == now:
         return now
     for grid, cards in grids:
-        while grid.takeAt(0) is not None:
-            pass
+        while (item := grid.takeAt(0)) is not None:
+            held = item.widget()
+            if held is not None and held not in cards:
+                held.deleteLater()
         for place, card in enumerate(cards):
             grid.addWidget(card, place // columns, place % columns)
-        for empty in range(len(cards), columns):  # as wide as a card: the rows stay in line
-            grid.addItem(QSpacerItem(0, 0), 0, empty)
+        # As wide as a card, so that the rows stay in line. A widget: Qt takes away the gap beside
+        # a column that has only a spacer.
+        for empty in range(len(cards), columns):
+            grid.addWidget(QWidget(page.widget()), 0, empty)
         for column in range(4):
             grid.setColumnMinimumWidth(column, widest if column < columns else 0)
             grid.setColumnStretch(column, int(column < columns))
