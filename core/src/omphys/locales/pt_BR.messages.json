@@ -24,6 +24,7 @@
   "the alias {0:text} is inside the value that {1:text} names, which would have no end; write the value instead": "a referência {0} está dentro do próprio valor que {1} nomeia, o que não teria fim; escreva o valor no lugar dela",
   "the aliases of the file repeat more than {0} values; use fewer aliases of values that have aliases": "as referências do arquivo repetem mais de {0} valores; use menos referências a valores que já têm referências",
   "the number is too large; the largest is 1.8e308": "o número é grande demais; o maior é 1.8e308",
+  "{0:file} is not a Gmsh mesh file: it must start with $MeshFormat": "{0} não é um arquivo de malha do Gmsh: precisa começar por $MeshFormat",
   "cannot read {0} as a number; correct it, or write it between quotes if it is a text": "não foi possível ler {0} como número; corrija, ou escreva entre aspas se for um texto",
   "cannot read {0} as a date; correct it, or write it between quotes if it is a text": "não foi possível ler {0} como data; corrija, ou escreva entre aspas se for um texto",
   "cannot read {0} as true or false; correct it, or write it between quotes if it is a text": "não foi possível ler {0} como verdadeiro ou falso; corrija, ou escreva entre aspas se for um texto",

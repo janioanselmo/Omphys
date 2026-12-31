@@ -1554,7 +1554,7 @@ physics:
 - `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
 - `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
   fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
-  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.1 had only this one.
+  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.2 had only this one.
 
 Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
@@ -1623,7 +1623,8 @@ The eigensolver is set under the step's `solver` (ADR 0051, section 5):
 (`omphys_<study>[_step<n>]_<physics>_`) before the solve, so it reaches the
 eigensolver, its spectral transformation and their linear solver
 (`st_pc_factor_mat_solver_type: mumps`, `eps_ncv: 40`); the values may be
-words, numbers or `true`/`false`. The settings used (problem, tolerance,
+words, numbers or `true`/`false`. Only names that start with `eps_`, `pep_` or `st_` are taken, and
+none that writes or loads a file, as `eps_view`. The settings used (problem, tolerance,
 iteration limit, options, converged pairs) are copied to `manifest.json` under
 `engine.eigensolver`, one entry per physics and step, so the run can be
 repeated. In an eigenvalue step `max_iterations` is the eigensolver's, not

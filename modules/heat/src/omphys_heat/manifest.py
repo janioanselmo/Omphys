@@ -4,9 +4,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="heat",
-    version="1.6.1",
+    version="1.6.2",
     kind=ModuleKind.PHYSICS,
-    core_compatibility=">=1.6.1,<2",
+    core_compatibility=">=1.6.2,<2",
     summary="Heat transfer: conduction, convection, surface radiation",
     physics=("heat_transfer",),
     benchmarks="omphys_heat:benchmarks/benchmarks.yaml",
