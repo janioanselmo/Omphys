@@ -127,6 +127,7 @@ from omphys.infrastructure.fenicsx.state import (
     state_variables_of,
 )
 from omphys.infrastructure.fenicsx.state_elimination import eliminate_states, stand_in
+from omphys.infrastructure.fenicsx.state_failure import with_state_faults
 from omphys.infrastructure.fenicsx.submesh import (
     FACE_COUNT_UNIT,
     SubMeshView,
@@ -1598,7 +1599,8 @@ class FenicsxSolverBackend:
                             _nonlocal_report(label, term, None, exact) for term in extra
                         )
             except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}", error.location) from error
+                said = with_state_faults(error, [context])
+                raise SimulationError(f"physics {label}: {said}", error.location) from error
             if estimator is not None and instant is None:
                 _refuse_nonlocal_estimate(label, extra)
                 estimator(context, forms, residual, setup, uh)

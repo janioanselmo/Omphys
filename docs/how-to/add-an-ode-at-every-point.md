@@ -121,6 +121,8 @@ interpolant passes below zero between the nodes, and an equation that reads `exp
 | `degree: 0` | 0.18 K |
 | `coupling: implicit` | 0.13 K |
 
+The run warns of it. If Newton's method fails instead, its error names the variable and says what to do.
+
 So give such a variable `coupling: implicit`, or `degree: 0` or `1`, and compare two meshes. The
 thermal damage of `bioheat` needs none of this ([theory](../theory/bioheat.md)).
 
