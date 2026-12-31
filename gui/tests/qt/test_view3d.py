@@ -28,6 +28,7 @@ from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.paint import DARK, LIGHT
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
@@ -882,3 +883,45 @@ def test_the_keys_of_the_view_are_letters_elsewhere(window: MainWindow) -> None:
     assert list(window.view.axis_names()) == ["x", "y", "z"]
     window.new_model("2d")
     assert list(window.view.axis_names()) == ["x", "y"]
+
+
+def test_a_click_on_an_axis_looks_along_it_and_picks_nothing(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    def draw(canvas: Canvas) -> Any:
+        if canvas.plotter is None:
+            canvas.plotter = pv.Plotter(off_screen=True, window_size=(500, 400))
+        return canvas.plotter
+
+    monkeypatch.setattr(Canvas, "open", draw)
+    view = GeometryView(graphics=GraphicsCheck(ok=True, reason="drawn in memory"))
+    qtbot.addWidget(view)
+    view.show_preview(_fine_square(4))
+    view.plotter.screenshot(None, return_img=True)  # the first drawing in memory
+    picked: list[object] = []
+    view.picked.connect(picked.append)
+    interactor = view.plotter.iren.interactor
+
+    def click(x: float, y: float) -> None:
+        interactor.SetEventInformation(round(x), round(y), 0, 0, chr(0), 0, None)
+        for name in ("MouseMoveEvent", "LeftButtonPressEvent", "LeftButtonReleaseEvent"):
+            interactor.InvokeEvent(name)
+        assert interactor.GetInteractorStyle().GetState() == 0, "the camera is let go"
+
+    assert view.framing.button.isEnabled()
+    click(*view.framing.compass._tips[0])
+    assert view.plotter.camera.direction == pytest.approx((-1, 0, 0)) and not picked
+    view.framing.look(2)
+    assert view.plotter.camera.direction == pytest.approx((0, 0, -1))
+    click(250, 200)  # the body, in the middle
+    assert len(picked) == 1
+    view.plotter.camera.zoom(5)
+    view.framing.button.click()
+    assert view.plotter.camera.view_angle == pytest.approx(30)
+    view.clear()
+    assert not view.framing.button.isEnabled()
+    view.close_view()

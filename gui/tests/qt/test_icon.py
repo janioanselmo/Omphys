@@ -103,8 +103,8 @@ def themes(qapp: object) -> Iterator[Callable[[bool], None]]:
 def test_every_name_has_a_drawing_and_every_drawing_a_use() -> None:
     parts = {"model", *AREA_ICONS.values(), *BLOCK_ICONS.values(), *VIEW_ICONS.values()}
     assert parts <= set(DRAWINGS)
-    source = Path(icon.__file__).parent
-    code = "".join(file.read_text(encoding="utf-8") for file in source.glob("*.py"))
+    source = Path(icon.__file__).parents[1]
+    code = "".join(file.read_text(encoding="utf-8") for file in source.rglob("*.py"))
     assert not {n for n in DRAWINGS if n not in parts and f'"{n}"' not in code}
     with pytest.raises(ValueError, match="no icon"):
         icon.icon("nothing")
