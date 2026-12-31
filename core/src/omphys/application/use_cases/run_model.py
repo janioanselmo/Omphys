@@ -37,6 +37,7 @@ from omphys.application.ports.simulation import (
     SolveResult,
 )
 from omphys.application.ports.sweep import TableWriter
+from omphys.application.use_cases.geometry_notes import cut_warning
 from omphys.application.use_cases.mesh_levels import level_warning
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
@@ -699,6 +700,8 @@ def _run_model(
         problem = validation.failure(error, "meshing")
         return RunReport(validation, output_dir, problems=(problem,))
     events.emit("mesh_end", {"cells": mesh.cells, "vertices": mesh.vertices})
+    if useless := cut_warning(mesh.report):
+        events.emit("warning", {"message": useless})
     if limited := level_warning(mesh.report):  # ADR 0075
         events.emit("warning", {"message": limited})
     if poor := quality_warning(mesh.quality):

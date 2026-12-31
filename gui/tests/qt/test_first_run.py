@@ -93,7 +93,7 @@ def test_an_example_says_that_it_only_has_to_be_run(window: MainWindow, qtbot: Q
     assert not bar.isVisible()
     window.leave_start()
     assert bar.isVisible()
-    qtbot.mouseClick(bar.run_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(bar.button, Qt.MouseButton.LeftButton)
     assert not bar.isVisible(), "it was run: nothing is left to say"
 
 

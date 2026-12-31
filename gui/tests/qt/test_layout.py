@@ -10,6 +10,7 @@ from PySide6.QtCore import QRect
 from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
+from omphys_gui.model.steps import Step
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.panels import CompactBox
 from omphys_gui.qt.plot import Note
@@ -39,10 +40,12 @@ def test_the_window_fits_a_1366_by_768_screen(
     window.show()
     assert window.open_file(examples / "thermal" / "wall_sweep" / "model.yaml")
     window.select_path(("sweep",))
-    window.view_tabs.setCurrentWidget(window.results_view)
     qtbot.wait(50)
-    assert window.width() <= screen.availableGeometry().width()
-    assert window.height() <= screen.availableGeometry().height()
+    for step in (Step.RESULTS, Step.STUDY):  # back to the form of the sweep
+        window.go_to_step(step)
+        qtbot.wait(50)
+        assert window.width() <= screen.availableGeometry().width()
+        assert window.height() <= screen.availableGeometry().height()
     form = window.form
     assert form is not None
     # The offscreen platform's letters are about 1.5 times as wide as a desktop's, so the form is

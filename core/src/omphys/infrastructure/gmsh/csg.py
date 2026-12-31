@@ -1163,17 +1163,24 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
 # --------------------------------------------------------------------------- Gmsh
 
 _OCC_PADDING = 1e-7
+_SAME_SIZE = 1e-12
+"""Relative difference in size of a region from which a cut has removed nothing."""
 _ENTITY = {3: "volume", 2: "face", 1: "edge", 0: "point"}
 _SIZE = {3: "volume_m3", 2: "area_m2", 1: "length_m"}
 
 
-def _evaluate(gmsh: Any, expression: Expression, shapes: Mapping[str, AnyShape]) -> list[Any]:
-    """Build an expression with OpenCASCADE booleans; return its top-dimension entities."""
+def _evaluate(
+    gmsh: Any, expression: Expression, shapes: Mapping[str, AnyShape], idle: list[str]
+) -> list[Any]:
+    """Build an expression with OpenCASCADE booleans; return its top-dimension entities.
+
+    ``idle`` gets the operands that a difference takes away without removing anything.
+    """
     if isinstance(expression, str):
         return shapes[expression].add(gmsh)
     occ = gmsh.model.occ
     operation, operands = expression
-    parts = [_evaluate(gmsh, operand, shapes) for operand in operands]
+    parts = [_evaluate(gmsh, operand, shapes, idle) for operand in operands]
     dim = next((p[0][0] for p in parts if p), 0)
     first, rest = parts[0], [entity for part in parts[1:] for entity in part]
     out: list[Any]
@@ -1188,7 +1195,16 @@ def _evaluate(gmsh: Any, expression: Expression, shapes: Mapping[str, AnyShape])
             if rest:
                 occ.remove(rest, recursive=True)
             return first
+        apart = [not part or _apart(occ, first, part) for part in parts[1:]]
+        whole = sum(float(occ.getMass(d, t)) for d, t in first)
         out, _ = occ.cut(first, rest)
+        left = sum(float(occ.getMass(d, t)) for d, t in out if d == dim)
+        same = math.isclose(left, whole, rel_tol=_SAME_SIZE)  # they may only touch it
+        idle += [
+            operand if isinstance(operand, str) else str(describe_expression(operand))
+            for operand, away in zip(operands[1:], apart, strict=True)
+            if away or same
+        ]
     else:
         out = first
         for part in parts[1:]:
@@ -1198,6 +1214,23 @@ def _evaluate(gmsh: Any, expression: Expression, shapes: Mapping[str, AnyShape])
                 continue
             out, _ = occ.intersect(out, part)
     return [(int(d), int(t)) for d, t in out if d == dim]
+
+
+def _apart(occ: Any, first: Sequence[Any], second: Sequence[Any]) -> bool:
+    """Whether the boxes around two groups of entities are apart, or the entities are.
+
+    Nothing is built, so the tags of the entities, and the mesh, stay what they were.
+    """
+
+    def boxes_meet(one: Any, other: Any) -> bool:
+        a, b = occ.getBoundingBox(*one), occ.getBoundingBox(*other)
+        return all(a[i] <= b[i + 3] and b[i] <= a[i + 3] for i in range(3))
+
+    return not any(
+        boxes_meet(one, other) and occ.getDistance(*one, *other)[0] <= _OCC_PADDING
+        for one in first
+        for other in second
+    )
 
 
 def _tolerance(gmsh: Any) -> float:
@@ -1212,8 +1245,10 @@ def _has_union(expression: Expression) -> bool:
     return expression[0] == "union" or any(_has_union(operand) for operand in expression[1])
 
 
-def _build_regions(gmsh: Any, csg: CsgModel) -> dict[int, str]:
+def _build_regions(gmsh: Any, csg: CsgModel, idle: dict[str, list[str]]) -> dict[int, str]:
     """Build the regions in the current model and fragment them; return each entity's region.
+
+    ``idle`` gets, by region, the shapes that a difference takes away and that remove nothing.
 
     Raises
     ------
@@ -1222,7 +1257,12 @@ def _build_regions(gmsh: Any, csg: CsgModel) -> dict[int, str]:
     """
     occ = gmsh.model.occ
     dim = csg.space.dimension
-    built = {name: _evaluate(gmsh, expr, csg.shapes) for name, expr in csg.regions.items()}
+    built: dict[str, list[Any]] = {}
+    for name, expression in csg.regions.items():
+        useless: list[str] = []
+        built[name] = _evaluate(gmsh, expression, csg.shapes, useless)
+        if useless:
+            idle[name] = list(dict.fromkeys(useless))
     empty = [name for name, entities in built.items() if not entities]
     if empty:
         msg = f"region(s) {', '.join(empty)}: the expression gives an empty {_ENTITY[dim]}"
@@ -1291,7 +1331,9 @@ def _find_sides(gmsh: Any, csg: CsgModel, owner: Mapping[int, str], tol: float) 
     return found
 
 
-def _resolve_sides(gmsh: Any, csg: CsgModel) -> tuple[dict[int, str], Sides, bool]:
+def _resolve_sides(
+    gmsh: Any, csg: CsgModel, idle: dict[str, list[str]]
+) -> tuple[dict[int, str], Sides, bool]:
     """Build the regions and find the faces of every boundary.
 
     The aligned faces of a union come merged. If a listed side covers only part of a face,
@@ -1307,7 +1349,7 @@ def _resolve_sides(gmsh: Any, csg: CsgModel) -> tuple[dict[int, str], Sides, boo
     dim = csg.space.dimension
 
     def attempt() -> tuple[dict[int, str], Sides]:
-        owner = _build_regions(gmsh, csg)
+        owner = _build_regions(gmsh, csg, idle)
         return owner, _find_sides(gmsh, csg, owner, _tolerance(gmsh))
 
     owner, found = attempt()
@@ -1404,7 +1446,8 @@ def build_csg(
     """
     occ = gmsh.model.occ
     dim = csg.space.dimension
-    owner, found, apart = _resolve_sides(gmsh, csg)
+    idle: dict[str, list[str]] = {}
+    owner, found, apart = _resolve_sides(gmsh, csg, idle)
     axisymmetric = csg.space is Space.AXISYMMETRIC
     regions_report: dict[str, Any] = {}
     for name, tag in region_tags.items():
@@ -1454,6 +1497,8 @@ def build_csg(
     }
     if csg.unused:
         report["unused_shapes"] = list(csg.unused)
+    if idle:
+        report["cuts_nothing"] = idle
     if apart:
         report[f"aligned_{side_name}s_kept_apart"] = True
     return report

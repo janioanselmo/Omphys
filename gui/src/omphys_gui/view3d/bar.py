@@ -1,4 +1,4 @@
-"""The colour bar of a picture that is saved: round numbers over it, its true ends beside it.
+"""The colour bar of a picture of the results: round numbers over it, its true ends beside it.
 
 The least and the largest value are seldom round. They are what the colours end at, so they are
 written as they are, one at each end of the bar; the numbers over it are round ones, each with a
@@ -182,6 +182,19 @@ def draw_bar(
         )
     for place in range(len(words), MOST + 3):  # of the picture before, which had more
         plotter.remove_actor(f"omphys-bar-{place}", reset_camera=False, render=False)
+
+
+def remove_bar(plotter: Any) -> None:
+    """Take the colour bar away."""
+    names = ("", "-marks", *(f"-{place}" for place in range(MOST + 3)))
+    for name in names:
+        plotter.remove_actor(f"omphys-bar{name}", reset_camera=False, render=False)
+
+
+def bar_texts(plotter: Any) -> tuple[str, ...]:
+    """Return what the colour bar says: the round numbers, the two ends and the title."""
+    actors = (plotter.actors.get(f"omphys-bar-{place}") for place in range(MOST + 3))
+    return tuple(actor.GetInput() for actor in actors if actor is not None)
 
 
 _MARK = ((-1, 1.0), (1, 1.0), (1, 5.0), (-1, 5.0))

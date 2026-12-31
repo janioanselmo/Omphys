@@ -58,6 +58,7 @@ from omphys_gui.model.plots import MAX_CURVES, Curve, Plot
 from omphys_gui.model.results import RunResults, open_results
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.model.search import Entry
+from omphys_gui.model.steps import Step
 from omphys_gui.model.uq import Bars
 from omphys_gui.model.validation import Finding, Severity
 from omphys_gui.qt.faces import FacesDialog
@@ -325,7 +326,7 @@ def test_the_forms_of_shapes_have_names_and_labels(window: MainWindow) -> None:
 
 
 def _areas(window: MainWindow) -> list[QWidget]:
-    return [window.model_panel, window.settings, window.view_tabs, window.problems, window.log]
+    return [window.model_panel, window.settings, window.middle, window.problems, window.log]
 
 
 @pytest.mark.parametrize(
@@ -374,7 +375,7 @@ def test_the_yaml_tab_lets_the_focus_go(window: MainWindow, qtbot: QtBot) -> Non
 
 # ---------------------------------------------------------------------- results, sweep, study
 def _results(window: MainWindow, folder: Path) -> list[QWidget]:
-    window.view_tabs.setCurrentWidget(window.results_view)
+    window.go_to_step(Step.RESULTS)
     window.results_view.open(DATA / "ramped_wall")
     pages = window.results_view.pages
     return [pages.widget(i) for i in range(pages.count())]

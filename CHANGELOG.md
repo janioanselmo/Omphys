@@ -18,6 +18,11 @@ All notable changes to this project are documented here. The format follows
 - A run warns when a state variable of the model file, positive at the nodes of its elements, is negative between them
   (elements of degree 2 or more on a mesh too coarse for a steep variable, such as an Arrhenius dose): which variable, how
   much, when and what to do. Results do not change (ADR 0042).
+- GUI: *Change...* puts another material of the library in the place of one, on the same regions; the form shows the values
+  of the library in grey, and says what to do when the model cannot use one.
+- GUI: the axes of the model, a scale and *Frame* (F) in the 3D views of the geometry and of the results.
+- GUI: *File > Open recent*, and *Duplicate* (Ctrl+Shift+D) in the menu of an item of the model.
+- GUI: results opened without their model offer to open it: its file, or the copy that the run keeps.
 - GUI: *New here? Start with three questions*, on the start page: what to calculate (how hot a part gets, how much it bends,
   how much current it carries), its shape (bar, rod or pipe) and its material make a complete model, ready to run, with its
   sizes and loads as named parameters.
@@ -43,6 +48,11 @@ All notable changes to this project are documented here. The format follows
   tissues whose conductivities rise with the field, next to a published curve.
 - Modules can declare the `symbol` of a boundary condition (`x-omphys-symbol` in the schema), and `api.constant_in` reads a
   constant value of a model file in a unit.
+- A unit that does not exist is refused with the one it resembles: `Mpa` (`MPa`), `kg/m3` (`kg/m^3`), `J/kgK` (`J/(kg*K)`),
+  `ºC` (`degC`). `200 C`, which is 200 coulombs, and `5 W/mK` or `5 W/m^2 K` say what was read and what to write. Nothing is
+  corrected in silence.
+- `omphys run` and `omphys mesh` warn about a shape that a `difference` takes away and that removes nothing, with its name
+  and region: a hole in the wrong place or unit passed without a word.
 
 ### Changed
 
@@ -60,6 +70,13 @@ All notable changes to this project are documented here. The format follows
   answer of an independent program, and its lesion within about 0.5 %; it was 9.2 % too large (#745).
 - In a `$(...)`, an angle added to or compared with a number without a unit (`a + 30`), or converted by hand (`a*pi/180`), is
   refused with what to write instead. The same holds in an expression that uses a parameter that is an angle.
+- GUI: the step alone decides what is in the middle of the window. The tabs *Geometry view* and *Results* are gone, and the
+  sweep and the sensitivity study are pages of the results.
+- GUI: the settings fold in the results while nothing is selected, and the log opens by itself only when a run fails.
+- GUI and report: the colour bar has round numbers, and the smallest and the largest value at its ends.
+- GUI: a face chosen in 3D is coloured whole, and the lines of the mesh show only in the step *Mesh*.
+- GUI: a vector asks only for the axes that the space of the model has; the menu of an item offers only what fits it; *Update
+  preview* is in the menu and F6 only.
 - GUI: the page of the results has two rows of controls in place of five, with groups that open one at a time, so the picture
   is larger (#743).
 - GUI: a flat geometry is framed with room round it for the symbols.
@@ -84,6 +101,7 @@ All notable changes to this project are documented here. The format follows
 - A property given by a table of about 200 points or more no longer fails; values and derivatives are the same.
 - A field whose data go back to zero, such as the potential after a voltage pulse, no longer stops the run with a failed line
   search.
+- GUI: results opened alone no longer say that a model is missing parts.
 - GUI: a library material whose property changes with a quantity that the model does not calculate (AISI 1020 steel, Inconel
   625 and 718, alumina 99.5 %) was reported as missing a value. The message now says why, and what to do.
 - GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
