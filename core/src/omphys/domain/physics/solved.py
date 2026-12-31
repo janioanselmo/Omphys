@@ -23,7 +23,11 @@ class FieldMeasures(Protocol):
         """Volume of the body, in m^3 (m^2 in a plane model, m in 1D)."""
 
     def area(self, boundary: str | None = None) -> float:
-        """Area of an outer boundary, or of the whole outer surface, in m^2 (m if plane)."""
+        """Area of a boundary or interface around the field, or of all its surface, in m^2.
+
+        In m in a plane model; 0 for a name that is not on the outer surface of the regions
+        where the field is solved.
+        """
 
     def mean_magnitude(self) -> float:
         """Mean over the volume of the magnitude of the field, in its SI unit."""

@@ -371,6 +371,24 @@ def test_the_reynolds_number_of_a_duct(folder: Path) -> None:
     assert _notes(folder, _flow("0.05 m/s")) == []
 
 
+def test_the_reynolds_number_of_a_duct_in_a_solid(folder: Path) -> None:
+    """The wall is an interface with a region the flow is not solved in."""
+    model = _two(_flow("0.15 m/s"), "0 mm")
+    source = model["geometry"]["source"]
+    source["shapes"]["s"]["size"] = ["40 mm", "10 mm"]
+    source["shapes"]["t"] |= {"size": ["40 mm", "2 mm"], "origin": ["0 mm", "10 mm"]}
+    source["boundaries"] = {"q": "s.xmin", "f": "s.xmax", "w": "s.ymin", "far": "t.ymax"}
+    model["geometry"]["boundaries"] = ["q", "f", "w", "far"]
+    model["geometry"]["interfaces"] = {"skin": {"between": ["a", "b"]}}
+    flow = model["physics"]["u"]
+    flow["regions"] = ["a"]
+    [wall] = [c for c in flow["boundary_conditions"] if c["type"] == "wall"]
+    wall["boundaries"] = ["w", "skin"]
+    notes = _notes(folder, model)
+    [note] = [n for n in notes if "Reynolds" in n]
+    assert "the Reynolds number is 2.86e+03" in note and "hydraulic diameter 0.02 m" in note
+
+
 def test_no_reynolds_number_without_walls_around(folder: Path) -> None:
     assert _notes(folder, _flow("0.15 m/s", "slip")) == []
 

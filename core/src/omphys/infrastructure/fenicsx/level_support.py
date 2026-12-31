@@ -154,9 +154,9 @@ def _cells_of(mesh: Any, facets: Any) -> Any:
     dim = topology.dim
     topology.create_connectivity(dim - 1, dim)
     links = topology.connectivity(dim - 1, dim)
-    starts, ends = links.offsets[facets], links.offsets[np.asarray(facets) + 1]
-    found = [links.array[a:b] for a, b in zip(starts, ends, strict=True)]
-    return np.unique(np.concatenate(found)) if found else np.zeros(0, dtype=np.int32)
+    facets = np.asarray(facets, dtype=np.int64)
+    first, end = links.offsets[facets], links.offsets[facets + 1]  # one cell, or two
+    return np.unique(np.concatenate([links.array[first], links.array[end - 1]]))
 
 
 def _acting(

@@ -498,7 +498,7 @@ def reynolds_note(
     del step
     if solved.name != str(VELOCITY.name) or setup.option("inertia") != "true":
         return
-    lengths = _hydraulic(model, setup, solved)
+    lengths = _hydraulic(setup, solved)
     density = _extreme(model, setup, "density", largest=False)
     viscosity = _extreme(model, setup, "dynamic_viscosity", largest=True)
     if lengths is None or density is None or not viscosity:
@@ -515,7 +515,7 @@ def reynolds_note(
     )
 
 
-def _hydraulic(model: SimulationModel, setup: PhysicsSetup, solved: SolvedField) -> float | None:
+def _hydraulic(setup: PhysicsSetup, solved: SolvedField) -> float | None:
     """Return four times the volume over the area of the walls, in m; ``None`` if not internal."""
     kinds: dict[str, set[str]] = {}
     for condition in setup.boundary_conditions:
@@ -523,8 +523,7 @@ def _hydraulic(model: SimulationModel, setup: PhysicsSetup, solved: SolvedField)
             kinds.setdefault(str(boundary), set()).add(str(condition.type))
     measures = solved.measures
     walls, outer = 0.0, measures.area()
-    for name in map(str, model.geometry.boundary_names):
-        given = kinds.get(name, set())
+    for name, given in kinds.items():  # an interface with a solid is a wall as well
         if given & {"symmetry", "slip"}:
             outer -= measures.area(name)
         elif "wall" in given:

@@ -109,7 +109,7 @@ class Measures:
         return self._sum(sum(float(part.volumes.sum()) for part in self._parts))
 
     def area(self, boundary: str | None = None) -> float:
-        """Area of an outer boundary, or of the whole outer surface, in m^2 (m if plane)."""
+        """Area of a boundary or interface around the field, or of all its surface, in m^2."""
         if boundary not in self._areas:
             self._areas[boundary] = self._sum(self._local_area(boundary))
         return self._areas[boundary]
@@ -177,8 +177,10 @@ class Measures:
         topology.create_connectivity(dim, dim + 1)
         facets = dmesh.exterior_facet_indices(topology)
         if boundary is not None:
-            tag = self._meshed.boundary_tags.get(boundary)
-            facets = np.intersect1d(facets, self._meshed.handle.facet_tags.find(tag))
+            tags = {**self._meshed.boundary_tags, **self._meshed.interface_tags}
+            if boundary not in tags:  # none of it on the mesh of this physics
+                return 0.0
+            facets = np.intersect1d(facets, self._meshed.handle.facet_tags.find(tags[boundary]))
         if not len(facets):
             return 0.0
         topology.create_connectivity(dim + 1, dim)
