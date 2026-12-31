@@ -310,7 +310,9 @@ class Engine:
         stopped = ["timeout", "-k", "30", str(limit)]
         if not self.image:
             return [*stopped, sys.executable, *arguments]
-        user = [] if sys.platform == "win32" else ["--user", f"{os.getuid()}:{os.getgid()}"]
+        user = []
+        if sys.platform != "win32":  # the files are of who runs it, not of the image's user
+            user = ["--user", f"{os.getuid()}:{os.getgid()}"]
         environment = [part for k, v in self.settings().items() for part in ("-e", f"{k}={v}")]
         mount = ["-v", f"{self.work}:/work", "-w", posixpath.join("/work", folder)]
         docker = ["docker", "run", "--rm", *user, *mount, *environment, self.image]
