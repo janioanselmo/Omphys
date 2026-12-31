@@ -48,6 +48,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | Case | Compared with | Difference | Proof |
 | --- | --- | --- | --- |
 | Plate with convection, or with radiation, 2D | Manufactured | orders 2.09 (degree 1) and 3.10 (degree 2) | [convection](https://github.com/janioanselmo/Omphys/blob/main/modules/heat/tests/integration/test_heat_mms.py), [radiation](https://github.com/janioanselmo/Omphys/blob/main/modules/heat/tests/integration/test_heat_radiation.py) |
+| Block with convection, 3D | Manufactured | orders 2.03 and 2.97 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/heat/tests/integration/test_heat_mms.py) |
 | Slab that cools, steps of 0.02 s | Exact (Fourier series) | 0.046 K in a fall from 400 to 300 K; 0.012 K with steps of 0.005 s | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/heat/tests/integration/test_heat_transient.py) |
 | Pipe wall, heat flow, cells of 1 mm | Exact | 1.7·10⁻⁵ (degree 1), 2.1·10⁻¹⁰ (degree 2) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/heat/tests/integration/test_heat_boundary_flow.py) |
 | Steel plate heated by a copper block, 3D, degree 2, cells of 4 mm | Programs (private tables; scikit-fem) | 0.007 K and 0.014 K, in a rise of 67 K; heat through a contact resistance, 1·10⁻⁶ | By hand: [plate](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/heat_plate_reference/README.md), [contact](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/heat_contact_reference/README.md) |
@@ -166,6 +167,7 @@ FESTIM and Omphys use the same library of finite elements, so their agreement sa
 | Case | Compared with | Difference | Proof |
 | --- | --- | --- | --- |
 | Velocity, 2D and 3D, degree 2 | Manufactured | orders 3.00 and 2.96 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_mms.py) |
+| Heat and a species carried by a flow that is solved, 3D and axisymmetric | Manufactured | orders 1.89 and 2.94 (3D), 1.98 and 3.10 (axisymmetric) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_transport.py) |
 | Cavity dragged by its lid, Re 100 and 400 | Published (Ghia, Ghia and Shin, 1982) | up to 0.93 % and 0.62 % of the speed of the lid; not from the mesh | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_cavity.py) |
 | Cylinder in a channel, steady, Re 20, cells of 3 mm | Published (FeatFlow) | drag 0.001 %, lift equal in its four digits, pressure difference 0.15 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_cylinder.py) |
 | Cylinder that sheds vortices, Re 100, degree 3, steps of 1.25 ms | Published (FeatFlow) | drag 0.005 %, lift 0.003 %, frequency 0.03 %; with steps of 10 ms the lift is 2.7 % low | By hand: [cylinder](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/cylinder_vortex_shedding/README.md) |
@@ -196,7 +198,8 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh: NGSolve gives the
 
 | Case | Compared with | Difference | Proof |
 | --- | --- | --- | --- |
-| Tissue with perfusion, 2D | Manufactured | orders 2.10 and 3.10 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_mms.py) |
+| Tissue with perfusion, 2D, 3D and axisymmetric | Manufactured | orders 2.10 and 3.10 (2D), 2.09 and 2.95 (3D), 2.10 and 3.11 (axisymmetric) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_mms.py) |
+| Tissue warmed or cooled by the blood, adaptive steps | Exact | with tolerances of 10⁻⁷ (backward Euler) and 10⁻⁹ (Crank–Nicolson): 2·10⁻³ K and 6·10⁻⁶ K; thermal damage 0.29 % and 0.002 % | [temperature](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_analytic.py), [damage](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_damage.py) |
 | Perfused slab, degree 2 | Exact | 10⁻⁹ K | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_analytic.py) |
 | Thermal damage in a ramp from 37 to 57 °C, steps of 60, 30 and 15 s | Exact | 16 %, 4.0 %, 1.0 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_damage.py) |
 | Current between needles in banana, 200, 350 and 500 V | **Measured** (Andrade and others, 2023) | **−7 %, −21 %, −20 %**; the last two are outside the interval of the measurements | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_needles/README.md) |
@@ -223,7 +226,7 @@ The cause of the 20 % was not found. No value was adjusted.
 | Rates of reactions, point by point | Program (Cantera) | limit 10⁻¹²; up to 1.0·10⁻³ where they come from tables (falloff and P-log) | [rates](https://github.com/janioanselmo/Omphys/blob/main/modules/chemistry/tests/test_cantera_reader.py), [pressure](https://github.com/janioanselmo/Omphys/blob/main/modules/chemistry/tests/test_pressure_rates.py) |
 | Hydrogen and oxygen in a closed box, 1500 K, 160 steps | Program (Cantera) | 3.9·10⁻⁵ (backward Euler), 3.3·10⁻⁶ (Crank–Nicolson) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/chemistry/tests/integration/test_closed_box.py) |
 | Robertson's stiff reactions, up to 10¹¹ s | Published (test set for stiff problems) | 0.57 % in the two rare species with a tolerance of 10⁻⁴; 6.2 % with 10⁻² | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/chemistry/tests/integration/test_robertson.py) |
-| Reversible reaction with its heat, 2D | Manufactured | orders 1.99 and 2.95 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/chemistry/tests/integration/test_reaction_mms.py) |
+| Reversible reaction with its heat, 2D, 3D and axisymmetric | Manufactured | orders 1.99 and 2.95 (2D), 1.91 and 2.96 (3D), 1.99 and 3.01 (axisymmetric) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/chemistry/tests/integration/test_reaction_mms.py) |
 
 **Limits**
 

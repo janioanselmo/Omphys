@@ -29,69 +29,72 @@ that *mention* the combination, then the kinds of proof found among them:
 the row and column, not of one test. A **0** is the useful sign: no test mentions the combination. A zero may
 also be a combination that the program does not offer (marked below).
 
+The three tables below are of the evening of the same day, with the tests that close the gaps then found in `bioheat`, in what a
+flow carries and in `reactions` (gaps 5 and 9); every other count is of `cfdd3664`.
+
 ### Space
 
 | | 1D | 2D | Axisymmetric | 3D |
 | --- | ---: | ---: | ---: | ---: |
-| `heat_transfer` | 197 RAm | 440 MRA | 77 MA | 193 Am |
-| `electric_currents` | 61 Am | 73 Amr | 22 Amr | 31 RAm |
+| `heat_transfer` | 199 MRA | 448 MRA | 79 MA | 196 MA |
+| `electric_currents` | 61 Am | 77 Amr | 22 Amr | 31 RAm |
 | `electrostatics` | 46 Am | 39 Amr | 15 Am | 16 Am |
-| `solid_mechanics` | **0** | 190 MAr | 51 Am | 102 Am |
+| `solid_mechanics` | **0** | 191 MAr | 51 Am | 103 Am |
 | `solid_mechanics_plane_stress` | 2 a | 115 MA | 15 Am | 43 Am |
-| `species_transport` | 71 RAm | 79 MAr | 10 Am | 15 Am |
-| `laminar_flow` | 1 a | 114 MRA | 9 Am | 20 Am |
-| `bioheat` | 32 Am | 12 Am | 1 r | 3 a |
+| `species_transport` | 72 MRA | 79 MAr | 12 MA | 17 MA |
+| `laminar_flow` | 1 a | 115 MRA | 10 MA | 21 MA |
+| `bioheat` | 34 Am | 12 MA | 2 Mr | 4 Ma |
 | `pde` | 100 MA | 38 Am | 12 ma | 4 ma |
 | `electromagnetic_waves` | **0** | 1 - | **0** | 52 Am |
 | `cavity_modes` | **0** | 2 - | **0** | 14 a |
-| `joule_heating` | 32 Am | 38 Am | 10 Amr | 13 Am |
+| `joule_heating` | 32 Am | 42 Am | 10 Amr | 13 Am |
 | `thermal_expansion` | **0** | 107 MA | 20 Am | 57 Am |
 | `electromagnetic_heating` | **0** | **0** | **0** | 14 a |
-| `reactions` | 8 mr | 1 m | 1 m | **0** |
-| `flow + heat` | 1 a | 65 MAr | 4 m | 11 a |
-| `flow + species` | **0** | 32 MAr | 1 m | 4 - |
+| `reactions` | 9 Mr | 1 M | 2 M | 1 M |
+| `flow + heat` | 1 a | 66 MAr | 5 M | 12 Ma |
+| `flow + species` | **0** | 32 MAr | 2 M | 5 M |
 
 ### Study
 
 | | Stationary | Transient, fixed step | Transient, adaptive step | Modes | Buckling | Adaptive mesh |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `heat_transfer` | 591 MRA | 290 MAr | 42 Amr | 20 m | 2 m | 56 Am |
-| `electric_currents` | 121 Amr | 71 RAm | 13 ma | 1 - | **0** | 20 A |
+| `heat_transfer` | 598 MRA | 296 MAr | 47 MAr | 20 m | 2 m | 56 Am |
+| `electric_currents` | 123 Amr | 75 RAm | 16 ma | 1 - | **0** | 20 A |
 | `electrostatics` | 82 Am | 23 Amr | 2 m | **0** | **0** | 7 A |
-| `solid_mechanics` | 188 MA | 73 Amr | 10 Amr | 41 Am | 25 ma | 23 A |
+| `solid_mechanics` | 189 MA | 74 Amr | 10 Amr | 41 Am | 25 ma | 23 A |
 | `solid_mechanics_plane_stress` | 80 MA | 52 Am | 8 Am | 27 Am | 15 Am | 2 ma |
-| `species_transport` | 102 MRA | 66 RAm | 5 Am | 4 - | **0** | 6 A |
-| `laminar_flow` | 110 MRA | 41 Amr | 7 ma | 3 A | **0** | **0** |
-| `bioheat` | 27 Am | 30 Amr | **0** | 1 A | **0** | 7 A |
+| `species_transport` | 103 MRA | 67 MRA | 6 MA | 4 - | **0** | 6 A |
+| `laminar_flow` | 111 MRA | 42 Amr | 7 ma | 3 A | **0** | **0** |
+| `bioheat` | 28 MA | 32 Amr | 2 A | 1 A | **0** | 7 A |
 | `pde` | 64 Am | 80 MA | 14 MA | 29 A | **0** | 6 A |
 | `electromagnetic_waves` | 50 Am | 2 a | **0** | **0** | **0** | **0** |
 | `cavity_modes` | 2 - | **0** | **0** | 12 a | **0** | **0** |
-| `joule_heating` | 65 Am | 41 Amr | 10 ma | 1 - | **0** | 13 A |
+| `joule_heating` | 67 Am | 45 Amr | 13 ma | 1 - | **0** | 13 A |
 | `thermal_expansion` | 92 MA | 61 Am | 10 Am | 1 m | 1 m | 14 Am |
 | `electromagnetic_heating` | 13 a | 2 a | **0** | **0** | **0** | **0** |
-| `reactions` | 3 m | 9 mr | **0** | **0** | **0** | **0** |
-| `flow + heat` | 62 MAr | 24 Amr | 4 ma | 2 - | **0** | **0** |
-| `flow + species` | 28 MA | 13 mra | 3 ma | 1 - | **0** | **0** |
+| `reactions` | 3 M | 10 Mr | 1 M | **0** | **0** | **0** |
+| `flow + heat` | 63 MAr | 25 Amr | 4 ma | 2 - | **0** | **0** |
+| `flow + species` | 29 MA | 13 mra | 3 ma | 1 - | **0** | **0** |
 
 ### Solver
 
 | | Iterative | Field split | Segregated | Monolithic |
 | --- | ---: | ---: | ---: | ---: |
-| `heat_transfer` | 14 A | 3 - | 104 MA | 133 MA |
-| `electric_currents` | 3 a | 3 - | 21 ma | 27 ma |
+| `heat_transfer` | 14 A | 3 - | 108 MA | 137 MA |
+| `electric_currents` | 3 a | 3 - | 24 ma | 30 ma |
 | `electrostatics` | **0** | **0** | 3 a | 2 a |
 | `solid_mechanics` | 11 a | **0** | 33 MA | 32 MA |
 | `solid_mechanics_plane_stress` | 1 - | **0** | 23 MA | 39 MA |
-| `species_transport` | 5 - | **0** | 26 MA | 37 MRA |
+| `species_transport` | 5 - | **0** | 27 MA | 38 MRA |
 | `laminar_flow` | 11 m | 1 A | 25 MA | 39 MA |
 | `bioheat` | **0** | **0** | 1 - | 1 - |
 | `pde` | 1 - | **0** | 20 MA | 16 MA |
 | `electromagnetic_waves` | **0** | **0** | 1 a | 1 a |
 | `cavity_modes` | **0** | **0** | **0** | **0** |
-| `joule_heating` | 3 a | 3 - | 21 ma | 27 ma |
+| `joule_heating` | 3 a | 3 - | 24 ma | 30 ma |
 | `thermal_expansion` | 2 - | **0** | 46 MA | 59 MA |
 | `electromagnetic_heating` | **0** | **0** | 1 a | 1 a |
-| `reactions` | **0** | **0** | 5 m | 9 mr |
+| `reactions` | **0** | **0** | 6 M | 10 Mr |
 | `flow + heat` | 5 - | **0** | 24 MA | 38 MA |
 | `flow + species` | 2 - | **0** | 13 MA | 16 MA |
 
@@ -132,13 +135,13 @@ validated by a unit test, which does not solve them. Some of their physics is te
 3. **The update from 1.x to 2.0 cannot work as the packages are.** All ask for `omphys<2`, and no test crosses a major version.
 4. **A third of the comparisons is by hand.** 22 of 68 rows would not notice a change of the program. The weekly job runs the *other*
    program again and compares it with stored results of Omphys.
-5. **Tissue has the least proof and the most delicate use.** `bioheat` has one axisymmetric test, three in 3D, none with an adaptive time step and none with
-   the iterative solver. The one experiment is missed by 20 %.
+5. **Tissue has the least proof and the most delicate use.** `bioheat` had one axisymmetric test, three in 3D and none with an adaptive time step:
+   since 31 December 2026 all three have a proof of their own. None yet with the iterative solver. The one experiment is missed by 20 %.
 6. **Nobody new has been watched using the window.** The tests drive it with no display. Real screens, scaling, a screen
    reader and a first-time user are untried.
 7. **Speed and memory may get worse unseen.** The performance study is run by hand, on one machine.
 8. **More than 2 processes: nothing.** A process between two others, and one with no cell of a small region, are common with many processes and rare or absent with two.
-9. **Couplings with a flow outside 2D are thin.** Flow with species has one axisymmetric test and four in 3D, none of these with a proof of its own; `reactions` has nothing in 3D, nor with an adaptive time step.
+9. **Couplings with a flow outside 2D are thin.** Flow with species had one axisymmetric test and four in 3D, none of these with a proof of its own; `reactions` had nothing in 3D, nor its coupling with an adaptive time step. Since 31 December 2026 each has a manufactured solution, with the flow solved first and not coupled both ways.
    `electrostatics`, `bioheat` and `reactions` were never solved with the iterative solver, `pde` once.
 10. **Clean machines.** The installers are tested on the runners of GitHub, which come with much installed. No Windows 11 fresh from the box is recorded; no Linux but Ubuntu.
 
@@ -153,8 +156,8 @@ is never accepted.
 
 | Id | What it proves | Runs | Passes when | Missing today |
 | --- | --- | --- | --- | --- |
-| R1 | Each physics converges at its order in each space it offers | CI | Manufactured solution, degrees 1 and 2, order within 0.2 of the theory | Axisymmetric and 3D `bioheat`; axisymmetric and 3D `flow + species`; `reactions` in 3D; list the other cells without M |
-| R2 | Each scheme converges in time | CI | Order within 0.15 (1 or 2), fixed step; adaptive: the error follows the tolerance | `bioheat` and `reactions` with an adaptive step |
+| R1 | Each physics converges at its order in each space it offers | CI | Manufactured solution, degrees 1 and 2, order within 0.2 of the theory | Done for `bioheat`, `flow + species` and `reactions` in 3D and axisymmetric, and `heat_transfer` in 3D; list the other cells without M |
+| R2 | Each scheme converges in time | CI | Order within 0.15 (1 or 2), fixed step; adaptive: the error follows the tolerance | Done for `bioheat`, its damage and `reactions`; list the others |
 | R3 | Iterative, field-split, segregated and monolithic solve the same equations as direct | CI | Difference below 10 times the tolerance asked | Iterative: `electrostatics`, `bioheat`, `reactions`; more of `pde`, `thermal_expansion` |
 | R4 | Balances close: heat, charge, mass, force | CI | What goes in, less what goes out and what is stored, below 1e-8 of the flow, or the documented error of the scheme | A common check over every example |
 | R5 | Comparisons with an independent open program still hold | weekly | Within the difference on the accuracy page, plus its spread between the two finest meshes | Run the side of Omphys again, not its stored results |

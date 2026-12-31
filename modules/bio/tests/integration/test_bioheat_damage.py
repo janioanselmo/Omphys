@@ -13,6 +13,10 @@ E_a = 628 kJ/mol; illustrative) and the damage read from the run manifest
   :math:`\rho c_p b` and both faces at :math:`T_0 + b t`: backward Euler is then
   exact): the trapezoidal rule converges at order 2 to the closed form of the
   exponential integral;
+- **warming by the blood** with adaptive steps (ADR 0023), whose size the temperature alone
+  sets: :math:`T = T_a + (T_0 - T_a) e^{-\beta t}`, and the damage is the integral of its rate,
+  by Simpson's rule on a fine grid. A first step far too large makes the run reject attempts,
+  which must add nothing to the damage;
 - a damage asked for without any tissue parameter is refused.
 
 Each check holds under ``mpirun -n 2``.
@@ -215,6 +219,49 @@ def test_linear_ramp_converges_at_order_two(
     rates = [math.log2(a / b) for a, b in pairwise(errors)]
     print(f"ramp: Omega {exact:.6g}; relative errors {errors}; rates {rates}")
     assert all(r == pytest.approx(2.0, abs=0.05) for r in rates)
+
+
+@pytest.mark.parametrize(
+    ("scheme", "tolerances", "order"),
+    [("backward_euler", (1e-5, 1e-6, 1e-7), 1), ("crank_nicolson", (1e-7, 1e-8, 1e-9), 2)],
+)
+def test_adaptive_steps_converge_to_the_integral_of_the_damage(
+    scheme: str,
+    tolerances: tuple[float, ...],
+    order: int,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+) -> None:
+    """Analytic temperature; the damage falls with it, as the tolerance to the p/(p + 1)."""
+    import numpy as np
+
+    start, blood, end = 310.15, 330.15, 600.0  # K, K, s: 37 degC, warmed towards 57 degC
+    beta = 5e-3 * 1050.0 * 3617.0 / (RHO * C_P)  # 1/s
+    t = np.linspace(0.0, end, 20001)
+    kelvin = blood + (start - blood) * np.exp(-beta * t)
+    rate = np.exp(math.log(A) - E_A / (8.314462618 * kelvin))
+    weights = np.ones_like(t)
+    weights[1:-1:2], weights[2:-1:2] = 4.0, 2.0
+    exact = float(weights @ rate) * (t[1] - t[0]) / 3
+    errors = []
+    for tolerance in tolerances:
+        name = f"adaptive_{scheme}_{tolerance:g}"
+        step = (
+            f"      - {{type: transient, span: {{end: {end!r} s, step: {end!r} s}}, "
+            f"scheme: {scheme}, adaptive: {{tolerance: {tolerance}, initial_step: 300 s}}}}\n"
+        )
+        text = _model(
+            name, step, perfusion="5e-3 1/s", arterial=f"{blood!r} K", start=f"{start!r} K"
+        )
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok and report.result is not None, [str(p) for p in report.problems]
+        assert report.result.info["time_steps_rejected"] > 0
+        [entry] = [e for e in report.manifest["fields"] if e["name"] == "thermal_damage"]
+        errors.append(abs(entry["max"] - exact) / exact)
+    ratio = math.log(tolerances[0] / tolerances[1])
+    rates = [math.log(a / b) / ratio for a, b in pairwise(errors)]
+    print(f"adaptive {scheme}: Omega {exact:.6g}; relative errors {errors}; exponents {rates}")
+    assert rates[-1] == pytest.approx(order / (order + 1), abs=0.1)
 
 
 def test_damage_without_tissue_parameters_is_refused(

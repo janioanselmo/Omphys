@@ -370,3 +370,27 @@ def test_only_older_interfaces_are_offered(tmp_path: Path) -> None:
     items = [Interface(v, tmp_path / v) for v in ("1.3.1", "1.10.0", "1.4.0", "dev-1a2b3c4")]
     assert [i.version for i in old.old_interfaces(items, "1.4.1", tmp_path)] == ["1.3.1", "1.4.0"]
     assert old.old_interfaces(items[:1], "1.4.1", tmp_path / "1.3.1") == ()
+
+
+@windows
+@pytest.mark.parametrize(("code", "asked"), [(None, False), (740, True), (5, None)])
+def test_an_uninstaller_is_started_without_the_shell_unless_it_needs_an_administrator(
+    code: int | None, asked: bool | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started, by_shell = [], []
+
+    def start(command: list[object], **_: object) -> None:
+        started.append(command)
+        if code is not None:
+            raise OSError(22, "no", str(command[0]), code)
+
+    monkeypatch.setattr(old.subprocess, "Popen", start)
+    monkeypatch.setattr(old.os, "startfile", lambda *a, **k: by_shell.append((a, k)))
+    program = tmp_path / old.UNINSTALLER
+    if asked is None:
+        with pytest.raises(OSError, match="no"):
+            old.start_uninstaller(program)
+    else:
+        old.start_uninstaller(program)
+    assert started == [[program, "/S"]]
+    assert len(by_shell) == bool(asked)

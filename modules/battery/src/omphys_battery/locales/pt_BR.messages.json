@@ -9,6 +9,8 @@
   "initial_soc: expected a number from 0 (empty) to 1 (full), got {0:value}": "initial_soc: escreva um número de 0 (vazia) a 1 (cheia); recebido {0}",
   "exchange: expected the scheme explicit or implicit, got {0:value}": "exchange: escreva o esquema explicit ou implicit; recebido {0}",
   "at_limit: expected error or stop, got {0:value}": "at_limit: escreva error ou stop; recebido {0}",
+  "PyBaMM has no parameter set {0}, and the run stops without it, unless a package of yours adds it": "o PyBaMM não tem o conjunto de parâmetros {0}, e a rodada para sem ele, a não ser que um pacote seu o acrescente",
+  "PyBaMM has no parameter set {0}, and the run stops without it, unless a package of yours adds it; {1:said}": "o PyBaMM não tem o conjunto de parâmetros {0}, e a rodada para sem ele, a não ser que um pacote seu o acrescente; {1}",
   "unknown model {0}; models: {1:names}": "o modelo {0} não existe; modelos: {1}",
   "co-simulation of type battery_cell needs PyBaMM, which is not installed ({0:text})": "a cossimulação do tipo battery_cell precisa do PyBaMM, que não está instalado ({0})",
   "Install it in the engine's environment: pip install \"omphys-battery[pybamm]\"": "Instale-o no ambiente do motor: pip install \"omphys-battery[pybamm]\"",

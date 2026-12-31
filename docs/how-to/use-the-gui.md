@@ -646,12 +646,20 @@ one folds the other.
 vertices. In a large mesh they take some seconds, and the window can be used meanwhile. They are not
 drawn in a 1D model nor while a mode swings.
 
-The colours span the whole field at that step, also when it is cut. The line under the view
-gives the lowest and the highest value of what is shown. Its tip has the rest: the model, the step and
-the range in the run's manifest, which holds for the last instant and,
-for a vector, over all its components. The two are equal for elements of degree 1. The files
-hold the values at the mesh vertices, so a field of degree 2 may have a slightly larger range in
-the manifest, reached between them. A mode shape has no unit: only its shape means something.
+The colours span the whole field at that step, also when it is cut. The line under the view says in words how high and
+how low the field is and where, and never whether that is safe or right. With *Clip* or *Slice* it speaks of the part
+shown, and says so when the colour bar has other numbers. A value that many places have is told as such, and not by one
+of them. A boundary is called by its name where the geometry is one interval, rectangle or box; elsewhere there are the
+coordinates.
+
+In a transient run a second line gives the highest and the lowest value over all the steps saved, and when. Up to about
+20 MB of files are read for that by themselves, in the background; for more, the line says that only this step was
+read, and *Same colours at all steps* reads them all.
+
+The tip of the line has the rest: the model, the step and the range in the run's manifest, which holds for the last
+instant and, for a vector, over all its components. The two are equal for elements of degree 1. The files hold the
+values at the mesh vertices, so a field of degree 2 may have a slightly larger range in the manifest, reached between
+them. A mode shape has no unit: the line says where it is largest, and gives no value.
 
 The **colour bar** has round numbers over it, each with a mark at its place, and the least and the largest
 value beside its ends, as they are.

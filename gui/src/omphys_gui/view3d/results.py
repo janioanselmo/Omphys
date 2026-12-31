@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,6 +22,7 @@ from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
 from omphys_gui.model.shown_units import SI, Scale
 from omphys_gui.view3d.bar import draw_bar, remove_bar
+from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.paint import LIGHT, Paint
 from omphys_gui.view3d.presentation import (
@@ -250,17 +252,24 @@ class FieldRange:
         The largest magnitude, the size the arrows are drawn against.
     problems : tuple of str
         The instants that could not be read, left out.
+    ends : dict, optional
+        For each component, the highest and the lowest value of each instant read that has any,
+        and where they are.
     """
 
     limits: Mapping[int | None, tuple[float, float]]
     largest: float
     problems: tuple[str, ...] = ()
+    ends: Mapping[int | None, tuple[tuple[Frame, Ends], ...]] = dataclass_field(
+        default_factory=dict
+    )
 
 
 def scan_range(
     field: ResultField,
     known: Mapping[Path, Any],
     seen: Callable[[int, Frame, Any], bool],
+    sides: Mapping[str, Sequence[str]] | None = None,
 ) -> FieldRange | None:
     """Read every instant of a field and return its range over them.
 
@@ -275,6 +284,8 @@ def scan_range(
     seen : callable
         Called after each frame with how many were read, the frame and its mesh (``None`` if it
         cannot be read); ``False`` stops the scan.
+    sides : mapping, optional
+        The boundaries whose names are known, for :func:`~omphys_gui.view3d.ends.find_ends`.
 
     Returns
     -------
@@ -292,6 +303,7 @@ def scan_range(
     low = dict.fromkeys(components, math.inf)
     high = dict.fromkeys(components, -math.inf)
     problems = []
+    ends: dict[int | None, list[tuple[Frame, Ends]]] = {c: [] for c in components}
     for count, frame in enumerate(field.frames, start=1):
         mesh = known.get(frame.file)
         try:
@@ -303,12 +315,16 @@ def scan_range(
                 own = values(mesh, field, component)
                 low[component] = min(low[component], float(np.nanmin(own)))
                 high[component] = max(high[component], float(np.nanmax(own)))
+                found = find_ends(mesh, field.name, component, sides=sides)
+                if found is not None:
+                    ends[component].append((frame, found))
         if not seen(count, frame, mesh):
             return None
     if len(problems) == len(field.frames):
         raise ResultsError(problems[0])
     limits = {c: (low[c], high[c]) for c in components}
-    return FieldRange(limits, max(abs(v) for v in limits[None]), tuple(problems))
+    largest = max(abs(v) for v in limits[None])
+    return FieldRange(limits, largest, tuple(problems), {c: tuple(e) for c, e in ends.items()})
 
 
 def attach_displacement(mesh: Any, field: ResultField, other: Any | None = None) -> None:
