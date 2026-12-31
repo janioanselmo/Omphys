@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QPushButton, QWidget
 
 from omphys_gui.model.language import tr
 from omphys_gui.model.plots import parse_point
@@ -75,6 +75,14 @@ class Readings(QObject):
         )
         self.text.setAccessibleName(self.tr("Values read"))
         self.text.hide()
+        self.keep_button = QPushButton(self.tr("Keep as a probe"), parent)
+        self.keep_button.setToolTip(
+            self.tr(
+                "Add this place to the probes of the model: from the next run on, its values "
+                "there are saved at every step"
+            )
+        )
+        self.keep_button.hide()
         self.spot: Spot | None = None
         """The place read."""
         self.reading: Reading | None = None
@@ -113,6 +121,7 @@ class Readings(QObject):
         self.reading = self.found = None
         self.text.clear()
         self.text.hide()
+        self.keep_button.hide()
 
     def refresh(
         self, mesh: Any, field: ResultField, display: Display, manifest: Mapping[str, Any]
@@ -145,7 +154,7 @@ class Readings(QObject):
             if self.reading is None:
                 texts.append(
                     tr("{0}: this field has no value there.").format(
-                        place_text(self.spot.point, bounds)
+                        place_text(self.spot.point, bounds, axes=field.axes)
                     )
                 )
             else:
@@ -190,6 +199,7 @@ class Readings(QObject):
                 pins.append(_pin(mesh, display, one.spot.point, one.cell, text, outlined=False))
         self.text.setText("\n".join(texts))
         self.text.setVisible(bool(texts))
+        self.keep_button.setVisible(self.reading is not None and not field.modes)
         return tuple(pins)
 
 

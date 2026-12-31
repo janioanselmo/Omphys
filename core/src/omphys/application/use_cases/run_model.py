@@ -730,6 +730,7 @@ def _run_model(
         "model": {
             "name": str(model.name),
             "file": str(path),
+            "space": model.geometry.space.value,
             "sha256": model_fingerprint(validation.data),
             **(
                 {"source_sha256": source_fingerprint(validation.source)}

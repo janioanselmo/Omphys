@@ -377,17 +377,18 @@ def is_material(document: Mapping[str, Any]) -> bool:
 def rename_key(mapping: MutableMapping[str, Any], old: str, new: str) -> None:
     """Rename a key in its place, for migrators: ``pop`` and set would move it to the end.
 
-    A round-trip mapping keeps the comments of a key apart (``ca.items``); they follow it,
-    which they do not when the key is popped.
+    A round-trip mapping does it itself: it keeps the comments of a key apart, and a key taken
+    from another map with ``<<`` is renamed where it is written.
     """
+    rename = getattr(mapping, "rename_key", None)
+    if callable(rename):
+        rename(old, new)
+        return
     keys = list(mapping)
     later = keys[keys.index(old) + 1 :]
     mapping[new] = mapping.pop(old)
     for key in later:
         mapping[key] = mapping.pop(key)
-    comments = getattr(getattr(mapping, "ca", None), "items", None)
-    if isinstance(comments, dict) and old in comments:
-        comments[new] = comments.pop(old)
 
 
 def check_examples(migrator: Migrator) -> list[str]:
