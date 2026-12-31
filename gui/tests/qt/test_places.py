@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -15,7 +16,9 @@ from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.results import open_results
 from omphys_gui.model.run import EngineSettings
+from omphys_gui.model.run_model_file import model_of
 from omphys_gui.model.steps import Step
 from omphys_gui.qt import main_window
 from omphys_gui.qt.icon import icon
@@ -263,3 +266,55 @@ def test_the_step_alone_decides_what_is_in_the_middle(window: MainWindow) -> Non
     assert window.step is Step.GEOMETRY and window.page is window.view
     window.go_to_step(Step.RESULTS)
     assert window.page is window.results_view and not bar.isVisible()
+
+
+# ------------------------------------------------------------ results without their model
+def _moved_run(examples: Path, folder: Path) -> Path:
+    """Return the results of a run whose model is beside them, in another place than it was."""
+    shutil.copytree(examples / "thermal" / "heated_plate", folder)
+    results = folder / "results" / "heated_plate"
+    shutil.copytree(DATA / "heated_plate", results, dirs_exist_ok=True)
+    return results
+
+
+def test_results_alone_say_nothing_is_missing_and_offer_their_model(
+    window: MainWindow, qtbot: QtBot, examples: Path, tmp_path: Path
+) -> None:
+    results = _moved_run(examples, tmp_path / "moved")
+    window.new_model()
+    qtbot.waitUntil(lambda: len(window.findings) == 3, timeout=30_000)
+    assert window.open_results(results / "manifest.json")
+    assert window.step is Step.RESULTS and window.page is window.results_view
+    assert window.findings == () and window.footer.count_button.text() == "Problems: 0"
+    window.validate_now()
+    qtbot.waitUntil(lambda: window._result_generation == window._generation, timeout=30_000)
+    assert window.findings == ()
+    assert window.statusBar().currentMessage() == "Results without their model"
+    bar = window.model_bar
+    assert bar.isVisible() and "results of heated_plate" in bar.message.text()
+    bar.button.click()
+    assert window.document.path == tmp_path / "moved" / "model.yaml"
+    assert not bar.isVisible() and window.step is Step.RESULTS
+    assert window.results_view.results is not None
+
+
+def test_a_model_begun_beside_results_is_checked_again(window: MainWindow, qtbot: QtBot) -> None:
+    window.new_model()
+    assert window.open_results(DATA / "heated_plate")
+    assert not window.model_bar.isVisible()  # its file is not there and it kept no copy
+    window.yaml_editor.setPlainText(window.document.text.replace("untitled", "mine"))
+    window.refresh()
+    qtbot.waitUntil(lambda: len(window.findings) == 3, timeout=30_000)
+
+
+def test_the_copy_that_a_run_keeps_serves_where_the_file_is_gone(tmp_path: Path) -> None:
+    folder = tmp_path / "results" / "plate"
+    shutil.copytree(DATA / "heated_plate", folder)
+    file = folder / "manifest.json"
+    manifest = json.loads(file.read_text(encoding="utf-8"))
+    assert model_of(open_results(folder)) is None
+    kept = {"schema_version": 1, "name": "heated_plate", "mesh": {"max_size": "1 mm"}}
+    manifest["model"]["content"] = kept
+    file.write_text(json.dumps(manifest), encoding="utf-8")
+    document = model_of(open_results(folder))
+    assert document is not None and document.path is None and document.data == kept

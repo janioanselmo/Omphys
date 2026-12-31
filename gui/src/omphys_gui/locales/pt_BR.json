@@ -1928,5 +1928,11 @@
   "Add another like it, to be changed": "Adicionar outro igual, para mudar",
   "Duplicated {0}": "Duplicado: {0}",
   "Results, sweep and study": "Resultados, varredura e estudo",
-  "The results are ready, in the step Results (Ctrl+6)": "Os resultados estão prontos, na etapa Resultados (Ctrl+6)"
+  "The results are ready, in the step Results (Ctrl+6)": "Os resultados estão prontos, na etapa Resultados (Ctrl+6)",
+  "The model of these results": "O modelo destes resultados",
+  "Open its model": "Abrir o modelo",
+  "Open the model of this run too, with these results": "Abrir também o modelo desta rodada, com estes resultados",
+  "Results without their model": "Resultados sem o modelo",
+  "These are the results of {0}, and its model is not open.": "Estes são os resultados de {0}, e o modelo não está aberto.",
+  "The file of the model was not found: this is the copy that the run keeps, without its comments and parameters.": "O arquivo do modelo não foi encontrado: esta é a cópia que a rodada guarda, sem os comentários e os parâmetros."
 }

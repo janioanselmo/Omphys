@@ -596,7 +596,9 @@ meanwhile, or the cursor is now in a field of the form, the step stays, and the 
 results are ready; after an error, nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
 another machine opens too, and so does the folder of one point of a sweep; a
-`sweep.json` opens the [sweep](#sweeps) as a whole.
+`sweep.json` opens the [sweep](#sweeps) as a whole. With no model open, a line over the results offers
+*Open its model*: the file, or, if it is not there any more, the copy that the run keeps, without its comments
+and parameters.
 
 Before the first run there is only a message, with *Run model* (the same as F5) and *Open results...*. If
 the model cannot run yet, the button is off and the reason is under it. While the model runs, the message says

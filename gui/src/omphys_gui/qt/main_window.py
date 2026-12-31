@@ -117,6 +117,7 @@ from omphys_gui.model.outline import OutlineNode, find, outline, words_of
 from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
+from omphys_gui.model.run_model_file import model_of
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
@@ -167,7 +168,7 @@ from omphys_gui.qt.panels import (
     severity_colour,
     with_file_name,
 )
-from omphys_gui.qt.ready_bar import ReadyBar
+from omphys_gui.qt.ready_bar import OfferBar
 from omphys_gui.qt.report import ReportMaker
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.saved_views import SavedViews
@@ -306,6 +307,8 @@ class MainWindow(QMainWindow):
         """Whether the last run of this model ended with an error."""
         self._at_run: tuple[tuple[str, str], tuple[QWidget | None, str]] = (("", ""), (None, ""))
         """The texts of the model, and the field with the cursor, when the run began."""
+        self._its_model: ModelDocument | None = None
+        """The model of the results shown, while the window has none."""
         self._log_opened = False
         """Whether the log was opened by a run that failed, not by the user."""
         self._run_document: ModelDocument | None = None
@@ -473,14 +476,29 @@ class MainWindow(QMainWindow):
             updating=self.updating,
             busy=lambda: self.engine_setup.working,
         )
-        self.ready_bar = ReadyBar(self)
-        self.ready_bar.run_requested.connect(self.run_model)
+        self.ready_bar = OfferBar(
+            self.tr("The model is ready"),
+            self.tr("Run model"),
+            self.tr("Run the model (F5)"),
+            "run",
+            self,
+        )
+        self.ready_bar.requested.connect(self.run_model)
+        self.model_bar = OfferBar(
+            self.tr("The model of these results"),
+            self.tr("Open its model"),
+            self.tr("Open the model of this run too, with these results"),
+            "open",
+            self,
+        )
+        self.model_bar.requested.connect(self.open_model_of_results)
         middle = QWidget(self)
         over = QVBoxLayout(middle)
         over.setContentsMargins(0, 0, 0, 0)
         over.setSpacing(0)
         over.addWidget(self.update_bar)
         over.addWidget(self.ready_bar)
+        over.addWidget(self.model_bar)
         over.addWidget(self._pages, 1)
         self.setCentralWidget(middle)
 
@@ -661,11 +679,16 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Validation failed: {0}").format(result.failure))
         self._show_findings(result.findings)
         self._show_sweep_size()
-        self._say_check(replace(result, findings=self._findings).summary())
+        if self._only_results:
+            self._say_check(self.tr("Results without their model"))
+        else:
+            self._say_check(replace(result, findings=self._findings).summary())
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
         self._checked = findings
+        if self._only_results:  # there is no model yet: nothing lacks in it
+            findings = ()
         if self._document.data is not None:
             document = self._document
             findings = tuple(
@@ -839,6 +862,11 @@ class MainWindow(QMainWindow):
             item.severity not in (Severity.ERROR, Severity.MISSING) for item in self._findings
         )
         self.ready_bar.say(self._ready if ready else "")
+        results, text = self.results_view.results, ""
+        if self._its_model is not None and results is not None:
+            text = self.tr("These are the results of {0}, and its model is not open.")
+        offered = self._only_results and not self.at_start
+        self.model_bar.say(text.format(results.model) if results and offered else "")
 
     # ------------------------------------------------------------------ start page
     @property
@@ -865,6 +893,7 @@ class MainWindow(QMainWindow):
             part.hide()
         self.footer.hide()
         self.ready_bar.hide()
+        self.model_bar.hide()
         self.statusBar().clearMessage()
         self._pages.setCurrentWidget(page)
         self.setWindowTitle("Omphys")
@@ -972,6 +1001,7 @@ class MainWindow(QMainWindow):
         """Show another model (and no longer the results of the one before)."""
         self._document = document
         self._say_ready("")
+        self._its_model = None
         self.view.stop_drawing()
         self._run_broke = False
         self.results_view.clear()
@@ -3303,7 +3333,48 @@ class MainWindow(QMainWindow):
             self.report_error(problem)
         else:
             self._to_the_results(self.results_pages.currentWidget())
+            self._offer_its_model()
         return not problem
+
+    @property
+    def _only_results(self) -> bool:
+        """Whether results are shown and no model was opened or begun."""
+        shown = (
+            self.study_panel.indices.results,
+            self.results_view.results,
+            self.sweep_panel.results,
+        )
+        return self._document.untouched and any(results is not None for results in shown)
+
+    def _offer_its_model(self) -> None:
+        """Offer the model of the results shown, if there is none in the window."""
+        self._its_model = None
+        if not self._only_results:
+            return
+        results = self.results_view.results
+        if results is not None and self.page is self.results_view:
+            self._its_model = model_of(results)
+        self._show_findings(self._checked)
+        self._say_check(self.tr("Results without their model"))
+
+    def open_model_of_results(self) -> bool:
+        """Open the model that gave the results shown, and keep them."""
+        document, results = self._its_model, self.results_view.results
+        if document is None or results is None or not self.confirm_discard():
+            return False
+        manifest = results.folder / MANIFEST_FILE
+        self.set_document(document)
+        if document.path is not None:
+            self.log.write(self.tr("Opened {0}").format(document.path))
+            _remember(document.path)
+        else:
+            self.log.write(
+                self.tr(
+                    "The file of the model was not found: this is the copy that the run keeps, "
+                    "without its comments and parameters."
+                )
+            )
+        return self.open_results(manifest)
 
     def ask_results_path(self) -> Path | None:
         """Ask for the manifest of a run (a dialog; tests replace it)."""
