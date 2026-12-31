@@ -328,14 +328,6 @@ class CouplingSettings:
             raise InvariantViolationError(msg)
 
 
-DEFAULT_ABSOLUTE_TOLERANCE = 1e-10
-"""Absolute floor, in the residual's units, where a number is needed and none was given.
-
-Newton's method does not use it (ADR 0029); the linear iterative solver's
-``ksp_atol`` and the per-physics checks of coupled groups do.
-"""
-
-
 @dataclass(frozen=True, slots=True)
 class SolverSettings:
     """Settings of the nonlinear (Newton) and linear solvers.
@@ -351,8 +343,7 @@ class SolverSettings:
         residual's own units; positive. ``None`` (the default) means no
         absolute test: Newton stops by the relative residual or by a Newton
         step small against the solution, both scale-free (ADR 0029). The
-        linear iterative solver and the coupling checks then use
-        :data:`DEFAULT_ABSOLUTE_TOLERANCE`.
+        linear iterative solver and the coupling checks have none then either.
     max_iterations : int, optional
         Newton iteration limit; at least 1.
     line_search : LineSearch, optional
@@ -382,10 +373,12 @@ class SolverSettings:
 
     @property
     def absolute_floor(self) -> float:
-        """The given absolute tolerance, else :data:`DEFAULT_ABSOLUTE_TOLERANCE`."""
-        if self.absolute_tolerance is None:
-            return DEFAULT_ABSOLUTE_TOLERANCE
-        return self.absolute_tolerance
+        """The given absolute tolerance, else zero: no size is small for every problem.
+
+        For the linear iterative solver (PETSc's ``ksp_atol``) and the per-physics checks
+        of coupled groups.
+        """
+        return 0.0 if self.absolute_tolerance is None else self.absolute_tolerance
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

@@ -38,6 +38,7 @@ from omphys.domain.study import (
     StepStatistics,
     Transient,
 )
+from omphys.domain.time_data import time_findings, with_stops
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx import progress as events
 from omphys.infrastructure.fenicsx.adaptive import Estimator, TimeEstimate, solve_adaptively
@@ -198,7 +199,9 @@ def petsc_options(settings: SolverSettings) -> dict[str, Any]:
 
     ``fieldsplit`` is for the block system of a monolithic coupled group
     (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`); a physics solved on its
-    own gets the iterative solver's options.
+    own gets the iterative solver's options. Without an ``absolute_tolerance`` in the
+    study, ``ksp_atol`` is zero: a Krylov solve stops by ``ksp_rtol`` alone, whatever the
+    size of the field (ADR 0029).
     """
     if settings.linear_solver is LinearSolver.DIRECT:
         return {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
@@ -413,7 +416,7 @@ class FenicsxSolverBackend:
         )
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
-        notes: list[str] = []
+        notes: list[str] = [finding.message for finding in time_findings(model)]
         subdomains = _Subdomains(model, mesh, points, notes)
         elements = ElementRecord()
         fields: list[FieldSummary] = []
@@ -487,6 +490,7 @@ class FenicsxSolverBackend:
                         continue
                     crossing = subdomains.crosses(labels)
                     coupled = model.solved_coupled(labels)
+                    marched = with_stops(model, step, labels)
                     meshed = subdomains.mesh_of(labels[0])
                     sampled_on = subdomains.points_of(labels[0])
                     exchanging = (
@@ -518,7 +522,7 @@ class FenicsxSolverBackend:
                                     str(s.label): subdomains.mesh_of(str(s.label))
                                     for s in model.physics
                                 },
-                                step,
+                                marched,
                                 cluster,
                                 plan.settings,
                                 plan.strategy.value,
@@ -622,7 +626,7 @@ class FenicsxSolverBackend:
                                 model,
                                 meshed,
                                 setup,
-                                step,
+                                marched,
                                 output_dir,
                                 stem,
                                 states,
@@ -688,7 +692,7 @@ class FenicsxSolverBackend:
                             model,
                             meshed,
                             setup,
-                            step,
+                            marched,
                             output_dir,
                             stem,
                             states,

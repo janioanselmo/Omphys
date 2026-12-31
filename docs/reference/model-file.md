@@ -1261,7 +1261,7 @@ step below the tolerance.
 | `tolerance` | `1e-4` | Relative local error allowed per step, in (0, 1): the largest nodal change between the estimate and the step, divided by the largest absolute nodal value of the field |
 | `absolute_tolerance` | none | Absolute local error allowed per step, in the unit of the field (e.g. `10 mK`); a step passes when its error is at most `absolute_tolerance + tolerance * max abs(field)`; with fields of several units it bounds those of its unit only |
 | `initial_step` | 1 % of `span.step` | First step tried |
-| `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one |
+| `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one. Never below 8 units in the last digit of the time (about 1e-9 s at 1e6 s), whatever is given |
 | `max_step` | none | Largest step; steps never cross an output instant anyway |
 
 `initial_step` and `min_step` may not exceed `span.step`, and `min_step <=
@@ -1292,6 +1292,14 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+Steps also end where the data of the step bend or jump in time: the points of a table, and the
+instants of `if`, `abs`, `min` and `max` in an expression of `t`. At most 200 are taken for each value,
+the ones that change it most first; the validation warns if more than 5 % of its range is left out. A
+smooth pulse, such as `exp(-((t - 14[s])/1[s])^2)`, has no such instant: set `max_step`. A fixed step
+does not move, and the validation warns when it is too long for the data. The time of each transient
+step starts at `span.start` (0 s if left out), not at the end of the step before; a note says so when
+both read the same value.
+
 ## Solver settings
 
 Each step may set `solver:`; omitted keys keep their defaults.
@@ -1301,7 +1309,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
-| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
+| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver, and the floor of each physics' check in a coupled group; none of them has one when it is not given (until 1.6.0 it was `1e-10`, which left small fields unsolved) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
@@ -2980,8 +2988,8 @@ at its end, and each Crank-Nicolson start-up half-step at its own end). One that
 field of another physics (species: `concentration`) is interpolated before each solve. An
 initial value in space is interpolated once, at the start of the step. In a
 stationary step `t` is the end of the previous step of the study, or 0 s, for
-fixed values too. Long tables in a coordinate or a field become long chains of
-conditions, which take longer to compile; tables in time do too, for now.
+fixed values too. Long tables, in time too, take longer to compile, the first time only: about
+12 s for 500 points and 1 min for 2000.
 `extrapolation: error` works only for tables in time, whose range `omphys
 validate` checks; a table in a coordinate or a field must hold its end values
 (`constant`), or `omphys validate` refuses it.

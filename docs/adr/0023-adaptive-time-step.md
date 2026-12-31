@@ -182,3 +182,48 @@ The questions as they were proposed:
    (~ `tol`, but fails near rough initial data): confirm error per step.
 6. **Defaults:** tolerance 1e-3, first step 1 % of the output interval,
    smallest step 1e-10 of the span; growth at most ×3 per step.
+
+## Note of 2026-12-31: data that change in time
+
+Step doubling sees the data at the end and the middle of a step. A pulse of 1 s in a table, within a
+span of 100 s, fell between those instants: the run gave +0 K where the balance by hand gives +100 K.
+Steps now end where the data bend or jump, as they do on the instants of the events (ADR 0043). The
+output instants do not change.
+
+- **Where the instants come from.** Tables in time, and expressions made of straight pieces in `t`
+  (`if`, `abs`, `min`, `max` and arithmetic), in any value that the physics solved together read:
+  conditions, sources, parameters, coefficients of a `pde`, properties, rates of the state variables
+  and parameters of the couplings (`omphys.domain.time_data`). They reach every march through
+  `AdaptiveStepping.land_on` and `StepController.propose`. A smooth pulse, such as
+  `exp(-((t - 14[s])/1[s])^2)`, has no bend and is not recognised: it still needs `max_step`.
+- **How many.** A measured table may have thousands of points, and one step for each would undo the
+  adaptive steps. The points are taken by their departure from the straight line between those
+  already taken (Douglas and Peucker, 1973), the largest first, until what is left departs less than
+  0.1 % of the range of the value, or there are 200. The departure is one of value, not of time, so
+  a pulse is kept however short it is. A sine sampled at 10 000 points gives 83 stops. If more than
+  5 % of the range is left out at the 200th, the validation and the run say so and ask for `max_step`.
+- **Fixed steps** do not move. The validation and the run say which stretch of the data they miss, or
+  count more than it is, with the value, the interval and the step. A jump between two instants says
+  nothing: there the step is late by a part of its length, as with any data.
+- **Jumps.** The step that ends on a jump already has the value after it, so the controller rejects it
+  until the part taken with the wrong value is within the tolerance: 12 to 26 rejected steps for a
+  pulse of two jumps, against 4 or 5 with ramps of 0.1 s.
+
+Measured with the pulse of 1 s (1 MW/m² on 1 cm of a material with ρc = 1e6 J/(m³ K)), by the smallest
+and the largest nodal value at the end: 399.89 and 400.03 K with backward Euler (363 steps), 399.96
+and 400.04 K with Crank-Nicolson (71 steps).
+
+## Note of 2026-12-31: steps and the digits of the time
+
+- **A rounded step is not a shortened one.** The end of a step, `t + h`, is rounded to the digits of
+  `t`, and the step solved is `(t + h) - t`. Where it came out less than `h` by more than 1e-12 of it
+  (`h` below about `t / 10 000`), the controller took it for one cut to land on an instant (item 5),
+  from which it learns only to shrink: the step stayed there for the rest of the span, with no
+  message. `StepController` now keeps the length of the step it proposed. A slab cooled for 10 s with
+  the clock at 1e5 s had gone 0.12 s in 4000 steps; it now takes the 491 steps (backward Euler) and 84
+  (Crank-Nicolson) of the same slab with the clock at zero, with the same error against the series.
+- **The smallest step** is never below 8 units in the last digit of the present time (`MIN_ROUNDED`),
+  whatever `min_step` says. Below that a step may end where it starts, or its two halves not be
+  halves. The time that counts is the one the run is at, not the end of the span: Robertson's problem
+  goes to 1e11 s and starts with steps of 1e-6 s. The message of the run that stops says which
+  limit it met.

@@ -55,11 +55,13 @@ class _FakeBlock(_Block):
         start: Sequence[float],
         states: Sequence[Any],
         data: Sequence[float] = (),
+        noise: Sequence[float] = (0.0, 0.0),
     ) -> None:
         self.members = [SimpleNamespace(label="electric"), SimpleNamespace(label="heat")]  # type: ignore[misc]
         self.zero = list(zero)
         self.now = list(start)
         self.data = list(data)
+        self.noise = list(noise)
         self.newton = _Newton(self, states)  # type: ignore[assignment]
 
     def row_norms(self, at_zero: bool = False, linearised: bool = False) -> list[float]:
@@ -67,6 +69,9 @@ class _FakeBlock(_Block):
             assert self.data, "not needed"
             return list(self.data)
         return list(self.zero if at_zero else self.now)
+
+    def round_off(self) -> list[float]:
+        return list(self.noise)
 
 
 def test_row_scales_fall_back_to_the_current_residual() -> None:
@@ -111,6 +116,24 @@ def test_a_retry_that_cannot_improve_does_not_run_the_continuation() -> None:
     assert "electric 1e-06" in str(error.value)
     assert block.newton.calls == [True, False]
     assert block.newton.continuation is True  # restored for the next solve
+
+
+def test_a_row_at_the_round_off_of_its_terms_is_converged() -> None:
+    """No solve lowers it; just above that, it is still an error."""
+    states = [[3e-12, 1e-12], None]
+    block = _FakeBlock([1e-6, 1.0], [1.0, 1.0], states, noise=[4e-12, 0.0])
+    block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
+    assert block.newton.calls == [True]
+    block = _FakeBlock([1e-6, 1.0], [1.0, 1.0], states, noise=[2e-12, 0.0])
+    with pytest.raises(SimulationError, match="electric 3e-06"):
+        block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
+
+
+def test_a_small_row_is_solved_without_an_absolute_tolerance() -> None:
+    """A row of 1e-12 that has not moved is not converged, however small it is."""
+    block = _FakeBlock([1e-12, 1.0], [1e-12, 1.0], [[1e-12, 1e-9], [1e-22, 1e-9]])
+    block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
+    assert block.newton.calls == [True, False]
 
 
 def test_a_retry_converges_the_remaining_row() -> None:

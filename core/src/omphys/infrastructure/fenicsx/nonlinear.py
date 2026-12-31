@@ -96,8 +96,8 @@ and 1e-9 mol/s. With Michaelis-Menten kinetics (``K = 79 mol/m^3``) SNES
 accepted the initial value without an iteration, ``c(L) = 0.05`` instead of
 ``0.048459``; with ``K = 1 mol/m^3``, after one iteration, ``0.009809``
 instead of ``0.010766`` (9 %). Unless the study sets ``absolute_tolerance``,
-the absolute test is therefore off (:data:`NO_ABSOLUTE_TOLERANCE`: only an
-exactly zero residual passes it) and Newton stops by one of two scale-free
+the absolute test is therefore off (:data:`NO_ABSOLUTE_TOLERANCE`: only a
+residual of zero passes it) and Newton stops by one of two scale-free
 tests: the relative residual above, or a Newton step below
 :data:`STEP_TOLERANCE` times the solution (SNES ``stol``,
 ``||du|| < stol ||u||``), which ends a solve whose residual is already at
@@ -106,7 +106,7 @@ round-off (a start on the solution takes one iteration). An explicit
 while the residual fell by less than :data:`POOR_DECREASE`, a
 ``RuntimeWarning`` says it is loose for the problem
 (:func:`poor_absolute_stop`). The linear iterative solver and the coupling
-checks, which need a number, keep ``1e-10`` when none is given
+checks have no absolute test either when none is given
 (:attr:`~omphys.domain.study.SolverSettings.absolute_floor`). Rejected: an
 absolute tolerance relative to ``||F(0)||`` (its Dirichlet rows, ``-g``, are in
 the field's units and dominate it: in the slab ``||F(0)|| = 0.05`` against
@@ -204,8 +204,14 @@ STATIONARY_ADVICE = (
 """The same where the solve is known to be stationary: there is no time step."""
 
 
-NO_ABSOLUTE_TOLERANCE = 1.0e-300
-"""SNES absolute tolerance when the study gives none: only an exactly zero residual passes it."""
+NO_ABSOLUTE_TOLERANCE = 1.0e-150
+"""SNES absolute tolerance when the study gives none: only a residual of zero passes it.
+
+Zero means that its square, with which the norms and the line search work, is close to underflow
+(1e-308). A field whose data have gone back to zero, such as the potential after a pulse, loses 15
+orders of magnitude in each solve: at 1e-300 the line search failed, near 1e-162, before this
+tolerance was reached.
+"""
 
 STEP_TOLERANCE = 1.0e-8
 """SNES step tolerance: Newton stops when its step is below this fraction of the solution."""
@@ -506,6 +512,12 @@ class NewtonSolver:
         """What to try if the continuation fails too; a stationary solve sets its own."""
         self.pseudo_steps = MAX_PSEUDO_STEPS
         """Most pseudo-time steps of the continuation."""
+        self.full_steps = False
+        """Whether Newton's method takes its whole step whatever the line search of the settings.
+
+        For a state already accepted: where one row of a group is at round-off, no step lowers the
+        norm of the whole, and a line search would refuse the one that the other rows need.
+        """
         self.continuation = True
         """Whether a failed solve falls back to the continuation; an adaptive time
         step turns it off and shrinks the step instead (ADR 0023, answer 3)."""
@@ -531,8 +543,15 @@ class NewtonSolver:
         used = str(self.options.get("snes_linesearch_type", "bt"))
         done = NewtonStatistics(solves=1, line_searches=frozenset({used}))
         scope = nullcontext() if self.preconditioner is None else self.preconditioner.scope()
-        with scope:
-            return self._solve(start, done)
+        search = self.problem.solver.getLineSearch()
+        if self.full_steps:
+            search.setType("basic")
+        try:
+            with scope:
+                return self._solve(start, done)
+        finally:
+            if self.full_steps:
+                search.setType(used)
 
     def _solve(self, start: Any, done: NewtonStatistics) -> int:
         """Body of :meth:`solve`; ``start`` holds the starting value and is destroyed here."""
