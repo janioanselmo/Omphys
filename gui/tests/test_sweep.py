@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 
+from omphys_gui.model import language
 from omphys_gui.model.plots import write_table
 from omphys_gui.model.results import ResultsError, open_results
 from omphys_gui.model.shown_units import ShownUnits
 from omphys_gui.model.sweep import (
     MESSAGE,
+    SweepPoint,
     SweepRun,
     in_shown_units,
     open_sweep,
@@ -117,6 +119,20 @@ def test_what_is_not_a_sweep_says_so(tmp_path: Path) -> None:
     (tmp_path / "sweep.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ResultsError, match="does not hold a sweep summary"):
         open_sweep(tmp_path)
+
+
+def test_the_engines_notes_and_problems_are_told_in_the_language(tmp_path: Path) -> None:
+    data = json.loads((DATA / "wall_sweep" / "sweep.json").read_text(encoding="utf-8"))
+    data["notes"] = ["plots not drawn (--no-plots)"]
+    (tmp_path / "sweep.json").write_text(json.dumps(data), encoding="utf-8")
+    failed = SweepPoint(1, "p1", "failed", {}, problems=("region wall has no material", "odd"))
+    assert failed.why == "region wall has no material; odd"
+    language.use("pt_BR")
+    try:
+        assert open_sweep(tmp_path).notes[-1] == "Gráficos não desenhados (--no-plots)."
+        assert failed.why == "a região wall não tem material; odd"
+    finally:
+        language.use(language.ENGLISH)
 
 
 def test_the_engines_notes_are_shown(tmp_path: Path) -> None:

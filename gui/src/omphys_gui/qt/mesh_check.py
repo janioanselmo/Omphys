@@ -50,10 +50,10 @@ from omphys_gui.model.mesh_check import (
     verdict,
     written,
 )
-from omphys_gui.model.messages import in_language
+from omphys_gui.model.messages import of_run
 from omphys_gui.model.results import ResultsError, RunResults
 from omphys_gui.model.run import computer_memory
-from omphys_gui.model.units import unit_sign, with_carets
+from omphys_gui.model.units import unit_sign
 from omphys_gui.qt import recovery
 from omphys_gui.qt.icon import icon
 from omphys_gui.qt.numbers import counted
@@ -472,7 +472,7 @@ class MeshCheck(QObject):
             )
 
     def _why(self, outcome: RunOutcome) -> str:
-        errors = [in_language(with_carets(error.message)) for error in outcome.errors]
+        errors = [of_run(error.message) for error in outcome.errors]
         for error in errors:
             self._window.log.write(self.tr("Check of the mesh: {0}").format(error))
         if errors:

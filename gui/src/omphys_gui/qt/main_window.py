@@ -111,7 +111,7 @@ from omphys_gui.model.library import (
     that_have,
     with_library,
 )
-from omphys_gui.model.messages import in_language, translated
+from omphys_gui.model.messages import in_language, log_line, of_run, translated
 from omphys_gui.model.missing import explained, without_material
 from omphys_gui.model.names import NAME_RULE, file_name, is_name, names_it
 from omphys_gui.model.nodes import Catalog, Offer
@@ -126,7 +126,6 @@ from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, field_title, in_words, plain
 from omphys_gui.model.transforms import axes as axes_of
-from omphys_gui.model.units import with_carets
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     SEVERITY_WORDS,
@@ -3247,7 +3246,8 @@ class MainWindow(QMainWindow):
         if isinstance(item, OutputLine):
             if item.text.strip():
                 self._last_lines.append(item.text)
-            self.log.write(item.text if item.stream == "stdout" else f"! {item.text}")
+            text = log_line(item.text)
+            self.log.write(text if item.stream == "stdout" else f"! {text}")
             return
         if not isinstance(item, ProgressEvent):
             return
@@ -3255,7 +3255,7 @@ class MainWindow(QMainWindow):
         if self._run_document is self._document and self._run_panel is not None:
             self._run_panel.update_run(item)
         if isinstance(item, RunWarning | RunError):
-            self.log.write(f"{item.name}: {item.message}")
+            self.log.write(f"{tr(item.name)}: {of_run(item.message)}")
         self.progress_bar.setValue(round(self.run_progress.fraction * 1000))
         self.run_label.setText(self.run_progress.text)
         self._show_run_state()
@@ -3296,7 +3296,7 @@ class MainWindow(QMainWindow):
             self.run_label.setText(self.tr("aborted"))
         else:
             for error in outcome.errors:
-                self.log.write(f"{tr('error')}: {in_language(with_carets(error.message))}")
+                self.log.write(f"{tr('error')}: {of_run(error.message)}")
             if failed_points:
                 self.log.write(
                     self.tr("Sweep finished with {0} failed points.").format(failed_points)
@@ -3362,9 +3362,7 @@ class MainWindow(QMainWindow):
             if problem:
                 self.study_panel.show_problem(problem)
         elif outcome.errors:
-            self.study_panel.show_problem(
-                "\n".join(in_language(e.message) for e in outcome.errors)
-            )
+            self.study_panel.show_problem("\n".join(of_run(e.message) for e in outcome.errors))
         elif self._runner.cancelled or outcome.process.cancelled:
             self.study_panel.show_problem(self.tr("Stopped. Run the study again to go on."))
         else:  # it ended without its events: a crash, no engine, or one without this command

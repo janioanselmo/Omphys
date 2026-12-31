@@ -141,10 +141,16 @@ each kind of sentence, with places for what changes in it:
 
 Write the message as your code makes it, without what the program puts before it (`physics heat: `).
 `{0}` takes one name, `{0:names}` a list of names, `{0:value}` a number, a list or a map,
-`{0:unit}` a unit, `{0:path}` the path of a file and `{0:file}` what was given as its name; the places are numbered in the order of the
-English text. Put there too the names of the results your physics writes, in words: fields, flows,
+`{0:unit}` a unit, `{0:path}` the path of a file and `{0:file}` what was given as its name; the
+places are numbered in the order of the English text. The other kinds are listed in
+`gui/src/omphys_gui/model/messages.py`. Put there too the names of the results your physics writes, in words: fields, flows,
 quantities and marks of the modes, as `"heat flow": "fluxo de calor"` for `heat_flow`. Only the
 graphical interface uses this file.
+
+The errors and the notes of a run go in the same file, one line for each sentence: a message with
+`; ` or `. ` between its sentences may have one line for each. For the modules of this repository,
+`scripts/tests/test_run_messages.py` fails with what is missing, and
+`python scripts/run_messages.py --missing` lists it.
 
 A physics may also declare (ADR 0027; the heat module's `surface_to_surface`
 uses all of them):
