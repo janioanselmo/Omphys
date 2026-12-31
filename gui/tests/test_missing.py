@@ -269,3 +269,15 @@ def test_a_value_that_a_coupling_cannot_read_is_told_alike(index: SchemaIndex) -
     data = {"materials": {"m": {"library": "x/y", "regions": "a"}}}
     (found,) = explained((item,), index, data, lambda _path: None)
     assert found.severity is Severity.ERROR and "changes with the temperature" in found.message
+
+
+def test_a_component_along_an_axis_of_another_space_is_told_in_plain_words(
+    index: SchemaIndex, tmp_path: Path
+) -> None:
+    data = YAML(typ="safe").load(BEAM.replace("LIBRARY", "metals/copper"))
+    load = {"type": "traction", "boundaries": "wall", "traction_z": "1 MPa"}
+    data["physics"]["s"]["boundary_conditions"] = [load]
+    _, found = _check(index, data, tmp_path)
+    (about,) = [item for item in found if item.path[-1:] == ("traction_z",)]
+    assert about.message == "This model has no axis z: clear this value."
+    assert "components of a 2d" in about.detail

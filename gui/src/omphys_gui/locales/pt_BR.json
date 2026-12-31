@@ -1921,5 +1921,6 @@
   "&Conditions": "&Condições",
   "Show on the geometry where each condition is": "Mostrar na geometria onde está cada condição",
   "Show the settings": "Mostrar os ajustes",
-  "Fold the settings": "Recolher os ajustes"
+  "Fold the settings": "Recolher os ajustes",
+  "This model has no axis {0}: clear this value.": "Este modelo não tem o eixo {0}: apague este valor."
 }

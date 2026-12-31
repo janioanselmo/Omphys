@@ -159,7 +159,7 @@ Choose what is to be calculated: heat transfer, solid mechanics, electric curren
 add what acts on it:
 
 - a **boundary condition** says what happens on a named boundary: a temperature, a heat flux, a fixed
-  support. Click on the face in the view to put its name in the form;
+  support. Click on the face in the view to put its name in the form. A vector asks only for the axes that the model has (x and y in 2D, r and z in an axisymmetric model);
 - a **source** acts inside a region: heat generated, a body force;
 - a **coupling** joins two physics, such as the heat of an electric current. Add the physics first.
 
