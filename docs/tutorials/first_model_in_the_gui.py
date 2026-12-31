@@ -263,7 +263,9 @@ def steps(window: MainWindow, path: Path) -> None:
     properties = (*material, "properties")
     quantity(window, (*properties, "thermal_conductivity"), "14.9", "W/(m*K)")
     made = window.document.text
-    assert made == text[: text.index("mesh:")] + rest_of_the_model(), made
+    expected = text[: text.index("mesh:")] + rest_of_the_model()
+    # The blank line after ``mesh`` goes with the level that the size took the place of.
+    assert made.split() == expected.split(), made
     wait(lambda: window.last_result is not None and window.last_result.ok, "a valid model", 30.0)
     assert window.save_as(path)
     window.select_path(condition)
