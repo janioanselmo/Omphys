@@ -1273,11 +1273,15 @@ def outline(mesh: Any) -> Any:
     from vtkmodules.vtkFiltersGeometry import vtkGeometryFilter
 
     # Merged, since a field that jumps has points of its own in each cell: every cell's edges
-    # would count as an outer boundary.
+    # would count as an outer boundary. In a solid that is before the faces
+    # inside are left out: two cells hide the face between them only if they share its points,
+    # which the files give to the last digit but one.
     outer = vtkGeometryFilter()  # PyVista's own names for it change between versions
     bare = mesh.copy(deep=False)
     bare.clear_data()
     bare.point_data[PLACE] = np.arange(mesh.n_points)
+    if isinstance(bare, pv.UnstructuredGrid):
+        bare = bare.clean(tolerance=1e-9, average_point_data=False, produce_merge_map=False)
     outer.SetInputData(bare)
     outer.Update()
     surface = pv.wrap(outer.GetOutput()).clean()

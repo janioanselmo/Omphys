@@ -5,7 +5,8 @@ often several times, which changes the field itself, and it stays high after the
 writes that in a model of `electric_currents`, and gets the volume of tissue above a threshold and the
 fraction of cells that survive. The equations and their limits are in
 [Electroporation of tissue](../theory/electroporation.md), and a whole 3D model, compared with measured
-currents, in `examples/bio/electroporation_needles`.
+currents, in `examples/bio/electroporation_needles`. For several tissues, one of them anisotropic, see
+`examples/bio/electroporation_tumor`: a tumor under the skin between two plates.
 
 You need `omphys-electric`, for the field, and `omphys-bio`, which publishes the two laws of the
 conductivity.

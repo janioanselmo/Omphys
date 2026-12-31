@@ -43,6 +43,7 @@ EXAMPLES = (
     "species/consecutive_reactions",
     "bio/muscle_slab",
     "bio/electroporation_needles",
+    "bio/electroporation_tumor",
 )
 """The folders of ``examples`` that go in; a test keeps them equal to those the page offers."""
 
