@@ -64,8 +64,8 @@ absolute test either now, unless the step gives `absolute_tolerance`, which appl
   always starts from zero, so the tolerance is relative to the load, and a load of zero ends at once.
 - **The check of each physics of a coupled group.** In a monolithic group Newton's method stops by
   the norm of all the rows, which one physics may dominate, and a row below 1e-10 then passed
-  unsolved, with the direct solver too: 1 nV across a heated body left the potential at zero
-  inside it. In a segregated group no wrong field was found with the direct solver: the change of
+  unsolved, with the direct solver too: 1 nV across a heated body gave 0.13 nV next to the
+  electrode for 0.99 nV, and a negative potential inside. In a segregated group no wrong field was found with the direct solver: the change of
   each field is tested too.
 
 A row may still be asked for less than its round-off (`relative_tolerance: 1e-13`), which the floor
@@ -74,7 +74,7 @@ adds up, `‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, which follows the problem's own scale
 for a group whose rows are not converged otherwise.
 
 Measured, against the direct solver at a tight tolerance: one relative error at every load from
-1e7 to 1e-6 Pa (4e-7) and from 1 to 1e-15 mol/m³ (1e-7), where it grew to 1; no failure with
+1e7 to 1e-6 Pa (4e-7) and from 1 to 1e-15 mol/m³ (1e-7), where it grew to 1; no new failure with
 `relative_tolerance` from 1e-8 to 1e-15 (conjugate gradients, GMRES, field split); a nonlinear
 problem started on its solution stays there. Fields small only next to an absolute level, such as a
 warming of 1e-6 K at 300 K, are still bounded by `relative_tolerance` times that level.
